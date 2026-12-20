@@ -96,7 +96,24 @@ async def test_terminal_channel_flushes_captured_exit_before_close() -> None:
     assert b"final command output" in base64.b64decode(sent[-2].data)
 
 
-async def test_claude_login_uses_fixed_command_and_never_persists_output(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "slug,binary,args",
+    [
+        ("claude", "claude", ["auth", "login", "--claudeai"]),
+        ("codex", "codex", ["login", "--device-auth"]),
+        ("cursor", "cursor-agent", ["login"]),
+        ("devin", "devin", ["auth", "login"]),
+        ("grok", "grok", ["login", "--device-auth"]),
+        ("hermes", "hermes", ["model"]),
+        ("jcode", "jcode", ["login"]),
+        ("kimi", "kimi", ["login"]),
+        ("kiro", "kiro-cli", ["login", "--use-device-flow"]),
+        ("opencode", "opencode", ["auth", "login"]),
+    ],
+)
+async def test_login_uses_fixed_command_and_never_persists_output(
+    tmp_path, monkeypatch, slug, binary, args
+):
     from omnigent.host import workbench_terminals
     from omnigent.onboarding import harness_install
 
@@ -104,7 +121,7 @@ async def test_claude_login_uses_fixed_command_and_never_persists_output(tmp_pat
     launch = AsyncMock()
     close = AsyncMock()
     instance = SimpleNamespace(
-        launch=launch, close=close, socket_path="/private/tmux.sock", tmux_target="claude-login"
+        launch=launch, close=close, socket_path="/private/tmux.sock", tmux_target=f"{slug}-login"
     )
     specs = []
 
@@ -113,26 +130,34 @@ async def test_claude_login_uses_fixed_command_and_never_persists_output(tmp_pat
         return SimpleNamespace(instance=instance, cwd=tmp_path)
 
     async def bridge(channel, **kwargs):
-        assert kwargs["tmux_target"] == "claude-login"
+        assert kwargs["tmux_target"] == f"{slug}-login"
         await channel.send_bytes(b"private sign-in prompt")
 
-    monkeypatch.setattr(harness_install, "harness_cli_binary", lambda _key: "/bin/claude")
+    monkeypatch.setattr(harness_install, "resolve_cli_binary", lambda name: f"/bin/{name}")
+    monkeypatch.setattr("omnigent.config.load_global_config", dict)
+    monkeypatch.setattr(
+        "omnigent.host.harness_startup.resolve_cli_binary", lambda name, **_: f"/bin/{name}"
+    )
     monkeypatch.setattr(workbench_terminals, "create_terminal_instance", create)
     monkeypatch.setattr(workbench_terminals, "bridge_tmux_control_to_websocket", bridge)
     send = AsyncMock()
     started = AsyncMock()
-    await registry.attach_claude_login("channel", send, started)
+    await registry.attach_harness_login(slug, "channel", send, started)
     spec = specs[0]
-    assert (spec.command, spec.args, spec.log_file) == (
-        "/bin/claude",
-        ["auth", "login", "--claudeai"],
-        None,
-    )
+    assert (spec.command, spec.args, spec.log_file) == (f"/bin/{binary}", args, None)
     assert not registry.path.exists() and not registry.records
     assert not registry.channels
     assert base64.b64decode(send.await_args.args[0].data) == b"private sign-in prompt"
     for callback in (launch, close, started):
         callback.assert_awaited_once()
+
+
+@pytest.mark.parametrize("slug", ["acp:custom", "codex;id", "qwen", "agy", "deepseek-harness", ""])
+async def test_login_refuses_commands_outside_the_host_allowlist(tmp_path, slug):
+    registry = HostWorkbenchTerminals(tmp_path / "terminals.json", ["bash"])
+    with pytest.raises(ValueError, match="Unsupported"):
+        await registry.attach_harness_login(slug, "private", AsyncMock(), AsyncMock())
+    assert not registry.channels and not registry.path.exists()
 
 
 @pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux unavailable")
@@ -147,7 +172,7 @@ async def test_claude_login_accepts_input_in_a_real_controlling_tty(tmp_path, mo
         f'IFS= read -r code </dev/tty && printf "%s" "$code" > {marker}\n'
     )
     command.chmod(0o700)
-    monkeypatch.setattr(harness_install, "harness_cli_binary", lambda _key: str(command))
+    monkeypatch.setattr(harness_install, "ui_login_binary", lambda _slug: str(command))
     registry = HostWorkbenchTerminals(tmp_path / "terminals.json", ["bash"])
     output = bytearray()
 
@@ -158,7 +183,7 @@ async def test_claude_login_accepts_input_in_a_real_controlling_tty(tmp_path, mo
     async def started():
         pass
 
-    task = asyncio.create_task(registry.attach_claude_login("private", send, started))
+    task = asyncio.create_task(registry.attach_harness_login("claude", "private", send, started))
 
     def prompt_seen():
         if task.done():

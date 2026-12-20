@@ -8233,9 +8233,7 @@ def test_manage_kimi_harness_not_installed_shows_hint_returns(
 ) -> None:
     """A missing kimi CLI shows the curl install_hint and returns.
 
-    Kimi is curl-installed (no npm ``package``), so the drill-in can't
-    auto-install it — it must surface the install_hint and bail without
-    touching login.
+    The CLI menu still offers the standalone installer without starting login.
     """
     import omnigent.onboarding.harness_install as hi
     import omnigent.onboarding.interactive as it
@@ -8253,7 +8251,7 @@ def test_manage_kimi_harness_not_installed_shows_hint_returns(
     login.assert_not_called()
     # The curl install command was surfaced to the user.
     printed = " ".join(str(c.args[0]) for c in console.print.call_args_list if c.args)
-    assert "code.kimi.com/kimi-code/install.sh" in printed
+    assert "code.kimi.ai/kimi-code/install.sh" in printed
 
 
 def test_manage_kimi_harness_back_does_not_login(

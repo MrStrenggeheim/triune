@@ -2010,13 +2010,10 @@ describe("NewChatLandingScreen initial picker loading", () => {
       mockModelQueries(() => pendingModels);
       renderLanding();
 
-      expect(screen.getByTestId("new-chat-landing-host-chip")).toHaveAccessibleName(
+      expect(screen.getByTestId("new-chat-landing-workspace-chip")).toHaveAccessibleName(
         expect.stringContaining("No host selected"),
       );
-      expect(screen.getByTestId("new-chat-landing-workspace-chip")).toHaveAccessibleName(
-        "Working directory: No host selected",
-      );
-      expect(screen.getByTestId("new-chat-landing-workspace-chip")).toBeDisabled();
+      expect(screen.getByTestId("new-chat-landing-workspace-chip")).toBeEnabled();
       expect(screen.getByTestId("new-chat-landing-workspace-chip")).not.toHaveTextContent(
         "No host selected",
       );
@@ -2119,7 +2116,7 @@ describe("NewChatLandingScreen initial picker loading", () => {
     });
     editDraft("Waiting for the pinned agent");
     expect(expectLoading()).toBe(loading);
-    expect(useAvailableAgentsMock).toHaveBeenCalledWith({ pinnedAgentIds: ["a1"] });
+    expect(useAvailableAgentsMock).toHaveBeenCalledWith({ pinnedAgentIds: ["a1", "a2"] });
 
     pinnedAgentsReady = true;
     editDraft("Waiting for the configured host's models");
@@ -2135,7 +2132,7 @@ describe("NewChatLandingScreen initial picker loading", () => {
     editDraft("The project defaults are ready");
     expect(expectReadyPicker()).toHaveTextContent("Fable 5.1");
     expect(expectReadyPicker()).toHaveTextContent("Max");
-    expect(screen.getByTestId("new-chat-landing-host-chip")).toHaveAccessibleName(/machine-2/);
+    expect(screen.getByTestId("new-chat-landing-workspace-chip")).toHaveAccessibleName(/machine-2/);
   });
 });
 
@@ -2149,6 +2146,7 @@ describe("NewChatLandingScreen cached picker preview", () => {
       data: [],
     } as unknown as ReturnType<typeof useHostWorktrees>);
     getCurrentUserIdMock.mockReturnValue("picker-user@example.test");
+    resetLandingDraft();
     setOmnigentHostConfig({ serverIdentity: "picker-test-server" });
     localStorage.setItem(LAST_AGENT_KEY, "a1");
     localStorage.setItem("omnigent:last-host-choice", "host_1");
@@ -2889,12 +2887,9 @@ describe("NewChatLandingScreen cached picker preview", () => {
 
     const workspace = screen.getByTestId("new-chat-landing-workspace-chip");
     const permission = screen.getByTestId("new-chat-landing-permission-chip");
-    expect(workspace).toHaveAccessibleName("Working directory: /Users/corey/repo");
+    expect(workspace).toHaveAccessibleName(/Select workspace: .*:\/Users\/corey\/repo/);
     expect(permission).toHaveTextContent("Plan");
-    for (const control of [workspace, permission]) {
-      expect(control).toHaveAttribute("aria-busy", "true");
-      expect(control).toHaveClass("disabled:opacity-100");
-    }
+    expect(permission).toHaveAttribute("aria-busy", "true");
     expect(workspace).toBeDisabled();
     expect(permission).toBeEnabled();
     openPermissions();
@@ -2965,13 +2960,12 @@ describe("NewChatLandingScreen cached picker preview", () => {
     } as ReturnType<typeof useHostFilesystem>);
     fireEvent.change(input, { target: { value: "Home directory resolved" } });
     expect(screen.getByTestId("new-chat-landing-workspace-chip")).toHaveAccessibleName(
-      "Working directory: /home/tester",
+      "Select workspace: This machine:/home/tester",
     );
     expect(screen.queryByRole("status", { name: "Loading working directory" })).toBeNull();
     expect(directories.length).toBeGreaterThan(0);
-    expect(directories.every((directory) => directory === "Working directory: /home/tester")).toBe(
-      true,
-    );
+    const resolved = directories.filter((label) => !label.endsWith("Choose path"));
+    expect(new Set(resolved)).toEqual(new Set(["Select workspace: This machine:/home/tester"]));
     expect(permissions.length).toBeGreaterThan(0);
     expect(permissions.every((permission) => permission === "Plan")).toBe(true);
   });
@@ -5196,6 +5190,38 @@ describe("NewChatLandingScreen", () => {
     );
   });
 
+  it("shows Devin's model, effort and permission without inheriting Codex's choices", async () => {
+    mockAgents([
+      DEFAULT_LANDING_AGENTS[1],
+      testAgent("a3", "devin-native-ui", { display_name: "Devin", harness: "devin-native" }),
+    ]);
+    localStorage.setItem(
+      HARNESS_OPTIONS_KEY,
+      JSON.stringify({
+        "codex-native": { mode: "bypass", effort: "xhigh" },
+        "devin-native": { mode: "normal", model: "swe-2", effort: "high" },
+      }),
+    );
+    authenticatedFetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ id: "conv_new" }),
+    } as unknown as Response);
+    renderLanding();
+    selectUnconfiguredAgent("a3");
+    const picker = screen.getByTestId("new-chat-landing-agent-select");
+    expect(picker).toHaveTextContent("SWE-2");
+    expect(picker).toHaveTextContent("High");
+    pickPermissionOption("accept-edits");
+    expect(screen.getByTestId("new-chat-landing-permission-chip")).toHaveAccessibleName(
+      "Permission mode: Accept edits",
+    );
+    const { body } = await submitAndReadBody();
+    expect(body.model_override).toBe("swe-2");
+    expect(body.reasoning_effort).toBe("high");
+    expect(body.terminal_launch_args).toEqual(["--permission-mode", "accept-edits"]);
+    expect(body.labels).not.toHaveProperty(["omnigent.codex_native.bypass_sandbox"]);
+  });
+
   // TRIUNE-FULL-AUDIT-1dad5c6015a858
   it.skip("renders Devin's own model families and only the selected model's effort rungs", () => {
     // Devin declares only `devinMode` (not modelPicker/permissionMode). Both the
@@ -5750,8 +5776,8 @@ describe("NewChatLandingScreen", () => {
       expect(draft).toHaveValue("continue typing");
 
       await user.click(picker);
-      await user.click(screen.getByTestId("new-chat-landing-host-chip"));
-      expect(screen.getByTestId("new-chat-landing-host-host_1")).toBeVisible();
+      await user.click(screen.getByTestId("new-chat-landing-workspace-chip"));
+      expect(screen.getByTestId("workspace-selection-dialog")).toBeVisible();
       expect(screen.queryByTestId("new-chat-landing-agent-a1")).not.toBeInTheDocument();
     },
   );
@@ -6582,7 +6608,14 @@ describe("NewChatLandingScreen", () => {
       within(menu)
         .getAllByRole("menuitemradio")
         .map((item) => item.textContent),
-    ).toEqual(["Default", "Full access", "Read only", "Bypass approvals & sandbox"]);
+    ).toEqual([
+      "Default",
+      "Ask for approval",
+      "Approve for me",
+      "Full Access",
+      "Read Only",
+      "Bypass approvals & sandbox",
+    ]);
   });
 
   it("offers the Codex effort ladder in the gear modal and sends the pick as reasoning_effort", async () => {
@@ -6834,12 +6867,14 @@ describe("NewChatLandingScreen", () => {
 
   it.each([
     ["default", "Default"],
-    ["full-access", "Full access"],
-    ["read-only", "Read only"],
+    ["ask-for-approval", "Ask for approval"],
+    ["approve-for-me", "Approve for me"],
+    ["full-access", "Full Access"],
+    ["read-only", "Read Only"],
     ["bypass", "Bypass approvals & sandbox"],
   ])("remembers Codex %s across harness switches and fresh visits", (mode, label) => {
+    localStorage.setItem(LAST_AGENT_KEY, "a2");
     renderLanding();
-    selectAgent("a2");
     pickPermissionOption("read-only");
     pickPermissionOption(mode);
     expect(readHarnessOptions("codex-native").mode).toBe(mode);
@@ -6866,6 +6901,93 @@ describe("NewChatLandingScreen", () => {
     );
   });
 
+  it("preserves explicit human review through a switch when local storage is full", async () => {
+    localStorage.setItem(
+      HARNESS_OPTIONS_KEY,
+      JSON.stringify({ "codex-native": { mode: "bypass" } }),
+    );
+    authenticatedFetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ id: "conv_new" }),
+    } as unknown as Response);
+    renderLanding();
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("Quota exceeded", "QuotaExceededError");
+    });
+    onTestFinished(() => {
+      setItem.mockRestore();
+    });
+    selectAgent("a2");
+    pickPermissionOption("ask-for-approval");
+    selectAgent("a1");
+    pickPermissionOption("plan");
+    selectAgent("a2");
+    const chip = screen.getByTestId("new-chat-landing-permission-chip");
+    expect(chip).toHaveAccessibleName("Permission mode: Ask for approval");
+    expect(chip).toHaveAttribute("data-permission-concept", "manual");
+    openPermissions();
+    expect(screen.getByRole("menuitemradio", { name: "Ask for approval" })).toBeChecked();
+    closeMenu();
+    const { body } = await submitAndReadBody();
+    expect(body.terminal_launch_args).toContain('approvals_reviewer="user"');
+    expect(body.labels).not.toHaveProperty(["omnigent.codex_native.bypass_sandbox"]);
+  });
+
+  it("blocks an obsolete permission until a supported mode is chosen", async () => {
+    localStorage.setItem(
+      HARNESS_OPTIONS_KEY,
+      JSON.stringify({ "claude-native": { mode: "obsolete" } }),
+    );
+    authenticatedFetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ id: "conv_new" }),
+    } as unknown as Response);
+    renderLanding();
+    fireEvent.change(screen.getByTestId("new-chat-landing-input"), { target: { value: "draft" } });
+    expect(screen.getByRole("alert")).toHaveTextContent("permission mode is unavailable");
+    expect(screen.getByTestId("new-chat-landing-submit")).toBeDisabled();
+    fireEvent.submit(screen.getByTestId("new-chat-landing-composer"));
+    expect(authenticatedFetchMock).not.toHaveBeenCalled();
+    pickPermissionOption("default");
+    expect(screen.queryByRole("alert")).toBeNull();
+    const { body } = await submitAndReadBody();
+    expect(body.terminal_launch_args).toEqual(["--permission-mode", "default"]);
+  });
+
+  it("keeps the explicit mode and agent when the host changes readiness", async () => {
+    localStorage.setItem(LAST_AGENT_KEY, "a1");
+    localStorage.setItem(
+      HARNESS_OPTIONS_KEY,
+      JSON.stringify({ "codex-native": { mode: "bypass" } }),
+    );
+    authenticatedFetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ id: "conv_new" }),
+    } as unknown as Response);
+    renderLanding();
+    pickPermissionOption("plan");
+    mockHosts([
+      { ...host("online"), configured_harnesses: { "claude-native": false, "codex-native": true } },
+      host("online", 2),
+    ]);
+    fireEvent.change(screen.getByTestId("new-chat-landing-input"), { target: { value: "draft" } });
+    expect(screen.getByTestId("new-chat-landing-permission-chip")).toHaveAccessibleName(
+      "Permission mode: Plan",
+    );
+    fireEvent.click(screen.getByTestId("new-chat-landing-workspace-chip"));
+    fireEvent.click(screen.getByTestId("workspace-selection-host-host_2"));
+    fireEvent.change(screen.getByRole("textbox", { name: "Current folder path" }), {
+      target: { value: "/work/repo" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Use workspace" }));
+    await waitFor(() => expect(screen.queryByTestId("workspace-selection-dialog")).toBeNull());
+    const { body } = await submitAndReadBody();
+    expect(body.agent_id).toBe("a1");
+    expect(body.host_id).toBe("host_2");
+    expect(body.terminal_launch_args).toEqual(["--permission-mode", "plan"]);
+    expect(body.labels).not.toHaveProperty(["omnigent.codex_native.bypass_sandbox"]);
+  });
+
   it("seeds the bypass-sandbox label in the create body when armed", async () => {
     authenticatedFetchMock.mockResolvedValue({
       ok: true,
@@ -6873,6 +6995,7 @@ describe("NewChatLandingScreen", () => {
     } as unknown as Response);
     renderLanding();
     selectAgent("a2");
+    pickPermissionOption("read-only");
     pickPermissionOption("bypass");
     fireEvent.change(screen.getByTestId("new-chat-landing-input"), {
       target: { value: "run the build" },
@@ -6884,6 +7007,7 @@ describe("NewChatLandingScreen", () => {
     const labels = body.labels as Record<string, string>;
     // The label is what the runner reads to launch with the bypass flag.
     expect(labels["omnigent.codex_native.bypass_sandbox"]).toBe("1");
+    expect(body.terminal_launch_args).toBeUndefined();
     // The native wrapper labels still ride alongside it.
     expect(labels["omnigent.wrapper"]).toBe("codex-native-ui");
   });
@@ -6891,11 +7015,24 @@ describe("NewChatLandingScreen", () => {
   it.each([
     ["default", "Default", undefined],
     [
+      "ask-for-approval",
+      "Ask for approval",
+      [
+        "--sandbox",
+        "workspace-write",
+        "--ask-for-approval",
+        "on-request",
+        "-c",
+        'approvals_reviewer="user"',
+      ],
+    ],
+    ["approve-for-me", "Approve for me", ["--approve-for-me"]],
+    [
       "full-access",
-      "Full access",
+      "Full Access",
       ["--sandbox", "danger-full-access", "--ask-for-approval", "never"],
     ],
-    ["read-only", "Read only", ["--sandbox", "read-only", "--ask-for-approval", "on-request"]],
+    ["read-only", "Read Only", ["--sandbox", "read-only", "--ask-for-approval", "on-request"]],
   ] as const)("clears bypass when the hand dropdown selects %s", async (mode, label, args) => {
     authenticatedFetchMock.mockResolvedValue({
       ok: true,
@@ -6944,38 +7081,41 @@ describe("NewChatLandingScreen", () => {
     await waitFor(() =>
       expect(screen.getByTestId("new-chat-landing-workspace-chip").textContent).toContain("repo"),
     );
-    const workspaceLabel = screen
-      .getByTestId("new-chat-landing-workspace-chip")
-      .querySelector("span.truncate");
-    expect(workspaceLabel).toHaveClass("min-w-0", "truncate", "text-left");
-    expect(screen.getByTestId("new-chat-landing-workspace-chip")).toHaveClass(
-      "h-8",
-      "md:h-7",
-      "max-w-40",
-      "gap-1",
-      "px-1",
-      "text-xs",
-      "leading-4",
-    );
-    expect(screen.getByTestId("new-chat-landing-host-chip")).toHaveClass(
-      "h-8",
-      "gap-0.5",
-      "w-11",
-      "pl-1",
-      "pr-2",
-      "bg-transparent",
-      "md:h-7",
-    );
-    expect(screen.getByTestId("new-chat-landing-permission-chip")).toHaveClass(
-      "h-8",
-      "w-auto",
-      "px-2",
-      "bg-transparent",
-      "md:h-7",
-      "gap-1",
-    );
+    const workspace = screen.getByTestId("new-chat-landing-workspace-chip");
+    const permissions = screen.getByTestId("new-chat-landing-permission-chip");
+    expect(workspace).toHaveAccessibleName(/Select workspace: .*:\/Users\/corey\/repo/);
+    expect(workspace).not.toHaveTextContent("/Users/corey");
+    expect(screen.queryByTestId("new-chat-landing-host-chip")).toBeNull();
+    expect(
+      workspace.compareDocumentPosition(permissions) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(permissions).toBeEnabled();
     expect(screen.queryByTestId("new-chat-landing-branch-chip")).toBeNull();
   });
+
+  it.each([false, true])(
+    "opens the selected host’s custom ACP settings when harness_install is %s",
+    (enabled) => {
+      const harness = "acp:private";
+      const machine = { ...host("online"), host_id: "host/2" };
+      mockHosts([machine]);
+      mockAgents([
+        DEFAULT_LANDING_AGENTS[0],
+        testAgent("a_acp", "Private ACP", { harness, acpHarness: true }),
+      ]);
+      renderLanding({ harness_install_enabled: enabled });
+      selectUnconfiguredAgent("a_acp");
+      mockHosts([{ ...machine, configured_harnesses: { "claude-native": true } }]);
+      fireEvent.change(screen.getByTestId("new-chat-landing-input"), {
+        target: { value: "Harness readiness changed" },
+      });
+      fireEvent.click(screen.getByTestId("new-chat-landing-harness-setup"));
+      expect(screen.getByTestId("landing-location")).toHaveTextContent(
+        "/settings/harnesses/acp%3Aprivate?host=host%2F2",
+      );
+      expect(screen.queryByTestId("harness-setup-dialog")).toBeNull();
+    },
+  );
 
   it("opens the setup dialog and installs an installable harness from it", () => {
     // host_1 reports codex-native (agent a2) as not set up; the server accepts
@@ -7035,7 +7175,8 @@ describe("NewChatLandingScreen", () => {
       harness: "cursor-native",
       readiness: "binary-missing",
       badgeName: "binary missing",
-      warning: "Cursor isn't configured on machine-1 — run triune setup",
+      warning:
+        "Install Cursor CLI on machine-1 from cursor.com/install. Then run cursor-agent login.",
     },
     {
       id: "a_pi",
@@ -7044,7 +7185,7 @@ describe("NewChatLandingScreen", () => {
       harness: "pi-native",
       readiness: "version-too-low",
       badgeName: "outdated",
-      warning: "Pi has an outdated CLI on machine-1 — run triune setup",
+      warning: "Update Pi on machine-1 using its original package manager or installer.",
     },
     {
       id: "a_polly",
@@ -7119,7 +7260,7 @@ describe("NewChatLandingScreen", () => {
       .getAttribute("aria-label");
     await userEvent.hover(within(row).getByText("Codex"));
     expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "Codex isn't configured on machine-1 — run triune setup on that machine.",
+      "Check that Codex is installed and signed in on machine-1, then reconnect the Triune host.",
     );
     fireEvent.click(row);
     fireEvent.keyDown(row, { key: "Enter" });
@@ -7137,7 +7278,7 @@ describe("NewChatLandingScreen", () => {
     fireEvent.click(screen.getByTestId("new-chat-landing-harness-more"));
     fireEvent.focus(screen.getByTestId("new-chat-landing-agent-a2"));
     expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "Codex isn't configured on machine-1 — run triune setup on that machine.",
+      "Check that Codex is installed and signed in on machine-1, then reconnect the Triune host.",
     );
   });
 
@@ -7164,12 +7305,12 @@ describe("NewChatLandingScreen", () => {
     expect(screen.getByTestId("new-chat-landing-agent-warning")).toBeVisible();
     await userEvent.hover(picker);
     expect(await screen.findByTestId("new-chat-landing-agent-tooltip")).toHaveTextContent(
-      "Codex isn't configured on machine-1 — run triune setup on that machine.",
+      "Install Codex on machine-1. Then run codex login.",
     );
     await userEvent.unhover(picker);
     fireEvent.focus(picker);
     expect(await screen.findByTestId("new-chat-landing-agent-tooltip")).toHaveTextContent(
-      "Codex isn't configured on machine-1 — run triune setup on that machine.",
+      "Install Codex on machine-1. Then run codex login.",
     );
   });
 
@@ -7336,7 +7477,7 @@ describe("NewChatLandingScreen", () => {
     breakSelectedHarness("a1", "claude-native", false);
 
     fireEvent.click(screen.getByTestId("new-chat-landing-harness-setup"));
-    expect(screen.getByTestId("harness-setup-empty").textContent).toContain("triune setup");
+    expect(screen.getByTestId("harness-setup-empty")).toHaveTextContent("reconnect the host");
     expect(screen.queryByTestId("harness-setup-install")).toBeNull();
   });
 
@@ -10876,19 +11017,22 @@ describe("NewChatLandingScreen Smart Routing harness row", () => {
 
   it("locks Permissions to Default — no other mode is selectable", () => {
     renderLanding({ smart_routing_enabled: true });
+    pickPermissionOption("plan");
     selectSmartRoutingHarness();
     const permission = screen.getByTestId("new-chat-landing-permission-chip");
     fireEvent.pointerDown(permission, { button: 0 });
-    expect(screen.getByTestId("new-chat-landing-permission-menu")).toBeTruthy();
-    expect(screen.queryByTestId("new-chat-landing-permission-option-plan")).toBeNull();
-    expect(screen.queryByTestId("new-chat-landing-permission-option-bypassPermissions")).toBeNull();
+    expect(permission).toBeDisabled();
+    expect(screen.queryByTestId("new-chat-landing-permission-menu")).toBeNull();
+    selectAgent("a1");
+    expect(screen.getByTestId("new-chat-landing-permission-chip")).toHaveAccessibleName(
+      "Permission mode: Plan",
+    );
   });
 
   // TRIUNE-FULL-AUDIT-99862977b273b4
   it.skip("ignores a non-default mode remembered for the wrapper it binds", () => {
     // The placeholder rides claude-native, whose remembered "plan" is live in
-    // state when the row is picked. It must not surface on the locked row, and
-    // must not survive the pick — the create sends no override either way.
+    // state when the row is picked. Restore it only on return to Claude.
     localStorage.setItem(
       HARNESS_OPTIONS_KEY,
       JSON.stringify({ "claude-native": { mode: "plan" } }),
@@ -10904,7 +11048,7 @@ describe("NewChatLandingScreen Smart Routing harness row", () => {
     );
     selectAgent("a1");
     expect(screen.getByTestId("new-chat-landing-permission-chip")).toHaveAccessibleName(
-      "Permission mode: Manual",
+      "Permission mode: Plan",
     );
   });
 
@@ -10978,21 +11122,35 @@ describe("NewChatLandingScreen Smart Routing harness row", () => {
     localStorage.setItem(LAST_HARNESS_KEY, JSON.stringify({ a1: "auto-native" }));
   }
 
-  it("stores the pick under the placeholder wrapper it binds", () => {
+  it("uses a fixed Claude wrapper ahead of the same agent's remembered Smart Routing", () => {
+    seedStoredSmartRouting();
+    localStorage.setItem("omnigent:default-agent-id", "a1");
     renderLanding({ smart_routing_enabled: true });
-    selectSmartRoutingHarness();
+    expect(screen.getByTestId("new-chat-landing-agent-select")).toHaveAccessibleName(/Claude/);
     expect(JSON.parse(localStorage.getItem(LAST_HARNESS_KEY) ?? "{}")).toEqual({
       a1: "auto-native",
     });
-    expect(localStorage.getItem(LAST_AGENT_KEY)).toBe("a1");
+  });
+
+  it("stores Smart Routing under the placeholder wrapper only after creation", async () => {
+    authenticatedFetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ id: "conv_routed" }),
+    } as unknown as Response);
+    renderLanding({ smart_routing_enabled: true });
+    selectSmartRoutingHarness();
+    expect(localStorage.getItem(LAST_AGENT_KEY)).toBeNull();
+    await submitAndReadBody();
+    await waitFor(() => expect(localStorage.getItem(LAST_AGENT_KEY)).toBe("a1"));
+    expect(JSON.parse(localStorage.getItem(LAST_HARNESS_KEY) ?? "{}")).toEqual({
+      a1: "auto-native",
+    });
   });
 
   // TRIUNE-FULL-AUDIT-c7c3d4a3534833
   it.skip("preselects Smart Routing on a later visit", () => {
+    seedStoredSmartRouting();
     renderLanding({ smart_routing_enabled: true });
-    selectSmartRoutingHarness();
-
-    remountLanding({ smart_routing_enabled: true });
     expect(screen.getByTestId("new-chat-landing-agent-select").textContent).toContain(
       "Smart Routing",
     );
@@ -11170,12 +11328,18 @@ describe("NewChatLandingScreen Smart Routing harness row", () => {
     );
   });
 
-  it("leaves a bundle agent's remembered brain harness alone", () => {
+  it("leaves a bundle agent's remembered brain harness alone", async () => {
     // The sentinel shares the store with per-agent brain-harness picks, so
     // writing/degrading it must not disturb another agent's entry.
     localStorage.setItem(LAST_HARNESS_KEY, JSON.stringify({ ag_polly: "openai-agents" }));
+    authenticatedFetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ id: "conv_routed" }),
+    } as unknown as Response);
     renderLanding({ smart_routing_enabled: true });
     selectSmartRoutingHarness();
+    await submitAndReadBody();
+    await waitFor(() => expect(localStorage.getItem(LAST_AGENT_KEY)).toBe("a1"));
     expect(JSON.parse(localStorage.getItem(LAST_HARNESS_KEY) ?? "{}")).toEqual({
       ag_polly: "openai-agents",
       a1: "auto-native",
@@ -11698,10 +11862,8 @@ describe("NewChatLandingScreen Smart Routing flavors are scoped separately", () 
     expect(screen.getByTestId("new-chat-landing-config-harness").textContent).toContain(
       "Claude SDK",
     );
-    // The sentinel stays filed under the wrapper it bound, never under Debby.
-    expect(JSON.parse(localStorage.getItem(LAST_HARNESS_KEY) ?? "{}")).toEqual({
-      a1: "auto-native",
-    });
+    // Neither selection has launched a session, so Last used stays unchanged.
+    expect(JSON.parse(localStorage.getItem(LAST_HARNESS_KEY) ?? "{}")).toEqual({});
   });
 
   it("a routed brain survives reopening the agent's own config", () => {

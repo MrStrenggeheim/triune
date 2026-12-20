@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Native-harness permission / approval / execution mode tables, shared by the
 // new-session dialog and the fork dialog so the option lists, CLI-flag
 // mappings, and default values can't drift between the two surfaces.
@@ -7,6 +8,7 @@
 // own configured default). Keep in sync with each CLI's `--help`.
 
 import { CLAUDE_NATIVE_DEFAULT_PERMISSION_MODE } from "@/lib/claudePermissionMode";
+import { CODEX_NATIVE_RUNTIME_APPROVAL_PRESETS } from "@/lib/codexApprovalMode";
 
 /** One selectable mode: value + label + blurb + the CLI flags it maps to. */
 export interface NativeHarnessMode {
@@ -30,6 +32,8 @@ const PERMISSION_MODE_CONCEPTS: Record<string, Record<string, PermissionModeConc
   },
   "codex-native": {
     default: "automatic",
+    "ask-for-approval": "manual",
+    "approve-for-me": "automatic",
     "full-access": "full-access",
     "read-only": "read-only",
     bypass: "full-access",
@@ -44,6 +48,12 @@ const PERMISSION_MODE_CONCEPTS: Record<string, Record<string, PermissionModeConc
   "antigravity-native": {
     default: "manual",
     skip: "full-access",
+  },
+  "devin-native": {
+    normal: "manual",
+    "accept-edits": "edit-automatic",
+    smart: "automatic",
+    dangerous: "full-access",
   },
 };
 
@@ -173,33 +183,37 @@ export const DEVIN_NATIVE_PERMISSION_MODES: NativeHarnessMode[] = [
   },
 ];
 
-// Codex approval presets matching the `/permissions` TUI popup.
-// Each preset bundles a sandbox profile + approval policy, mirroring
-// codex-rs/utils/approval-presets/src/lib.rs. "default" is the auto
-// preset (workspace-write + on-request) and sends no flags so the
-// runner uses Codex's built-in default.
-// Keep in sync with `codex --help` and
-// https://developers.openai.com/codex/agent-approvals-security
+// Explicit presets mirror codex_permission_settings. The bare launch lets
+// the runner and host configuration decide, including the default reviewer.
+const codexLaunchArgs: Record<
+  (typeof CODEX_NATIVE_RUNTIME_APPROVAL_PRESETS)[number]["value"],
+  string[]
+> = {
+  "ask-for-approval": [
+    "--sandbox",
+    "workspace-write",
+    "--ask-for-approval",
+    "on-request",
+    "-c",
+    'approvals_reviewer="user"',
+  ],
+  "approve-for-me": ["--approve-for-me"],
+  "full-access": ["--sandbox", "danger-full-access", "--ask-for-approval", "never"],
+  "read-only": ["--sandbox", "read-only", "--ask-for-approval", "on-request"],
+};
+
 export const CODEX_NATIVE_DEFAULT_APPROVAL_MODE = "default";
 export const CODEX_NATIVE_APPROVAL_MODES: NativeHarnessMode[] = [
   {
-    value: "default",
+    value: CODEX_NATIVE_DEFAULT_APPROVAL_MODE,
     label: "Default",
-    description: "Read/edit/run in workspace; approval for external edits or network",
+    description: "Use the configured Codex permissions. Triune defaults to automatic review.",
     args: [],
   },
-  {
-    value: "full-access",
-    label: "Full access",
-    description: "Edit any file and access the internet without approval",
-    args: ["--sandbox", "danger-full-access", "--ask-for-approval", "never"],
-  },
-  {
-    value: "read-only",
-    label: "Read only",
-    description: "Read files only; approval required for edits, commands, or network",
-    args: ["--sandbox", "read-only", "--ask-for-approval", "on-request"],
-  },
+  ...CODEX_NATIVE_RUNTIME_APPROVAL_PRESETS.map((preset) => ({
+    ...preset,
+    args: codexLaunchArgs[preset.value],
+  })),
 ];
 
 // Conversation-label key for the DANGEROUS codex full-bypass opt-in. When
@@ -211,10 +225,7 @@ export const CODEX_NATIVE_APPROVAL_MODES: NativeHarnessMode[] = [
 // approval-mode presets above: when bypass is on the runner strips any
 // `--sandbox` / `--ask-for-approval` flags those presets would emit.
 export const CODEX_NATIVE_BYPASS_SANDBOX_LABEL_KEY = "omnigent.codex_native.bypass_sandbox";
-// Bypass is the most-permissive Codex approval stance — presented as a 4th
-// option in the Codex approval dropdown (Codex only; OpenCode shares the
-// presets above but has no bypass). It rides as a conversation label, not
-// terminal_launch_args, so its `args` are empty and it's handled specially.
+// Bypass is a launch-only label, mutually exclusive with preset arguments.
 export const CODEX_NATIVE_BYPASS_APPROVAL_VALUE = "bypass";
 export const CODEX_NATIVE_BYPASS_APPROVAL_OPTION: NativeHarnessMode = {
   value: CODEX_NATIVE_BYPASS_APPROVAL_VALUE,

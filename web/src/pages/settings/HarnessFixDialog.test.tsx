@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { showToast } from "@/components/ui/toast";
 import { copyText } from "@/lib/clipboard";
 import { authenticatedFetch } from "@/lib/identity";
+import { HarnessSetupDialog, ManualHarnessHint } from "@/shell/HarnessSetupDialog";
 import { HarnessFixDialog, type HarnessFixDialogProps } from "./HarnessFixDialog";
 
 vi.mock("@/lib/identity", () => ({ authenticatedFetch: vi.fn() }));
@@ -14,15 +15,28 @@ vi.mock("@/components/ui/toast", () => ({ showToast: vi.fn() }));
 vi.mock("@/lib/clipboard", () => ({ copyText: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("@/components/blocks/TerminalView", () => ({
   TerminalView: ({
-    claudeSignInHostId,
+    signIn,
     onStateChange,
   }: {
-    claudeSignInHostId: string;
+    signIn: { hostId: string; harness: string };
     onStateChange: (state: { kind: "closed"; code: number; reason: string }) => void;
   }) => (
-    <button type="button" onClick={() => onStateChange({ kind: "closed", code: 1000, reason: "" })}>
-      Finish sign-in on {claudeSignInHostId}
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={() =>
+          onStateChange({ kind: "closed", code: 4404, reason: "terminal session ended" })
+        }
+      >
+        Finish {signIn.harness} sign-in on {signIn.hostId}
+      </button>
+      <button
+        type="button"
+        onClick={() => onStateChange({ kind: "closed", code: 1006, reason: "" })}
+      >
+        Disconnect
+      </button>
+    </>
   ),
 }));
 let databricksFeatures = true;
@@ -53,11 +67,20 @@ const catalog = {
   setup_steps: {
     "codex-native": [
       {
+        kind: "install",
+        title: "Install Codex",
+        detail: "",
+        action: "install",
+        command: "npm install -g @openai/codex",
+        status_key: "installed",
+      },
+      {
         kind: "auth",
         title: "Sign in",
         detail: "",
         action: "command",
         command: "codex login",
+        login_harness: "codex",
         status_key: "authed",
       },
     ],
@@ -69,6 +92,40 @@ const catalog = {
         action: "command",
         command: "claude auth login --claudeai",
         status_key: "authed",
+      },
+    ],
+    "cursor-native": [
+      {
+        kind: "install",
+        action: "command",
+        command: "cursor-install",
+        update_command: "cursor-update",
+        status_key: "installed",
+      },
+      {
+        kind: "auth",
+        action: "command",
+        command: "cursor-agent login",
+        login_harness: "cursor",
+        status_key: "authed",
+      },
+    ],
+    "opencode-native": [
+      {
+        kind: "auth",
+        action: "command",
+        command: "opencode auth login",
+        login_harness: "opencode",
+        status_key: "authed",
+      },
+    ],
+    "qwen-native": [
+      {
+        kind: "auth",
+        action: "command",
+        command: "qwen",
+        detail: "Enter /auth to select a provider.",
+        status_key: null,
       },
     ],
     "pi-native": [
@@ -88,7 +145,13 @@ const baseProps: HarnessFixDialogProps = {
   open: true,
   onOpenChange: vi.fn(),
   mode: "reconfigure",
-  host: { host_id: "host/1", name: "Local laptop", owner: "me", status: "online" },
+  host: {
+    host_id: "host/1",
+    name: "Local laptop",
+    owner: "me",
+    status: "online",
+    harness_update: true,
+  },
   harness: "codex-native",
   harnessLabel: "Codex",
   onFixed: vi.fn(),
@@ -113,11 +176,130 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(authenticatedFetch).mockImplementation(async (input) => {
     if (String(input) === "/v1/harnesses") return json(catalog);
+    if (String(input).endsWith("/credentials/detected")) return json({ credentials: [] });
     throw new Error(`Unexpected URL: ${String(input)}`);
   });
 });
 
 describe("HarnessFixDialog", () => {
+  it("uses the catalog's manual update and provider instructions in read-only hints", async () => {
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <ManualHarnessHint
+          harness="cursor-native"
+          name="Cursor"
+          hostName="Laptop"
+          reason="version-too-low"
+        />
+        <ManualHarnessHint
+          harness="qwen-native"
+          name="Qwen"
+          hostName="Laptop"
+          reason="needs-auth"
+        />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("cursor-update")).toBeVisible();
+    expect(screen.getByText(/Enter \/auth/)).toBeVisible();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(authenticatedFetch).toHaveBeenCalledOnce();
+  });
+
+  it.each([false, undefined])(
+    "uses the manual command when update support is %s",
+    async (supported) => {
+      renderDialog({ mode: "update", host: { ...baseProps.host, harness_update: supported } });
+      await userEvent.click(await screen.findByRole("button", { name: "Copy update command" }));
+      expect(copyText).toHaveBeenCalledWith("npm install -g @openai/codex");
+      expect(
+        vi.mocked(authenticatedFetch).mock.calls.some(([url]) => String(url).includes("/install")),
+      ).toBe(false);
+    },
+  );
+
+  it("unlocks the host's login after a manual install and rechecks after exit", async () => {
+    vi.mocked(authenticatedFetch)
+      .mockResolvedValueOnce(json(catalog))
+      .mockResolvedValueOnce(json({ configured_harnesses: { "cursor-native": "needs-auth" } }))
+      .mockResolvedValueOnce(json({ configured_harnesses: { "cursor-native": true } }));
+    const props = renderDialog({
+      mode: "install",
+      host: { ...baseProps.host, login_harnesses: ["cursor"] },
+      harness: "cursor-native",
+      harnessLabel: "Cursor",
+    });
+    const user = userEvent.setup();
+    await screen.findByRole("button", { name: "Copy install command" });
+    expect(screen.queryByRole("button", { name: "Sign in to Cursor" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Check again" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in to Cursor" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Finish cursor sign-in on host/1" }),
+    );
+    await waitFor(() => expect(props.onFixed).toHaveBeenCalledOnce());
+    expect(authenticatedFetch).toHaveBeenLastCalledWith("/v1/hosts/host%2F1/harnesses/refresh", {
+      method: "POST",
+    });
+  });
+
+  it("lets a user retry a disconnected Codex login without installing or claiming readiness", async () => {
+    const props = renderDialog({ host: { ...baseProps.host, login_harnesses: ["codex"] } });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Sign in to ChatGPT" }));
+    expect(screen.getByText(/one-time code/)).toBeVisible();
+    await user.click(await screen.findByRole("button", { name: "Disconnect" }));
+    expect(screen.getByRole("alert")).toBeVisible();
+    expect(screen.getByText("codex login --device-auth")).toBeVisible();
+    expect(props.onFixed).not.toHaveBeenCalled();
+    expect(
+      vi.mocked(authenticatedFetch).mock.calls.every(([, init]) => init?.method !== "POST"),
+    ).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Sign in to ChatGPT" }));
+    expect(screen.getByRole("button", { name: "Finish codex sign-in on host/1" })).toBeVisible();
+  });
+
+  it("refreshes the New Chat checklist through the same sign-in terminal", async () => {
+    const host = {
+      ...baseProps.host,
+      login_harnesses: ["codex"],
+      configured_harnesses: { "codex-native": "needs-auth" },
+    };
+    vi.mocked(authenticatedFetch).mockImplementation(async (input) => {
+      if (input === "/v1/hosts") return json({ hosts: [host] });
+      if (input === "/v1/harnesses") return json(catalog);
+      if (input === "/v1/hosts/host%2F1/harnesses/refresh")
+        return json({ configured_harnesses: { "codex-native": true } });
+      throw new Error(`Unexpected URL: ${input}`);
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <HarnessSetupDialog
+          open
+          host={host}
+          harness="codex-native"
+          agentName="Codex"
+          onOpenChange={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Finish codex sign-in on host/1" }));
+    expect(await screen.findByRole("button", { name: "Done" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+  });
+
+  it("retains the manual /auth step when the host only verifies the Qwen binary", async () => {
+    vi.mocked(authenticatedFetch)
+      .mockResolvedValueOnce(json(catalog))
+      .mockResolvedValueOnce(json({ configured_harnesses: { "qwen-native": true } }));
+    const props = renderDialog({ mode: "install", harness: "qwen-native", harnessLabel: "Qwen" });
+    await userEvent.click(screen.getByRole("button", { name: "Install" }));
+    expect(await screen.findByText(/Enter \/auth/)).toBeVisible();
+    expect(props.onFixed).not.toHaveBeenCalled();
+  });
   it.each([
     ["install", "not installed"],
     ["update", "out of date"],
@@ -129,17 +311,9 @@ describe("HarnessFixDialog", () => {
       const title =
         mode === "update" ? "Update Cursor on Local laptop" : "Set up Cursor on Local laptop";
       expect(screen.getByRole("heading", { name: title })).toBeVisible();
-      if (mode === "update") {
-        expect(screen.getByText(/using its original installer or package manager/)).toBeVisible();
-        expect(screen.queryByRole("button", { name: "Copy triune setup" })).toBeNull();
-      } else {
-        expect(screen.getByRole("button", { name: "Copy triune setup" })).toBeVisible();
-      }
-      expect(
-        screen
-          .getAllByRole("button", { name: "Close" })
-          .find((button) => button.textContent === "Close"),
-      ).toBeVisible();
+      await userEvent.click(await screen.findByRole("button", { name: `Copy ${mode} command` }));
+      expect(copyText).toHaveBeenCalledWith(`cursor-${mode}`);
+      expect(screen.queryByText("cursor-agent login")).toBeNull();
       expect(screen.getByRole("button", { name: "Check again" })).toBeVisible();
       expect(
         vi
@@ -153,31 +327,21 @@ describe("HarnessFixDialog", () => {
     vi.mocked(authenticatedFetch).mockImplementation(async (input, init) => {
       const url = String(input);
       if (url === "/v1/harnesses") return json(catalog);
+      if (url.endsWith("/credentials/detected")) return json({ credentials: [] });
       throw new Error(`Unexpected URL: ${url} ${init?.method}`);
     });
     renderDialog();
     const user = userEvent.setup();
 
-    expect(screen.getByRole("heading", { name: "Reconfigure Codex" })).toBeVisible();
-    expect(screen.getByRole("radio", { name: /Isaac/ })).toHaveAttribute("aria-checked", "true");
-    await user.click(screen.getByRole("button", { name: "Authenticate" }));
-
-    expect(
-      screen.getByRole("heading", { name: "Set up Isaac for Codex on Local laptop" }),
-    ).toBeVisible();
-    expect(
-      screen.getByText("Run this in a terminal on Local laptop, then come back."),
-    ).toBeVisible();
+    expect(screen.getByLabelText("API key")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /Use Isaac/ }));
     expect(screen.getByText("triune setup")).toBeVisible();
-    expect(
-      screen.getByText("Choose Codex, then the Databricks Unity Gateway credential."),
-    ).toBeVisible();
-    expect(screen.getAllByRole("button", { name: "Close" })).toHaveLength(2);
+    expect(screen.getByText(/Databricks — workspace/)).toBeVisible();
     expect(screen.getByRole("button", { name: "Check again" })).toBeVisible();
     expect(
       vi
         .mocked(authenticatedFetch)
-        .mock.calls.every(([input]) => !String(input).includes("/credential")),
+        .mock.calls.every(([input]) => !String(input).endsWith("/credential")),
     ).toBe(true);
   });
 
@@ -185,6 +349,7 @@ describe("HarnessFixDialog", () => {
     vi.mocked(authenticatedFetch).mockImplementation(async (input, init) => {
       const url = String(input);
       if (url === "/v1/harnesses") return json(catalog);
+      if (url.endsWith("/credentials/detected")) return json({ credentials: [] });
       if (url.endsWith("/harnesses/refresh")) {
         expect(init).toEqual({ method: "POST" });
         return json({
@@ -197,7 +362,7 @@ describe("HarnessFixDialog", () => {
     const props = renderDialog();
     const user = userEvent.setup();
 
-    await user.click(screen.getByRole("button", { name: "Authenticate" }));
+    await user.click(screen.getByRole("button", { name: /Use Isaac/ }));
     await user.click(screen.getByRole("button", { name: "Check again" }));
 
     await waitFor(() =>
@@ -216,6 +381,7 @@ describe("HarnessFixDialog", () => {
     vi.mocked(authenticatedFetch).mockImplementation(async (input) => {
       const url = String(input);
       if (url === "/v1/harnesses") return json(catalog);
+      if (url.endsWith("/credentials/detected")) return json({ credentials: [] });
       if (url.endsWith("/harnesses/refresh")) {
         return json({
           configured_harnesses: { "codex-native": "needs-auth" },
@@ -227,7 +393,7 @@ describe("HarnessFixDialog", () => {
     const props = renderDialog();
     const user = userEvent.setup();
 
-    await user.click(screen.getByRole("button", { name: "Authenticate" }));
+    await user.click(screen.getByRole("button", { name: /Use Isaac/ }));
     await user.click(screen.getByRole("button", { name: "Check again" }));
 
     expect(await screen.findByText("Still not signed in on Local laptop.")).toBeVisible();
@@ -239,6 +405,7 @@ describe("HarnessFixDialog", () => {
     vi.mocked(authenticatedFetch).mockImplementation(async (input, init) => {
       const url = String(input);
       if (url === "/v1/harnesses") return json(catalog);
+      if (url.endsWith("/credentials/detected")) return json({ credentials: [] });
       if (url.endsWith("/harnesses/refresh")) {
         expect(init).toEqual({ method: "POST" });
         return json({
@@ -251,22 +418,16 @@ describe("HarnessFixDialog", () => {
     const props = renderDialog({ harness: "claude-native", harnessLabel: "Claude Code" });
     const user = userEvent.setup();
 
-    await screen.findByRole("radio", { name: /Personal subscription/ });
-    await user.click(screen.getByRole("radio", { name: /Personal subscription/ }));
-    await user.click(screen.getByRole("button", { name: "Authenticate" }));
+    await screen.findByRole("button", { name: "Copy login command" });
 
     expect(
       screen.getByRole("heading", { name: "Sign in to Claude Code on Local laptop" }),
     ).toBeVisible();
     expect(screen.getByText("claude auth login --claudeai")).toBeVisible();
-    expect(
-      screen.getByText(
-        "Open the link it prints, then paste the code from your browser back into the terminal.",
-      ),
-    ).toBeVisible();
+
     await user.click(screen.getByRole("button", { name: "Copy login command" }));
     expect(copyText).toHaveBeenCalledWith("claude auth login --claudeai");
-    expect(await screen.findByText("Copied")).toBeVisible();
+
     expect(showToast).toHaveBeenCalledWith("Copied to clipboard.");
     await user.click(screen.getByRole("button", { name: "Check again" }));
 
@@ -283,6 +444,7 @@ describe("HarnessFixDialog", () => {
     vi.mocked(authenticatedFetch).mockImplementation(async (input) => {
       const url = String(input);
       if (url === "/v1/harnesses") return json(catalog);
+      if (url.endsWith("/credentials/detected")) return json({ credentials: [] });
       if (url === "/v1/hosts/host%2F1/harnesses/refresh") {
         return json({ configured_harnesses: { "claude-native": true }, gateway_inference: null });
       }
@@ -290,10 +452,11 @@ describe("HarnessFixDialog", () => {
     });
     const props = renderDialog({ harness: "claude-native", harnessLabel: "Claude Code" });
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("radio", { name: /Personal subscription/ }));
-    await user.click(screen.getByRole("button", { name: "Authenticate" }));
+    await screen.findByRole("button", { name: "Copy login command" });
     await user.click(screen.getByRole("button", { name: "Sign in to Claude" }));
-    await user.click(screen.getByRole("button", { name: "Finish sign-in on host/1" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Finish claude sign-in on host/1" }),
+    );
     await waitFor(() =>
       expect(props.onFixed).toHaveBeenCalledWith({
         configuredHarnesses: { "claude-native": true },
@@ -309,7 +472,7 @@ describe("HarnessFixDialog", () => {
     renderDialog();
     const user = userEvent.setup();
 
-    await user.click(screen.getByRole("button", { name: "Authenticate" }));
+    await user.click(screen.getByRole("button", { name: /Use Isaac/ }));
     await user.click(screen.getByRole("button", { name: "Copy triune setup" }));
 
     await waitFor(() =>
@@ -325,6 +488,7 @@ describe("HarnessFixDialog", () => {
     vi.mocked(authenticatedFetch).mockImplementation(async (input) => {
       const url = String(input);
       if (url === "/v1/harnesses") return json(catalog);
+      if (url.endsWith("/credentials/detected")) return json({ credentials: [] });
       if (url.endsWith("/harnesses/refresh")) {
         return json({
           configured_harnesses: { "codex-native": "needs-auth" },
@@ -336,12 +500,10 @@ describe("HarnessFixDialog", () => {
     const props = renderDialog();
     const user = userEvent.setup();
 
-    await screen.findByRole("radio", { name: /Personal subscription/ });
-    await user.click(screen.getByRole("radio", { name: /Personal subscription/ }));
-    await user.click(screen.getByRole("button", { name: "Authenticate" }));
+    await screen.findByRole("button", { name: "Copy login command" });
 
     expect(screen.getByText("codex login --device-auth")).toBeVisible();
-    expect(screen.getByText("Open the link it prints and enter the one-time code.")).toBeVisible();
+
     await user.click(screen.getByRole("button", { name: "Check again" }));
     expect(await screen.findByText("Still not signed in on Local laptop.")).toBeVisible();
     expect(props.onFixed).not.toHaveBeenCalled();
@@ -364,6 +526,7 @@ describe("HarnessFixDialog", () => {
     vi.mocked(authenticatedFetch).mockImplementation(async (input) => {
       const url = String(input);
       if (url === "/v1/harnesses") return json(catalog);
+      if (url.endsWith("/credentials/detected")) return json({ credentials: [] });
       if (url.endsWith("/harnesses/refresh")) {
         return json(body, { status });
       }
@@ -386,9 +549,7 @@ describe("HarnessFixDialog", () => {
     const user = userEvent.setup();
     const props = renderDialog();
 
-    await screen.findByRole("radio", { name: /Personal subscription/ });
-    await user.click(screen.getByRole("radio", { name: /Personal subscription/ }));
-    await user.click(screen.getByRole("button", { name: "Authenticate" }));
+    await screen.findByRole("button", { name: "Copy login command" });
     await user.click(screen.getByRole("button", { name: "Check again" }));
 
     await waitFor(() =>
@@ -404,6 +565,7 @@ describe("HarnessFixDialog", () => {
     vi.mocked(authenticatedFetch).mockImplementation(async (input) => {
       const url = String(input);
       if (url === "/v1/harnesses") return json(catalog);
+      if (url.endsWith("/credentials/detected")) return json({ credentials: [] });
       if (url.endsWith("/harnesses/refresh")) {
         return json({
           configured_harnesses: { "codex-native": true },
@@ -415,8 +577,7 @@ describe("HarnessFixDialog", () => {
     const props = renderDialog();
     const user = userEvent.setup();
 
-    await user.click(screen.getByRole("radio", { name: /Personal subscription/ }));
-    await user.click(screen.getByRole("button", { name: "Authenticate" }));
+    await screen.findByRole("button", { name: "Copy login command" });
     await user.click(screen.getByRole("button", { name: "Check again" }));
 
     await waitFor(() =>
@@ -429,10 +590,11 @@ describe("HarnessFixDialog", () => {
   });
 
   // TRIUNE-FULL-AUDIT-838a9f500f8c08
-  it.skip("preserves the selected credential after an error and Try again", async () => {
+  it.skip("keeps credential choices available after a failed refresh", async () => {
     vi.mocked(authenticatedFetch).mockImplementation(async (input) => {
       const url = String(input);
       if (url === "/v1/harnesses") return json(catalog);
+      if (url.endsWith("/credentials/detected")) return json({ credentials: [] });
       if (url.endsWith("/harnesses/refresh")) {
         return json({ detail: "Refresh failed." }, { status: 500 });
       }
@@ -441,16 +603,10 @@ describe("HarnessFixDialog", () => {
     renderDialog();
     const user = userEvent.setup();
 
-    await screen.findByRole("radio", { name: /Personal subscription/ });
-    await user.click(screen.getByRole("radio", { name: /Personal subscription/ }));
-    await user.click(screen.getByRole("button", { name: "Authenticate" }));
+    await screen.findByRole("button", { name: "Copy login command" });
     await user.click(screen.getByRole("button", { name: "Check again" }));
-    await user.click(await screen.findByRole("button", { name: "Try again" }));
-
-    expect(screen.getByRole("radio", { name: /Personal subscription/ })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Copy login command" })).toBeVisible();
   });
 
   it("sends one bodyless update per attempt and accepts a null version on retry", async () => {
@@ -458,6 +614,7 @@ describe("HarnessFixDialog", () => {
     vi.mocked(authenticatedFetch).mockImplementation(async (input, init) => {
       const url = String(input);
       if (url === "/v1/harnesses") return json(catalog);
+      if (url.endsWith("/credentials/detected")) return json({ credentials: [] });
       if (url.endsWith("/install?update=true")) {
         expect(init).toEqual({ method: "POST" });
         updateRequests++;
@@ -495,10 +652,11 @@ describe("HarnessFixDialog", () => {
     );
   });
 
-  it("installs without a body and then shows the selected Isaac setup", async () => {
+  it("installs without a body and then offers Isaac alongside other credentials", async () => {
     vi.mocked(authenticatedFetch).mockImplementation(async (input, init) => {
       const url = String(input);
       if (url === "/v1/harnesses") return json(catalog);
+      if (url.endsWith("/credentials/detected")) return json({ credentials: [] });
       if (url.endsWith("/install")) {
         expect(init).toEqual({ method: "POST" });
         return json({
@@ -521,6 +679,7 @@ describe("HarnessFixDialog", () => {
     const user = userEvent.setup();
 
     await user.click(screen.getByRole("button", { name: "Install" }));
+    await user.click(await screen.findByRole("button", { name: /Use Isaac/ }));
     expect(
       await screen.findByRole("heading", { name: "Set up Isaac for Codex on Local laptop" }),
     ).toBeVisible();
@@ -530,6 +689,7 @@ describe("HarnessFixDialog", () => {
       configuredHarnesses: { "codex-native": true },
       credentialKind: "isaac",
       gatewayInference: { "codex-native": true },
+      version: "1.0.0",
     });
   });
 
@@ -539,14 +699,14 @@ describe("HarnessFixDialog", () => {
     ["codex-native", "Codex"],
     ["pi-native", "Pi"],
   ])(
-    "offers and preselects Isaac for %s when databricks_features is false",
+    "offers Isaac as an alternative for %s when databricks_features is false",
     (harness, harnessLabel) => {
       databricksFeatures = false;
       renderDialog({ harness, harnessLabel });
 
-      expect(screen.getByRole("radio", { name: /Isaac/ })).toHaveAttribute("aria-checked", "true");
+      expect(screen.getByRole("button", { name: /Use Isaac/ })).toBeVisible();
       if (harness === "pi-native") {
-        expect(screen.queryByRole("radio", { name: /Personal subscription/ })).toBeNull();
+        expect(screen.queryByText("Sign in with your subscription")).toBeNull();
       }
     },
   );
@@ -555,14 +715,12 @@ describe("HarnessFixDialog", () => {
   it.skip("does not offer credential forms before installing a harness", () => {
     renderDialog({ mode: "install", harness: "pi-native", harnessLabel: "Pi" });
 
-    expect(screen.getByRole("radio", { name: /Isaac/ })).toBeVisible();
-    expect(
-      screen.queryByRole("button", { name: "Use an API key or gateway URL instead" }),
-    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Install" })).toBeVisible();
+    expect(screen.queryByLabelText("API key")).toBeNull();
   });
 
   // TRIUNE-FULL-AUDIT-4bc6ad763120f0
-  it.skip("keeps API key and gateway forms reachable through the secondary link", async () => {
+  it.skip("offers API key and gateway forms alongside subscription sign-in", async () => {
     vi.mocked(authenticatedFetch).mockImplementation(async (input) => {
       const url = String(input);
       if (url === "/v1/harnesses") return json(catalog);
@@ -570,20 +728,18 @@ describe("HarnessFixDialog", () => {
       throw new Error(`Unexpected URL: ${url}`);
     });
     renderDialog();
-    const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Use an API key or gateway URL instead" }));
-
     expect(screen.getByText("Use an API key")).toBeVisible();
     expect(screen.getByText("Connect a gateway")).toBeVisible();
     expect(screen.getByPlaceholderText("Paste an API key")).toBeVisible();
     expect(screen.getByPlaceholderText(/Gateway base URL/)).toBeVisible();
-    expect(screen.queryByText("Sign in with your subscription")).not.toBeInTheDocument();
+    expect(screen.getByText("Sign in with your subscription")).toBeVisible();
   });
 
-  it("installs a cardless harness before showing the triune setup fallback", async () => {
+  it("installs OpenCode before showing its own provider login command", async () => {
     vi.mocked(authenticatedFetch).mockImplementation(async (input, init) => {
       const url = String(input);
       if (url === "/v1/harnesses") return json(catalog);
+      if (url.endsWith("/credentials/detected")) return json({ credentials: [] });
       if (url.endsWith("/install")) {
         expect(init).toEqual({ method: "POST" });
         return json({
@@ -603,9 +759,9 @@ describe("HarnessFixDialog", () => {
     await user.click(screen.getByRole("button", { name: "Install" }));
 
     expect(
-      await screen.findByRole("heading", { name: "Set up OpenCode on Local laptop" }),
+      await screen.findByRole("heading", { name: "Sign in to OpenCode on Local laptop" }),
     ).toBeVisible();
-    expect(screen.getAllByText("triune setup")).toHaveLength(2);
+    expect(screen.getByText("opencode auth login")).toBeVisible();
     expect(screen.getByRole("button", { name: "Check again" })).toBeVisible();
     expect(
       vi
@@ -615,11 +771,10 @@ describe("HarnessFixDialog", () => {
   });
 
   // TRIUNE-FULL-AUDIT-0c20938c322beb
-  it.skip("never shows credential forms for a cardless harness", () => {
+  it.skip("never shows credential forms for a cardless harness", async () => {
     renderDialog({ harness: "qwen-native", harnessLabel: "Qwen" });
 
-    expect(screen.getByRole("heading", { name: "Set up Qwen on Local laptop" })).toBeVisible();
-    expect(screen.getAllByText("triune setup")).toHaveLength(2);
+    expect(await screen.findByText(/Enter \/auth/)).toBeVisible();
     expect(screen.queryByText("Use an API key")).not.toBeInTheDocument();
     expect(screen.queryByPlaceholderText("Paste an API key")).not.toBeInTheDocument();
   });
@@ -629,6 +784,7 @@ describe("HarnessFixDialog", () => {
     vi.mocked(authenticatedFetch).mockImplementation(async (input) => {
       const url = String(input);
       if (url === "/v1/harnesses") return json(catalog);
+      if (url.endsWith("/credentials/detected")) return json({ credentials: [] });
       if (url.endsWith("/install?update=true")) {
         return json({
           object: "harness_install",
@@ -644,7 +800,7 @@ describe("HarnessFixDialog", () => {
     expect(
       await screen.findByText("Codex was updated but still needs to be set up on Local laptop."),
     ).toBeVisible();
-    expect(screen.getByRole("radio", { name: /Isaac/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: /Use Isaac/ })).toBeVisible();
     expect(props.onFixed).not.toHaveBeenCalled();
   });
 
@@ -652,6 +808,7 @@ describe("HarnessFixDialog", () => {
     vi.mocked(authenticatedFetch).mockImplementation(async (input) => {
       const url = String(input);
       if (url === "/v1/harnesses") return json(catalog);
+      if (url.endsWith("/credentials/detected")) return json({ credentials: [] });
       if (url.endsWith("/install?update=true")) {
         return json({
           object: "harness_install",
@@ -694,7 +851,7 @@ describe("HarnessFixDialog", () => {
     });
     const props = renderDialog();
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Use an API key or gateway URL instead" }));
+
     await user.type(screen.getByPlaceholderText("Paste an API key"), "secret");
     await user.click(screen.getAllByRole("button", { name: "Save" })[0]);
 
@@ -721,12 +878,13 @@ describe("HarnessFixDialog", () => {
     vi.mocked(authenticatedFetch).mockImplementation(async (input) => {
       const url = String(input);
       if (url === "/v1/harnesses") return json(catalog);
+      if (url.endsWith("/credentials/detected")) return json({ credentials: [] });
       if (url.endsWith("/harnesses/refresh")) return refresh;
       throw new Error(`Unexpected URL: ${url}`);
     });
     renderDialog();
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Authenticate" }));
+    await user.click(screen.getByRole("button", { name: /Use Isaac/ }));
     await user.click(screen.getByRole("button", { name: "Check again" }));
 
     expect(screen.getByRole("button", { name: "Checking…" })).toBeDisabled();
@@ -747,7 +905,7 @@ describe("HarnessFixDialog", () => {
   // TRIUNE-FULL-AUDIT-1df94df8751866
   it.skip("includes reversed native aliases in credential families", async () => {
     renderDialog({ harness: "native-codex", harnessLabel: "Codex" });
-    expect(screen.getByRole("radio", { name: /Isaac/ })).toBeVisible();
-    expect(screen.getByRole("radio", { name: /Personal subscription/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: /Use Isaac/ })).toBeVisible();
+    expect(screen.getByText("Sign in with your subscription")).toBeVisible();
   });
 });

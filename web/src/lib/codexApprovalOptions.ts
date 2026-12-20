@@ -1,34 +1,20 @@
+// Modified for Triune.
 // Create-time Codex approvals include an explicit full-bypass option in the
 // composer's permission picker, separate from runtime approval presets.
 //
-// SCOPE: create-time only. A running codex session switches approval through
-// Codex's `/permissions` popup, which has no bypass row (bypass is a launch
-// flag) — see `@/lib/codexApprovalMode`. So the running-session picker keeps the
-// runtime presets (no bypass); this module never widens that surface, and
-// nothing here auto-enables bypass.
+// Running sessions use the native next-turn settings RPC without bypass.
 
 import {
   CODEX_NATIVE_APPROVAL_MODES,
   CODEX_NATIVE_BYPASS_APPROVAL_OPTION,
   CODEX_NATIVE_BYPASS_APPROVAL_VALUE,
   CODEX_NATIVE_DEFAULT_APPROVAL_MODE,
+  type NativeHarnessMode,
 } from "@/lib/nativeHarnessModes";
 
-/** A `{ value, label }` option, matching the composer permission picker's prop. */
-export interface CodexApprovalOption {
-  value: string;
-  label: string;
-}
-
-/**
- * The Codex approval options for a CREATE-time picker: the standard presets
- * plus the bypass entry. `{ value, label }` only — the picker renders them and
- * has no need for the CLI-flag `args`.
- */
-export function codexCreateApprovalOptions(): CodexApprovalOption[] {
-  return [...CODEX_NATIVE_APPROVAL_MODES, CODEX_NATIVE_BYPASS_APPROVAL_OPTION].map(
-    ({ value, label }) => ({ value, label }),
-  );
+/** Each selected row also supplies the create request's launch arguments. */
+export function codexCreateApprovalOptions(): NativeHarnessMode[] {
+  return [...CODEX_NATIVE_APPROVAL_MODES, CODEX_NATIVE_BYPASS_APPROVAL_OPTION];
 }
 
 /**

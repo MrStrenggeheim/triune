@@ -104,8 +104,8 @@ interface TerminalClipboardRequest {
 
 interface TerminalViewProps {
   workspaceId?: string;
-  /** Selected host for an explicit, one-shot Claude sign-in terminal. */
-  claudeSignInHostId?: string;
+  /** One-shot sign-in on the selected host, never a session shell. */
+  signIn?: { hostId: string; harness: string };
   /** Session/conversation identifier, e.g. ``"conv_abc123"``. */
   sessionId: string;
   /** Opaque terminal resource id, e.g. ``"terminal_bash_s1"``. */
@@ -165,7 +165,7 @@ interface TerminalViewProps {
 
 export function TerminalView({
   workspaceId,
-  claudeSignInHostId,
+  signIn,
   sessionId,
   terminalId,
   readOnly: requestedReadOnly = false,
@@ -179,6 +179,8 @@ export function TerminalView({
   focusOnConnect = active,
   directAttachUrl,
 }: TerminalViewProps) {
+  const signInHostId = signIn?.hostId;
+  const signInHarness = signIn?.harness;
   const workspaceSwitching = useConversationEntryState(sessionId).workspaceSwitching;
   const readOnly = requestedReadOnly || (!workspaceId && workspaceSwitching);
   const openFile = useFileViewer();
@@ -582,9 +584,10 @@ export function TerminalView({
           const h = getSessionHost(sessionId);
           return h && (!isDatabricksWorkspace() || !isHostKeyless(h)) ? h : undefined;
         })();
-        const signInPath = claudeSignInHostId
-          ? `/v1/hosts/${encodeURIComponent(claudeSignInHostId)}/harnesses/claude/login${isHostRoutingEnabled() ? `?omnigent_slice_key=${encodeURIComponent(claudeSignInHostId)}` : ""}`
-          : null;
+        const signInPath =
+          signInHostId && signInHarness
+            ? `/v1/hosts/${encodeURIComponent(signInHostId)}/harnesses/${encodeURIComponent(signInHarness)}/login${isHostRoutingEnabled() ? `?omnigent_slice_key=${encodeURIComponent(signInHostId)}` : ""}`
+            : null;
         const relayUrl = signInPath
           ? resolveWebSocketUrl(signInPath)
           : workspaceId
@@ -592,7 +595,8 @@ export function TerminalView({
                 `/v1/workbench-workspaces/${encodeURIComponent(workspaceId)}/terminals/${encodeURIComponent(terminalId)}/attach${readOnly ? "?read_only=true" : ""}`,
               )
             : buildAttachUrl(sessionId, terminalId, readOnly, computedHostId);
-        const directUrl = directAttachUrl ? withAttachParams(directAttachUrl, readOnly) : undefined;
+        const directUrl =
+          !signInPath && directAttachUrl ? withAttachParams(directAttachUrl, readOnly) : undefined;
         // Never keep the user waiting on the direct path: this resolves
         // direct only when the loopback listener is already known
         // reachable; otherwise it returns the relay URL immediately.
@@ -645,7 +649,8 @@ export function TerminalView({
       notifyClipboardRequest,
       notifyFileLink,
       disposeActiveSession,
-      claudeSignInHostId,
+      signInHostId,
+      signInHarness,
     ],
   );
 
@@ -688,7 +693,7 @@ export function TerminalView({
       sessionRef.current?.focus();
       const current = stateRef.current;
       if (
-        !claudeSignInHostId &&
+        !signInHostId &&
         current.kind === "closed" &&
         isReconnectableTerminalClose(current.code)
       ) {
@@ -698,7 +703,7 @@ export function TerminalView({
       }
     }
     wasActiveRef.current = active;
-  }, [active, disposeActiveSession, claudeSignInHostId]);
+  }, [active, disposeActiveSession, signInHostId]);
 
   // Push code-font changes (Settings → Appearance) into the live session the
   // same way — xterm is a fixed-pixel widget, so it can't follow a CSS variable
@@ -727,7 +732,7 @@ export function TerminalView({
     }
     // "connecting" (a re-dial in flight) keeps the pending flag;
     // "error" is transient and always followed by a close event.
-    if (state.kind !== "closed" || claudeSignInHostId) return;
+    if (state.kind !== "closed" || signInHostId) return;
     // Wrong-replica close (4400): the keyed request reached the wrong replica.
     // Mark the host keyless so the next dial skips the key, and re-dial
     // immediately without backoff (the correct route is one handshake away).
@@ -787,7 +792,7 @@ export function TerminalView({
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [state, disposeActiveSession, sessionId, claudeSignInHostId]);
+  }, [state, disposeActiveSession, sessionId, signInHostId]);
 
   // `isolate` scopes the status overlay's z-index to this surface so it
   // can't paint over body-portaled UI such as the header's session menu.

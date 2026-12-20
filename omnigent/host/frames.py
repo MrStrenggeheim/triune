@@ -76,11 +76,15 @@ CAP_REFRESH_HARNESSES = "refresh_harnesses"
 CAP_MCP_REGISTRY = "mcp_registry"
 CAP_WORKBENCH_TERMINALS = "workbench_terminals"
 CAP_CLAUDE_LOGIN_TERMINAL = "claude_login_terminal"
+CAP_HARNESS_LOGIN_TERMINAL = "harness_login_terminal"
+CAP_VENDOR_INSTALLERS = "vendor_installers"
 
 # Every capability THIS build supports; reported verbatim in the hello frame.
 HOST_CAPABILITIES: list[str] = [
     CAP_WORKBENCH_TERMINALS,
     CAP_CLAUDE_LOGIN_TERMINAL,
+    CAP_HARNESS_LOGIN_TERMINAL,
+    CAP_VENDOR_INSTALLERS,
     CAP_CODEX_SIDE_CHAT,
     CAP_FILESYSTEM_ATTACHMENTS,
     CAP_FILESYSTEM_ATTACHMENT_DELIVERY,
@@ -784,12 +788,8 @@ class HostInstallHarnessFrame:
     """Server → host: install a harness CLI on the host.
 
     Backs ``POST /v1/hosts/{id}/harnesses/{harness}/install``, used by
-    the Web UI's New Chat dialog so a user can install a missing,
-    npm-installable harness onto a connected host without dropping to a
-    terminal. The host runs the same :func:`install_harness_cli` the
-    ``omnigent setup`` wizard uses. Only allowlisted, npm-installable
-    harnesses reach this frame — the server rejects curl/brew and
-    interactive-auth harnesses before sending it.
+    Settings and New Chat. Both the server and host check the harness
+    allowlist. Only the host chooses the installer and arguments.
 
     :param request_id: Correlates the result, e.g. ``"req_install_1"``.
     :param harness: Harness identifier to install, e.g. ``"claude"`` or

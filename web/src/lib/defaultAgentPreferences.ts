@@ -1,6 +1,6 @@
 export const DEFAULT_AGENT_STORAGE_KEY = "omnigent:default-agent-id";
 
-/** Explicit browser default; independent of the composer's last-used agent. */
+/** When unset, new sessions follow the last successful launch. */
 export function readDefaultAgentId(): string | null {
   if (typeof window === "undefined") return null;
   try {

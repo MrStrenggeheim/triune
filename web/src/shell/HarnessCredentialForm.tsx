@@ -7,8 +7,7 @@ import { TooltipButton } from "@/components/ui/tooltip";
  * separated by "or", so it reads as a set of alternatives rather than one
  * primary field with the rest demoted:
  *   - adopt a credential omnigent detected on the host (only when one is found),
- *   - sign in with the harness's subscription (a copy-command — the UI can't
- *     drive browser OAuth; omitted for Pi, which has no CLI login),
+ *   - sign in with the harness's subscription, in place when supported,
  *   - use an API key,
  *   - connect a gateway (base URL + key).
  * Writing goes through {@link useStoreCredential}; on success the host's
@@ -37,6 +36,8 @@ export function HarnessCredentialForm({
   label,
   host,
   command,
+  onSignIn,
+  disabled = false,
   onDone,
 }: {
   harness: string;
@@ -45,9 +46,10 @@ export function HarnessCredentialForm({
    *  and the API call. Falls back to `harness` when not supplied. */
   label?: string;
   host: Host | undefined | null;
-  /** The server's subscription-login command (e.g. `codex login`), shown as a
-   *  copy signpost — the UI can't drive browser OAuth. `null` for Pi. */
+  /** Manual fallback for hosts without an interactive sign-in terminal. */
   command: string | null;
+  onSignIn?: () => void;
+  disabled?: boolean;
   onDone: (result: StoreCredentialResult) => void;
 }) {
   // What the user sees in toasts — the friendly name, not the canonical id.
@@ -66,13 +68,13 @@ export function HarnessCredentialForm({
   const [gatewayUrl, setGatewayUrl] = useState("");
   const [gatewayKey, setGatewayKey] = useState("");
 
-  const busy = store.isPending;
+  const busy = store.isPending || disabled;
 
   const submit = (input: StoreCredentialInput) => {
     // The form only mounts for an online host (gated by harnessAuthableOnHost),
     // so a host id is always present — but guard explicitly rather than POST to
     // a malformed `/v1/hosts//…` URL if that invariant ever changes.
-    if (!host?.host_id) return;
+    if (!host?.host_id || busy || host.status !== "online" || host.sandbox_provider) return;
     store.mutate(input, {
       onSuccess: (result) => {
         // Key the toast on the harness's REFRESHED readiness, not the mere fact
@@ -123,29 +125,37 @@ export function HarnessCredentialForm({
       ),
     });
   }
-  if (command && !apiKeyOnly) {
+  if ((command || onSignIn) && !apiKeyOnly) {
     options.push({
       id: "subscription",
       node: (
         <CredentialOption icon={<UserRound />} label="Sign in with your subscription">
-          <p className="text-sm text-muted-foreground">
-            Use your existing plan — run{" "}
-            <TooltipButton
-              type="button"
-              className="rounded bg-muted px-1 py-0.5 font-mono hover:text-foreground"
-              data-testid="harness-credential-login-copy"
-              onClick={() => {
-                void copyText(command)
-                  .then(() => showToast("Copied to clipboard."))
-                  .catch(() =>
-                    showToast("Couldn't copy — select and copy manually.", { duration: 0 }),
-                  );
-              }}
-            >
-              {command}
-            </TooltipButton>{" "}
-            on {host?.name}.
-          </p>
+          {onSignIn && (
+            <Button className="self-start" type="button" disabled={busy} onClick={onSignIn}>
+              {harness.includes("claude") ? "Sign in to Claude" : "Sign in to ChatGPT"}
+            </Button>
+          )}
+          {command && (
+            <p className="text-sm text-muted-foreground">
+              {onSignIn ? "Or run " : "Run "}
+              <TooltipButton
+                type="button"
+                aria-label="Copy login command"
+                className="max-w-full break-all rounded bg-muted px-1 py-0.5 font-mono hover:text-foreground"
+                data-testid="harness-credential-login-copy"
+                onClick={() => {
+                  void copyText(command)
+                    .then(() => showToast("Copied to clipboard."))
+                    .catch(() =>
+                      showToast("Couldn't copy — select and copy manually.", { duration: 0 }),
+                    );
+                }}
+              >
+                {command}
+              </TooltipButton>{" "}
+              on {host?.name}.
+            </p>
+          )}
         </CredentialOption>
       ),
     });
@@ -165,6 +175,7 @@ export function HarnessCredentialForm({
         >
           <Input
             type="password"
+            aria-label="API key"
             autoComplete="off"
             placeholder={apiKeyOnly ? "Paste a DeepSeek API key" : "Paste an API key"}
             value={apiKey}
@@ -203,6 +214,7 @@ export function HarnessCredentialForm({
           >
             <Input
               type="text"
+              aria-label="Gateway base URL"
               placeholder="Gateway base URL (e.g. https://openrouter.ai/api/v1)"
               value={gatewayUrl}
               onChange={(e) => setGatewayUrl(e.target.value)}
@@ -211,6 +223,7 @@ export function HarnessCredentialForm({
             <div className="flex items-center gap-2">
               <Input
                 type="password"
+                aria-label="Gateway API key"
                 autoComplete="off"
                 placeholder="Gateway API key"
                 value={gatewayKey}

@@ -3,7 +3,7 @@
   "type": "reference",
   "status": "specified",
   "title": "Keep local defaults and explicit shared preferences distinct",
-  "scope": "General Sessions, project settings, harness configuration and preference imports",
+  "scope": "Harness settings defaults, project settings, launch choices and preference imports",
   "body": "An explicit model or agent choice takes precedence over project defaults, harness-specific global defaults and remembered or harness defaults. An unavailable configured model falls back to the harness default, while an unavailable default agent is reported. Use explicit cloud save/import and conflict resolution for supported preferences and keep local values in scope.",
   "source": "feature-map/preferences.md",
   "files": [

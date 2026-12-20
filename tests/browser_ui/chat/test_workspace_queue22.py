@@ -2,6 +2,7 @@
 """Workspace chrome and notification geometry through the compiled SPA."""
 
 import io
+import re
 
 import pytest
 from PIL import Image, ImageChops
@@ -279,6 +280,7 @@ def test_harness_update_in_selected_host_header(
                     "owner": "e2e",
                     "name": "Test host",
                     "status": "online",
+                    "harness_update": True,
                     "configured_harnesses": {harness: True, "kiro-native": True},
                 }
             ]
@@ -301,7 +303,7 @@ def test_harness_update_in_selected_host_header(
     browser_contract.json(f"/v1/hosts/{host}/harnesses/{harness}/install", update, method="POST")
     for slug, name, version in [(harness, "Qwen", "1.0.0"), ("kiro-native", "Kiro", "3.2.1")]:
         page.goto(f"{chat.base_url}/settings/harnesses/{slug}")
-        title = page.get_by_role("heading", level=1, name=name)
+        title = page.get_by_role("heading", level=1, name=re.compile(rf"^{name}\b"))
         button = page.get_by_role("button", name="Update", exact=True)
         label = page.get_by_text(version, exact=True)
         expect(label).to_be_visible()

@@ -136,7 +136,7 @@ class HostWorkbenchTerminals:
         self._channel_tasks: dict[str, asyncio.Task[None]] = {}
         self._lock = asyncio.Lock()
         self._monitor: asyncio.Task[None] | None = None
-        self._claude_login_active = False
+        self._active_logins: set[str] = set()
         if path.exists():
             for raw in json.loads(path.read_text()):
                 record = ManualTerminal(**raw)
@@ -338,36 +338,38 @@ class HostWorkbenchTerminals:
             self.channels.pop(channel_id, None)
             self._channel_tasks.pop(channel_id, None)
 
-    async def attach_claude_login(
+    async def attach_harness_login(
         self,
+        harness: str,
         channel_id: str,
         send: Callable[[HostTerminalStreamFrame], Awaitable[None]],
         started: Callable[[], Awaitable[None]],
     ) -> None:
-        """Run the fixed subscription command in a private, unrecorded TTY."""
-        from omnigent.onboarding.harness_install import harness_cli_binary, harness_install_spec
-        from omnigent.onboarding.provider_config import ANTHROPIC_FAMILY
+        """Run a host-allowlisted login in a private, unrecorded TTY."""
+        from omnigent.onboarding.harness_install import UI_LOGIN_COMMANDS, ui_login_binary
 
-        if self._claude_login_active:
-            raise ValueError("Claude sign-in is already open")
-        spec = harness_install_spec(ANTHROPIC_FAMILY)
-        binary = harness_cli_binary(ANTHROPIC_FAMILY)
-        if spec is None or not spec.login_args or not binary:
-            raise FileNotFoundError("Claude CLI is not available on this host")
+        login = UI_LOGIN_COMMANDS.get(harness)
+        if login is None:
+            raise ValueError("Unsupported sign-in command")
+        if harness in self._active_logins or channel_id in self.channels:
+            raise ValueError("Sign-in is already open")
+        binary = ui_login_binary(harness)
+        if not binary:
+            raise FileNotFoundError("The sign-in CLI is not available on this host")
         channel = TerminalChannel(channel_id, send)
         self.channels[channel_id] = channel
         task = asyncio.current_task()
         if task is not None:
             self._channel_tasks[channel_id] = task
-        self._claude_login_active = True
+        self._active_logins.add(harness)
         instance: TerminalInstance | None = None
         try:
             created = create_terminal_instance(
-                "claude-login",
+                f"{harness}-login",
                 channel_id,
                 TerminalEnvSpec(
                     command=binary,
-                    args=list(spec.login_args),
+                    args=list(login.args),
                     os_env=OSEnvSpec(cwd=str(Path.home())),
                     scrollback=200,
                 ),
@@ -390,7 +392,7 @@ class HostWorkbenchTerminals:
                 if instance is not None:
                     await instance.close()
             finally:
-                self._claude_login_active = False
+                self._active_logins.discard(harness)
                 self.channels.pop(channel_id, None)
                 self._channel_tasks.pop(channel_id, None)
 

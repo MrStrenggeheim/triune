@@ -11872,12 +11872,88 @@ def config_grp() -> None:
     \b
     Subcommands:
       list   Show the effective defaults + configured credentials (by harness).
+      add-acp  Register a local stdio ACP agent.
       set    Set one or more defaults (KEY=VALUE).
       unset  Remove one or more defaults.
     """
 
 
 config_grp.add_command(_configuration_cloud)
+
+
+@config_grp.command("add-acp")
+@click.option("--model", help="Optional default model ID.")
+@click.option("--env", multiple=True, help="Host variable name to pass through. Repeat for more.")
+@click.option("--no-mcp", is_flag=True, help="Disable the Triune MCP relay for this agent.")
+@click.argument("name")
+@click.argument("command")
+def config_add_acp(
+    name: str, command: str, model: str | None, env: tuple[str, ...], no_mcp: bool
+) -> None:
+    """Register a trusted stdio ACP agent in the user config without launching it.
+
+    Quote COMMAND as one string including arguments. Keep credentials out of
+    the command. The agent runs directly, without a shell, when selected.
+
+    Example: triune config add-acp -- 'Gemini CLI' 'gemini --acp'
+    """
+    import shlex
+
+    from omnigent.acp_cli_harnesses import ACP_CLI_HARNESSES
+    from omnigent.native.native_coding_agents import native_coding_agent_for_agent_name
+    from omnigent.onboarding.acp_auth import acp_agents, slugify
+
+    name, command = name.strip(), command.strip()
+    if (
+        not name
+        or not command
+        or any(not value.isprintable() for value in (name, command, model or ""))
+    ):
+        raise click.ClickException("Enter a name and command using single-line text.")
+    try:
+        argv = shlex.split(command)
+    except ValueError as exc:
+        raise click.ClickException(f"Invalid ACP command: {exc}") from None
+    if not argv or not argv[0].strip():
+        raise click.ClickException("Enter the ACP executable and its arguments.")
+    if any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key) for key in env):
+        raise click.ClickException("Use --env with a variable name only. Omit its value.")
+
+    slug = slugify(name)
+    try:
+        config = _load_global_config()
+    except yaml.YAMLError:
+        raise click.ClickException("Repair the YAML in the user config first.") from None
+    if not isinstance(config, dict):
+        raise click.ClickException("The user config must be a mapping.")
+    block = config.get("acp", {})
+    if not isinstance(block, dict) or not isinstance(block.get("agents", []), list):
+        raise click.ClickException("Repair the acp.agents list in the user config first.")
+    try:
+        existing = acp_agents(config)
+    except ValueError:
+        raise click.ClickException("Repair the existing ACP agent settings first.") from None
+    # Startup keys picker rows by slug. Never replace a seeded agent or let
+    # ordering-dependent suffixes select a different command on a remote host.
+    if (
+        slug in {"ui", "polly", "debby", "nessie", "kimi", "kimi-code"}
+        or slug in ACP_CLI_HARNESSES
+        or native_coding_agent_for_agent_name(slug)
+        or any(agent.slug == slug for agent in existing)
+    ):
+        raise click.ClickException(f"Agent ID '{slug}' is unavailable. Choose another name.")
+
+    entry: dict[str, object] = {"name": name, "command": command}
+    if model and model.strip():
+        entry["model"] = model.strip()
+    if env:
+        entry["env_passthrough"] = list(dict.fromkeys(env))
+    if no_mcp:
+        entry["omnigent_mcp"] = False
+    agents = [*block.get("agents", []), entry]
+    _save_global_config({"acp": {"agents": agents}}, deep_merge_keys=("acp",))
+    path = _display_config_path(_effective_global_config_path())
+    click.echo(f"Registered acp:{slug} in {path}.")
 
 
 @config_grp.command("list")

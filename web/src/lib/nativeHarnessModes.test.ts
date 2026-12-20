@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { describe, expect, it } from "vitest";
 
 import { canonicalNativeHarness, permissionModeConcept } from "./nativeHarnessModes";
@@ -7,9 +8,15 @@ describe("permissionModeConcept", () => {
     expect(permissionModeConcept("claude-native", "default")).toBe("manual");
     expect(permissionModeConcept("claude-native", "plan")).toBe("read-only");
     expect(permissionModeConcept("codex-native", "default")).toBe("automatic");
+    expect(permissionModeConcept("codex-native", "ask-for-approval")).toBe("manual");
+    expect(permissionModeConcept("codex-native", "approve-for-me")).toBe("automatic");
     expect(permissionModeConcept("codex-native", "read-only")).toBe("read-only");
     expect(permissionModeConcept("codex-native", "full-access")).toBe("full-access");
     expect(permissionModeConcept("codex-native", "bypass")).toBe("full-access");
+    expect(permissionModeConcept("devin-native", "normal")).toBe("manual");
+    expect(permissionModeConcept("devin-native", "accept-edits")).toBe("edit-automatic");
+    expect(permissionModeConcept("devin-native", "smart")).toBe("automatic");
+    expect(permissionModeConcept("devin-native", "dangerous")).toBe("full-access");
   });
 
   it("supports native harness aliases", () => {

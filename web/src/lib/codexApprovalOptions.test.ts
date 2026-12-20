@@ -1,5 +1,7 @@
+// Modified for Triune.
 import { describe, expect, it } from "vitest";
 
+import { CODEX_NATIVE_RUNTIME_APPROVAL_PRESETS } from "@/lib/codexApprovalMode";
 import {
   applyCodexApprovalSelection,
   codexApprovalSelectionValue,
@@ -11,20 +13,15 @@ import {
 } from "@/lib/nativeHarnessModes";
 
 describe("codexCreateApprovalOptions", () => {
-  it("includes the bypass entry as the 4th create-time option", () => {
-    const values = codexCreateApprovalOptions().map((o) => o.value);
-    expect(values).toEqual([
+  it("offers the same explicit presets as chat alongside launch-only default and bypass", () => {
+    const options = codexCreateApprovalOptions();
+    expect(options.filter((option) => !option.args.length).map((option) => option.value)).toEqual([
       "default",
-      "full-access",
-      "read-only",
       CODEX_NATIVE_BYPASS_APPROVAL_VALUE,
     ]);
-  });
-
-  it("exposes only { value, label } (no CLI args leak into the picker)", () => {
-    for (const option of codexCreateApprovalOptions()) {
-      expect(Object.keys(option).sort()).toEqual(["label", "value"]);
-    }
+    expect(options.filter((option) => option.args.length)).toMatchObject(
+      CODEX_NATIVE_RUNTIME_APPROVAL_PRESETS,
+    );
   });
 });
 

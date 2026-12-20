@@ -31,7 +31,7 @@ describe("agentPreferences", () => {
   });
 
   // TRIUNE-FULL-AUDIT-4aba49e4bcf551
-  it.skip("never throws when storage is inaccessible", () => {
+  it("reports failed writes and tolerates inaccessible storage", () => {
     // Private-mode / quota failures surface as throws from the Storage API.
     // Both helpers must swallow them — a broken preference must not break
     // session creation.
@@ -41,7 +41,7 @@ describe("agentPreferences", () => {
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("access denied");
     });
-    expect(() => writeLastAgentId("ag_x")).not.toThrow();
+    expect(writeLastAgentId("ag_x")).toBe(false);
     expect(readLastAgentId()).toBeNull();
   });
 });

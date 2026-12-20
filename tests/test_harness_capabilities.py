@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Guard tests for the declarative harness capability model.
 
 Capabilities are declared per harness in ``_BUILTIN_CONTRIBUTION.capabilities``.
@@ -247,7 +248,8 @@ def test_catalog_rows_carry_setup_steps() -> None:
     # subscription option still carries the `codex login` command.
     codex = rows["codex"]["setup_steps"]
     assert [s["action"] for s in codex] == ["install", "auth"]
-    assert codex[1]["command"] == "codex login"
+    assert codex[1]["command"] == "codex login --device-auth"
+    assert codex[1]["login_harness"] == "codex"
 
 
 def test_setup_steps_by_spelling_covers_native_and_installable_ids() -> None:

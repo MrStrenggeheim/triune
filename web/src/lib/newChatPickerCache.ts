@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { readRecentWorkspaces } from "@/hooks/useRecentWorkspaces";
 import { readLastAgentId } from "./agentPreferences";
+import { readDefaultAgentId } from "./defaultAgentPreferences";
+import { readDefaultModel } from "./defaultModelPreferences";
 import { readDefaultBaseBranch } from "./baseBranchPreferences";
 import { readLastHarness } from "./harnessPreferences";
 import { getOmnigentServerIdentity } from "./host";
@@ -90,9 +92,13 @@ export function getNewChatPickerCacheKey(project?: string, userId?: string | nul
 function preferenceSignature(preview: { agent: NewChatPickerPreview["agent"] }): string {
   const harness =
     nativeCodingAgentForAvailableAgent(preview.agent)?.harness ?? preview.agent.harness;
+  const defaultAgentId = readDefaultAgentId();
+  const preferredAgentId = defaultAgentId ?? readLastAgentId();
   return JSON.stringify([
-    readLastAgentId(),
-    readLastHarness(readLastAgentId()),
+    defaultAgentId,
+    preferredAgentId,
+    readLastHarness(preferredAgentId),
+    readDefaultModel(harness),
     readLastHostChoice(),
     readLastSandboxProvider(),
     Object.entries(readHarnessOptions(harness)).sort(([a], [b]) => a.localeCompare(b)),

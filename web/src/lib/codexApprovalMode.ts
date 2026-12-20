@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Last native-observed permission configuration for subsequent Codex turns.
 export interface CodexRuntimeApprovalPreset {
   value: string;
@@ -12,7 +13,7 @@ export const CODEX_NATIVE_APPROVAL_MODE_LABEL_KEY =
 /**
  * Built-in future-turn presets; the runner checks native profile availability.
  */
-export const CODEX_NATIVE_RUNTIME_APPROVAL_PRESETS: CodexRuntimeApprovalPreset[] = [
+export const CODEX_NATIVE_RUNTIME_APPROVAL_PRESETS = [
   {
     value: "ask-for-approval",
     label: "Ask for approval",
@@ -33,7 +34,7 @@ export const CODEX_NATIVE_RUNTIME_APPROVAL_PRESETS: CodexRuntimeApprovalPreset[]
     label: "Read Only",
     description: "Read files only; approval required for changes",
   },
-];
+] as const satisfies readonly CodexRuntimeApprovalPreset[];
 
 // Read Only is also a structured native permission profile.
 const CODEX_NATIVE_READ_ONLY_LABEL = "Read Only";

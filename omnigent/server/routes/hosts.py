@@ -40,8 +40,10 @@ from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.harness_aliases import canonicalize_harness
 from omnigent.host.frames import (
     CAP_CLAUDE_LOGIN_TERMINAL,
+    CAP_HARNESS_LOGIN_TERMINAL,
     CAP_HARNESS_UPDATE,
     CAP_REFRESH_HARNESSES,
+    CAP_VENDOR_INSTALLERS,
     HARNESS_NOT_CONFIGURED_ERROR_CODE,
     WORKSPACE_MISSING_ERROR_CODE,
     HostCreateDirFrame,
@@ -58,6 +60,8 @@ from omnigent.host.frames import (
     workspace_missing_message,
 )
 from omnigent.onboarding.harness_install import (
+    UI_LOGIN_COMMANDS,
+    VENDOR_INSTALL_KEYS,
     ui_credential_configurable_harnesses,
     ui_install_key,
     ui_installable_harnesses,
@@ -82,7 +86,7 @@ from omnigent.server.routes.workbench_terminals import relay_host_terminal
 from omnigent.server.schemas import SessionGitOptions
 from omnigent.server.workbench_terminal_service import request_host_terminal
 from omnigent.stores import AgentStore, ConversationStore
-from omnigent.stores.host_store import HostStore, host_is_live
+from omnigent.stores.host_store import Host, HostStore, host_is_live
 from omnigent.stores.permission_store import PermissionStore
 
 _logger = logging.getLogger(__name__)
@@ -665,6 +669,28 @@ def create_hosts_router(
     flags = feature_flags or resolve_feature_flags()
     router = APIRouter()
 
+    def setup_capabilities(host: Host, conn: HostConnection | None) -> dict[str, Any]:
+        """Only advertise actions this connection can serve for its current owner."""
+        if (
+            not flags.enabled(Feature.HARNESS_INSTALL)
+            or host.sandbox_provider
+            or conn is None
+            or conn.owner not in {None, host.user_id}
+            or conn.account_generation != host.account_generation
+        ):
+            return {"login_harnesses": [], "vendor_installers": False, "harness_update": False}
+        capabilities = conn.hello.capabilities
+        return {
+            "login_harnesses": [
+                slug
+                for slug in UI_LOGIN_COMMANDS
+                if (CAP_CLAUDE_LOGIN_TERMINAL if slug == "claude" else CAP_HARNESS_LOGIN_TERMINAL)
+                in capabilities
+            ],
+            "vendor_installers": CAP_VENDOR_INSTALLERS in capabilities,
+            "harness_update": CAP_HARNESS_UPDATE in capabilities,
+        }
+
     @router.get("/hosts")
     async def list_hosts(request: Request) -> dict[str, list[dict[str, Any]]]:
         """List all hosts owned by the authenticated user.
@@ -720,6 +746,7 @@ def create_hosts_router(
                     # gateway-backed".
                     "gateway_inference": host_registry.gateway_inference(host.host_id),
                     "interactive_shells": host_registry.interactive_shells(host.host_id),
+                    **setup_capabilities(host, host_registry.get(host.host_id)),
                 }
             )
         return {"hosts": result}
@@ -763,6 +790,7 @@ def create_hosts_router(
             # memory, so ``None`` is "no report on this replica yet".
             "gateway_inference": host_registry.gateway_inference(host.host_id),
             "interactive_shells": host_registry.interactive_shells(host.host_id),
+            **setup_capabilities(host, host_registry.get(host.host_id)),
             "runners": [],
         }
 
@@ -1454,10 +1482,10 @@ def create_hosts_router(
             "path": result.get("path"),
         }
 
-    @router.websocket("/hosts/{host_id}/harnesses/claude/login")
-    async def claude_login_terminal(websocket: WebSocket, host_id: str) -> None:
-        """Open an owner-only interactive Claude sign-in on the selected host."""
-        if not flags.enabled(Feature.HARNESS_INSTALL):
+    @router.websocket("/hosts/{host_id}/harnesses/{harness}/login")
+    async def harness_login_terminal(websocket: WebSocket, host_id: str, harness: str) -> None:
+        """Open an owner-only interactive sign-in on the selected host."""
+        if not flags.enabled(Feature.HARNESS_INSTALL) or harness not in UI_LOGIN_COMMANDS:
             await websocket.close(code=4404)
             return
         try:
@@ -1473,7 +1501,7 @@ def create_hosts_router(
             await websocket.close(code=4403)
             return
         conn = host_registry.get(host.host_id)
-        if conn is None or CAP_CLAUDE_LOGIN_TERMINAL not in conn.hello.capabilities:
+        if conn is None:
             await websocket.close(code=4404)
             return
         if (
@@ -1482,17 +1510,24 @@ def create_hosts_router(
         ):
             await websocket.close(code=4403)
             return
+        if harness not in setup_capabilities(host, conn)["login_harnesses"]:
+            await websocket.close(code=4404)
+            return
 
         async def open_login(channel_id: str) -> None:
+            # Keep the existing Claude operation compatible with older hosts.
+            params: dict[str, object] = {"channel_id": channel_id}
+            if harness != "claude":
+                params["harness"] = harness
             await request_host_terminal(
                 host_registry,
                 conn,
                 HostTerminalRequestFrame(
                     uuid.uuid4().hex,
-                    "claude-login",
+                    f"{harness}-login",
                     "~",
-                    "claude_login",
-                    {"channel_id": channel_id},
+                    "claude_login" if harness == "claude" else "harness_login",
+                    params,
                 ),
             )
 
@@ -1552,14 +1587,13 @@ def create_hosts_router(
         update: bool = False,
     ) -> dict[str, Any]:
         """
-        Install a missing, npm-installable harness CLI onto a host.
+        Install or update an allowlisted harness CLI on a host.
 
         Backs the Web UI's New Chat dialog "Install" action so a user can
         install a harness the connected host is missing without dropping to a
         terminal. Owner-scoped like the other host actions: only the host owner
-        may install onto it. Scoped to the UI-installable allowlist (claude,
-        codex, pi, opencode, qwen) — curl/brew and interactive-auth harnesses
-        are refused. The whole route is gated behind
+        may install onto it. The host resolves the installer from a built-in
+        key and never accepts a command from the client. The route is gated behind
         ``harness_install`` in ``OMNIGENT_FEATURES`` (default off): when
         disabled it returns 404 so the feature is invisible until opted in.
 
@@ -1622,10 +1656,15 @@ def create_hosts_router(
         # cancelled (client disconnect) mid-install, the shared task keeps
         # running to completion and stays in the map, so a follow-up request
         # coalesces onto it instead of starting a second npm install.
-        if update and CAP_HARNESS_UPDATE not in conn.hello.capabilities:
+        if update and not setup_capabilities(host, conn)["harness_update"]:
             raise HTTPException(409, "update the host to update installed harnesses")
 
         install_key = ui_install_key(harness) or harness
+        if (
+            install_key in VENDOR_INSTALL_KEYS
+            and not setup_capabilities(host, conn)["vendor_installers"]
+        ):
+            raise HTTPException(409, "This host does not support managed vendor installs.")
         update_key = f"update:{install_key}"
         if update and (installing := conn.inflight_installs.get(install_key)) is not None:
             await asyncio.shield(installing)

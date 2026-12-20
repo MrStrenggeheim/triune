@@ -152,6 +152,7 @@ vi.mock("@/hooks/useHosts", () => ({
     ],
   })),
   useInstallHarness: vi.fn(() => ({ mutate: vi.fn(), isPending: false })),
+  useRefreshHarnesses: vi.fn(() => ({ mutate: vi.fn(), isPending: false })),
   useInstallingHarnesses: vi.fn(() => new Set<string>()),
 }));
 vi.mock("@/hooks/useAvailableAgents", () => ({
@@ -2081,7 +2082,7 @@ describe("NewChatLandingScreen create flow", () => {
     expect(screen.queryByTestId("new-chat-landing-permission-option-bypass")).toBeNull();
   });
 
-  it("posts no launch args for opencode-native, even after a codex full-access pick", async () => {
+  it.each(["full-access", "bypass"])("clears Codex %s when switching to OpenCode", async (mode) => {
     // OpenCode declares no mode capability (no permission picker) — `opencode
     // attach` has no permission/sandbox CLI flag, and emitting Codex's
     // `--sandbox`/`--ask-for-approval` presets is exactly what crashed the TUI.
@@ -2098,11 +2099,12 @@ describe("NewChatLandingScreen create flow", () => {
 
     renderLanding();
     await waitForWorkspaceSeed();
-    pickPermissionOption("full-access");
+    pickPermissionOption(mode);
 
     // Switch to OpenCode by clicking its row. It has no mode knobs, so no gear
     // shows for it — its launch posts no terminal_launch_args.
     selectAgent("ag_opencode");
+    expect(screen.queryByTestId("new-chat-landing-permission-chip")).toBeNull();
 
     typeMessage("go");
     fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
@@ -2110,6 +2112,38 @@ describe("NewChatLandingScreen create flow", () => {
     const [, init] = vi.mocked(authenticatedFetch).mock.calls[0] as [string, RequestInit];
     const body = JSON.parse(init.body as string);
     expect(body.labels?.["omnigent.wrapper"]).toBe("opencode-native-ui");
+    expect(body.labels?.["omnigent.codex_native.bypass_sandbox"]).toBeUndefined();
+    expect(body.terminal_launch_args).toBeUndefined();
+  });
+
+  it("keeps a custom ACP selection free of the previous native approval mode", async () => {
+    setAgents([
+      agent({ id: "ag_codex", name: "codex-native-ui", display_name: "Codex" }),
+      agent({
+        id: "ag_acp",
+        name: "custom",
+        display_name: "Custom",
+        harness: "acp:custom",
+        acpHarness: true,
+      }),
+    ]);
+    vi.mocked(authenticatedFetch).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ id: "conv_acp" }),
+    } as unknown as Response);
+    renderLanding();
+    await waitForWorkspaceSeed();
+    pickPermissionOption("bypass");
+    selectAgent("ag_acp");
+    expect(screen.queryByTestId("new-chat-landing-permission-chip")).toBeNull();
+    typeMessage("go");
+    fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
+    await waitFor(() => expect(authenticatedFetch).toHaveBeenCalledTimes(1));
+    const [, init] = vi.mocked(authenticatedFetch).mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(init.body as string);
+    expect(body.agent_id).toBe("ag_acp");
+    expect(body.labels?.["omnigent.wrapper"]).toBeUndefined();
+    expect(body.labels?.["omnigent.codex_native.bypass_sandbox"]).toBeUndefined();
     expect(body.terminal_launch_args).toBeUndefined();
   });
 
@@ -2925,7 +2959,7 @@ describe("NewChatLandingScreen create flow", () => {
     expect(navigateMock).not.toHaveBeenCalled();
   });
 
-  it("remembers the picked agent and preselects it on the next visit", async () => {
+  it("remembers the launched agent and preselects it on the next visit", async () => {
     setAgents([agent(), agent({ id: "ag_two", name: "second_agent", display_name: "Second" })]);
 
     renderLanding();
@@ -2935,14 +2969,21 @@ describe("NewChatLandingScreen create flow", () => {
     fireEvent.pointerDown(screen.getByTestId("new-chat-landing-agent-select"), { button: 0 });
     fireEvent.click(screen.getByTestId("new-chat-landing-custom-agents"));
     fireEvent.click(screen.getByTestId("new-chat-landing-agent-ag_two"));
-    // The explicit pick persists immediately — no session has to be created
-    // for the preference to stick.
-    expect(localStorage.getItem("omnigent:last-agent-id")).toBe("ag_two");
+    expect(localStorage.getItem("omnigent:last-agent-id")).toBeNull();
+    vi.mocked(authenticatedFetch).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ id: "conv_first" }),
+    } as unknown as Response);
+    typeMessage("first");
+    fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
+    await waitFor(() => expect(localStorage.getItem("omnigent:last-agent-id")).toBe("ag_two"));
 
     // A fresh mount (the "next visit") must start on the remembered agent:
     // submitting without touching the picker posts ag_two, not the
     // catalog-default ag_hello.
     cleanup();
+    resetLandingDraft();
+    vi.mocked(authenticatedFetch).mockClear();
     vi.mocked(authenticatedFetch).mockResolvedValueOnce({
       ok: true,
       json: async () => ({ id: "conv_new" }),

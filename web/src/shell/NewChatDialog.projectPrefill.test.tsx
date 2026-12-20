@@ -36,7 +36,10 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import type { ReactNode } from "react";
 
 import { authenticatedFetch } from "@/lib/identity";
+import { readLastAgentId, writeLastAgentId } from "@/lib/agentPreferences";
 import { readDefaultAgentId, writeDefaultAgentId } from "@/lib/defaultAgentPreferences";
+import { writeDefaultModel } from "@/lib/defaultModelPreferences";
+import { NATIVE_CODING_AGENTS } from "@/lib/nativeCodingAgents";
 import type { Host } from "@/hooks/useHosts";
 import { useHostModelOptions, useHosts } from "@/hooks/useHosts";
 import type { AvailableAgent } from "@/hooks/useAvailableAgents";
@@ -82,6 +85,7 @@ vi.mock("@/hooks/useHosts", () => ({
   useHosts: vi.fn(),
   useHostModelOptions: vi.fn(() => ({ data: [] })),
   useInstallHarness: vi.fn(() => ({ mutate: vi.fn(), isPending: false })),
+  useRefreshHarnesses: vi.fn(() => ({ mutate: vi.fn(), isPending: false })),
   useInstallingHarnesses: vi.fn(() => new Set<string>()),
 }));
 vi.mock("@/hooks/useAvailableAgents", () => ({
@@ -358,8 +362,59 @@ afterEach(() => {
 });
 
 describe("NewChatLandingScreen project prefill", () => {
+  it.each(NATIVE_CODING_AGENTS)(
+    "applies only launchable model defaults for $harness",
+    async ({ harness, agentName, displayName }) => {
+      searchParams = new URLSearchParams("");
+      vi.mocked(useAvailableAgents).mockReturnValue({
+        data: [agent({ name: agentName, display_name: displayName, harness })],
+      } as ReturnType<typeof useAvailableAgents>);
+      vi.mocked(useHostModelOptions).mockReturnValue({
+        data: [{ id: "model-a" }, { id: "model-b" }],
+      } as ReturnType<typeof useHostModelOptions>);
+      for (const spec of NATIVE_CODING_AGENTS) {
+        writeDefaultModel(spec.harness, spec.harness === harness ? "model-a" : "model-b");
+      }
+      renderLanding();
+      const body = await submitAndReadBody();
+      const supported = ["claude-native", "codex-native", "pi-native", "devin-native"];
+      expect(body.model_override).toBe(supported.includes(harness) ? "model-a" : undefined);
+    },
+  );
+
+  it("advances Last used only after a successful create, including an explicit override", async () => {
+    searchParams = new URLSearchParams("");
+    writeLastAgentId("ag_other");
+    const { unmount } = renderLanding();
+    expect(screen.getByTestId("new-chat-landing-agent-select")).toHaveTextContent("Other");
+    selectAgent("ag_hello");
+    expect(readLastAgentId()).toBe("ag_other");
+    vi.mocked(authenticatedFetch).mockRejectedValueOnce(new Error("offline"));
+    fireEvent.change(screen.getByTestId("new-chat-landing-input"), { target: { value: "hi" } });
+    fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
+    await screen.findByText(/Couldn't reach the server/);
+    expect(readLastAgentId()).toBe("ag_other");
+    vi.mocked(authenticatedFetch).mockClear();
+    expect((await submitAndReadBody()).agent_id).toBe("ag_hello");
+    await waitFor(() => expect(readLastAgentId()).toBe("ag_hello"));
+    unmount();
+    resetLandingDraft();
+    renderLanding();
+    expect(screen.getByTestId("new-chat-landing-agent-select")).toHaveTextContent("Hello World");
+  });
+
+  it("keeps the project's agent ahead of Last used", async () => {
+    writeLastAgentId("ag_other");
+    setProjectConfig({ agent_id: "ag_hello" });
+    renderLanding();
+    const body = await submitAndReadBody();
+    expect(body.project_id).toBe("proj_alpha");
+    expect(body.agent_id).toBeUndefined();
+    await waitFor(() => expect(readLastAgentId()).toBe("ag_hello"));
+  });
+
   // TRIUNE-FULL-AUDIT-25ab188255c048
-  it.skip("uses the global agent ahead of the remembered agent on a plain visit", async () => {
+  it("uses the global agent ahead of the remembered agent on a plain visit", async () => {
     searchParams = new URLSearchParams("");
     localStorage.setItem("omnigent:last-agent-id", "ag_hello");
     writeDefaultAgentId("ag_other");
@@ -371,7 +426,7 @@ describe("NewChatLandingScreen project prefill", () => {
   });
 
   // TRIUNE-FULL-AUDIT-0455e6bb8625b9
-  it.skip("uses a project's agent ahead of the global default", async () => {
+  it("uses a project's agent ahead of the global default", async () => {
     writeDefaultAgentId("ag_other");
     setProjectConfig({ agent_id: "ag_hello" });
     renderLanding();
@@ -387,7 +442,7 @@ describe("NewChatLandingScreen project prefill", () => {
   });
 
   // TRIUNE-FULL-AUDIT-f29dc3b1df8268
-  it.skip("uses the global agent when the project leaves its agent unset", async () => {
+  it("uses the global agent when the project leaves its agent unset", async () => {
     localStorage.setItem("omnigent:last-agent-id", "ag_hello");
     writeDefaultAgentId("ag_other");
     renderLanding();
@@ -396,17 +451,19 @@ describe("NewChatLandingScreen project prefill", () => {
   });
 
   // TRIUNE-FULL-AUDIT-c5467eacda8bf8
-  it.skip("keeps an explicit pick ahead of project and global defaults", async () => {
+  it("keeps an explicit pick ahead of project and global defaults", async () => {
     writeDefaultAgentId("ag_other");
     setProjectConfig({ agent_id: "ag_other" });
     renderLanding();
     selectAgent("ag_hello");
     const body = await submitAndReadBody();
     expect(body.agent_id).toBe("ag_hello");
+    expect(readDefaultAgentId()).toBe("ag_other");
+    await waitFor(() => expect(readLastAgentId()).toBe("ag_hello"));
   });
 
   // TRIUNE-FULL-AUDIT-742b1234e22ea8
-  it.skip("preserves an explicit agent when the same project's defaults refresh", async () => {
+  it("preserves an explicit agent when the same project's defaults refresh", async () => {
     writeDefaultAgentId("ag_other");
     const { rerender } = renderLanding();
     selectAgent("ag_hello");
@@ -417,7 +474,7 @@ describe("NewChatLandingScreen project prefill", () => {
   });
 
   // TRIUNE-FULL-AUDIT-b44b230757a7b4
-  it.skip("requires an explicit replacement when the global default is unavailable", async () => {
+  it("requires an explicit replacement when the global default is unavailable", async () => {
     searchParams = new URLSearchParams("");
     writeDefaultAgentId("missing-agent");
     renderLanding();
@@ -432,7 +489,7 @@ describe("NewChatLandingScreen project prefill", () => {
   });
 
   // TRIUNE-FULL-AUDIT-242c18e1eebbe0
-  it.skip("waits for a pinned global default to resolve beyond the placeholder catalog", async () => {
+  it("waits for a pinned global default to resolve beyond the placeholder catalog", async () => {
     searchParams = new URLSearchParams("");
     writeDefaultAgentId("ag_other");
     vi.mocked(useAvailableAgents).mockReturnValue({
@@ -448,7 +505,7 @@ describe("NewChatLandingScreen project prefill", () => {
   });
 
   // TRIUNE-FULL-AUDIT-10d8b9f2bca211
-  it.skip("refreshes an implicit draft agent after the global default changes in Settings", async () => {
+  it("refreshes an implicit draft agent after the global default changes in Settings", async () => {
     searchParams = new URLSearchParams("");
     writeDefaultAgentId("ag_hello");
     const { unmount } = renderLanding();
@@ -460,7 +517,7 @@ describe("NewChatLandingScreen project prefill", () => {
   });
 
   // TRIUNE-FULL-AUDIT-679884179b9383
-  it.skip("preserves an explicit draft pick over the global default after a remount", async () => {
+  it("preserves an explicit draft pick over the global default after a remount", async () => {
     searchParams = new URLSearchParams("");
     writeDefaultAgentId("ag_other");
     const { unmount } = renderLanding();
@@ -1045,7 +1102,7 @@ describe("NewChatLandingScreen project prefill", () => {
   });
 
   // TRIUNE-FULL-AUDIT-a6a64d66821478
-  it.skip.each([
+  it.each([
     { global: "opus", project: undefined, expected: "opus" },
     { global: "retired", project: undefined, expected: undefined },
     { global: "", project: undefined, expected: undefined },

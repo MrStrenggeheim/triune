@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Unit tests for the WebSocket attach path builder and the closed
 // bridge overlay.
 //
@@ -197,6 +198,33 @@ describe("buildAttachPath", () => {
     // a leading slash is required for that concatenation to be
     // correct against any page origin.
     expect(buildAttachPath("conv_abc", "terminal_bash_s1", false).startsWith("/")).toBe(true);
+  });
+});
+
+describe("private sign-in terminal", () => {
+  it("uses only the selected host relay and does not reconnect after an interruption", async () => {
+    vi.spyOn(host, "isHostRoutingEnabled").mockReturnValue(true);
+    vi.mocked(resolveInitialAttachUrl).mockImplementation(async (_direct, relay) => relay);
+    render(
+      <StrictMode>
+        <TerminalView
+          sessionId=""
+          terminalId="codex-sign-in"
+          signIn={{ hostId: "host/1", harness: "codex" }}
+          directAttachUrl="http://localhost:9000"
+        />
+      </StrictMode>,
+    );
+    await waitFor(() => expect(terminalSessionMock.instances).toHaveLength(1));
+    const terminal = terminalSessionMock.instances[0];
+    const url = new URL(terminal.url);
+    expect(url.pathname).toBe("/v1/hosts/host%2F1/harnesses/codex/login");
+    expect(url.searchParams.get("omnigent_slice_key")).toBe("host/1");
+    expect(watchDirectUpgrade).not.toHaveBeenCalled();
+    act(() => terminal.onState({ kind: "closed", code: 1006, reason: "" }));
+    fireEvent(document, new Event("visibilitychange"));
+    expect(screen.queryByTestId("terminal-reconnecting")).toBeNull();
+    expect(resolveInitialAttachUrl).toHaveBeenCalledOnce();
   });
 });
 

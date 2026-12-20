@@ -244,6 +244,20 @@ vi.mock("@/components/McpRegistry", () => ({
 }));
 
 import { SettingsPage } from "./SettingsPage";
+import { DefaultAgentControl, useHarnessDefaults } from "./settings/DefaultModelSettings";
+
+function HarnessDefaults() {
+  const defaults = useHarnessDefaults(null);
+  return <DefaultAgentControl defaults={defaults} />;
+}
+
+function chooseLastUsed() {
+  fireEvent.change(screen.getByRole("combobox", { name: "New sessions use" }), {
+    target: {
+      value: (screen.getByRole("option", { name: "Last used" }) as HTMLOptionElement).value,
+    },
+  });
+}
 
 function conv(id: string, partial: Partial<Conversation> = {}): Conversation {
   return {
@@ -460,47 +474,54 @@ describe("SettingsPage", () => {
     },
   );
 
-  // TRIUNE-FULL-AUDIT-4543ae8f2f984c
-  it.skip("picks a global default with the existing agent picker and preserves the last-used agent", () => {
-    localStorage.setItem("omnigent:last-agent-id", "remembered");
+  it("keeps automatic naming as the only Sessions preference in General", () => {
     renderPage("/settings/general");
-    const setting = within(screen.getByTestId("settings-default-agent"));
-    expect(setting.getByText("Default agent")).toBeInTheDocument();
-    fireEvent.pointerDown(setting.getByTestId("new-chat-landing-agent-select"), { button: 0 });
-    fireEvent.click(screen.getByTestId("new-chat-landing-agent-ag_polly"));
-    expect(readDefaultAgentId()).toBe("ag_polly");
-    expect(localStorage.getItem("omnigent:last-agent-id")).toBe("remembered");
-    expect(setting.getByTestId("new-chat-landing-agent-select")).toHaveAccessibleName("Polly");
-    fireEvent.click(setting.getByRole("button", { name: "Use last selected agent" }));
+    const sessions = within(screen.getByTestId("settings-group-sessions"));
+    expect(sessions.getByRole("switch", { name: "Automatically name new sessions" })).toBeVisible();
+    expect(sessions.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByTestId("settings-default-agent")).toBeNull();
+    expect(screen.queryByTestId("settings-default-models")).toBeNull();
+  });
+
+  // TRIUNE-FULL-AUDIT-4543ae8f2f984c
+  it("clears a saved bundle agent without changing the remembered choice", () => {
+    localStorage.setItem("omnigent:last-agent-id", "remembered");
+    writeDefaultAgentId("ag_polly");
+    render(<HarnessDefaults />);
+    const selector = screen.getByRole("combobox", { name: "New sessions use" });
+    expect(selector).toHaveDisplayValue("Polly (saved agent)");
+    chooseLastUsed();
     expect(readDefaultAgentId()).toBeNull();
+    expect(localStorage.getItem("omnigent:last-agent-id")).toBe("remembered");
+    expect(selector).toHaveDisplayValue("Last used");
   });
 
   // TRIUNE-FULL-AUDIT-0d0f128c95eb0c
-  it.skip("pins a saved default into discovery and preserves an unavailable default", () => {
+  it("pins a saved default into discovery and preserves an unavailable default", () => {
     writeDefaultAgentId("missing-agent");
-    renderPage("/settings/general");
+    render(<HarnessDefaults />);
     expect(useAvailableAgents).toHaveBeenCalledWith({ pinnedAgentIds: ["missing-agent"] });
     expect(screen.getByText(/Your saved default agent is unavailable/)).toBeInTheDocument();
     expect(readDefaultAgentId()).toBe("missing-agent");
-    fireEvent.click(screen.getByRole("button", { name: "Use last selected agent" }));
+    chooseLastUsed();
     expect(localStorage.getItem(DEFAULT_AGENT_STORAGE_KEY)).toBeNull();
   });
 
   // TRIUNE-FULL-AUDIT-e98f92a5842d55
-  it.skip("waits for discovery before declaring the saved default unavailable", () => {
+  it("waits for discovery before declaring the saved default unavailable", () => {
     writeDefaultAgentId("missing-agent");
     vi.mocked(useAvailableAgents).mockReturnValue({
       data: [],
       isLoading: false,
       isPlaceholderData: true,
     } as unknown as ReturnType<typeof useAvailableAgents>);
-    renderPage("/settings/general");
+    render(<HarnessDefaults />);
     expect(screen.queryByText(/Your saved default agent is unavailable/)).not.toBeInTheDocument();
     expect(readDefaultAgentId()).toBe("missing-agent");
   });
 
   // TRIUNE-FULL-AUDIT-07f0e4c7cc626b
-  it.skip("retains the known default-agent label while its catalog refreshes", () => {
+  it("retains the known default-agent label while its catalog refreshes", () => {
     writeDefaultAgentId("ag_polly");
     vi.mocked(useAvailableAgents).mockReturnValue({
       data: [
@@ -510,33 +531,31 @@ describe("SettingsPage", () => {
       isPlaceholderData: true,
       isError: false,
     } as unknown as ReturnType<typeof useAvailableAgents>);
-    renderPage("/settings/general");
-    const setting = within(screen.getByTestId("settings-default-agent"));
-    expect(setting.getByTestId("new-chat-landing-agent-select")).toHaveAccessibleName("Polly");
-    expect(setting.queryByTestId("new-chat-landing-picker-loading")).toBeNull();
+    render(<HarnessDefaults />);
+    expect(screen.getByRole("combobox", { name: "New sessions use" })).toHaveDisplayValue(/Polly/);
   });
 
   // TRIUNE-FULL-AUDIT-c180a31ec47210
-  it.skip("shows catalog failure without clearing a saved default", () => {
+  it("shows catalog failure without clearing a saved default", () => {
     writeDefaultAgentId("missing-agent");
     vi.mocked(useAvailableAgents).mockReturnValue({
       data: undefined,
       isLoading: false,
       isError: true,
     } as unknown as ReturnType<typeof useAvailableAgents>);
-    renderPage("/settings/general");
+    render(<HarnessDefaults />);
     expect(screen.getByText(/Agent catalog unavailable/)).toBeInTheDocument();
     expect(readDefaultAgentId()).toBe("missing-agent");
   });
 
   // TRIUNE-FULL-AUDIT-2d66ba13f9c042
-  it.skip("reports storage failure without pretending the default was cleared", () => {
+  it("reports storage failure without pretending the default was cleared", () => {
     writeDefaultAgentId("ag_polly");
-    renderPage("/settings/general");
+    render(<HarnessDefaults />);
     vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
       throw new Error("denied");
     });
-    fireEvent.click(screen.getByRole("button", { name: "Use last selected agent" }));
+    chooseLastUsed();
     expect(screen.getByRole("alert")).toHaveTextContent("Could not save the default agent");
     expect(readDefaultAgentId()).toBe("ag_polly");
   });

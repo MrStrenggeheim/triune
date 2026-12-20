@@ -8,9 +8,11 @@ local; automatic client sync and shared/machine scope controls remain deferred.
 
 ## Sub-features
 
-- `default-models`: General → Sessions sets independent model defaults for Claude Code, Codex, Pi and Devin; explicit choices override project defaults, then harness-specific global defaults, then remembered choices or the harness default.
+- `default-models`: A configured harness’s settings hold its default model where supported. Explicit choices override project defaults, then the harness-specific global default.
 - `unavailable-model`: a configured model missing from the current catalog uses the harness default; project settings can explicitly select Harness default without a catalog or inherit the global choice.
-- `default-agent`: General → Sessions selects a default agent for new chats in this browser/app; explicit choices and project defaults take precedence, and an unavailable configured agent is reported instead of silently substituted.
+- `default-agent`: Settings → Harnesses → New sessions use offers Last used and the configured harnesses. The star on a configured card also sets the default for this browser/app. Explicit choices and project defaults take precedence, and an unavailable configured agent is reported instead of silently substituted.
+- `last-used-agent`: With Last used selected, the app remembers the agent after a successful session create. A picker change or rejected create leaves the remembered agent as it was.
+- `auto-title`: General → Sessions contains only the automatic session-title preference.
 - `startup-destination`: Appearance → On startup defaults to Continue last session, using the saved layout owner on cold home launch; explicit links/New chat win and inaccessible owners fall back without state loss.
 
 - `accent-surfaces`: Stock palettes retain their existing colors, and Custom independently sets Accent, Tint and Background with a Contrast slider. [Theme settings decision](../.holz/records/appearance-custom-theme-roles.json)
@@ -61,6 +63,11 @@ native terminal controls, and fork dialog have separate selection paths; see
 [Composer](./composer.md). Settings → Harnesses → select a host → a Claude or
 Codex card/gear → Settings shows read-only startup configuration. The Plugins
 tab shows inventory; both are covered in [Native harnesses](./native-harnesses.md).
+Set the default agent in New sessions use or from the star on its Harnesses card. Open the gear to change its default model where supported.
+Open General → Sessions to change automatic titles.
+Use the [harness settings browser command](./native-harnesses.md#driving-it-with-the-repro-environment) for this Settings journey.
+For manual acceptance, check that automatic titles is the only control under General → Sessions.
+Star a configured harness, save a supported model in its settings and open a fresh chat outside a project to check both defaults.
 
 **PWA installation:** install from the configured home path; the explicit manifest preserves that canonical address, including `/omnigent` without a trailing slash.
 Verify its processed identity, launch URL, scope and icon responses from home and deep chat routes with `tests/server/integration/test_base_path.py`.

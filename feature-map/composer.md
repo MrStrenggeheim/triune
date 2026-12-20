@@ -153,6 +153,7 @@ and steers messages while the agent is busy.
   unreachable, smart-routing effort disabled, terminal/editor focus untouched.
 - `effort-terminal-mirror`: an effort change typed in the Codex terminal shows
   in the composer, and a composer pick is not reverted by later terminal turns.
+- `new-session-controls`: The new-session composer reuses the existing chat-style control and shows the selected harness’s supported approval modes. Check the visible choice and submitted settings after switching harnesses.
 - `permission-mode`: the harness's native approval modes; the selected mode is marked.
   Codex uses **Next-turn permissions** for native execution, including Read Only, while current work keeps its captured permissions.
   The last native-observed setting owns the label; RPC acceptance and lost replies never optimistically replace it or roll it back.
@@ -477,6 +478,8 @@ verify-env run -- python -m pytest <test> --ui-skip-build --video=on \
 
 Tests under `tests/browser_ui/` stub every backend call and need no instance:
 `uv run pytest <test> --browser-ui-skip-build --video=on --output="$VERIFY_EVIDENCE/composer"`.
+
+- **`new-session-controls`:** Use the [harness settings browser command](./native-harnesses.md#driving-it-with-the-repro-environment). In a fresh chat, compare the chat-style picker with the existing chat control. Switch between harnesses with different approval modes and check the launch request for the selected harness’s mode.
 
 For managed MCP journeys, the server must have an administrator-configured
 registry enabled and a service visible to the current account; otherwise the

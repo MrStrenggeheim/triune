@@ -107,6 +107,8 @@ implements them separately, so a fix for one harness does not reach the others.
 - `harness-settings-navigation`: Harnesses is always available in Settings and
   through direct links. The import review modal's See more opens Harnesses and
   dismisses the modal. Import sessions contains only session imports.
+- `harness-gallery`: The selected host’s gallery shows configured harnesses. The default star and available Update action precede each card’s settings gear.
+- `harness-add`: The header’s + Add opens a searchable list of supported agents, including custom ACP. Setup, sign-in and update run inline where supported. Manual paths show the exact instructions for the selected agent and host.
 
 ## How to get to it (user POV)
 
@@ -176,6 +178,10 @@ Probes run only on expansion.
 `/settings/harnesses` or its harness detail pages, or the import review modal
 shown for a newly connected or requested host → See more. The modal auto-opens
 only when the server enables the `import_review` release feature.
+
+**Harness gallery and Add:** Settings → Harnesses → select a host. Use the
+star, available Update action or gear on a configured card, or choose **+ Add**
+in the header to search for a supported agent and open its setup flow.
 
 **Harness credential repair:** Settings → Harnesses → a needs-auth harness →
 Settings. Activate either the credential card or its Reconfigure affordance;
@@ -446,13 +452,23 @@ Cross-harness journeys:
   follow-ups, and a working parent after side-chat closure.
 - **`aside-observation`, Codex:** `tests/browser_ui/chat/test_side_chat_resume.py` covers the empty notice, a captured reply through live availability changes and reload, and the parent Activity row at desktop and phone widths.
   The fixture supplies the browser events directly. Real relay loss and reconnect need the scripted native journey.
+- **`harness-gallery` and `harness-add`:** run the [browser journeys](../tests/browser_ui/chat/test_harness_settings_journeys.py) against a matching built SPA and synthetic host.
+
+  ```sh
+  heavy-job -- .venv/bin/python -m pytest -q tests/browser_ui/chat/test_harness_settings_journeys.py --browser-ui-skip-build
+  ```
+
+  For manual acceptance, check a configured card’s action order and open its gear.
+  Search Add for both a supported agent and custom ACP. Check inline actions against a fixture and compare manual instructions with the selected agent and host.
+  The [Holz decision](../.holz/records/harness-gallery-and-new-session-controls.json) records the approved scope.
+
 - **`harness-settings-navigation`:** run
   `web/src/components/onboarding/ImportContextModal.test.tsx` and
   `web/src/pages/SettingsPage.test.tsx`, plus
   `web/src/shell/settingsNav.test.tsx` and
   `tests/e2e_ui/onboarding/test_import_review_modal.py::test_import_modal_opens_once_and_links_to_harnesses`.
   Start the isolated instance without release flags. Check the Harnesses sidebar
-  link and direct links to the catalog and a harness detail page. Stop it, then
+  link and direct links to the gallery and a harness detail page. Stop it, then
   use `OMNIGENT_FEATURES=import_review verify-env start`; without that feature the
   import review modal never opens. Connect a new host, then click See more
   beside Confirm. Check that the modal closes and Harnesses opens. Open Import

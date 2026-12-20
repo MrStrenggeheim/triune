@@ -22,6 +22,12 @@ export interface Host {
    * omit the field entirely.
    */
   sandbox_provider?: string | null;
+  /** One-shot login terminals advertised for this host. */
+  login_harnesses?: string[];
+  /** Whether the host supports the Hermes, Devin and Kimi vendor installers. */
+  vendor_installers?: boolean;
+  /** Older hosts can report installation support without supporting updates. */
+  harness_update?: boolean;
   /**
    * Per-harness readiness reported by the host's last connect, e.g.
    * `{"claude-sdk": true, "codex": "needs-auth"}`. `null`/absent means the

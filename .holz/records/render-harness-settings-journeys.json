@@ -1,0 +1,18 @@
+{
+  "id": "render-harness-settings-journeys",
+  "type": "scenario",
+  "title": "Exercise harness settings and new-session controls with a synthetic host",
+  "body": "Run the focused browser journeys against a matching built SPA. Inspect General Sessions, the selected host’s gallery, Add, harness details and new-session controls. Use simulated setup, sign-in and update responses.",
+  "files": [
+    "web/src/pages/SettingsPage.tsx",
+    "web/src/pages/settings/SettingsHarnessesSection.tsx",
+    "web/src/shell/NewChatDialog.tsx",
+    "tests/browser_ui/chat/test_harness_settings_journeys.py"
+  ],
+  "command": [
+    "heavy-job", "--", ".venv/bin/python", "-m", "pytest", "-q",
+    "tests/browser_ui/chat/test_harness_settings_journeys.py",
+    "--browser-ui-skip-build"
+  ],
+  "links": ["harness-gallery-and-new-session-controls"]
+}

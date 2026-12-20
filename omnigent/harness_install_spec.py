@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Import-safe install metadata types for harness plugins."""
 
 from __future__ import annotations
@@ -48,10 +49,11 @@ class SetupStep:
         install the server performs), ``"auth"`` (the UI opens an inline
         credential form; the harness's subscription login, if any, is one option
         inside it via :attr:`command`), ``"command"`` (a command the user runs
-        on the host, in :attr:`command`), or ``"setup"`` (run ``omni setup`` —
+        on the host, in :attr:`command`), or ``"setup"`` (run ``triune setup`` —
         the fallback for auth methods the UI can't drive).
-    :param command: The command for ``action="command"``/``"setup"`` steps
-        (e.g. ``"codex login"``); ``None`` for one-click installs.
+    :param command: Display-only manual command, including a fallback for managed installs.
+    :param update_command: Manual update command when different from installation.
+    :param login_harness: Private login terminal id, subject to host support.
     :param status_key: Which readiness sub-state marks this step done, or
         ``None`` when the host can't determine it (the step renders as an
         informational instruction, not a tracked ✓/○). ``"installed"`` →
@@ -65,6 +67,8 @@ class SetupStep:
     action: str
     command: str | None = None
     status_key: str | None = None
+    update_command: str | None = None
+    login_harness: str | None = None
 
     def as_dict(self) -> dict[str, str | None]:
         """JSON-serializable row for the ``/v1/harnesses`` catalog."""
@@ -75,4 +79,6 @@ class SetupStep:
             "action": self.action,
             "command": self.command,
             "status_key": self.status_key,
+            "update_command": self.update_command,
+            "login_harness": self.login_harness,
         }

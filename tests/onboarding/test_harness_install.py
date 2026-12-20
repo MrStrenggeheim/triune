@@ -135,19 +135,13 @@ def test_claude_setup_hint_names_the_native_installer() -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2eaa7355573b7c"
 )
-def test_kimi_install_spec_is_login_only_no_npm() -> None:
-    """Kimi ships via a curl installer (no npm package) and authenticates
-    through its own ``kimi login`` (OAuth or Moonshot API key), so it carries
-    an ``install_hint`` instead of a ``package`` and intentionally has no
-    ``status_args`` (no exit-code "am I logged in?" probe to read). It has no
-    ``kimi logout`` subcommand (verified against kimi CLI v0.29.1), so
-    ``logout_args`` is ``None`` and ``harness_logout`` is a no-op for it.
-    """
+def test_kimi_install_spec_supports_npm_and_standalone() -> None:
+    """Keep the standalone installer available when npm cannot own the installation."""
     spec = hi.harness_install_spec(hi.KIMI_KEY)
     assert spec is not None
     assert spec.binary == "kimi"
-    assert spec.package is None
-    assert spec.install_hint is not None and "code.kimi.com" in spec.install_hint
+    assert spec.package == "@moonshot-ai/kimi-code"
+    assert spec.install_hint is not None and "code.kimi.ai" in spec.install_hint
     assert spec.login_args == ("login",)
     assert spec.logout_args is None
     assert spec.status_args is None
@@ -876,8 +870,8 @@ def test_try_install_harness_cli_manual_only() -> None:
         ("cursor-native", "cursor-agent"),
         ("kiro-native", "kiro-cli"),
         ("goose-native", "goose"),
-        ("hermes-native", "hermes"),
-        ("devin-acp", "devin"),
+        ("grok", "grok"),
+        ("jcode", "jcode"),
     ],
 )
 @pytest.mark.skipif(
@@ -909,6 +903,7 @@ def test_installed_harness_version_for_manual_install(
         (hi.OPENCODE_KEY, "opencode-ai"),
         (hi.PI_KEY, "@earendil-works/pi-coding-agent"),
         (hi.QWEN_KEY, "@qwen-code/qwen-code"),
+        (hi.KIMI_KEY, "@moonshot-ai/kimi-code"),
         ("deepseek-harness", "@deepseek-ai/dsh"),
     ],
 )
@@ -922,6 +917,7 @@ def test_update_uses_active_npm_installation(
     monkeypatch.setattr(hi, "resolve_cli_binary", lambda _: str(active))
     monkeypatch.setattr(hi.shutil, "which", lambda _: "/usr/bin/npm")
     monkeypatch.setattr(hi, "deepseek_node_supported", lambda: True)
+    monkeypatch.setattr(hi, "_harness_cli_version_satisfies", lambda *_: True)
     installs = []
 
     def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
@@ -1592,6 +1588,8 @@ def test_harness_cli_logged_in_codex_uses_exit_code(
         ('{"isAuthenticated": true, "status": "authenticated"}', 0, True),
         ('{"isAuthenticated": false}', 1, False),
         ('{"isAuthenticated": false}', 0, False),
+        ('{"isAuthenticated": "false"}', 0, False),
+        ("invalid status", 0, False),
     ],
 )
 def test_harness_cli_logged_in_uses_cursor_json_verdict(
@@ -1719,10 +1717,11 @@ def test_ui_setup_steps_install_then_ui_auth_for_codex() -> None:
     install, auth = steps
     assert install.action == "install"
     assert install.status_key == "installed"
-    assert install.command is None
+    assert install.command == "npm install -g @openai/codex"
     assert auth.action == "auth"
     assert auth.title == "Set up authentication"
-    assert auth.command == "codex login"
+    assert auth.command == "codex login --device-auth"
+    assert auth.login_harness == "codex"
     assert auth.status_key == "authed"
 
 
@@ -1745,24 +1744,116 @@ def test_ui_setup_steps_pi_auth_is_ui_authable_and_tracked() -> None:
     assert steps[1].status_key == "authed"
 
 
-def test_ui_setup_steps_qwen_auth_stays_untracked_setup_fallback() -> None:
-    """Qwen is env-auth (not UI-authable), so its auth step stays an untracked
-    ``omni setup`` signpost — the case that must NOT gain the form."""
+def test_ui_setup_steps_qwen_auth_stays_manual() -> None:
     steps = hi.ui_setup_steps("qwen")
     assert [s.kind for s in steps] == ["install", "auth"]
-    assert steps[1].action == "setup"
-    assert steps[1].command == "omni setup"
+    assert steps[1].action == "command"
+    assert steps[1].command == "qwen" and "/auth" in steps[1].detail
+    assert steps[1].login_harness is None
     assert steps[1].status_key is None
 
 
-def test_ui_setup_steps_generic_for_non_installable() -> None:
-    """A non-installable harness (cursor) gets a single generic setup step."""
-    for harness in ("cursor", "claude-sdk"):
+def test_ui_setup_steps_do_not_install_native_clis_for_sdk_harnesses() -> None:
+    for harness in ("cursor", "claude-sdk", "copilot", "antigravity"):
         steps = hi.ui_setup_steps(harness)
         assert len(steps) == 1
         assert steps[0].action == "setup"
-        assert steps[0].command == "omni setup"
+        assert steps[0].command == "triune setup"
+        assert steps[0].login_harness is None
         assert steps[0].status_key is None
+
+
+def test_builtin_setup_covers_all_cli_harnesses_without_expanding_key_access():
+    from omnigent.harness_plugins import harness_setup_steps_by_spelling
+
+    catalog = harness_setup_steps_by_spelling()
+    for harness in (
+        "claude-native",
+        "codex-native",
+        "cursor-native",
+        "devin-native",
+        "goose-native",
+        "hermes-native",
+        "kimi-native",
+        "kiro-native",
+        "opencode-native",
+        "pi-native",
+        "qwen-native",
+        "antigravity-native",
+        "deepseek-harness",
+        "grok",
+        "jcode",
+    ):
+        install, auth = catalog[harness]
+        assert install["kind"] == "install" and install["command"]
+        assert (install["action"] == "install") == (hi.ui_install_key(harness) is not None)
+        assert auth["kind"] == "auth" and auth["detail"]
+        assert (auth["action"] == "auth") == (harness in hi.ui_credential_configurable_harnesses())
+        assert auth["command"] != "triune setup"
+    assert catalog["grok"][1]["command"] == "grok login --device-auth"
+    assert catalog["jcode"][1]["command"] == "jcode login"
+    assert catalog["kiro-native"][0]["update_command"] == "kiro-cli update"
+    assert catalog["kimi-native"][0]["update_command"] == "kimi upgrade"
+
+
+@pytest.mark.parametrize("slug", ["claude", "codex", "hermes", "kimi", "grok", "kiro"])
+def test_login_rejects_custom_launcher_before_running_it(monkeypatch, slug):
+    monkeypatch.setattr("omnigent.config.load_global_config", dict)
+    monkeypatch.setenv(f"OMNIGENT_{slug.upper()}_PATH", "/bin/sh")
+    monkeypatch.setattr(hi, "resolve_cli_binary", lambda name: f"/bin/{name}")
+    with pytest.raises(ValueError, match="Custom launcher"):
+        hi.ui_login_binary(slug)
+
+
+@pytest.mark.parametrize("key", ["hermes", "devin"])
+@pytest.mark.parametrize("update", [False, True])
+def test_managed_vendor_installer_targets_user_binary(monkeypatch, tmp_path, key, update):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    path = tmp_path / ".local" / "bin" / key
+    path.parent.mkdir(parents=True)
+    monkeypatch.setenv("PATH", str(path.parent) + os.pathsep + os.defpath)
+    if update:
+        path.touch(mode=0o755)
+    monkeypatch.setattr(hi, "_selected_harness_binary", lambda *_: str(path))
+    monkeypatch.setattr(hi, "_harness_cli_version_string", lambda *_: "1.2.3")
+    calls = []
+
+    def install(cmd, prefix):
+        assert prefix is None
+        calls.append(cmd)
+        path.touch(mode=0o755)
+
+    monkeypatch.setattr(hi, "_run_harness_installer", install)
+    result = hi.try_install_harness_cli(
+        key, managed=True, update_harness=f"{key}-native" if update else None
+    )
+    assert result.installed, result.reason
+    (cmd,) = calls
+    if key == "hermes" and update:
+        assert cmd == [str(path), "update"]
+    else:
+        assert cmd[:4] == ["bash", "-o", "pipefail", "-c"]
+        assert cmd[4].startswith(hi.harness_install_display(key))
+        if key == "hermes":
+            assert "--non-interactive" in cmd[4] and "--no-gateway-service" in cmd[4]
+
+
+def test_vendor_update_rejects_other_installations(monkeypatch):
+    monkeypatch.setattr(hi, "_selected_harness_binary", lambda *_: "/opt/tools/devin")
+    monkeypatch.setattr(hi, "_run_harness_installer", lambda *_: pytest.fail("unexpected update"))
+    result = hi.try_install_harness_cli("devin", managed=True, update_harness="devin-native")
+    assert not result.installed and "/opt/tools/devin" in result.reason
+    monkeypatch.setattr(hi, "_selected_harness_binary", lambda *_: "/bin/sh")
+    result = hi.try_install_harness_cli(ANTHROPIC_FAMILY, update_harness="claude-native")
+    assert not result.installed and "launcher" in result.reason
+
+
+def test_managed_kimi_requires_supported_node(monkeypatch):
+    monkeypatch.setattr(hi.shutil, "which", lambda _: "/usr/bin/node")
+    monkeypatch.setattr(hi, "_harness_cli_version_string", lambda *_: "22.18.0")
+    monkeypatch.setattr(hi, "_run_harness_installer", lambda *_: pytest.fail("unexpected install"))
+    result = hi.try_install_harness_cli("kimi", managed=True)
+    assert not result.installed and "22.19" in result.reason
 
 
 # ── Version-aware installed check ────────────────────────

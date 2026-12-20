@@ -1,26 +1,8 @@
-import { OperationStatus } from "@/components/ui/loading";
 // Modified for Triune.
-import { TooltipButton } from "@/components/ui/tooltip";
-/**
- * "Set up <agent> on <host>" dialog for the New Chat landing screen.
- *
- * Renders the harness's setup requirements as a checklist, mirroring what
- * ``omni setup`` walks a user through. The step descriptors are authored by
- * the server (``/v1/harnesses`` → ``setup_steps``); this component marks each
- * done/todo from the host's readiness and offers the right control per step:
- *   - a one-click Install for a server-installable harness,
- *   - an inline "Add a credential" form (adopt an existing key / paste an API
- *     key / configure a gateway) for the Claude / Codex / Pi families the UI can
- *     authenticate,
- *   - a click-to-copy command for a step the UI can't do yet.
- * When no step is UI-actionable the dialog collapses to a single "run omnigent
- * setup" signpost. There is no progress counter — the per-row dots already show
- * each step's state.
- */
+import { useEffect, useState } from "react";
+import { CircleCheckIcon, CircleDashedIcon, InfoIcon } from "lucide-react";
 
-import { useState } from "react";
-import { CheckIcon, CircleCheckIcon, CircleDashedIcon, CopyIcon, InfoIcon } from "lucide-react";
-
+import { OperationStatus } from "@/components/ui/loading";
 import {
   Dialog,
   DialogContent,
@@ -31,17 +13,130 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { showToast } from "@/components/ui/toast";
-import { copyText } from "@/lib/clipboard";
-import { useHarnessSetupSteps } from "@/lib/agentLabels";
 import { useServerInfo } from "@/lib/CapabilitiesContext";
-import { useHosts, useInstallHarness, useInstallingHarnesses, type Host } from "@/hooks/useHosts";
+import { isFeatureEnabled } from "@/lib/capabilities";
 import {
+  useHosts,
+  useInstallHarness,
+  useInstallingHarnesses,
+  useRefreshHarnesses,
+  type Host,
+} from "@/hooks/useHosts";
+import {
+  DEEPSEEK_HARNESS_ID,
+  DEEPSEEK_NODE_REQUIREMENT,
   harnessAuthableOnHost,
   harnessInstallableOnHost,
-  resolveSetupSteps,
+  harnessLoginOnHost,
+  isNativeCursorHarness,
+  manualSetupCommand,
+  useResolvedSetupSteps,
   type ResolvedSetupStep,
 } from "@/lib/harnessSetup";
+import { ApiError } from "@/lib/sessionsApi";
 import { HarnessCredentialForm } from "@/shell/HarnessCredentialForm";
+import { HarnessLogin, SetupCommandRow } from "@/shell/HarnessLogin";
+
+/** A read-only reminder for the composer and picker when UI setup is unavailable. */
+export function ManualHarnessHint({
+  harness,
+  name,
+  hostName,
+  reason,
+}: {
+  harness: string | null | undefined;
+  name: string | undefined;
+  hostName: string | undefined;
+  reason: string | null;
+}) {
+  const steps = useResolvedSetupSteps(harness);
+  const install = steps.find((step) => step.kind === "install");
+  const auth = steps.find((step) => step.kind === "auth");
+  const update = reason === "version-too-low";
+  const label = name ?? harness ?? "this agent";
+  const machine = hostName ?? "the selected host";
+  const cursor = !!harness && isNativeCursorHarness(harness);
+  const command = manualSetupCommand(install, update);
+  const login = manualSetupCommand(auth) ?? (cursor ? "cursor-agent login" : null);
+  const providerHint =
+    harness === DEEPSEEK_HARNESS_ID
+      ? "Ask the administrator to enable harness_install, then save a DeepSeek API key in Settings → Harnesses."
+      : auth?.action === "auth" && !login
+        ? `Run triune setup, select ${label}, then Add a credential and choose a provider.`
+        : auth?.detail;
+
+  if (harness?.startsWith("acp:")) {
+    return (
+      <>
+        Open Settings → Harnesses to configure {label} on {machine}.
+      </>
+    );
+  }
+  if (update && harness === DEEPSEEK_HARNESS_ID)
+    return (
+      <>
+        Install {DEEPSEEK_NODE_REQUIREMENT} on {machine} to use {label}.
+      </>
+    );
+  if (update)
+    return (
+      <>
+        Update {label} on {machine}
+        {command ? (
+          <>
+            {" "}
+            with <code className="break-all">{command}</code>
+          </>
+        ) : (
+          " using its original package manager or installer"
+        )}
+        .
+      </>
+    );
+  if (reason === "needs-auth" || (!install && auth && !cursor)) {
+    return (
+      <>
+        Sign in to {label} on {machine}.{" "}
+        {login && (
+          <>
+            Run <code className="break-all">{login}</code>.{" "}
+          </>
+        )}
+        {providerHint}
+      </>
+    );
+  }
+  if (reason === "binary-missing" || cursor || command) {
+    return (
+      <>
+        Install {cursor ? "Cursor CLI" : label} on {machine}
+        {command ? (
+          <>
+            {" "}
+            with <code className="break-all">{command}</code>
+          </>
+        ) : cursor ? (
+          " from cursor.com/install"
+        ) : (
+          ""
+        )}
+        .
+        {login && (
+          <>
+            {" "}
+            Then run <code className="break-all">{login}</code>.
+          </>
+        )}
+        {(!login || auth?.status_key === null) && providerHint && <> {providerHint}</>}
+      </>
+    );
+  }
+  return (
+    <>
+      Check that {label} is installed and signed in on {machine}, then reconnect the Triune host.
+    </>
+  );
+}
 
 export function HarnessSetupDialog({
   open,
@@ -56,134 +151,183 @@ export function HarnessSetupDialog({
   harness: string | null;
   host: Host | undefined | null;
 }) {
-  const setupStepsByHarness = useHarnessSetupSteps();
   const info = useServerInfo();
   // Re-resolve the host LIVE from the hosts query rather than trusting the
   // snapshot passed at open time: a successful install / credential write
   // patches the ["hosts"] cache, and the dialog must reflect that (flip ✓)
   // without being closed and reopened. Falls back to the snapshot while the
   // query is loading.
-  const { data: hosts } = useHosts({ refetchOnFocus: true });
-  const host = hosts?.find((h) => h.host_id === hostProp?.host_id) ?? hostProp;
-  const install = useInstallHarness(host?.host_id ?? "");
-  const steps = resolveSetupSteps(
-    harness ? setupStepsByHarness[harness] : undefined,
-    harness,
-    host,
-  );
-  // Defence in depth: only render the one-click Install when the server's
-  // allowlist accepts this harness (guards against step-catalog/allowlist
-  // drift). Likewise the inline credential form only for a harness whose
-  // credential the UI can actually write.
-  const installable = harnessInstallableOnHost(info, harness, host);
+  const { data: hosts, refetch } = useHosts({ refetchOnFocus: true });
+  const host = hosts ? hosts.find((h) => h.host_id === hostProp?.host_id) : hostProp;
+  const update = !!harness && host?.configured_harnesses?.[harness] === "version-too-low";
+  const install = useInstallHarness(host?.host_id ?? "", update);
+  const refresh = useRefreshHarnesses();
+  const canCheck =
+    isFeatureEnabled(info, "harness_install") &&
+    host?.status === "online" &&
+    !host.sandbox_provider;
+  const steps = useResolvedSetupSteps(harness, host);
+  const installable = harnessInstallableOnHost(info, harness, host, update);
   const authable = harnessAuthableOnHost(info, harness, host);
   const name = agentName ?? harness ?? "this agent";
-
-  // Auth is a SECOND step: gate the credential form until the binary is
-  // present, so the checklist runs Install → Set up auth in order. Without this,
-  // a not-yet-installed harness shows both buttons and an auth-first write
-  // would succeed yet leave the dot red (readiness is binary-missing until the
-  // CLI lands) — a contradictory "saved but not ready" state. "Installed" =
-  // no install step is still to-do.
-  const installComplete = steps.every((s) => s.kind !== "install" || s.status === "done");
-
-  // A step is UI-actionable when we can perform it here: an install we're
-  // allowed to run, or an auth step for a harness we can authenticate. When NO
-  // step is actionable (a curl/own-login harness), collapse to one signpost.
-  const anyActionable = steps.some(
-    (s) =>
-      (s.action === "install" && installable) ||
-      (s.kind === "auth" && authable) ||
-      s.command != null,
+  const installComplete = steps.every((step) => step.kind !== "install" || step.status === "done");
+  const allDone = steps.length > 0 && steps.every((step) => step.status === "done");
+  const login = harnessLoginOnHost(
+    info,
+    host,
+    steps.find((step) => step.kind === "auth"),
   );
-  const allDone = steps.length > 0 && steps.every((s) => s.status === "done");
+  const [activeLogin, setActiveLogin] = useState<string | null>(null);
+  const loginKey = JSON.stringify([host?.host_id, harness, login]);
+  const signingIn = login && activeLogin === loginKey && open;
+  useEffect(() => {
+    if (!open || activeLogin !== loginKey) setActiveLogin(null);
+  }, [open, loginKey, activeLogin]);
 
-  // Which harness ids have an install in flight, read from React Query's
-  // mutation state (not a local set). The dialog is one persistent instance
-  // sharing a single install mutation observer, and that observer only
-  // remembers the LATEST mutate() call's per-call callbacks. Tracking in-flight
-  // installs via mutate()'s onSettled therefore lost an earlier harness the
-  // moment a second install started — leaving the first stuck on "Installing…".
-  // useInstallingHarnesses derives the set from mutation state, so every row
-  // reflects its OWN harness's state regardless of firing order.
+  const checkAgain = () => {
+    if (!canCheck || refresh.isPending || !harness) return;
+    refresh.mutate(host.host_id, {
+      onSuccess: (result) => {
+        if (result.configured_harnesses[harness] !== true)
+          showToast(`${name} still needs setup on ${host.name}.`);
+        else if (steps.some((step) => step.kind === "auth" && step.status_key === null)) {
+          showToast(
+            `${name} is available on ${host.name}. The host can’t verify provider sign-in.`,
+          );
+        }
+      },
+      onError: (reason) => {
+        if (
+          reason instanceof ApiError &&
+          (reason.code === "refresh_unsupported" || reason.status === 504)
+        ) {
+          void refetch().then(({ error }) => {
+            if (error) showToast(error.message, { duration: 0 });
+          });
+        } else showToast(reason.message, { duration: 0 });
+      },
+    });
+  };
+
+  // The dialog can switch targets while installations are still pending.
+  // Read every pending mutation, since one observer remembers only the latest.
   const installing = useInstallingHarnesses(host?.host_id ?? "");
   const installingThisHarness = !!harness && installing.has(harness);
 
   const startInstall = (h: string) => {
-    // Only the toast rides on the per-call callbacks; the in-flight indicator
-    // (mutation state) and the readiness cache patch (config-level onSuccess in
-    // useInstallHarness) are both observer-independent, so a concurrent second
-    // install can't strand this one. A lost toast is cosmetic; a stuck spinner
-    // or an unpatched badge is the bug we're avoiding.
+    // useInstallHarness updates the cache even when a later call replaces these callbacks.
     install.mutate(h, {
       onSuccess: (result) => {
         // The install succeeded, but the harness may still need a credential
         // (e.g. Codex → "needs-auth"): key the toast on the refreshed readiness
         // so it doesn't claim "ready" while a sign-in row is still showing.
-        const ready = result.configured_harnesses[h] === true;
+        const ready =
+          result.configured_harnesses[h] === true &&
+          !steps.some((step) => step.kind === "auth" && step.status_key === null);
         showToast(
           ready
             ? `${name} is ready on ${host?.name}.`
-            : `${name} installed on ${host?.name} — one more step to finish setup.`,
+            : `${name} ${update ? "updated" : "installed"} on ${host?.name} — one more step to finish setup.`,
         );
       },
-      onError: (err) => showToast(`Couldn't install ${name}: ${err.message}`, { duration: 0 }),
+      onError: (err) =>
+        showToast(`Couldn't ${update ? "update" : "install"} ${name}: ${err.message}`, {
+          duration: 0,
+        }),
     });
   };
 
-  const hasSteps = steps.length > 0;
-  const collapsed = !hasSteps || !anyActionable;
-
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg" data-testid="harness-setup-dialog">
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) setActiveLogin(null);
+        onOpenChange(next);
+      }}
+    >
+      <DialogContent
+        className={
+          signingIn
+            ? "max-h-[90dvh] overflow-y-auto sm:max-w-3xl"
+            : "max-h-[90dvh] overflow-y-auto sm:max-w-lg"
+        }
+        data-testid="harness-setup-dialog"
+      >
         <DialogHeader>
           <DialogTitle>
-            Set up {name} on {host?.name}
+            Set up {name} on {host?.name ?? hostProp?.name}
           </DialogTitle>
-          {/* Only show a description when it adds something the title doesn't:
-              the done / needs-more-setup states. The generic "complete these
-              steps…" just echoes the title, so it's omitted for the common
-              checklist case. */}
-          {allDone ? (
-            <DialogDescription>{`${name} is ready on ${host?.name}.`}</DialogDescription>
-          ) : collapsed ? (
-            <DialogDescription>{`${name} needs a bit more setup on ${host?.name}.`}</DialogDescription>
-          ) : null}
+          {allDone && (
+            <DialogDescription>
+              {name} is ready on {host?.name}.
+            </DialogDescription>
+          )}
         </DialogHeader>
 
-        {collapsed && !allDone ? (
-          // No step the UI can perform (curl-install / own-login harness, or no
-          // published steps) and not yet done. One clear signpost — never a
-          // dead-end. When everything IS done we fall through to the checklist
-          // (all green ticks) rather than showing a "run omni setup"
-          // signpost that would contradict the "is ready" description.
-          <p className="py-1 text-ui text-muted-foreground" data-testid="harness-setup-empty">
-            Run <code className="rounded bg-muted px-1 py-0.5 font-mono text-sm">triune setup</code>{" "}
-            on {host?.name} to finish setting up {name}.
-          </p>
-        ) : hasSteps ? (
+        {!host || host.status !== "online" ? (
+          <DialogDescription>
+            Reconnect {hostProp?.name ?? "the selected host"} to continue setup.
+          </DialogDescription>
+        ) : signingIn && login ? (
+          <HarnessLogin
+            hostId={host.host_id}
+            slug={login}
+            onExit={(completed) => {
+              setActiveLogin(null);
+              if (completed) checkAgain();
+              else
+                showToast("Sign-in was interrupted. Retry or use the host command.", {
+                  duration: 0,
+                });
+            }}
+          />
+        ) : steps.length ? (
           <ul className="flex flex-col gap-3 py-1">
             {steps.map((step) => (
               <SetupStepRow
-                key={step.kind}
+                key={JSON.stringify([host?.host_id, harness, step.kind])}
                 step={step}
                 label={name}
                 installable={installable}
                 authable={authable}
                 installComplete={installComplete}
                 installing={installingThisHarness}
+                update={update}
                 host={host}
                 onInstall={startInstall}
+                onSignIn={
+                  login && installComplete && !refresh.isPending
+                    ? () => setActiveLogin(loginKey)
+                    : undefined
+                }
               />
             ))}
           </ul>
-        ) : null}
+        ) : (
+          <p className="py-1 text-ui text-muted-foreground" data-testid="harness-setup-empty">
+            No setup instructions are available for {name}. Check the Triune version on {host?.name}{" "}
+            and reconnect the host.
+          </p>
+        )}
 
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            {allDone ? "Done" : "Close"}
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => (signingIn ? setActiveLogin(null) : onOpenChange(false))}
+          >
+            {signingIn ? "Back" : allDone ? "Done" : "Close"}
           </Button>
+          {!signingIn && !allDone && !installingThisHarness && canCheck && (
+            <Button
+              type="button"
+              variant="outline"
+              loading={refresh.isPending}
+              onClick={checkAgain}
+            >
+              Check again
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -216,7 +360,9 @@ function SetupStepRow({
   installComplete,
   installing,
   host,
+  update,
   onInstall,
+  onSignIn,
 }: {
   step: ResolvedSetupStep;
   /** Friendly agent/harness name for the credential form's toasts. */
@@ -226,48 +372,50 @@ function SetupStepRow({
   installComplete: boolean;
   installing: boolean;
   host: Host | undefined | null;
+  update: boolean;
+  onSignIn?: () => void;
   onInstall: (harness: string) => void;
 }) {
-  // An auth step for a harness the UI can authenticate expands an inline
-  // credential form — but only once the binary is installed, so the checklist
-  // runs Install → Set up auth in order (readiness can't be "has key, no
-  // binary", so an auth-first write would leave the dot red).
-  const isAuthStep = step.kind === "auth" && authable && step.status !== "done";
-  const isAuthForm = isAuthStep && installComplete;
-  // Auth is unlocked but blocked on install: show a disabled "Set up auth" so the
-  // step reads as a real next action rather than vanishing.
-  const authPending = isAuthStep && !installComplete;
   const [formOpen, setFormOpen] = useState(false);
-
   const done = step.status === "done";
-  // The server's detail is future-tense ("We'll install …") — right for a
-  // pending step, wrong under a green check. Show a past-tense confirmation
-  // once done instead of the stale promise.
-  const detail = done ? doneDetail(step.kind) : step.detail;
+  const isInstall = step.kind === "install";
+  const showInstall = isInstall && step.action === "install" && installable;
+  const needsNode = isInstall && update && step.harness === DEEPSEEK_HARNESS_ID;
+  const command = needsNode ? null : manualSetupCommand(step, isInstall && update);
+  const canSignIn = step.kind === "auth" && !done && onSignIn;
+  const showForm = step.kind === "auth" && !done && authable;
+  const detail = done
+    ? doneDetail(step.kind)
+    : needsNode
+      ? `Install ${DEEPSEEK_NODE_REQUIREMENT} on ${host?.name}.`
+      : isInstall && update
+        ? `Update the installed version on ${host?.name}.`
+        : /(?:omni|omnigent|triune) setup/i.test(step.detail) ||
+            (isInstall && !showInstall && step.action === "install" && !command)
+          ? `Install ${label} on ${host?.name} and configure its provider credentials.`
+          : step.detail;
 
   return (
-    <li className="flex flex-col gap-2" data-testid={`harness-setup-step-${step.kind}`}>
-      <div className="flex items-start gap-2.5">
+    <li className="flex min-w-0 flex-col gap-2" data-testid={`harness-setup-step-${step.kind}`}>
+      <div className="flex flex-wrap items-start gap-2.5">
         <span className="mt-0.5">
           <StepIcon status={step.status} />
         </span>
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="text-ui font-medium">{step.title}</span>
-          {/* While this harness's install is in flight, the detail line becomes
-              the progress caption — kept next to the install step it describes
-              rather than stranded at the bottom of the dialog. */}
-          {step.kind === "install" && installing ? (
+        <div className="flex min-w-0 flex-1 basis-36 flex-col gap-1">
+          <span className="text-ui font-medium">
+            {isInstall && update && !done ? `Update ${label}` : step.title}
+          </span>
+          {isInstall && installing ? (
             <span data-testid="harness-setup-installing">
-              <OperationStatus>Installing on {host?.name}…</OperationStatus>
+              <OperationStatus>
+                {update ? "Updating" : "Installing"} on {host?.name}…
+              </OperationStatus>
             </span>
           ) : (
             detail && <span className="text-sm text-muted-foreground">{detail}</span>
           )}
         </div>
-        {/* Control: one-click Install (when the allowlist accepts it), an
-            "Add credential" toggle (auth step the UI can do), else the command
-            to copy. */}
-        {done ? null : step.action === "install" && installable ? (
+        {!done && showInstall && (
           <Button
             type="button"
             size="sm"
@@ -275,78 +423,51 @@ function SetupStepRow({
             data-testid="harness-setup-install"
             onClick={() => onInstall(step.harness)}
           >
-            Install
+            {update ? "Update" : "Install"}
           </Button>
-        ) : isAuthForm ? (
+        )}
+        {canSignIn && (
+          <Button type="button" size="sm" onClick={onSignIn}>
+            Sign in
+          </Button>
+        )}
+        {showForm && (
           <Button
             type="button"
             size="sm"
-            variant={formOpen ? "outline" : "default"}
+            disabled={!installComplete}
+            variant={formOpen || canSignIn ? "outline" : "default"}
             data-testid="harness-setup-add-credential"
             aria-expanded={formOpen}
             onClick={() => setFormOpen((v) => !v)}
           >
-            {formOpen ? "Cancel" : "Set up auth"}
+            {formOpen ? "Cancel" : canSignIn ? "API key or gateway" : "Set up auth"}
           </Button>
-        ) : authPending ? (
-          // Installed first: the credential form unlocks once the binary lands.
-          <Button
-            type="button"
-            size="sm"
-            disabled
-            data-testid="harness-setup-add-credential"
-            title="Install first, then set up authentication"
-          >
-            Set up auth
-          </Button>
-        ) : step.command ? (
-          <CopyCommand command={step.command} />
-        ) : null}
+        )}
       </div>
-
-      {isAuthForm && formOpen && (
+      {!done && !showInstall && !showForm && command && (isInstall || installComplete) && (
+        <SetupCommandRow
+          command={command}
+          label={
+            isInstall
+              ? update
+                ? "Copy update command"
+                : "Copy install command"
+              : "Copy login command"
+          }
+        />
+      )}
+      {showForm && installComplete && formOpen && (
         <div className="ml-7">
           <HarnessCredentialForm
             harness={step.harness}
             label={label}
             host={host}
-            command={step.command}
+            command={command}
             onDone={() => setFormOpen(false)}
           />
         </div>
       )}
     </li>
-  );
-}
-
-/**
- * The command a user runs on the host for a step we can't perform for them
- * (login, an API-key/gateway setup). Click-to-copy so it isn't a dead-end
- * copy-by-hand instruction; a check mark confirms the copy.
- */
-function CopyCommand({ command }: { command: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <TooltipButton
-      type="button"
-      data-testid="harness-setup-command"
-      title="Copy command"
-      className="group flex shrink-0 items-center gap-1.5 rounded bg-muted px-1.5 py-0.5 font-mono text-sm text-muted-foreground hover:text-foreground"
-      onClick={() => {
-        void copyText(command)
-          .then(() => {
-            setCopied(true);
-            showToast("Copied to clipboard.");
-          })
-          .catch(() => showToast("Couldn't copy — select and copy manually.", { duration: 0 }));
-      }}
-    >
-      <span>{command}</span>
-      {copied ? (
-        <CheckIcon className="size-3 shrink-0 text-emerald-600 dark:text-emerald-500" />
-      ) : (
-        <CopyIcon className="size-3 shrink-0 opacity-60 group-hover:opacity-100" />
-      )}
-    </TooltipButton>
   );
 }

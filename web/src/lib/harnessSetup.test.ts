@@ -6,6 +6,8 @@ import {
   harnessCredentialAdoptFamilies,
   harnessCredentialFamily,
   harnessInstallableOnHost,
+  harnessLoginOnHost,
+  manualSetupCommand,
   harnessReadinessOnHost,
   harnessUnavailableReasonOnHost,
   harnessUnconfiguredOnHost,
@@ -348,6 +350,73 @@ describe("harnessCredentialAdoptFamilies", () => {
   });
 });
 
+describe("host setup capabilities", () => {
+  const host = { ...hostWith({ codex: "needs-auth" }), login_harnesses: ["codex"] };
+  const step = { ...resolveSetupSteps(CODEX_STEPS, "codex", host)[1], login_harness: "codex" };
+
+  it("requires a matching advertised login and a private, online host", () => {
+    expect(harnessLoginOnHost(info(), host, step)).toBe("codex");
+    for (const overrides of [
+      { login_harnesses: [] },
+      { login_harnesses: undefined },
+      { login_harnesses: ["claude"] },
+      { sandbox_provider: "modal" },
+      { status: "offline" as const },
+    ]) {
+      expect(harnessLoginOnHost(info(), { ...host, ...overrides }, step)).toBeNull();
+    }
+    expect(harnessLoginOnHost(info({ harness_install_enabled: false }), host, step)).toBeNull();
+    expect(harnessLoginOnHost(info(), host, { ...step, login_harness: undefined })).toBeNull();
+    expect(harnessLoginOnHost(info(), host, { ...step, kind: "install" })).toBeNull();
+  });
+
+  it("keeps the legacy Claude endpoint only for hosts without an advertised list", () => {
+    const claude = { ...step, harness: "native-claude", login_harness: undefined };
+    expect(harnessLoginOnHost(info(), hostWith({}), claude)).toBe("claude");
+    expect(harnessLoginOnHost(info(), { ...host, login_harnesses: [] }, claude)).toBeNull();
+  });
+
+  it.each(["hermes", "devin", "kimi"].flatMap((key) => [key, `${key}-native`, `native-${key}`]))(
+    "requires vendor installer support to install or update %s",
+    (harness) => {
+      const server = info({ installable_harnesses: [harness] });
+      for (const update of [false, true]) {
+        const target = {
+          ...hostWith({ [harness]: update ? true : "binary-missing" }),
+          harness_update: true,
+        };
+        const unsupported = { ...target, vendor_installers: false };
+        const supported = { ...target, vendor_installers: true };
+        expect(harnessInstallableOnHost(server, harness, target, update)).toBe(false);
+        expect(harnessInstallableOnHost(server, harness, unsupported, update)).toBe(false);
+        expect(harnessInstallableOnHost(server, harness, supported, update)).toBe(true);
+      }
+    },
+  );
+
+  it("requires explicit update support independently of installation", () => {
+    const installOnly = { ...host, harness_update: false };
+    expect(harnessInstallableOnHost(info(), "codex", installOnly)).toBe(true);
+    expect(harnessInstallableOnHost(info(), "codex", installOnly, true)).toBe(false);
+    expect(harnessInstallableOnHost(info(), "codex", host, true)).toBe(false);
+    const updatable = { ...host, harness_update: true };
+    expect(harnessInstallableOnHost(info(), "codex", updatable, true)).toBe(true);
+  });
+
+  it("keeps the manual update command separate from installation", () => {
+    const install = {
+      ...step,
+      kind: "install",
+      command: "install-cli",
+      update_command: "update-cli",
+    };
+    expect(manualSetupCommand(install)).toBe("install-cli");
+    expect(manualSetupCommand(install, true)).toBe("update-cli");
+    expect(manualSetupCommand({ ...install, update_command: null }, true)).toBe("install-cli");
+    expect(manualSetupCommand({ ...install, command: "omni setup" })).toBeNull();
+  });
+});
+
 describe("harnessAuthableOnHost", () => {
   const online = hostWith({ codex: "needs-auth" });
 
@@ -406,13 +475,11 @@ describe("resolveSetupSteps", () => {
   });
 
   // TRIUNE-FULL-AUDIT-910b5ace198dfc
-  it.skip("drops an untrackable step when a trackable step anchors the list", () => {
-    // Qwen's credential step (status_key: null) can't be tracked; showing it
-    // pre-install then vanishing post-install is confusing, so it's dropped —
-    // leaving just the trackable install step.
+  it.skip("retains the provider instructions while the binary is missing", () => {
     const steps = resolveSetupSteps(QWEN_STEPS, "qwen", hostWith({ qwen: false }));
-    expect(steps).toHaveLength(1);
+    expect(steps).toHaveLength(2);
     expect(steps[0].kind).toBe("install");
+    expect(steps[1].status).toBe("unknown");
   });
 
   it("keeps Pi's tracked auth step (needs-auth → todo, not dropped)", () => {

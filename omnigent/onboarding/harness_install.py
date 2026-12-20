@@ -40,6 +40,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -70,8 +71,7 @@ from omnigent.onboarding.provider_config import ANTHROPIC_FAMILY, GEMINI_FAMILY,
 # first-run ``run`` flow falls back to it, so it has install metadata too.
 PI_KEY = "pi"
 
-# Qwen Code uses npm installation and has login/logout commands similar to
-# other coding CLIs. The binary name is ``qwen``.
+# Qwen Code uses npm installation and an interactive /auth menu.
 QWEN_KEY = "qwen"
 
 # Cursor authenticates against its own backend (``cursor-agent login`` /
@@ -80,8 +80,7 @@ QWEN_KEY = "qwen"
 CURSOR_KEY = "cursor"
 
 # Kimi authenticates against Moonshot AI's backend (``kimi login`` OAuth or a
-# Moonshot API key), not via the ambient provider config; like Cursor it ships
-# via a curl installer rather than npm, so it carries an ``install_hint``.
+# Moonshot API key). The standalone installer also works without Node.js.
 KIMI_KEY = "kimi"
 
 # Kiro authenticates against its own backend and ships as a standalone native
@@ -265,8 +264,8 @@ _HARNESS_INSTALL: dict[str, HarnessInstallSpec] = {
         # after 2026-06-01 for the native harness path.
         min_version=_CURSOR_MIN_VERSION,
     ),
-    # Kimi Code CLI ships a single-binary ``kimi`` via a curl installer (no
-    # npm). ``kimi login`` is the interactive OAuth device flow (membership);
+    # Kimi Code CLI ships a standalone installer and an official npm package.
+    # ``kimi login`` is the interactive OAuth device flow (membership);
     # pay-per-use users instead set a Kimi API key in
     # ``~/.kimi-code/config.toml``. ``status_args`` is intentionally ``None``:
     # kimi has no first-class "am I logged in?" exit-code probe — readiness is
@@ -280,9 +279,9 @@ _HARNESS_INSTALL: dict[str, HarnessInstallSpec] = {
     KIMI_KEY: HarnessInstallSpec(
         "Kimi",
         "kimi",
-        package=None,
+        package="@moonshot-ai/kimi-code",
         login_args=("login",),
-        install_hint="curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash",
+        install_hint="curl -fsSL https://code.kimi.ai/kimi-code/install.sh | bash",
         # First kimi-code release after 2026-06-01. Older builds may lack
         # newer TUI/session wiring needed by the native harness.
         min_version=_KIMI_MIN_VERSION,
@@ -413,19 +412,16 @@ _HARNESS_NAME_TO_KEY: dict[str, str] = {
 }
 
 
-# UI-installable harnesses: the identifiers the web UI's New Chat dialog may
-# request an install for, mapped to their :data:`_HARNESS_INSTALL` key. Single
-# source of truth for both the host install handler (which runs the installer)
-# and the server route (which allowlists the request). Scope is deliberately
-# narrow — npm-installable, key/env-auth harnesses only; curl/brew/shell
-# installers (cursor, kimi, hermes, …) are absent, so an install request for
-# them is rejected before any installer runs.
+# Only built-in packages and explicitly reviewed vendor installers. Never
+# promote a display hint or a plugin's install command to a host operation.
+VENDOR_INSTALL_KEYS = frozenset({HERMES_KEY, DEVIN_KEY, KIMI_KEY})
 _UI_INSTALLABLE_HARNESS_TO_KEY: dict[str, str] = {
     "claude": ANTHROPIC_FAMILY,
     "codex": OPENAI_FAMILY,
     PI_KEY: PI_KEY,
     OPENCODE_KEY: OPENCODE_KEY,
     QWEN_KEY: QWEN_KEY,
+    **{key: key for key in VENDOR_INSTALL_KEYS},
 }
 
 # Builtin ACP CLI harnesses (omnigent/acp_cli_harnesses.py) with an npm package
@@ -450,9 +446,7 @@ def ui_install_key(harness: str) -> str | None:
     ``"opencode"``, ``"qwen"``) and the executor spellings a session actually
     carries — the native TUI wrappers (``"codex-native"``, ``"qwen-native"``,
     …) resolve through the shared :data:`_HARNESS_NAME_TO_KEY` map to the same
-    family key. Any harness that doesn't map onto the UI-installable family set
-    (SDK harnesses like ``"claude-sdk"``, or curl/OAuth harnesses like
-    ``"cursor"``/``"hermes"``) returns ``None`` so the caller rejects it.
+    family key. SDK and manual-only installations return ``None``.
 
     :param harness: A harness identifier from the web UI, e.g. ``"claude"`` or
         ``"codex-native"``.
@@ -462,10 +456,7 @@ def ui_install_key(harness: str) -> str | None:
     direct = _UI_INSTALLABLE_HARNESS_TO_KEY.get(harness)
     if direct is not None:
         return direct
-    # Fall back to the executor-spelling map, but only accept keys that are
-    # themselves UI-installable — this keeps curl/OAuth harnesses (cursor,
-    # hermes, …) out even though they appear in _HARNESS_NAME_TO_KEY.
-    key = _all_harness_name_to_key().get(harness)
+    key = _HARNESS_NAME_TO_KEY.get(harness)
     if key is not None and key in _UI_INSTALLABLE_KEYS:
         return key
     return None
@@ -483,13 +474,13 @@ def ui_installable_harnesses() -> frozenset[str]:
         ``{"claude", "claude-native", "codex", "codex-native", "pi", ...}``.
     """
     resolvable = set(_UI_INSTALLABLE_HARNESS_TO_KEY)
-    for name, mapped in _all_harness_name_to_key().items():
+    for name, mapped in _HARNESS_NAME_TO_KEY.items():
         if mapped in _UI_INSTALLABLE_KEYS:
             resolvable.add(name)
     return frozenset(resolvable)
 
 
-# The families whose credential the UI can WRITE (Claude/Codex/Pi). A strict
+# The families whose credential the UI can WRITE. A strict
 # subset of the installable families: opencode/qwen are installable but env-auth
 # (omnigent stores no key for them), so they are NOT credential-configurable.
 # ``pi`` consumes anthropic/openai and is handled by the host store-secret
@@ -503,7 +494,7 @@ def ui_credential_configurable_harnesses() -> frozenset[str]:
     """Return every harness identifier the web UI may write a credential for.
 
     A strict subset of :func:`ui_installable_harnesses`: only harnesses whose
-    provider credential omnigent owns (Claude / Codex / Pi families). The
+    provider credential Triune owns (Claude / Codex / Pi / DeepSeek). The
     env-auth harnesses (opencode, qwen) are installable but excluded — the host
     store-secret handler can't configure them — so the credential route can
     reject them with a clean 400 rather than forwarding a frame the host fails.
@@ -514,67 +505,94 @@ def ui_credential_configurable_harnesses() -> frozenset[str]:
     resolvable = {
         h for h, key in _UI_INSTALLABLE_HARNESS_TO_KEY.items() if key in _UI_CREDENTIAL_FAMILIES
     }
-    for name, mapped in _all_harness_name_to_key().items():
+    for name, mapped in _HARNESS_NAME_TO_KEY.items():
         if mapped in _UI_CREDENTIAL_FAMILIES:
             resolvable.add(name)
     return frozenset(resolvable)
 
 
-# The auth step per UI-installable family, for the setup checklist. These are
-# display-only checklist rows (the command is shown for the user to run on the
-# host, never executed server-side), so the commands are literal here rather
-# than derived from ``HarnessInstallSpec.login_args`` — keep them in sync with
-# that spec by hand if a harness's login command changes.
-# ``command`` steps run on the host and are status-tracked; ``setup`` steps
-# ``command`` steps run on the host and are status-tracked; ``auth`` steps
-# (pi) open the UI credential form and are status-tracked; ``setup`` steps
-# (qwen: env-auth, not UI-authable) point at ``omni setup`` and don't track.
-#   claude/codex: subscription login via the CLI's own login command.
-#   opencode: its own `opencode auth login`.
-#   pi: a provider credential (API key / gateway / adopt) written from the UI.
-#   qwen: env-auth — omnigent stores no key, so it stays a setup signpost.
+# Only dedicated login and provider configuration commands belong here.
+# The terminal takes a slug, never an executable, argv or a setup-step string.
+class LoginCommand(NamedTuple):
+    key: str
+    args: tuple[str, ...]
+
+
+def _builtin_spec(key: str) -> HarnessInstallSpec:
+    return _HARNESS_INSTALL[key] if key in _HARNESS_INSTALL else ACP_CLI_HARNESSES[key].install
+
+
+def _dedicated_login(key: str) -> LoginCommand:
+    args = _builtin_spec(key).login_args
+    if not args:
+        raise ValueError(f"{key} lacks a dedicated login command")
+    return LoginCommand(key, args)
+
+
+UI_LOGIN_COMMANDS = {
+    "claude": _dedicated_login(ANTHROPIC_FAMILY),
+    "codex": LoginCommand(OPENAI_FAMILY, ("login", "--device-auth")),
+    "cursor": _dedicated_login(CURSOR_KEY),
+    "devin": _dedicated_login(DEVIN_KEY),
+    "grok": _dedicated_login("grok"),
+    "hermes": LoginCommand(HERMES_KEY, ("model",)),
+    "jcode": _dedicated_login("jcode"),
+    "kimi": _dedicated_login(KIMI_KEY),
+    "kiro": LoginCommand(KIRO_KEY, ("login", "--use-device-flow")),
+    "opencode": LoginCommand(OPENCODE_KEY, ("auth", "login")),
+}
+
+_MANUAL_UPDATES = {
+    ANTHROPIC_FAMILY: "claude update",
+    GEMINI_FAMILY: "agy update",
+    HERMES_KEY: "hermes update",
+    "grok": "grok update",
+    "jcode": "jcode update",
+    KIMI_KEY: "kimi upgrade",
+    KIRO_KEY: "kiro-cli update",
+    GOOSE_KEY: "brew upgrade block-goose-cli",
+}
+
+
+def _login_step(slug: str, detail: str, *, tracked: bool = False) -> SetupStep:
+    key, args = UI_LOGIN_COMMANDS[slug]
+    spec = _builtin_spec(key)
+    form = key in _UI_CREDENTIAL_FAMILIES
+    return SetupStep(
+        kind="auth",
+        title="Set up authentication" if form else f"Connect {spec.display}",
+        detail=detail,
+        action="auth" if form else "command",
+        command=shlex.join([spec.binary, *args]),
+        status_key="authed" if tracked or form else None,
+        login_harness=slug,
+    )
+
+
 _UI_AUTH_STEP_BY_KEY: dict[str, SetupStep] = {
-    ANTHROPIC_FAMILY: SetupStep(
-        kind="auth",
-        # UI-authable: the dialog opens a form listing every way to authenticate
-        # (subscription login, API key, gateway, or adopting a detected key), so
-        # the row is a neutral "set up auth" rather than naming just one path —
-        # the subscription ``command`` below is one option inside that form, not
-        # the whole step.
-        title="Set up authentication",
-        detail="Sign in with your Claude subscription, an API key, or a gateway.",
-        action="auth",
-        command="claude auth login --claudeai",
-        status_key="authed",
+    ANTHROPIC_FAMILY: _login_step(
+        "claude", "Sign in with your Claude subscription, an API key, or a gateway."
     ),
-    OPENAI_FAMILY: SetupStep(
-        kind="auth",
-        title="Set up authentication",
-        detail="Sign in with your ChatGPT subscription, an API key, or a gateway.",
-        action="auth",
-        command="codex login",
-        status_key="authed",
+    OPENAI_FAMILY: _login_step(
+        "codex", "Sign in with a ChatGPT device code, an API key, or a gateway."
     ),
-    OPENCODE_KEY: SetupStep(
-        kind="auth",
-        title="Sign in to OpenCode",
-        detail="OpenCode manages its own credentials — sign in on the host.",
-        action="command",
-        command="opencode auth login",
-        status_key="authed",
+    OPENCODE_KEY: _login_step("opencode", "Choose a provider and sign in.", tracked=True),
+    CURSOR_KEY: _login_step("cursor", "Follow the browser link to sign in.", tracked=True),
+    DEVIN_KEY: _login_step("devin", "Follow the Devin CLI sign-in prompt."),
+    HERMES_KEY: _login_step("hermes", "Choose a provider, sign in and select a model."),
+    KIRO_KEY: _login_step("kiro", "Open the verification link and enter the device code."),
+    KIMI_KEY: _login_step(
+        "kimi",
+        "Sign in with a membership or configure an API key in ~/.kimi-code/config.toml.",
+        tracked=True,
     ),
+    "grok": _login_step("grok", "Use a device code or set XAI_API_KEY on the host."),
+    "jcode": _login_step("jcode", "Choose a provider and follow its sign-in instructions."),
     PI_KEY: SetupStep(
         kind="auth",
-        # Same neutral "set up auth" framing as claude/codex — the dialog opens a
-        # form listing the ways to authenticate. Pi has NO subscription CLI login
-        # (``command=None``, so the form omits that option), so the detail names
-        # only the applicable paths. ``status_key="authed"`` keeps the step
-        # trackable so it isn't dropped as "unknown" (which would wrongly read
-        # "ready").
         title="Set up authentication",
         detail="Add an API key or a gateway so Pi can run.",
         action="auth",
-        command=None,
         status_key="authed",
     ),
     "deepseek-harness": SetupStep(
@@ -586,95 +604,110 @@ _UI_AUTH_STEP_BY_KEY: dict[str, SetupStep] = {
     ),
     QWEN_KEY: SetupStep(
         kind="auth",
-        title="Add a Qwen credential",
-        # Qwen is env-auth (not UI-authable): omnigent stores no key for it, so
-        # this stays an untrackable signpost pointing at the CLI.
-        detail="Qwen needs an API key or gateway. Set it up on the host for now.",
-        action="setup",
-        command="omni setup",
-        status_key=None,
+        title="Connect Qwen Code",
+        detail="Start Qwen Code on the host and enter /auth to select a provider.",
+        action="command",
+        command="qwen",
+    ),
+    GEMINI_FAMILY: SetupStep(
+        kind="auth",
+        title="Sign in to Antigravity",
+        detail="Start Antigravity on the host and complete browser sign-in.",
+        action="command",
+        command="agy",
+        status_key="authed",
+    ),
+    GOOSE_KEY: SetupStep(
+        kind="auth",
+        title="Connect Goose",
+        detail="Choose a provider and model on the host.",
+        action="command",
+        command="goose configure",
     ),
 }
 
-# Builtin ACP CLI harnesses own their credentials (vendor CLI login), so each
-# row with a login command gets a run-on-host auth step, untracked like qwen's.
-for _acp_name, _acp_row in ACP_CLI_HARNESSES.items():
-    _acp_login = _acp_row.login_command
-    if _acp_login is not None:
-        _UI_AUTH_STEP_BY_KEY[_acp_name] = SetupStep(
-            kind="auth",
-            title=f"Sign in to {_acp_row.label}",
-            detail=f"{_acp_row.label} manages its own credentials; sign in on the host.",
-            action="command",
-            command=_acp_login,
-            status_key=None,
-        )
+# In-process harnesses do not need a native binary or its updater.
+_SDK_SETUP = {
+    "cursor": "Configure CURSOR_API_KEY for the host or save a Cursor API key in setup.",
+    "copilot": "Sign in with gh auth login or save a GitHub Copilot token in setup.",
+    "antigravity": "Configure a Gemini API key or Vertex AI credentials on the host.",
+    "claude-sdk": "Configure an Anthropic provider or sign in with Claude Code on the host.",
+    "openai-agents": "Configure an OpenAI provider on the host.",
+    "open-responses": "Configure the endpoint and credentials in the agent settings.",
+}
 
 
 def ui_setup_steps(harness: str) -> list[SetupStep]:
-    """Return the ordered setup checklist for a UI harness identifier.
-
-    Mirrors what ``omni setup`` walks a user through for the harness: an
-    install step, then (for the five first-class families) an auth step. The
-    install step's label uses the harness's :class:`HarnessInstallSpec` display
-    name; the auth step's command is a display-only literal from
-    :data:`_UI_AUTH_STEP_BY_KEY` (shown for the user to run, not executed).
-    Harnesses outside the UI-installable set get a single generic
-    "run ``omni setup``" step (M1 scope).
-
-    :param harness: A harness identifier the UI holds, e.g. ``"codex"`` or the
-        native spelling ``"codex-native"`` (both resolve to the same steps).
-    :returns: Ordered :class:`SetupStep` list; never empty.
-    """
-    key = ui_install_key(harness)
+    """Describe managed and manual actions separately from execution permissions."""
+    managed_key = ui_install_key(harness)
+    key = managed_key or _HARNESS_NAME_TO_KEY.get(harness)
     if key is None:
-        # Not UI-installable (curl/OAuth/SDK harness): one generic step.
+        key = next(
+            (name for name, row in ACP_CLI_HARNESSES.items() if harness in (name, *row.aliases)),
+            None,
+        )
+    if key is None:
         return [
             SetupStep(
-                kind="install",
-                title="Set up on the host",
-                detail="Run omni setup on the host to configure this agent.",
+                kind="auth",
+                title="Configure on the host",
+                detail=_SDK_SETUP.get(harness, "Configure this agent on the selected host."),
                 action="setup",
-                command="omni setup",
-                status_key=None,
+                command="triune setup",
             )
         ]
 
-    spec = _all_harness_install().get(key)
-    display = spec.display if spec is not None else harness
+    spec = _builtin_spec(key)
+    detail = f"Install {spec.display} on the selected host."
+    if key == "deepseek-harness":
+        detail = "Install Node.js 24.9 or later on the host before installing DeepSeek Harness."
+    elif key == KIMI_KEY:
+        detail = "Managed installation requires npm and Node.js 22.19 or later on the host."
     steps = [
         SetupStep(
             kind="install",
-            title=f"Install {display}",
-            detail=f"We'll install {display} on the host for you.",
-            action="install",
-            command=None,
+            title=f"Install {spec.display}",
+            detail=detail,
+            action="install" if managed_key else "command",
+            command=harness_install_display(key),
+            update_command=_MANUAL_UPDATES.get(key),
             status_key="installed",
         )
     ]
     auth = _UI_AUTH_STEP_BY_KEY.get(key)
     if auth is not None:
         steps.append(auth)
+    elif key in ACP_CLI_HARNESSES:
+        row = ACP_CLI_HARNESSES[key]
+        if row.login_command or spec.auth_hint:
+            steps.append(
+                SetupStep(
+                    kind="auth",
+                    title=f"Connect {spec.display}",
+                    detail=spec.auth_hint or f"Sign in to {spec.display} on the host.",
+                    action="command",
+                    command=row.login_command,
+                )
+            )
     return steps
 
 
 def _all_harness_install() -> dict[str, HarnessInstallSpec]:
     from omnigent.harness_plugins import install_specs
 
-    merged = dict(_HARNESS_INSTALL)
-    merged.update(install_specs())
-    return merged
+    # Community install keys must never replace a built-in installer or login binary.
+    return {**install_specs(), **_HARNESS_INSTALL}
 
 
 def _all_harness_name_to_key() -> dict[str, str]:
     from omnigent.harness_plugins import harness_install_keys
 
-    merged = dict(_HARNESS_NAME_TO_KEY)
-    merged.update(harness_install_keys())
-    return merged
+    return {**harness_install_keys(), **_HARNESS_NAME_TO_KEY}
 
 
-def _selected_harness_binary(harness: str, spec: HarnessInstallSpec) -> str | None:
+def _selected_harness_binary(
+    harness: str, spec: HarnessInstallSpec, *, login: bool = False
+) -> str | None:
     """Resolve the selected host executable for version probes and updates."""
     from omnigent.config import load_global_config
     from omnigent.harness_aliases import canonicalize_harness
@@ -688,14 +721,39 @@ def _selected_harness_binary(harness: str, spec: HarnessInstallSpec) -> str | No
         args = startup.args
         if startup.environment is None:
             return None
+        if login and (
+            not startup.environment.inherit
+            or startup.environment.variables
+            or startup.environment.unset
+        ):
+            return None
     else:
         config = load_global_config()
         command = resolve_harness_command(harness, default=spec.binary, cfg=config)
         args = resolve_harness_args(harness, (), cfg=config)
         binary = resolve_cli_binary(command)
+    if login and args:
+        # A profile flag can redirect sign-in to a different credential store.
+        return None
     if not binary or (args and Path(binary).name != spec.binary):
         # A wrapper taking another program as an argument may report its own version.
         return None
+    return binary
+
+
+def ui_login_binary(slug: str) -> str | None:
+    """Only sign in when the selected launchers agree with the trusted CLI."""
+    spec = _builtin_spec(UI_LOGIN_COMMANDS[slug].key)
+    binary = resolve_cli_binary(spec.binary)
+    if not binary or not os.path.isabs(binary):
+        return None
+    # A single sign-in can serve both native and headless variants.
+    harnesses = [slug] if slug in ACP_CLI_HARNESSES else [f"{slug}-native"]
+    if slug in {"codex", "hermes", "kimi"}:
+        harnesses.append(slug)
+    for harness in harnesses:
+        if _selected_harness_binary(harness, spec, login=True) != binary:
+            raise ValueError("Custom launcher detected. Sign in with that launcher on the host.")
     return binary
 
 
@@ -788,7 +846,7 @@ def harness_setup_hint(harness: str | None) -> str:
                 )
         except (OSError, ValueError):
             pass
-    if spec is not None and spec.package is None and spec.install_hint:
+    if spec is not None and spec.install_hint:
         login = ""
         if spec.login_args:
             login = f", then run `{spec.binary} {' '.join(spec.login_args)}`"
@@ -1212,6 +1270,7 @@ class HarnessInstallResult(NamedTuple):
 
 
 _DSH_NODE = HarnessInstallSpec("Node.js", "node", None, min_version="24.9.0")
+_KIMI_NODE = HarnessInstallSpec("Node.js", "node", None, min_version="22.19.0")
 
 
 def deepseek_node_supported() -> bool:
@@ -1299,7 +1358,7 @@ def _run_harness_installer(cmd: list[str], prefix: Path | None) -> str | None:
 
 
 def try_install_harness_cli(
-    key: str, *, update_harness: str | None = None
+    key: str, *, update_harness: str | None = None, managed: bool = False
 ) -> HarnessInstallResult:
     """Install the harness CLI, returning whether it landed and why not.
 
@@ -1311,6 +1370,7 @@ def try_install_harness_cli(
 
     :param key: A harness family or :data:`PI_KEY`.
     :param update_harness: The host's selected harness for an explicit update.
+    :param managed: Use noninteractive vendor options for a host request.
     :returns: A :class:`HarnessInstallResult` — ``(True, None)`` once the CLI
         resolves via :func:`resolve_cli_binary` (including the no-op where it
         was already present), otherwise ``(False, reason)`` naming the failure
@@ -1324,12 +1384,43 @@ def try_install_harness_cli(
         return HarnessInstallResult(False, f"{spec.binary!r} is not installable automatically")
     if key == "deepseek-harness" and not deepseek_node_supported():
         return HarnessInstallResult(False, "Install Node.js 24.9 or later on the host first.")
+    if key == KIMI_KEY:
+        node = shutil.which("node")
+        if not node or not _harness_cli_version_satisfies(
+            _KIMI_NODE, node, READINESS_CLI_PROBE_TIMEOUT_S
+        ):
+            return HarnessInstallResult(
+                False, "Use Node.js 22.19 or later for npm, or use the standalone Kimi installer."
+            )
     cmd = harness_install_command(key)
     assert spec is not None
     active = _selected_harness_binary(update_harness, spec) if update_harness else None
     if update_harness and not active:
         return HarnessInstallResult(False, "Cannot identify the selected executable to update.")
+    expected = None
+    if managed and key in {HERMES_KEY, DEVIN_KEY}:
+        # Only update the user installation owned by this vendor installer.
+        # A wrapper, system package or alternate path needs its own updater.
+        expected = Path.home() / ".local" / "bin" / spec.binary
+        existing = active or harness_cli_binary(key)
+        if existing and (
+            Path(existing) != expected or not os.access(expected.parent, os.W_OK | os.X_OK)
+        ):
+            return HarnessInstallResult(
+                False, f"Update {existing} using the installer that owns this executable."
+            )
+        if key == HERMES_KEY:
+            if existing:
+                cmd = [existing, "update"]
+            else:
+                # The vendor script otherwise runs setup and offers extra services.
+                cmd[-1] += (
+                    " -s -- --non-interactive --skip-browser --skip-computer-use"
+                    " --no-gateway-service"
+                )
     if active and key == ANTHROPIC_FAMILY:
+        if not Path(active).is_absolute() or Path(active).name != spec.binary:
+            return HarnessInstallResult(False, "Update the custom Claude launcher on the host.")
         cmd = [active, "update"]
     if shutil.which(cmd[0]) is None:
         return HarnessInstallResult(False, f"{cmd[0]!r} is not available on the host")
@@ -1364,6 +1455,17 @@ def try_install_harness_cli(
         if update_harness
         else harness_cli_binary(key)
     )
+    if expected is not None:
+        if not resolved or Path(resolved) != expected:
+            return HarnessInstallResult(
+                False, f"Check the host PATH. Expected the vendor installation at {expected}."
+            )
+        if not _harness_cli_version_string(spec, resolved) or not _harness_cli_version_satisfies(
+            spec, resolved
+        ):
+            return HarnessInstallResult(
+                False, f"Could not verify a supported version of {spec.display} at {resolved}."
+            )
     if prefix is not None and spec.package:
         if not resolved and not update_harness:
             resolved = shutil.which(spec.binary, path=str(prefix / "bin"))
@@ -1453,7 +1555,7 @@ def harness_cli_logged_in(key: str, timeout: float = _DEFAULT_CLI_PROBE_TIMEOUT_
     spec = harness_install_spec(key)
     if spec is None or spec.status_args is None:
         return False
-    binary = resolve_cli_binary(spec.binary) if key == GEMINI_FAMILY else shutil.which(spec.binary)
+    binary = harness_cli_binary(key)
     if binary is None:
         return False
     probe_cwd = _cli_probe_cwd()
@@ -1496,8 +1598,7 @@ def harness_cli_logged_in(key: str, timeout: float = _DEFAULT_CLI_PROBE_TIMEOUT_
             payload = json.loads(result.stdout)
         except (json.JSONDecodeError, ValueError):
             payload = None
-        if isinstance(payload, dict) and status_key in payload:
-            logged_in = bool(payload[status_key])
+        logged_in = isinstance(payload, dict) and payload.get(status_key) is True
     if logged_in:
         with _PROBE_CACHE_LOCK:
             if len(_LOGIN_PROBE_CACHE) >= _PROBE_CACHE_MAX_ENTRIES:

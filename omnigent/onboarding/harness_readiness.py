@@ -952,6 +952,15 @@ def _harness_availability(canonical: str) -> HarnessAvailability:
         from omnigent.harnesses.codex_native.main import _codex_auth_unavailable_reason
 
         return _codex_auth_unavailable_reason() or True
+    # The launch gate historically folds both states into False. Distinguish
+    # them in the picker so an installed CLI can go straight to sign-in.
+    key = _install_key(canonical)
+    credential_check = _FAMILY_CREDENTIAL_CHECK.get(key)
+    if credential_check is not None:
+        state = _binary_availability_reason(key)
+        if state is not True:
+            return state
+        return True if credential_check() else HARNESS_NEEDS_AUTH
     if canonical == "deepseek-harness":
         from omnigent.onboarding.harness_auth import acp_api_key
 

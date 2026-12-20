@@ -1,0 +1,18 @@
+{
+  "id": "harness-gallery-and-new-session-controls",
+  "type": "decision",
+  "status": "active",
+  "action": "adopt",
+  "title": "Configure harnesses in Settings and reuse chat controls before launch",
+  "scope": "Settings → General → Sessions, Settings → Harnesses on the selected host, and the new-session composer",
+  "body": "Keep only automatic titles in General → Sessions. Put each supported default model in its harness settings. Show a New sessions use selector with Last used and the configured harnesses. Show configured harnesses in the gallery, with the default star and available Update action before the gear. Use a header-style + Add action to open a searchable modal of supported agents, including custom ACP. Offer supported setup, sign-in and update inline and show exact instructions for manual paths. Reuse the existing chat-style control in new sessions and offer approvals specific to the selected harness.",
+  "source": "Owner direction for the harness settings pass on preview baf76314e, 2026-12-20",
+  "createdAt": "2026-12-20",
+  "files": [
+    "web/src/pages/SettingsPage.tsx",
+    "web/src/pages/settings/SettingsHarnessesSection.tsx",
+    "web/src/shell/NewChatDialog.tsx"
+  ],
+  "links": ["external-preferences-precedence", "render-harness-settings-journeys"],
+  "check": {"kind": "scenario", "id": "render-harness-settings-journeys"}
+}

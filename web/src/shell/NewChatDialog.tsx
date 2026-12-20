@@ -43,12 +43,14 @@ import { useComposerConfigCycleHotkeys } from "@/hooks/useComposerConfigCycleHot
 import { buildFusionSections } from "@/components/composer/fusionSections";
 import {
   compactModelTriggerLabel,
+  formatStatusModelLabel,
   nativeModelTooltip,
   normalizeEffortLabel,
 } from "@/lib/composerModelLabel";
 import {
   codexCreateApprovalOptions,
   applyCodexApprovalSelection,
+  codexApprovalSelectionValue,
 } from "@/lib/codexApprovalOptions";
 import {
   ChatComposer,
@@ -121,7 +123,7 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { useServerInfo } from "@/lib/CapabilitiesContext";
-import { HarnessSetupDialog } from "@/shell/HarnessSetupDialog";
+import { HarnessSetupDialog, ManualHarnessHint } from "@/shell/HarnessSetupDialog";
 import {
   harnessReadinessOnHost,
   harnessUnavailableReasonOnHost,
@@ -235,6 +237,7 @@ import {
   isNativeCodingAgent,
   nativeAgentHasCapability,
   nativeCodingAgentForAvailableAgent,
+  nativeCodingAgentForHarness,
   nativeWrapperLabelsForAgent,
 } from "@/lib/nativeCodingAgents";
 import {
@@ -246,8 +249,6 @@ import {
   AGY_NATIVE_SKIP_MODES,
   AGY_NATIVE_SKIP_VALUE,
   AUTO_PERMISSION_MODE,
-  CODEX_NATIVE_APPROVAL_MODES,
-  CODEX_NATIVE_BYPASS_APPROVAL_OPTION,
   CODEX_NATIVE_BYPASS_APPROVAL_VALUE,
   CODEX_NATIVE_BYPASS_SANDBOX_LABEL_KEY,
   CODEX_NATIVE_DEFAULT_APPROVAL_MODE,
@@ -371,38 +372,18 @@ const SKILL_PILL_AGENTS = new Set(["polly", "debby"]);
 
 function createdHarnessOptions({
   harness,
-  supportsPermissionMode,
-  supportsApprovalMode,
-  supportsCursorMode,
-  supportsAgySkipPermissions,
-  supportsDevinMode,
   supportsModelPicker,
   supportsEffortPicker,
-  permissionMode,
-  approvalMode,
-  bypassSandbox,
-  cursorExecMode,
-  agySkipMode,
-  devinPermissionMode,
+  mode,
   pickedModel,
   pickedEffort,
   smartRoutingEligible,
   costControlMode,
 }: {
   harness: string | null;
-  supportsPermissionMode: boolean;
-  supportsApprovalMode: boolean;
-  supportsCursorMode: boolean;
-  supportsAgySkipPermissions: boolean;
-  supportsDevinMode: boolean;
   supportsModelPicker: boolean;
   supportsEffortPicker: boolean;
-  permissionMode: string;
-  approvalMode: string;
-  bypassSandbox: boolean;
-  cursorExecMode: string;
-  agySkipMode: string;
-  devinPermissionMode: string;
+  mode: string | undefined;
   pickedModel: string;
   pickedEffort: string;
   smartRoutingEligible: boolean;
@@ -412,23 +393,8 @@ function createdHarnessOptions({
 
   const options: HarnessOptions = {};
   if (supportsModelPicker) options.model = pickedModel;
-  if (supportsEffortPicker && !supportsPermissionMode) options.effort = pickedEffort;
-  if (supportsPermissionMode) {
-    options.mode = permissionMode;
-    options.effort = pickedEffort;
-  } else if (supportsApprovalMode) {
-    options.mode = bypassSandbox ? CODEX_NATIVE_BYPASS_APPROVAL_VALUE : approvalMode;
-  } else if (supportsCursorMode) {
-    options.mode = cursorExecMode;
-  } else if (supportsAgySkipPermissions) {
-    options.mode = agySkipMode;
-  } else if (supportsDevinMode) {
-    // Devin's permission mode rides `terminal_launch_args`, not the gated
-    // `permission_mode` field, so it is remembered like any other mode knob.
-    options.mode = devinPermissionMode;
-    options.model = pickedModel;
-    options.effort = pickedEffort;
-  }
+  if (supportsEffortPicker) options.effort = pickedEffort;
+  if (mode !== undefined) options.mode = mode;
 
   if (smartRoutingEligible) {
     options.routing = costControlMode === "on" ? "on" : "off";
@@ -750,15 +716,7 @@ export async function describeCreateError(res: Response): Promise<string> {
 }
 
 /**
- * The pre-feature "run omni setup" guidance (ReactNode), shown under the
- * composer when the UI-driven setup feature is OFF.
- *
- * The ``needs-auth`` / ``binary-missing`` copy is Codex-specific ("run codex
- * login" / "set OMNIGENT_CODEX_PATH"), so it's gated on {@link isCodexHarness}.
- * Other harnesses that report those structured reasons (claude-native /
- * opencode-native now do) fall through to the generic "run omni setup"
- * message — matching the pre-feature behavior, where only Codex ever produced
- * these reasons and everything else showed the generic text.
+ * The picker and feature-off composer share the host's manual setup instructions.
  */
 function harnessWarningMessage(
   agentName: string | undefined,
@@ -791,22 +749,8 @@ function harnessWarningMessage(
       </>
     );
   }
-  // ``version-too-low`` is a uniform state across all CLI harnesses now that
-  // the server checks supported version ranges. Keep the message generic so
-  // the user is nudged toward setup rather than being told the CLI is missing.
-  if (reason === "version-too-low") {
-    return (
-      <>
-        {agentName} has an outdated CLI on {hostName} — run <code>triune setup</code>, or upgrade
-        the CLI directly on that machine.
-      </>
-    );
-  }
   return (
-    <>
-      {agentName} isn&apos;t configured on {hostName} — run <code>triune setup</code> on that
-      machine.
-    </>
+    <ManualHarnessHint harness={harness} name={agentName} hostName={hostName} reason={reason} />
   );
 }
 
@@ -814,9 +758,7 @@ function harnessWarningMessage(
  * Amber "harness not ready on this host" notice under the composer, for the
  * currently-selected agent (case A: surfaced without opening the picker).
  *
- * Gated on the setup feature: when OFF, renders the original "run omnigent
- * setup" guidance so the flag-off UI is unchanged. When ON, offers a "Set up
- * <agent>" action that opens the shared {@link HarnessSetupDialog}.
+ * Show manual guidance when in-app setup is off, or open {@link HarnessSetupDialog}.
  */
 function HarnessSetupNotice({
   agentName,
@@ -837,6 +779,11 @@ function HarnessSetupNotice({
 }) {
   const { trackClick } = useOmnigentAnalytics();
   const refresh = useRefreshHarnesses();
+  const navigate = useNavigate();
+  const acpSettings =
+    hostId && harness?.startsWith("acp:")
+      ? `/settings/harnesses/${encodeURIComponent(harness)}?host=${encodeURIComponent(hostId)}`
+      : null;
   return (
     <p
       // pl-2 lines the icon up with the chips tray directly above (which has
@@ -861,7 +808,7 @@ function HarnessSetupNotice({
           )}
           {refresh.error && <span role="alert">{refresh.error.message}</span>}
         </>
-      ) : featureEnabled ? (
+      ) : acpSettings || featureEnabled ? (
         <>
           <span>
             {agentName} isn&apos;t ready on {hostName}.
@@ -874,7 +821,8 @@ function HarnessSetupNotice({
             className="inline-flex h-5 shrink-0 items-center rounded-md border border-amber-300 px-2 text-sm font-medium text-amber-700 hover:bg-amber-100 dark:border-amber-500/40 dark:text-amber-400 dark:hover:bg-amber-500/20"
             onClick={() => {
               trackClick("new_chat.setup", "button");
-              onSetup();
+              if (acpSettings) navigate(acpSettings);
+              else onSetup();
             }}
           >
             Set up {agentName}
@@ -2122,7 +2070,7 @@ interface LandingDraft {
   workspace: string;
   branchName: string;
   autoSeededBranch: string;
-  permissionMode: string;
+  permissionMode: string | null;
   approvalMode: string;
   bypassSandbox: boolean;
   cursorExecMode: string;
@@ -2264,6 +2212,13 @@ export interface EmbeddedNewChat {
   onCreated: (id: string) => void | Promise<void>;
 }
 
+// A fixed wrapper must not inherit top-level Smart Routing from a previous launch.
+// Bundle agents retain their independent brain override.
+function initialAgentHarness(agentId: string | null, fixed: boolean) {
+  const harness = readLastHarness(agentId);
+  return fixed && harness === AUTO_NATIVE_HARNESS_ID ? null : harness;
+}
+
 export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat } = {}) {
   const [draftStore] = useState(() => getLandingDraftStore(embedded?.draftId));
   restoreLandingDraft(draftStore);
@@ -2303,6 +2258,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   // pencil landed here with a `?project=` query param. Empty otherwise.
   const projectParam = searchParams.get("project") ?? "";
   const [defaultAgentId] = useState(readDefaultAgentId);
+  const [preferredAgentId] = useState(() => defaultAgentId ?? readLastAgentId());
   const [cacheUser, setCacheUser] = useState(getCurrentUserId);
   useEffect(() => {
     if (cacheUser !== null) return;
@@ -2373,7 +2329,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     isError: agentsError,
     isPlaceholderData: agentsArePlaceholder,
   } = useAvailableAgents({
-    pinnedAgentIds: [prefillConfig?.agentId, defaultAgentId].filter((id): id is string => !!id),
+    pinnedAgentIds: [prefillConfig?.agentId, preferredAgentId].filter((id): id is string => !!id),
   });
   // refetchOnFocus: returning from a terminal `omni setup` must clear the
   // readiness badge even if the live push was missed while the tab was hidden.
@@ -2582,7 +2538,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       ? restoredDraft.pickedAgentId
       : projectParam !== ""
         ? null
-        : (defaultAgentId ?? readLastAgentId()),
+        : preferredAgentId,
   );
   const agentExplicitlySelectedRef = useRef(restoredDraft?.agentExplicitlySelected ?? false);
   const [selectedHostId, setSelectedHostId] = useState<string | null>(
@@ -2745,40 +2701,50 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   useEffect(() => {
     setSelectedProject(projectParam);
   }, [projectParam]);
-  // Claude Code permission mode, selected from the composer permissions menu.
-  const [permissionMode, setPermissionMode] = useState<string>(
-    () => restoredDraft?.permissionMode ?? CLAUDE_NATIVE_DEFAULT_PERMISSION_MODE,
+  // Each harness owns its draft choice. Catalog refreshes and switching
+  // hosts must never replay a stored mode over an explicit selection.
+  const [permissionMode, setPermissionMode] = useState<string | null>(() =>
+    restoredDraft
+      ? restoredDraft.permissionMode
+      : (readHarnessOptions("claude-native").mode ?? null),
   );
-  // Codex approval preset, selected from the composer permissions menu.
-  const [approvalMode, setApprovalMode] = useState<string>(
-    () => restoredDraft?.approvalMode ?? CODEX_NATIVE_DEFAULT_APPROVAL_MODE,
-  );
-  // Codex's full-bypass approval option uses a conversation label instead of
-  // preset CLI flags; the runner ignores the preset while bypass is enabled.
-  const [bypassSandbox, setBypassSandbox] = useState<boolean>(
-    () => restoredDraft?.bypassSandbox ?? false,
+  const [{ approvalMode, bypass: bypassSandbox }, setCodexSelection] = useState(() =>
+    restoredDraft
+      ? { approvalMode: restoredDraft.approvalMode, bypass: restoredDraft.bypassSandbox }
+      : applyCodexApprovalSelection(
+          readHarnessOptions("codex-native").mode ?? CODEX_NATIVE_DEFAULT_APPROVAL_MODE,
+        ),
   );
   // Execution mode for Cursor (cursor-agent --mode / --yolo). Only meaningful
   // for the cursor-native wrapper; ignored otherwise.
   const [cursorExecMode, setCursorExecMode] = useState<string>(
-    () => restoredDraft?.cursorExecMode ?? CURSOR_NATIVE_DEFAULT_EXEC_MODE,
+    () =>
+      restoredDraft?.cursorExecMode ??
+      readHarnessOptions("cursor-native").mode ??
+      CURSOR_NATIVE_DEFAULT_EXEC_MODE,
   );
   // agy's all-or-nothing `--dangerously-skip-permissions` toggle. Only
   // meaningful for the antigravity-native wrapper; ignored otherwise.
   const [agySkipMode, setAgySkipMode] = useState<string>(
-    () => restoredDraft?.agySkipMode ?? AGY_NATIVE_DEFAULT_SKIP_MODE,
+    () =>
+      restoredDraft?.agySkipMode ??
+      readHarnessOptions("antigravity-native").mode ??
+      AGY_NATIVE_DEFAULT_SKIP_MODE,
   );
   // Devin's `--permission-mode`. Only meaningful for the devin-native wrapper.
   const [devinPermissionMode, setDevinPermissionMode] = useState<string>(
-    () => restoredDraft?.devinPermissionMode ?? DEVIN_NATIVE_DEFAULT_PERMISSION_MODE,
+    () =>
+      restoredDraft?.devinPermissionMode ??
+      readHarnessOptions("devin-native").mode ??
+      DEVIN_NATIVE_DEFAULT_PERMISSION_MODE,
   );
   // Per-session brain-harness override for bundle agents (polly / debby).
   // null = the agent spec's declared harness (no override sent). On agent
   // switch, seeded from the user's last stored pick for that agent.
   const [pickedHarness, setPickedHarness] = useState<string | null>(() =>
-    restoredDraft?.pickedAgentId === pickedAgentId
+    restoredDraft?.agentExplicitlySelected && restoredDraft.pickedAgentId === pickedAgentId
       ? restoredDraft.pickedHarness
-      : readLastHarness(pickedAgentId),
+      : initialAgentHarness(pickedAgentId, defaultAgentId !== null),
   );
   // Per-session model + reasoning effort for the claude-native model picker.
   // "" = unselected: nothing is checked and `model_override` / `reasoning_effort`
@@ -3054,7 +3020,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     setSandboxSelected(false);
     setSelectedHostId(null);
     if (!keepExplicitAgent) {
-      setPickedAgentId(projectParam !== "" ? null : (defaultAgentId ?? readLastAgentId()));
+      setPickedAgentId(projectParam !== "" ? null : preferredAgentId);
       agentExplicitlySelectedRef.current = false;
     }
     setWorkspace("");
@@ -3071,7 +3037,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     setPickerEdits(null);
     seededConfigSigRef.current = prefillConfigSig;
     setPrefill(initialPrefillState(projectParam));
-  }, [projectParam, prefill.project, prefillConfigSig, defaultAgentId]);
+  }, [projectParam, prefill.project, prefillConfigSig, preferredAgentId]);
 
   // Record the config the machine settled from, once it's loaded and the
   // machine is done, so the reseed effect above can spot a later change to it
@@ -3363,7 +3329,11 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   );
   // The selected native harness persists and restores harness-specific model,
   // effort, and permission knobs.
-  const selectedNativeHarness = nativeCodingAgentForAvailableAgent(selectedAgent)?.harness ?? null;
+  // Only legacy rows without a harness may infer a native CLI from the name.
+  const selectedNativeAgent = selectedAgent?.harness
+    ? nativeCodingAgentForHarness(selectedAgent.harness)
+    : nativeCodingAgentForAvailableAgent(selectedAgent);
+  const selectedNativeHarness = selectedNativeAgent?.harness ?? null;
   // Probe only the selected, available harness. Older hosts without readiness
   // metadata remain eligible, matching the picker's setup warnings.
   const canLoadHostModels = (harness: string) =>
@@ -3587,13 +3557,14 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
           })),
     [availablePiModels, sandboxSelected, sandboxCatalog],
   );
-  const supportsPermissionMode = nativeAgentHasCapability(selectedAgent, "permissionMode");
-  const supportsDevinMode = nativeAgentHasCapability(selectedAgent, "devinMode");
-  const supportsApprovalMode = nativeAgentHasCapability(selectedAgent, "approvalMode");
-  const supportsCursorMode = nativeAgentHasCapability(selectedAgent, "cursorMode");
-  const supportsDevinPermission = nativeAgentHasCapability(selectedAgent, "devinPermission");
-  const supportsAgySkipPermissions = nativeAgentHasCapability(selectedAgent, "skipPermissions");
-  const supportsModelPicker = nativeAgentHasCapability(selectedAgent, "modelPicker");
+  const capabilities = selectedNativeAgent?.capabilities ?? [];
+  const supportsPermissionMode = capabilities.includes("permissionMode");
+  const supportsDevinMode = capabilities.includes("devinMode");
+  const supportsApprovalMode = capabilities.includes("approvalMode");
+  const supportsCursorMode = capabilities.includes("cursorMode");
+  const supportsDevinPermission = capabilities.includes("devinPermission");
+  const supportsAgySkipPermissions = capabilities.includes("skipPermissions");
+  const supportsModelPicker = capabilities.includes("modelPicker");
   const hideUnconfiguredHarnesses = useMemo(() => readHideUnconfiguredHarnesses(), []);
   // Smart Routing as a Model choice is offered on the two native harnesses
   // whose running CLI accepts a per-turn model switch (the server injects
@@ -3672,10 +3643,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
           : []),
       ];
     }
-    if (smartRoutingHarnessSelected) {
-      // Routing inherits the picked harness's defaults, not a previous selection's mode.
-      return [{ label: "Permission mode", value: AUTO_PERMISSION_MODE.label }];
-    }
+    if (smartRoutingHarnessSelected) return [];
     if (supportsModelPicker && !supportsPermissionMode) {
       const modelValue =
         piModelOptions.find((model) => model.id === pickedModel)?.displayName ??
@@ -3700,13 +3668,9 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       const effortValue = routingOn
         ? EFFORT_UNAVAILABLE_PLACEHOLDER
         : normalizeEffortLabel(pickedEffort);
-      const permissionValue =
-        CLAUDE_NATIVE_PERMISSION_MODES.find((m) => m.value === permissionMode)?.label ??
-        permissionMode;
       return [
         { label: "Model", value: modelValue },
         ...(effortValue ? [{ label: "Effort", value: effortValue }] : []),
-        { label: "Permission mode", value: permissionValue },
         ...sourceRows(claudeModelOptions),
       ];
     }
@@ -3715,61 +3679,17 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     const routingRow: { label: string; value: string }[] = routingOn
       ? [{ label: "Model", value: SMART_ROUTING_LABEL }]
       : [];
-    if (supportsApprovalMode) {
-      const isCodex = nativeCodingAgentForAvailableAgent(selectedAgent)?.harness === "codex-native";
-      // Bypass takes precedence over the underlying approval preset in the hand menu.
-      const approvalValue =
-        isCodex && bypassSandbox
-          ? CODEX_NATIVE_BYPASS_APPROVAL_OPTION.label
-          : (CODEX_NATIVE_APPROVAL_MODES.find((m) => m.value === approvalMode)?.label ??
-            approvalMode);
-      const pickedCodexRow = codexModelOptions.find((m) => m.id === pickedModel);
-      const modelRows =
-        routingOn || !isCodex
-          ? routingRow
-          : [
-              {
-                label: "Model",
-                value: visibleModelLabel(
-                  pickedCodexRow
-                    ? nativeModelLabel(pickedCodexRow)
-                    : defaultModelLabel(codexModelOptions),
-                ),
-              },
-            ];
-      const effortRows =
-        !isCodex || (!routingOn && !pickedEffort)
-          ? []
-          : [
-              {
-                label: "Effort",
-                value: routingOn
-                  ? EFFORT_UNAVAILABLE_PLACEHOLDER
-                  : normalizeEffortLabel(pickedEffort),
-              },
-            ];
+    if (supportsApprovalMode || supportsDevinMode) {
+      const catalog = supportsDevinMode ? devinModelOptions : codexModelOptions;
+      const model = formatStatusModelLabel(pickedModel, catalog) ?? defaultModelLabel(catalog);
+      const effort = routingOn
+        ? EFFORT_UNAVAILABLE_PLACEHOLDER
+        : normalizeEffortLabel(pickedEffort);
       return [
-        ...modelRows,
-        ...effortRows,
-        { label: "Permission mode", value: approvalValue },
-        ...(isCodex ? sourceRows(codexModelOptions) : []),
+        { label: "Model", value: routingOn ? SMART_ROUTING_LABEL : visibleModelLabel(model) },
+        ...(effort ? [{ label: "Effort", value: effort }] : []),
+        ...sourceRows(catalog),
       ];
-    }
-    if (supportsCursorMode) {
-      const modeValue =
-        CURSOR_NATIVE_EXEC_MODES.find((m) => m.value === cursorExecMode)?.label ?? cursorExecMode;
-      return [{ label: "Mode", value: modeValue }, ...routingRow];
-    }
-    if (supportsAgySkipPermissions) {
-      const skipValue =
-        AGY_NATIVE_SKIP_MODES.find((m) => m.value === agySkipMode)?.label ?? agySkipMode;
-      return [{ label: "Permission mode", value: skipValue }, ...routingRow];
-    }
-    if (supportsDevinPermission) {
-      const devinValue =
-        DEVIN_NATIVE_PERMISSION_MODES.find((m) => m.value === devinPermissionMode)?.label ??
-        devinPermissionMode;
-      return [{ label: "Permission mode", value: devinValue }, ...routingRow];
     }
     if (selectedAgent?.harness != null && selectedAgent.harness in brainHarnessLabelsAll) {
       const active = pickedHarness ?? selectedAgent.harness;
@@ -3783,10 +3703,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     smartRoutingHarnessSelected,
     supportsPermissionMode,
     supportsApprovalMode,
-    supportsCursorMode,
-    supportsAgySkipPermissions,
-    supportsDevinPermission,
-    devinPermissionMode,
+    supportsDevinMode,
     supportsModelPicker,
     selectedAgent,
     brainHarnessLabelsAll,
@@ -3794,13 +3711,9 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     pickedModel,
     claudeModelOptions,
     codexModelOptions,
+    devinModelOptions,
     piModelOptions,
     pickedEffort,
-    permissionMode,
-    approvalMode,
-    bypassSandbox,
-    cursorExecMode,
-    agySkipMode,
     pickedHarness,
     selectedNativeHarness,
   ]);
@@ -3811,8 +3724,43 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       row.label === "Effort" ||
       row.label === "Thinking level",
   );
-  const permissionConfigRow = configSummary.find(
-    (row) => row.label === "Permission mode" || row.label === "Mode",
+  const permissionControl = smartRoutingHarnessSelected
+    ? null
+    : supportsPermissionMode
+      ? {
+          options: CLAUDE_NATIVE_PERMISSION_MODES.map((option) => ({
+            ...option,
+            args: permissionMode === null ? [] : ["--permission-mode", option.value],
+          })),
+          value: permissionMode ?? CLAUDE_NATIVE_DEFAULT_PERMISSION_MODE,
+        }
+      : supportsApprovalMode
+        ? {
+            options: codexCreateApprovalOptions(),
+            value: codexApprovalSelectionValue(approvalMode, bypassSandbox),
+          }
+        : supportsCursorMode
+          ? { options: CURSOR_NATIVE_EXEC_MODES, value: cursorExecMode }
+          : supportsAgySkipPermissions
+            ? { options: AGY_NATIVE_SKIP_MODES, value: agySkipMode }
+            : supportsDevinPermission
+              ? { options: DEVIN_NATIVE_PERMISSION_MODES, value: devinPermissionMode }
+              : null;
+  const directModeOptions = permissionControl?.options ?? [];
+  const selectedMode = directModeOptions.find(
+    (option) => option.value === permissionControl?.value,
+  );
+  const permissionLabel = smartRoutingHarnessSelected
+    ? AUTO_PERMISSION_MODE.label
+    : permissionControl
+      ? (selectedMode?.label ?? "Choose a mode")
+      : null;
+  const permissionConfigRow = useMemo(
+    () =>
+      permissionLabel
+        ? { label: supportsCursorMode ? "Mode" : "Permission mode", value: permissionLabel }
+        : null,
+    [permissionLabel, supportsCursorMode],
   );
   const pickerModelOptions: readonly NativeModelOption[] = sandboxHasModelCatalog
     ? (sandboxCatalog ?? [])
@@ -3946,6 +3894,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     bypassSandbox,
     cursorExecMode,
     agySkipMode,
+    devinPermissionMode,
     costControlMode,
   ]);
   const cachedPermission = pickerLoading ? readNewChatPermissionCache(pickerCacheKey) : null;
@@ -3962,8 +3911,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   useEffect(() => {
     if (!pickerLoading) writeNewChatPermissionCache(pickerCacheKey, permissionPreview);
   }, [pickerCacheKey, pickerLoading, permissionPreview]);
-  const visiblePermissionRow =
-    pickerLoading && !interactiveWhileLoading ? cachedPermission?.row : permissionConfigRow;
+  const visiblePermissionRow = selectedAgent ? permissionConfigRow : cachedPermission?.row;
   useEffect(() => setPickerModelSearch(""), [selectedNativeHarness]);
   const pickerEffortOptions = sandboxDefaultModelsEnabled
     ? codexEffortLevelsForModel(pickerModelOptions, pickedModel).map((value) => ({
@@ -4036,13 +3984,10 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     // Gateway catalogs carry no default row, so Default keeps no effort.
     const effortModel = sandboxDefaultModelsEnabled
       ? picked
-      : picked || codexModelOptions.find((option) => option.isDefault)?.id;
+      : picked || pickerModelOptions.find((option) => option.isDefault)?.id;
     const effort =
-      (sandboxDefaultModelsEnabled || selectedNativeHarness === "codex-native") &&
-      !codexEffortLevelsForModel(
-        sandboxDefaultModelsEnabled ? pickerModelOptions : codexModelOptions,
-        effortModel,
-      ).includes(pickedEffort)
+      (sandboxDefaultModelsEnabled || supportsApprovalMode || supportsDevinMode) &&
+      !codexEffortLevelsForModel(pickerModelOptions, effortModel).includes(pickedEffort)
         ? ""
         : pickedEffort;
     setPickedModel(picked);
@@ -4359,38 +4304,18 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       return [agent.id, [compactModelTriggerLabel(label), effort].filter(Boolean).join(" ")];
     }),
   );
-  const directModeOptions = smartRoutingHarnessSelected
-    ? []
-    : supportsPermissionMode
-      ? CLAUDE_NATIVE_PERMISSION_MODES
-      : supportsApprovalMode
-        ? selectedNativeHarness === "codex-native"
-          ? codexCreateApprovalOptions()
-          : CODEX_NATIVE_APPROVAL_MODES
-        : supportsCursorMode
-          ? CURSOR_NATIVE_EXEC_MODES
-          : supportsAgySkipPermissions
-            ? AGY_NATIVE_SKIP_MODES
-            : supportsDevinPermission
-              ? DEVIN_NATIVE_PERMISSION_MODES
-              : [];
   const selectDirectMode = (mode: string) => {
-    if (!selectedNativeHarness) return;
+    if (!selectedNativeHarness || !directModeOptions.some((option) => option.value === mode))
+      return;
+    // Choosing permissions commits to the displayed agent, including when
+    // it was a fallback. A host change must not silently switch harnesses.
+    agentExplicitlySelectedRef.current = true;
+    agentFromConfigRef.current = false;
+    setPickedAgentId(effectiveAgentId);
     if (supportsPermissionMode) setPermissionMode(mode);
-    else if (supportsApprovalMode) {
-      if (selectedNativeHarness === "codex-native") {
-        // Bypass is launch-only and preserves the underlying approval preset.
-        const selection = applyCodexApprovalSelection(mode, approvalMode);
-        setApprovalMode(selection.approvalMode);
-        setBypassSandbox(selection.bypass);
-        rememberPickerOptions(selectedNativeHarness, {
-          mode: selection.bypass ? CODEX_NATIVE_BYPASS_APPROVAL_VALUE : selection.approvalMode,
-        });
-        return;
-      }
-      setApprovalMode(mode);
-      setBypassSandbox(false);
-    } else if (supportsCursorMode) setCursorExecMode(mode);
+    else if (supportsApprovalMode)
+      setCodexSelection(applyCodexApprovalSelection(mode, approvalMode));
+    else if (supportsCursorMode) setCursorExecMode(mode);
     else if (supportsAgySkipPermissions) setAgySkipMode(mode);
     else if (supportsDevinPermission) setDevinPermissionMode(mode);
     rememberPickerOptions(selectedNativeHarness, { mode });
@@ -4411,7 +4336,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     if (prev === undefined || prev === null || prev === effectiveAgentId) return;
     userPickedModelRef.current = false;
     userPickedEffortRef.current = false;
-    setBypassSandbox(false);
     setCostControlMode(null);
   }, [effectiveAgentId, setCostControlMode]);
   // Project defaults belong to their configured agent; global model defaults
@@ -4472,15 +4396,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       ...readHarnessOptions(selectedNativeHarness),
       ...editedOptions,
     };
-    // Resolve the mode to the stored value when it's still valid for this
-    // harness, else the harness default. The else branch must RESET (not
-    // early-return) because codex-native and opencode-native share the single
-    // approvalMode state: returning early would leave the previously-selected
-    // harness's mode in place — e.g. codex's "full-access" carried onto
-    // OpenCode — and flow into the launch args unchanged. A stale value not in
-    // the current list resolves to the default for the same reason.
-    const resolve = (modes: readonly { value: string }[], dflt: string) =>
-      stored.mode != null && modes.some((m) => m.value === stored.mode) ? stored.mode : dflt;
     // A remembered "route every turn" outranks a remembered concrete model: the
     // two are mutually exclusive, and sending both makes the server treat the
     // session as model-pinned and never route. Read from storage (not state) so
@@ -4514,13 +4429,21 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       setPickedEffort(projectEffort ?? fallback);
     };
     if (projectDefaultModel != null && !userPickedModelRef.current) _setCostControlMode(null);
-    if (selectedNativeHarness === "devin-native") {
-      setPickedModel(
+    if (supportsDevinMode) {
+      const fusion = fusionOption(devinModelOptions)?.fusion;
+      const model =
         projectSeed(devinModelOptions) ??
-          (stored.model != null && devinModelOptions.some((model) => model.id === stored.model)
-            ? stored.model
-            : ""),
+        (stored.model &&
+        (devinModelOptions.some((option) => option.id === stored.model) ||
+          fusion?.combos.some((combo) => combo.modelUid === stored.model))
+          ? stored.model
+          : "");
+      setPickedModel(model);
+      const levels = codexEffortLevelsForModel(
+        devinModelOptions,
+        model || devinModelOptions.find((option) => option.isDefault)?.id,
       );
+      setPickedEffort(stored.effort && levels.includes(stored.effort) ? stored.effort : "");
     }
     if (selectedNativeHarness === "pi-native") {
       setPickedModel(
@@ -4537,9 +4460,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       );
     }
     if (supportsPermissionMode) {
-      setPermissionMode(
-        resolve(CLAUDE_NATIVE_PERMISSION_MODES, CLAUDE_NATIVE_DEFAULT_PERMISSION_MODE),
-      );
       // The model + effort picker remembers its own last pick (same per-harness
       // snapshot the mode knob uses), validated against the current vocab. With
       // nothing stored (or a retired id) it resolves to "" — unselected, so the
@@ -4561,11 +4481,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
           : "",
       );
     } else if (supportsApprovalMode) {
-      setBypassSandbox(
-        selectedNativeHarness === "codex-native" &&
-          stored.mode === CODEX_NATIVE_BYPASS_APPROVAL_VALUE,
-      );
-      setApprovalMode(resolve(CODEX_NATIVE_APPROVAL_MODES, CODEX_NATIVE_DEFAULT_APPROVAL_MODE));
       // A remembered routing "on" outranks a remembered concrete model, and
       // also drops any model/effort left in the shared state (e.g. seeded for
       // Claude Code before the harness switch).
@@ -4593,14 +4508,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
           ).includes(stored.effort)
           ? stored.effort
           : "",
-      );
-    } else if (supportsCursorMode) {
-      setCursorExecMode(resolve(CURSOR_NATIVE_EXEC_MODES, CURSOR_NATIVE_DEFAULT_EXEC_MODE));
-    } else if (supportsAgySkipPermissions) {
-      setAgySkipMode(resolve(AGY_NATIVE_SKIP_MODES, AGY_NATIVE_DEFAULT_SKIP_MODE));
-    } else if (supportsDevinPermission) {
-      setDevinPermissionMode(
-        resolve(DEVIN_NATIVE_PERMISSION_MODES, DEVIN_NATIVE_DEFAULT_PERMISSION_MODE),
       );
     }
     // Reseed on harness, host-catalog, and async project model/effort changes;
@@ -4698,18 +4605,8 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     setCostControlMode,
     pickerEdits,
   ]);
-  // Top-level Smart Routing pins permissions to Default (no override sent), so
-  // entering it resets the mode rather than restoring one: nothing is remembered
-  // for the sentinel, and a value left over from a previously selected native
-  // harness must not ride along into the router's pick. The bundle-agent flavor
-  // is untouched — its create call (claude-sdk) carries no permission field, and
-  // resetting would clobber the mode of whatever native harness comes next.
-  useEffect(() => {
-    if (pickedHarness !== AUTO_NATIVE_HARNESS_ID) return;
-    setPermissionMode(CLAUDE_NATIVE_DEFAULT_PERMISSION_MODE);
-  }, [pickedHarness]);
   // Native harnesses receive skill invocations as plain text for their CLI to interpret.
-  const isNativeTerminalAgent = isNativeCodingAgent(selectedAgent);
+  const isNativeTerminalAgent = selectedNativeAgent !== undefined;
   const selectedAgentUnconfigured = harnessUnconfiguredOnHost(
     selectedAgent?.harness,
     harnessWarningHost,
@@ -4970,7 +4867,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       sandboxSelected,
       managedSandboxesEnabled,
       selectedHostId,
-      lastAgentId: defaultAgentId ?? readLastAgentId(),
+      lastAgentId: preferredAgentId,
       config: prefillConfig,
     });
     if (step === null) return;
@@ -4983,7 +4880,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     if (writes.agentId !== undefined) {
       setPickedAgentId((cur) => cur ?? writes.agentId!);
       if (pickedAgentId === null) {
-        setPickedHarness(readLastHarness(writes.agentId));
+        setPickedHarness(initialAgentHarness(writes.agentId, configuredDefaultAgentId !== null));
         // Config-sourced seed into an empty slot (as opposed to the last-agent
         // fallback): the create omits the field until any other write flips this.
         agentFromConfigRef.current = writes.agentId === prefillConfig?.agentId;
@@ -5011,7 +4908,8 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     selectedHostId,
     pickedAgentId,
     prefillConfig,
-    defaultAgentId,
+    configuredDefaultAgentId,
+    preferredAgentId,
     defaultSandboxProvider,
   ]);
 
@@ -5324,7 +5222,14 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   const defaultWorktreeBaseBranch = () => projectBaseBranch ?? readDefaultBaseBranch() ?? "";
   const workspacePickerBaseBranch = baseBranchEdited ? baseBranch : defaultWorktreeBaseBranch();
 
-  const pickerSelectionError =
+  const permissionSelectionError =
+    pickerEdits?.options.mode &&
+    (pickerEdits.agentId !== effectiveAgentId || pickerEdits.harness !== selectedNativeHarness)
+      ? "The selected agent is no longer available. Choose an agent to continue."
+      : permissionControl && !selectedMode
+        ? "The saved permission mode is unavailable. Choose a mode to continue."
+        : null;
+  const modelSelectionError =
     sandboxDefaultModelsEnabled &&
     !pickerLoading &&
     pickerEdits?.agentId === effectiveAgentId &&
@@ -5340,6 +5245,9 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
               !pickerModelOptions.some((option) => option.id === pickerEdits.options.model)
             ? "The selected model is no longer available. Choose a model to continue."
             : null;
+  const pickerSelectionError = pickerLoading
+    ? null
+    : (permissionSelectionError ?? modelSelectionError);
   useEffect(() => {
     if (!pickerLoading && pickerSelectionError === null && pickerEdits?.pendingValidation) {
       setPickerEdits({ ...pickerEdits, pendingValidation: false });
@@ -5483,35 +5391,22 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     setPickerEdits(null);
     agentFromConfigRef.current = false;
     setPickedAgentId(placeholder.id);
-    writeLastAgentId(placeholder.id);
     setPickedHarness(AUTO_NATIVE_HARNESS_ID);
-    writeLastHarness(placeholder.id, AUTO_NATIVE_HARNESS_ID);
     _setCostControlMode("on");
   };
 
-  // Select an agent/harness from the picker. Switching agents seeds the
-  // harness override from the user's last pick for that agent (so a
-  // returning user lands on the harness they used last); explicit picks
-  // persist via localStorage.
+  // Keep the new pick on this draft until a session actually starts.
   const handleSelectAgent = (agent: AvailableAgent) => {
     agentExplicitlySelectedRef.current = true;
     setSmartRoutingDropped(null);
-    if (agent.id !== effectiveAgentId) {
-      const remembered = readLastHarness(agent.id);
-      // Smart Routing is stored under the wrapper it binds as a placeholder, but
-      // clicking that wrapper's own row is a pick of the wrapper — clear the
-      // sentinel so the explicit choice is what survives a reload.
-      if (remembered === AUTO_NATIVE_HARNESS_ID) handleSetPickedHarness(null, agent.id);
-      else setPickedHarness(remembered);
+    if (agent.id !== effectiveAgentId || pickedHarness === AUTO_NATIVE_HARNESS_ID) {
+      setPickedHarness(initialAgentHarness(agent.id, true));
+      if (pickedHarness === AUTO_NATIVE_HARNESS_ID) _setCostControlMode(null);
     }
-    // Re-picking the placeholder leaves top-level Smart Routing. A bundle's
-    // routed brain stays configured until changed through Agent Harness.
-    else if (pickedHarness === AUTO_NATIVE_HARNESS_ID) handleSetPickedHarness(null, agent.id);
     // An explicit pick — even of the value the config seeded — is the user's
     // own choice: send it with the create rather than default-filling.
     agentFromConfigRef.current = false;
     setPickedAgentId(agent.id);
-    writeLastAgentId(agent.id);
     if (pickerEdits?.agentId !== agent.id) {
       setPickerEdits(
         pickerLoading
@@ -5814,15 +5709,10 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       // in an existing worktree sends no git opts — the workspace is bound
       // straight to that dir, which also sidesteps the "branch already
       // exists" guard.
-      const agent = agentList.find((a) => a.id === effectiveAgentId);
-      const nativeAgent = nativeCodingAgentForAvailableAgent(agent);
-      const nativeLabels = nativeWrapperLabelsForAgent(agent);
-      const agentSupportsPermissionMode = nativeAgentHasCapability(agent, "permissionMode");
-      const agentSupportsApprovalMode = nativeAgentHasCapability(agent, "approvalMode");
-      const agentSupportsCursorMode = nativeAgentHasCapability(agent, "cursorMode");
-      const agentSupportsAgySkip = nativeAgentHasCapability(agent, "skipPermissions");
-      const agentSupportsDevinPermission = nativeAgentHasCapability(agent, "devinPermission");
-      const agentSupportsModelPicker = nativeAgentHasCapability(agent, "modelPicker");
+      const agent = selectedAgent;
+      const nativeAgent = selectedNativeAgent;
+      const nativeLabels = nativeAgent ? nativeWrapperLabelsForAgent(agent) : undefined;
+      const terminalLaunchArgs = selectedMode?.args.length ? selectedMode.args : undefined;
       // Smart Routing — server-side. The fully-auto harness always routes
       // (harness + model), so send "on" to keep the persisted state consistent
       // with the lit routing icon. Otherwise only send it when routing is
@@ -5870,7 +5760,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
         // the New-Chat selection never reaches `_auto_create_devin_terminal`
         // and Devin launches on its own config default.
         (sandboxHasModelCatalog ||
-          agentSupportsModelPicker ||
+          supportsModelPicker ||
           nativeAgent?.harness === "codex-native" ||
           nativeAgent?.harness === "devin-native") &&
         submittedModel
@@ -5880,7 +5770,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
         !smartRoutingHarnessSelected &&
         !routingOwnsModel &&
         (sandboxDefaultModelsEnabled ||
-          agentSupportsPermissionMode ||
+          supportsPermissionMode ||
           selectedNativeHarness === "pi-native" ||
           nativeAgent?.harness === "codex-native" ||
           nativeAgent?.harness === "devin-native") &&
@@ -5905,7 +5795,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       // launches with --dangerously-bypass-approvals-and-sandbox and the choice
       // survives reload.
       const baseLabels =
-        agentSupportsApprovalMode && bypassSandbox
+        supportsApprovalMode && selectedMode?.value === CODEX_NATIVE_BYPASS_APPROVAL_VALUE
           ? { ...(nativeLabels ?? {}), [CODEX_NATIVE_BYPASS_SANDBOX_LABEL_KEY]: "1" }
           : nativeLabels;
       // First-class project filing: a project-driven visit whose `?project=`
@@ -5975,6 +5865,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
         // Custom agents upload their bundle with the session, then launch on the host below.
         const bundle = await buildAgentBundle(pendingAgent);
         const metadata: Record<string, unknown> = { labels: createLabels };
+        if (terminalLaunchArgs) metadata.terminal_launch_args = terminalLaunchArgs;
         if (serverOwnsInitialInput) metadata.initial_input = initialInput;
         if (serverOwnsInitialInput && !sandboxSelected) {
           metadata.host_id = selectedHostId;
@@ -6125,24 +6016,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
             ...(smartRoutingHarnessSelected ? {} : createLabels),
             [CLIENT_CREATE_TOKEN_LABEL]: requestCreateToken,
           },
-          // Permission / approval / cursor mode → CLI flag pair, persisted as
-          // terminal_launch_args. Omitted for the default and non-native agents.
-          terminal_launch_args: smartRoutingHarnessSelected
-            ? undefined
-            : agentSupportsPermissionMode &&
-                permissionMode !== CLAUDE_NATIVE_DEFAULT_PERMISSION_MODE
-              ? ["--permission-mode", permissionMode]
-              : agentSupportsApprovalMode && approvalMode !== CODEX_NATIVE_DEFAULT_APPROVAL_MODE
-                ? (CODEX_NATIVE_APPROVAL_MODES.find((m) => m.value === approvalMode)?.args ?? [])
-                : agentSupportsCursorMode && cursorExecMode !== CURSOR_NATIVE_DEFAULT_EXEC_MODE
-                  ? (CURSOR_NATIVE_EXEC_MODES.find((m) => m.value === cursorExecMode)?.args ?? [])
-                  : agentSupportsAgySkip && agySkipMode !== AGY_NATIVE_DEFAULT_SKIP_MODE
-                    ? (AGY_NATIVE_SKIP_MODES.find((m) => m.value === agySkipMode)?.args ?? [])
-                    : agentSupportsDevinPermission &&
-                        devinPermissionMode !== DEVIN_NATIVE_DEFAULT_PERMISSION_MODE
-                      ? (DEVIN_NATIVE_PERMISSION_MODES.find((m) => m.value === devinPermissionMode)
-                          ?.args ?? [])
-                      : undefined,
+          terminal_launch_args: terminalLaunchArgs,
           // Model + reasoning effort, persisted on the session row before
           // the runner launches. An unselected ("") knob is omitted so the
           // harness keeps its own configured/default value.
@@ -6156,7 +6030,9 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
           // routing hint is separate from first-input delivery.
           harness_override: smartRoutingHarnessSelected
             ? AUTO_HARNESS_ID
-            : (pickedHarness ?? undefined),
+            : nativeAgent
+              ? undefined
+              : (pickedHarness ?? undefined),
           smart_routing_message:
             smartRoutingHarnessSelected || pinnedNativeRoutes ? initialPrompt : undefined,
         });
@@ -6237,6 +6113,17 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
         // interactionTelemetry completes/settles the span once the session runs.
         markSessionCreated(created.id, sandboxSelected ? "sandbox" : "computer");
       }
+      // Only a successful create advances Last used. Pending uploads have no reusable ID.
+      if (effectiveAgentId && effectiveAgentId !== PENDING_AGENT_ID) {
+        if (smartRoutingHarnessSelected) {
+          writeLastHarness(effectiveAgentId, AUTO_NATIVE_HARNESS_ID);
+        } else if (readLastHarness(effectiveAgentId) === AUTO_NATIVE_HARNESS_ID) {
+          writeLastHarness(effectiveAgentId, null);
+        }
+        if (!writeLastAgentId(effectiveAgentId) && !defaultAgentId) {
+          showToast("Chat created, but the last used agent could not be saved.");
+        }
+      }
       // Persist the configuration that actually launched. Modal Save updates
       // storage eagerly so an immediate Send cannot observe stale state; this
       // successful-create snapshot also covers restored drafts and every
@@ -6244,20 +6131,13 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       if (!smartRoutingHarnessSelected) {
         const launchedOptions = createdHarnessOptions({
           harness: selectedNativeHarness,
-          supportsPermissionMode: agentSupportsPermissionMode,
-          supportsDevinMode,
-          supportsApprovalMode: agentSupportsApprovalMode,
-          supportsCursorMode: agentSupportsCursorMode,
-          supportsAgySkipPermissions: agentSupportsAgySkip,
-          supportsModelPicker: agentSupportsModelPicker || nativeAgent?.harness === "codex-native",
+          supportsModelPicker: supportsModelPicker || supportsApprovalMode || supportsDevinMode,
           supportsEffortPicker:
-            selectedNativeHarness === "pi-native" || selectedNativeHarness === "codex-native",
-          permissionMode,
-          approvalMode,
-          bypassSandbox,
-          cursorExecMode,
-          agySkipMode,
-          devinPermissionMode,
+            supportsPermissionMode ||
+            supportsApprovalMode ||
+            supportsDevinMode ||
+            selectedNativeHarness === "pi-native",
+          mode: supportsPermissionMode && permissionMode === null ? undefined : selectedMode?.value,
           pickedModel,
           pickedEffort,
           smartRoutingEligible: effectiveAgentId !== PENDING_AGENT_ID && smartRoutingEligible,
@@ -6852,15 +6732,10 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
                         testIdPrefix="new-chat-landing"
                         disabled={creating}
                         onAttach={() => fileInputRef.current?.click()}
-                        onPlan={
-                          directModeOptions.some((mode) => mode.value === "plan")
-                            ? () => selectDirectMode("plan")
-                            : undefined
-                        }
-                        planActive={
-                          (supportsPermissionMode && permissionMode === "plan") ||
-                          (supportsCursorMode && cursorExecMode === "plan")
-                        }
+                        showGoal={false}
+                        showPlan={directModeOptions.some((mode) => mode.value === "plan")}
+                        onPlan={() => selectDirectMode("plan")}
+                        planActive={selectedMode?.value === "plan"}
                         projects={projectList ?? []}
                         onProjectSelect={(name) => {
                           if (isEmbedded) {
@@ -7176,21 +7051,12 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
                       <ComposerPermissionPicker
                         label={visiblePermissionRow.label}
                         value={visiblePermissionRow.value}
-                        harness={selectedNativeHarness}
-                        selectedValue={
-                          selectedNativeHarness === "claude-native"
-                            ? permissionMode
-                            : selectedNativeHarness === "codex-native"
-                              ? bypassSandbox
-                                ? CODEX_NATIVE_BYPASS_APPROVAL_VALUE
-                                : approvalMode
-                              : selectedNativeHarness === "cursor-native"
-                                ? cursorExecMode
-                                : selectedNativeHarness === "antigravity-native"
-                                  ? agySkipMode
-                                  : selectedNativeHarness === "devin-native"
-                                    ? devinPermissionMode
-                                    : undefined
+                        harness={smartRoutingHarnessSelected ? null : selectedNativeHarness}
+                        description={selectedMode?.description}
+                        selectedValue={selectedMode?.value}
+                        disabled={creating || smartRoutingHarnessSelected}
+                        disabledReason={
+                          smartRoutingHarnessSelected ? AUTO_PERMISSION_MODE.description : undefined
                         }
                         loading={pickerLoading}
                         interactiveWhileLoading={interactiveWhileLoading}

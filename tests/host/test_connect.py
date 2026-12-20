@@ -5179,8 +5179,7 @@ def test_handle_install_harness_rejects_non_allowlisted(
     """
     A non-UI-installable harness is refused without invoking the installer.
 
-    Defence in depth: even if a stray frame reaches the daemon, a harness
-    whose installer is a ``curl | bash`` (e.g. hermes) must never run.
+    A vendor hint alone must never authorize the daemon to run an installer.
     """
     import omnigent.host.connect as connect
 
@@ -5190,12 +5189,10 @@ def test_handle_install_harness_rejects_non_allowlisted(
     monkeypatch.setattr(connect, "try_install_harness_cli", _must_not_install)
 
     host = _make_host_process()
-    result = host._handle_install_harness(
-        HostInstallHarnessFrame(request_id="i3", harness="hermes")
-    )
+    result = host._handle_install_harness(HostInstallHarnessFrame(request_id="i3", harness="grok"))
 
     assert result.status == "failed"
-    assert result.error is not None and "hermes" in result.error
+    assert result.error is not None and "grok" in result.error
     assert result.configured_harnesses is None
 
 

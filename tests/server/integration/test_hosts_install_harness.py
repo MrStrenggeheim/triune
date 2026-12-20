@@ -684,7 +684,7 @@ async def test_install_harness_route_hidden_when_flag_off(
 # ── Allowlist enforcement ───────────────────────────────
 
 
-@pytest.mark.parametrize("harness", ["cursor", "goose", "gemini", "kimi", "hermes"])
+@pytest.mark.parametrize("harness", ["cursor", "goose", "gemini", "kiro", "grok", "acp:custom"])
 async def test_install_harness_rejects_non_allowlisted(
     install_setup: tuple[
         FastAPI,
@@ -698,16 +698,60 @@ async def test_install_harness_rejects_non_allowlisted(
     """
     A non-allowlisted harness is rejected with 400 before any frame.
 
-    M1 only supports npm-installable, key/env-auth harnesses; OAuth and
-    curl/brew-hint harnesses (notably hermes, whose installer is a
-    ``curl | bash``) must be refused server-side so the UI cannot trigger
-    an unsupported — or unsafe — install.
+    Neither manual installation hints nor custom ACP entries authorize execution.
     """
     app, _reg, _comm, _replies, _drain = install_setup
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         resp = await client.post(f"/v1/hosts/{_HOST_ID}/harnesses/{harness}/install")
 
     assert resp.status_code == 400
+
+
+async def test_host_setup_actions_follow_live_capabilities(install_setup):
+    from omnigent.host.frames import (
+        CAP_CLAUDE_LOGIN_TERMINAL,
+        CAP_HARNESS_LOGIN_TERMINAL,
+        CAP_HARNESS_UPDATE,
+        CAP_VENDOR_INSTALLERS,
+    )
+
+    app, registry, _, _, _ = install_setup
+    conn = registry.get(_HOST_ID)
+    assert conn
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        old = (await client.get("/v1/hosts")).json()["hosts"][0]
+        assert not old["login_harnesses"] and not old["vendor_installers"]
+        assert not old["harness_update"]
+        conn.hello.capabilities.append(CAP_CLAUDE_LOGIN_TERMINAL)
+        url = f"/v1/hosts/{_HOST_ID}"
+        assert (await client.get(url)).json()["login_harnesses"] == ["claude"]
+        conn.hello.capabilities.extend(
+            [CAP_HARNESS_LOGIN_TERMINAL, CAP_VENDOR_INSTALLERS, CAP_HARNESS_UPDATE]
+        )
+        current = (await client.get(url)).json()
+        assert current["vendor_installers"] and current["harness_update"]
+        assert "codex" in current["login_harnesses"]
+        conn.account_generation = "other"
+        stale = (await client.get(url)).json()
+        assert not stale["login_harnesses"] and not stale["harness_update"]
+        assert not stale["vendor_installers"]
+
+
+@pytest.mark.parametrize("harness", ["hermes-native", "devin-native", "kimi-native"])
+async def test_vendor_install_requires_new_owner_host_capability(install_setup, harness):
+    from omnigent.host.frames import CAP_HARNESS_UPDATE, CAP_VENDOR_INSTALLERS
+
+    app, registry, _, _, _ = install_setup
+    conn = registry.get(_HOST_ID)
+    assert conn
+    url = f"/v1/hosts/{_HOST_ID}/harnesses/{harness}/install"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        assert (await client.post(url)).status_code == 409
+        conn.hello.capabilities.append(CAP_VENDOR_INSTALLERS)
+        assert (await client.post(url)).status_code == 200
+        assert (await client.post(url + "?update=true")).status_code == 409
+        conn.hello.capabilities.append(CAP_HARNESS_UPDATE)
+        assert (await client.post(url + "?update=true")).status_code == 200
 
 
 @pytest.mark.parametrize("harness", ["claude", "codex", "pi", "opencode", "qwen"])

@@ -15,6 +15,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from omnigent.host.frames import (
     CAP_CLAUDE_LOGIN_TERMINAL,
+    CAP_HARNESS_LOGIN_TERMINAL,
     CAP_WORKBENCH_TERMINALS,
     HostTerminalRequestFrame,
     HostTerminalResultFrame,
@@ -76,7 +77,7 @@ def terminal_api(tmp_path: Path):
             payload = {"terminals": [record]} if frame.op == "list" else {"terminal": record}
             future = connection.pending_terminals.pop(frame.request_id)
             future.set_result(HostTerminalResultFrame(frame.request_id, payload))
-            if frame.op in {"attach", "claude_login"}:
+            if frame.op in {"attach", "claude_login", "harness_login"}:
                 channel_id = frame.params["channel_id"]
                 connection.terminal_channels[channel_id].put_nowait(
                     HostTerminalStreamFrame(
@@ -209,6 +210,38 @@ def test_claude_sign_in_is_owner_only_and_uses_a_private_channel(terminal_api):
     request = sent[0]
     assert isinstance(request, HostTerminalRequestFrame) and request.op == "claude_login"
     assert set(request.params) == {"channel_id"}
+    assert not conn.terminal_channels
+
+
+def test_device_sign_in_requires_host_support_and_forwards_only_a_slug(terminal_api):
+    client, _, conn, sent, service = terminal_api
+    headers = {"X-Forwarded-Email": "owner@example.test"}
+    path = "/v1/hosts/host/harnesses/codex/login"
+
+    def rejected(target, code):
+        with pytest.raises(WebSocketDisconnect) as exc:
+            with client.websocket_connect(target, headers=headers):
+                pass
+        assert exc.value.code == code
+
+    rejected(path, 4404)
+    conn.hello.capabilities.append(CAP_HARNESS_LOGIN_TERMINAL)
+    for slug in ("acp:custom", "codex-native", "bash", "qwen", "claude;id"):
+        rejected(path.replace("codex", slug), 4404)
+    host = service.host_store.get_host("host")
+    host.sandbox_provider = "sandbox"
+    rejected(path, 4403)
+    host.sandbox_provider = None
+    conn.account_generation = "other"
+    rejected(path, 4403)
+    assert not sent
+    conn.account_generation = None
+    with client.websocket_connect(path + "?command=sh", headers=headers) as ws:
+        assert ws.receive_bytes() == b"attached output"
+    request = sent[0]
+    assert request.op == "harness_login"
+    assert set(request.params) == {"harness", "channel_id"}
+    assert request.params["harness"] == "codex"
     assert not conn.terminal_channels
 
 

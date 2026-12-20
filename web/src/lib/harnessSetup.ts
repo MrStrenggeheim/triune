@@ -9,7 +9,7 @@
  * (API key, gateway) add step kinds server-side and appear here for free.
  */
 
-import { isAutoHarness, type SetupStepWire } from "@/lib/agentLabels";
+import { isAutoHarness, useHarnessSetupSteps, type SetupStepWire } from "@/lib/agentLabels";
 import type { Host } from "@/hooks/useHosts";
 import { isFeatureEnabled, type ServerInfo } from "@/lib/capabilities";
 import { canonicalNativeHarness } from "@/lib/nativeHarnessModes";
@@ -24,15 +24,9 @@ export type SetupStepStatus = "done" | "todo" | "unknown";
  * ``status`` derived from the host's ``configured_harnesses`` value:
  * ``done`` / ``todo`` for steps the host can assess (``status_key`` set), or
  * ``unknown`` for steps it can't (rendered as an informational instruction,
- * not a tracked ✓/○ — e.g. Pi's API-key step).
+ * not a tracked ✓/○ — e.g. Qwen's provider selection).
  */
-export interface ResolvedSetupStep {
-  kind: string;
-  title: string;
-  detail: string;
-  /** ``"install"`` (one-click), ``"command"`` (run on host), ``"setup"`` (omni setup). */
-  action: string;
-  command: string | null;
+export interface ResolvedSetupStep extends SetupStepWire {
   status: SetupStepStatus;
   /** The harness id to POST for a one-click install (``action === "install"``). */
   harness: string;
@@ -319,6 +313,11 @@ export function harnessWarningBadgeText(reason: string | null, collapsed = false
   return "needs setup";
 }
 
+// Mirrors VENDOR_INSTALL_KEYS and the bare and native spellings accepted by the host.
+const VENDOR_INSTALL_HARNESSES = new Set(
+  ["hermes", "devin", "kimi"].flatMap((key) => [key, `${key}-native`, `native-${key}`]),
+);
+
 /**
  * Whether the server will install *harness* onto a host from the UI.
  *
@@ -331,17 +330,60 @@ export function harnessInstallableOnHost(
   info: ServerInfo | "loading",
   harness: string | null | undefined,
   host: Host | undefined | null,
+  update = false,
 ): boolean {
   return (
     info !== "loading" &&
     isFeatureEnabled(info, "harness_install") &&
     !!harness &&
     info.installable_harnesses.includes(harness) &&
+    (!update || host?.harness_update === true) &&
+    (!VENDOR_INSTALL_HARNESSES.has(harness) || host?.vendor_installers === true) &&
     !(
       harness === DEEPSEEK_HARNESS_ID && host?.configured_harnesses?.[harness] === "version-too-low"
     ) &&
-    host?.status === "online"
+    host?.status === "online" &&
+    !host.sandbox_provider
   );
+}
+
+/** Only offer the login terminal when the catalog and the connected host agree. */
+export function harnessLoginOnHost(
+  info: ServerInfo | "loading",
+  host: Host | null | undefined,
+  step: ResolvedSetupStep | undefined,
+): string | null {
+  if (
+    !isFeatureEnabled(info, "harness_install") ||
+    host?.status !== "online" ||
+    host.sandbox_provider ||
+    step?.kind !== "auth"
+  )
+    return null;
+  const slug = step.login_harness;
+  if (host.login_harnesses === undefined) {
+    // Older servers only expose the dedicated Claude endpoint.
+    return ["claude", "claude-native"].includes(canonicalNativeHarness(step.harness)) &&
+      (!slug || slug === "claude")
+      ? "claude"
+      : null;
+  }
+  return slug &&
+    /^[a-z0-9-]+$/.test(slug) &&
+    Array.isArray(host.login_harnesses) &&
+    host.login_harnesses.includes(slug)
+    ? slug
+    : null;
+}
+
+/** Present a host command for copying only, never for terminal execution. */
+export function manualSetupCommand(
+  step: ResolvedSetupStep | undefined,
+  update = false,
+): string | null {
+  const command = (update && step?.update_command) || step?.command;
+  if (!command || /^(omni|omnigent|triune) setup$/.test(command)) return null;
+  return command;
 }
 
 /**
@@ -397,7 +439,8 @@ export function harnessAuthableOnHost(
     info !== "loading" &&
     isFeatureEnabled(info, "harness_install") &&
     (harnessUsesOnlyApiKey(harness) || harnessCredentialFamily(harness) !== null) &&
-    host?.status === "online"
+    host?.status === "online" &&
+    !host.sandbox_provider
   );
 }
 
@@ -441,21 +484,22 @@ export function resolveSetupSteps(
 ): ResolvedSetupStep[] {
   if (!serverSteps || !harness) return [];
   const availability = host?.configured_harnesses?.[harness];
-  const resolved = serverSteps.map((step) => ({
-    kind: step.kind,
-    title: step.title,
-    detail: step.detail,
-    action: step.action,
-    command: step.command,
+  // Some CLIs can only report installation. Keep their provider instructions
+  // visible even after installation, without claiming sign-in was verified.
+  return serverSteps.map((step) => ({
+    ...step,
     status: stepStatus(step.status_key, availability),
     harness,
   }));
-  // Drop steps whose status the host can't determine (status_key: null, e.g.
-  // Pi/Qwen's credential step) WHEN there's a trackable step to anchor on.
-  // Showing an untrackable step pre-install and then having it vanish once the
-  // binary lands (the harness reports "ready") is more confusing than never
-  // showing it. But never drop the *only* step — a non-installable harness's
-  // sole "run omni setup" step must still render.
-  const trackable = resolved.filter((s) => s.status !== "unknown");
-  return trackable.length > 0 ? trackable : resolved;
+}
+
+export function useResolvedSetupSteps(
+  harness: string | null | undefined,
+  host?: Host | null,
+): ResolvedSetupStep[] {
+  const catalog = useHarnessSetupSteps();
+  const steps = harness
+    ? (catalog[harness] ?? catalog[canonicalNativeHarness(harness)])
+    : undefined;
+  return resolveSetupSteps(steps, harness, host);
 }

@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { useQuery } from "@tanstack/react-query";
 import { authenticatedFetch } from "@/lib/identity";
 
@@ -34,6 +35,8 @@ export interface SetupStepWire {
   detail: string;
   action: string;
   command: string | null;
+  update_command?: string | null;
+  login_harness?: string | null;
   status_key: string | null;
 }
 

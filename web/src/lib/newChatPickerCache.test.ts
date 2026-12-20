@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { writeLastAgentId } from "./agentPreferences";
+import { writeDefaultAgentId } from "./defaultAgentPreferences";
+import { writeDefaultModel } from "./defaultModelPreferences";
 import { writeLastHarness } from "./harnessPreferences";
 import { getOmnigentServerIdentity } from "./host";
 import { writeLastHostChoice, writeLastSandboxProvider } from "./hostPreferences";
@@ -86,6 +88,17 @@ afterEach(() => {
 });
 
 describe("newChatPickerCache", () => {
+  it("invalidates stale menu choices after changing harness defaults in Settings", () => {
+    writeNewChatPickerOptionsCache(key, options);
+    writeDefaultModel("codex-native", "coding-model");
+    expect(readNewChatPickerOptionsCache(key)).toEqual(options);
+    writeDefaultModel("claude-native", "opus");
+    expect(readNewChatPickerOptionsCache(key)).toBeNull();
+    writeNewChatPickerOptionsCache(key, options);
+    writeDefaultAgentId(menuAgent.id);
+    expect(readNewChatPickerOptionsCache(key)).toBeNull();
+  });
+
   // TRIUNE-FULL-AUDIT-017274d5f3e030
   it.skip("caches host-bound menu choices and catalog metadata verbatim", () => {
     writeNewChatPickerOptionsCache(key, options);

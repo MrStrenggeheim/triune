@@ -1,11 +1,9 @@
 // Modified for Triune.
-import { TooltipButton } from "@/components/ui/tooltip";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { CheckIcon, CircleIcon, CopyIcon, KeyRoundIcon, Loader2Icon } from "lucide-react";
+import { CircleIcon, Loader2Icon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { TerminalView } from "@/components/blocks/TerminalView";
 import {
   Dialog,
   DialogContent,
@@ -15,28 +13,25 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { showToast } from "@/components/ui/toast";
-import {
-  fetchHosts,
-  refreshHarnessesOnHost,
-  useInstallHarness,
-  type Host,
-  type StoreCredentialResult,
-} from "@/hooks/useHosts";
-import { useHarnessSetupSteps } from "@/lib/agentLabels";
+import { fetchHosts, refreshHarnessesOnHost, useInstallHarness, type Host } from "@/hooks/useHosts";
 import { useServerInfo } from "@/lib/CapabilitiesContext";
-import { copyText } from "@/lib/clipboard";
+import { isFeatureEnabled } from "@/lib/capabilities";
 import {
-  HARNESS_CREDENTIAL_COPY,
+  DEEPSEEK_HARNESS_ID,
+  DEEPSEEK_NODE_REQUIREMENT,
   harnessAuthableOnHost,
   harnessCredentialFamily,
   harnessInstallableOnHost,
+  harnessLoginOnHost,
   isCodexHarness,
+  manualSetupCommand,
+  useResolvedSetupSteps,
   type HarnessCredentialKind,
 } from "@/lib/harnessSetup";
-import { canonicalNativeHarness } from "@/lib/nativeHarnessModes";
 import { ApiError } from "@/lib/sessionsApi";
 import { cn } from "@/lib/utils";
 import { HarnessCredentialForm } from "@/shell/HarnessCredentialForm";
+import { HarnessLogin, SetupCommandRow } from "@/shell/HarnessLogin";
 
 export type HarnessFixMode = "reconfigure" | "update" | "install";
 
@@ -57,8 +52,7 @@ export interface HarnessFixDialogProps {
   onFixed: (result: HarnessFixResult) => void;
 }
 
-type Phase =
-  "install" | "choose" | "progress" | "isaac" | "personal" | "credentials" | "setup" | "error";
+type Phase = "install" | "progress" | "manual" | "setup" | "login" | "isaac" | "error";
 
 export function HarnessFixDialog(props: HarnessFixDialogProps) {
   const { open, onOpenChange, mode, host, harness, harnessLabel, onFixed } = props;
@@ -67,140 +61,98 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
   const queryClient = useQueryClient();
   const { mutateAsync: installHarness } = useInstallHarness(hostId, mode === "update");
   const info = useServerInfo();
-  const setupSteps = useHarnessSetupSteps();
-  const canonicalHarness = canonicalNativeHarness(harness);
-  const credentialFamily = harnessCredentialFamily(harness);
-  const loginCommand = useMemo(() => {
-    if (isCodexHarness(harness)) return "codex login --device-auth";
-    if (canonicalHarness === "pi" || canonicalHarness === "pi-native") return null;
-    return setupSteps[canonicalHarness]?.find((step) => step.kind === "auth")?.command ?? null;
-  }, [canonicalHarness, harness, setupSteps]);
-  const isaacSupported = credentialFamily !== null;
-  const personalSupported =
-    loginCommand !== null &&
-    (isCodexHarness(harness) ||
-      canonicalHarness === "claude" ||
-      canonicalHarness === "claude-native");
-  const hasCredentialCards = isaacSupported || personalSupported;
-  const canUseCredentialForm = harnessAuthableOnHost(info, harness, host);
-  const credentialChoicePhase: Phase = hasCredentialCards
-    ? "choose"
-    : canUseCredentialForm
-      ? "credentials"
-      : "setup";
-  const installable = harnessInstallableOnHost(info, harness, host);
-  const requiresManualSetup = !installable && (mode === "install" || mode === "update");
-  const initialPhase: Phase = requiresManualSetup
-    ? "setup"
-    : mode === "update"
-      ? "progress"
-      : mode === "install" && !hasCredentialCards
-        ? "install"
-        : credentialChoicePhase;
-
+  const steps = useResolvedSetupSteps(harness, host);
+  const install = steps.find((step) => step.kind === "install");
+  const auth = steps.find((step) => step.kind === "auth");
+  const slug = harnessLoginOnHost(info, host, auth);
+  const canCheck =
+    isFeatureEnabled(info, "harness_install") && host.status === "online" && !host.sandbox_provider;
+  const canStore = harnessAuthableOnHost(info, harness, host);
+  const installable = harnessInstallableOnHost(info, harness, host, mode === "update");
+  const needsNode =
+    harness === DEEPSEEK_HARNESS_ID && host.configured_harnesses?.[harness] === "version-too-low";
+  const installCommand = needsNode ? null : manualSetupCommand(install, mode === "update");
+  const loginCommand =
+    isCodexHarness(harness) && (!auth?.command || auth.command === "codex login")
+      ? "codex login --device-auth"
+      : manualSetupCommand(auth);
+  const initialPhase: Phase =
+    mode === "reconfigure" || (mode === "install" && !installable && !install && auth)
+      ? "setup"
+      : !installable
+        ? "manual"
+        : mode === "update"
+          ? "progress"
+          : "install";
   const [phase, setPhase] = useState<Phase>(initialPhase);
-  const [choice, setChoice] = useState<HarnessCredentialKind>(
-    isaacSupported ? "isaac" : "personal",
-  );
   const [error, setError] = useState("");
-  const [stillNotReady, setStillNotReady] = useState(false);
-  const [updatedNeedsSetup, setUpdatedNeedsSetup] = useState(false);
   const [checking, setChecking] = useState(false);
-  const [loginOpen, setLoginOpen] = useState(false);
+  const [version, setVersion] = useState<string | null>(null);
   const runId = useRef(0);
 
-  const finish = useCallback(
-    (
-      configuredHarnesses: Record<string, boolean | string>,
-      credentialKind?: HarnessCredentialKind,
-      version?: string | null,
-      announce = true,
-      gatewayInference?: Record<string, boolean> | null,
-    ) => {
-      onFixed({
-        configuredHarnesses,
-        credentialKind,
-        ...(version ? { version } : {}),
-        ...(gatewayInference !== undefined ? { gatewayInference } : {}),
-      });
-      if (announce) {
-        showToast(`${harnessLabel}${version ? ` ${version}` : ""} is ready on ${hostName}`);
-      }
-      onOpenChange(false);
-    },
-    [harnessLabel, hostName, onFixed, onOpenChange],
-  );
-
-  const fail = useCallback((reason: unknown, id: number) => {
-    if (runId.current !== id) return;
-    setError(reason instanceof Error ? reason.message : "Something went wrong.");
-    setPhase("error");
-  }, []);
-
-  const authenticate = useCallback((selected: HarnessCredentialKind) => {
-    setStillNotReady(false);
-    setPhase(selected);
-  }, []);
-
-  const needsSetup = useCallback(() => {
-    setUpdatedNeedsSetup(mode === "update");
-    setPhase(credentialChoicePhase);
-  }, [credentialChoicePhase, mode]);
-
-  const start = useCallback(async () => {
-    if (requiresManualSetup) {
-      setError("");
-      setStillNotReady(false);
-      setUpdatedNeedsSetup(false);
-      setPhase("setup");
-      return;
+  const finish = (
+    configuredHarnesses: Record<string, boolean | string>,
+    credentialKind?: HarnessCredentialKind,
+    installedVersion = version,
+    gatewayInference?: Record<string, boolean> | null,
+    announce = true,
+  ) => {
+    onFixed({
+      configuredHarnesses,
+      credentialKind,
+      ...(installedVersion ? { version: installedVersion } : {}),
+      ...(gatewayInference !== undefined ? { gatewayInference } : {}),
+    });
+    if (announce) {
+      const label = `${harnessLabel}${installedVersion ? ` ${installedVersion}` : ""}`;
+      showToast(
+        auth?.status_key === null
+          ? `${label} is available on ${hostName}. The host can’t verify provider sign-in.`
+          : `${label} is ready on ${hostName}`,
+      );
     }
+    onOpenChange(false);
+  };
+
+  const start = async () => {
+    if (!installable) return;
     const id = ++runId.current;
     setError("");
-    setStillNotReady(false);
-    setUpdatedNeedsSetup(false);
     setPhase("progress");
     try {
       const result = await installHarness(harness);
       if (runId.current !== id) return;
-      if (result.configured_harnesses[harness] === true) {
-        finish(result.configured_harnesses, undefined, result.version);
+      const availability = result.configured_harnesses[harness];
+      if (availability === true && !(mode === "install" && auth?.status_key === null)) {
+        finish(result.configured_harnesses, undefined, result.version, result.gateway_inference);
         return;
       }
-      if (mode === "update") needsSetup();
-      else if (hasCredentialCards) authenticate(choice);
-      else setPhase(credentialChoicePhase);
+      setVersion(result.version);
+      setPhase(
+        availability === "binary-missing" ||
+          availability === "version-too-low" ||
+          availability === false
+          ? "manual"
+          : "setup",
+      );
     } catch (reason) {
-      fail(reason, id);
+      if (runId.current !== id) return;
+      setError(reason instanceof Error ? reason.message : "The installer did not respond.");
+      setPhase("error");
     }
-  }, [
-    authenticate,
-    choice,
-    fail,
-    finish,
-    harness,
-    hasCredentialCards,
-    credentialChoicePhase,
-    installHarness,
-    mode,
-    needsSetup,
-    requiresManualSetup,
-  ]);
+  };
   const startRef = useRef(start);
   startRef.current = start;
 
   useEffect(() => {
     if (!open) return;
     const id = ++runId.current;
-    setChoice(isaacSupported ? "isaac" : "personal");
     setError("");
-    setStillNotReady(false);
-    setUpdatedNeedsSetup(false);
+    setVersion(null);
     setChecking(false);
-    setLoginOpen(false);
     setPhase(initialPhase);
-    if (mode === "update" && installable) {
-      // Strict Mode replays mount effects. Only the surviving effect may start the installer.
+    if (initialPhase === "progress") {
+      // Only the surviving Strict Mode effect may start the installer.
       queueMicrotask(() => {
         if (runId.current === id) void startRef.current();
       });
@@ -208,26 +160,14 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
     return () => {
       runId.current += 1;
     };
-  }, [harness, hostId, initialPhase, installable, isaacSupported, mode, open]);
+  }, [harness, hostId, initialPhase, mode, open]);
 
   const setOpen = (nextOpen: boolean) => {
-    if (!nextOpen) {
-      runId.current += 1;
-      setLoginOpen(false);
-    }
+    if (!nextOpen) runId.current += 1;
     onOpenChange(nextOpen);
   };
 
-  const retry = () => {
-    runId.current += 1;
-    setError("");
-    setStillNotReady(false);
-    setUpdatedNeedsSetup(false);
-    setPhase(initialPhase);
-    if (mode === "update" && installable) void start();
-  };
-
-  const refetchReadinessFromHosts = useCallback(async () => {
+  const refetchReadinessFromHosts = async () => {
     await queryClient.invalidateQueries({ queryKey: ["hosts"] });
     const hosts = await queryClient.fetchQuery({
       queryKey: ["hosts", { includeSandbox: false }],
@@ -240,13 +180,13 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
       configured_harnesses: refreshed.configured_harnesses ?? {},
       gateway_inference: refreshed.gateway_inference ?? null,
     };
-  }, [hostId, hostName, queryClient]);
+  };
 
   const checkAgain = async () => {
-    if (checking) return;
+    if (checking || !canCheck) return;
     const id = ++runId.current;
     setChecking(true);
-    setStillNotReady(false);
+    setError("");
     try {
       let result;
       try {
@@ -262,282 +202,199 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
         }
       }
       if (runId.current !== id) return;
-      if (result.configured_harnesses[harness] === true) {
-        const credentialKind: HarnessCredentialKind | undefined = result.gateway_inference?.[
-          harness
-        ]
+      const availability = result.configured_harnesses[harness];
+      if (
+        (phase === "manual" || phase === "error") &&
+        (availability === "needs-auth" ||
+          (availability === true && mode === "install" && auth?.status_key === null))
+      ) {
+        setPhase("setup");
+      } else if (availability === true) {
+        const kind = result.gateway_inference?.[harness]
           ? "isaac"
-          : phase === "personal"
+          : canStore && (phase === "login" || (phase === "setup" && loginCommand))
             ? "personal"
             : undefined;
-        finish(
-          result.configured_harnesses,
-          credentialKind,
-          undefined,
-          true,
-          result.gateway_inference,
-        );
+        finish(result.configured_harnesses, kind, version, result.gateway_inference);
       } else {
-        setStillNotReady(true);
+        setError(
+          availability === "needs-auth"
+            ? `Still not signed in on ${hostName}.`
+            : `${harnessLabel} still isn’t ready on ${hostName}.`,
+        );
       }
     } catch (reason) {
-      fail(reason, id);
+      if (runId.current === id)
+        setError(reason instanceof Error ? reason.message : "Couldn’t check readiness.");
     } finally {
       if (runId.current === id) setChecking(false);
     }
   };
 
-  const onCredentialStored = (result: StoreCredentialResult) => {
-    finish(result.configured_harnesses, undefined, undefined, false);
+  const signIn = () => {
+    setError("");
+    setPhase("login");
   };
+  const title =
+    phase === "progress"
+      ? `${mode === "update" ? "Updating" : "Installing"} ${harnessLabel}…`
+      : phase === "install"
+        ? `Install ${harnessLabel}`
+        : phase === "error"
+          ? `Couldn’t ${mode} ${harnessLabel}`
+          : phase === "manual" && mode === "update"
+            ? `Update ${harnessLabel} on ${hostName}`
+            : phase === "isaac"
+              ? `Set up Isaac for ${harnessLabel} on ${hostName}`
+              : phase !== "manual" && (slug || loginCommand)
+                ? `Sign in to ${harnessLabel} on ${hostName}`
+                : `Set up ${harnessLabel} on ${hostName}`;
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent
         className={cn(
-          "gap-0 overflow-hidden rounded-[20px] p-0",
-          loginOpen ? "sm:max-w-3xl" : "sm:max-w-[440px]",
+          "max-h-[90dvh] gap-0 overflow-y-auto rounded-[20px] p-0",
+          phase === "login" ? "sm:max-w-3xl" : "sm:max-w-[440px]",
         )}
       >
         <DialogHeader className="px-6 pt-6 pb-4">
-          <DialogTitle>
-            {requiresManualSetup && mode === "update" && phase === "setup"
-              ? `Update ${harnessLabel} on ${hostName}`
-              : dialogTitle(mode, phase, harnessLabel, hostName)}
-          </DialogTitle>
+          <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
-
-        <div className="flex flex-col gap-5 px-6 pb-2">
-          {updatedNeedsSetup && phase !== "progress" && (
-            <p role="status" className="text-sm text-amber-700 dark:text-amber-300">
-              {harnessLabel} was updated but still needs to be set up on {hostName}.
-            </p>
-          )}
+        <div className="flex min-w-0 flex-col gap-4 px-6 pb-2">
           {phase === "install" ? (
             <DialogDescription>
               Install {harnessLabel} on {hostName}.
             </DialogDescription>
-          ) : phase === "choose" ? (
-            <ChooseCredential
-              choice={choice}
-              onChoice={setChoice}
-              hostName={hostName}
-              harnessLabel={harnessLabel}
-              isaacSupported={isaacSupported}
-              personalSupported={personalSupported}
-              canUseCredentialForm={mode !== "install" && canUseCredentialForm}
-              onUseCredentialForm={() => setPhase("credentials")}
-            />
-          ) : phase === "error" ? (
-            <ErrorState error={error} hostName={hostName} />
-          ) : phase === "personal" && loginCommand ? (
+          ) : phase === "progress" ? (
+            <ProgressState mode={mode} hostName={hostName} harnessLabel={harnessLabel} />
+          ) : phase === "manual" || phase === "error" ? (
             <>
-              <PersonalCommand
-                command={loginCommand}
-                harness={harness}
-                hostName={hostName}
-                stillNotReady={stillNotReady}
-                loginOpen={loginOpen}
-                onStartLogin={
-                  !host.sandbox_provider &&
-                  (canonicalHarness === "claude" || canonicalHarness === "claude-native")
-                    ? () => setLoginOpen(true)
-                    : undefined
-                }
-              />
-              {loginOpen && (
-                <div className="flex h-[min(26rem,50dvh)] min-h-0 overflow-hidden rounded-lg border border-border">
-                  <TerminalView
-                    claudeSignInHostId={hostId}
-                    sessionId=""
-                    terminalId="claude-sign-in"
-                    onStateChange={(state) => {
-                      if (
-                        state?.kind === "closed" &&
-                        (state.code === 1000 || state.code === 4404)
-                      ) {
-                        setLoginOpen(false);
-                        void checkAgain();
-                      }
-                    }}
-                  />
-                </div>
+              <DialogDescription>
+                {needsNode
+                  ? `Install ${DEEPSEEK_NODE_REQUIREMENT} on ${hostName}, then check again.`
+                  : installCommand
+                    ? `Run this in a terminal on ${hostName}, then check again.`
+                    : mode === "update"
+                      ? `Update ${harnessLabel} on ${hostName} using its original installer or package manager.`
+                      : install?.action === "command" && install.detail
+                        ? install.detail
+                        : `Install ${harnessLabel} on ${hostName} and make its executable available on the host’s PATH.`}
+              </DialogDescription>
+              {installCommand && (
+                <SetupCommandRow command={installCommand} label={`Copy ${mode} command`} />
               )}
             </>
           ) : phase === "isaac" ? (
-            <IsaacCommand
-              harnessLabel={harnessLabel}
-              hostName={hostName}
-              stillNotReady={stillNotReady}
-            />
-          ) : phase === "credentials" ? (
-            <CredentialForms
-              harnessLabel={harnessLabel}
-              hostName={hostName}
-              harness={harness}
-              host={host}
-              onDone={onCredentialStored}
-            />
-          ) : phase === "setup" ? (
-            <SetupCommand
-              manualUpdate={requiresManualSetup && mode === "update"}
-              harnessLabel={harnessLabel}
-              hostName={hostName}
-              stillNotReady={stillNotReady}
+            <>
+              <DialogDescription>Run this in a terminal on {hostName}.</DialogDescription>
+              <SetupCommandRow command="triune setup" label="Copy triune setup" />
+              <p className="text-sm text-muted-foreground">
+                Select {harnessLabel}, then Add a credential and Databricks — workspace. Complete
+                the workspace sign-in.
+              </p>
+            </>
+          ) : phase === "login" && slug && open ? (
+            <HarnessLogin
+              hostId={hostId}
+              slug={slug}
+              onExit={(completed) => {
+                setPhase("setup");
+                if (completed) void checkAgain();
+                else setError("Sign-in was interrupted. Retry or use the host command.");
+              }}
             />
           ) : (
-            <ProgressState mode={mode} hostName={hostName} harnessLabel={harnessLabel} />
+            <>
+              {mode === "update" && (
+                <p role="status" className="text-sm text-muted-foreground">
+                  {harnessLabel} was updated but still needs to be set up on {hostName}.
+                </p>
+              )}
+              {canStore ? (
+                <HarnessCredentialForm
+                  key={JSON.stringify([hostId, harness])}
+                  harness={harness}
+                  label={harnessLabel}
+                  host={host}
+                  command={loginCommand}
+                  onSignIn={slug ? signIn : undefined}
+                  disabled={checking}
+                  onDone={(result) =>
+                    finish(result.configured_harnesses, undefined, version, undefined, false)
+                  }
+                />
+              ) : (
+                <>
+                  <DialogDescription>
+                    {auth?.detail && !/(omni|omnigent|triune) setup/i.test(auth.detail)
+                      ? auth.detail
+                      : loginCommand
+                        ? `Run this in a terminal on ${hostName} and follow the sign-in prompts.`
+                        : `Open ${harnessLabel} on ${hostName} and configure its provider credentials.`}
+                  </DialogDescription>
+                  {slug && (
+                    <Button className="self-start" disabled={checking} onClick={signIn}>
+                      Sign in to {harnessLabel}
+                    </Button>
+                  )}
+                  {loginCommand && (
+                    <SetupCommandRow command={loginCommand} label="Copy login command" />
+                  )}
+                </>
+              )}
+              {harnessCredentialFamily(harness) && (
+                <Button
+                  variant="link"
+                  className="self-start"
+                  disabled={checking}
+                  onClick={() => {
+                    setError("");
+                    setPhase("isaac");
+                  }}
+                >
+                  Use Isaac (Databricks Unity Gateway)
+                </Button>
+              )}
+            </>
+          )}
+          {error && (
+            <p role="alert" className="break-words text-sm text-destructive">
+              {error}
+            </p>
           )}
         </div>
 
         <DialogFooter className="mx-0 -mb-0 mt-4 rounded-none border-t border-border px-6 py-4">
-          {phase === "install" ? (
-            <>
-              <Button variant="outline" onClick={() => setOpen(false)}>
-                Cancel
-              </Button>
-              <Button onClick={() => void start()}>Install</Button>
-            </>
-          ) : phase === "choose" ? (
-            <>
-              <Button variant="outline" onClick={() => setOpen(false)}>
-                Cancel
-              </Button>
-              <Button onClick={() => (mode === "install" ? void start() : authenticate(choice))}>
-                {mode === "install" ? "Install" : "Authenticate"}
-              </Button>
-            </>
-          ) : phase === "error" ? (
-            <>
-              <Button variant="outline" onClick={() => setOpen(false)}>
-                Close
-              </Button>
-              <Button onClick={retry}>Try again</Button>
-            </>
-          ) : phase === "personal" || phase === "isaac" || phase === "setup" ? (
-            <>
-              <Button variant="outline" onClick={() => setOpen(false)}>
-                Close
-              </Button>
-              <Button disabled={checking} onClick={() => void checkAgain()}>
-                {checking ? (
-                  <>
-                    <Loader2Icon className="size-4 animate-spin" />
-                    Checking…
-                  </>
-                ) : (
-                  "Check again"
-                )}
-              </Button>
-            </>
-          ) : phase === "credentials" ? (
-            <Button variant="outline" onClick={() => setOpen(false)}>
-              Close
+          {phase === "login" || phase === "isaac" ? (
+            <Button
+              variant="outline"
+              disabled={checking}
+              onClick={() => {
+                setError("");
+                setPhase("setup");
+              }}
+            >
+              Back
             </Button>
           ) : (
             <Button variant="outline" onClick={() => setOpen(false)}>
-              Cancel
+              {phase === "install" ? "Cancel" : "Close"}
+            </Button>
+          )}
+          {canCheck && phase !== "install" && phase !== "progress" && phase !== "login" && (
+            <Button variant="outline" disabled={checking} onClick={() => void checkAgain()}>
+              {checking ? "Checking…" : "Check again"}
+            </Button>
+          )}
+          {(phase === "install" || phase === "error") && (
+            <Button disabled={checking} onClick={() => void start()}>
+              {phase === "install" ? "Install" : "Try again"}
             </Button>
           )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function ChooseCredential({
-  choice,
-  onChoice,
-  hostName,
-  harnessLabel,
-  isaacSupported,
-  personalSupported,
-  canUseCredentialForm,
-  onUseCredentialForm,
-}: {
-  choice: HarnessCredentialKind;
-  onChoice: (choice: HarnessCredentialKind) => void;
-  hostName: string;
-  harnessLabel: string;
-  isaacSupported: boolean;
-  personalSupported: boolean;
-  canUseCredentialForm: boolean;
-  onUseCredentialForm: () => void;
-}) {
-  return (
-    <>
-      <DialogDescription>
-        Choose the credential {harnessLabel} will use to authenticate on {hostName}.
-      </DialogDescription>
-      <div role="radiogroup" aria-label="Credential" className="flex flex-col gap-2">
-        {isaacSupported && (
-          <CredentialCard
-            selected={choice === "isaac"}
-            title={HARNESS_CREDENTIAL_COPY.isaac.label}
-            description={HARNESS_CREDENTIAL_COPY.isaac.description}
-            onClick={() => onChoice("isaac")}
-          />
-        )}
-        {personalSupported && (
-          <CredentialCard
-            selected={choice === "personal"}
-            title={HARNESS_CREDENTIAL_COPY.personal.label}
-            description={HARNESS_CREDENTIAL_COPY.personal.description}
-            onClick={() => onChoice("personal")}
-          />
-        )}
-      </div>
-      {canUseCredentialForm && (
-        <TooltipButton
-          type="button"
-          className="self-start text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-          onClick={onUseCredentialForm}
-        >
-          Use an API key or gateway URL instead
-        </TooltipButton>
-      )}
-    </>
-  );
-}
-
-function CredentialCard({
-  selected,
-  title,
-  description,
-  onClick,
-}: {
-  selected: boolean;
-  title: string;
-  description: string;
-  onClick: () => void;
-}) {
-  return (
-    <TooltipButton
-      type="button"
-      role="radio"
-      aria-checked={selected}
-      onClick={onClick}
-      className={cn(
-        "flex items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors",
-        selected ? "border-foreground bg-foreground/5" : "border-border hover:bg-muted/50",
-      )}
-    >
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-        <KeyRoundIcon className="size-4" />
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="text-ui font-medium text-foreground">{title}</span>
-        <span className="text-sm text-muted-foreground">{description}</span>
-      </span>
-      <span
-        className={cn(
-          "flex size-[18px] shrink-0 items-center justify-center rounded-full border",
-          selected ? "border-foreground bg-foreground text-background" : "border-border-strong",
-        )}
-      >
-        {selected && <CheckIcon className="size-3" />}
-      </span>
-    </TooltipButton>
   );
 }
 
@@ -572,142 +429,6 @@ function ProgressState({
   );
 }
 
-function PersonalCommand({
-  command,
-  harness,
-  hostName,
-  stillNotReady,
-  loginOpen,
-  onStartLogin,
-}: {
-  command: string;
-  harness: string;
-  hostName: string;
-  stillNotReady: boolean;
-  loginOpen: boolean;
-  onStartLogin?: () => void;
-}) {
-  return (
-    <>
-      {!loginOpen && (
-        <>
-          <DialogDescription>
-            {onStartLogin
-              ? `Sign in on ${hostName}.`
-              : `Run this in a terminal on ${hostName}, then come back.`}
-          </DialogDescription>
-          {onStartLogin && (
-            <Button type="button" className="self-start" onClick={onStartLogin}>
-              Sign in to Claude
-            </Button>
-          )}
-          <CommandRow command={command} label="Copy login command" />
-        </>
-      )}
-      <p className="text-sm text-muted-foreground">
-        {harness.includes("claude")
-          ? "Open the link it prints, then paste the code from your browser back into the terminal."
-          : "Open the link it prints and enter the one-time code."}
-      </p>
-      {stillNotReady && (
-        <p role="status" className="text-sm text-destructive">
-          Still not signed in on {hostName}.
-        </p>
-      )}
-    </>
-  );
-}
-
-function IsaacCommand({
-  harnessLabel,
-  hostName,
-  stillNotReady,
-}: {
-  harnessLabel: string;
-  hostName: string;
-  stillNotReady: boolean;
-}) {
-  return (
-    <>
-      <DialogDescription>Run this in a terminal on {hostName}, then come back.</DialogDescription>
-      <CommandRow command="triune setup" label="Copy triune setup" />
-      <p className="text-sm text-muted-foreground">
-        Choose {harnessLabel}, then the Databricks Unity Gateway credential.
-      </p>
-      {stillNotReady && (
-        <p role="status" className="text-sm text-destructive">
-          Still not signed in on {hostName}.
-        </p>
-      )}
-    </>
-  );
-}
-
-function SetupCommand({
-  harnessLabel,
-  hostName,
-  stillNotReady,
-  manualUpdate,
-}: {
-  harnessLabel: string;
-  hostName: string;
-  stillNotReady: boolean;
-  manualUpdate: boolean;
-}) {
-  return (
-    <>
-      {manualUpdate ? (
-        <DialogDescription>
-          Update {harnessLabel} on {hostName} using its original installer or package manager. Then
-          choose Check again to refresh the installed version and readiness.
-        </DialogDescription>
-      ) : (
-        <>
-          <DialogDescription>
-            Run <code className="font-mono text-foreground">triune setup</code> on {hostName} to
-            finish setting up {harnessLabel}.
-          </DialogDescription>
-          <CommandRow command="triune setup" label="Copy triune setup" />
-        </>
-      )}
-      {stillNotReady && (
-        <p role="status" className="text-sm text-destructive">
-          {harnessLabel} still isn’t ready on {hostName}.
-        </p>
-      )}
-    </>
-  );
-}
-
-function CredentialForms({
-  harnessLabel,
-  hostName,
-  harness,
-  host,
-  onDone,
-}: {
-  harnessLabel: string;
-  hostName: string;
-  harness: string;
-  host: Host;
-  onDone: (result: StoreCredentialResult) => void;
-}) {
-  return (
-    <>
-      <DialogDescription>
-        Add a credential {harnessLabel} can use to authenticate on {hostName}.
-      </DialogDescription>
-      <HarnessCredentialForm
-        harness={harness}
-        label={harnessLabel}
-        host={host}
-        command={null}
-        onDone={onDone}
-      />
-    </>
-  );
-}
-
 function Steps({ rows }: { rows: [string, "active" | "pending"][] }) {
   return (
     <div className="flex flex-col gap-2.5">
@@ -729,65 +450,4 @@ function Steps({ rows }: { rows: [string, "active" | "pending"][] }) {
       ))}
     </div>
   );
-}
-
-function ErrorState({ error, hostName }: { error: string; hostName: string }) {
-  return (
-    <>
-      <DialogDescription>
-        Nothing changed on {hostName}. Try again, or run setup in a terminal on that machine.
-      </DialogDescription>
-      <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-3.5 py-2.5 text-ui text-destructive">
-        {error}
-      </div>
-      <CommandRow command="triune setup" label="Copy triune setup" />
-    </>
-  );
-}
-
-function CommandRow({ command, label }: { command: string; label: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <div className="flex min-h-9 items-center gap-2 rounded-[10px] border border-border px-3 py-1.5">
-      <code className="min-w-0 flex-1 break-all font-mono text-sm text-foreground">{command}</code>
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={() => {
-          void copyText(command)
-            .then(() => {
-              setCopied(true);
-              showToast("Copied to clipboard.");
-            })
-            .catch(() => showToast("Couldn't copy — select and copy manually.", { duration: 0 }));
-        }}
-        aria-label={label}
-      >
-        {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
-        {copied ? "Copied" : "Copy"}
-      </Button>
-    </div>
-  );
-}
-
-function dialogTitle(
-  mode: HarnessFixMode,
-  phase: Phase,
-  harnessLabel: string,
-  hostName: string,
-): string {
-  if (phase === "personal") return `Sign in to ${harnessLabel} on ${hostName}`;
-  if (phase === "isaac") return `Set up Isaac for ${harnessLabel} on ${hostName}`;
-  if (phase === "setup") return `Set up ${harnessLabel} on ${hostName}`;
-  if (phase === "error") {
-    if (mode === "update") return `Couldn’t update ${harnessLabel}`;
-    if (mode === "install") return `Couldn’t install ${harnessLabel}`;
-    return `Couldn’t reconfigure ${harnessLabel}`;
-  }
-  if (phase === "progress") {
-    if (mode === "update") return `Updating ${harnessLabel}…`;
-    if (mode === "install") return `Installing ${harnessLabel}…`;
-    return `Reconfiguring ${harnessLabel}…`;
-  }
-  return mode === "install" ? `Install ${harnessLabel}` : `Reconfigure ${harnessLabel}`;
 }

@@ -153,6 +153,7 @@ from omnigent.onboarding.harness_auth import (
     store_harness_credential,
 )
 from omnigent.onboarding.harness_install import (
+    VENDOR_INSTALL_KEYS,
     harness_cli_installed,
     harness_cli_version,
     harness_probe_failure_hint,
@@ -3132,7 +3133,11 @@ class HostProcess:
                 version=harness_cli_version(key)[0],
                 gateway_inference=gateway_inference_map(),
             )
-        if frame.update:
+        if key in VENDOR_INSTALL_KEYS:
+            installed, reason = try_install_harness_cli(
+                key, update_harness=frame.harness if frame.update else None, managed=True
+            )
+        elif frame.update:
             installed, reason = try_install_harness_cli(key, update_harness=frame.harness)
         else:
             installed, reason = try_install_harness_cli(key)
@@ -5359,12 +5364,13 @@ class HostProcess:
             async def send_terminal_stream(stream_frame: HostTerminalStreamFrame) -> None:
                 await self._send_text(ws, encode_host_frame(stream_frame))
 
-            if frame.op == "claude_login":
+            if frame.op in {"claude_login", "harness_login"}:
+                slug = "claude" if frame.op == "claude_login" else frame.params.get("harness")
                 channel_id = frame.params.get("channel_id")
                 if not isinstance(channel_id, str) or not re.fullmatch(
                     r"[0-9a-f]{32}", channel_id
                 ):
-                    raise ValueError("Invalid Claude sign-in terminal channel")
+                    raise ValueError("Invalid sign-in terminal channel")
                 acknowledged = False
 
                 async def started() -> None:
@@ -5375,8 +5381,10 @@ class HostProcess:
                     acknowledged = True
 
                 try:
-                    await self._workbench_terminals.attach_claude_login(
-                        channel_id, send_terminal_stream, started
+                    if not isinstance(slug, str):
+                        raise ValueError("Missing sign-in harness")
+                    await self._workbench_terminals.attach_harness_login(
+                        slug, channel_id, send_terminal_stream, started
                     )
                 except Exception as exc:  # noqa: BLE001
                     if acknowledged:
@@ -5389,7 +5397,7 @@ class HostProcess:
                         message = (
                             str(exc)
                             if isinstance(exc, (FileNotFoundError, ValueError))
-                            else "Could not start Claude sign-in"
+                            else "Could not start sign-in"
                         )
                         result = HostTerminalResultFrame(
                             frame.request_id, error=message, error_status=409

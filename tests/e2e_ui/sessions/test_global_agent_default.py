@@ -29,7 +29,10 @@ def test_global_agent_default_yields_to_project(
             tmp_path / "host", live_server, base_env={"PATH": os.environ["PATH"]}
         ) as host,
     ):
-        host.wait_online(client)
+        # Exercise the configured gallery without requiring host credentials.
+        host_row = host.wait_online(client)
+        host_row["configured_harnesses"] = {"claude-native": True, "codex-native": True}
+        page.route("**/v1/hosts", lambda route: route.fulfill(json={"hosts": [host_row]}))
         page.add_init_script(
             f"localStorage.setItem('omnigent:last-host-choice', {json.dumps(host.host_id)});"
         )
@@ -48,6 +51,10 @@ def test_global_agent_default_yields_to_project(
         project = created.json()
         try:
             page.route(
+                "**/v1/hosts/*/harnesses/codex-native/model-options",
+                lambda route: route.fulfill(json={"models": [{"id": "test-codex"}]}),
+            )
+            page.route(
                 "**/v1/hosts/*/harnesses/claude-native/model-options",
                 lambda route: route.fulfill(
                     json={
@@ -58,29 +65,41 @@ def test_global_agent_default_yields_to_project(
                     }
                 ),
             )
-            page.goto(f"{live_server}/settings/general")
-            control = page.get_by_test_id("settings-default-agent")
-            picker = control.get_by_test_id("new-chat-landing-agent-select")
-            expect(picker).to_be_enabled(timeout=30_000)
+            gallery = f"{live_server}/settings/harnesses"
+            page.goto(gallery)
+            picker = page.get_by_role("combobox", name="New sessions use")
+            expect(picker).to_contain_text("Last used")
+            star = page.get_by_test_id("harness-default-claude-native")
+            star.click()
+            expect(picker).to_contain_text("Claude Code")
+            star.click()
+            expect(picker).to_contain_text("Last used")
             picker.click()
-            page.get_by_test_id(f"new-chat-landing-agent-{first['id']}").click()
+            page.get_by_role("option", name="Claude Code", exact=True).click()
+            expect(star).to_have_attribute("aria-pressed", "true")
             assert (
                 page.evaluate("localStorage.getItem('omnigent:default-agent-id')") == first["id"]
             )
+            page.get_by_test_id("harness-settings-claude-native").click()
             models = page.get_by_test_id("settings-default-models")
-            models.get_by_role("combobox", name="Model default harness", exact=True).click()
-            page.get_by_role("option", name="Claude Code", exact=True).click()
             models.get_by_role("combobox", name="Default model", exact=True).click()
             page.get_by_role("option", name="Opus", exact=True).click()
             saved_models = page.evaluate(
                 "JSON.parse(localStorage.getItem('omnigent:default-model-by-harness'))"
             )
             assert saved_models["claude-native"] == "opus"
-            models.get_by_role("combobox", name="Model default harness", exact=True).click()
-            page.get_by_role("option", name="Codex", exact=True).click()
+            page.goto(gallery)
+            page.get_by_test_id("harness-settings-codex-native").click()
             expect(
                 models.get_by_role("combobox", name="Default model", exact=True)
             ).to_contain_text("Use last selected model")
+            models.get_by_role("combobox", name="Default model", exact=True).click()
+            page.get_by_role("option", name="test-codex", exact=True).click()
+            saved_models = page.evaluate(
+                "JSON.parse(localStorage.getItem('omnigent:default-model-by-harness'))"
+            )
+            assert saved_models["codex-native"] == "test-codex"
+            assert saved_models["claude-native"] == "opus"
             assert (
                 page.evaluate("localStorage.getItem('omnigent:default-agent-id')") == first["id"]
             )

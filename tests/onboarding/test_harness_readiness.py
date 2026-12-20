@@ -845,12 +845,14 @@ def test_kimi_readiness_keys_off_binary_and_credential(
     monkeypatch.setattr(_ka, "kimi_auth_configured", lambda: True)
     assert harness_is_configured("kimi") is False
     assert harness_is_configured("kimi-code") is False
+    assert configured_harness_map()["kimi-native"] == "binary-missing"
 
     # Binary present but no auth → still not configured.
     _all_clis_installed(monkeypatch)
     monkeypatch.setattr(_ka, "kimi_auth_configured", lambda: False)
     assert harness_is_configured("kimi") is False
     assert harness_is_configured("kimi-code") is False
+    assert configured_harness_map()["kimi-native"] == "needs-auth"
 
     # Binary present and auth detected → configured.
     monkeypatch.setattr(_ka, "kimi_auth_configured", lambda: True)
