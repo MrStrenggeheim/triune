@@ -1,5 +1,6 @@
 // Modified for Triune.
 import { startupInputReceiptKey } from "@/lib/startupInputReceipts";
+import { runtimeNoticesChanged } from "@/lib/runtimeNoticeEvents";
 import { invalidateLiveWorkspaceComparisons } from "@/lib/workspaceFileEvents";
 import {
   recordTranscriptLoadedRange,
@@ -11090,6 +11091,10 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
       }));
       return;
     }
+    case "session_runtime_notices":
+      if (queryClient && event.conversationId === sourceConversationId)
+        runtimeNoticesChanged(queryClient, event.conversationId);
+      return;
     case "session_usage": {
       // Apply only fields that arrived; a window-only broadcast must
       // not clobber tokensUsed (and vice versa), and a cost-only

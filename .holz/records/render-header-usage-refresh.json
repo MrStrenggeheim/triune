@@ -1,0 +1,25 @@
+{
+  "id": "render-header-usage-refresh",
+  "type": "scenario",
+  "title": "Refresh the chat header while Usage stays closed",
+  "body": "With a matching preview build and synthetic observations, change the reported percentage during a turn. Check the header after a provider event while still busy and separately after turn completion. Advance the clock past a reported reset with the old response unchanged and check that the expired meter disappears.",
+  "files": [
+    "web/src/shell/ChatHeader.tsx",
+    "web/src/components/ConversationHeaderStatus.tsx",
+    "web/src/hooks/useRuntimeNotices.ts",
+    "web/src/lib/runtimeNoticeEvents.ts",
+    "web/src/store/chatStore.ts",
+    "tests/browser_ui/chat/test_status_indicators.py"
+  ],
+  "command": [
+    "heavy-job",
+    "--",
+    ".venv/bin/python",
+    "-m",
+    "pytest",
+    "-q",
+    "--browser-ui-skip-build",
+    "tests/browser_ui/chat/test_status_indicators.py::test_header_usage_updates_without_opening_popup"
+  ],
+  "links": ["triune-usage", "chat-header-usage"]
+}

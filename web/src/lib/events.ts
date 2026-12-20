@@ -1113,6 +1113,7 @@ export type StreamEvent = (
   | SessionBackgroundTasksEvent
   | SessionWorkspaceEvent
   | SessionUsageEvent
+  | { type: "session_runtime_notices"; conversationId: string }
   | SessionModelEvent
   | SessionTitleEvent
   | SessionReasoningEffortEvent

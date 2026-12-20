@@ -407,6 +407,15 @@ describe("sessionUpdatesSocket transcript multiplexing", () => {
         type: "text_delta",
         delta: "second",
       });
+      latestWs().emit({
+        type: "session.event",
+        session_id: "b",
+        event: { type: "session.runtime_notices", conversation_id: "b" },
+      });
+      expect((await secondReader.read()).value).toEqual({
+        type: "session_runtime_notices",
+        conversationId: "b",
+      });
       latestWs().emit({ type: "changed", items: [] });
       expect(listFrames).toEqual([{ type: "changed", items: [] }]);
       a.abort();

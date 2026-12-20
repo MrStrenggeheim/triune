@@ -838,6 +838,8 @@ class _CodexForwarderState:
         :returns: None.
         """
         self.parent_session_id = session_id
+        if self.runtime_notices is not None:
+            self.runtime_notices.session_id = session_id
         self.pending_child_threads.clear()
 
     def note_pending_child_thread(
@@ -2543,10 +2545,6 @@ async def supervise_forwarder(
             session_id,
             "codex-server:" + hashlib.sha256(app_server_url.encode()).hexdigest()[:24],
         )
-        try:
-            await forwarder_state.runtime_notices.snapshot()
-        except httpx.HTTPError:
-            _logger.warning("Could not persist Codex quota snapshot", exc_info=True)
         # Released when the live event stream shows the thread became
         # active (its first turn materializes the rollout). Lets the
         # subscribe task park instead of blind-polling ``thread/resume``
@@ -2586,7 +2584,6 @@ async def supervise_forwarder(
                 ),
                 name="codex-child-completions",
             )
-        await _sleep(0)
         parent_sessions = {target.thread_id: target.session_id}
         mirrored_asides: dict[CodexTuiRelayConnection, dict[str, _MirroredAside]] = {}
         aside_loss_tasks: set[asyncio.Task[None]] = set()
@@ -2599,6 +2596,11 @@ async def supervise_forwarder(
 
         events = _forwarder_events(client.iter_events(), tui_aside_events)
         try:
+            try:
+                await forwarder_state.runtime_notices.snapshot()
+            except httpx.HTTPError:
+                _logger.warning("Could not persist Codex quota snapshot", exc_info=True)
+            await _sleep(0)
             async for event, relay_connection in events:
                 try:
                     if event is None:
@@ -2698,6 +2700,7 @@ async def supervise_forwarder(
                         ap_client, aside, forwarder_state.child_streams
                     )
         finally:
+            await forwarder_state.runtime_notices.close()
             if completion_replay is not None:
                 completion_replay.cancel()
                 await asyncio.gather(completion_replay, return_exceptions=True)

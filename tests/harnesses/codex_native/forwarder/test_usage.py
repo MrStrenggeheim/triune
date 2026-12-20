@@ -3,11 +3,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
+from unittest.mock import AsyncMock, call
 
+import httpx
 import pytest
 
 from omnigent.harnesses.codex_native import forwarder as fwd
+from omnigent.harnesses.codex_native import runtime_notices
+from omnigent.harnesses.codex_native.runtime_notices import CodexRuntimeNotices
 from tests.harnesses.codex_native.forwarder._support import (
     _RecordingClient,
 )
@@ -77,8 +82,6 @@ async def test_usage_coalescer_unseeded_omits_model() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8002f970dcd970"
 )
 async def test_account_snapshot_and_sparse_broadcast_do_not_route_to_thread(tmp_path, email):
-    from omnigent.harnesses.codex_native.runtime_notices import CodexRuntimeNotices
-
     class Native:
         def __init__(self):
             self.calls = []
@@ -164,7 +167,263 @@ async def test_account_snapshot_and_sparse_broadcast_do_not_route_to_thread(tmp_
         await observer.snapshot()
         assert observer.account is None
     finally:
+        await observer.close()
         await tracker.close()
+
+
+@pytest.fixture
+async def quota_clock(monkeypatch):
+    """Advance the provider clock and asyncio deadlines together from second 100."""
+    loop = asyncio.get_running_loop()
+    start = loop.time()
+    now = 100
+    monkeypatch.setattr(loop, "time", lambda: start + (now - 100))
+    monkeypatch.setattr(runtime_notices.time, "time", lambda: now)
+
+    async def advance(timestamp):
+        nonlocal now
+        now = timestamp
+        # Run due timer callbacks and the task they wake.
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+
+    return advance
+
+
+_ACCOUNT = {"result": {"account": {"type": "chatgpt", "email": None}}}
+_READ = call("account/rateLimits/read", {})
+
+
+async def test_quota_reset_reads_once_per_reported_boundary(quota_clock):
+    client = _RecordingClient()
+    native = AsyncMock()
+    first = {
+        "rateLimits": {
+            "limitId": "codex",
+            "primary": {"usedPercent": 100, "resetsAt": 110},
+            "secondary": {"usedPercent": 12, "resetsAt": 150},
+        },
+        "rateLimitsByLimitId": {
+            "codex": {"primary": {"resetsAt": 110}},
+            "other": {"secondary": {"resetsAt": 110}},
+        },
+    }
+    fresh = {"rateLimits": {"limitId": "codex", "primary": {"usedPercent": 93, "resetsAt": 140}}}
+    native.request.side_effect = [
+        _ACCOUNT,
+        {"result": first},
+        {"result": fresh},
+        {"result": fresh},
+        {"result": {"ordinaryUsageAllowed": False}},
+    ]
+    observer = CodexRuntimeNotices(client, native, "parent", "server-a")
+    try:
+        await observer.snapshot()
+        epoch = observer.scope_epoch
+        await observer.handle("account/rateLimits/updated", first)
+        await quota_clock(109)
+        assert native.request.await_args_list == [
+            call("account/read", {"refreshToken": False}),
+            _READ,
+        ]
+        await quota_clock(110)
+        assert native.request.await_count == 3
+        data = client.posts[-1][1]["data"]
+        assert data["kind"] == "rate_limit" and data["scope_epoch"] == epoch
+        assert data["state"] == fresh and data["observed_at"] == 110
+        sparse = {"rateLimits": {"limitId": "codex", "primary": {"usedPercent": 94}}}
+        await observer.handle("account/rateLimits/updated", sparse)
+        assert client.posts[-1][1]["data"]["state"] == sparse
+        state = fwd._CodexForwarderState(parent_session_id="parent", runtime_notices=observer)
+        state.note_parent_rotation("replacement")
+        await quota_clock(140)
+        assert client.posts[-1][0] == "/v1/sessions/replacement/events"
+        await quota_clock(149)
+        assert native.request.await_count == 4
+        await quota_clock(150)
+        await quota_clock(1000)
+        assert native.request.await_args_list[1:] == [_READ] * 4
+        assert client.posts[-1][1]["data"]["state"] == {"ordinaryUsageAllowed": False}
+    finally:
+        await observer.close()
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        TimeoutError(),
+        RuntimeError(),
+        {"error": {"code": -32601}},
+        {"result": {}},
+        {"result": {"rateLimits": {"primary": {"usedPercent": "invalid"}}}},
+    ],
+)
+async def test_quota_reset_failure_retains_usage_and_later_boundaries(quota_clock, failure):
+    client = _RecordingClient()
+    native = AsyncMock()
+    limits = {"primary": {"resetsAt": 120, "usedPercent": 96}, "secondary": {"resetsAt": 180}}
+    native.request.side_effect = [
+        _ACCOUNT,
+        {"result": {"rateLimits": limits}},
+        failure,
+        {"result": {"ordinaryUsageAllowed": True}},
+    ]
+    observer = CodexRuntimeNotices(client, native, "parent", "server-a")
+    try:
+        await observer.snapshot()
+        await quota_clock(105)
+        await observer.handle(
+            "account/rateLimits/updated",
+            {"rateLimits": {"primary": {"resetsAt": 110}, "secondary": {"resetsAt": None}}},
+        )
+        await quota_clock(110)
+        assert native.request.await_count == 3
+        await quota_clock(120)
+        assert len(client.posts) == 3 and native.request.await_count == 3
+        await quota_clock(180)
+        assert native.request.await_args_list[1:] == [_READ] * 3
+        assert client.posts[-1][1]["data"]["state"] == {"ordinaryUsageAllowed": True}
+    finally:
+        await observer.close()
+
+
+@pytest.mark.parametrize("change", ["logout", "switch", "close"])
+async def test_late_quota_reset_cannot_overwrite_newer_state(quota_clock, change):
+    client = _RecordingClient()
+    native = AsyncMock()
+    limits = {"rateLimits": {"primary": {"resetsAt": 110, "usedPercent": 99}}}
+    blocked = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    async def read(method, params):
+        if method == "account/read":
+            return _ACCOUNT
+        if native.request.await_count == 3:
+            try:
+                await blocked.wait()
+            except asyncio.CancelledError:
+                cancelled.set()
+            return {"result": {"ordinaryUsageAllowed": True}}
+        return {"result": limits}
+
+    native.request.side_effect = read
+    observer = CodexRuntimeNotices(client, native, "parent", "server-a")
+    try:
+        await observer.snapshot()
+        await quota_clock(110)
+        assert native.request.await_count == 3
+        if change == "close":
+            await observer.close()
+        else:
+            await observer.handle(
+                "account/updated", {"authMode": "chatgpt" if change == "switch" else None}
+            )
+        blocked.set()
+        await quota_clock(130)
+        assert cancelled.is_set()
+        assert all(
+            post["data"]["state"].get("ordinaryUsageAllowed") is not True
+            for _, post in client.posts
+        )
+    finally:
+        await observer.close()
+
+
+@pytest.mark.parametrize("second_overlap", [False, True])
+async def test_named_reset_then_sparse_root_and_overlapping_broadcast(quota_clock, second_overlap):
+    client = _RecordingClient()
+    native = AsyncMock()
+    observer = CodexRuntimeNotices(client, native, "parent", "server-a")
+    reset = {"rateLimitsByLimitId": {"codex": {"primary": {"resetsAt": 120}}}}
+    fresh = {"rateLimits": {"limitId": "codex", "primary": {"usedPercent": 9}}}
+    broadcast = {"rateLimits": {"limitId": "other", "secondary": {"usedPercent": 41}}}
+
+    async def read(method, params):
+        if method == "account/read":
+            return _ACCOUNT
+        if native.request.await_count == 2:
+            return {"result": reset}
+        if native.request.await_count == 3 or second_overlap:
+            await observer.handle("account/rateLimits/updated", broadcast)
+            return {"result": {"ordinaryUsageAllowed": True}}
+        return {"result": fresh}
+
+    native.request.side_effect = read
+    try:
+        await observer.snapshot()
+        assert client.posts[-1][1]["data"]["state"] == reset
+        root = {"rateLimits": {"limitId": "codex", "primary": {"usedPercent": 96}}}
+        await observer.handle("account/rateLimits/updated", root)
+        assert client.posts[-1][1]["data"]["state"] == root
+        await quota_clock(120)
+        await quota_clock(1000)
+        assert native.request.await_args_list[1:] == [_READ] * 3
+        assert client.posts[-2][1]["data"]["state"] == broadcast
+        assert client.posts[-1][1]["data"]["state"] == (broadcast if second_overlap else fresh)
+    finally:
+        await observer.close()
+
+
+async def test_quota_does_not_infer_bucket_or_schedule_expired_and_invalid_resets(quota_clock):
+    client = _RecordingClient()
+    native = AsyncMock()
+    root = {"primary": {"usedPercent": 96, "resetsAt": 99}}
+    native.request.side_effect = [_ACCOUNT, {"result": {"rateLimits": root}}]
+    observer = CodexRuntimeNotices(client, native, "parent", "server-a")
+    try:
+        await observer.snapshot()
+        for invalid in [None, " ", "codex\nother", "x" * 257, 12]:
+            await observer.handle(
+                "account/rateLimits/updated",
+                {
+                    "rateLimits": {**root, "limitId": invalid, "secondary": {"resetsAt": True}},
+                    "rateLimitsByLimitId": {"codex": {"primary": {"resetsAt": float("inf")}}},
+                },
+            )
+            assert client.posts[-1][1]["data"]["state"] == {"rateLimits": root}
+        await quota_clock(1000)
+        assert native.request.await_args_list[1:] == [_READ]
+    finally:
+        await observer.close()
+
+
+async def test_forwarder_drains_quota_read_before_closing_client(tmp_path, quota_clock):
+    native = AsyncMock()
+    reads = []
+
+    async def request(method, params):
+        if method == "account/read":
+            return _ACCOUNT
+        if method == "account/rateLimits/read":
+            reads.append(params)
+            if len(reads) == 2:
+                try:
+                    await asyncio.Event().wait()
+                finally:
+                    native.close.assert_not_awaited()
+                    reads.append("cancelled")
+            return {"result": {"rateLimits": {"primary": {"resetsAt": 110}}}}
+        return {"result": {"thread": {"id": "thread"}}}
+
+    async def events():
+        yield {"method": "account/rateLimits/updated", "params": {"ordinaryUsageAllowed": True}}
+        await quota_clock(110)
+
+    native.request.side_effect = request
+    native.iter_events = events
+    await fwd.supervise_forwarder(
+        base_url="http://test",
+        headers={},
+        session_id="parent",
+        bridge_dir=tmp_path,
+        app_server_url=str(tmp_path / "fake.sock"),
+        thread_id="thread",
+        client=native,
+        ap_transport=httpx.MockTransport(lambda request: httpx.Response(200)),
+    )
+    native.close.assert_awaited_once()
+    assert reads == [{}, {}, "cancelled"]
 
 
 @pytest.mark.asyncio

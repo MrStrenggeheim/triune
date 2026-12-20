@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import re
+import time
 
 import pytest
 from playwright.sync_api import Locator, Page, expect
@@ -62,6 +63,61 @@ def _pill(page: Page, count: int) -> Locator:
     return page.get_by_role(
         "button", name=f"{count} background task{plural} still running", exact=True
     )
+
+
+@pytest.mark.parametrize("trigger", ["runtime_notices", "idle", "reset"])
+def test_header_usage_updates_without_opening_popup(
+    page: Page, chat_session_contract: ChatSessionContract, trigger: str
+) -> None:
+    chat = chat_session_contract
+    chat.harness = "codex-native"
+    if trigger == "reset":
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.clock.install()
+    now = int(time.time())
+    reset_at = now + (10 if trigger == "reset" else 60)
+    quota = {
+        "id": "codex-five-hour",
+        "provider": "codex",
+        "window": "five_hour",
+        "used_percent": 23,
+        "observed_at": now,
+        "reset_at": reset_at,
+        "source_kind": "native",
+    }
+    notices = f"/v1/sessions/{chat.session_id}/runtime-notices"
+    chat.contract.json(notices, {"data": [], "quotas": [quota]})
+    page.goto(chat.url)
+    chat.wait_for_stream()
+    usage = page.get_by_role("button", name="Usage", exact=True)
+    expect(usage.get_by_text("23%", exact=True)).to_be_visible()
+
+    if trigger == "reset":
+        # Cross the deadline before the first fallback poll, with the old window still served.
+        page.clock.pause_at(reset_at - 0.1)
+        expect(usage.get_by_text("23%", exact=True)).to_be_visible()
+        with page.expect_response(chat.base_url + notices, timeout=3_000) as refresh:
+            page.clock.fast_forward(200)
+        assert refresh.value.ok
+        page.clock.resume()
+        expect(usage).not_to_contain_text("%")
+        expect(usage.get_by_text("5h", exact=True)).to_be_hidden()
+    else:
+        working = page.get_by_test_id("working-indicator")
+        chat.emit_busy()
+        expect(working).to_be_visible()
+        quota.update(used_percent=47, observed_at=now + 1)
+        if trigger == "runtime_notices":
+            chat.emit(
+                {"event": "session.runtime_notices", "data": {"conversation_id": chat.session_id}}
+            )
+        else:
+            chat.emit_idle()
+        # A normal resource poll would mask a missed event.
+        expect(usage.get_by_text("47%", exact=True)).to_be_visible(timeout=5_000)
+        expect(working).to_be_visible(visible=trigger == "runtime_notices")
+    expect(usage).to_be_in_viewport()
+    expect(page.get_by_role("dialog", name="Conversation usage")).to_have_count(0)
 
 
 @pytest.mark.parametrize("width", [375, 1280])

@@ -10,10 +10,15 @@
   "aliases": [
     "chat header usage",
     "provider limits",
-    "session tokens"
+    "session tokens",
+    "header usage refresh",
+    "quota reset"
   ],
   "files": [
-    "web/src/shell/ChatHeader.tsx"
+    "web/src/shell/ChatHeader.tsx",
+    "web/src/components/ConversationHeaderStatus.tsx",
+    "web/src/hooks/useRuntimeNotices.ts",
+    "web/src/lib/runtimeNoticeEvents.ts"
   ],
   "evidenceSha256": [
     "65427be3b3fe67ae0f514a282bcc1861cfc09a62c323ab925a7ff78a1b88b476",
@@ -22,7 +27,14 @@
   ],
   "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L301-L308",
   "links": [
-    "triune-header-geometry"
+    "triune-header-geometry",
+    "chat-header-usage",
+    "external-usage-observation",
+    "render-header-usage-refresh"
   ],
-  "body": "- USAGE, approved 2026-12-17. Use one ghost button without a chevron for provider usage in the chat header.\n  Stack two labeled meters or place the window and percentage above a single meter.\n  Keep the same button width and header spacing for both states.\n  Match the adjacent 28 px controls in the 36 px compact row.\n  The Usage popup leads with provider limits and the composer ring shows context.\n  Prefix reset times with “Resets” and place the session scope behind the info icon beside Session tokens.\n  Popup capture SHA-256 `65427be3b3fe67ae0f514a282bcc1861cfc09a62c323ab925a7ff78a1b88b476`.\n  Phone captures SHA-256 `497bf9e9d6920c76086b9aae335b1db47ebcd8fd7e2b3f558a5420594857924f` and `a86c165ba5c6ad7eb151d39e0ac4b15fc0c4f9900fde965a48d821e00bf31f33`.\n"
+  "check": {
+    "kind": "scenario",
+    "id": "render-header-usage-refresh"
+  },
+  "body": "- USAGE, approved 2026-12-17. Use one ghost button without a chevron for provider usage in the chat header.\n  Stack two labeled meters or place the window and percentage above a single meter.\n  Keep the same button width and header spacing for both states.\n  Match the adjacent 28 px controls in the 36 px compact row.\n  The Usage popup leads with provider limits and the composer ring shows context.\n  Prefix reset times with “Resets” and place the session scope behind the info icon beside Session tokens.\n  Popup capture SHA-256 `65427be3b3fe67ae0f514a282bcc1861cfc09a62c323ab925a7ff78a1b88b476`.\n  Phone captures SHA-256 `497bf9e9d6920c76086b9aae335b1db47ebcd8fd7e2b3f558a5420594857924f` and `a86c165ba5c6ad7eb151d39e0ac4b15fc0c4f9900fde965a48d821e00bf31f33`.\n- Explicit owner instructions, 2026-12-20, preview source 19e612862. Keep the approved design.\n  In an active, visible, readable chat, request updated observations immediately on a provider usage event and at turn end, even with Usage closed.\n  On chat activation, return to visibility or popup opening, refresh missing or invalidated observations and those at least 5 seconds old.\n  Poll every 30 seconds while busy and every 60 seconds while idle. Pause automatic reads while hidden.\n  At a reported reset, request an update and stop showing the expired meter. Never infer zero usage from elapsed time.\n  Share provider quotas only across sessions verified to use the same provider account. Keep unverified observations, session totals and notices local to their session.\n"
 }

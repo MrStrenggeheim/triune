@@ -2372,6 +2372,196 @@ async def test_runtime_notices_use_bound_transport_and_authorized_saved_get(
     assert denied.status_code in {403, 404}
 
 
+async def test_runtime_quota_reuse_requires_live_owners_and_bound_provider_identity(
+    auth_client, peers, db_uri, startup_permissions
+):
+    import asyncio
+    import time
+    from contextlib import aclosing
+
+    from omnigent.runtime import session_stream
+
+    source, target, _ = peers
+    store = SqlAlchemyConversationStore(db_uri)
+    _bind_runner(db_uri, target["id"])
+    store.set_session_usage(source["id"], {"total_tokens": 987654})
+    store.set_session_usage(target["id"], {"total_tokens": 123})
+    path = f"/v1/sessions/{target['id']}/runtime-notices"
+    routing = {
+        "chatgptAccountId": "private-workspace",
+        "backendOrigin": "https://chatgpt.com",
+        "accountRoutingOverride": "NO_CONSTRAINT",
+    }
+    now = time.time()
+
+    async def report(session, sequence, used, **changes):
+        data = {
+            "provider": "codex",
+            "source_kind": "native",
+            "source_instance": f"native-{session['id']}",
+            "scope_kind": "captured_parent",
+            "scope_epoch": "verified-login",
+            "account": {"type": "chatgpt", "email": "private@example.test"},
+            "workspace_routing": routing,
+            "sequence": sequence,
+            "observed_at": now + sequence,
+            "kind": "rate_limit",
+            "state": {"rateLimits": {"primary": {"usedPercent": used, "resetsAt": now + 600}}},
+            **changes,
+        }
+        response = await auth_client.post(
+            f"/v1/sessions/{session['id']}/events",
+            json={"type": "external_runtime_notice", "data": data},
+        )
+        assert response.status_code == 202, response.text
+
+    async def meter(user="alice"):
+        response = await auth_client.get(path, headers={"X-Forwarded-Email": user})
+        assert response.status_code == 200, response.text
+        assert response.json()["data"] == []
+        assert all(value not in response.text for value in (source["id"], "private", "987654"))
+        [quota] = response.json()["quotas"]
+        return quota
+
+    await report(target, 1, 23)
+    local = await meter()
+    stream = session_stream.subscribe(target["id"], ready_event={"ready": True})
+    async with aclosing(stream):
+        assert await anext(stream) == {"ready": True}
+        await report(source, 2, 98)
+        assert await asyncio.wait_for(anext(stream), 2) == {
+            "type": "session.runtime_notices",
+            "conversation_id": target["id"],
+        }
+    shared = await meter()
+    assert shared == {**local, "used_percent": 98, "observed_at": now + 2}
+    original = (await auth_client.get(f"/v1/sessions/{source['id']}/runtime-notices")).json()
+    assert original["data"][0]["severity"] == "warning"
+    assert original["quotas"][0]["id"] != shared["id"]
+    assert store.get_conversation(target["id"]).session_usage == {"total_tokens": 123}
+    startup_permissions.ensure_user("bob", is_admin=True)
+    startup_permissions.grant("bob", target["id"], LEVEL_EDIT)
+    assert await meter("bob") == local
+    await report(source, 3, 80, observed_at=now)
+    assert await meter() == shared
+    await report(source, 4, 80, kind="account", account=None, workspace_routing=None)
+    assert await meter() == local
+    await report(source, 5, 75, workspace_routing={**routing, "chatgptAccountId": "another"})
+    assert await meter() == local
+    await report(source, 6, 74, workspace_routing=None)
+    assert await meter() == local
+    await report(source, 7, 73, scope_epoch="new-login")
+    assert (await meter())["used_percent"] == 73
+    startup_permissions.revoke("alice", source["id"])
+    assert await meter() == local
+    startup_permissions.grant("bob", source["id"], LEVEL_OWNER)
+    assert await meter() == local
+    startup_permissions.revoke("alice", target["id"])
+    assert (await auth_client.get(path)).status_code in {403, 404}
+
+
+@pytest.mark.parametrize("auth_app", [True], indirect=True)
+async def test_runtime_quota_native_single_user_sparse_buckets(auth_client, db_uri):
+    import time
+    from unittest.mock import AsyncMock
+
+    from omnigent.harnesses.codex_native.runtime_notices import CodexRuntimeNotices
+
+    reset = int(time.time()) + 600
+    observers = []
+
+    async def open_chat(email, snapshot):
+        session = await _create_session_as(auth_client, "", None)
+        sid = session["id"]
+        auth_client.headers.update(_bind_runner(db_uri, sid))
+        account = {
+            "account": {"type": "chatgpt", "email": email},
+            "workspaceRouting": {
+                "chatgptAccountId": "same-workspace",
+                "backendOrigin": "https://chatgpt.com",
+                "accountRoutingOverride": "NO_CONSTRAINT",
+            },
+        }
+        native = AsyncMock()
+        native.request.side_effect = [{"result": account}, {"result": snapshot}]
+        observer = CodexRuntimeNotices(auth_client, native, sid, f"server-{sid}")
+        observers.append(observer)
+        await observer.snapshot()
+        return observer
+
+    async def read(observer):
+        response = await auth_client.get(f"/v1/sessions/{observer.session_id}/runtime-notices")
+        assert response.status_code == 200
+        rows = response.json()["quotas"]
+        meters = {q["window"]: (q["used_percent"], q["reset_at"]) for q in rows}
+        assert len(meters) == len(rows)
+        return meters, response.json()["data"]
+
+    update = "account/rateLimits/updated"
+    initial = {
+        "rateLimits": {"limitId": "codex", "primary": {"usedPercent": 12, "resetsAt": reset}}
+    }
+    try:
+        target = await open_chat("seat@example.test", initial)
+        source = await open_chat(
+            "seat@example.test",
+            {
+                "rateLimitsByLimitId": {"codex": {"primary": {"resetsAt": reset}}},
+            },
+        )
+        assert (await read(target))[0]["codex:primary"] == (12, reset)
+        await source.handle(
+            update, {"rateLimits": {"limitId": "codex", "primary": {"usedPercent": 93}}}
+        )
+        assert (await read(source))[1][0]["severity"] == "warning"
+        assert await read(target) == ({"codex:primary": (93, reset)}, [])
+        third = await open_chat(
+            "seat@example.test",
+            {"rateLimitsByLimitId": {"codex": {"primary": {"resetsAt": reset}}}},
+        )
+        for chat in (target, third):
+            assert await read(chat) == ({"codex:primary": (93, reset)}, [])
+        await source.handle(
+            update,
+            {
+                "rateLimits": {
+                    "limitId": "codex",
+                    "primary": {"usedPercent": 95},
+                    "secondary": {"usedPercent": 26},
+                },
+                "rateLimitsByLimitId": {
+                    "codex": {"primary": {"resetsAt": reset}},
+                    "other": {"primary": {"usedPercent": 33}},
+                },
+            },
+        )
+        meters, notices = await read(source)
+        assert len(notices) == 1
+        assert meters == {
+            "codex:primary": (95, reset),
+            "codex:secondary": (26, None),
+            "other:primary": (33, None),
+        }
+        await source.handle(
+            update, {"rateLimits": {"limitId": "codex", "primary": {"resetsAt": reset + 3600}}}
+        )
+        assert (await read(source))[1] == []
+        meters["codex:primary"] = (None, reset + 3600)
+        assert await read(target) == (meters, [])
+        await source.handle(
+            update, {"rateLimits": {"limitId": "codex", "primary": {"usedPercent": 1}}}
+        )
+        meters["codex:primary"] = (1, reset + 3600)
+        assert await read(target) == (meters, [])
+        for seat in ("other@example.test", None):
+            separate = await open_chat(seat, initial)
+            assert await read(separate) == ({"codex:primary": (12, reset)}, [])
+            assert await read(target) == (meters, [])
+    finally:
+        for observer in observers:
+            await observer.close()
+
+
 async def test_framework_dispatch_accepts_one_system_queue_and_sdk_receipt(
     auth_client, auth_app, peers, db_uri
 ):

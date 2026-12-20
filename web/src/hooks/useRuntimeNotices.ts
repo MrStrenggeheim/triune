@@ -1,10 +1,11 @@
 // Triune additions: PolyForm Noncommercial 1.0.0; see LICENSING.md.
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import { authenticatedFetch } from "@/lib/identity";
 import { ApiError, apiErrorFromResponse } from "@/lib/sessionsApi";
 import { isTempConvId } from "@/lib/tempConversationId";
-import { RESOURCE_POLL_MS, usePollingInterval } from "./usePollingInterval";
+import { FALLBACK_POLL_MS, usePageVisible } from "./usePollingInterval";
 import {
   readResourceViewState,
   resourceViewStorageScope,
@@ -152,17 +153,23 @@ function readNotices(payload: unknown): RuntimeObservations {
   return { data, quotas };
 }
 
+function accessDenied(error: unknown) {
+  return error instanceof ApiError && [401, 403].includes(error.status);
+}
+
 /** View-scoped observation; dismissing a notice never responds to the native runtime. */
-export function useRuntimeNotices(conversationId: string | null, active: boolean) {
+export function useRuntimeNotices(
+  conversationId: string | null,
+  active: boolean,
+  busy: boolean | null = null,
+) {
   const client = useQueryClient();
   const sessionId = conversationId && !isTempConvId(conversationId) ? conversationId : null;
   const scope = resourceViewStorageScope();
   const queryKey = ["runtime-notices", scope, sessionId];
   const storageKey = `runtime-notice-dismissals:${sessionId}`;
-  const refetchInterval = usePollingInterval({
-    active: active && !!sessionId,
-    intervalMs: RESOURCE_POLL_MS,
-  });
+  const visible = usePageVisible();
+  const enabled = active && visible && !!sessionId;
   const query = useQuery<RuntimeObservations>({
     queryKey,
     queryFn: async ({ signal }) => {
@@ -174,13 +181,53 @@ export function useRuntimeNotices(conversationId: string | null, active: boolean
       if (!response.ok) throw await apiErrorFromResponse(response);
       return readNotices(await response.json());
     },
-    enabled: active && !!sessionId,
+    enabled: (cached) => enabled && !accessDenied(cached.state.error),
     staleTime: 5000,
-    refetchInterval,
+    refetchOnWindowFocus: false,
+    refetchInterval: busy ? FALLBACK_POLL_MS : 60_000,
     retry: false,
   });
+  const denied = accessDenied(query.error);
+  const observing = query.isEnabled;
+  const { refetch, data, dataUpdatedAt } = query;
+  const running = useRef<{ scope: string; sessionId: string | null } | null>(null);
+  useEffect(() => {
+    const previous = running.current;
+    running.current = observing && busy ? { scope, sessionId } : null;
+    if (
+      observing &&
+      busy === false &&
+      previous?.scope === scope &&
+      previous.sessionId === sessionId
+    ) {
+      void refetch({ cancelRefetch: false });
+    }
+  }, [observing, busy, scope, sessionId, refetch]);
+
+  // A reset expires the displayed meter even if the server still reports the old window.
+  const [expiredThrough, setExpiredThrough] = useState(0);
+  useEffect(() => {
+    if (!observing || !data) return;
+    let next = Infinity;
+    for (const { reset_at } of [...data.quotas, ...data.data]) {
+      if (reset_at == null) continue;
+      const deadline = reset_at * 1000;
+      if (deadline > Math.max(dataUpdatedAt, expiredThrough)) next = Math.min(next, deadline);
+    }
+    const delay = next - Date.now();
+    // The fallback poll will revisit deadlines beyond the browser timeout range.
+    if (delay > 2_147_483_647) return;
+    const expire = () => {
+      setExpiredThrough(Math.max(next, Date.now()));
+      void refetch({ cancelRefetch: false });
+    };
+    // Join any stale-on-activation read before it can settle.
+    if (delay <= 0) return expire();
+    const timer = setTimeout(expire, Math.ceil(delay));
+    return () => clearTimeout(timer);
+  }, [observing, data, dataUpdatedAt, expiredThrough, refetch]);
+
   const dismissed = readResourceViewState<Record<string, string>>(storageKey) ?? {};
-  const denied = query.error instanceof ApiError && [401, 403].includes(query.error.status);
   const notices = (denied ? [] : (query.data?.data ?? [])).filter(
     (notice) =>
       !(notice.category === "quota" && notice.severity === "info") &&
@@ -194,8 +241,11 @@ export function useRuntimeNotices(conversationId: string | null, active: boolean
       [notice.id]: runtimeNoticeRevision(notice),
     }).slice(-100);
     writeResourceViewState(storageKey, Object.fromEntries(entries));
-    client.setQueryData<RuntimeObservations>(queryKey, (items) =>
-      items ? { ...items, data: items.data.filter((item) => item.id !== notice.id) } : items,
+    client.setQueryData<RuntimeObservations>(
+      queryKey,
+      (items) =>
+        items ? { ...items, data: items.data.filter((item) => item.id !== notice.id) } : items,
+      { updatedAt: dataUpdatedAt },
     );
   }
   return {

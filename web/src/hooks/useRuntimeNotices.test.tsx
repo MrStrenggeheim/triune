@@ -5,6 +5,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { authenticatedFetch } from "@/lib/identity";
+import { runtimeNoticesChanged } from "@/lib/runtimeNoticeEvents";
 import { useRuntimeNotices } from "./useRuntimeNotices";
 
 vi.mock("@/lib/identity", () => ({
@@ -32,10 +33,118 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   client.clear();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
-// TRIUNE-FULL-AUDIT-d5aaaa2b39afc6
-it.skip("never requests notices for an uncaptured or hidden conversation", () => {
+async function advance(ms: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+
+function visibility(state: DocumentVisibilityState) {
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
+  act(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+}
+
+it("observes only visible active chats and honors freshness and queued invalidation", async () => {
+  vi.useFakeTimers();
+  visibility("hidden");
+  const { rerender } = renderHook((active) => useRuntimeNotices("visible", active), {
+    initialProps: true,
+    wrapper,
+  });
+  runtimeNoticesChanged(client, "visible");
+  await advance(65_000);
+  expect(fetch).not.toHaveBeenCalled();
+  visibility("visible");
+  await advance(1);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  visibility("hidden");
+  await advance(4998);
+  visibility("visible");
+  expect(fetch).toHaveBeenCalledTimes(1);
+  rerender(false);
+  await advance(1);
+  rerender(true);
+  await advance(1);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  visibility("hidden");
+  runtimeNoticesChanged(client, "visible");
+  expect(fetch).toHaveBeenCalledTimes(2);
+  visibility("visible");
+  await advance(1);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  visibility("hidden");
+  await advance(65_000);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  visibility("visible");
+  expect(fetch).toHaveBeenCalledTimes(4);
+});
+
+it("coalesces expired deadlines on activation and observes the next reset once", async () => {
+  vi.useFakeTimers();
+  const now = Date.now() / 1000;
+  const data = [1, 1, 2, 3, 10].map((offset, id) => ({
+    ...notice,
+    id: String(id),
+    reset_at: now + offset,
+  }));
+  fetch.mockImplementation(async () => Response.json({ data }));
+  const { rerender } = renderHook((active) => useRuntimeNotices("resets", active), {
+    initialProps: true,
+    wrapper,
+  });
+  await advance(10);
+  rerender(false);
+  await advance(2490);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  rerender(true);
+  await advance(499);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  await advance(1);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  rerender(false);
+  runtimeNoticesChanged(client, "resets");
+  await advance(65_000);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  rerender(true);
+  await advance(10);
+  expect(fetch).toHaveBeenCalledTimes(4);
+});
+
+it("polls at 30s running and 60s idle and joins an in-flight event refresh", async () => {
+  vi.useFakeTimers();
+  const { rerender } = renderHook((busy) => useRuntimeNotices("cadence", true, busy), {
+    initialProps: true,
+    wrapper,
+  });
+  await advance(29_999);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  await advance(1);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  let resolve!: (response: Response) => void;
+  fetch.mockImplementationOnce(
+    () =>
+      new Promise<Response>((done) => {
+        resolve = done;
+      }),
+  );
+  runtimeNoticesChanged(client, "cadence");
+  expect(fetch).toHaveBeenCalledTimes(3);
+  rerender(false);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  resolve(Response.json({ data: [] }));
+  await advance(59_999);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  await advance(1);
+  expect(fetch).toHaveBeenCalledTimes(4);
+});
+
+it("never requests notices for an uncaptured or hidden conversation", () => {
   const { rerender } = renderHook(({ id, active }) => useRuntimeNotices(id, active), {
     initialProps: { id: "temp:pending", active: true },
     wrapper,
@@ -137,22 +246,17 @@ it("hides cached notices and quota observations after access is denied", async (
   expect(result.current.quotas).toHaveLength(0);
 });
 
-// TRIUNE-FULL-AUDIT-9a34733a31f3bf
-it.skip("pauses observation polling when a retained conversation becomes inactive", async () => {
-  const { result, rerender } = renderHook(({ active }) => useRuntimeNotices("pause-chat", active), {
-    initialProps: { active: true },
+it("stops automatic and event refreshes after denial", async () => {
+  vi.useFakeTimers();
+  fetch.mockResolvedValueOnce(Response.json({}, { status: 403 }));
+  const { rerender } = renderHook((busy) => useRuntimeNotices("denied", true, busy), {
+    initialProps: true,
     wrapper,
   });
-  await waitFor(() => expect(result.current.notices).toHaveLength(1));
-  vi.useFakeTimers();
-  try {
-    rerender({ active: false });
-    const calls = fetch.mock.calls.length;
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(10_000);
-    });
-    expect(fetch).toHaveBeenCalledTimes(calls);
-  } finally {
-    vi.useRealTimers();
-  }
+  await advance(65_000);
+  rerender(false);
+  runtimeNoticesChanged(client, "denied");
+  visibility("hidden");
+  visibility("visible");
+  expect(fetch).toHaveBeenCalledTimes(1);
 });

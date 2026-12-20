@@ -880,6 +880,9 @@ def register_events_routes(
 ) -> None:
     """Register the events, stream, and delete routes on router."""
 
+    from omnigent.server.runtime_quota_sharing import RuntimeQuotaSharing
+
+    quota_sharing = RuntimeQuotaSharing(conversation_store, permission_store, auth_provider)
     event_router = APIRouter(route_class=_SessionEventBodyLimitRoute)
     captured_shell_resources = shell_resources or SessionShellResources(artifact_store)
 
@@ -1185,19 +1188,24 @@ def register_events_routes(
 
     @router.get("/sessions/{session_id}/runtime-notices")
     async def get_runtime_notices(request: Request, session_id: str) -> RuntimeNoticesResponse:
-        from omnigent.server.runtime_notices import runtime_notices, runtime_quotas
+        from omnigent.server.runtime_notices import runtime_notices
 
-        await _require_access(
-            _get_user_id(request, auth_provider),
+        user_id = _get_user_id(request, auth_provider)
+        access = await _require_access_and_level(
+            user_id,
             session_id,
             LEVEL_READ,
             permission_store,
             conversation_store,
+            use_cache=False,
         )
-        conv = await asyncio.to_thread(conversation_store.get_conversation, session_id)
+        conv = access.conversation or await asyncio.to_thread(
+            conversation_store.get_conversation, session_id
+        )
         if conv is None:
             raise _session_not_found()
-        return RuntimeNoticesResponse(data=runtime_notices(conv), quotas=runtime_quotas(conv))
+        quotas = await asyncio.to_thread(quota_sharing.quotas, conv, user_id)
+        return RuntimeNoticesResponse(data=runtime_notices(conv), quotas=quotas)
 
     @router.get("/sessions/{session_id}/native-child-capabilities")
     async def get_native_child_capabilities(request: Request, session_id: str) -> dict[str, Any]:
@@ -1479,17 +1487,16 @@ def register_events_routes(
                 raise OmnigentError(
                     "Runtime observations require the bound runner", code=ErrorCode.FORBIDDEN
                 )
-            from omnigent.server.runtime_notices import observe_runtime_notice
-
             try:
-                changed = await asyncio.to_thread(
-                    observe_runtime_notice, conversation_store, session_id, body.data
+                destinations = await asyncio.to_thread(
+                    quota_sharing.observe, session_id, conv.runner_id, user_id, body.data
                 )
             except ValueError as error:
                 raise OmnigentError(str(error), code=ErrorCode.INVALID_INPUT) from error
-            if changed:
+            for destination in destinations:
                 session_stream.publish(
-                    session_id, {"type": "session.runtime_notices", "conversation_id": session_id}
+                    destination,
+                    {"type": "session.runtime_notices", "conversation_id": destination},
                 )
             return {"queued": False}
         if body.type == CLAUDE_QUESTION_EVENT:

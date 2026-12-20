@@ -84,13 +84,23 @@ def test_quota_sparse_revision_reset_and_account_scope(db_uri):
         conv.id,
         {**base, "sequence": 4, "state": {"rateLimits": {"primary": {"resetsAt": 600}}}},
     )
+    refreshed = store.get_conversation(conv.id)
+    assert runtime_notices(refreshed, now=250) == []
+    primary, secondary = runtime_quotas(refreshed)
+    assert primary.reset_at == 600 and primary.used_percent is None
+    assert secondary.used_percent == 20
+    assert observe_runtime_notice(
+        store,
+        conv.id,
+        {**base, "sequence": 5, "state": {"rateLimits": {"primary": {"usedPercent": 100}}}},
+    )
     assert (
         runtime_notices(store.get_conversation(conv.id), now=250)[0].revision
         != escalation_revision
     )
     assert not observe_runtime_notice(store, conv.id, {**base, "state": state})
     assert observe_runtime_notice(
-        store, conv.id, {**base, "sequence": 5, "kind": "account", "account": None}
+        store, conv.id, {**base, "sequence": 6, "kind": "account", "account": None}
     )
     assert runtime_notices(store.get_conversation(conv.id)) == []
     assert observe_runtime_notice(
@@ -98,7 +108,7 @@ def test_quota_sparse_revision_reset_and_account_scope(db_uri):
         conv.id,
         {
             **base,
-            "sequence": 6,
+            "sequence": 7,
             "scope_epoch": "login-b",
             "account": {"type": "chatgpt", "email": "next@example.test", "planType": "plus"},
             "state": {"rateLimits": {"primary": {"usedPercent": 10}}},
@@ -109,6 +119,141 @@ def test_quota_sparse_revision_reset_and_account_scope(db_uri):
     store.set_runner_id(conv.id, "new-runner")
     assert runtime_notices(store.get_conversation(conv.id)) == []
     assert runtime_quotas(store.get_conversation(conv.id)) == []
+
+
+def test_codex_legacy_root_and_named_windows_stay_separate(db_uri):
+    store = SqlAlchemyConversationStore(db_uri)
+    session = store.create_conversation()
+
+    def report(sequence, state):
+        assert observe_runtime_notice(
+            store,
+            session.id,
+            {
+                "provider": "codex",
+                "source_instance": "native",
+                "scope_kind": "captured_parent",
+                "scope_epoch": "login",
+                "account": {"type": "chatgpt"},
+                "sequence": sequence,
+                "observed_at": sequence,
+                "kind": "rate_limit",
+                "state": state,
+            },
+        )
+        return store.get_conversation(session.id)
+
+    report(
+        1,
+        {
+            "rateLimits": {"primary": {"usedPercent": 95}},
+            "rateLimitsByLimitId": {"other": {"primary": {"resetsAt": 500}}},
+        },
+    )
+    current = report(2, {"rateLimits": {"primary": {"usedPercent": 99}}})
+    [notice] = runtime_notices(current)
+    assert notice.message.startswith("99%") and notice.reset_at is None
+    current = report(
+        3,
+        {
+            "rateLimits": {"limitId": "other", "primary": "malformed"},
+            "rateLimitsByLimitId": {"other": {"primary": {"usedPercent": 18}}},
+        },
+    )
+    assert [
+        (q.window, q.used_percent, q.reset_at, q.observed_at) for q in runtime_quotas(current)
+    ] == [
+        ("quota:primary", 99, None, 2),
+        ("other:primary", 18, 500, 3),
+    ]
+
+
+def test_quota_sharing_rechecks_runner_server_generation_and_workspace(db_uri, monkeypatch):
+    from unittest.mock import Mock
+
+    from omnigent.db.account_authority import account_authority_scope
+    from omnigent.db.db_models import current_workspace_id, workspace_scope
+    from omnigent.server.accounts_store import SqlAlchemyAccountStore
+    from omnigent.server.auth import LEVEL_OWNER, UnifiedAuthProvider
+    from omnigent.server.runtime_quota_sharing import RuntimeQuotaSharing
+    from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+
+    store = SqlAlchemyConversationStore(db_uri)
+    permissions = SqlAlchemyPermissionStore(db_uri)
+    accounts = SqlAlchemyAccountStore(db_uri)
+    alice = accounts.create_user_with_password("alice", "fixture")
+    auth = UnifiedAuthProvider(source="accounts")
+    index = RuntimeQuotaSharing(store, permissions, auth)
+    source = store.create_conversation(runner_id="source")
+    target = store.create_conversation(runner_id="target")
+    batch = Mock(wraps=store.get_conversations)
+    monkeypatch.setattr(store, "get_conversations", batch)
+
+    def report(conv, sequence, used):
+        assert index.observe(
+            conv.id,
+            conv.runner_id,
+            "alice",
+            {
+                "provider": "codex",
+                "source_kind": "native",
+                "source_instance": "adapter",
+                "scope_kind": "captured_parent",
+                "scope_epoch": "login",
+                "account": {"type": "chatgpt", "email": "seat@example.test"},
+                "workspace_routing": {
+                    "chatgptAccountId": "workspace",
+                    "backendOrigin": "https://chatgpt.com",
+                    "accountRoutingOverride": "NO_CONSTRAINT",
+                },
+                "sequence": sequence,
+                "observed_at": sequence,
+                "kind": "rate_limit",
+                "state": {"rateLimits": {"primary": {"usedPercent": used}}},
+            },
+        ) == {conv.id}
+
+    def meter(router=index):
+        [quota] = router.quotas(store.get_conversation(target.id), "alice")
+        return quota.used_percent
+
+    with account_authority_scope("alice", alice.account_generation):
+        permissions.grant("alice", target.id, LEVEL_OWNER)
+        report(target, 1, 10)
+        report(source, 2, 20)
+        permissions.grant("alice", source.id, LEVEL_OWNER)
+        assert meter() == 10
+        report(source, 3, 30)
+        batch.assert_not_called()
+        assert meter() == 30
+        batch.assert_called_once_with([source.id])
+        assert meter(RuntimeQuotaSharing(store, permissions, auth)) == 10
+        saved = store.get_conversation(target.id)
+        with workspace_scope(current_workspace_id() + 1):
+            assert index.quotas(saved, "alice")[0].used_percent == 10
+        store.clear_runner_id(source.id)
+        assert store.set_runner_id(source.id, "new")
+        assert meter() == 10
+        assert not index.observe(
+            source.id,
+            "source",
+            "alice",
+            {
+                "provider": "codex",
+                "source_instance": "adapter",
+                "sequence": 4,
+                "kind": "account",
+            },
+        )
+        report(store.get_conversation(source.id), 5, 50)
+        assert meter() == 50
+    assert meter() == 10
+    assert accounts.delete_user("alice")
+    replacement = accounts.create_user_with_password("alice", "replacement")
+    with account_authority_scope("alice", replacement.account_generation):
+        for conv in (source, target):
+            permissions.grant("alice", conv.id, LEVEL_OWNER)
+        assert meter() == 10
 
 
 def test_unknown_account_and_claude_notifications_are_bounded(db_uri):
@@ -219,6 +364,29 @@ def test_claude_healthy_quota_is_not_a_notice_and_preserves_sdk_provenance(db_ur
     assert not notice.requires_action
     [quota] = runtime_quotas(store.get_conversation(conv.id))
     assert quota.used_percent is None
+
+
+@pytest.mark.parametrize("change", [{"rate_limit_type": "seven_day"}, {"resets_at": 200}])
+def test_claude_sparse_new_window_has_no_previous_utilization(db_uri, change):
+    store = SqlAlchemyConversationStore(db_uri)
+    conv = store.create_conversation()
+    initial = {"rate_limit_type": "five_hour", "resets_at": 100, "utilization": 0.9}
+    for sequence, state in enumerate((initial, change)):
+        assert observe_runtime_notice(
+            store,
+            conv.id,
+            {
+                "provider": "claude",
+                "source_instance": "claude-sdk:session",
+                "native_session_id": "session",
+                "kind": "rate_limit",
+                "sequence": sequence,
+                "state": {"status": "allowed", **state},
+            },
+        )
+    [quota] = runtime_quotas(store.get_conversation(conv.id))
+    assert quota.used_percent is None
+    assert quota.reset_at == change.get("resets_at")
 
 
 @pytest.mark.parametrize(

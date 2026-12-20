@@ -49,6 +49,7 @@ import { transcriptIndex } from "@/lib/transcriptOrder";
 import { messageInputKind, type MessageCommunication } from "@/lib/messageCommunication";
 import { buildBubbles } from "@/lib/renderItems";
 import { projectPeerDeliveryIssues } from "@/lib/peerMessagePlacement";
+import { resourceViewStorageScope } from "@/lib/resourceViewStorage";
 import { getSessionSlim, INITIAL_WINDOW_ITEMS, SESSION_HISTORY_PAGE_SIZE } from "@/lib/sessionsApi";
 import { SSE_STALL_TIMEOUT_MS, parseSseStream, withStallGuard } from "@/lib/sse";
 import { sessionUpdatesSocket, type TranscriptResponse } from "@/lib/sessionUpdatesSocket";
@@ -10898,6 +10899,109 @@ describe("chatStore — handleSessionEvent (resource events)", () => {
         sessionId: "conv_abc",
       });
       expect(client.getQueryData<TerminalInfo[]>(terminalsQueryKey("conv_abc"))).toEqual(initial);
+    });
+  });
+
+  describe("session.runtime_notices", () => {
+    const event = { type: "session_runtime_notices", conversationId: "conv_abc" } as const;
+    const key = () => ["runtime-notices", resourceViewStorageScope(), event.conversationId];
+
+    it("refreshes only the matching scoped query from a live SSE frame", async () => {
+      const queryKey = key();
+      const other = ["runtime-notices", resourceViewStorageScope(), "other"];
+      const foreign = ["runtime-notices", "another-scope", event.conversationId];
+      for (const cacheKey of [queryKey, other, foreign]) client.setQueryData(cacheKey, 23);
+      const queryFn = vi.fn().mockResolvedValue(47);
+      const observer = new QueryObserver(client, { queryKey, queryFn, staleTime: Infinity });
+      onTestFinished(observer.subscribe(() => {}));
+      const controller = new AbortController();
+      const { set, get } = bindConversationForTest(event.conversationId, {
+        abortController: controller,
+      });
+      const sink = pushableStream();
+      const pump = pumpStreamEvents(event.conversationId, sink.stream, controller, set, get);
+      sink.push(sse("session.runtime_notices", { conversation_id: "other" }));
+      sink.push(sse("session.runtime_notices", { conversation_id: event.conversationId }));
+      sink.close();
+      await pump;
+      expect(queryFn).toHaveBeenCalledTimes(1);
+      expect(client.getQueryData(queryKey)).toBe(47);
+      expect(client.getQueryState(other)?.isInvalidated).toBe(false);
+      expect(client.getQueryState(foreign)?.isInvalidated).toBe(false);
+      expect(get().blocks).toHaveLength(0);
+    });
+
+    it("coalesces publications during a cold read and bounds later bursts", async () => {
+      vi.useFakeTimers();
+      const queryKey = key();
+      let finish!: (value: number) => void;
+      const initial = new Promise<number>((resolve) => {
+        finish = resolve;
+      });
+      const queryFn = vi
+        .fn()
+        .mockReturnValueOnce(initial)
+        .mockResolvedValueOnce(47)
+        .mockResolvedValue(52);
+      const observer = new QueryObserver(client, { queryKey, queryFn, staleTime: Infinity });
+      onTestFinished(observer.subscribe(() => {}));
+      for (let i = 0; i < 20; i++) handleSessionEvent(event, event.conversationId);
+      expect(queryFn).toHaveBeenCalledTimes(1);
+      finish(23);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(client.getQueryData(queryKey)).toBe(47);
+      for (let i = 0; i < 20; i++) handleSessionEvent(event, event.conversationId);
+      expect(queryFn).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(queryFn).toHaveBeenCalledTimes(3);
+      expect(client.getQueryData(queryKey)).toBe(52);
+    });
+
+    it.each(["inactive", "hidden"])("keeps a late read stale while %s", async (state) => {
+      vi.useFakeTimers();
+      const queryKey = key();
+      client.setQueryData(queryKey, 23);
+      const queryFn = vi.fn().mockResolvedValueOnce(24).mockResolvedValue(47);
+      const options = { queryKey, queryFn, staleTime: Infinity };
+      const observer = new QueryObserver(client, options);
+      onTestFinished(observer.subscribe(() => {}));
+      const visibility = vi.spyOn(document, "visibilityState", "get");
+      onTestFinished(() => visibility.mockRestore());
+      const priorRead = observer.refetch();
+      if (state === "hidden") visibility.mockReturnValue("hidden");
+      else observer.setOptions({ ...options, enabled: false });
+      handleSessionEvent(event, event.conversationId);
+      await priorRead;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(client.getQueryData(queryKey)).toBe(24);
+      expect(client.getQueryState(queryKey)?.isInvalidated).toBe(true);
+      expect(queryFn).toHaveBeenCalledTimes(1);
+      observer.setOptions({ ...options, enabled: false });
+      visibility.mockReturnValue("visible");
+      observer.setOptions({ ...options, enabled: true });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(client.getQueryData(queryKey)).toBe(47);
+      expect(queryFn).toHaveBeenCalledTimes(2);
+    });
+
+    it("drops a queued burst refresh when the viewer changes", async () => {
+      vi.useFakeTimers();
+      const queryKey = key();
+      client.setQueryData(queryKey, 23);
+      const queryFn = vi.fn().mockResolvedValue(47);
+      const observer = new QueryObserver(client, { queryKey, queryFn, staleTime: Infinity });
+      onTestFinished(observer.subscribe(() => {}));
+      handleSessionEvent(event, event.conversationId);
+      await vi.advanceTimersByTimeAsync(0);
+      handleSessionEvent(event, event.conversationId);
+      vi.mocked(getCurrentUserId).mockReturnValue("next-viewer");
+      onTestFinished(() => {
+        vi.mocked(getCurrentUserId).mockReturnValue(null);
+      });
+      client.setQueryData(key(), 55);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(queryFn).toHaveBeenCalledTimes(1);
+      expect(client.getQueryState(key())?.isInvalidated).toBe(false);
     });
   });
 

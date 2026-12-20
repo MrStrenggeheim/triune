@@ -15,8 +15,12 @@ from omnigent.entities.conversation import Conversation
 from omnigent.server.schemas import RuntimeNotice, RuntimeQuota
 from omnigent.stores.conversation_store import ConversationStore
 
-# Serialization only; persistent scope and revision live in the existing session store.
-_LOCK = threading.RLock()
+# Serialize each read-modify-write without blocking every chat on a store call.
+_LOCKS = tuple(threading.RLock() for _ in range(64))
+
+
+def notice_lock(session_id: str) -> threading.RLock:
+    return _LOCKS[hash(session_id) % len(_LOCKS)]
 
 
 def _digest(value: Any) -> str:
@@ -45,58 +49,110 @@ def _finite_number(value: Any) -> float | None:
     return None
 
 
-def _merge(previous: dict[str, Any], incoming: dict[str, Any]) -> dict[str, Any]:
-    """Codex broadcasts omit unchanged account fields; null is not a deletion."""
-    result = dict(previous)
-    for key, value in incoming.items():
-        if value is None:
-            continue
-        result[key] = (
-            _merge(result.get(key, {}) if isinstance(result.get(key), dict) else {}, value)
-            if isinstance(value, dict)
-            else value
-        )
-    return result
+def _window_time(values: dict[str, Any], fallback: float) -> float:
+    observed_at = _finite_number(values.get("observed_at"))
+    return fallback if observed_at is None else observed_at
 
 
-def _quota_state(provider: str, state: dict[str, Any]) -> dict[str, Any]:
+def _limit_id(value: Any) -> str | None:
+    if (
+        isinstance(value, str)
+        and 0 < len(value) <= 256
+        and value.isprintable()
+        and value.strip() == value
+    ):
+        return value
+    return None
+
+
+def _codex_limits(state: dict[str, Any]) -> dict[str, Any]:
+    """Only an explicit limitId links the root snapshot to a named bucket."""
+    root = state.get("rateLimits")
+    named = state.get("rateLimitsByLimitId")
+    limits: dict[str, Any] = {}
+    if isinstance(root, dict):
+        limits[_limit_id(root.get("limitId")) or "quota"] = {
+            key: dict(value)
+            for key in ("primary", "secondary")
+            if isinstance(value := root.get(key), dict)
+        }
+    if isinstance(named, dict):
+        for limit, snapshot in list(named.items())[-16:]:
+            if not _limit_id(limit) or not isinstance(snapshot, dict):
+                continue
+            bucket = limits.setdefault(limit, {})
+            for name in ("primary", "secondary"):
+                window = snapshot.get(name)
+                if isinstance(window, dict):
+                    values = bucket.setdefault(name, {})
+                    reset = _finite_number(window.get("resetsAt"))
+                    if reset is not None and values.get("resetsAt") not in (None, reset):
+                        values.pop("usedPercent", None)
+                    values.update(
+                        {key: value for key, value in window.items() if value is not None}
+                    )
+    return limits
+
+
+def _quota_state(
+    provider: str, previous: dict[str, Any], state: dict[str, Any], observed_at: float
+) -> dict[str, Any]:
     """Bound sparse accumulation to the fields this observer actually uses."""
     if provider == "claude":
-        return {
+        current = {
             key: state[key]
             for key in ("status", "resets_at", "rate_limit_type", "utilization")
-            if key in state
+            if state.get(key) is not None
         }
+        saved = dict(previous)
+        limit = current.get("rate_limit_type")
+        if limit is not None and limit != saved.get("rate_limit_type"):
+            saved.pop("resets_at", None)
+            saved.pop("utilization", None)
+        if "resets_at" in current and current["resets_at"] != saved.get("resets_at"):
+            saved.pop("utilization", None)
+        return {**saved, **current}
 
-    def snapshot(raw):
-        if not isinstance(raw, dict):
-            return {}
-        return {
-            window: {
-                key: values[key]
-                for key in ("usedPercent", "resetsAt", "windowDurationMins")
-                if key in values
-            }
-            for window in ("primary", "secondary")
-            if isinstance(values := raw.get(window), dict)
-        }
-
-    result: dict[str, Any] = {}
-    if "rateLimits" in state:
-        result["rateLimits"] = snapshot(state["rateLimits"])
-    buckets = state.get("rateLimitsByLimitId")
-    if isinstance(buckets, dict):
-        result["rateLimitsByLimitId"] = {
-            str(key)[:256]: snapshot(value) for key, value in list(buckets.items())[-16:]
-        }
-    if isinstance(state.get("ordinaryUsageAllowed"), bool):
-        result["ordinaryUsageAllowed"] = state["ordinaryUsageAllowed"]
+    limits = _codex_limits(previous)
+    for limit, snapshot in _codex_limits(state).items():
+        bucket = limits.pop(limit, {})
+        for name, window in snapshot.items():
+            if not isinstance(window, dict):
+                continue
+            values = bucket.setdefault(name, {})
+            reset = _finite_number(window.get("resetsAt"))
+            if reset is not None and reset != values.get("resetsAt"):
+                values.pop("usedPercent", None)
+                values.update(resetsAt=reset, observed_at=observed_at)
+            used = _finite_number(window.get("usedPercent"))
+            if used is not None and 0 <= used <= 100:
+                values.update(usedPercent=used, observed_at=observed_at)
+            duration = _finite_number(window.get("windowDurationMins"))
+            if duration is not None and duration >= 0:
+                values["windowDurationMins"] = duration
+        limits[limit] = bucket
+    result: dict[str, Any] = {"rateLimitsByLimitId": dict(list(limits.items())[-16:])}
+    allowed = state.get("ordinaryUsageAllowed")
+    if not isinstance(allowed, bool):
+        allowed = previous.get("ordinaryUsageAllowed")
+    if isinstance(allowed, bool):
+        result["ordinaryUsageAllowed"] = allowed
     return result
 
 
 def observe_runtime_notice(
     store: ConversationStore, session_id: str, observation: dict[str, Any]
 ) -> bool:
+    return save_runtime_notice(store, session_id, observation) is not None
+
+
+def save_runtime_notice(
+    store: ConversationStore,
+    session_id: str,
+    observation: dict[str, Any],
+    *,
+    expected_runner_id: str | None = None,
+) -> Conversation | None:
     """Apply one authenticated adapter observation; never infer account identity from text."""
     provider = observation.get("provider")
     source = observation.get("source_instance")
@@ -120,13 +176,13 @@ def observe_runtime_notice(
         and kind == "nativeNotification"
         and state.get("notification_type") == "idle_prompt"
     ):
-        return False
-    if kind == "rate_limit":
-        state = _quota_state(provider, state)
-    with _LOCK:
+        return None
+    with notice_lock(session_id):
         conv = store.get_conversation(session_id)
-        if conv is None:
-            return False
+        if conv is None or (
+            expected_runner_id is not None and conv.runner_id != expected_runner_id
+        ):
+            return None
         saved = _saved(conv)
         previous = saved.get(provider, {})
         if not isinstance(previous, dict) or previous.get("runner_id") != conv.runner_id:
@@ -139,9 +195,11 @@ def observe_runtime_notice(
         ):
             raise ValueError("Invalid runtime notice timestamp")
         if previous.get("source") == source and sequence <= previous.get("sequence", -1):
-            return False
-        if previous.get("source") != source and observed_at < previous.get("observed_at", 0):
-            return False
+            return None
+        if observed_at < previous.get("observed_at", 0) and (
+            previous.get("source") != source or (provider == "codex" and kind == "rate_limit")
+        ):
+            return None
         account = observation.get("account")
         native_session = observation.get("native_session_id")
         if provider == "codex":
@@ -179,7 +237,9 @@ def observe_runtime_notice(
             "scope": scope,
             "sequence": sequence,
             "observed_at": observed_at,
-            "state": _merge(previous.get("state", {}) if same_scope else {}, state)
+            "state": _quota_state(
+                provider, previous.get("state", {}) if same_scope else {}, state, observed_at
+            )
             if kind == "rate_limit"
             else {},
             "notifications": previous.get("notifications", []) if same_scope else [],
@@ -218,12 +278,8 @@ def observe_runtime_notice(
             entry["state"] = previous.get("state", {}) if same_scope else {}
         if kind == "account":
             entry["notifications"] = []
-        buckets = entry["state"].get("rateLimitsByLimitId")
-        if isinstance(buckets, dict):
-            entry["state"]["rateLimitsByLimitId"] = dict(list(buckets.items())[-16:])
         saved[provider] = entry
-        store.set_runtime_notice_state(session_id, saved)
-        return True
+        return conv if store.set_runtime_notice_state(session_id, saved) else None
 
 
 def runtime_quotas(conv: Conversation) -> list[RuntimeQuota]:
@@ -243,16 +299,9 @@ def runtime_quotas(conv: Conversation) -> list[RuntimeQuota]:
             continue
         source_kind = _source_kind(str(entry.get("source") or ""), entry.get("source_kind"))
         if provider == "codex":
-            rate_limits = state.get("rateLimits", {})
-            by_id = state.get("rateLimitsByLimitId", {})
-            sources = (
-                list(by_id.items())
-                if isinstance(by_id, dict) and by_id
-                else [("quota", rate_limits)]
-            )
             allowed = state.get("ordinaryUsageAllowed")
             status = "allowed" if allowed is True else "unavailable" if allowed is False else None
-            for limit, snapshot in sources:
+            for limit, snapshot in _codex_limits(state).items():
                 if not isinstance(snapshot, dict):
                     continue
                 for window in ("primary", "secondary"):
@@ -275,7 +324,7 @@ def runtime_quotas(conv: Conversation) -> list[RuntimeQuota]:
                             reset_at=reset,
                             window_minutes=duration,
                             status=status,
-                            observed_at=observed_at,
+                            observed_at=_window_time(values, observed_at),
                             source_kind=source_kind,
                         )
                     )
@@ -322,13 +371,6 @@ def runtime_notices(conv: Conversation, *, now: float | None = None) -> list[Run
             tuple[str, str, str, Literal["info", "warning", "error"], float | None, dict[str, Any]]
         ] = []
         if provider == "codex":
-            rate_limits = state.get("rateLimits", {})
-            by_id = state.get("rateLimitsByLimitId", {})
-            sources = (
-                list(by_id.items())
-                if isinstance(by_id, dict) and by_id
-                else [("quota", rate_limits)]
-            )
             if state.get("ordinaryUsageAllowed") is False:
                 windows.append(
                     (
@@ -340,7 +382,7 @@ def runtime_notices(conv: Conversation, *, now: float | None = None) -> list[Run
                         {},
                     )
                 )
-            for limit, snapshot in sources:
+            for limit, snapshot in _codex_limits(state).items():
                 if not isinstance(snapshot, dict):
                     continue
                 for window in ("primary", "secondary"):
@@ -385,6 +427,7 @@ def runtime_notices(conv: Conversation, *, now: float | None = None) -> list[Run
             )
         for window, title, message, severity, reset, values in windows:
             reset = _finite_number(reset)
+            observed_at = _window_time(values, entry["observed_at"])
             if reset is not None and reset <= now:
                 message += (
                     " The observed reset time has passed; current availability is unconfirmed."
@@ -399,8 +442,8 @@ def runtime_notices(conv: Conversation, *, now: float | None = None) -> list[Run
                     provider=provider,
                     category="quota",
                     source_kind=source_kind,
-                    created_at=entry["observed_at"],
-                    observed_at=entry["observed_at"],
+                    created_at=observed_at,
+                    observed_at=observed_at,
                     reset_at=reset,
                     requires_action=False,
                 )

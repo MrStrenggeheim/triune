@@ -3,7 +3,6 @@ import { Progress } from "@/components/ui/progress";
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronRightIcon, GaugeIcon, InfoIcon } from "lucide-react";
-import { useNowSelector } from "@/hooks/useNow";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -284,17 +283,8 @@ function quotaTitle(quota: RuntimeQuota) {
   return `${scope} · ${minutes ? durationLabel(minutes) : quota.window.replaceAll("_", " ")}`;
 }
 
-function useHeaderMeters(quotas: RuntimeQuota[], active: boolean) {
-  // The shared clock only triggers a render when a reported reset passes.
-  const cutoff = useNowSelector(
-    (now) =>
-      quotas.reduce(
-        (last, { reset_at }) =>
-          reset_at != null && reset_at * 1000 <= now.getTime() ? Math.max(last, reset_at) : last,
-        0,
-      ),
-    { enabled: active && quotas.some((q) => q.reset_at != null) },
-  );
+function headerMeters(quotas: RuntimeQuota[]) {
+  const cutoff = Date.now() / 1000;
   const windows = quotas.flatMap((quota) => {
     if (quota.used_percent == null || (quota.reset_at != null && quota.reset_at <= cutoff))
       return [];
@@ -357,7 +347,7 @@ function UsagePopover({
   const usageByModel = useStore((state) =>
     state.conversationId === conversationId ? state.sessionUsageByModel : null,
   );
-  const meters = useHeaderMeters(quotas, active);
+  const meters = headerMeters(quotas);
   const description =
     meters
       .map(({ percent, quota }) => `${quotaTitle(quota)} · ${Math.round(percent)}% used`)
@@ -450,8 +440,13 @@ export function ConversationHeaderStatus({
   harness?: string | null;
 }) {
   const readable = permissionLevel == null || permissionLevel >= 1;
-  const observations = useRuntimeNotices(conversationId, active && readable);
   const useStore = useConversationChatStore();
+  const busy = useStore((state) =>
+    state.conversationId === conversationId
+      ? state.status === "streaming" || state.sessionStatus === "running"
+      : null,
+  );
+  const observations = useRuntimeNotices(conversationId, active && readable, busy);
   const authority = sessionMetadataAuthority();
   const owner = useMemo(() => ({ conversationId, authority }), [conversationId, authority]);
   const currentOwner = useRef<typeof owner | null>(owner);
@@ -508,11 +503,14 @@ export function ConversationHeaderStatus({
         quotas={observations.quotas}
         error={!!observations.error || usageError}
         onOpen={() => {
-          if (observations.isStale && !observations.isFetching) void observations.refetch();
+          if (!observations.isEnabled) return;
+          if (observations.isStale && !observations.isFetching)
+            void observations.refetch({ cancelRefetch: false });
           refreshUsage();
         }}
         onRefresh={() => {
-          void observations.refetch();
+          if (!observations.isEnabled) return;
+          void observations.refetch({ cancelRefetch: false });
           refreshUsage(true);
         }}
         refreshing={observations.isFetching || usageRefreshing}

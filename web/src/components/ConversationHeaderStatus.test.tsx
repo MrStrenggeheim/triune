@@ -65,7 +65,64 @@ afterEach(() => {
   cleanup();
   client.clear();
   vi.restoreAllMocks();
+  vi.useRealTimers();
   useChatStore.setState({ refreshSessionUsage: originalRefreshSessionUsage });
+});
+
+it("expires a reported window once at its deadline without assuming a zero balance", async () => {
+  vi.useFakeTimers();
+  const window = { ...quota, reset_at: Date.now() / 1000 + 2 };
+  fetch.mockImplementation(async () => Response.json({ data: [], quotas: [window] }));
+  render(<ConversationHeaderStatus conversationId="header-chat" />, { wrapper });
+  const button = screen.getByRole("button", { name: "Usage" });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1999);
+  });
+  expect(button).toHaveTextContent("25%");
+  expect(fetch).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1);
+  });
+  expect(button).not.toHaveTextContent("%");
+  expect(fetch).toHaveBeenCalledTimes(2);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10_000);
+  });
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(button).not.toHaveTextContent("%");
+});
+
+it("refreshes only when both busy signals clear in the same conversation", async () => {
+  const initial = useChatStore.getState();
+  fetch.mockImplementation(async () =>
+    Response.json({
+      data: [],
+      quotas: [{ ...quota, reset_at: null, used_percent: fetch.mock.calls.length * 10 }],
+    }),
+  );
+  try {
+    render(<ConversationHeaderStatus conversationId="header-chat" />, { wrapper });
+    const button = screen.getByRole("button", { name: "Usage" });
+    await waitFor(() => expect(button).toHaveTextContent("10%"));
+    act(() => useChatStore.setState({ sessionStatus: "running" }));
+    act(() => useChatStore.setState({ conversationId: "other", sessionStatus: "idle" }));
+    act(() => useChatStore.setState({ conversationId: "header-chat" }));
+    act(() => useChatStore.setState({ status: "streaming", sessionStatus: "running" }));
+    act(() => useChatStore.setState({ status: "idle" }));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    act(() => useChatStore.setState({ sessionStatus: "idle" }));
+    await waitFor(() => expect(button).toHaveTextContent("20%"));
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(initial.refreshSessionUsage).not.toHaveBeenCalled();
+  } finally {
+    act(() =>
+      useChatStore.setState({
+        conversationId: initial.conversationId,
+        status: initial.status,
+        sessionStatus: initial.sessionStatus,
+      }),
+    );
+  }
 });
 
 it("stacks known windows shortest first with exact usage on the shared button", async () => {
@@ -162,20 +219,22 @@ it("keeps Usage reachable without Notices and shows quotas before accounting", a
   expect(screen.getAllByText(/Resets /)).toHaveLength(1);
 });
 
-// TRIUNE-FULL-AUDIT-8e86b614ce7153
-it.skip("refreshes stale observations on open and reuses fresh data on immediate reopen", async () => {
+it("refreshes stale observations on open and reuses fresh data on immediate reopen", async () => {
   const refreshUsage = vi.fn().mockResolvedValue(undefined);
   const original = useChatStore.getState().refreshSessionUsage;
   useChatStore.setState({ refreshSessionUsage: refreshUsage });
   try {
+    vi.useFakeTimers();
     render(<ConversationHeaderStatus conversationId="header-chat" />, { wrapper });
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
-    await act(async () =>
-      client.invalidateQueries({ queryKey: ["runtime-notices"], refetchType: "none" }),
-    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5010);
+    });
     fetch.mockResolvedValue(Response.json({ data: [], quotas: [{ ...quota, used_percent: 45 }] }));
     fireEvent.click(screen.getByRole("button", { name: "Usage" }));
-    await waitFor(() => expect(screen.getByText("45% used")).toBeVisible());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(screen.getByText("45% used")).toBeVisible();
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(refreshUsage).toHaveBeenCalledWith("header-chat", undefined);
     fireEvent.keyDown(document.body, { key: "Escape" });
@@ -497,8 +556,7 @@ it("keeps Usage read-only, retries failures and renders only known observation f
   ).toBe(true);
 });
 
-// TRIUNE-FULL-AUDIT-804d34f51ac886
-it.skip("does not fetch or expose Usage without read permission", async () => {
+it("does not fetch or expose Usage without read permission", async () => {
   render(<ConversationHeaderStatus conversationId="header-chat" permissionLevel={0} />, {
     wrapper,
   });

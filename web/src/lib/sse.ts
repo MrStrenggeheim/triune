@@ -842,6 +842,11 @@ function parseEventPayload(rawType: string, data: Record<string, unknown>): Stre
     }
     return null;
   }
+  if (eventType === "session.runtime_notices") {
+    const conversationId = data.conversation_id;
+    if (typeof conversationId !== "string" || !conversationId) return null;
+    return { type: "session_runtime_notices", conversationId };
+  }
   if (eventType === "session.usage") {
     const conversationId = data.conversation_id;
     if (typeof conversationId !== "string" || !conversationId) return null;

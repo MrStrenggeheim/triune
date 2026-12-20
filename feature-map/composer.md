@@ -13,7 +13,7 @@ The shelf waits 900 ms after the last activity in that conversation before exiti
 Renewed activity cancels the timer, and resolved requests lose their controls immediately.
 When the last control disappears, “No current activity” holds the row height through the exit.
 Unread native follow-ups sit below the working indicator under one shared hint, then return above it on individual consumption receipts.
-The header Usage menu refreshes stale observations/accounting on opening while retaining current values.
+The chat header can update reported provider usage while the Usage popup stays closed.
 On desktop and phone, choose Reply after a short answer, then repeat with one trailing newline.
 Both drafts should show the same small gap before the quote.
 Two trailing newlines should leave one extra line.
@@ -88,6 +88,7 @@ and steers messages while the agent is busy.
 - `queue-geometry`: queued text and asset summaries stay on one line; shelf insets and queue gaps use 4px Comfortable/2px Compact spacing with shared radii, presence motion and 44px narrow/coarse controls.
 - `subagent-placeholder`: the idle composer names the sub-agent in its placeholder. Other composer states keep their actionable prompts.
 - `question-recovery`: if the sidebar reports more pending requests than the visible conversation has cards, the client checks its session snapshot and restores missing questions and approvals without a reload.
+- `header-usage`: [Usage](../.holz/records/triune-usage.json) shows current provider meters or a gauge when no usable window remains.
 - `runtime-notices`: observed native warnings use the shared popover, exact Agent CLI navigation and UI-only Dismiss; unsupported native choosers remain in the CLI.
 - `plan-status`: read-only pending and active entries share the unchecked box; active changes only its border and accessible status, while completed entries remain checked.
 - `durable-queue`: queued follow-ups survive reload/client restart on this browser profile, preserving FIFO order, text, attachments, reply context, agent and retry/host-wait flags; storage is scoped to the authenticated user and server.
@@ -264,6 +265,8 @@ and steers messages while the agent is busy.
 
 ## How to get to it (user POV)
 
+- In a readable saved chat, watch **Usage** in the header during a turn, then open it for reported limits, reset times and session totals.
+
 - Open Questions above the composer; choose a batch when several are pending, then use header arrows or Previous and the counted forward action.
 - Submit from the final page; expand the resulting Answered card and use its header arrows to review every original question and answer.
 
@@ -428,6 +431,17 @@ sends a message. Run e2e tests through the instance:
 - After building the web UI, check chip spacing, typo recovery and dismissal with `heavy-job -- .venv/bin/python -m pytest -q tests/browser_ui/chat/test_composer_geometry_contract.py -k 'mention' --browser-ui-skip-build`.
 - At desktop and phone widths, tab to a question choice and check for one inset outline on the outer row.
   Edit a free-form answer and check that only its row shows the accent border and neutral halo.
+- `header-usage`: `tests/browser_ui/chat/test_status_indicators.py::test_header_usage_updates_without_opening_popup` uses synthetic observations and a matching web build.
+  Expect a provider event or turn completion to refresh the meter without waiting for a poll.
+  At a reported reset, expect a refresh request and removal of the expired meter even if the response still contains the old window.
+  Never treat a deadline as evidence of zero usage.
+- Check request timing with synthetic responses in `web/src/hooks/useRuntimeNotices.test.tsx` and `web/src/components/ConversationHeaderStatus.test.tsx`.
+  Activate the chat, restore visibility or open Usage before and after the five-second freshness threshold.
+  Expect a read for missing, invalidated or stale observations.
+  With no events, check for polls every 30 seconds while busy and 60 seconds while idle, paused while hidden.
+- Where account sharing is supported, compare synthetic sessions with matching, different and unknown provider accounts.
+  Only a verified match permits shared quotas.
+  Check that session totals and notices stay with their originating chat in every case.
 - With Usage available in the conversation header, hover on desktop and open Usage at desktop and phone widths.
   Expect a stable trigger size and a popup contained within the viewport.
 - Real Codex and Claude CLI tool execution through the isolated server and browser: `tests/e2e_ui/agents/test_native_capability_shelf.py` covers questions, plans, approvals, live shells and delegation.
@@ -825,6 +839,9 @@ Local/native waiter resolution remains separate; missing receiver evidence keeps
 `tests/server/test_runner_approval_delivery.py`, `tests/server/test_approval_delivery_store.py` and the receiver API suites cover these boundaries with synthetic authenticated transport.
 
 ## Gotchas
+
+- A refresh reads available observations and cannot guarantee a new provider measurement.
+  A shared provider name alone does not establish account identity.
 
 - [Iteration6 activation and browser evidence](../docs/custom-fork.md#iteration6-source-status) are recorded separately from the delivered integration7 improvements.
 - Mobile main and side-chat composers use an 8px Comfortable/4px Compact bottom gutter; the shell owns safe-area clearance once.
