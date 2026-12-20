@@ -50,6 +50,7 @@ vi.mock("@/lib/CapabilitiesContext", () => ({
       "opencode-native",
       "pi-native",
       "qwen-native",
+      "deepseek-harness",
     ],
   }),
 }));
@@ -182,6 +183,155 @@ beforeEach(() => {
 });
 
 describe("HarnessFixDialog", () => {
+  it("offers installation after a successful Node prerequisite check, before asking for a key", async () => {
+    const calls: string[] = [];
+    vi.mocked(authenticatedFetch).mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/v1/harnesses") return json(catalog);
+      calls.push(url);
+      if (url.endsWith("/refresh"))
+        return json({ configured_harnesses: { "deepseek-harness": "binary-missing" } });
+      if (url.endsWith("/install"))
+        return json({ configured_harnesses: { "deepseek-harness": "needs-auth" } });
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    renderDialog({
+      mode: "setup",
+      harness: "deepseek-harness",
+      harnessLabel: "DeepSeek",
+      host: { ...baseProps.host, configured_harnesses: { "deepseek-harness": "version-too-low" } },
+    });
+    expect(screen.getByText(/Install Node.js/)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Check again" }));
+    const install = await screen.findByRole("button", { name: "Install" });
+    expect(calls).toEqual(["/v1/hosts/host%2F1/harnesses/refresh"]);
+    expect(screen.queryByLabelText("API key")).toBeNull();
+    await userEvent.click(install);
+    expect(await screen.findByLabelText("API key")).toBeVisible();
+    expect(calls.at(-1)).toBe("/v1/hosts/host%2F1/harnesses/deepseek-harness/install");
+  });
+
+  it.each(["probe-failed", undefined])(
+    "verifies %s after installation before offering login",
+    async (status) => {
+      let checks = 0;
+      vi.mocked(authenticatedFetch).mockImplementation(async (input) => {
+        const url = String(input);
+        if (url === "/v1/harnesses") return json(catalog);
+        if (url.endsWith("/credentials/detected")) return json({ credentials: [] });
+        if (url.endsWith("/install"))
+          return json({
+            configured_harnesses: status ? { "codex-native": status } : {},
+            version: "2.1",
+          });
+        if (url.endsWith("/refresh")) {
+          checks++;
+          return json({
+            configured_harnesses: { "codex-native": checks === 1 ? "probe-failed" : "needs-auth" },
+          });
+        }
+        throw new Error(`Unexpected URL: ${url}`);
+      });
+      const props = renderDialog({
+        mode: "setup",
+        host: { ...baseProps.host, configured_harnesses: { "codex-native": "binary-missing" } },
+      });
+      await userEvent.click(screen.getByRole("button", { name: "Install" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(/Couldn’t verify/);
+      expect(checks).toBe(1);
+      expect(screen.queryByLabelText("API key")).toBeNull();
+      expect(props.onFixed).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole("button", { name: "Check again" }));
+      expect(await screen.findByLabelText("API key")).toBeVisible();
+    },
+  );
+
+  it("blocks standalone dismissal during a credential save and restores controls after failure", async () => {
+    let finish!: (response: Response) => void;
+    const request = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    vi.mocked(authenticatedFetch).mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/v1/harnesses") return json(catalog);
+      if (url.endsWith("/credentials/detected")) return json({ credentials: [] });
+      if (url.endsWith("/credential")) return request;
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    const props = renderDialog();
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("API key"), "example");
+    await user.click(screen.getByTestId("harness-credential-save"));
+    expect(screen.getByRole("button", { name: "Close" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Check again" })).toBeDisabled();
+    await user.keyboard("{Escape}");
+    expect(props.onOpenChange).not.toHaveBeenCalled();
+    finish(json({ detail: "Not saved" }, { status: 500 }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Check again" })).toBeEnabled());
+    await user.keyboard("{Escape}");
+    expect(props.onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it.each([
+    ["probe-failed", "version-too-low", "Update"],
+    ["readiness-error", "binary-missing", "Install"],
+    [undefined, "needs-auth", "Sign in to ChatGPT"],
+  ] as const)(
+    "rechecks %s once and offers the next confirmed step",
+    async (initial, refreshed, action) => {
+      const calls: string[] = [];
+      vi.mocked(authenticatedFetch).mockImplementation(async (input) => {
+        const url = String(input);
+        if (url === "/v1/harnesses") return json(catalog);
+        if (url.endsWith("/credentials/detected")) return json({ credentials: [] });
+        calls.push(url);
+        if (url.endsWith("/harnesses/refresh")) {
+          return json({ configured_harnesses: { "codex-native": refreshed } });
+        }
+        throw new Error(`Unexpected URL: ${url}`);
+      });
+      const props = renderDialog({
+        mode: "setup",
+        host: {
+          ...baseProps.host,
+          login_harnesses: ["codex"],
+          configured_harnesses: initial ? { "codex-native": initial } : null,
+        },
+      });
+      expect(await screen.findByRole("button", { name: action })).toBeEnabled();
+      expect(calls).toEqual(["/v1/hosts/host%2F1/harnesses/refresh"]);
+      expect(props.onFixed).not.toHaveBeenCalled();
+    },
+  );
+
+  it("waits for confirmation before updating an outdated harness, then advances to sign-in", async () => {
+    const updates = vi.fn();
+    vi.mocked(authenticatedFetch).mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/v1/harnesses") return json(catalog);
+      if (url.endsWith("/credentials/detected")) return json({ credentials: [] });
+      if (url.endsWith("/install?update=true")) {
+        updates();
+        return json({ configured_harnesses: { "codex-native": "needs-auth" }, version: "2.0" });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    const props = renderDialog({
+      mode: "setup",
+      host: {
+        ...baseProps.host,
+        login_harnesses: ["codex"],
+        configured_harnesses: { "codex-native": "version-too-low" },
+      },
+    });
+    const update = await screen.findByRole("button", { name: "Update" });
+    expect(updates).not.toHaveBeenCalled();
+    await userEvent.click(update);
+    expect(await screen.findByRole("button", { name: "Sign in to ChatGPT" })).toBeVisible();
+    expect(updates).toHaveBeenCalledOnce();
+    expect(props.onFixed).not.toHaveBeenCalled();
+  });
+
   it("uses the catalog's manual update and provider instructions in read-only hints", async () => {
     const client = new QueryClient();
     render(

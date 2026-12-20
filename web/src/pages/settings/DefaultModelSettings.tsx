@@ -81,7 +81,7 @@ export function DefaultAgentControl({
           value={defaultAgentId ?? REMEMBERED}
           onValueChange={(value) => setDefault(value === REMEMBERED ? null : value)}
         >
-          <SelectTrigger aria-label="New sessions use" className="min-w-0 max-w-full sm:max-w-56">
+          <SelectTrigger variant="ghost" aria-label="New sessions use" className="sm:max-w-56">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -170,6 +170,7 @@ function ModelDefault({ harness, hostId }: ModelSettingsProps) {
         offerSmartRouting={false}
         testId="settings-default-model"
         ariaLabel="Default model"
+        triggerVariant="ghost"
         models={models}
         defaultLabel="Harness default"
       >

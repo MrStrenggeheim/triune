@@ -257,13 +257,7 @@ import {
   DEVIN_NATIVE_DEFAULT_PERMISSION_MODE,
   DEVIN_NATIVE_PERMISSION_MODES,
 } from "@/lib/nativeHarnessModes";
-import {
-  fetchHosts,
-  useHostModelOptions,
-  useHosts,
-  useRefreshHarnesses,
-  type Host,
-} from "@/hooks/useHosts";
+import { fetchHosts, useHostModelOptions, useHosts, type Host } from "@/hooks/useHosts";
 import {
   previewIsUnsupported,
   sandboxModelOptionsKey,
@@ -778,7 +772,6 @@ function HarnessSetupNotice({
   onSetup: () => void;
 }) {
   const { trackClick } = useOmnigentAnalytics();
-  const refresh = useRefreshHarnesses();
   const navigate = useNavigate();
   const acpSettings =
     hostId && harness?.startsWith("acp:")
@@ -792,32 +785,19 @@ function HarnessSetupNotice({
       data-testid="new-chat-landing-harness-warning"
     >
       <TriangleAlertIcon className="size-3.5 shrink-0" />
-      {reason === "probe-failed" ? (
-        <>
-          <span>{harnessWarningMessage(agentName, hostName, reason, harness)}</span>
-          {featureEnabled && hostId && (
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              disabled={refresh.isPending}
-              onClick={() => refresh.mutate(hostId)}
-            >
-              {refresh.isPending ? "Checking…" : "Retry"}
-            </Button>
-          )}
-          {refresh.error && <span role="alert">{refresh.error.message}</span>}
-        </>
-      ) : acpSettings || featureEnabled ? (
+      {acpSettings || featureEnabled ? (
         <>
           <span>
-            {agentName} isn&apos;t ready on {hostName}.
+            {reason === "probe-failed"
+              ? harnessWarningMessage(agentName, hostName, reason, harness)
+              : `${agentName ?? harness} isn't ready on ${hostName}.`}
           </span>
           {/* Compact bordered chip — small enough to sit on the sentence's line
               (h-5, text-sm), so it reads as part of the notice. */}
           <TooltipButton
             type="button"
             data-testid="new-chat-landing-harness-setup"
+            aria-label={`Set up ${agentName ?? harness ?? "harness"}`}
             className="inline-flex h-5 shrink-0 items-center rounded-md border border-amber-300 px-2 text-sm font-medium text-amber-700 hover:bg-amber-100 dark:border-amber-500/40 dark:text-amber-400 dark:hover:bg-amber-500/20"
             onClick={() => {
               trackClick("new_chat.setup", "button");
@@ -825,7 +805,7 @@ function HarnessSetupNotice({
               else onSetup();
             }}
           >
-            Set up {agentName}
+            Set up
           </TooltipButton>
         </>
       ) : (
@@ -2493,9 +2473,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   // reads as neither, so no routing surface flashes in before the probe lands.
   const externalRoutingConfigured = info !== "loading" && info.smart_routing_sources.external;
   const ossRoutingConfigured = info !== "loading" && info.smart_routing_sources.oss;
-  // Gates the whole UI-driven setup experience (Set up affordance + dialog +
-  // collapsed badge). OFF → the composer/picker fall back to the original
-  // "run omni setup" guidance, so a disabled flag is a no-op on the UI.
+  // Keep manual instructions available when managed setup is disabled.
   const harnessInstallEnabled = isFeatureEnabled(info, "harness_install");
   // Unfiltered brain-harness labels: safe for membership checks and for
   // labelling an existing pick, but the OPTIONS offered in the gear modal use
@@ -2790,8 +2768,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     restoredDraft?.startupError ?? null,
   );
   const [offlineHostLimit, setOfflineHostLimit] = useState(0);
-  // Harness "Set up" dialog target, opened from the composer notice or a picker
-  // row; null when closed. One dialog serves every entry point.
+  // Keep the original setup target while the composer's host data refreshes.
   const [setupTarget, setSetupTarget] = useState<{
     agentName: string | undefined;
     harness: string | null;
@@ -7436,9 +7413,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
         </footer>
       ) : null}
 
-      {/* Harness "Set up" dialog — the single home for install/login (and later
-          API key / gateway) setup, opened from the composer notice or a picker
-          row's "Set up →". */}
       <HarnessSetupDialog
         open={setupTarget !== null}
         onOpenChange={(open) => {

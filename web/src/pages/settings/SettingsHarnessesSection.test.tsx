@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 // host inventory, and the heavy composer/dialog imports are mocked so it renders
 // without a backend.
 
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
@@ -19,6 +19,7 @@ import type { HarnessInventory } from "@/hooks/useHarnessInventory";
 import { ApiError } from "@/lib/sessionsApi";
 import type { HarnessStartup, Host } from "@/hooks/useHosts";
 import { SettingsHarnessesSection } from "./SettingsHarnessesSection";
+import type * as HarnessFixModule from "./HarnessFixDialog";
 
 vi.mock("@/hooks/useAvailableAgents", () => ({
   useAvailableAgents: () => ({
@@ -112,6 +113,8 @@ const STARTUP: HarnessStartup = {
 let startupData = STARTUP;
 let startupError: ApiError | null = null;
 const startupCalls = vi.fn();
+const installHarness = vi.fn();
+const storeCredential = vi.fn();
 let hosts: Host[] = [];
 vi.mock("@/hooks/useHosts", async (importActual) => ({
   ...(await importActual()),
@@ -123,6 +126,9 @@ vi.mock("@/hooks/useHosts", async (importActual) => ({
     });
   },
   useHarnessVersion: () => ({ data: "2.7.1", isFetching: false }),
+  useInstallHarness: () => ({ mutateAsync: installHarness }),
+  useDetectedCredentials: () => ({ data: [] }),
+  useStoreCredential: () => ({ isPending: false, mutateAsync: storeCredential }),
   useHostModelOptions: () => ({ data: [{ id: "model", displayName: "Model" }] }),
   useHarnessStartup: (hostId: string, harness: string) => {
     startupCalls(hostId, harness);
@@ -193,51 +199,45 @@ vi.mock("@/shell/NewChatDialog", () => ({
 }));
 
 const fixDialogProps = vi.fn();
-vi.mock("./HarnessFixDialog", () => ({
-  HarnessFixDialog: (props: {
-    open: boolean;
-    onOpenChange: (open: boolean) => void;
-    mode: "reconfigure" | "update" | "install";
-    harness: string;
-    host: Host;
-    onFixed: (result: {
-      configuredHarnesses: Record<string, boolean | string>;
-      credentialKind?: "isaac" | "personal";
-      gatewayInference?: Record<string, boolean> | null;
-    }) => void;
-  }) => {
-    fixDialogProps(props);
-    return props.open ? (
-      <Dialog open onOpenChange={props.onOpenChange}>
-        <DialogContent
-          aria-describedby={undefined}
-          data-testid="fix-dialog"
-          data-harness={props.harness}
-          data-host={props.host.host_id}
-          data-mode={props.mode}
-        >
-          <DialogTitle>Fix harness</DialogTitle>
-          <button type="button" onClick={() => props.onOpenChange(false)}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              props.onFixed({
-                configuredHarnesses: { [props.harness]: true },
-                credentialKind: "isaac",
-                gatewayInference: { [props.harness]: true },
-              });
-              props.onOpenChange(false);
-            }}
+vi.mock("./HarnessFixDialog", async (importActual) => {
+  const actual = await importActual<typeof HarnessFixModule>();
+  return {
+    ...actual,
+    HarnessFixDialog: (props: HarnessFixModule.HarnessFixDialogProps) => {
+      fixDialogProps(props);
+      if (props.onBack) return <actual.HarnessFixDialog {...props} />;
+      return props.open ? (
+        <Dialog open onOpenChange={props.onOpenChange}>
+          <DialogContent
+            aria-describedby={undefined}
+            data-testid="fix-dialog"
+            data-harness={props.harness}
+            data-host={props.host.host_id}
+            data-mode={props.mode}
           >
-            Complete fix
-          </button>
-        </DialogContent>
-      </Dialog>
-    ) : null;
-  },
-}));
+            <DialogTitle>Fix harness</DialogTitle>
+            <button type="button" onClick={() => props.onOpenChange(false)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                props.onFixed({
+                  configuredHarnesses: { [props.harness]: true },
+                  credentialKind: "isaac",
+                  gatewayInference: { [props.harness]: true },
+                });
+                props.onOpenChange(false);
+              }}
+            >
+              Complete fix
+            </button>
+          </DialogContent>
+        </Dialog>
+      ) : null;
+    },
+  };
+});
 
 function renderHarnesses(harness?: string, search = "") {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -304,12 +304,152 @@ afterEach(() => {
   harnessInstall = true;
   databricksFeatures = true;
   fixDialogProps.mockReset();
+  installHarness.mockReset();
+  storeCredential.mockReset();
   startupCalls.mockClear();
   startupData = STARTUP;
   startupError = null;
 });
 
 describe("Harnesses grid", () => {
+  it("protects the active credential save from Back, Close, outside click and Escape", async () => {
+    hosts = [ONLINE];
+    let finish!: (result: unknown) => void;
+    storeCredential.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    renderHarnesses();
+    const add = openAdd();
+    await user.click(add.getByRole("button", { name: "Set up Codex" }));
+    await user.type(add.getByLabelText("API key"), "example");
+    await user.click(add.getByTestId("harness-credential-save"));
+    expect(add.getByRole("button", { name: "Back to harnesses" })).toBeDisabled();
+    expect(add.getByRole("button", { name: "Close" })).toBeDisabled();
+    expect(add.getByRole("button", { name: /Use Isaac/ })).toBeDisabled();
+    await user.keyboard("{Escape}");
+    fireEvent.pointerDown(document.body);
+    expect(screen.getByRole("dialog", { name: "Set up Codex" })).toBeVisible();
+    finish({ configured_harnesses: { "codex-native": true } });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(card("codex-native")).toHaveTextContent("Configured");
+  });
+
+  it.each([
+    ["Set up Codex", "Set up Codex", "codeX"],
+    ["Set up Gemini CLI", "Set up Gemini CLI", "gEm"],
+    ["Add custom ACP", "Add custom ACP", "custom"],
+    ["Set up Fixture", "Set up Fixture", "fixture"],
+  ])(
+    "returns from %s to the same dialog, search, scroll and keyboard focus",
+    async (action, heading, query) => {
+      hosts = [ONLINE];
+      renderHarnesses();
+      const user = userEvent.setup();
+      const add = openAdd();
+      const surface = screen.getByRole("dialog");
+      fireEvent.change(add.getByRole("searchbox"), { target: { value: query } });
+      add.getByTestId("harness-add-list").scrollTop = 73;
+      add.getByRole("button", { name: action }).focus();
+      await user.keyboard("{Enter}");
+      expect(screen.getAllByRole("dialog", { hidden: true })).toHaveLength(1);
+      expect(screen.getByRole("dialog", { name: heading })).toBe(surface);
+      expect(add.queryByRole("searchbox")).toBeNull();
+      expect(add.queryByTestId("harness-add-list")).toBeNull();
+      expect(add.getByRole("button", { name: "Back to harnesses" })).toHaveFocus();
+      await user.keyboard("{Enter}");
+      expect(screen.getByRole("dialog", { name: "Add harness" })).toBe(surface);
+      expect(add.getByRole("searchbox")).toHaveValue(query);
+      expect(add.getByTestId("harness-add-list").scrollTop).toBe(73);
+      expect(add.getByRole("button", { name: action })).toHaveFocus();
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.getByTestId("harness-add")).toHaveFocus());
+    },
+  );
+
+  it("dismisses a setup page if its host goes offline instead of switching the installer", async () => {
+    hosts = [
+      { ...ONLINE, configured_harnesses: { "codex-native": false } },
+      { ...ONLINE, host_id: "h2", name: "other" },
+    ];
+    const client = renderHarnesses();
+    const add = openAdd();
+    fireEvent.click(add.getByRole("button", { name: "Set up Codex" }));
+    expect(add.getByRole("button", { name: "Install" })).toBeEnabled();
+    hosts = [{ ...hosts[0], status: "offline" }, hosts[1]];
+    await client.refetchQueries({ queryKey: ["hosts"] });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(installHarness).not.toHaveBeenCalled();
+    expect(screen.getByTestId("harness-host-select")).toHaveTextContent("other");
+  });
+
+  it("ignores a late credential completion after switching to a new host", async () => {
+    hosts = [ONLINE, { ...ONLINE, host_id: "h2", name: "other" }];
+    let finish!: (result: unknown) => void;
+    storeCredential.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    const client = renderHarnesses();
+    const add = openAdd();
+    await user.click(add.getByRole("button", { name: "Set up Codex" }));
+    await user.type(add.getByLabelText("API key"), "example");
+    await user.click(add.getByTestId("harness-credential-save"));
+    hosts = [hosts[1]];
+    await client.refetchQueries({ queryKey: ["hosts"] });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const next = openAdd();
+    finish({ configured_harnesses: { "codex-native": true } });
+    await user.type(next.getByRole("searchbox"), "Codex");
+    expect(next.getByRole("button", { name: "Set up Codex" })).toBeEnabled();
+    expect(screen.getByRole("dialog", { name: "Add harness" })).toHaveTextContent("other");
+  });
+
+  it("holds the busy page until the installer finishes and keeps Escape available", async () => {
+    hosts = [{ ...ONLINE, configured_harnesses: { "codex-native": false } }];
+    let finish!: (value: unknown) => void;
+    installHarness.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    renderHarnesses();
+    await user.click(screen.getByTestId("harness-add"));
+    await user.click(screen.getByRole("button", { name: "Set up Codex" }));
+    await user.click(screen.getByRole("button", { name: "Install" }));
+    expect(screen.getByRole("button", { name: "Back to harnesses" })).toBeDisabled();
+    expect(installHarness).toHaveBeenCalledOnce();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.getByTestId("harness-add")).toHaveFocus());
+    finish({ configured_harnesses: { "codex-native": true } });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("requires update confirmation and closes Add after the host confirms readiness", async () => {
+    hosts = [
+      {
+        ...ONLINE,
+        harness_update: true,
+        configured_harnesses: { "codex-native": "version-too-low" },
+      },
+    ];
+    installHarness.mockResolvedValueOnce({ configured_harnesses: { "codex-native": true } });
+    renderHarnesses();
+    const user = userEvent.setup();
+    const add = openAdd();
+    await user.click(add.getByRole("button", { name: "Set up Codex" }));
+    expect(installHarness).not.toHaveBeenCalled();
+    await user.click(add.getByRole("button", { name: "Update" }));
+    expect(installHarness).toHaveBeenCalledExactlyOnceWith("codex-native");
+    expect(await screen.findByTestId("harness-card-codex-native")).toBeVisible();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("preselects the linked online host and keeps it after returning to the grid", () => {
     hosts = [ONLINE, { ...ONLINE, host_id: "host & two", name: "session-host" }];
     renderHarnesses("claude-native", "?host=host%20%26%20two&tab=settings");
@@ -339,17 +479,22 @@ describe("Harnesses grid", () => {
     expect(screen.queryByTestId("harness-card-codex-native")).toBeNull();
     const add = openAdd();
     expect(within(option("codex-native")).getByText("Missing credentials")).toBeVisible();
-    fireEvent.click(add.getByRole("button", { name: "Sign in Codex" }));
-    expect(screen.getByTestId("fix-dialog")).toHaveAttribute("data-mode", "reconfigure");
-    fireEvent.click(screen.getByRole("button", { name: "Complete fix" }));
-    expect(card("codex-native")).toHaveTextContent("Configured");
+    fireEvent.click(add.getByRole("button", { name: "Set up Codex" }));
+    expect(add.getByRole("heading", { name: "Set up Codex" })).toBeVisible();
+    expect(add.getByText("codex login --device-auth")).toBeVisible();
+    expect(installHarness).not.toHaveBeenCalled();
   });
 
   // TRIUNE-FULL-AUDIT-52bb3510ee1148
   it("opens install for a not-installed harness on the selected host", () => {
     hosts = [
       ONLINE,
-      { ...ONLINE, host_id: "h2", configured_harnesses: { "codex-native": "binary-missing" } },
+      {
+        ...ONLINE,
+        host_id: "h2",
+        name: "other",
+        configured_harnesses: { "codex-native": "binary-missing" },
+      },
     ];
     renderHarnesses(undefined, "?host=h2");
     const add = openAdd();
@@ -358,21 +503,21 @@ describe("Harnesses grid", () => {
 
     fireEvent.click(screen.getByTestId("harness-action-codex-native"));
 
-    const dialog = screen.getByTestId("fix-dialog");
-    expect(dialog.getAttribute("data-harness")).toBe("codex-native");
-    expect(dialog.getAttribute("data-host")).toBe("h2");
-    expect(dialog.getAttribute("data-mode")).toBe("install");
+    expect(add.getByText("Install Codex on other.")).toBeVisible();
+    expect(add.getByRole("button", { name: "Install" })).toBeEnabled();
+    expect(installHarness).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.getByRole("searchbox")).toHaveValue("codeX");
     expect(screen.queryByTestId("harness-card-codex-native")).toBeNull();
   });
 
   // TRIUNE-FULL-AUDIT-0732a388387f4a
-  it.skip("shows the host Node prerequisite and disables the DeepSeek update", () => {
+  it("shows the host Node prerequisite before DeepSeek setup", () => {
     hosts = [{ ...ONLINE, configured_harnesses: { "deepseek-harness": "version-too-low" } }];
     renderHarnesses("deepseek-harness", "?tab=settings");
     expect(screen.getByText(/Install Node.js 24.9 or later/)).toBeVisible();
-    expect(screen.getByRole("button", { name: "Update" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Set up" })).toBeEnabled();
   });
 
   // TRIUNE-FULL-AUDIT-d6693d212779ff
@@ -382,7 +527,8 @@ describe("Harnesses grid", () => {
 
     const add = openAdd();
     fireEvent.click(add.getByRole("button", { name: "Set up Cursor" }));
-    expect(screen.getByTestId("fix-dialog")).toHaveAttribute("data-mode", "install");
+    expect(add.getByRole("button", { name: "Check again" })).toBeVisible();
+    expect(add.queryByRole("button", { name: "Install" })).toBeNull();
   });
 
   // TRIUNE-FULL-AUDIT-d459275765cf87
@@ -402,7 +548,8 @@ describe("Harnesses grid", () => {
 
     expect(screen.queryByTestId("harness-card-claude-native")).toBeNull();
     const add = openAdd();
-    expect(add.getByRole("button", { name: "Check again Claude Code" })).toBeVisible();
+    expect(add.getByRole("button", { name: "Set up Claude Code" })).toBeVisible();
+    expect(option("claude-native")).toHaveTextContent("Readiness unknown");
     expect(add.queryByRole("button", { name: "Install Claude Code" })).toBeNull();
   });
 
@@ -684,27 +831,17 @@ describe("Harness details", () => {
       ),
     ).toBeTruthy();
     expect(screen.getByText("Not signed in")).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: "Reconfigure" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Set up" })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Reconfigure credential" })).toBeNull();
     expect(screen.getByRole("tab", { name: /MCP servers/ })).toBeTruthy();
   });
 
   // TRIUNE-FULL-AUDIT-c44b96094ece24
-  it.skip("opens reconfiguration from the credential card", () => {
+  it("opens guided setup from the details header when credentials are missing", () => {
     hosts = [ONLINE];
     renderHarnesses("codex-native");
-
-    fireEvent.click(screen.getByRole("button", { name: "Reconfigure" }));
-    expect(screen.getByTestId("fix-dialog")).toHaveAttribute("data-mode", "reconfigure");
-
-    cleanup();
-    renderHarnesses("codex-native");
-    fireEvent.click(
-      screen
-        .getByText(/No ChatGPT account or API key on my-laptop/)
-        .closest("button") as HTMLButtonElement,
-    );
-    expect(screen.getByTestId("fix-dialog")).toHaveAttribute("data-mode", "reconfigure");
+    fireEvent.click(screen.getByRole("button", { name: "Set up" }));
+    expect(screen.getByTestId("fix-dialog")).toHaveAttribute("data-mode", "setup");
   });
 
   // TRIUNE-FULL-AUDIT-dcd8d1499cc882
@@ -717,7 +854,7 @@ describe("Harness details", () => {
   });
 
   // TRIUNE-AUDIT-20261203-168
-  it.skip("uses Update for an outdated harness", () => {
+  it("uses Set up for an outdated harness", () => {
     hosts = [{ ...ONLINE, configured_harnesses: { "codex-native": "version-too-low" } }];
     renderHarnesses("codex-native");
 
@@ -727,8 +864,8 @@ describe("Harness details", () => {
       ),
     ).toBeTruthy();
     expect(screen.queryByText("Not signed in")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Update" }));
-    expect(screen.getByTestId("fix-dialog")).toHaveAttribute("data-mode", "update");
+    fireEvent.click(screen.getByRole("button", { name: "Set up" }));
+    expect(screen.getByTestId("fix-dialog")).toHaveAttribute("data-mode", "setup");
   });
 
   // TRIUNE-FULL-AUDIT-355ea30671548c
@@ -738,7 +875,7 @@ describe("Harness details", () => {
 
     expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Set up" }));
-    expect(screen.getByTestId("fix-dialog")).toHaveAttribute("data-mode", "install");
+    expect(screen.getByTestId("fix-dialog")).toHaveAttribute("data-mode", "setup");
   });
 
   // TRIUNE-FULL-AUDIT-10766c0d182786
@@ -746,18 +883,18 @@ describe("Harness details", () => {
     hosts = [{ ...ONLINE, configured_harnesses: { "cursor-native": "version-too-low" } }];
     renderHarnesses("cursor-native");
 
-    fireEvent.click(screen.getByRole("button", { name: "Update" }));
-    expect(screen.getByTestId("fix-dialog")).toHaveAttribute("data-mode", "update");
+    fireEvent.click(screen.getByRole("button", { name: "Set up" }));
+    expect(screen.getByTestId("fix-dialog")).toHaveAttribute("data-mode", "setup");
   });
 
   // TRIUNE-FULL-AUDIT-db28dfdd9e09bf
-  it.skip("uses the credential-card Reconfigure action for Cursor needs-auth", () => {
+  it.skip("uses Set up for Cursor needs-auth", () => {
     hosts = [{ ...ONLINE, configured_harnesses: { "cursor-native": "needs-auth" } }];
     renderHarnesses("cursor-native");
 
-    expect(screen.queryByRole("button", { name: "Set up" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Reconfigure" }));
-    expect(screen.getByTestId("fix-dialog")).toHaveAttribute("data-mode", "reconfigure");
+    expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Set up" }));
+    expect(screen.getByTestId("fix-dialog")).toHaveAttribute("data-mode", "setup");
   });
 
   it("uses generic credential copy for Pi needs-auth", () => {
@@ -789,7 +926,7 @@ describe("Harness details", () => {
     hosts = [{ ...ONLINE, configured_harnesses: { "codex-native": "binary-missing" } }];
     renderHarnesses("codex-native");
 
-    expect(screen.getAllByText("Not installed")).toHaveLength(2);
+    expect(screen.getByText("Not installed")).toBeVisible();
     expect(screen.queryByText("Needs reconfiguration")).toBeNull();
   });
 
@@ -798,12 +935,12 @@ describe("Harness details", () => {
     hosts = [{ ...ONLINE, configured_harnesses: { "codex-native": false } }];
     renderHarnesses("codex-native");
 
-    expect(screen.getAllByText("Not configured")).toHaveLength(2);
+    expect(screen.getByText("Not configured")).toBeVisible();
     expect(screen.getByText(/Codex isn’t set up on my-laptop/)).toBeTruthy();
     expect(screen.queryByText("Not signed in")).toBeNull();
     expect(screen.queryByText(/No ChatGPT account or API key on my-laptop/)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Install" }));
-    expect(screen.getByTestId("fix-dialog")).toHaveAttribute("data-mode", "install");
+    fireEvent.click(screen.getByRole("button", { name: "Set up" }));
+    expect(screen.getByTestId("fix-dialog")).toHaveAttribute("data-mode", "setup");
   });
 
   it("uses dedicated recovery copy for a readiness error", () => {
@@ -822,7 +959,7 @@ describe("Harness details", () => {
     const hostsKey = ["hosts", { includeSandbox: false }];
     queryClient.setQueryData(hostsKey, [ONLINE]);
 
-    fireEvent.click(screen.getByRole("button", { name: "Reconfigure" }));
+    fireEvent.click(screen.getByRole("button", { name: "Set up" }));
     fireEvent.click(screen.getByRole("button", { name: "Complete fix" }));
 
     expect(screen.getByText("· Isaac")).toBeTruthy();

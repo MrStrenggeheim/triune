@@ -14,7 +14,7 @@ import { TooltipButton } from "@/components/ui/tooltip";
  * readiness flips and the dialog's row turns green.
  */
 
-import { Fragment, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { KeyRound, UserRound, Waypoints } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -38,6 +38,7 @@ export function HarnessCredentialForm({
   command,
   onSignIn,
   disabled = false,
+  onPendingChange,
   onDone,
 }: {
   harness: string;
@@ -50,7 +51,9 @@ export function HarnessCredentialForm({
   command: string | null;
   onSignIn?: () => void;
   disabled?: boolean;
-  onDone: (result: StoreCredentialResult) => void;
+  onPendingChange?: (pending: boolean) => void;
+  /** The checklist follows the updated hosts cache. Other callers can finish immediately. */
+  onDone?: (result: StoreCredentialResult) => void;
 }) {
   // What the user sees in toasts — the friendly name, not the canonical id.
   const display = label ?? harness;
@@ -69,38 +72,45 @@ export function HarnessCredentialForm({
   const [gatewayKey, setGatewayKey] = useState("");
 
   const busy = store.isPending || disabled;
+  const submitting = useRef(false);
 
-  const submit = (input: StoreCredentialInput) => {
-    // The form only mounts for an online host (gated by harnessAuthableOnHost),
-    // so a host id is always present — but guard explicitly rather than POST to
-    // a malformed `/v1/hosts//…` URL if that invariant ever changes.
-    if (!host?.host_id || busy || host.status !== "online" || host.sandbox_provider) return;
-    store.mutate(input, {
-      onSuccess: (result) => {
-        // Key the toast on the harness's REFRESHED readiness, not the mere fact
-        // that the write succeeded: a credential can be stored yet leave the
-        // harness not-ready (e.g. the daemon couldn't route it), and claiming
-        // "ready" then would contradict the still-yellow dot. Only close the
-        // form when the harness actually turned ready, so a not-ready result
-        // keeps the options visible to try another.
-        const ready = result.configured_harnesses[harness] === true;
-        // Clear the secret fields so a saved value doesn't linger in the input
-        // (the form stays open on a not-ready result to try another option).
-        setApiKey("");
-        setGatewayUrl("");
-        setGatewayKey("");
-        if (ready) {
-          showToast(`${display} is ready on ${host.name}.`);
-          onDone(result);
-        } else {
-          showToast(
-            `Saved, but ${display} still needs setup on ${host.name}. Try another option.`,
-            { duration: 0 },
-          );
-        }
-      },
-      onError: (err) => showToast(`Couldn't save the credential: ${err.message}`, { duration: 0 }),
-    });
+  const submit = async (input: StoreCredentialInput) => {
+    if (
+      !host?.host_id ||
+      busy ||
+      submitting.current ||
+      host.status !== "online" ||
+      host.sandbox_provider
+    )
+      return;
+    // Guard the gap before React Query publishes isPending. A live readiness
+    // update can unmount this form, so release the guard on the promise itself.
+    submitting.current = true;
+    onPendingChange?.(true);
+    let result: StoreCredentialResult;
+    try {
+      result = await store.mutateAsync(input);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "The host did not respond.";
+      showToast(`Couldn't save the credential: ${message}`, { duration: 0 });
+      return;
+    } finally {
+      submitting.current = false;
+      onPendingChange?.(false);
+    }
+
+    // A saved credential may still leave the harness unready. Clear secrets in either case.
+    setApiKey("");
+    setGatewayUrl("");
+    setGatewayKey("");
+    if (result.configured_harnesses[harness] === true) {
+      showToast(`${display} is ready on ${host.name}.`);
+      onDone?.(result);
+    } else {
+      showToast(`Saved, but ${display} still needs setup on ${host.name}. Try another option.`, {
+        duration: 0,
+      });
+    }
   };
 
   // Build the applicable options in a fixed order; each renders as an
@@ -118,7 +128,7 @@ export function HarnessCredentialForm({
             detected={adoptable}
             busy={busy}
             onUse={() =>
-              submit({ harness, kind: "adopt", env_var: adoptable.env_var ?? undefined })
+              void submit({ harness, kind: "adopt", env_var: adoptable.env_var ?? undefined })
             }
           />
         </CredentialOption>
@@ -170,7 +180,8 @@ export function HarnessCredentialForm({
             e.preventDefault();
             // Guard on !busy too: the Save button is disabled while a write is
             // in flight, but Enter in the field would otherwise re-fire the POST.
-            if (!busy && apiKey.trim()) submit({ harness, kind: "key", secret: apiKey.trim() });
+            if (!busy && apiKey.trim())
+              void submit({ harness, kind: "key", secret: apiKey.trim() });
           }}
         >
           <Input
@@ -203,7 +214,7 @@ export function HarnessCredentialForm({
               e.preventDefault();
               // See the API-key form: gate on !busy so Enter can't re-POST mid-save.
               if (!busy && gatewayUrl.trim() && gatewayKey.trim()) {
-                submit({
+                void submit({
                   harness,
                   kind: "gateway",
                   base_url: gatewayUrl.trim(),

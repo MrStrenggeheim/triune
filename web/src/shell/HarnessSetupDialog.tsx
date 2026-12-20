@@ -1,5 +1,5 @@
 // Modified for Triune.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CircleCheckIcon, CircleDashedIcon, InfoIcon } from "lucide-react";
 
 import { OperationStatus } from "@/components/ui/loading";
@@ -28,6 +28,7 @@ import {
   harnessAuthableOnHost,
   harnessInstallableOnHost,
   harnessLoginOnHost,
+  harnessReadinessOnHost,
   isNativeCursorHarness,
   manualSetupCommand,
   useResolvedSetupSteps,
@@ -167,17 +168,24 @@ export function HarnessSetupDialog({
     host?.status === "online" &&
     !host.sandbox_provider;
   const steps = useResolvedSetupSteps(harness, host);
+  const readiness = harnessReadinessOnHost(harness, host);
+  const needsCheck =
+    readiness.reason === "probe-failed" ||
+    readiness.reason === "readiness-error" ||
+    readiness.reason === "readiness-unknown";
   const installable = harnessInstallableOnHost(info, harness, host, update);
   const authable = harnessAuthableOnHost(info, harness, host);
   const name = agentName ?? harness ?? "this agent";
   const installComplete = steps.every((step) => step.kind !== "install" || step.status === "done");
-  const allDone = steps.length > 0 && steps.every((step) => step.status === "done");
+  const allDone =
+    host?.status === "online" && steps.length > 0 && steps.every((step) => step.status === "done");
   const login = harnessLoginOnHost(
     info,
     host,
     steps.find((step) => step.kind === "auth"),
   );
   const [activeLogin, setActiveLogin] = useState<string | null>(null);
+  const [savingCredential, setSavingCredential] = useState(false);
   const loginKey = JSON.stringify([host?.host_id, harness, login]);
   const signingIn = login && activeLogin === loginKey && open;
   useEffect(() => {
@@ -185,12 +193,12 @@ export function HarnessSetupDialog({
   }, [open, loginKey, activeLogin]);
 
   const checkAgain = () => {
-    if (!canCheck || refresh.isPending || !harness) return;
+    if (!canCheck || refresh.isPending || savingCredential || !harness) return;
     refresh.mutate(host.host_id, {
       onSuccess: (result) => {
-        if (result.configured_harnesses[harness] !== true)
-          showToast(`${name} still needs setup on ${host.name}.`);
-        else if (steps.some((step) => step.kind === "auth" && step.status_key === null)) {
+        if (result.configured_harnesses[harness] !== true) {
+          if (!needsCheck) showToast(`${name} still needs setup on ${host.name}.`);
+        } else if (steps.some((step) => step.kind === "auth" && step.status_key === null)) {
           showToast(
             `${name} is available on ${host.name}. The host can’t verify provider sign-in.`,
           );
@@ -208,6 +216,21 @@ export function HarnessSetupDialog({
       },
     });
   };
+
+  // Start after Strict Mode has replayed the mount so the surviving mutation
+  // observer sees the result and releases the pending state.
+  const checkRef = useRef(checkAgain);
+  checkRef.current = checkAgain;
+  useEffect(() => {
+    if (!open || !canCheck || !harness || !needsCheck) return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) checkRef.current();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, canCheck, harness, host?.host_id, needsCheck]);
 
   // The dialog can switch targets while installations are still pending.
   // Read every pending mutation, since one observer remembers only the latest.
@@ -241,11 +264,13 @@ export function HarnessSetupDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
+        if (!next && savingCredential) return;
         if (!next) setActiveLogin(null);
         onOpenChange(next);
       }}
     >
       <DialogContent
+        showCloseButton={!savingCredential}
         className={
           signingIn
             ? "max-h-[90dvh] overflow-y-auto sm:max-w-3xl"
@@ -268,6 +293,17 @@ export function HarnessSetupDialog({
           <DialogDescription>
             Reconnect {hostProp?.name ?? "the selected host"} to continue setup.
           </DialogDescription>
+        ) : needsCheck ? (
+          refresh.isPending || (canCheck && refresh.isIdle) ? (
+            <OperationStatus>
+              Checking {name} on {host.name}…
+            </OperationStatus>
+          ) : (
+            <DialogDescription>
+              Couldn’t verify {name} on {host.name}. Check the executable and reconnect the host,
+              then check again.
+            </DialogDescription>
+          )
         ) : signingIn && login ? (
           <HarnessLogin
             hostId={host.host_id}
@@ -292,6 +328,9 @@ export function HarnessSetupDialog({
                 authable={authable}
                 installComplete={installComplete}
                 installing={installingThisHarness}
+                installFailed={install.isError && install.variables === harness}
+                busy={refresh.isPending || savingCredential}
+                onPendingChange={setSavingCredential}
                 update={update}
                 host={host}
                 onInstall={startInstall}
@@ -314,6 +353,7 @@ export function HarnessSetupDialog({
           <Button
             type="button"
             variant="outline"
+            disabled={savingCredential}
             onClick={() => (signingIn ? setActiveLogin(null) : onOpenChange(false))}
           >
             {signingIn ? "Back" : allDone ? "Done" : "Close"}
@@ -323,6 +363,7 @@ export function HarnessSetupDialog({
               type="button"
               variant="outline"
               loading={refresh.isPending}
+              disabled={savingCredential}
               onClick={checkAgain}
             >
               Check again
@@ -359,6 +400,9 @@ function SetupStepRow({
   authable,
   installComplete,
   installing,
+  installFailed,
+  busy,
+  onPendingChange,
   host,
   update,
   onInstall,
@@ -371,19 +415,23 @@ function SetupStepRow({
   authable: boolean;
   installComplete: boolean;
   installing: boolean;
+  installFailed: boolean;
+  busy: boolean;
+  onPendingChange: (pending: boolean) => void;
   host: Host | undefined | null;
   update: boolean;
   onSignIn?: () => void;
   onInstall: (harness: string) => void;
 }) {
-  const [formOpen, setFormOpen] = useState(false);
   const done = step.status === "done";
   const isInstall = step.kind === "install";
   const showInstall = isInstall && step.action === "install" && installable;
   const needsNode = isInstall && update && step.harness === DEEPSEEK_HARNESS_ID;
   const command = needsNode ? null : manualSetupCommand(step, isInstall && update);
-  const canSignIn = step.kind === "auth" && !done && onSignIn;
-  const showForm = step.kind === "auth" && !done && authable;
+  // A host refresh also advances manual installs. Only expose credential
+  // actions once installation has finished, never start login or save a key.
+  const readyForAuth = step.kind === "auth" && !done && installComplete && !installing;
+  const showForm = readyForAuth && authable;
   const detail = done
     ? doneDetail(step.kind)
     : needsNode
@@ -420,51 +468,44 @@ function SetupStepRow({
             type="button"
             size="sm"
             loading={installing}
+            disabled={busy}
             data-testid="harness-setup-install"
             onClick={() => onInstall(step.harness)}
           >
             {update ? "Update" : "Install"}
           </Button>
         )}
-        {canSignIn && (
-          <Button type="button" size="sm" onClick={onSignIn}>
+        {readyForAuth && onSignIn && (
+          <Button type="button" size="sm" disabled={busy} onClick={onSignIn}>
             Sign in
           </Button>
         )}
-        {showForm && (
-          <Button
-            type="button"
-            size="sm"
-            disabled={!installComplete}
-            variant={formOpen || canSignIn ? "outline" : "default"}
-            data-testid="harness-setup-add-credential"
-            aria-expanded={formOpen}
-            onClick={() => setFormOpen((v) => !v)}
-          >
-            {formOpen ? "Cancel" : canSignIn ? "API key or gateway" : "Set up auth"}
-          </Button>
-        )}
       </div>
-      {!done && !showInstall && !showForm && command && (isInstall || installComplete) && (
-        <SetupCommandRow
-          command={command}
-          label={
-            isInstall
-              ? update
-                ? "Copy update command"
-                : "Copy install command"
-              : "Copy login command"
-          }
-        />
-      )}
-      {showForm && installComplete && formOpen && (
+      {!done &&
+        (!showInstall || installFailed) &&
+        !showForm &&
+        command &&
+        (isInstall || installComplete) && (
+          <SetupCommandRow
+            command={command}
+            label={
+              isInstall
+                ? update
+                  ? "Copy update command"
+                  : "Copy install command"
+                : "Copy login command"
+            }
+          />
+        )}
+      {showForm && (
         <div className="ml-7">
           <HarnessCredentialForm
             harness={step.harness}
             label={label}
             host={host}
             command={command}
-            onDone={() => setFormOpen(false)}
+            disabled={busy}
+            onPendingChange={onPendingChange}
           />
         </div>
       )}

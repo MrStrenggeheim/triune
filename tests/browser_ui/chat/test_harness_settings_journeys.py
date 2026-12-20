@@ -1,10 +1,16 @@
 # Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 """Harness settings journeys through the built SPA and a synthetic host."""
 
+import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+
 from playwright.sync_api import Locator, Page, Request, expect
 
 from tests._helpers.picker_routes import OWN_AGENTS
+from tests.browser_ui.chat._geometry_helpers import assert_same_vertical_center, box, open_landing
 from tests.browser_ui.chat.session_contract import ChatSessionContract, list_payload, model_option
+from tests.browser_ui.chat.test_iteration6 import _evidence
 from tests.browser_ui.chat.test_iteration6 import appearance as appearance
 from tests.browser_ui.chat.test_unified_workspace import _capture
 
@@ -21,7 +27,13 @@ def _stub_harnesses(chat: ChatSessionContract) -> None:
             "installable_harnesses": ["codex-native", "qwen-native"],
         },
     )
-    configured = {"claude-native": True, "qwen-native": True, "codex-native": "binary-missing"}
+    configured = {
+        "claude-native": True,
+        "qwen-native": True,
+        "codex-native": "binary-missing",
+        "pi-native": "version-too-low",
+        "cursor-native": "needs-auth",
+    }
     contract.json(
         "/v1/hosts",
         {
@@ -114,6 +126,85 @@ def _activate(locator: Locator, touch: bool) -> None:
         locator.click()
 
 
+def _trigger_states(page: Page, trigger: Locator, output_path: str, name: str) -> dict:
+    def paint() -> dict:
+        return trigger.evaluate("""async el => {
+            const style = getComputedStyle(el);
+            await Promise.all(el.getAnimations().map(animation => animation.finished));
+            const border = ["Top", "Bottom", "Left", "Right"].some(side =>
+                parseFloat(style[`border${side}Width`]) > 0 &&
+                style[`border${side}Color`] !== "rgba(0, 0, 0, 0)");
+            return {fill: style.backgroundColor, border, shadow: style.boxShadow,
+                    outline: style.outlineStyle === "none" ? null : style.outline};
+        }""")
+
+    expect(trigger).to_be_enabled()
+    trigger.scroll_into_view_if_needed()
+    page.mouse.move(0, 0)
+    states = {"rest": paint()}
+    _capture(page, output_path, f"{name}-rest")
+    if page.evaluate("matchMedia('(hover: hover)').matches"):
+        trigger.hover()
+        states["hover"] = paint()
+        _capture(page, output_path, f"{name}-hover")
+        page.mouse.move(0, 0)
+    trigger.focus()
+    page.keyboard.press("Tab")
+    page.keyboard.press("Shift+Tab")
+    expect(trigger).to_be_focused()
+    assert trigger.evaluate("el => el.matches(':focus-visible')")
+    states["focus"] = paint()
+    _capture(page, output_path, f"{name}-focus")
+    return states
+
+
+def test_harness_dropdowns_match_composer(
+    page: Page,
+    chat_session_contract: ChatSessionContract,
+    appearance: tuple[str, str, str],
+    output_path: str,
+) -> None:
+    chat = chat_session_contract
+    _stub_harnesses(chat)
+    assert page.viewport_size
+    open_landing(page, chat, dict(page.viewport_size))
+    composer = page.get_by_test_id("new-chat-landing-agent-select")
+    expect(composer).to_have_accessible_name(re.compile("Claude"))
+    reference = _trigger_states(page, composer, output_path, "composer")
+
+    page.goto(f"{chat.base_url}/settings/harnesses")
+    measured = {}
+
+    def check_dropdown(name: str, trigger: Locator, popup: Locator) -> None:
+        measured[name] = _trigger_states(page, trigger, output_path, name)
+        page.keyboard.press("ArrowDown")
+        expect(popup).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(popup).to_be_hidden()
+        expect(trigger).to_be_focused()
+
+    machine = page.get_by_test_id("harness-host-select")
+    menu = page.get_by_role("menu")
+    options = page.get_by_role("listbox")
+    check_dropdown("machine", machine, menu)
+    check_dropdown("sessions", page.get_by_role("combobox", name="New sessions use"), options)
+    _activate(page.get_by_test_id("harness-settings-claude-native"), appearance[0] == "phone")
+    check_dropdown("model", page.get_by_role("combobox", name="Default model"), options)
+    check_dropdown("detail-machine", machine, menu)
+
+    _evidence(output_path, "trigger-states", {"composer": reference, **measured})
+    assert reference["rest"]["fill"] == "rgba(0, 0, 0, 0)"
+    if appearance[0] == "desktop":
+        assert reference["hover"]["fill"] != reference["rest"]["fill"]
+    pointer_states = ("rest", "hover") if "hover" in reference else ("rest",)
+    for name, states in measured.items():
+        for state in pointer_states:
+            assert states[state] == reference[state], (name, state, states, reference)
+            assert not states[state]["border"]
+        focus = states["focus"]
+        assert focus["outline"] or focus["shadow"] != states["rest"]["shadow"], (name, states)
+
+
 def test_harness_settings_journey(
     page: Page,
     chat_session_contract: ChatSessionContract,
@@ -134,39 +225,18 @@ def test_harness_settings_journey(
     expect(claude).to_be_visible()
     expect(qwen).to_be_visible()
     expect(page.locator('[data-testid^="harness-card-"]')).to_have_count(2)
-    page.get_by_role("heading", level=1, name="Harnesses").evaluate(
-        "element => element.scrollIntoView({block: 'start'})"
-    )
+    heading = page.get_by_role("heading", level=1, name="Harnesses")
+    heading.evaluate("element => element.scrollIntoView({block: 'start'})")
     _capture(page, output_path, "gallery")
 
     add = page.get_by_test_id("harness-add")
-    activate(add)
-    catalog = page.get_by_role("dialog", name="Add harness")
-    expect(catalog.get_by_text("Fixture ACP", exact=True)).to_be_visible()
-    expect(catalog.get_by_text("Codex", exact=True)).to_be_visible()
-    expect(catalog.get_by_text("Claude Code", exact=True)).to_be_visible()
-    _capture(page, output_path, "add-catalog")
-    search = catalog.get_by_role("searchbox")
-    search.fill("FiXtUrE")
-    expect(catalog.get_by_text("Fixture ACP", exact=True)).to_be_visible()
-    expect(catalog.get_by_text("Codex", exact=True)).to_have_count(0)
-    _capture(page, output_path, "add-search")
-    search.fill("Gemini CLI")
-    activate(catalog.get_by_role("button", name="Set up Gemini CLI", exact=True))
-    expect(catalog.get_by_role("textbox", name="Launch command")).to_have_value("gemini --acp")
-    expect(catalog.get_by_role("button", name="Copy registration command")).to_be_visible()
-    _capture(page, output_path, "acp-setup")
-    activate(catalog.get_by_role("button", name="ACP agents", exact=True))
-    search.clear()
-    activate(catalog.get_by_role("button", name="Install Codex"))
-    setup = page.get_by_role("dialog", name="Install Codex")
-    expect(setup).to_contain_text("Synthetic host")
-    _capture(page, output_path, "setup")
-    activate(setup.get_by_role("button", name="Cancel", exact=True))
-    expect(setup).to_be_hidden()
-    if catalog.is_visible():
-        activate(catalog.get_by_role("button", name="Close", exact=True))
-    expect(page.get_by_role("dialog")).to_have_count(0)
+    label = box(heading)
+    button = box(add)
+    gap = button["x"] - (label["x"] + label["width"])
+    _evidence(output_path, "heading", {"heading": label, "add": button, "gap": gap})
+    assert_same_vertical_center(label, button)
+    assert 0 < gap <= label["height"], (label, button)
+    _check_add_pages(page, touch, output_path)
     expect(page.get_by_test_id("harness-card-codex-native")).to_have_count(0)
 
     activate(qwen.get_by_role("button", name="Update", exact=True))
@@ -194,6 +264,82 @@ def test_harness_settings_journey(
     expect(preferences).to_have_count(1)
     sessions.scroll_into_view_if_needed()
     _capture(page, output_path, "general-sessions")
+
+
+def _check_add_pages(page: Page, touch: bool, output_path: str) -> None:
+    _activate(page.get_by_test_id("harness-add"), touch)
+    catalog = page.get_by_role("dialog", name="Add harness")
+    expect(catalog.get_by_text("Fixture ACP", exact=True)).to_be_visible()
+    expect(catalog.get_by_text("Codex", exact=True)).to_be_visible()
+    expect(catalog.get_by_text("Claude Code", exact=True)).to_be_visible()
+    for harness in ("Codex", "Cursor", "Pi", "Fixture ACP", "Gemini CLI"):
+        action = catalog.get_by_role("button", name=f"Set up {harness}", exact=True)
+        expect(action).to_have_text("Set up")
+    _capture(page, output_path, "add-catalog")
+    search = catalog.get_by_role("searchbox")
+    search.fill("FiXtUrE")
+    expect(catalog.get_by_text("Fixture ACP", exact=True)).to_be_visible()
+    expect(catalog.get_by_text("Codex", exact=True)).to_have_count(0)
+    _capture(page, output_path, "add-search")
+    # Keep enough matches to scroll even on desktop, with the filter still active.
+    search.fill("E")
+    dialog = page.locator('[role="dialog"]')
+    original = catalog.evaluate_handle("el => el")
+    gallery_url = page.url
+    results = dialog.get_by_test_id("harness-add-list")
+    scroll_positions = {}
+
+    def assert_same_dialog() -> None:
+        expect(page).to_have_url(gallery_url)
+        # Include aria-hidden dialogs so an overlay cannot mask a stacked dialog.
+        expect(dialog).to_have_count(1)
+        assert dialog.evaluate("(el, original) => el === original", original)
+
+    @contextmanager
+    def setup_page(name: str, capture: str) -> Iterator[Locator]:
+        action = catalog.get_by_role("button", name=name, exact=True)
+        action.evaluate("el => el.scrollIntoView({block: 'start'})")
+        saved_scroll = results.evaluate("el => el.scrollTop")
+        assert saved_scroll > 0
+        _activate(action, touch)
+        header = dialog.locator('[data-slot="dialog-header"]')
+        title = header.get_by_role("heading", name=name, exact=True)
+        back = header.get_by_role("button", name="Back to harnesses")
+        expect(title).to_be_in_viewport()
+        expect(back).to_be_in_viewport()
+        assert_same_dialog()
+        assert_same_vertical_center(box(back), box(title))
+        assert abs(box(header)["y"] - box(dialog)["y"]) <= 1
+        expect(dialog.get_by_role("searchbox")).to_have_count(0)
+        expect(results).to_be_hidden()
+        yield dialog
+        _capture(page, output_path, capture)
+        _activate(back, touch)
+        expect(search).to_have_value("E")
+        expect(action).to_be_focused()
+        assert_same_dialog()
+        _capture(page, output_path, f"{capture}-back")
+        expect(results).to_have_js_property("scrollTop", saved_scroll)
+        expect(action).to_be_in_viewport()
+        scroll_positions[name] = {
+            "before": saved_scroll,
+            "after": results.evaluate("el => el.scrollTop"),
+        }
+
+    with setup_page("Set up Codex", "setup") as setup:
+        expect(setup).to_contain_text("Synthetic host")
+        expect(setup.get_by_role("button", name="Install", exact=True)).to_be_enabled()
+    with setup_page("Set up Gemini CLI", "acp-setup") as setup:
+        expect(setup.get_by_role("textbox", name="Launch command")).to_have_value("gemini --acp")
+        expect(setup.get_by_role("button", name="Copy registration command")).to_be_visible()
+    with setup_page("Set up Fixture ACP", "registered-acp") as setup:
+        expect(setup).to_contain_text("Synthetic host")
+    with setup_page("Add custom ACP", "custom-acp") as setup:
+        expect(setup.get_by_role("textbox", name="Launch command")).to_have_value("")
+
+    _evidence(output_path, "catalog-scroll", scroll_positions)
+    _activate(catalog.get_by_role("button", name="Close", exact=True), touch)
+    expect(page.get_by_role("dialog")).to_have_count(0)
 
 
 def test_harness_default_selector_and_card_stay_in_sync(

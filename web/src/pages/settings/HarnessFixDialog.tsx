@@ -1,8 +1,9 @@
 // Modified for Triune.
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { CircleIcon, Loader2Icon } from "lucide-react";
+import { ArrowLeftIcon, CircleIcon, Loader2Icon } from "lucide-react";
 
+import { HeaderActionButton } from "@/components/HeaderActionButton";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -23,6 +24,7 @@ import {
   harnessCredentialFamily,
   harnessInstallableOnHost,
   harnessLoginOnHost,
+  harnessReadinessOnHost,
   isCodexHarness,
   manualSetupCommand,
   useResolvedSetupSteps,
@@ -33,7 +35,7 @@ import { cn } from "@/lib/utils";
 import { HarnessCredentialForm } from "@/shell/HarnessCredentialForm";
 import { HarnessLogin, SetupCommandRow } from "@/shell/HarnessLogin";
 
-export type HarnessFixMode = "reconfigure" | "update" | "install";
+export type HarnessFixMode = "setup" | "reconfigure" | "update" | "install";
 
 export interface HarnessFixResult {
   configuredHarnesses: Record<string, boolean | string>;
@@ -45,6 +47,9 @@ export interface HarnessFixResult {
 export interface HarnessFixDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Inside Add, the parent owns the dialog surface and the return to search. */
+  onBack?: () => void;
+  onSavingChange?: (saving: boolean) => void;
   mode: HarnessFixMode;
   host: Host;
   harness: string;
@@ -52,10 +57,64 @@ export interface HarnessFixDialogProps {
   onFixed: (result: HarnessFixResult) => void;
 }
 
-type Phase = "install" | "progress" | "manual" | "setup" | "login" | "isaac" | "error";
+type Phase = "check" | "install" | "progress" | "manual" | "setup" | "login" | "isaac" | "error";
+
+export function HarnessSetupHeader({
+  title,
+  onBack,
+  busy = false,
+}: {
+  title: string;
+  onBack?: () => void;
+  busy?: boolean;
+}) {
+  return (
+    <DialogHeader className="shrink-0 flex-row items-center gap-2 px-6 pt-6 pb-4">
+      {onBack && (
+        <HeaderActionButton
+          autoFocus
+          aria-label="Back to harnesses"
+          disabled={busy}
+          onClick={onBack}
+        >
+          <ArrowLeftIcon aria-hidden />
+        </HeaderActionButton>
+      )}
+      <DialogTitle className="min-w-0 wrap-anywhere">{title}</DialogTitle>
+    </DialogHeader>
+  );
+}
+
+function setupMode(harness: string, host: Host) {
+  switch (harnessReadinessOnHost(harness, host).reason) {
+    case "version-too-low":
+      return "update";
+    case "binary-missing":
+    case "unconfigured":
+      return "install";
+    case "needs-auth":
+      return "reconfigure";
+    default:
+      return "check";
+  }
+}
 
 export function HarnessFixDialog(props: HarnessFixDialogProps) {
-  const { open, onOpenChange, mode, host, harness, harnessLabel, onFixed } = props;
+  const { open, onOpenChange, onBack, onSavingChange, harness, harnessLabel, onFixed } = props;
+  const runId = useRef(0);
+  const saveId = useRef(0);
+  const [saving, setSaving] = useState(false);
+  const onPendingChange = useCallback(
+    (pending: boolean) => {
+      if (pending) saveId.current = ++runId.current;
+      setSaving(pending);
+      onSavingChange?.(pending);
+    },
+    [onSavingChange],
+  );
+  const [checkedHost, setCheckedHost] = useState<Host | null>(null);
+  const host = checkedHost ?? props.host;
+  const mode = checkedHost || props.mode === "setup" ? setupMode(harness, host) : props.mode;
   const hostId = host.host_id;
   const hostName = host.name;
   const queryClient = useQueryClient();
@@ -77,18 +136,19 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
       ? "codex login --device-auth"
       : manualSetupCommand(auth);
   const initialPhase: Phase =
-    mode === "reconfigure" || (mode === "install" && !installable && !install && auth)
-      ? "setup"
-      : !installable
-        ? "manual"
-        : mode === "update"
-          ? "progress"
-          : "install";
+    mode === "check"
+      ? "check"
+      : mode === "reconfigure" || (mode === "install" && !installable && !install && auth)
+        ? "setup"
+        : !installable
+          ? "manual"
+          : props.mode === "update" && !checkedHost
+            ? "progress"
+            : "install";
   const [phase, setPhase] = useState<Phase>(initialPhase);
   const [error, setError] = useState("");
   const [checking, setChecking] = useState(false);
   const [version, setVersion] = useState<string | null>(null);
-  const runId = useRef(0);
 
   const finish = (
     configuredHarnesses: Record<string, boolean | string>,
@@ -128,41 +188,28 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
         return;
       }
       setVersion(result.version);
-      setPhase(
+      if (availability === "needs-auth" || availability === true) {
+        setPhase("setup");
+      } else if (
         availability === "binary-missing" ||
-          availability === "version-too-low" ||
-          availability === false
-          ? "manual"
-          : "setup",
-      );
+        availability === "version-too-low" ||
+        availability === false
+      ) {
+        setPhase("manual");
+      } else {
+        // A missing or failed probe gives no evidence that login is the next step.
+        setPhase("check");
+        await checkAgain("check", result.version);
+      }
     } catch (reason) {
       if (runId.current !== id) return;
       setError(reason instanceof Error ? reason.message : "The installer did not respond.");
       setPhase("error");
     }
   };
-  const startRef = useRef(start);
-  startRef.current = start;
-
-  useEffect(() => {
-    if (!open) return;
-    const id = ++runId.current;
-    setError("");
-    setVersion(null);
-    setChecking(false);
-    setPhase(initialPhase);
-    if (initialPhase === "progress") {
-      // Only the surviving Strict Mode effect may start the installer.
-      queueMicrotask(() => {
-        if (runId.current === id) void startRef.current();
-      });
-    }
-    return () => {
-      runId.current += 1;
-    };
-  }, [harness, hostId, initialPhase, mode, open]);
 
   const setOpen = (nextOpen: boolean) => {
+    if (!nextOpen && saving) return;
     if (!nextOpen) runId.current += 1;
     onOpenChange(nextOpen);
   };
@@ -175,15 +222,15 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
       staleTime: 0,
     });
     const refreshed = hosts.find((candidate) => candidate.host_id === hostId);
-    if (!refreshed) throw new Error(`${hostName} is no longer connected.`);
+    if (refreshed?.status !== "online") throw new Error(`${hostName} is no longer connected.`);
     return {
       configured_harnesses: refreshed.configured_harnesses ?? {},
       gateway_inference: refreshed.gateway_inference ?? null,
     };
   };
 
-  const checkAgain = async () => {
-    if (checking || !canCheck) return;
+  const checkAgain = async (from = phase, installedVersion = version) => {
+    if (checking || saving || !canCheck) return;
     const id = ++runId.current;
     setChecking(true);
     setError("");
@@ -204,7 +251,7 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
       if (runId.current !== id) return;
       const availability = result.configured_harnesses[harness];
       if (
-        (phase === "manual" || phase === "error") &&
+        (from === "manual" || from === "error" || from === "check") &&
         (availability === "needs-auth" ||
           (availability === true && mode === "install" && auth?.status_key === null))
       ) {
@@ -212,16 +259,27 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
       } else if (availability === true) {
         const kind = result.gateway_inference?.[harness]
           ? "isaac"
-          : canStore && (phase === "login" || (phase === "setup" && loginCommand))
+          : canStore && (from === "login" || (from === "setup" && loginCommand))
             ? "personal"
             : undefined;
-        finish(result.configured_harnesses, kind, version, result.gateway_inference);
+        finish(result.configured_harnesses, kind, installedVersion, result.gateway_inference);
+      } else if (availability === "needs-auth") {
+        setError(`Still not signed in on ${hostName}.`);
       } else {
-        setError(
-          availability === "needs-auth"
-            ? `Still not signed in on ${hostName}.`
-            : `${harnessLabel} still isn’t ready on ${hostName}.`,
-        );
+        const nextHost = { ...host, configured_harnesses: result.configured_harnesses };
+        const nextMode = setupMode(harness, nextHost);
+        if (nextMode === "check") {
+          setPhase("check");
+          setError(
+            `Couldn’t verify ${harnessLabel}. Check the executable and reconnect ${hostName}, then check again.`,
+          );
+        } else if (nextMode !== mode) {
+          // A prerequisite can change the operation and the host's install eligibility.
+          setCheckedHost(nextHost);
+        } else {
+          setPhase(installable ? "install" : "manual");
+          setError(`${harnessLabel} still isn’t ready on ${hostName}.`);
+        }
       }
     } catch (reason) {
       if (runId.current === id)
@@ -231,7 +289,29 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
     }
   };
 
+  const initialAction = useRef({ start, checkAgain });
+  initialAction.current = { start, checkAgain };
+  useEffect(() => {
+    if (!open) return;
+    const id = ++runId.current;
+    setError("");
+    setVersion(null);
+    setChecking(false);
+    setPhase(initialPhase);
+    // Only the surviving Strict Mode effect may check or run an explicit Update.
+    queueMicrotask(() => {
+      if (runId.current !== id) return;
+      if (initialPhase === "check") void initialAction.current.checkAgain();
+      if (initialPhase === "progress") void initialAction.current.start();
+    });
+    return () => {
+      runId.current += 1;
+    };
+  }, [open, initialPhase, harness, hostId, mode]);
+
   const signIn = () => {
+    if (checking || saving) return;
+    runId.current += 1;
     setError("");
     setPhase("login");
   };
@@ -250,24 +330,32 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
                 ? `Sign in to ${harnessLabel} on ${hostName}`
                 : `Set up ${harnessLabel} on ${hostName}`;
 
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent
-        className={cn(
-          "max-h-[90dvh] gap-0 overflow-y-auto rounded-[20px] p-0",
-          phase === "login" ? "sm:max-w-3xl" : "sm:max-w-[440px]",
-        )}
+  const contents = (
+    <>
+      <HarnessSetupHeader
+        title={props.mode === "setup" ? `Set up ${harnessLabel}` : title}
+        onBack={onBack}
+        busy={saving || checking || phase === "progress"}
+      />
+      <div
+        className="min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain wrap-anywhere"
+        data-harness-login={phase === "login" || undefined}
       >
-        <DialogHeader className="px-6 pt-6 pb-4">
-          <DialogTitle>{title}</DialogTitle>
-        </DialogHeader>
         <div className="flex min-w-0 flex-col gap-4 px-6 pb-2">
-          {phase === "install" ? (
+          {phase === "check" ? (
             <DialogDescription>
-              Install {harnessLabel} on {hostName}.
+              Check whether {harnessLabel} is ready on {hostName} before choosing a setup step.
+            </DialogDescription>
+          ) : phase === "install" ? (
+            <DialogDescription>
+              {mode === "update" ? "Update" : "Install"} {harnessLabel} on {hostName}.
             </DialogDescription>
           ) : phase === "progress" ? (
-            <ProgressState mode={mode} hostName={hostName} harnessLabel={harnessLabel} />
+            <ProgressState
+              mode={mode === "update" ? "update" : "install"}
+              hostName={hostName}
+              harnessLabel={harnessLabel}
+            />
           ) : phase === "manual" || phase === "error" ? (
             <>
               <DialogDescription>
@@ -319,10 +407,12 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
                   host={host}
                   command={loginCommand}
                   onSignIn={slug ? signIn : undefined}
-                  disabled={checking}
-                  onDone={(result) =>
-                    finish(result.configured_harnesses, undefined, version, undefined, false)
-                  }
+                  onPendingChange={onPendingChange}
+                  disabled={checking || saving}
+                  onDone={(result) => {
+                    if (saveId.current === runId.current)
+                      finish(result.configured_harnesses, undefined, version, undefined, false);
+                  }}
                 />
               ) : (
                 <>
@@ -347,7 +437,7 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
                 <Button
                   variant="link"
                   className="self-start"
-                  disabled={checking}
+                  disabled={saving || checking}
                   onClick={() => {
                     setError("");
                     setPhase("isaac");
@@ -375,24 +465,46 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
                 setPhase("setup");
               }}
             >
-              Back
+              {onBack ? "Sign-in options" : "Back"}
             </Button>
           ) : (
-            <Button variant="outline" onClick={() => setOpen(false)}>
+            <Button
+              variant="outline"
+              disabled={saving}
+              onClick={() => (phase === "install" && onBack ? onBack() : setOpen(false))}
+            >
               {phase === "install" ? "Cancel" : "Close"}
             </Button>
           )}
           {canCheck && phase !== "install" && phase !== "progress" && phase !== "login" && (
-            <Button variant="outline" disabled={checking} onClick={() => void checkAgain()}>
+            <Button
+              variant="outline"
+              disabled={checking || saving}
+              onClick={() => void checkAgain()}
+            >
               {checking ? "Checking…" : "Check again"}
             </Button>
           )}
           {(phase === "install" || phase === "error") && (
             <Button disabled={checking} onClick={() => void start()}>
-              {phase === "install" ? "Install" : "Try again"}
+              {phase === "error" ? "Try again" : mode === "update" ? "Update" : "Install"}
             </Button>
           )}
         </DialogFooter>
+      </div>
+    </>
+  );
+  if (onBack) return contents;
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent
+        showCloseButton={!saving}
+        className={cn(
+          "flex max-h-[90dvh] flex-col gap-0 overflow-hidden rounded-[20px] p-0",
+          phase === "login" ? "sm:max-w-3xl" : "sm:max-w-[440px]",
+        )}
+      >
+        {contents}
       </DialogContent>
     </Dialog>
   );

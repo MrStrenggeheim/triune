@@ -2,10 +2,17 @@
   "id": "render-harness-settings-journeys",
   "type": "scenario",
   "title": "Exercise harness settings and new-session controls with a synthetic host",
-  "body": "Run the focused browser journeys against a matching built SPA. Inspect General Sessions, the selected host’s gallery, Add, harness details and new-session controls. Use simulated setup, sign-in and update responses.",
+  "body": "Run the browser journeys against a matching built SPA with simulated setup, sign-in and update responses.\nInspect General → Sessions, the selected machine’s gallery, harness details and new-session controls.\nOn desktop and phone, check that + Add (harness-add) sits immediately to the right of the Harnesses title on the same row.\nOpen + Add, filter the list (harness-search) and choose Set up for a managed harness and an ACP agent in turn.\nCheck that one dialog stays open, each page has a header with Back at the top and Back restores the filtered list.\nVerify that Set up waits for Install confirmation before installation, guides interactive sign-in and completes supported configuration.\nCheck that a configured harness keeps Update.\nCompare Machine (harness-host-select) and the New sessions use and Default model comboboxes with the composer at rest, on hover and on keyboard focus.\nCheck for a borderless resting state, subtle hover feedback and visible keyboard focus.",
   "files": [
     "web/src/pages/SettingsPage.tsx",
     "web/src/pages/settings/SettingsHarnessesSection.tsx",
+    "web/src/pages/settings/AddAcpHarness.tsx",
+    "web/src/pages/settings/HarnessFixDialog.tsx",
+    "web/src/pages/settings/DefaultModelSettings.tsx",
+    "web/src/components/HarnessConfigControls.tsx",
+    "web/src/components/ui/select.tsx",
+    "web/src/components/ui/button.tsx",
+    "web/src/shell/HarnessSetupDialog.tsx",
     "web/src/shell/NewChatDialog.tsx",
     "tests/browser_ui/chat/test_harness_settings_journeys.py"
   ],

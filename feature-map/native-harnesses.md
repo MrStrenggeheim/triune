@@ -18,12 +18,10 @@ implements them separately, so a fix for one harness does not reach the others.
   a Triune session behind it.
 - `gemini-gateways`: configure native Gemini URL/key or Databricks profile routing,
   repair conflicting defaults, and keep the connection across tool turns.
-- `needs-auth`: a harness without usable credentials is shown as needing
-  sign-in, with a repair hint, instead of failing after launch. A harness the
-  host has not configured can be hidden from the picker. When harness repair is
-  enabled, Settings → Harnesses shows the missing credential as an actionable
-  card; its Reconfigure control and full-card click replace a separate banner action.
-- `claude-subscription-login`: in Claude Code’s Reconfigure dialog, select Personal subscription and Sign in to Claude.
+- `needs-auth`: The picker can hide unconfigured harnesses.
+  When setup is available, **Set up** opens the guided dialog for a harness that needs credentials.
+  The dialog identifies the missing credential and guides the user through sign-in.
+- `claude-subscription-login`: in Claude Code’s setup dialog, select Personal subscription and Sign in to Claude.
   Follow the printed link and paste the code into the private terminal on the selected host.
   The terminal output stays outside terminal histories, and the dialog refreshes host readiness when sign-in finishes.
 - `launch-web`: Claude's first-run fullscreen renderer choice stays open without automatic keystrokes.
@@ -89,7 +87,7 @@ implements them separately, so a fix for one harness does not reach the others.
   choose the default harness, but commands and arguments come only from user config.
   Other harnesses keep their credential card.
   The harness detail header reads the installed version from the selected host.
-  Update runs the supported installer, including for an already configured harness.
+  **Update** runs the supported updater for a configured harness.
   On Unix, npm updates the selected executable's existing global package directory.
   Fresh npm installs fall back to the host user's `~/.local` when npm's global directory is unwritable.
   Claude updates through the selected executable's native update command.
@@ -107,8 +105,17 @@ implements them separately, so a fix for one harness does not reach the others.
 - `harness-settings-navigation`: Harnesses is always available in Settings and
   through direct links. The import review modal's See more opens Harnesses and
   dismisses the modal. Import sessions contains only session imports.
-- `harness-gallery`: The selected host’s gallery shows configured harnesses. The default star and available Update action precede each card’s settings gear.
-- `harness-add`: The header’s + Add opens a searchable list of supported agents, including custom ACP. Setup, sign-in and update run inline where supported. Manual paths show the exact instructions for the selected agent and host.
+- `harness-gallery`: The selected machine’s gallery shows configured harnesses.
+  The default star and available Update action precede each card’s settings gear.
+- `harness-add`: **+ Add** sits immediately to the right of the **Harnesses** title on the same row at every viewport width.
+  It opens a searchable list of supported agents.
+  Managed harnesses and custom ACP each open a setup page in the same dialog.
+  The page header’s **Back** button restores the filtered list.
+- `harness-setup`: Every entry point for an unconfigured harness uses **Set up**.
+  The guided dialog automates installation, authentication and configuration where the machine and harness support them.
+  Installation starts only after the user confirms **Install**.
+  The user completes interactive sign-in or enters credentials when required.
+  Manual steps show instructions for the selected agent and machine.
 
 ## How to get to it (user POV)
 
@@ -179,13 +186,13 @@ Probes run only on expansion.
 shown for a newly connected or requested host → See more. The modal auto-opens
 only when the server enables the `import_review` release feature.
 
-**Harness gallery and Add:** Settings → Harnesses → select a host. Use the
-star, available Update action or gear on a configured card, or choose **+ Add**
-in the header to search for a supported agent and open its setup flow.
+**Harness gallery and Add** — Open Settings → Harnesses and choose a **Machine**.
+Use the star, available Update action or gear on a configured card.
+To add a harness, choose **+ Add**, search for a managed harness or custom ACP and choose **Set up**.
+Use **Back** at the top to return to the same search results.
 
-**Harness credential repair:** Settings → Harnesses → a needs-auth harness →
-Settings. Activate either the credential card or its Reconfigure affordance;
-both open the same repair flow.
+**Harness credential repair** — Choose **Set up** for a harness that needs sign-in.
+Follow the prompts for the selected machine and complete any credential or browser steps.
 
 **Idle reap:** finish a turn, then leave the session alone past the idle window:
 a web session with its Terminal view open but untouched or its tabs closed, a
@@ -452,14 +459,20 @@ Cross-harness journeys:
   follow-ups, and a working parent after side-chat closure.
 - **`aside-observation`, Codex:** `tests/browser_ui/chat/test_side_chat_resume.py` covers the empty notice, a captured reply through live availability changes and reload, and the parent Activity row at desktop and phone widths.
   The fixture supplies the browser events directly. Real relay loss and reconnect need the scripted native journey.
-- **`harness-gallery` and `harness-add`:** run the [browser journeys](../tests/browser_ui/chat/test_harness_settings_journeys.py) against a matching built SPA and synthetic host.
+- **`harness-gallery`, `harness-add` and `harness-setup`** — Run the [browser journeys](../tests/browser_ui/chat/test_harness_settings_journeys.py) against a matching built SPA and synthetic host.
 
   ```sh
   heavy-job -- .venv/bin/python -m pytest -q tests/browser_ui/chat/test_harness_settings_journeys.py --browser-ui-skip-build
   ```
 
   For manual acceptance, check a configured card’s action order and open its gear.
-  Search Add for both a supported agent and custom ACP. Check inline actions against a fixture and compare manual instructions with the selected agent and host.
+  On desktop and phone, check that **+ Add** stays immediately to the right of the **Harnesses** title as the viewport narrows.
+  Open **+ Add**, filter the list and open a managed harness, then repeat with custom ACP.
+  Confirm each setup page replaces the list inside one dialog and its header’s **Back** button restores the search and results.
+  With a simulated host, check that **Set up** waits for **Install** confirmation before sending an installation request.
+  For an installed harness missing credentials, check that setup goes to interactive sign-in and completes supported configuration.
+  Compare manual instructions with the selected agent and machine, then check that a configured harness offers **Update**.
+  Check the [three Harnesses selectors](./preferences.md#how-to-get-to-it-user-pov) at rest, on hover and with keyboard focus.
   The [Holz decision](../.holz/records/harness-gallery-and-new-session-controls.json) records the approved scope.
 
 - **`harness-settings-navigation`:** run
@@ -478,8 +491,7 @@ Cross-harness journeys:
   `tests/server/integration/test_utility_endpoints.py::test_info_returns_expected_fields`.
 
 - **`needs-auth`:**
-  `web/src/pages/settings/SettingsHarnessesSection.test.tsx` covers the
-  flag-gated credential warning card, its Reconfigure affordance, and full-card click.
+  Use `web/src/pages/settings/SettingsHarnessesSection.test.tsx` to check the credential warning and setup action when setup is enabled.
   `tests/e2e_ui/start_session/test_harness_credential.py::test_needs_auth_harness_is_disabled_with_repair_tooltip`,
   `tests/e2e_ui/chat/test_hide_unconfigured_harnesses.py::test_hide_unconfigured_harnesses_filters_the_picker`,
   `tests/e2e_ui/chat/test_hide_unconfigured_harnesses.py::test_hide_unconfigured_hides_a_harness_missing_from_the_host_map`
@@ -1029,8 +1041,8 @@ checks do not prove live providers, browser rendering or thought-signature parit
   which hides a leak; use the short window. The reaper logs reaps, not spared
   panes: for one that never goes, check for a screen that keeps changing, a
   fresh approval marker, and a `running` record the server still agrees with.
-- Needing sign-in and not being installed are different states with different
-  prompts. Reproduce on a host with the same credential situation as the reporter.
+- Missing software and missing credentials share the **Set up** action but lead to different prompts.
+  Reproduce on a host with the same installation and credential state as the reporter.
 - Some harnesses have a sign-in flow of their own when launched outside
   Triune's managed setup; the managed and unmanaged paths behave differently.
 - The mock instance proves Triune's integration with Claude and Codex, not a

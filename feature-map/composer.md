@@ -153,7 +153,9 @@ and steers messages while the agent is busy.
   unreachable, smart-routing effort disabled, terminal/editor focus untouched.
 - `effort-terminal-mirror`: an effort change typed in the Codex terminal shows
   in the composer, and a composer pick is not reverted by later terminal turns.
-- `new-session-controls`: The new-session composer reuses the existing chat-style control and shows the selected harness’s supported approval modes. Check the visible choice and submitted settings after switching harnesses.
+- `new-session-controls`: The new-session composer reuses the existing chat-style control and shows the selected harness’s supported approval modes.
+  For an unconfigured harness, **Set up** opens [guided setup](./native-harnesses.md#sub-features) where available.
+  Check the visible choice and submitted settings after switching harnesses.
 - `permission-mode`: the harness's native approval modes; the selected mode is marked.
   Codex uses **Next-turn permissions** for native execution, including Read Only, while current work keeps its captured permissions.
   The last native-observed setting owns the label; RPC acceptance and lost replies never optimistically replace it or roll it back.
@@ -359,6 +361,8 @@ and steers messages while the agent is busy.
   composer.
 - Hover the model/effort pill to see the tooltip.
 - Hover the host chip to see the selected host or sandbox and its connection.
+- Choose **Set up** from an unconfigured harness’s picker row or composer notice.
+  Confirm **Install** if needed, then complete any interactive sign-in or credential prompts.
 - Pick a harness, then open its configuration for model, effort (Codex, Claude,
   Pi, Devin), and permission mode before the session exists. Ctrl+Shift+M also
   opens the agent/model picker here.

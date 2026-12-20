@@ -63,10 +63,14 @@ native terminal controls, and fork dialog have separate selection paths; see
 [Composer](./composer.md). Settings → Harnesses → select a host → a Claude or
 Codex card/gear → Settings shows read-only startup configuration. The Plugins
 tab shows inventory; both are covered in [Native harnesses](./native-harnesses.md).
-Set the default agent in New sessions use or from the star on its Harnesses card. Open the gear to change its default model where supported.
+In Settings → Harnesses, choose a **Machine** and set the default agent under **New sessions use** or with the star on a configured card.
+Open the gear to change **Default model** where supported.
+These three selectors reuse the [composer’s borderless treatment](../.holz/records/harness-gallery-and-new-session-controls.json).
 Open General → Sessions to change automatic titles.
 Use the [harness settings browser command](./native-harnesses.md#driving-it-with-the-repro-environment) for this Settings journey.
 For manual acceptance, check that automatic titles is the only control under General → Sessions.
+Compare all three Harnesses selectors with the composer at rest, hover each one and use Tab to check for visible keyboard focus.
+On a phone, tap each selector and confirm its options open.
 Star a configured harness, save a supported model in its settings and open a fresh chat outside a project to check both defaults.
 
 **PWA installation:** install from the configured home path; the explicit manifest preserves that canonical address, including `/omnigent` without a trailing slash.

@@ -210,7 +210,7 @@ vi.mock("@/hooks/useHosts", () => ({
   // exercise install / credential-write don't need to wire them up.
   useInstallHarness: vi.fn(() => ({ mutate: vi.fn(), isPending: false })),
   useInstallingHarnesses: vi.fn(() => new Set<string>()),
-  useStoreCredential: vi.fn(() => ({ mutate: vi.fn(), isPending: false })),
+  useStoreCredential: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
   useDetectedCredentials: vi.fn(() => ({ data: [] })),
 }));
 // The setup dialog's copyable command rows call copyText; stub it so a click
@@ -7118,9 +7118,6 @@ describe("NewChatLandingScreen", () => {
   );
 
   it("opens the setup dialog and installs an installable harness from it", () => {
-    // host_1 reports codex-native (agent a2) as not set up; the server accepts
-    // that harness, so the composer notice offers a "Set up Codex" action that
-    // opens the dialog, and the dialog's Install button fires the install.
     const installMutate = vi.fn();
     vi.mocked(useInstallHarness).mockReturnValue({
       mutate: installMutate,
@@ -7132,13 +7129,25 @@ describe("NewChatLandingScreen", () => {
     });
     breakSelectedHarness("a2", "codex-native", false);
 
-    // The composer action is labelled with the agent, not "the harness".
-    const setup = screen.getByTestId("new-chat-landing-harness-setup");
-    expect(setup.textContent).toBe("Set up Codex");
+    const setup = screen.getByRole("button", { name: "Set up Codex" });
+    expect(setup.textContent).toBe("Set up");
     fireEvent.click(setup);
-    // Dialog opens with a one-click Install (codex-native is installable).
+    expect(installMutate).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("harness-credential-form")).toBeNull();
     fireEvent.click(screen.getByTestId("harness-setup-install"));
+    expect(installMutate).toHaveBeenCalledOnce();
     expect(installMutate).toHaveBeenCalledWith("codex-native", expect.anything());
+  });
+
+  it("opens Set up for a failed probe without exposing install or credential actions", () => {
+    renderLanding({ harness_install_enabled: true, installable_harnesses: ["codex-native"] });
+    breakSelectedHarness("a2", "codex-native", "probe-failed");
+    const setup = screen.getByRole("button", { name: "Set up Codex" });
+    expect(setup.textContent).toBe("Set up");
+    fireEvent.click(setup);
+    expect(screen.getByTestId("harness-setup-dialog")).toBeVisible();
+    expect(screen.queryByTestId("harness-setup-install")).toBeNull();
+    expect(screen.queryByTestId("harness-credential-form")).toBeNull();
   });
 
   it("shows setup-required harness badges with a real tooltip", async () => {
@@ -7314,44 +7323,6 @@ describe("NewChatLandingScreen", () => {
     );
   });
 
-  it("gates Set up auth until the harness is installed (no auth-before-install)", () => {
-    // codex-native not installed: the credential form must NOT be available
-    // yet — the auth row shows a DISABLED "Set up auth" (install first).
-    // Clicking it does nothing / the form doesn't expand, so an auth-first write
-    // (which would leave the dot red) can't happen.
-    renderLanding({
-      harness_install_enabled: true,
-      installable_harnesses: ["codex", "codex-native"],
-    });
-    breakSelectedHarness("a2", "codex-native", false);
-    fireEvent.click(screen.getByTestId("new-chat-landing-harness-setup"));
-
-    // Install is offered; the auth row's control is present but disabled.
-    expect(screen.getByTestId("harness-setup-install")).toBeTruthy();
-    const setUpAuth = screen.getByTestId("harness-setup-add-credential") as HTMLButtonElement;
-    expect(setUpAuth.textContent).toBe("Set up auth");
-    expect(setUpAuth.disabled).toBe(true);
-    fireEvent.click(setUpAuth);
-    expect(screen.queryByTestId("harness-credential-form")).toBeNull();
-  });
-
-  it("enables Set up auth once the harness is installed (needs-auth)", () => {
-    // Installed but no credential → the auth row's "Set up auth" is enabled and
-    // expands the credential form.
-    renderLanding({
-      harness_install_enabled: true,
-      installable_harnesses: ["codex", "codex-native"],
-    });
-    breakSelectedHarness("a2", "codex-native", "needs-auth");
-    fireEvent.click(screen.getByTestId("new-chat-landing-harness-setup"));
-
-    const setUpAuth = screen.getByTestId("harness-setup-add-credential") as HTMLButtonElement;
-    expect(setUpAuth.textContent).toBe("Set up auth");
-    expect(setUpAuth.disabled).toBe(false);
-    fireEvent.click(setUpAuth);
-    expect(screen.getByTestId("harness-credential-form")).toBeTruthy();
-  });
-
   it("marks its Install button loading while THIS harness's install is pending", () => {
     // The dialog derives the in-flight indicator from React Query's mutation
     // state via useInstallingHarnesses (observer-independent, so a concurrent
@@ -7374,10 +7345,6 @@ describe("NewChatLandingScreen", () => {
   });
 
   it("offers the inline credential form (not an install) for codex needs-auth", async () => {
-    // Binary present, just not authed → the auth step offers "Set up auth",
-    // which expands the inline credential form. Never an Install button (a
-    // reinstall wouldn't add the credential). The subscription `codex login` is
-    // one option inside the form (the UI can't drive browser OAuth).
     copyTextMock.mockClear();
     renderLanding({
       harness_install_enabled: true,
@@ -7387,8 +7354,6 @@ describe("NewChatLandingScreen", () => {
 
     fireEvent.click(screen.getByTestId("new-chat-landing-harness-setup"));
     expect(screen.queryByTestId("harness-setup-install")).toBeNull();
-    // Open the inline form.
-    fireEvent.click(screen.getByTestId("harness-setup-add-credential"));
     expect(screen.getByTestId("harness-credential-form")).toBeTruthy();
     expect(screen.getByTestId("harness-credential-key")).toBeTruthy();
     // The subscription login is a copy signpost inside the form.

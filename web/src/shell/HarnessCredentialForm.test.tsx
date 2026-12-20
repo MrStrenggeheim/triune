@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Tests for HarnessCredentialForm — the inline "Add a credential" form for the
 // harness setup dialog. Covers the equally-weighted options (adopt a detected
 // key, sign in with a subscription, paste an API key, connect a gateway) and
@@ -11,7 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Host } from "@/hooks/useHosts";
 import { HarnessCredentialForm } from "./HarnessCredentialForm";
 
-const mutateMock = vi.fn();
+const mutateMock = vi.fn(async () => ({ configured_harnesses: {} }));
 const { copyTextMock, showToastMock } = vi.hoisted(() => ({
   copyTextMock: vi.fn(() => Promise.resolve()),
   showToastMock: vi.fn(),
@@ -22,7 +23,7 @@ vi.mock("@/components/ui/toast", () => ({ showToast: showToastMock }));
 let detected: { family: string; source: string; env_var: string | null }[] = [];
 let storePending = false;
 vi.mock("@/hooks/useHosts", () => ({
-  useStoreCredential: () => ({ mutate: mutateMock, isPending: storePending }),
+  useStoreCredential: () => ({ mutateAsync: mutateMock, isPending: storePending }),
   useDetectedCredentials: () => ({ data: detected }),
 }));
 
@@ -46,10 +47,11 @@ describe("HarnessCredentialForm", () => {
       target: { value: "sk-ant-XYZ" },
     });
     fireEvent.click(screen.getByTestId("harness-credential-save"));
-    expect(mutateMock).toHaveBeenCalledWith(
-      { harness: "codex", kind: "key", secret: "sk-ant-XYZ" },
-      expect.anything(),
-    );
+    expect(mutateMock).toHaveBeenCalledWith({
+      harness: "codex",
+      kind: "key",
+      secret: "sk-ant-XYZ",
+    });
   });
 
   it("does not submit an empty key (Save disabled)", () => {
@@ -67,15 +69,12 @@ describe("HarnessCredentialForm", () => {
     fireEvent.change(urlInput, { target: { value: "https://openrouter.ai/api/v1" } });
     fireEvent.change(keyInput, { target: { value: "or-KEY" } });
     fireEvent.submit(gateway);
-    expect(mutateMock).toHaveBeenCalledWith(
-      {
-        harness: "codex",
-        kind: "gateway",
-        base_url: "https://openrouter.ai/api/v1",
-        secret: "or-KEY",
-      },
-      expect.anything(),
-    );
+    expect(mutateMock).toHaveBeenCalledWith({
+      harness: "codex",
+      kind: "gateway",
+      base_url: "https://openrouter.ai/api/v1",
+      secret: "or-KEY",
+    });
   });
 
   it("offers a detected credential for one-click adopt", () => {
@@ -84,10 +83,11 @@ describe("HarnessCredentialForm", () => {
     const adopt = screen.getByTestId("harness-credential-adopt");
     expect(adopt.textContent).toContain("$OPENAI_API_KEY");
     fireEvent.click(adopt.querySelector("button")!);
-    expect(mutateMock).toHaveBeenCalledWith(
-      { harness: "codex", kind: "adopt", env_var: "OPENAI_API_KEY" },
-      expect.anything(),
-    );
+    expect(mutateMock).toHaveBeenCalledWith({
+      harness: "codex",
+      kind: "adopt",
+      env_var: "OPENAI_API_KEY",
+    });
   });
 
   it("does not offer a cross-family credential for adopt", () => {
@@ -122,10 +122,11 @@ describe("HarnessCredentialForm", () => {
     const adopt = screen.getByTestId("harness-credential-adopt");
     expect(adopt.textContent).toContain("$OPENAI_API_KEY");
     fireEvent.click(adopt.querySelector("button")!);
-    expect(mutateMock).toHaveBeenCalledWith(
-      { harness: "pi", kind: "adopt", env_var: "OPENAI_API_KEY" },
-      expect.anything(),
-    );
+    expect(mutateMock).toHaveBeenCalledWith({
+      harness: "pi",
+      kind: "adopt",
+      env_var: "OPENAI_API_KEY",
+    });
   });
 
   it("shows no adopt row when nothing is detected", () => {
@@ -191,43 +192,39 @@ describe("HarnessCredentialForm", () => {
     expect(countOrDividers(container)).toBe(1);
   });
 
-  it("confirms ready and closes only when the write turns the harness ready", () => {
+  it("confirms ready and closes only when the write turns the harness ready", async () => {
     // The write succeeded AND readiness flipped to true → toast says ready and
     // the form closes (onDone).
-    mutateMock.mockImplementation((_input, opts?: { onSuccess?: (r: unknown) => void }) =>
-      opts?.onSuccess?.({
-        object: "harness_credential",
-        harness: "pi",
-        configured_harnesses: { pi: true },
-      }),
-    );
+    mutateMock.mockResolvedValue({
+      configured_harnesses: { pi: true },
+    });
     const onDone = vi.fn();
     render(<HarnessCredentialForm harness="pi" host={HOST} command={null} onDone={onDone} />);
     fireEvent.change(screen.getByTestId("harness-credential-key"), { target: { value: "sk-x" } });
     fireEvent.click(screen.getByTestId("harness-credential-save"));
-    expect(showToastMock).toHaveBeenCalledWith(expect.stringContaining("is ready on"));
+    await waitFor(() =>
+      expect(showToastMock).toHaveBeenCalledWith(expect.stringContaining("is ready on")),
+    );
     expect(onDone).toHaveBeenCalled();
   });
 
-  it("does NOT claim ready when the write leaves the harness not-ready", () => {
+  it("does NOT claim ready when the write leaves the harness not-ready", async () => {
     // Regression: the toast used to say "ready" unconditionally, contradicting a
     // still-yellow dot. When readiness stays not-true, say so and keep the form
     // open (don't call onDone) so the user can try another option.
-    mutateMock.mockImplementation((_input, opts?: { onSuccess?: (r: unknown) => void }) =>
-      opts?.onSuccess?.({
-        object: "harness_credential",
-        harness: "pi",
-        configured_harnesses: { pi: "needs-auth" },
-      }),
-    );
+    mutateMock.mockResolvedValue({
+      configured_harnesses: { pi: "needs-auth" },
+    });
     const onDone = vi.fn();
     render(<HarnessCredentialForm harness="pi" host={HOST} command={null} onDone={onDone} />);
     const keyInput = screen.getByTestId("harness-credential-key") as HTMLInputElement;
     fireEvent.change(keyInput, { target: { value: "sk-x" } });
     fireEvent.click(screen.getByTestId("harness-credential-save"));
-    expect(showToastMock).toHaveBeenCalledWith(
-      expect.stringContaining("still needs setup"),
-      expect.anything(),
+    await waitFor(() =>
+      expect(showToastMock).toHaveBeenCalledWith(
+        expect.stringContaining("still needs setup"),
+        expect.anything(),
+      ),
     );
     expect(showToastMock).not.toHaveBeenCalledWith(expect.stringContaining("is ready on"));
     expect(onDone).not.toHaveBeenCalled();
@@ -236,16 +233,14 @@ describe("HarnessCredentialForm", () => {
     expect(keyInput.value).toBe("");
   });
 
-  it("surfaces a sticky error toast when the write is rejected", () => {
+  it("surfaces a sticky error toast when the write is rejected", async () => {
     // A backend-rejected write (e.g. a malformed gateway base_url the host
     // bounces as a 502) rejects the mutation. The form must report the failure
     // via the onError toast — kept sticky (duration 0) so it isn't missed — and
     // must NOT claim ready or close.
-    mutateMock.mockImplementation((_input, opts?: { onError?: (e: Error) => void }) =>
-      opts?.onError?.(
-        new Error(
-          "host credential write failed: a gateway base_url must start with http:// or https://",
-        ),
+    mutateMock.mockRejectedValue(
+      new Error(
+        "host credential write failed: a gateway base_url must start with http:// or https://",
       ),
     );
     const onDone = vi.fn();
@@ -255,13 +250,52 @@ describe("HarnessCredentialForm", () => {
     fireEvent.change(urlInput, { target: { value: "ftp://nope" } });
     fireEvent.change(keyInput, { target: { value: "tok" } });
     fireEvent.submit(gateway);
-    expect(showToastMock).toHaveBeenCalledWith(
-      expect.stringContaining("Couldn't save the credential"),
-      expect.objectContaining({ duration: 0 }),
+    await waitFor(() =>
+      expect(showToastMock).toHaveBeenCalledWith(
+        expect.stringContaining("Couldn't save the credential"),
+        expect.objectContaining({ duration: 0 }),
+      ),
     );
     expect(showToastMock).not.toHaveBeenCalledWith(expect.stringContaining("is ready on"));
     expect(onDone).not.toHaveBeenCalled();
   });
+
+  it.each(["ready", "needs-auth", "rejected"])(
+    "reports one pending interval for a %s credential write",
+    async (outcome) => {
+      const onPendingChange = vi.fn();
+      const onDone = vi.fn();
+      let settle!: () => void;
+      mutateMock.mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            settle = () => {
+              if (outcome === "rejected") reject(new Error("Write failed"));
+              else resolve({ configured_harnesses: { pi: outcome === "ready" || outcome } });
+            };
+          }),
+      );
+      render(
+        <HarnessCredentialForm
+          harness="pi"
+          host={HOST}
+          command={null}
+          onPendingChange={onPendingChange}
+          onDone={onDone}
+        />,
+      );
+      const key = screen.getByLabelText("API key");
+      fireEvent.change(key, { target: { value: "test-key" } });
+      fireEvent.submit(key.closest("form")!);
+      fireEvent.submit(key.closest("form")!);
+      expect(mutateMock).toHaveBeenCalledOnce();
+      expect(onPendingChange.mock.calls).toEqual([[true]]);
+      settle();
+      await waitFor(() => expect(onPendingChange.mock.calls).toEqual([[true], [false]]));
+      expect(onDone).toHaveBeenCalledTimes(outcome === "ready" ? 1 : 0);
+      expect(key).toHaveValue(outcome === "rejected" ? "test-key" : "");
+    },
+  );
 
   it("does not re-submit on Enter while a write is in flight", () => {
     // The Save button is disabled during a write, but the input isn't — pressing
@@ -278,17 +312,13 @@ describe("HarnessCredentialForm", () => {
   });
 
   // TRIUNE-FULL-AUDIT-8d1366647bb222
-  it.skip("uses the friendly label (not the raw harness id) in the ready toast", () => {
+  it.skip("uses the friendly label (not the raw harness id) in the ready toast", async () => {
     // The dialog passes a display name ("Codex") while the harness id is the
     // canonical "codex-native" (what readiness is keyed on). The toast must read
     // "Codex is ready", never "codex-native is ready" — the id is plumbing.
-    mutateMock.mockImplementation((_input, opts?: { onSuccess?: (r: unknown) => void }) =>
-      opts?.onSuccess?.({
-        object: "harness_credential",
-        harness: "codex-native",
-        configured_harnesses: { "codex-native": true },
-      }),
-    );
+    mutateMock.mockResolvedValue({
+      configured_harnesses: { "codex-native": true },
+    });
     render(
       <HarnessCredentialForm
         harness="codex-native"
@@ -300,7 +330,9 @@ describe("HarnessCredentialForm", () => {
     );
     fireEvent.change(screen.getByTestId("harness-credential-key"), { target: { value: "sk-x" } });
     fireEvent.click(screen.getByTestId("harness-credential-save"));
-    expect(showToastMock).toHaveBeenCalledWith("Codex is ready on corey-laptop.");
+    await waitFor(() =>
+      expect(showToastMock).toHaveBeenCalledWith("Codex is ready on corey-laptop."),
+    );
     expect(showToastMock).not.toHaveBeenCalledWith(expect.stringContaining("codex-native"));
   });
 

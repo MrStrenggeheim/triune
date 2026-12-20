@@ -2,6 +2,7 @@
 "use client";
 
 import { ButtonTooltip, buttonLabel } from "@/components/ui/tooltip";
+import { Button } from "@/components/ui/button";
 
 import * as React from "react";
 import * as SelectPrimitive from "radix-ui/select";
@@ -78,10 +79,36 @@ const SelectTrigger = React.forwardRef<
   React.ElementRef<typeof SelectPrimitive.Trigger>,
   React.ComponentPropsWithoutRef<typeof SelectPrimitive.Trigger> & {
     size?: "sm" | "default";
+    variant?: "field" | "ghost";
   }
->(function SelectTrigger({ className, size = "default", children, title, ...props }, ref) {
+>(function SelectTrigger(
+  { className, size = "default", variant = "field", children, title, ...props },
+  ref,
+) {
   const open = React.useContext(SelectOpenContext);
   const triggerRef = usePopupTriggerRef(ref);
+  if (variant === "ghost") {
+    return (
+      <SelectPrimitive.Trigger ref={triggerRef} data-slot="select-trigger" {...props} asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          menuFeedback="composer"
+          size="sm"
+          title={title}
+          className={cn(
+            "h-8 w-fit min-w-0 max-w-full shrink gap-1.5 rounded-lg border-0 px-2 md:h-7 *:data-[slot=select-value]:truncate",
+            className,
+          )}
+        >
+          {children}
+          <SelectPrimitive.Icon asChild>
+            <ChevronDownIcon data-icon-size="12" className="size-3 shrink-0 opacity-60" />
+          </SelectPrimitive.Icon>
+        </Button>
+      </SelectPrimitive.Trigger>
+    );
+  }
   return (
     <ButtonTooltip
       label={props["aria-label"] ?? title ?? buttonLabel(children)}

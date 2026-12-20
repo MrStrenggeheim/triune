@@ -1,4 +1,6 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+// Modified for Triune.
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   DefaultAgentControl,
@@ -59,6 +61,33 @@ function AgentSettings({ configured = true }: { configured?: boolean }) {
   });
   return <DefaultAgentControl defaults={defaults} />;
 }
+
+it.each(["New sessions use", "Default model"])(
+  "returns focus to %s on Escape without changing defaults",
+  async (label) => {
+    const user = userEvent.setup();
+    render(
+      label === "New sessions use" ? (
+        <AgentSettings />
+      ) : (
+        <DefaultModelSettings harness="codex-native" hostId="host-a" />
+      ),
+    );
+    const trigger = screen.getByRole("combobox", { name: label });
+    act(() => trigger.focus());
+    await user.keyboard("{ArrowDown}");
+    const choices = await screen.findAllByRole("option");
+    await user.keyboard("{Home}");
+    await waitFor(() => expect(choices[0]).toHaveFocus());
+    await user.keyboard("{ArrowDown}");
+    await waitFor(() => expect(choices[1]).toHaveFocus());
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(readDefaultAgentId()).toBeNull();
+    expect(readDefaultModel("codex-native")).toBeUndefined();
+  },
+);
 
 it("keeps a saved custom agent identifiable until a harness or Last used replaces it", async () => {
   writeLastAgentId("agent-a");

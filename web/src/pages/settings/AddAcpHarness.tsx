@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowLeftIcon, PlusIcon, TerminalIcon } from "lucide-react";
+import { PlusIcon, TerminalIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -21,15 +21,15 @@ const suggestions = [
   { name: "OpenClaw", command: "openclaw acp", aliases: [] },
 ];
 
-interface Preset {
+export interface AcpPreset {
   name: string;
   command: string;
 }
-interface OptionsProps {
-  query: string;
+interface RegistrationProps {
+  preset: AcpPreset;
   existingHarnessIds: readonly string[];
   hostName: string;
-  onRefresh: () => void;
+  onRefresh?: () => void;
 }
 
 // Match onboarding.acp_auth.slugify for the preview. The CLI checks the local registry.
@@ -43,10 +43,17 @@ function slugify(name: string) {
   );
 }
 
-export function AcpHarnessOptions({ query, ...props }: OptionsProps) {
-  const [preset, setPreset] = useState<Preset | null>(null);
+export function AcpHarnessOptions({
+  query,
+  existingHarnessIds,
+  onSelect,
+}: {
+  query: string;
+  existingHarnessIds: readonly string[];
+  onSelect: (preset: AcpPreset) => void;
+}) {
   const existing = new Set(
-    props.existingHarnessIds.map((id) => id.replace(/^acp:/, "").replace(/-native$/, "")),
+    existingHarnessIds.map((id) => id.replace(/^acp:/, "").replace(/-native$/, "")),
   );
   const matches = suggestions.filter(({ name, command, aliases }) => {
     if ([slugify(name), ...aliases].some((id) => existing.has(id))) return false;
@@ -55,19 +62,6 @@ export function AcpHarnessOptions({ query, ...props }: OptionsProps) {
     );
   });
 
-  if (preset) {
-    return (
-      <section
-        className="flex min-w-0 flex-col gap-3 border-t border-border py-3"
-        aria-label="Custom ACP"
-      >
-        <Button size="sm" variant="ghost" className="self-start" onClick={() => setPreset(null)}>
-          <ArrowLeftIcon aria-hidden /> ACP agents
-        </Button>
-        <AddAcpHarness {...props} preset={preset} />
-      </section>
-    );
-  }
   return (
     <div className="divide-y divide-border border-t border-border">
       {matches.map((item) => (
@@ -85,14 +79,20 @@ export function AcpHarnessOptions({ query, ...props }: OptionsProps) {
             size="sm"
             variant="secondary"
             aria-label={`Set up ${item.name}`}
-            onClick={() => setPreset(item)}
+            data-harness-choice={`suggestion:${item.name}`}
+            onClick={() => onSelect(item)}
           >
             Set up
           </Button>
         </div>
       ))}
       <div className="py-3">
-        <Button size="sm" variant="ghost" onClick={() => setPreset({ name: "", command: "" })}>
+        <Button
+          size="sm"
+          variant="ghost"
+          data-harness-choice="custom"
+          onClick={() => onSelect({ name: "", command: "" })}
+        >
           <PlusIcon aria-hidden /> Add custom ACP
         </Button>
       </div>
@@ -100,12 +100,12 @@ export function AcpHarnessOptions({ query, ...props }: OptionsProps) {
   );
 }
 
-function AddAcpHarness({
+export function AddAcpHarness({
   preset,
   hostName,
   existingHarnessIds,
   onRefresh,
-}: Omit<OptionsProps, "query" | "onRefresh"> & { preset: Preset; onRefresh?: () => void }) {
+}: RegistrationProps) {
   const [name, setName] = useState(preset.name);
   const [command, setCommand] = useState(preset.command);
   const [model, setModel] = useState("");
@@ -155,7 +155,6 @@ function AddAcpHarness({
       <label className="space-y-1">
         Agent name
         <Input
-          autoFocus={!!onRefresh}
           readOnly={!onRefresh}
           value={name}
           onChange={(event) => setName(event.target.value)}

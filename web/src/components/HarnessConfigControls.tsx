@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { type ReactNode, useState } from "react";
 
 import {
@@ -72,6 +73,7 @@ export function RoutingModelSelect({
   activeModelId,
   contentClassName,
   triggerClassName,
+  triggerVariant,
   componentId,
   children,
 }: {
@@ -86,6 +88,7 @@ export function RoutingModelSelect({
   contentClassName?: string;
   // Extra classes for the trigger, e.g. a caller that wants a smaller font.
   triggerClassName?: string;
+  triggerVariant?: "field" | "ghost";
   // Opt-in analytics id. Model values are a bounded catalog + the "smart"/
   // "default" sentinels, so the value is reported (valueHasNoPii) for pattern
   // analysis of model choice.
@@ -96,7 +99,8 @@ export function RoutingModelSelect({
     // valueHasNoPii assumes a bounded catalog; drop it if reused for typed values.
     <Select value={value} onValueChange={onValueChange} componentId={componentId} valueHasNoPii>
       <SelectTrigger
-        className={cn("w-full", triggerClassName)}
+        variant={triggerVariant}
+        className={cn(triggerVariant !== "ghost" && "w-full", triggerClassName)}
         data-testid={testId}
         aria-label={ariaLabel}
       >
