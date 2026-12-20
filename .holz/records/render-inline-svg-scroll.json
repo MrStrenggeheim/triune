@@ -1,0 +1,19 @@
+{
+  "id": "render-inline-svg-scroll",
+  "type": "scenario",
+  "title": "Release the inline SVG scrollbar when the figure fits",
+  "source": "Owner instruction, 2026-12-20, Audio Boundary Cue Selection, private preview baseline bb96ed6f2.",
+  "body": "With native scrollbars enabled, scroll a completed triune-svg to the bottom. Enlarge the view and verify the image regains full width with no scroll range.",
+  "files": [
+    "web/src/artifacts/inlineSvg.ts",
+    "web/src/artifacts/artifactDocument.ts",
+    "web/src/artifacts/ArtifactFrame.tsx",
+    "web/src/artifacts/inlinePreviewBoundary.ts",
+    "tests/browser_ui/chat/test_inline_svg_scroll.py"
+  ],
+  "command": [
+    "heavy-job", "--", ".venv/bin/python", "-m", "pytest", "-q", "--browser-ui-skip-build",
+    "tests/browser_ui/chat/test_inline_svg_scroll.py::test_inline_svg_releases_scrollbar_when_it_fits"
+  ],
+  "links": ["triune-overflow-scrollbars"]
+}

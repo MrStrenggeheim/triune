@@ -3,9 +3,16 @@
   "type": "rule",
   "title": "Overflow scrollbars, hidden tracks and tab fade",
   "status": "active",
-  "scope": "Overflowing surfaces, composer, tabs, Sidebar navigation, TurnRail, and command palette, preserving keyboard focus.",
+  "scope": "Overflowing surfaces, completed inline SVGs, composer, tabs, Sidebar navigation, TurnRail, and command palette, preserving keyboard focus.",
+  "aliases": ["triune-svg", "inline SVG scrollbar"],
   "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L276-L278",
+  "exceptions": [
+    "Completed inline SVGs use a native scrollbar only for real overflow. Keep the visible chat height limit, allow scrolling to the bottom without clipping and release the gutter when the image fits."
+  ],
+  "files": ["web/src/artifacts/inlineSvg.ts", "web/src/artifacts/artifactDocument.ts"],
+  "check": {"kind": "scenario", "id": "render-inline-svg-scroll"},
   "links": [
+    "render-inline-svg-scroll",
     "triune-control-tokens",
     "triune-tooltips-scroll-surfaces"
   ],

@@ -47,5 +47,7 @@ html,body{margin:0;background:transparent}
 .svg-preview[data-theme="dark"]{color-scheme:dark}
 .svg-preview img{display:block;max-width:100%;height:auto;margin-inline:auto}
 .svg-preview img.svg-fluid{width:100%}
-</style></head><body><main class="ta-root svg-preview"><img${fullWidth ? ' class="svg-fluid"' : ""} src="${source}" alt="${alt}"></main></body></html>`;
+.svg-preview[data-fit]{width:100vw}
+.svg-preview[data-fit] img{max-height:round(down,var(--ta-max-body-height),1px);object-fit:contain}
+</style></head><body><main class="ta-root svg-preview" data-ta-inline-svg><img${fullWidth ? ' class="svg-fluid"' : ""} src="${source}" alt="${alt}"></main></body></html>`;
 }

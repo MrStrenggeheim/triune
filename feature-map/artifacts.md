@@ -13,6 +13,9 @@ The client renders a complete block in the shared inline frame, without an uploa
 | `vega-lite` | A Vega-Lite JSON specification with inline data, visual encodings and optional local parameter bindings |
 | `triune-figure` | The existing version-1 shorthand described below |
 
+A completed `triune-svg` that fits the visible chat height leaves no [scrollbar or gutter](../.holz/records/triune-overflow-scrollbars.json).
+Taller inline SVGs scroll within that height so the bottom stays reachable.
+
 Use an ordinary `svg` or `json` fence to show source code.
 Mermaid, math and Markdown use their existing renderers.
 Vega-Lite plots inherit the chat font and theme, with subdued axes and a gridless, frameless plotting area by default.

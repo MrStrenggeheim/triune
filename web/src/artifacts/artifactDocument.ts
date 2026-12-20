@@ -270,6 +270,20 @@ function innerBridge(channel: string, initialState: unknown, initialActive: bool
   const ready = () => {
     document.documentElement.toggleAttribute("data-ta-inactive", !active);
     restore(initialState);
+    const image = document.querySelector("main[data-ta-inline-svg] > img");
+    if (image) {
+      // A classic scrollbar narrows the image, so reporting that height can keep an empty gutter.
+      // Measure normally first and reclaim the full viewport only when no scrolling is needed.
+      const fitImage = () => {
+        if (maximumBodyHeight === undefined) return;
+        const preview = image.parentElement;
+        preview.removeAttribute("data-fit");
+        if (image.offsetHeight <= Math.round(maximumBodyHeight)) preview.setAttribute("data-fit", "");
+      };
+      image.addEventListener("load", fitImage);
+      addEventListener("resize", fitImage);
+      addEventListener("triune-artifact:layout", fitImage);
+    }
     const reportSize = () => {
       const body = document.body;
       const style = getComputedStyle(body);

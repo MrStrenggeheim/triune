@@ -4,6 +4,7 @@ import {
   buildArtifactDocument,
   type ArtifactDocumentOptions,
 } from "./artifactDocument";
+import { renderInlineSvg } from "./inlineSvg";
 
 function innerDocument(outer: string): string {
   const match = /frame\.srcdoc = (".*?");\n  document\.body\.append/s.exec(outer);
@@ -23,6 +24,41 @@ const options: ArtifactDocumentOptions = {
 };
 
 describe("buildArtifactDocument", () => {
+  it("releases a fitting SVG from the scrollbar gutter and restores genuine overflow", () => {
+    const html = renderInlineSvg('<svg width="100%" viewBox="0 0 8 9"/>')!;
+    const inner = innerDocument(buildArtifactDocument(html, options));
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    try {
+      const sandbox = frame.contentWindow as Window & typeof globalThis;
+      const doc = sandbox.document;
+      doc.documentElement.innerHTML = inner;
+      const image = doc.querySelector("img")!;
+      const preview = image.parentElement!;
+      Object.defineProperty(image, "offsetHeight", { get: () => 847 });
+      Object.assign(sandbox, { ResizeObserver, TextEncoder });
+      new sandbox.Function(doc.scripts[0].textContent!)();
+      sandbox.dispatchEvent(new sandbox.Event("DOMContentLoaded"));
+      const resize = (maximumBodyHeight: number) =>
+        sandbox.dispatchEvent(
+          new sandbox.MessageEvent("message", {
+            source: sandbox.parent,
+            data: { type: "triune-artifact:update", channel: options.channel, maximumBodyHeight },
+          }),
+        );
+      resize(792);
+      expect(preview.hasAttribute("data-fit")).toBe(false);
+      resize(972);
+      expect(preview.hasAttribute("data-fit")).toBe(true);
+      resize(847.2);
+      expect(preview.hasAttribute("data-fit")).toBe(true);
+      resize(792);
+      expect(preview.hasAttribute("data-fit")).toBe(false);
+    } finally {
+      frame.remove();
+    }
+  });
+
   it("builds opaque nested sandbox and deny-by-default network policies", () => {
     const outer = buildArtifactDocument("<button>Run</button>", options);
     const inner = innerDocument(outer);
