@@ -94,7 +94,7 @@ import { PageScroll } from "@/components/PageScroll";
 import { SettingsGroup } from "@/components/SettingsGroup";
 import { ServerUpdateSettings } from "./settings/ServerUpdates";
 import { SettingsLabel } from "@/components/SettingsLabel";
-import { McpRegistryConnections } from "@/components/McpRegistry";
+import { SettingsConnectorsSection } from "./settings/SettingsConnectorsSection";
 import { ThemeColorPicker } from "@/components/theme/ThemeColorPicker";
 import { CardRadioGroup } from "@/components/theme/CardRadioGroup";
 import { IconSegmentedControl } from "@/components/theme/IconSegmentedControl";
@@ -317,7 +317,7 @@ export function SettingsPage() {
   useOmnigentPageView(`settings.${section}`);
 
   const pageWrapperSettings = useMemo(() => {
-    if (section === "harnesses" || section === "custom-agents") {
+    if (section === "harnesses" || section === "custom-agents" || section === "connectors") {
       return {
         maxWidthClassName: "max-w-4xl",
         contentClassName: "px-4 md:px-8",
@@ -359,19 +359,7 @@ export function SettingsPage() {
         {section === "custom-agents" && <SettingsCustomAgentsSection />}
         {section === "git" && <GitSection />}
         {section === "integrations" && <IntegrationsSection />}
-        {section === "mcp" && (
-          <Section title="MCP">
-            {info !== "loading" && info.enabled_connections?.includes("mcp") ? (
-              <McpRegistryConnections />
-            ) : info === "loading" ? (
-              <ContentSkeleton label="Loading MCP services…" />
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                MCP services are not configured on this server.
-              </p>
-            )}
-          </Section>
-        )}
+        {section === "connectors" && <SettingsConnectorsSection />}
         {section === "shortcuts" && <ShortcutsSection />}
         {section === "import" && <ImportSection />}
         {section === "account" && hasAuthSession && <AccountSection />}

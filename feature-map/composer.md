@@ -404,7 +404,7 @@ and steers messages while the agent is busy.
   resumes after the first input is delivered.
 - Select a Codex host and workspace, then type `$<skill-name>` and select the
   namespaced plugin suggestion before starting the session.
-- Open **MCPs** in the workspace bar above the composer (the plug icon when space is tight), then turn
+- Open **MCPs** beside the workspace picker in the composer (the plug icon when space is tight), then turn
   services on or off in **Tools for this session** before launching on a host or
   sandbox. Turning a service off keeps its account connected. Explicit selections
   are remembered for new sessions in this browser; an unsent draft takes precedence.
@@ -413,7 +413,7 @@ and steers messages while the agent is busy.
   MCPs. The error itself leaves preferences intact.
 - Turn on an unconnected OAuth service to open its sign-in popup. Complete sign-in
   to select it; for Databricks, first enter the workspace URL and choose
-  **Connect workspace**. Bearer-token services require **Manage MCP accounts**
+  **Connect workspace**. Bearer-token services require **Manage connectors**
   before selection. Use **Reconnect** if a selected service loses its connection.
 - Dictate with the microphone button or ⌘/Ctrl+Alt+V before the first send.
 - Open the agent picker's custom agents, then Create custom agent → Import

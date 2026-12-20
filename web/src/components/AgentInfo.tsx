@@ -1,5 +1,6 @@
 // Modified for Triune; inherited notices remain applicable.
 import { McpRegistryPicker } from "@/components/McpRegistry";
+import { connectorRequiresAuth, useConnectors } from "@/lib/connectors";
 // Agent info surface: the MCP-server and policy badges, and the
 // header info-icon popover that displays them.
 
@@ -739,6 +740,13 @@ function validateMcpForm(form: McpFormState): string | null {
     if (!url.startsWith("http://") && !url.startsWith("https://")) {
       return "URL must start with http:// or https://.";
     }
+    if (
+      !form.originalName &&
+      connectorRequiresAuth(url) &&
+      !form.headers.some((h) => h.key.trim().toLowerCase() === "authorization" && h.value.trim())
+    ) {
+      return "Add an Authorization header.";
+    }
   }
   if (form.transport === "stdio" && !form.command.trim()) {
     return "Command is required.";
@@ -768,10 +776,23 @@ function McpServerManagerDialog({
   const info = useServerInfo();
   const registryEnabled = info !== "loading" && info.enabled_connections?.includes("mcp");
   const [showCustom, setShowCustom] = useState(false);
+  const customVisible = !registryEnabled || showCustom;
+  const connectors = useConnectors(open && customEditable && customVisible);
   const listedServers = servers.filter(
     (server) => !registryEnabled || server.transport !== "registry",
   );
   const [form, setForm] = useState<McpFormState>(EMPTY_MCP_FORM);
+  // Never transfer edited values or private headers to a different endpoint.
+  const preset = connectors.data?.find(
+    (item) => item.name === form.name && item.url === form.url && item.title === form.description,
+  );
+  const canChoosePreset =
+    form === EMPTY_MCP_FORM ||
+    (preset &&
+      form.transport === "http" &&
+      !form.headers.length &&
+      !form.command &&
+      !form.argsText);
   const [formError, setFormError] = useState<string | null>(null);
   const createServer = useCreateMcpServer(sessionId);
   const updateServer = useUpdateMcpServer(sessionId);
@@ -873,7 +894,7 @@ function McpServerManagerDialog({
             {listedServers.length > 0 && ` (${listedServers.length})`}
           </Button>
         )}
-        {(!registryEnabled || showCustom) && (
+        {customVisible && (
           <div
             className={`grid gap-4 pt-1 ${customEditable ? "md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]" : ""}`}
           >
@@ -947,6 +968,63 @@ function McpServerManagerDialog({
               className={customEditable ? "flex min-w-0 flex-col gap-2" : "hidden"}
             >
               <SectionLabel>{form.originalName ? "Edit Server" : "New Server"}</SectionLabel>
+              {customEditable && !form.originalName && (
+                <>
+                  {connectors.error && (
+                    <p role="alert" className="text-sm text-destructive">
+                      Couldn’t load saved connectors.{" "}
+                      <Button
+                        type="button"
+                        variant="link"
+                        size="sm"
+                        onClick={() => void connectors.refetch()}
+                      >
+                        Retry
+                      </Button>
+                    </p>
+                  )}
+                  {connectors.isLoading && (
+                    <ContentSkeleton label="Loading saved connectors…" rows={1} />
+                  )}
+                  {!!connectors.data?.length && (
+                    <label className="flex min-w-0 flex-col gap-1 text-sm text-muted-foreground">
+                      Saved connector
+                      <select
+                        className="h-8 w-full min-w-0 truncate rounded-lg border border-input bg-background pr-6 pl-2 text-ui text-foreground"
+                        disabled={!canChoosePreset || saving}
+                        value={preset?.name ?? ""}
+                        onChange={(event) => {
+                          const item = connectors.data?.find(
+                            (row) => row.name === event.target.value,
+                          );
+                          resetForm();
+                          if (item) {
+                            setForm({
+                              ...EMPTY_MCP_FORM,
+                              name: item.name,
+                              url: item.url,
+                              description: item.title,
+                            });
+                          }
+                        }}
+                      >
+                        <option value="">
+                          {canChoosePreset ? "Enter manually" : "Clear form to choose"}
+                        </option>
+                        {connectors.data.map((item) => {
+                          const taken = servers.some((server) => server.name === item.name);
+                          return (
+                            <option key={item.name} value={item.name} disabled={taken}>
+                              {item.title}
+                              {taken ? " (name in use)" : ""}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </label>
+                  )}
+                </>
+              )}
               <label className="flex flex-col gap-1 text-sm text-muted-foreground">
                 Name
                 <Input
@@ -982,6 +1060,12 @@ function McpServerManagerDialog({
                       placeholder="https://example.com/sse"
                     />
                   </label>
+                  {!form.originalName && connectorRequiresAuth(form.url.trim()) && (
+                    <p className="text-sm text-muted-foreground">
+                      This server requires an Authorization header. Interactive sign-in is
+                      unavailable here.
+                    </p>
+                  )}
                   <div className="flex flex-col gap-1">
                     <div className="flex items-center justify-between text-sm text-muted-foreground">
                       <span>Headers</span>
@@ -1015,6 +1099,8 @@ function McpServerManagerDialog({
                         />
                         <Input
                           value={header.value}
+                          type="password"
+                          autoComplete="off"
                           onChange={(e) =>
                             setForm((prev) => {
                               const headers = [...prev.headers];

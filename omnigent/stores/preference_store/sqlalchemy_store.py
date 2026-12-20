@@ -3,6 +3,8 @@
 A namespace row serializes writers.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import base64
@@ -27,6 +29,7 @@ from omnigent.db.utils import (
     run_write_transaction,
 )
 from omnigent.errors import ErrorCode, OmnigentError
+from omnigent.mcp_presets import McpPreset, McpPresets
 from omnigent.preference_sync import (
     MAX_CONFLICTS,
     MAX_KEYS,
@@ -47,6 +50,7 @@ from omnigent.server.auth import RESERVED_USER_LOCAL
 _PREFIX = "shared.v1."
 _META = _PREFIX + "meta"
 _CONFIGURATION = "configuration.v1"
+_MCP_PRESETS = "mcp-presets.v1"
 _VALUE = _PREFIX + "value."
 _RECEIPT = _PREFIX + "receipt."
 _CONFLICT = _PREFIX + "conflict."
@@ -358,6 +362,33 @@ class SqlAlchemyPreferenceStore:
         )
         assert raw is not None
         return _decode(raw, type(initial))
+
+    def read_mcp_presets(self, *, user_id: str | None) -> McpPresets:
+        with self._session("read_mcp_presets") as session:
+            raw = session.scalar(
+                select(type_coerce(SqlPreference.value, LargeBinary)).where(
+                    *self._scope(user_id), SqlPreference.key == _MCP_PRESETS
+                )
+            )
+        return McpPresets() if raw is None else _decode(raw, McpPresets)
+
+    def set_mcp_preset(self, name: str, preset: McpPreset | None, *, user_id: str | None) -> None:
+        def write(session: Session) -> None:
+            require_active_account(session, user_id)
+            current = self._lock_record(session, user_id, _MCP_PRESETS, McpPresets())
+            by_name = {item.name: item for item in current.presets}
+            if preset is None:
+                by_name.pop(name, None)
+            else:
+                by_name[name] = preset
+            saved = McpPresets(presets=sorted(by_name.values(), key=lambda p: p.title.casefold()))
+            session.execute(
+                update(SqlPreference)
+                .where(*self._scope(user_id), SqlPreference.key == _MCP_PRESETS)
+                .values(value=_serialize(saved))
+            )
+
+        run_write_transaction(self._write_session, "set_mcp_preset", write)
 
     def read_configuration(self, *, user_id: str | None) -> ConfigurationSnapshot:
         with self._session("read_configuration_profile") as session:

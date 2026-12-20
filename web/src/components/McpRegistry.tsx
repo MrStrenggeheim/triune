@@ -11,8 +11,11 @@ import { withBasePath } from "@/lib/basePath";
 import { registryRequest, type RegistryService } from "@/lib/mcpRegistry";
 import { cn } from "@/lib/utils";
 
-export function McpRegistryConnections() {
-  const { services, error, loading, refresh } = useMcpRegistryCatalog();
+export function McpRegistryConnections({
+  catalog,
+}: { catalog?: ReturnType<typeof useMcpRegistryCatalog> } = {}) {
+  const fallback = useMcpRegistryCatalog(!catalog);
+  const { services, error, loading, refresh } = catalog ?? fallback;
   const callbackFailed = [...new URLSearchParams(window.location.search)].some(
     ([key, value]) => key.startsWith("mcp-") && value === "error",
   );
@@ -21,8 +24,8 @@ export function McpRegistryConnections() {
       <div>
         <h3 className="text-sm font-medium">Managed MCP services</h3>
         <p className="text-sm text-muted-foreground">
-          Connect once, then add these tools to any session. Your accounts are reused across
-          sessions on local machines, remote hosts, and sandboxes in this workspace.
+          Choose these services from MCPs in a new chat. Supported agents can reuse your account
+          across sessions.
         </p>
       </div>
       {callbackFailed && (
@@ -77,16 +80,22 @@ function ServiceConnection({
   }
   return (
     <div className="space-y-2 rounded-md border border-border p-3">
-      <div className="flex items-center justify-between gap-2">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0 flex-[1_1_15rem] wrap-anywhere">
           <p className="text-sm font-medium">{service.title}</p>
           <p className="text-sm text-muted-foreground">{service.description}</p>
         </div>
         <span className="text-xs text-muted-foreground">
-          {service.connected ? "Connected" : "Not connected"}
+          {service.auth === "none"
+            ? "No sign-in required"
+            : service.connected
+              ? "Connected"
+              : "Not connected"}
         </span>
       </div>
-      <p className="text-xs text-muted-foreground">Available tools: {service.tools.join(", ")}</p>
+      <p className="text-xs wrap-anywhere text-muted-foreground">
+        Available tools: {service.tools.join(", ")}
+      </p>
       <div className="flex flex-wrap gap-2">
         {service.auth === "bearer" && (
           <Button size="sm" variant="outline" disabled={busy} onClick={() => setEditing(!editing)}>
@@ -271,11 +280,13 @@ export function McpRegistryPicker({
                         ? "A custom server already uses this name"
                         : authorizing === service.id
                           ? "Authorizing…"
-                          : service.connected
-                            ? "Connected"
-                            : tokenNeeded
-                              ? "Connect your account in settings"
-                              : "Needs sign-in"}
+                          : service.auth === "none"
+                            ? "No sign-in required"
+                            : service.connected
+                              ? "Connected"
+                              : tokenNeeded
+                                ? "Connect your account in settings"
+                                : "Needs sign-in"}
                     </span>
                   </span>
                 </span>
@@ -354,11 +365,11 @@ export function McpRegistryPicker({
       </ul>
       <a
         className="shrink-0 border-t border-border px-3 py-2.5 text-xs text-muted-foreground hover:text-foreground hover:underline"
-        href={withBasePath("/settings/mcp")}
+        href={withBasePath("/settings/connectors")}
         target="_blank"
         rel="noopener noreferrer"
       >
-        Manage MCP accounts
+        Manage connectors
       </a>
     </div>
   );

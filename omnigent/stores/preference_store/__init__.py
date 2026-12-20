@@ -1,8 +1,11 @@
 """Authenticated workspace preference persistence contract."""
 
+# Modified for Triune.
+
 from typing import Protocol
 
 from omnigent.configuration_profile import ConfigurationSave, ConfigurationSnapshot
+from omnigent.mcp_presets import McpPreset, McpPresets
 from omnigent.preference_sync import (
     PREFERENCE_PAGE_SIZE,
     PreferenceMutation,
@@ -10,6 +13,14 @@ from omnigent.preference_sync import (
     PreferencePage,
     PreferenceResult,
 )
+
+
+class McpPresetStore(Protocol):
+    def read_mcp_presets(self, *, user_id: str | None) -> McpPresets: ...
+
+    def set_mcp_preset(
+        self, name: str, preset: McpPreset | None, *, user_id: str | None
+    ) -> None: ...
 
 
 class PreferenceStore(Protocol):

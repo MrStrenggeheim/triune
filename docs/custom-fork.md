@@ -475,6 +475,15 @@ Open Usage for provider limits, resets and session totals, or the composer ring 
 Interactive popup surfaces use opaque theme colors so their text and controls remain readable in dark mobile views.
 Information retains agent/session details, MCP controls, policies and version diagnostics.
 
+## Connector catalog
+
+[Settings → Connectors](../feature-map/preferences.md#connectors) keeps personal HTTPS MCP endpoints separate from administrator-managed services.
+Personal entries store a name, title and endpoint per workspace and user.
+Adding a catalog entry never contacts the endpoint or grants access.
+Editable session agents can copy a saved entry into their MCP configuration.
+Native agents use the [managed gateway](../designs/MCP_REGISTRY_GATEWAY.md) for per-chat selection.
+The existing `/settings/mcp` route also opens Connectors.
+
 ## Iteration6 source status
 
 Iteration6 activated as `0.20.0-9dc3656856a6` from `9dc3656856a63f341c77311c267285f5ba370236` on 2026-11-16 at 23:10:34 UTC.

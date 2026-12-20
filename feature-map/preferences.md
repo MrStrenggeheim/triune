@@ -315,3 +315,21 @@ observed results, any mocked services, and remaining entry-point gaps.
 - On Unix, the pinned FileLock leaves an empty `config.yaml.import.lock` after
   release. Its presence does not mean an import is still running. Leave it in
   place so concurrent import processes coordinate on the same lock file.
+
+## Connectors
+
+Open Settings → Connectors on desktop or mobile, even on a server without managed services.
+Open Add and search for an official provider or choose a custom HTTPS MCP server.
+Check the provider's authentication instructions before saving.
+Reopen Settings and confirm the saved entry survives a reload.
+Change a custom endpoint and remove the entry when finished.
+Check that a URL containing credentials or a query cannot be saved.
+
+On a server with managed services, test tool discovery separately.
+Choose an available service under MCPs in a new chat.
+Verify the tools in the launched session before relying on them.
+
+In an editable session, open Agent info → Manage MCP servers and choose a saved connector under custom servers.
+Review its endpoint, supply any required headers, save and restart the session.
+Editing or deleting a saved entry leaves existing session copies unchanged.
+Native sessions only offer managed services through this dialog.

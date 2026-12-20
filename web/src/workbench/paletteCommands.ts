@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { CalendarClockIcon, FolderKanbanIcon, SearchIcon, type LucideIcon } from "lucide-react";
 import type { ActionCommand } from "@/shell/contextSearch/actions";
 import { settingsNavGroups } from "@/shell/settingsNav";
@@ -21,7 +22,7 @@ const settingsKeywords: Record<string, string[]> = {
   harnesses: ["agents", "models", "machines", "hosts", "plugins"],
   "custom-agents": ["agents", "install", "create agent"],
   integrations: ["integrations", "connections", "credentials", "providers"],
-  mcp: ["integrations", "tools", "servers", "connections"],
+  connectors: ["mcp", "integrations", "tools", "servers", "connections"],
   git: ["github", "gitlab", "azure", "repositories"],
   account: ["account", "profile", "password", "sign out"],
   import: ["import", "history", "sessions"],
@@ -53,7 +54,6 @@ export function paletteWorkflowActions({
     isSingleUserMode(info),
     connections.some((provider) => provider !== "mcp"),
     customAgentsSettingsEnabled(info),
-    connections.includes("mcp"),
   );
   const result: ActionCommand[] = groups.flatMap((group) =>
     group.items

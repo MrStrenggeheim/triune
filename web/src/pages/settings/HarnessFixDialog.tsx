@@ -63,21 +63,18 @@ type Phase = "check" | "install" | "progress" | "manual" | "setup" | "login" | "
 export function HarnessSetupHeader({
   title,
   onBack,
+  backLabel = "Back to harnesses",
   busy = false,
 }: {
   title: string;
   onBack?: () => void;
+  backLabel?: string;
   busy?: boolean;
 }) {
   return (
     <DialogHeader className="shrink-0 flex-row items-center gap-2 px-6 pt-6 pb-4">
       {onBack && (
-        <HeaderActionButton
-          autoFocus
-          aria-label="Back to harnesses"
-          disabled={busy}
-          onClick={onBack}
-        >
+        <HeaderActionButton autoFocus aria-label={backLabel} disabled={busy} onClick={onBack}>
           <ArrowLeftIcon aria-hidden />
         </HeaderActionButton>
       )}

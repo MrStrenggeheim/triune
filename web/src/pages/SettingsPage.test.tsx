@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { Conversation } from "@/hooks/useConversations";
 import { useAvailableAgents } from "@/hooks/useAvailableAgents";
+import { listMcpPresets, saveMcpPreset, deleteMcpPreset } from "@/lib/mcpPresets";
 import {
   DEFAULT_AGENT_STORAGE_KEY,
   readDefaultAgentId,
@@ -242,6 +243,14 @@ vi.mock("@/pages/PoliciesPage", () => ({
 vi.mock("@/components/McpRegistry", () => ({
   McpRegistryConnections: () => <div>mcp-accounts-stub</div>,
 }));
+vi.mock("@/lib/mcpPresets", () => ({
+  listMcpPresets: vi.fn(),
+  saveMcpPreset: vi.fn(),
+  deleteMcpPreset: vi.fn(),
+}));
+vi.mock("@/lib/mcpRegistry", () => ({
+  registryRequest: vi.fn(async () => ({ data: [{ id: "context7" }] })),
+}));
 
 import { SettingsPage } from "./SettingsPage";
 import { DefaultAgentControl, useHarnessDefaults } from "./settings/DefaultModelSettings";
@@ -358,18 +367,84 @@ describe("Import sessions", () => {
 });
 
 describe("MCP settings", () => {
+  beforeEach(() => {
+    vi.mocked(listMcpPresets).mockResolvedValue([]);
+    vi.mocked(saveMcpPreset).mockReset();
+  });
+
+  it("keeps search and focus on Back, shows authorization instructions and saves only an endpoint", async () => {
+    mocks.enabledConnections = ["mcp"];
+    renderPage("/settings/connectors");
+    const user = userEvent.setup();
+    const add = screen.getByRole("button", { name: "Add" });
+    await waitFor(() => expect(add).toBeEnabled());
+    await user.click(add);
+    expect(screen.queryByRole("button", { name: "Set up Context7" })).toBeNull();
+    await user.type(screen.getByRole("searchbox"), "slides");
+    await user.click(screen.getByRole("button", { name: "Set up Google Slides" }));
+    expect(screen.getByRole("link", { name: "Google Slides setup guide" })).toHaveAttribute(
+      "href",
+      expect.stringContaining("developers.google.com"),
+    );
+    await user.click(screen.getByRole("button", { name: "Back to connectors" }));
+    expect(screen.getByRole("searchbox")).toHaveValue("slides");
+    const choice = screen.getByRole("button", { name: "Set up Google Slides" });
+    expect(choice).toHaveFocus();
+    await user.click(choice);
+    const slides = {
+      name: "google-slides",
+      title: "Google Slides",
+      url: "https://slidesmcp.googleapis.com/mcp/v1",
+    };
+    vi.mocked(listMcpPresets).mockResolvedValue([slides]);
+    await user.click(screen.getByRole("button", { name: "Save connector" }));
+    expect(await screen.findByText("Requires authorization")).toBeInTheDocument();
+    expect(saveMcpPreset).toHaveBeenCalledWith(slides);
+  });
+
+  it("recovers a failed custom save, edits the URL and requires confirmation to remove", async () => {
+    renderPage("/settings/connectors");
+    const user = userEvent.setup();
+    const add = screen.getByRole("button", { name: "Add" });
+    await waitFor(() => expect(add).toBeEnabled());
+    await user.click(add);
+    await user.click(screen.getByRole("button", { name: "Add custom connector" }));
+    const saved = { name: "work-docs", title: "Work Docs", url: "https://docs.example.org/mcp" };
+    await user.type(screen.getByLabelText("Name"), saved.title);
+    await user.type(screen.getByLabelText("MCP server URL"), saved.url);
+    vi.mocked(saveMcpPreset).mockRejectedValueOnce(new Error("Service unavailable"));
+    await user.click(screen.getByRole("button", { name: "Save connector" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Service unavailable");
+    expect(screen.getByLabelText("MCP server URL")).toHaveValue(saved.url);
+    vi.mocked(listMcpPresets).mockResolvedValue([saved]);
+    await user.click(screen.getByRole("button", { name: "Save connector" }));
+    await user.click(await screen.findByRole("button", { name: "Edit Work Docs" }));
+    await user.type(screen.getByLabelText("MCP server URL"), "/v2");
+    const updated = { ...saved, url: saved.url + "/v2" };
+    vi.mocked(listMcpPresets).mockResolvedValue([updated]);
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText(updated.url)).toBeInTheDocument();
+    expect(saveMcpPreset).toHaveBeenLastCalledWith(updated);
+    await user.click(screen.getByRole("button", { name: "Edit Work Docs" }));
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+    expect(deleteMcpPreset).not.toHaveBeenCalled();
+    vi.mocked(listMcpPresets).mockResolvedValue([]);
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(screen.queryByText(updated.url)).toBeNull());
+    expect(deleteMcpPreset).toHaveBeenCalledWith(saved.name);
+  });
   // TRIUNE-FULL-AUDIT-61e8a4daca8c70
-  it.skip("renders configured MCP accounts at their own URL", () => {
+  it("keeps configured MCP accounts reachable from bookmarked URLs", () => {
     mocks.enabledConnections = ["mcp"];
     renderPage("/settings/mcp");
     expect(screen.getByText("mcp-accounts-stub")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "MCP" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Connectors" })).toBeInTheDocument();
   });
 
   // TRIUNE-FULL-AUDIT-f51f6442d4bcdf
-  it.skip("explains a deep link when MCP is not configured", () => {
-    renderPage("/settings/mcp");
-    expect(screen.getByText("MCP services are not configured on this server.")).toBeInTheDocument();
+  it("offers personal connectors when no managed registry is configured", () => {
+    renderPage("/settings/connectors");
+    expect(screen.getByRole("heading", { name: "Connectors" })).toBeInTheDocument();
     expect(screen.queryByText("mcp-accounts-stub")).not.toBeInTheDocument();
   });
 });

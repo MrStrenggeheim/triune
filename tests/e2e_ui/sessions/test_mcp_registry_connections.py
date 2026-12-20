@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Managed MCP settings routing, sign-in callbacks, and representative launch paths."""
 
 from __future__ import annotations
@@ -44,10 +45,10 @@ def test_managed_mcp_account_controls(page: Page, live_server: str) -> None:
             }
         )
 
-    callback_url = f"{live_server}/settings/mcp?mcp-tracker=connected"
+    callback_url = f"{live_server}/settings/connectors?mcp-tracker=connected"
 
     def connect(route: Route) -> None:
-        assert parse_qs(urlsplit(route.request.url).query)["return_to"] == ["/settings/mcp"]
+        assert parse_qs(urlsplit(route.request.url).query)["return_to"] == ["/settings/connectors"]
         route.fulfill(status=302, headers={"Location": callback_url})
 
     page.route("**/v1/info", info)
@@ -55,14 +56,18 @@ def test_managed_mcp_account_controls(page: Page, live_server: str) -> None:
     page.route("**/v1/connections/mcp-tracker/connect?*", connect)
     page.goto(f"{live_server}/settings/general")
     expect(page.get_by_test_id("settings-nav-integrations")).to_have_count(0)
-    page.get_by_test_id("settings-nav-mcp").click()
-    expect(page).to_have_url(f"{live_server}/settings/mcp")
+    page.get_by_test_id("settings-nav-connectors").click()
+    expect(page).to_have_url(f"{live_server}/settings/connectors")
     expect(page.get_by_role("heading", name="Managed MCP services")).to_be_visible()
     page.get_by_role("button", name="Connect", exact=True).click()
     expect(page).to_have_url(callback_url)
     expect(page.get_by_role("heading", name="Managed MCP services")).to_be_visible()
     if directory := os.environ.get("E2E_SCREENSHOT_DIR"):
         page.screenshot(path=Path(directory) / "mcp-settings.png", animations="disabled")
+    # Existing sign-in popups still return to the original address.
+    page.goto(f"{live_server}/settings/mcp?mcp-tracker=error")
+    expect(page.get_by_role("heading", name="Connectors", exact=True)).to_be_visible()
+    expect(page.get_by_text("Account connection failed. Try connecting again.")).to_be_visible()
 
 
 @pytest.mark.parametrize(
@@ -192,14 +197,11 @@ async def _drive_launch(
             await page.goto(base_url)
             await page.get_by_test_id("new-chat-landing-input").fill("Read the demo ticket")
             await async_expect(page.get_by_test_id("new-chat-landing-submit")).to_be_enabled()
-            chip = page.get_by_test_id("new-chat-landing-workspace-controls").get_by_test_id(
+            composer = page.get_by_test_id("new-chat-landing-composer")
+            chip = composer.get_by_test_id("new-chat-landing-workspace-controls").get_by_test_id(
                 "new-chat-landing-mcp-registry-chip"
             )
-            await async_expect(chip).to_be_visible()
-            chip_bounds = await chip.bounding_box()
-            composer_bounds = await page.get_by_test_id("new-chat-landing-composer").bounding_box()
-            assert chip_bounds and composer_bounds
-            assert chip_bounds["y"] + chip_bounds["height"] <= composer_bounds["y"] + 1
+            await async_expect(chip).to_be_in_viewport(ratio=1)
             await chip.click()
             toggle = page.get_by_role("switch", name="Demo work tracker")
             await toggle.click()
@@ -224,9 +226,9 @@ async def _drive_launch(
                 await async_expect(
                     page.get_by_role("heading", name="Tools for this session")
                 ).to_be_in_viewport(ratio=1)
-                await async_expect(
-                    page.get_by_role("link", name="Manage MCP accounts")
-                ).to_be_in_viewport(ratio=1)
+                manage = page.get_by_role("link", name="Manage connectors")
+                await async_expect(manage).to_be_in_viewport(ratio=1)
+                await async_expect(manage).to_have_attribute("href", "/settings/connectors")
                 if directory := os.environ.get("E2E_SCREENSHOT_DIR"):
                     await page.screenshot(
                         path=Path(directory) / "mcp-picker-overflow.png", animations="disabled"
@@ -302,11 +304,9 @@ async def _check_session_management(page, session_id: str, width: int, info: dic
     for enabled in (True, False):
         info["enabled_connections"] = ["mcp"] if enabled else []
         await page.reload()
-        if width < 768:
-            await page.get_by_role("button", name="Conversation actions", exact=True).click()
-            await page.get_by_role("menuitem", name="Agent info", exact=True).click()
-        else:
-            await page.get_by_role("button", name="Agent tools and policies").press("Enter")
+        # The sidebar has a separate Conversation actions button for each session.
+        await page.get_by_test_id("header-conversation-actions").click()
+        await page.get_by_role("menuitem", name="Agent info", exact=True).click()
         await async_expect(page.get_by_text("builtin-tools", exact=True)).to_be_visible()
         await async_expect(
             page.get_by_role("button", name="builtin-tools", exact=True)

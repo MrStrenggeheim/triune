@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { filterSearchActions } from "@/shell/contextSearch/actions";
 import { SearchIcon } from "lucide-react";
 import { expect, it, vi } from "vitest";
@@ -5,7 +6,7 @@ import { FALLBACK_SERVER_INFO } from "@/lib/capabilities";
 import { mergePaletteCommands, paletteWorkflowActions } from "./paletteCommands";
 
 // TRIUNE-FULL-AUDIT-e1930d373897cd
-it.skip("opens existing settings and automation workflows only when invoked", () => {
+it("opens existing settings and automation workflows only when invoked", () => {
   const navigate = vi.fn(),
     projects = vi.fn();
   const commands = paletteWorkflowActions({
@@ -30,7 +31,7 @@ it.skip("opens existing settings and automation workflows only when invoked", ()
     "harnesses",
     "custom-agents",
     "integrations",
-    "mcp",
+    "connectors",
     "git",
     "shortcuts",
     "import",
@@ -51,7 +52,7 @@ it.skip("opens existing settings and automation workflows only when invoked", ()
 });
 
 // TRIUNE-FULL-AUDIT-67c89504da59b2
-it.skip("uses the settings capability, identity, platform and mobile gates", () => {
+it("uses the settings capability, identity, platform and mobile gates", () => {
   const commands = paletteWorkflowActions({
     navigate: vi.fn(),
     info: { ...FALLBACK_SERVER_INFO, single_user: true },
@@ -62,6 +63,7 @@ it.skip("uses the settings capability, identity, platform and mobile gates", () 
   const ids = commands.map((command) => command.id);
   expect(ids).toContain("settings:appearance");
   expect(ids).toContain("settings:harnesses");
+  expect(ids).toContain("settings:connectors");
   for (const hidden of [
     "account",
     "custom-agents",

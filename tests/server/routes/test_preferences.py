@@ -53,6 +53,7 @@ async def test_authenticated_preference_operations(db_uri, tmp_path, monkeypatch
             *stores,
             auth_provider=provider,
             preference_store=store,
+            mcp_preset_store=store,
             preference_policy=policy,
             orchestration_preference_store=orchestration_store,
         )
@@ -65,6 +66,46 @@ async def test_authenticated_preference_operations(db_uri, tmp_path, monkeypatch
 
         orchestration_path = "/v1/preferences/session-orchestration"
         alice_headers = {} if auth_mode == "disabled" else {"X-Forwarded-Email": "alice"}
+        if auth_mode == "keyword":
+            collection = "/v1/mcp-presets"
+            path = collection + "/docs"
+            body = {"title": "Documentation", "url": "https://docs.example.test/mcp"}
+            assert (await client.get(collection)).status_code == 401
+            assert (await client.put(path, json=body)).status_code == 401
+            assert (await client.delete(path)).status_code == 401
+            for invalid in (
+                {"headers": {"Authorization": "secret"}},
+                {"url": "https://secret@docs.example.test/mcp"},
+                {"url": "https://docs.example.test/mcp?token=secret"},
+                {"url": "https://docs.example.test/mcp#secret"},
+                {"url": "http://docs.example.test/mcp"},
+                {"url": "https://docs.example.test/${secret}"},
+                {"title": "   "},
+            ):
+                rejected = await client.put(path, headers=alice_headers, json=body | invalid)
+                assert rejected.status_code == 422
+                assert "secret" not in rejected.text
+            assert (await client.put(path, headers=alice_headers, json=body)).json() == {
+                "name": "docs",
+                **body,
+            }
+            other = {"X-Forwarded-Email": "bob"}
+            assert (await client.delete(path, headers=other)).status_code == 204
+            assert (await client.get(collection, headers=other)).json() == {"presets": []}
+            with workspace_scope(17):
+                assert (await client.get(collection, headers=alice_headers)).json() == {
+                    "presets": []
+                }
+            response = await client.get(collection, headers=alice_headers)
+            assert response.headers["cache-control"] == "no-store"
+            assert response.json() == {"presets": [{"name": "docs", **body}]}
+            edited = body | {"title": "Reader"}
+            assert (await client.put(path, headers=alice_headers, json=edited)).is_success
+            assert (await client.get(collection, headers=alice_headers)).json() == {
+                "presets": [{"name": "docs", **edited}]
+            }
+            assert (await client.delete(path, headers=alice_headers)).status_code == 204
+            assert (await client.get(collection, headers=alice_headers)).json() == {"presets": []}
         app.state.feature_flags = FeatureFlags(frozenset({Feature.SESSION_ORCHESTRATION}))
         if auth_mode != "disabled":
             assert (await client.get(orchestration_path)).status_code == 401

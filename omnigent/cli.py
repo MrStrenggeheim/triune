@@ -4821,6 +4821,7 @@ def server(
         SqlAlchemyOrchestrationPreferenceStore,
     )
     from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+    from omnigent.stores.preference_store.sqlalchemy_store import SqlAlchemyPreferenceStore
     from omnigent.stores.project_store.sqlalchemy_store import SqlAlchemyProjectStore
     from omnigent.stores.scheduled_task_store.sqlalchemy_store import (
         SqlAlchemyScheduledTaskStore,
@@ -4835,11 +4836,9 @@ def server(
     scheduled_task_store = SqlAlchemyScheduledTaskStore(db_uri)
     project_store = SqlAlchemyProjectStore(db_uri)
     orchestration_preference_store = SqlAlchemyOrchestrationPreferenceStore(db_uri)
-    preference_store = None
-    if authority_id is not None:
-        from omnigent.stores.preference_store.sqlalchemy_store import SqlAlchemyPreferenceStore
-
-        preference_store = SqlAlchemyPreferenceStore(db_uri, authority_id=authority_id)
+    # Personal presets are local to this server even when shared preferences are off.
+    preset_store = SqlAlchemyPreferenceStore(db_uri, authority_id=authority_id or "local")
+    preference_store = preset_store if authority_id is not None else None
     artifact_store = _create_artifact_store(art_loc)
 
     # Initialize the runtime with store references so workflow code
@@ -5044,6 +5043,7 @@ def server(
         scheduled_task_store=scheduled_task_store,
         project_store=project_store,
         preference_store=preference_store,
+        mcp_preset_store=preset_store,
         orchestration_preference_store=orchestration_preference_store,
         auth_provider=auth_provider,
         host_store=host_store,

@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { Toaster } from "@/components/ui/sonner";
 import { toast } from "@/lib/notifications";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -27,6 +28,15 @@ beforeEach(() => {
 });
 
 describe("MCP account connections", () => {
+  it("offers discovery without implying an account connection for public services", async () => {
+    vi.mocked(registryRequest).mockResolvedValueOnce({
+      data: [{ ...service, auth: "none", connected: true }],
+    });
+    render(<McpRegistryConnections />);
+    expect(await screen.findByRole("button", { name: "Test connection" })).toBeEnabled();
+    expect(screen.queryByText("Connected")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Disconnect" })).toBeNull();
+  });
   // TRIUNE-FULL-AUDIT-1c602b2cfd3ee1
   it.skip.each(["github", "databricks"])(
     "links shared %s accounts to their provider controls",
@@ -101,9 +111,9 @@ describe("MCP service selection", () => {
       ["attached", false],
     ]);
     expect(registryRequest).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("link", { name: "Manage MCP accounts" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Manage connectors" })).toHaveAttribute(
       "href",
-      "/settings/mcp",
+      "/settings/connectors",
     );
   });
 

@@ -33,7 +33,7 @@ export type SettingsSectionId =
   | "general"
   | "git"
   | "integrations"
-  | "mcp"
+  | "connectors"
   | "shortcuts"
   | "import"
   | "account"
@@ -51,7 +51,7 @@ const SECTION_IDS: readonly SettingsSectionId[] = [
   "general",
   "git",
   "integrations",
-  "mcp",
+  "connectors",
   "shortcuts",
   "import",
   "account",
@@ -89,7 +89,6 @@ export function settingsNavGroups(
   isSingleUser = false,
   integrationsEnabled = false,
   customAgentsEnabled = false,
-  mcpEnabled = false,
 ): SettingsNavGroup[] {
   const harnesses: SettingsNavItem = {
     id: "harnesses",
@@ -99,6 +98,7 @@ export function settingsNavGroups(
   const general: SettingsNavItem[] = [
     { id: "general", label: "General", icon: SettingsIcon },
     { id: "appearance", label: "Appearance", icon: PaletteIcon },
+    { id: "connectors", label: "Connectors", icon: PlugIcon },
     { id: "git", label: "Git", icon: GitBranchIcon },
     { id: "shortcuts", label: "Keyboard shortcuts", icon: KeyboardIcon, hideOnMobile: true },
     { id: "import", label: "Import sessions", icon: DownloadIcon },
@@ -111,9 +111,6 @@ export function settingsNavGroups(
       label: "Sandbox Integrations",
       icon: BlocksIcon,
     });
-  }
-  if (mcpEnabled) {
-    general.splice(2, 0, { id: "mcp", label: "MCP", icon: PlugIcon });
   }
   const groups: SettingsNavGroup[] = [{ title: "General", items: general }];
   if (customAgentsEnabled) {
@@ -171,7 +168,8 @@ export function useSettingsRoute(): {
   const segments = useLocation().pathname.split("/").filter(Boolean);
   const idx = segments.lastIndexOf("settings");
   if (idx === -1) return { inSettings: false, section: defaultSection };
-  const next = segments[idx + 1];
+  // Keep existing OAuth callbacks and bookmarked MCP settings links working.
+  const next = segments[idx + 1] === "mcp" ? "connectors" : segments[idx + 1];
   // Members / Policies / Sharing are admin sections valid in ANY multi-user
   // mode (accounts AND OIDC). They're gated in the nav on `is_admin` and the
   // pages self-gate + the server 403s, so no accounts-mode carve-out here.
@@ -206,7 +204,6 @@ function useSettingsNavGroups(): SettingsNavGroup[] {
   const isAdmin = useIsAdmin();
   const integrationsEnabled =
     info !== "loading" && (info.enabled_connections ?? []).some((provider) => provider !== "mcp");
-  const mcpEnabled = info !== "loading" && (info.enabled_connections ?? []).includes("mcp");
   return settingsNavGroups(
     hasAuthSession,
     isElectronShell(),
@@ -214,7 +211,6 @@ function useSettingsNavGroups(): SettingsNavGroup[] {
     isSingleUserMode(info),
     integrationsEnabled,
     customAgentsSettingsEnabled(info),
-    mcpEnabled,
   );
 }
 

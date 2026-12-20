@@ -190,20 +190,21 @@ describe("settingsNavGroups", () => {
 
 describe("SettingsDirectory", () => {
   // TRIUNE-FULL-AUDIT-9afa26f7978cd3
-  it.skip.each([
-    { connections: [], mcp: false, integrations: false },
-    { connections: ["mcp"], mcp: true, integrations: false },
-    { connections: ["github", "mcp"], mcp: true, integrations: true },
-    { connections: ["github"], mcp: false, integrations: true },
+  it.each([
+    { connections: [], integrations: false },
+    { connections: ["mcp"], integrations: false },
+    { connections: ["github", "mcp"], integrations: true },
+    { connections: ["github"], integrations: true },
   ])(
-    "separates MCP navigation from sandbox accounts: $connections",
-    ({ connections, mcp, integrations }) => {
+    "keeps Connectors separate from sandbox accounts: $connections",
+    ({ connections, integrations }) => {
       mocks.enabledConnections = connections;
       renderBody();
-      expect(!!screen.queryByTestId("settings-nav-mcp")).toBe(mcp);
+      expect(screen.getByRole("link", { name: "Connectors" })).toHaveAttribute(
+        "href",
+        "/settings/connectors",
+      );
       expect(!!screen.queryByTestId("settings-nav-integrations")).toBe(integrations);
-      if (mcp)
-        expect(screen.getByTestId("settings-nav-mcp")).toHaveAttribute("href", "/settings/mcp");
     },
   );
 

@@ -1,5 +1,6 @@
 // Modified for Triune.
 import { registryRequest } from "@/lib/mcpRegistry";
+import { listMcpPresets } from "@/lib/mcpPresets";
 import type * as IdentityModule from "@/lib/identity";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -71,6 +72,7 @@ vi.mock("@/lib/sessionsApi", () => ({ forkSession: vi.fn() }));
 // case dial the values. Defaults (server null / host undefined) keep the
 // footer hidden, so the unrelated cases above are unaffected.
 vi.mock("@/lib/mcpRegistry", () => ({ registryRequest: vi.fn() }));
+vi.mock("@/lib/mcpPresets", () => ({ listMcpPresets: vi.fn(async () => []) }));
 
 const versionEnv = vi.hoisted(() => ({
   loading: false,
@@ -1011,6 +1013,62 @@ describe("McpServersSection", () => {
     createMcpMutate.mockClear();
     updateMcpMutate.mockClear();
     deleteMcpMutate.mockClear();
+  });
+
+  it("copies a saved connector into the session only after review", async () => {
+    versionEnv.enabledConnections = ["mcp"];
+    vi.mocked(registryRequest).mockResolvedValue({ data: [] });
+    const docs = { name: "docs", title: "Documentation", url: "https://example.org/mcp" };
+    vi.mocked(listMcpPresets).mockResolvedValueOnce([
+      docs,
+      { ...docs, name: "jira", title: "Jira" },
+    ]);
+    renderContent("conv_mcp");
+    fireEvent.click(screen.getByRole("button", { name: "Manage MCP servers" }));
+    fireEvent.click(screen.getByRole("button", { name: /Advanced: custom MCP servers/ }));
+    const picker = await screen.findByLabelText("Saved connector");
+    expect(within(picker).getByRole("option", { name: /Jira/ })).toBeDisabled();
+    fireEvent.change(picker, { target: { value: "docs" } });
+    expect(screen.getByLabelText("URL")).toHaveValue(docs.url);
+    expect(createMcpMutate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(createMcpMutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "docs",
+        description: docs.title,
+        url: docs.url,
+        transport: "http",
+        headers: null,
+      }),
+      expect.anything(),
+    );
+    expect(screen.getByText("Restart the session to apply your changes.")).toBeVisible();
+  });
+
+  it("keeps private headers out of the next draft and blocks incomplete sign-in", async () => {
+    const slides = {
+      name: "slides",
+      title: "Google Slides",
+      url: "https://slidesmcp.googleapis.com/mcp/v1",
+    };
+    vi.mocked(listMcpPresets).mockResolvedValueOnce([slides]);
+    renderContent("conv_mcp");
+    fireEvent.click(screen.getByRole("button", { name: "Manage MCP servers" }));
+    const picker = await screen.findByLabelText("Saved connector");
+    fireEvent.change(picker, { target: { value: "slides" } });
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Add header" }));
+    fireEvent.change(screen.getByPlaceholderText("Header-Name"), {
+      target: { value: "Authorization" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("value"), { target: { value: "Bearer example" } });
+    expect(picker).toBeDisabled();
+    expect(save).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(picker).toBeEnabled();
+    expect(screen.queryByDisplayValue("Bearer example")).toBeNull();
+    expect(createMcpMutate).not.toHaveBeenCalled();
   });
 
   // TRIUNE-FULL-AUDIT-baaf76045e0348

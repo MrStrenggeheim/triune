@@ -116,6 +116,7 @@ from omnigent.server.routes.extension_assets import create_extension_assets_rout
 from omnigent.server.routes.extensions import create_extensions_router
 from omnigent.server.routes.harnesses import create_harnesses_router
 from omnigent.server.routes.imports import create_imports_router
+from omnigent.server.routes.mcp_presets import create_mcp_presets_router
 from omnigent.server.routes.orchestration_preferences import (
     create_orchestration_preferences_router,
 )
@@ -167,7 +168,7 @@ from omnigent.stores.host_store import HostStore
 from omnigent.stores.orchestration_preference_store import OrchestrationPreferenceStore
 from omnigent.stores.permission_store import PermissionStore
 from omnigent.stores.policy_store import PolicyStore
-from omnigent.stores.preference_store import PreferenceStore
+from omnigent.stores.preference_store import McpPresetStore, PreferenceStore
 from omnigent.stores.project_store import ProjectStore
 from omnigent.stores.scheduled_task_store import ScheduledTaskStore
 from omnigent.stores.scheduled_task_store.dispatch import ScheduledTaskDispatchStore
@@ -1402,6 +1403,7 @@ def create_app(
     *,
     default_agents_seeded: bool = False,
     preference_store: PreferenceStore | None = None,
+    mcp_preset_store: McpPresetStore | None = None,
     orchestration_preference_store: OrchestrationPreferenceStore | None = None,
     preference_policy: PreferencePolicy = DEFAULT_PREFERENCE_POLICY,
     scheduled_task_dispatch: ScheduledTaskDispatchHooks | None = None,
@@ -1442,6 +1444,7 @@ def create_app(
         active task and fires the injected ``on_fire`` callback on
         schedule. ``None`` disables the scheduler entirely.
     :param preference_store: Optional shared-preference API; no launcher adoption.
+    :param mcp_preset_store: Personal endpoint templates for session MCP configuration.
     :param orchestration_preference_store: Optional personal orchestration preference API
         and live admission control, independent of shared preferences.
     :param scheduled_task_dispatch: Claimed-run execution and recovery callbacks;
@@ -3786,6 +3789,13 @@ def create_app(
     if orchestration_preference_store is not None:
         app.include_router(
             create_orchestration_preferences_router(orchestration_preference_store, auth_provider),
+            prefix="/v1",
+            tags=["preferences"],
+        )
+
+    if mcp_preset_store is not None:
+        app.include_router(
+            create_mcp_presets_router(mcp_preset_store, auth_provider),
             prefix="/v1",
             tags=["preferences"],
         )
