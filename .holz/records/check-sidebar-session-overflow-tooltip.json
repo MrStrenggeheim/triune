@@ -1,0 +1,13 @@
+{
+  "id": "check-sidebar-session-overflow-tooltip",
+  "type": "scenario",
+  "title": "Hover the sidebar session overflow with status present",
+  "body": "Verify the overflow tooltip contains only More actions and the trigger retains its accessible name, status description and menu.",
+  "files": ["web/src/shell/Sidebar.tsx", "web/src/shell/Sidebar.rowActions.test.tsx"],
+  "command": [
+    "heavy-job", "--", "pnpm", "--filter", "web", "exec", "vitest", "run",
+    "src/shell/Sidebar.rowActions.test.tsx", "-t",
+    "shows only More actions on the session overflow tooltip"
+  ],
+  "links": ["sidebar-session-overflow-tooltip"]
+}

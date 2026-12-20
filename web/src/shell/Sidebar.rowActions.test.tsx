@@ -391,6 +391,26 @@ describe("conversation actions and pin menu", () => {
     expect(screen.queryByText("Pinned")).toBeNull();
   });
 
+  it("shows only More actions on the session overflow tooltip", async () => {
+    mockConversations([{ ...CONV, pending_elicitations_count: 3 }]);
+    const user = userEvent.setup();
+    renderSidebar();
+
+    const trigger = screen.getByRole("button", { name: "Conversation actions" });
+    expect(trigger).toHaveAccessibleDescription("3 approval prompts waiting");
+    expect(trigger).not.toHaveAttribute("title");
+
+    await user.hover(trigger);
+    const tooltip = await screen.findByRole("tooltip");
+    const surface = tooltip.closest('[data-slot="tooltip-content"]')!;
+    const visibleRows = Array.from(surface.children).filter((child) => child !== tooltip);
+    expect(visibleRows.map((row) => row.textContent)).toEqual(["More actions"]);
+
+    await user.click(trigger);
+    expect(screen.getByTestId("rename-conversation")).toBeInTheDocument();
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
   // TRIUNE-FULL-AUDIT-43492c1c0ae582
   it.skip.each([["quick-archive-conversation", "Archive"]])(
     "shows the %s action in a styled tooltip on hover",

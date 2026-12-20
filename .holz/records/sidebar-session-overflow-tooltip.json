@@ -1,0 +1,14 @@
+{
+  "id": "sidebar-session-overflow-tooltip",
+  "type": "decision",
+  "status": "active",
+  "action": "adopt",
+  "title": "Show More actions on sidebar session overflow buttons",
+  "scope": "Sidebar session row three-dot triggers on hover and keyboard focus",
+  "body": "Show the plain single-line tooltip More actions, including when a session has status information. Use no secondary row or native title. Keep the existing accessible button name, accessible status description and menu behavior.",
+  "source": "Owner correction on the baf76314e preview checkout, 2026-12-20",
+  "createdAt": "2026-12-20",
+  "files": ["web/src/shell/Sidebar.tsx"],
+  "links": ["external-tooltip-placement", "check-sidebar-session-overflow-tooltip"],
+  "check": {"kind": "scenario", "id": "check-sidebar-session-overflow-tooltip"}
+}
