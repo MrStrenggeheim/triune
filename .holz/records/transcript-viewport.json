@@ -1,0 +1,9 @@
+{
+  "id": "transcript-viewport",
+  "type": "component",
+  "title": "Main and side chat transcript viewport",
+  "role": "Scrollable conversation history and streaming replies",
+  "file": "web/src/components/chat/Transcript.tsx",
+  "selector": "[role='log'] .transcript-hide-native-scrollbar",
+  "links": ["transcript-streaming-follow"]
+}

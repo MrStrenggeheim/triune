@@ -22,7 +22,10 @@ it.skip("defaults to follow and restores an explicit choice", () => {
   expect(readChatScrollPreference()).toBe("stay");
 });
 
-function scrollFixture(follow = true) {
+// The original synchronous cases exercise the reduced-motion path.
+function scrollFixture(follow = true, reducedMotion = true) {
+  const media = { matches: reducedMotion };
+  vi.stubGlobal("matchMedia", () => media);
   let resize!: () => void;
   const disconnect = vi.fn();
   vi.stubGlobal(
@@ -52,6 +55,7 @@ function scrollFixture(follow = true) {
   const wheel = (deltaY: number) =>
     content.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY }));
   return {
+    media,
     viewport,
     content,
     dimensions,
@@ -63,6 +67,188 @@ function scrollFixture(follow = true) {
     disconnect,
   };
 }
+
+function streamingFixture(follow = true) {
+  let time = 0;
+  let id = 0;
+  const frames = new Map<number, FrameRequestCallback>();
+  vi.stubGlobal("performance", { now: () => time });
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    frames.set(++id, callback);
+    return id;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (frame: number) => frames.delete(frame));
+  const fixture = scrollFixture(follow, false);
+  const { viewport, controller, dimensions, resize, scroll } = fixture;
+  controller.scrollToBottom();
+  let top = viewport.scrollTop;
+  Object.defineProperty(viewport, "scrollTop", {
+    get: () => top,
+    set: (value: number) => (top = Math.round(value)),
+  });
+  const grow = (pixels: number) => {
+    dimensions.contentHeight += pixels;
+    resize();
+  };
+  const tick = (elapsed = 16) => {
+    expect(frames.size).toBe(1);
+    const [frame] = frames.values();
+    frames.clear();
+    time += elapsed;
+    frame(time);
+    scroll(viewport.scrollTop);
+  };
+  return { ...fixture, frames, grow, tick };
+}
+
+it.each([60, 120, 240])("settles a line in about 150 ms at %i Hz with rounded offsets", (hz) => {
+  const { controller, viewport, tick, frames, grow } = streamingFixture();
+  grow(24);
+  expect(viewport.scrollTop).toBe(600);
+  let elapsed = 0;
+  while (frames.size && elapsed < 200) {
+    const before = viewport.scrollTop;
+    tick(1000 / hz);
+    elapsed += 1000 / hz;
+    expect(viewport.scrollTop).toBeGreaterThanOrEqual(before);
+    expect(viewport.scrollTop).toBeLessThanOrEqual(624);
+  }
+  expect(elapsed).toBeGreaterThanOrEqual(130);
+  expect(elapsed).toBeLessThanOrEqual(175);
+  expect(viewport.scrollTop).toBe(624);
+  expect(frames.size).toBe(0);
+  controller.dispose();
+});
+
+it("keeps the virtualizer pinned while retargeting one frame beyond the edge threshold", () => {
+  const { controller, viewport, grow, resize, tick, frames, onPosition } = streamingFixture();
+  grow(72);
+  tick();
+  const first = viewport.scrollTop;
+  expect(first).toBeGreaterThan(600);
+  expect(isTranscriptAtBottom(viewport)).toBe(false);
+  grow(48);
+  resize();
+  tick();
+  expect(viewport.scrollTop).toBeGreaterThan(first);
+  expect(viewport.scrollTop).toBeLessThan(720);
+  tick(300);
+  expect(viewport.scrollTop).toBe(720);
+  expect(onPosition.mock.calls).toEqual([[true, true]]);
+  expect(frames.size).toBe(0);
+  controller.dispose();
+});
+
+it("keeps following through nested scrolling until the gesture reaches the transcript", () => {
+  const { controller, content, viewport, tick, grow, frames, onPosition } = streamingFixture();
+  const nested = content.appendChild(document.createElement("div"));
+  nested.style.overflowY = "auto";
+  Object.defineProperties(nested, {
+    scrollHeight: { value: 500 },
+    clientHeight: { value: 200 },
+  });
+  const touch = (type: string, clientY: number) => {
+    const event = new Event(type, { bubbles: true });
+    Object.defineProperty(event, "touches", { value: [{ clientY }] });
+    nested.dispatchEvent(event);
+  };
+  grow(24);
+  nested.scrollTop = 100;
+  touch("touchstart", 100);
+  touch("touchmove", 120);
+  tick();
+  expect(viewport.scrollTop).toBeGreaterThan(600);
+  nested.scrollTop = 0;
+  touch("touchmove", 140);
+  expect(frames.size).toBe(0);
+  expect(onPosition).toHaveBeenLastCalledWith(true, false);
+  const paused = viewport.scrollTop;
+  grow(24);
+  expect(viewport.scrollTop).toBe(paused);
+  controller.dispose();
+});
+
+it.each(["wheel", "key", "drag", "scroll", "release", "dispose"])(
+  "cancels pending follow immediately on %s",
+  (input) => {
+    const { controller, viewport, wheel, tick, grow, frames, onPosition } = streamingFixture();
+    grow(72);
+    if (input !== "wheel") tick();
+    if (input === "wheel") wheel(-1);
+    if (input === "key") viewport.dispatchEvent(new KeyboardEvent("keydown", { key: "PageUp" }));
+    if (input === "drag")
+      viewport.dispatchEvent(
+        new CustomEvent(TRANSCRIPT_SCROLLBAR_DRAG_EVENT, { detail: { direction: "up" } }),
+      );
+    if (input === "scroll") {
+      viewport.scrollTop -= 2;
+      tick(); // The native scroll event can arrive after the next frame.
+    }
+    if (input === "release") controller.stop();
+    if (input === "dispose") controller.dispose();
+    expect(frames.size).toBe(0);
+    if (input === "dispose") return;
+    const paused = viewport.scrollTop;
+    grow(32);
+    expect(viewport.scrollTop).toBe(paused);
+    expect(frames.size).toBe(0);
+    expect(onPosition).toHaveBeenLastCalledWith(false, false);
+    controller.scrollToBottom();
+    expect(viewport.scrollTop).toBe(704);
+    expect(onPosition).toHaveBeenLastCalledWith(true, true);
+    controller.dispose();
+  },
+);
+
+it("pins the first scrollable layout but respects a history restore before the next frame", () => {
+  const { controller, viewport, dimensions, grow, resize, frames } = streamingFixture();
+  dimensions.contentHeight = dimensions.viewportHeight;
+  viewport.scrollTop = 0;
+  resize();
+  grow(80);
+  expect(viewport.scrollTop).toBe(80);
+  expect(frames.size).toBe(0);
+  grow(24);
+  controller.stop();
+  viewport.scrollTop = 20;
+  grow(600);
+  expect(viewport.scrollTop).toBe(20);
+  expect(frames.size).toBe(0);
+  controller.dispose();
+});
+
+it("snaps on explicit jumps, viewport changes, large growth and reduced motion", () => {
+  const { controller, viewport, dimensions, grow, frames, media, resize, tick } =
+    streamingFixture();
+  grow(24);
+  controller.scrollToBottom();
+  expect(viewport.scrollTop).toBe(624);
+  expect(frames.size).toBe(0);
+  grow(24);
+  dimensions.viewportHeight -= 20;
+  resize();
+  expect(viewport.scrollTop).toBe(668);
+  expect(frames.size).toBe(0);
+  grow(500);
+  expect(viewport.scrollTop).toBe(1168);
+  grow(24);
+  media.matches = true;
+  tick();
+  expect(viewport.scrollTop).toBe(1192);
+  grow(24);
+  expect(viewport.scrollTop).toBe(1216);
+  expect(frames.size).toBe(0);
+  controller.dispose();
+});
+
+it("never schedules a follow frame in Stay", () => {
+  const { controller, viewport, grow, frames, onPosition } = streamingFixture(false);
+  grow(72);
+  expect(viewport.scrollTop).toBe(600);
+  expect(frames.size).toBe(0);
+  expect(onPosition).toHaveBeenLastCalledWith(false, true);
+  controller.dispose();
+});
 
 // TRIUNE-FULL-AUDIT-3cd28f09c70f8c
 it.skip.each([false, true])(

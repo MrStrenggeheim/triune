@@ -1,0 +1,17 @@
+{
+  "id": "render-transcript-streaming-follow",
+  "type": "scenario",
+  "title": "Interrupt a streaming reply and jump back to latest",
+  "body": "With a matching preview build, sample desktop and phone scroll positions for one line and a burst. Check settling, retargeting, wheel or touch interruption and Jump to latest. Compare reduced motion and Stay.",
+  "files": [
+    "web/src/lib/chatScrollPreference.ts",
+    "web/src/components/ai-elements/conversation.tsx",
+    "web/src/components/chat/Transcript.tsx",
+    "tests/browser_ui/chat/test_bottom_spacing23.py"
+  ],
+  "command": [
+    "heavy-job", "--", ".venv/bin/python", "-m", "pytest", "-q", "--browser-ui-skip-build",
+    "tests/browser_ui/chat/test_bottom_spacing23.py::test_streaming_follow_motion"
+  ],
+  "links": ["transcript-viewport", "transcript-streaming-follow"]
+}

@@ -1,0 +1,16 @@
+{
+  "id": "transcript-streaming-follow",
+  "type": "rule",
+  "title": "Smoothly follow streaming replies at the bottom",
+  "status": "active",
+  "scope": "Automatic streaming scroll in Follow mode for main and side chat transcripts on desktop and phone.",
+  "source": "Owner approval, 2026-12-20, private preview baseline 1ccd13c4d.",
+  "body": "While following, move smoothly toward the latest bottom and continuously retarget as the reply grows. A typical one-line advance should settle in about 150 ms. Manual transcript scrolling cancels motion immediately. After scrolling up, keep the reading position until the reader returns to the bottom.",
+  "exceptions": [
+    "Explicit navigation, including Jump to latest, and reduced-motion following remain instant.",
+    "Stay preserves the reading position during streaming."
+  ],
+  "files": ["web/src/lib/chatScrollPreference.ts", "web/src/components/ai-elements/conversation.tsx"],
+  "check": {"kind": "scenario", "id": "render-transcript-streaming-follow"},
+  "links": ["transcript-viewport", "render-transcript-streaming-follow", "triune-tooltips-scroll-surfaces"]
+}

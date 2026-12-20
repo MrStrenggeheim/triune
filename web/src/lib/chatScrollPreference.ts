@@ -41,6 +41,7 @@ export function useChatScrollPreference() {
 }
 
 export const TRANSCRIPT_BOTTOM_THRESHOLD_PX = 24;
+const FOLLOW_TIME_CONSTANT_MS = 47;
 /** Overlay thumb input shared by the follow controller and history loader. */
 export const TRANSCRIPT_SCROLLBAR_DRAG_EVENT = "transcript-scrollbar-drag";
 
@@ -83,8 +84,16 @@ export function observeChatScroll(
   onPosition?: (atBottom: boolean, following: boolean) => void,
 ) {
   const extent = () => Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+  const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
   let previousExtent = extent();
+  let previousHeight = viewport.clientHeight;
+  let previousWidth = viewport.clientWidth;
   let previousTop = viewport.scrollTop;
+  let animation: { frame: number; time: number; top: number } | undefined;
+  const cancelFollow = () => {
+    if (animation) cancelAnimationFrame(animation.frame);
+    animation = undefined;
+  };
   let atBottom = isTranscriptAtBottom(viewport);
   let following = atBottom;
   let needsReturnInput = false;
@@ -93,16 +102,19 @@ export function observeChatScroll(
   let publishedAtBottom: boolean | undefined;
   let publishedFollowing: boolean | undefined;
   const publish = () => {
-    if (publishedAtBottom === atBottom && publishedFollowing === following) return;
-    publishedAtBottom = atBottom;
+    // Keep virtualizer anchoring and Jump to latest stable while catching up.
+    const pinned = atBottom || (follow && following);
+    if (publishedAtBottom === pinned && publishedFollowing === following) return;
+    publishedAtBottom = pinned;
     publishedFollowing = following;
-    onPosition?.(atBottom, following);
+    onPosition?.(pinned, following);
   };
   const releaseNativeReading = () => {
     viewport.removeAttribute("data-transcript-reading-backward");
     viewport.removeAttribute("data-native-reader-anchoring");
   };
   const stop = () => {
+    cancelFollow();
     // A resize correction can move scrollTop toward the end during an upward gesture.
     needsReturnInput = true;
     returning = false;
@@ -117,6 +129,8 @@ export function observeChatScroll(
   };
   const updatePosition = (nextExtent: number) => {
     previousExtent = nextExtent;
+    previousHeight = viewport.clientHeight;
+    previousWidth = viewport.clientWidth;
     previousTop = viewport.scrollTop;
     atBottom = nextExtent - previousTop <= TRANSCRIPT_BOTTOM_THRESHOLD_PX;
     publish();
@@ -124,7 +138,11 @@ export function observeChatScroll(
   const readMovement = (nextExtent: number, top: number) => {
     // Let layout reconcile a clamp without treating it as reader movement.
     if (nextExtent !== previousExtent && top === Math.min(previousTop, nextExtent)) return;
-    if (following && previousExtent - top > TRANSCRIPT_BOTTOM_THRESHOLD_PX) {
+    // previousTop is the browser's readback, including scroll offset rounding.
+    if (animation && top === previousTop) return;
+    const movedUp = animation && top < previousTop;
+    if (animation) cancelFollow();
+    if (following && (movedUp || previousExtent - top > TRANSCRIPT_BOTTOM_THRESHOLD_PX)) {
       following = false;
       returning = false;
     } else if (
@@ -145,15 +163,51 @@ export function observeChatScroll(
     atBottom = nextExtent - top <= TRANSCRIPT_BOTTOM_THRESHOLD_PX;
     publish();
   };
-  const layout = () => {
-    if (!viewport.clientHeight) return;
+  const layout = (time?: number) => {
+    if (!viewport.clientHeight) {
+      cancelFollow();
+      previousHeight = 0;
+      return;
+    }
     const nextExtent = extent();
     const top = viewport.scrollTop;
     readMovement(nextExtent, top);
-    if (follow && following && top !== nextExtent) viewport.scrollTop = nextExtent;
+    if (follow && following) {
+      const gap = nextExtent - top;
+      const ease =
+        !reducedMotion?.matches &&
+        previousHeight === viewport.clientHeight &&
+        previousWidth === viewport.clientWidth &&
+        previousExtent > 0 &&
+        nextExtent >= previousExtent &&
+        (animation || nextExtent > previousExtent) &&
+        gap > 1 &&
+        gap < viewport.clientHeight / 2;
+      if (!ease) {
+        cancelFollow();
+        if (gap) viewport.scrollTop = nextExtent;
+      } else if (!animation) {
+        animation = { top, time: performance.now(), frame: requestAnimationFrame(layout) };
+      } else if (time !== undefined) {
+        // Integrate in fractional pixels so rounded scrollTop cannot stall at high refresh rates.
+        const remaining =
+          (nextExtent - animation.top) *
+          Math.exp(-Math.max(0, time - animation.time) / FOLLOW_TIME_CONSTANT_MS);
+        if (remaining <= 1) {
+          animation = undefined;
+          viewport.scrollTop = nextExtent;
+        } else {
+          animation.time = time;
+          animation.top = nextExtent - remaining;
+          viewport.scrollTop = animation.top;
+          animation.frame = requestAnimationFrame(layout);
+        }
+      }
+    }
     updatePosition(nextExtent);
   };
   const scrollToBottom = () => {
+    cancelFollow();
     if (!viewport.clientHeight) return false;
     const nextExtent = extent();
     resume();
@@ -168,12 +222,13 @@ export function observeChatScroll(
       return;
     }
     releaseNativeReading();
+    cancelFollow();
     returning = true;
     // Downward input at a clamped end may produce no scroll event.
     if (isTranscriptAtBottom(viewport)) {
       resume();
-      publish();
-    }
+    } else following = false;
+    publish();
   };
   const input = (event: Event, direction: number) => {
     if (
@@ -211,11 +266,11 @@ export function observeChatScroll(
       input(event, -1);
     else if (["ArrowDown", "PageDown", "End", " "].includes(event.key)) input(event, 1);
   };
-  const observer = new ResizeObserver(layout);
+  const observer = new ResizeObserver(() => layout());
   observer.observe(content);
   observer.observe(viewport);
   // Equal-height replacements do not produce a resize.
-  const mutations = new MutationObserver(layout);
+  const mutations = new MutationObserver(() => layout());
   mutations.observe(content, { childList: true, subtree: true, characterData: true });
   viewport.addEventListener("scroll", position, { passive: true });
   viewport.addEventListener(TRANSCRIPT_SCROLLBAR_DRAG_EVENT, scrollbarDrag);
@@ -225,6 +280,7 @@ export function observeChatScroll(
   viewport.addEventListener("keydown", keyDown);
   publish();
   const dispose = () => {
+    cancelFollow();
     releaseNativeReading();
     mutations.disconnect();
     observer.disconnect();

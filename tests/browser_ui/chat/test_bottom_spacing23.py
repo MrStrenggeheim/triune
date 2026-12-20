@@ -5,11 +5,18 @@ from __future__ import annotations
 
 import json
 import os
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
+from tests.browser_ui.chat._geometry_helpers import (
+    DESKTOP,
+    PHONE,
+    open_live,
+    scroll_with_native_touch,
+)
 from tests.browser_ui.chat.session_contract import (
     ChatSessionContract,
     message_item,
@@ -238,6 +245,144 @@ def test_tail_spacing_survives_pending_reload_and_completion(
             geometry,
         )
         assert geometry["distanceToBottom"] <= 2, (phase, geometry)
+
+
+@pytest.mark.parametrize(
+    "viewport",
+    [DESKTOP, pytest.param(PHONE, marks=pytest.mark.browser_context_args(has_touch=True))],
+    ids=["desktop", "phone"],
+)
+@pytest.mark.parametrize("mode", ["follow", "reduced", "stay"])
+def test_streaming_follow_motion(
+    page: Page,
+    chat_session_contract: ChatSessionContract,
+    output_path: str,
+    viewport: dict[str, int],
+    mode: str,
+) -> None:
+    chat = chat_session_contract
+    chat.seed_transcript(8)
+    preference = "stay" if mode == "stay" else "follow"
+    page.add_init_script(f"localStorage.setItem('triune:chat-scroll', '{preference}')")
+    page.emulate_media(reduced_motion="reduce" if mode == "reduced" else "no-preference")
+    open_live(page, chat, viewport)
+    chat.emit_busy()
+
+    def line(index: int, count: int = 1) -> None:
+        chat.emit(
+            {
+                "event": "response.output_text.delta",
+                "data": {
+                    "message_id": "motion",
+                    "index": index,
+                    "delta": (("  \n" if index else "") + f"Line {index}") * count,
+                },
+            }
+        )
+
+    line(0)
+    expect(page.locator('[data-search-item-id="live:motion"]')).to_contain_text("Line 0")
+    assert record_tail_geometry(page)["settled"]
+    scroller = page.locator(".transcript-hide-native-scrollbar")
+    scroller.hover()
+    scroller.evaluate(
+        """el => {
+          const frames = window.motionFrames = [];
+          const start = performance.now();
+          const sample = (event = 'frame') => frames.push({
+            ms: Math.round(performance.now() - start), event,
+            top: el.scrollTop, end: el.scrollHeight - el.clientHeight
+          });
+          for (const type of ['wheel', 'touchmove'])
+            el.addEventListener(type, () => sample(type), {once: true, passive: true});
+          function tick() {
+            sample();
+            window.motionRequest = requestAnimationFrame(tick);
+          }
+          tick();
+        }"""
+    )
+
+    def grow(index: int, count: int = 1) -> None:
+        end = page.evaluate("motionFrames.at(-1).end")
+        line(index, count)
+        page.wait_for_function("end => motionFrames.at(-1).end > end", arg=end, timeout=3000)
+
+    def finish_phase() -> list[dict]:
+        # Observe long enough to catch late drift, even when the reader deliberately stays put.
+        return page.evaluate(
+            """async () => {
+              const start = performance.now();
+              while (performance.now() - start < 350) await new Promise(requestAnimationFrame);
+              return motionFrames.splice(0, motionFrames.length - 1);
+            }"""
+        )
+
+    grow(1)
+    single = finish_phase()
+    for index in range(2, 6):
+        grow(index)
+    burst = finish_phase()
+    traces = {"single": single, "burst": burst}
+    if mode == "follow":
+        # A larger step leaves time for a native gesture before the animation settles.
+        grow(6, count=4)
+        if viewport == PHONE:
+            scroll_with_native_touch(page)
+        else:
+            page.mouse.wheel(0, -80)
+            page.wait_for_function(
+                "() => motionFrames.some(f => f.event === 'wheel')", timeout=3000
+            )
+        grow(7)
+        traces["interrupt"] = finish_phase()
+    if mode != "reduced":
+        jump_button = page.get_by_role("button", name="Jump to latest")
+        jump_button.evaluate(
+            """el => el.addEventListener('click', () => motionFrames.at(-1).event = 'click')"""
+        )
+        jump_button.click()
+        traces["jump"] = finish_phase()
+    page.evaluate("cancelAnimationFrame(motionRequest)")
+    artifacts = Path(output_path)
+    artifacts.mkdir(parents=True, exist_ok=True)
+    (artifacts / "motion.json").write_text(json.dumps(traces) + "\n")
+
+    for frames in (single, burst):
+        start, last = frames[0], frames[-1]
+        assert last["end"] > start["end"]
+        if mode == "stay":
+            assert all(f["top"] == start["top"] for f in frames)
+            continue
+        assert last["top"] == last["end"]
+        if mode == "reduced":
+            assert all(f["top"] == f["end"] for f in frames)
+            continue
+        assert all(a["top"] <= b["top"] for a, b in pairwise(frames))
+        assert len({f["top"] for f in frames}) >= 5
+    if mode == "follow":
+        growth = next(f for f in single if f["end"] > single[0]["end"])
+        settled = next(f for f in single if f["top"] == single[-1]["end"])
+        assert 75 <= settled["ms"] - growth["ms"] <= 275
+        targets = [a for a, b in pairwise(burst) if b["end"] > a["end"]]
+        assert len(targets) == 4
+        assert sum(burst[0]["top"] < f["top"] < f["end"] for f in targets[1:]) >= 2
+        # Allow rounded offsets at the tail but no pauses while several pixels remain.
+        for frame, later in zip(burst, burst[2:], strict=False):
+            if frame["end"] - frame["top"] > 4 and frame["top"] > burst[0]["top"]:
+                assert later["top"] > frame["top"]
+        interrupt = traces["interrupt"]
+        event = next(i for i, f in enumerate(interrupt) if f["event"] != "frame")
+        before = interrupt[event - 1]  # The compositor can apply wheel input before dispatch.
+        assert interrupt[0]["top"] < before["top"] < before["end"]
+        assert interrupt[-1]["top"] < before["top"]
+        assert interrupt[-1]["end"] > before["end"]
+        assert all(a["top"] >= b["top"] for a, b in pairwise(interrupt[event:]))
+    if mode != "reduced":
+        jump = traces["jump"]
+        click = next(i for i, f in enumerate(jump) if f["event"] == "click")
+        assert jump[click]["top"] < jump[click]["end"]
+        assert all(f["top"] == f["end"] for f in jump[click + 1 :])
 
 
 @pytest.mark.parametrize("follow", [False, True], ids=["stay", "follow"])

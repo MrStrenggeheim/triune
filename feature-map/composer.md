@@ -74,7 +74,13 @@ and steers messages while the agent is busy.
   Only a fresh `@` trigger reopens it.
 - In main, side and new-session composers, lines with chat, file or folder chips retain the normal text inset, line height and alignment.
   A chip at the start of a line aligns with plain text on the next line, and adjacent chips have even gaps.
-- Appearance → Chat defaults controls scrolling in main and side chats. A fresh profile holds its reading position; follow mode tracks growth only at the bottom.
+- In Appearance → Chat defaults → Chat scrolling, fresh profiles use **Follow answer when at bottom**.
+  In main and side chats on desktop and phone, watch a reply stream at the bottom.
+  [Follow](../.holz/records/transcript-streaming-follow.json) moves smoothly toward the newest line, even when more lines arrive mid-scroll.
+  Scroll up during motion to stop it immediately and keep reading as the reply grows.
+  Choose **Jump to latest** to return instantly and resume following.
+  With reduced motion, Follow moves instantly.
+  Select **Stay at current position**, reload and confirm that a growing reply leaves your reading position unchanged.
 - `wrap-preferences`: chat code/text, tool/command input and tool/command output remember independent word-wrap choices across reloads.
 - `file-annotations`: Ask in chat from a file selection adds a source-annotated quote to the current draft without sending it.
 
