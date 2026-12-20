@@ -123,6 +123,32 @@ describe("useMessageDeepLink", () => {
     expect(useChatStore.getState().flashItemId).toBe("msg_1");
   });
 
+  it("reacquires a virtual message displaced by row measurement without flashing early", () => {
+    document.body.innerHTML =
+      '<div id="container"><div class="transcript-hide-native-scrollbar" style="overflow-y:auto"></div></div>';
+    const container = document.getElementById("container")!;
+    const scroller = container.firstElementChild as HTMLElement;
+    const target = document.createElement("div");
+    target.dataset.messageId = "msg_1";
+    scroller.getBoundingClientRect = () => new DOMRect(0, 0, 400, 400);
+    target.getBoundingClientRect = () => new DOMRect(0, 600 - scroller.scrollTop, 400, 40);
+    const mount = vi.fn(() => {
+      scroller.append(target);
+      return true;
+    });
+    renderHook(() => useMessageDeepLink("conv_1", { container, ensureMessageVisible: mount }), {
+      wrapper: wrapperFor("/c/conv_1?message=msg_1"),
+    });
+    expect(mount).toHaveBeenCalledOnce();
+    target.remove();
+    act(() => vi.advanceTimersByTime(100));
+    expect(mount).toHaveBeenCalledTimes(2);
+    expect(useChatStore.getState().flashItemId).toBeNull();
+    act(() => vi.advanceTimersByTime(SETTLE_MS + 48));
+    expect(scroller.scrollTop).toBe(420);
+    expect(useChatStore.getState().flashItemId).toBe("msg_1");
+  });
+
   it("mounts the response row, aligns its exact excerpt and expires only its own mark without replaying the old URL", () => {
     const marks = new Map<string, { range: Range }>();
     vi.stubGlobal("CSS", { escape: CSS.escape, highlights: marks });
@@ -171,7 +197,7 @@ describe("useMessageDeepLink", () => {
       },
       { wrapper: wrapperFor("/c/conv_1?message=old") },
     );
-    expect(ensureMessageVisible).toHaveBeenCalledWith("response");
+    expect(ensureMessageVisible).toHaveBeenCalledWith("response", false);
     expect(reveal).toHaveBeenCalledWith("section");
     expect(revealHistory).not.toHaveBeenCalled();
     scroller.insertAdjacentHTML(
@@ -339,7 +365,7 @@ describe("useMessageDeepLink", () => {
     expect(ensureMessageVisible).not.toHaveBeenCalled();
     expect(revealHistory).not.toHaveBeenCalled();
     rerender({ ready: true, rangeNonce: 0 });
-    expect(ensureMessageVisible).toHaveBeenCalledWith("response_1");
+    expect(ensureMessageVisible).toHaveBeenCalledWith("response_1", false);
     expect(revealHistory).not.toHaveBeenCalled();
     expect(scrollSpy).not.toHaveBeenCalled();
 

@@ -382,7 +382,8 @@ def test_streaming_follow_motion(
         jump = traces["jump"]
         click = next(i for i, f in enumerate(jump) if f["event"] == "click")
         assert jump[click]["top"] < jump[click]["end"]
-        assert all(f["top"] == f["end"] for f in jump[click + 1 :])
+        assert jump[-1]["end"] - jump[-1]["top"] <= 1
+        assert len({f["top"] for f in jump[click:]}) >= 3, jump
 
 
 @pytest.mark.parametrize("follow", [False, True], ids=["stay", "follow"])

@@ -11,6 +11,12 @@ import { useConversationChatStore, useConversationChatRoot } from "@/workbench/S
 
 import { useCallback, useMemo, useState } from "react";
 import { releaseConversationScrollLock } from "@/components/ai-elements/conversation";
+import { claimTranscriptScrollOwner } from "@/hooks/useTranscriptDisclosureAnchor";
+import {
+  animateTranscriptScroll,
+  hasTranscriptScrollController,
+  watchTranscriptScrollInput,
+} from "@/lib/chatScrollPreference";
 
 export interface UserMessageNav {
   goPrev: () => void;
@@ -50,7 +56,63 @@ export function scrollToMessage(
   flash?: (id: string) => void,
   ensureVisible?: (id: string) => boolean,
   root: ParentNode = document,
+  smooth = true,
 ): void {
+  const find = () =>
+    root.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`) ??
+    root.querySelector(`[data-user-message-id="${CSS.escape(messageId)}"]`);
+  const initial = find();
+  const pane = initial
+    ? getScrollParent(initial)
+    : root.querySelector(".transcript-hide-native-scrollbar");
+  if (pane instanceof HTMLElement && hasTranscriptScrollController(pane)) {
+    const controller = new AbortController();
+    let frame = 0;
+    const release = claimTranscriptScrollOwner(pane, () => controller.abort());
+    const unwatch = watchTranscriptScrollInput(pane, () => controller.abort());
+    const releaseJump = () => {
+      cancelAnimationFrame(frame);
+      unwatch();
+      release();
+    };
+    controller.signal.addEventListener("abort", releaseJump, { once: true });
+    releaseConversationScrollLock(pane);
+    const deadline = performance.now() + 400;
+    const align = () => {
+      if (controller.signal.aborted || !hasTranscriptScrollController(pane)) {
+        releaseJump();
+        return;
+      }
+      const target = () => {
+        const node = find();
+        if (!node) return undefined;
+        const row = node.getBoundingClientRect();
+        const viewport = pane.getBoundingClientRect();
+        return (
+          pane.scrollTop + row.top - viewport.top - Math.max(0, viewport.height - row.height) / 2
+        );
+      };
+      if (!find()) {
+        if (performance.now() < deadline) frame = requestAnimationFrame(align);
+        else releaseJump();
+        return;
+      }
+      if (!smooth) {
+        const offset = target();
+        if (offset !== undefined) pane.scrollTop = offset;
+        releaseJump();
+        flash?.(messageId);
+        return;
+      }
+      void animateTranscriptScroll(pane, target, false, controller.signal)?.then((completed) => {
+        releaseJump();
+        if (completed) flash?.(messageId);
+      });
+    };
+    if (initial || ensureVisible?.(messageId)) align();
+    else releaseJump();
+    return;
+  }
   // The row may be windowed out of the DOM (virtualized transcript). Ask the
   // transcript to scroll it into the mounted range first; its node then mounts
   // on the next frame, so retry the DOM lookup + centering scroll there.
@@ -61,7 +123,7 @@ export function scrollToMessage(
   if (!el) {
     if (scrolledIntoWindow) {
       // Row is being mounted by the virtualizer — center on it next frame.
-      requestAnimationFrame(() => scrollToMessage(messageId, flash, undefined, root));
+      requestAnimationFrame(() => scrollToMessage(messageId, flash, undefined, root, smooth));
       return;
     }
     // Fail loud: id exists in the list but DOM anchor is missing.
@@ -79,7 +141,8 @@ export function scrollToMessage(
   // multi-message sessions (single short transcripts stay in view anyway).
   releaseConversationScrollLock(root);
 
-  el.scrollIntoView({ block: "center", behavior: "smooth" });
+  const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  el.scrollIntoView({ block: "center", behavior: smooth && !reduce ? "smooth" : "instant" });
 
   // Nothing to defer when there's no flash to fire — the smooth-scroll runs
   // to completion on its own.

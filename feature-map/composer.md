@@ -78,9 +78,12 @@ and steers messages while the agent is busy.
   In main and side chats on desktop and phone, watch a reply stream at the bottom.
   [Follow](../.holz/records/transcript-streaming-follow.json) moves smoothly toward the newest line, even when more lines arrive mid-scroll.
   Scroll up during motion to stop it immediately and keep reading as the reply grows.
-  Choose **Jump to latest** to return instantly and resume following.
-  With reduced motion, Follow moves instantly.
+  When sending at the bottom moves the transcript, it eases into place. Sending while reading above the bottom preserves the reading position.
+  Use an explicit jump to ease to a target, or **Jump to latest** to return to the bottom and resume following.
+  Compare a nearby jump with a distant one. The distant jump skips most of the distance and eases through the final approach.
+  Initial opening, position restoration and corrective adjustments land instantly. Verify instant movement for sends, jumps and Follow with reduced motion.
   Select **Stay at current position**, reload and confirm that a growing reply leaves your reading position unchanged.
+  Run the [transcript motion scenario](../.holz/records/render-transcript-streaming-follow.json) against the matching build and use these steps for remaining manual cases.
 - `wrap-preferences`: chat code/text, tool/command input and tool/command output remember independent word-wrap choices across reloads.
 - `file-annotations`: Ask in chat from a file selection adds a source-annotated quote to the current draft without sending it.
 

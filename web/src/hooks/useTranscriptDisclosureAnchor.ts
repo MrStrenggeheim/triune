@@ -9,14 +9,19 @@ import {
 
 const handled = new WeakSet<Event>();
 const owners = new WeakMap<HTMLElement, () => void>();
-const explicitOwners = new WeakMap<Element, object>();
+const explicitOwners = new WeakMap<Element, { cancel?: () => void; preserve: boolean }>();
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 
-export function claimTranscriptScrollOwner(root: Element): () => void {
+export function claimTranscriptScrollOwner(
+  root: Element,
+  cancel?: () => void,
+  preserve = false,
+): () => void {
   cancelTranscriptDisclosureAnchor(root);
-  const token = {};
+  explicitOwners.get(root)?.cancel?.();
+  const token = { cancel, preserve };
   explicitOwners.set(root, token);
-  root.setAttribute("data-transcript-explicit-scroll-owner", "");
+  if (!preserve) root.setAttribute("data-transcript-explicit-scroll-owner", "");
   return () => {
     if (explicitOwners.get(root) === token) {
       explicitOwners.delete(root);
@@ -27,7 +32,16 @@ export function claimTranscriptScrollOwner(root: Element): () => void {
 
 /** Automatic reader anchoring yields while a user disclosure or exact search owns the pane. */
 export function hasTranscriptScrollOwner(root: Element): boolean {
-  return explicitOwners.has(root) || (root instanceof HTMLElement && owners.has(root));
+  return (
+    root.hasAttribute("data-transcript-motion") ||
+    explicitOwners.get(root)?.preserve === false ||
+    (root instanceof HTMLElement && owners.has(root))
+  );
+}
+
+export function cancelTranscriptScrollOwner(root: Element): void {
+  explicitOwners.get(root)?.cancel?.();
+  cancelTranscriptDisclosureAnchor(root);
 }
 
 /** Explicit navigation replaces any short-lived disclosure scroll ownership. */

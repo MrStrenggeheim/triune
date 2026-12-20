@@ -1,14 +1,14 @@
 {
   "id": "transcript-streaming-follow",
   "type": "rule",
-  "title": "Smoothly follow streaming replies at the bottom",
+  "title": "Smooth streaming follow, sends and transcript jumps",
   "status": "active",
-  "scope": "Automatic streaming scroll in Follow mode for main and side chat transcripts on desktop and phone.",
-  "source": "Owner approval, 2026-12-20, private preview baseline 1ccd13c4d.",
-  "body": "While following, move smoothly toward the latest bottom and continuously retarget as the reply grows. A typical one-line advance should settle in about 150 ms. Manual transcript scrolling cancels motion immediately. After scrolling up, keep the reading position until the reader returns to the bottom.",
+  "scope": "Streaming follow, send-triggered scrolling and explicit jumps in main and side chat transcripts on desktop and phone.",
+  "source": "Owner approval on 2026-12-20, private preview baseline 1ccd13c4d. Owner approved smooth sends and jumps with a short approach to distant targets against 1aedff3e0.",
+  "body": "While following, move smoothly toward the latest bottom and continuously retarget as the reply grows. A typical one-line advance should settle in about 150 ms. When a send triggers scrolling, and on explicit jumps including Jump to latest, ease into the destination. For a distant target, skip most of the distance and animate the final approach. Manual transcript scrolling cancels motion immediately. After scrolling up, keep the reading position until the reader returns to the bottom or explicitly jumps.",
   "exceptions": [
-    "Explicit navigation, including Jump to latest, and reduced-motion following remain instant.",
-    "Stay preserves the reading position during streaming."
+    "Initial opening, position restoration and corrective adjustments remain instant. With reduced motion, scrolling remains instant.",
+    "Stay preserves the reading position during streaming. Sending while reading above the bottom preserves that position."
   ],
   "files": ["web/src/lib/chatScrollPreference.ts", "web/src/components/ai-elements/conversation.tsx"],
   "check": {"kind": "scenario", "id": "render-transcript-streaming-follow"},

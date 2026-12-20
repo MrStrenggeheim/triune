@@ -103,7 +103,11 @@ function useTranscriptElementRef(ref: { current: HTMLElement | null }) {
   }, [ref]);
 }
 
-export function TranscriptConversation(props: ConversationProps) {
+export function TranscriptConversation({
+  active = true,
+  viewKey,
+  ...props
+}: ConversationProps & { active?: boolean; viewKey?: string }) {
   const preference = useChatScrollPreference();
   const base = useStickToBottom({ initial: false });
   const { contentRef, scrollRef, state } = base;
@@ -112,7 +116,7 @@ export function TranscriptConversation(props: ConversationProps) {
   const controller = useRef<ReturnType<typeof observeChatScroll> | null>(null);
   const [atBottom, setAtBottom] = useState(true);
   useLayoutEffect(() => {
-    if (!scrollRef.current || !contentRef.current) return;
+    if (!active || !scrollRef.current || !contentRef.current) return;
     const scrollController = observeChatScroll(
       scrollRef.current,
       contentRef.current,
@@ -128,7 +132,7 @@ export function TranscriptConversation(props: ConversationProps) {
       scrollController.dispose();
       controller.current = null;
     };
-  }, [scrollRef, contentRef, state, preference]);
+  }, [active, viewKey, scrollRef, contentRef, state, preference]);
   const stopScroll = useCallback(() => controller.current?.stop(), []);
   const scrollToBottom = useCallback(() => controller.current?.scrollToBottom() ?? false, []);
   return (

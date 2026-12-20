@@ -19,25 +19,31 @@ import { useTerminalFirst } from "@/shell/TerminalFirstContext";
 import { revealConversationHistoryItem } from "@/store/chatStore";
 import { claimTranscriptScrollOwner } from "@/hooks/useTranscriptDisclosureAnchor";
 import { releaseConversationScrollLock } from "@/components/ai-elements/conversation";
+import { animateTranscriptScroll, watchTranscriptScrollInput } from "@/lib/chatScrollPreference";
 
-const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
-const SCROLL_INPUTS = ["wheel", "touchstart", "pointerdown"] as const;
 const ALIGNMENT_BUDGET_MS = 1200;
 const ALIGNMENT_SETTLE_MS = 120;
+const APPROACH_MEASURE_MS = 64;
 
 function alignMessageLink(
   root: ParentNode,
   messageId: string,
-  target: Element,
+  target: Element | null,
   flash: (id: string) => void,
   signal: AbortSignal,
+  smooth: boolean,
   quote?: QuoteTarget | null,
   sectionId?: string,
+  virtual?: {
+    scroller: HTMLElement;
+    mount: (id: string, approach?: boolean) => boolean;
+  },
 ) {
-  let pane = target.parentElement;
+  let pane = virtual?.scroller ?? target?.parentElement;
   while (pane && !["auto", "scroll", "overlay"].includes(getComputedStyle(pane).overflowY))
     pane = pane.parentElement;
   if (!pane) {
+    if (!target) return;
     scrollToMessage(
       target.getAttribute("data-message-id") ?? messageId,
       () => {
@@ -47,44 +53,46 @@ function alignMessageLink(
       },
       undefined,
       root,
+      smooth,
     );
     return;
   }
   const scroller = pane;
-  const release = claimTranscriptScrollOwner(scroller);
+  const motion = new AbortController();
+  const release = claimTranscriptScrollOwner(scroller, () => finish());
   releaseConversationScrollLock(scroller);
   let frame = 0;
   let settledSince: number | undefined;
   let range: Range | null = null;
+  let canAnimate = smooth;
+  let measured: { offset: number; since: number } | undefined;
+  let nextMountAt = performance.now() + APPROACH_MEASURE_MS;
   const deadline = performance.now() + ALIGNMENT_BUDGET_MS;
   const finish = () => {
+    motion.abort();
     cancelAnimationFrame(frame);
     release();
     signal.removeEventListener("abort", finish);
-    for (const type of SCROLL_INPUTS) scroller.removeEventListener(type, cancel);
-    scroller.ownerDocument.removeEventListener("keydown", onKey);
+    unwatch();
   };
   const cancel = () => {
     finish();
     if (quote) finishQuote(quote);
   };
-  const onKey = (event: KeyboardEvent) => {
-    if (
-      SCROLL_KEYS.has(event.key) &&
-      event.target instanceof Node &&
-      scroller.contains(event.target) &&
-      !(
-        event.target instanceof Element &&
-        event.target.closest("input, textarea, [contenteditable=true]")
-      )
-    )
-      cancel();
-  };
   const align = () => {
+    if (motion.signal.aborted) return;
     const now = performance.now();
     const node = findMessageElement(messageId, root);
     let visible = false;
     let adjusted = false;
+    if (!node) {
+      range = null;
+      measured = undefined;
+      if (virtual && now < deadline && now >= nextMountAt) {
+        nextMountAt = now + APPROACH_MEASURE_MS;
+        virtual.mount(messageId, canAnimate);
+      }
+    }
     if (node && quote && (!range || range.collapsed || !node.contains(range.startContainer)))
       range = quoteRange(node, quote.text, sectionId);
     if (node && (!quote || range || (!quote.viewId && now >= deadline))) {
@@ -94,6 +102,44 @@ function alignMessageLink(
       const previous = scroller.scrollTop;
       const delta = bounds.top - viewport.top - Math.max(0, viewport.height - bounds.height) / 2;
       if (Math.abs(delta) > 1) {
+        const offset = previous + delta;
+        if (canAnimate && now < deadline) {
+          if (!measured || Math.abs(measured.offset - offset) > 1)
+            measured = { offset, since: now };
+          if (now - measured.since < APPROACH_MEASURE_MS) {
+            frame = requestAnimationFrame(align);
+            return;
+          }
+        }
+        let lostTarget = false;
+        const animate =
+          canAnimate &&
+          now < deadline &&
+          animateTranscriptScroll(
+            scroller,
+            () => {
+              lostTarget = !findMessageElement(messageId, root);
+              return lostTarget ? undefined : offset;
+            },
+            false,
+            motion.signal,
+          );
+        canAnimate = false;
+        if (animate) {
+          void animate.then((completed) => {
+            if (motion.signal.aborted) return;
+            if (!completed && !lostTarget) {
+              finish();
+              return;
+            }
+            if (lostTarget) {
+              canAnimate = true;
+              measured = undefined;
+            }
+            frame = requestAnimationFrame(align);
+          });
+          return;
+        }
         // A one-shot smooth scroll can finish at stale virtual-row offsets.
         // Keep ownership through measurement and correct against the live target.
         scroller.scrollTop += delta;
@@ -112,9 +158,8 @@ function alignMessageLink(
     }
     frame = requestAnimationFrame(align);
   };
+  const unwatch = watchTranscriptScrollInput(scroller, cancel);
   signal.addEventListener("abort", finish, { once: true });
-  for (const type of SCROLL_INPUTS) scroller.addEventListener(type, cancel, { passive: true });
-  scroller.ownerDocument.addEventListener("keydown", onKey);
   align();
 }
 
@@ -157,7 +202,7 @@ interface MessageDeepLinkOptions {
   reveal?: (itemId: string) => void;
   container?: Element | null;
   /** Mount a loaded message that is outside the virtualized window. */
-  ensureMessageVisible?: (messageId: string) => boolean;
+  ensureMessageVisible?: (messageId: string, approach?: boolean) => boolean;
   ready?: boolean;
   readerViewId?: string;
   historyBlocks?: readonly unknown[];
@@ -195,19 +240,34 @@ export function useMessageDeepLink(
   const historyGeneration = useChatStore((s) => s.historyGeneration);
   const flashUserMessage = useChatStore((s) => s.flashUserMessage);
   const appliedKeyRef = useRef<string | null>(null);
+  const openedConversation = useRef<string | null>(null);
   const attempt = useRef<{
     controller: AbortController;
     requested: boolean;
     virtual: boolean;
+    smooth: boolean;
+    ownsPreparation?: boolean;
+    releasePreparation?: () => void;
     revealed?: boolean;
     aligning?: boolean;
   } | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
-    attempt.current = { controller, requested: false, virtual: false };
+    attempt.current = {
+      controller,
+      requested: false,
+      virtual: false,
+      smooth: visible && openedConversation.current === conversationId,
+    };
     return () => controller.abort();
   }, [conversationId, messageId, superseded, visible, readerViewId, quote]);
+
+  useEffect(() => {
+    if (ready && visible && !loadingConversation) openedConversation.current = conversationId;
+    else if (!visible || openedConversation.current !== conversationId)
+      openedConversation.current = null;
+  }, [conversationId, loadingConversation, ready, visible]);
 
   useEffect(() => {
     if (!conversationId || !messageId) {
@@ -243,24 +303,56 @@ export function useMessageDeepLink(
       active.revealed = true;
       reveal?.(source.itemId);
     }
-    if (target) {
+    const pane = (container ?? root?.current)?.querySelector(".transcript-hide-native-scrollbar");
+    const virtual =
+      pane instanceof HTMLElement && ensureMessageVisible
+        ? { scroller: pane, mount: ensureMessageVisible }
+        : undefined;
+    const startAlignment = (node: Element | null) => {
+      active.releasePreparation?.();
       appliedKeyRef.current = key;
       active.aligning = true;
       alignMessageLink(
         surface,
         rowId,
-        target,
+        node,
         flashUserMessage,
         active.controller.signal,
+        active.smooth,
         quote,
         source?.itemId,
+        virtual,
       );
+    };
+    if (target) {
+      startAlignment(target);
       return;
     }
     // Geometry publishes a new range after this scroll mounts the target.
+    if (!active.ownsPreparation && pane instanceof HTMLElement) {
+      active.ownsPreparation = true;
+      const cancel = () => active.controller.abort();
+      const release = claimTranscriptScrollOwner(pane, cancel);
+      const unwatch = watchTranscriptScrollInput(pane, cancel);
+      releaseConversationScrollLock(pane);
+      active.controller.signal.addEventListener(
+        "abort",
+        () => {
+          release();
+          unwatch();
+        },
+        { once: true },
+      );
+      // Hand over to the alignment owner without aborting the link itself.
+      active.releasePreparation = () => {
+        release();
+        unwatch();
+      };
+    }
     if (active.virtual) return;
-    if (ensureMessageVisible?.(rowId)) {
+    if (ensureMessageVisible?.(rowId, active.smooth)) {
       active.virtual = true;
+      if (virtual) startAlignment(null);
       return;
     }
     if ((!hasMoreHistory && !readerViewId) || active.requested) return;

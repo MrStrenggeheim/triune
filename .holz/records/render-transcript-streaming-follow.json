@@ -1,8 +1,8 @@
 {
   "id": "render-transcript-streaming-follow",
   "type": "scenario",
-  "title": "Interrupt a streaming reply and jump back to latest",
-  "body": "With a matching preview build, sample desktop and phone scroll positions for one line and a burst. Check settling, retargeting, wheel or touch interruption and Jump to latest. Compare reduced motion and Stay.",
+  "title": "Verify streaming follow, send motion and transcript jumps",
+  "body": "With a matching preview build, sample desktop and phone scroll positions for one line and a burst. Check settling, retargeting and wheel or touch interruption. Send at the bottom and jump to both nearby and distant targets. A nearby move eases through the short distance and a distant move skips most of it before easing into place. Send again while scrolled up and confirm the reading position holds. Check Stay during streaming. Verify initial opening, restored positions and corrective adjustments land immediately, and repeat sends, jumps and follow with reduced motion. The existing browser test's instant-jump assertion needs to be updated alongside implementation. Exercise any cases beyond the test manually.",
   "files": [
     "web/src/lib/chatScrollPreference.ts",
     "web/src/components/ai-elements/conversation.tsx",

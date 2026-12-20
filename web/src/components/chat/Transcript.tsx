@@ -3,7 +3,14 @@ import {
   pageTranscriptHistoryWindow,
   useTranscriptHistoryWindow,
 } from "@/store/chatStore";
-import { isTranscriptAtBottom, useChatScrollPreference } from "@/lib/chatScrollPreference";
+import {
+  animateTranscriptScroll,
+  canFollowTranscriptSend,
+  focusTranscriptAfterEdgeActivation,
+  isTranscriptAtBottom,
+  transcriptJumpStart,
+  useChatScrollPreference,
+} from "@/lib/chatScrollPreference";
 import { useStartupInputReceipts } from "./StartupInputReceipts";
 // Modified for Triune.
 import { useTranscriptConvergenceDisplay } from "@/hooks/useTranscriptConvergenceDisplay";
@@ -26,6 +33,7 @@ import {
   type SessionActivity,
 } from "@/lib/parentTranscriptActivity";
 import {
+  cancelTranscriptScrollOwner,
   hasTranscriptScrollOwner,
   useTranscriptDisclosureAnchor,
 } from "@/hooks/useTranscriptDisclosureAnchor";
@@ -34,7 +42,16 @@ import {
   useConversationChatFocused,
   useConversationChatVisible,
 } from "@/workbench/ScopedChatStore";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+} from "react";
 import { flushSync } from "react-dom";
 import { useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
 import { useStickToBottomContext } from "use-stick-to-bottom";
@@ -189,7 +206,7 @@ function TranscriptImpl({
         next.conversationId === previous.conversationId &&
         !previous.pendingUserMessages.some((message) => message.tempId === last.tempId)
       ) {
-        sentAtBottom.current = isTranscriptAtBottom(el);
+        sentAtBottom.current = canFollowTranscriptSend(el) && !hasTranscriptScrollOwner(el);
       }
     });
   }, [scroller, useChatStore]);
@@ -197,11 +214,9 @@ function TranscriptImpl({
     if (!sentAtBottom.current || !scroller?.el) return;
     sentAtBottom.current = false;
     const el = scroller.el;
-    // Composer auto-sizing and the optimistic row commit in the same frame.
-    const frame = requestAnimationFrame(() => {
-      el.scrollTop = el.scrollHeight;
-    });
-    return () => cancelAnimationFrame(frame);
+    // Measure after the optimistic row and composer have both resized.
+    if (!el.hasAttribute("data-transcript-reading-backward") && !hasTranscriptScrollOwner(el))
+      void animateTranscriptScroll(el, () => el.scrollHeight - el.clientHeight, true);
   }, [pendingUserMessages, scroller]);
   const activeResponse = useChatStore((s) => s.activeResponse);
   const interruptedResponseIds = useChatStore((s) => s.interruptedResponseIds);
@@ -459,11 +474,11 @@ function TranscriptImpl({
     setSpacerMeasureNonce(geometry.rangeNonce);
   }, []);
   const ensureItemVisible = useCallback(
-    (itemId: string) => scrollToItemRef.current?.(itemId) ?? false,
+    (itemId: string) => scrollToItemRef.current?.(itemId, true, true) ?? false,
     [],
   );
   const ensureSearchItemVisible = useCallback(
-    (itemId: string) => scrollToItemRef.current?.(itemId, true) ?? false,
+    (itemId: string, approach = true) => scrollToItemRef.current?.(itemId, true, approach) ?? false,
     [],
   );
   const cancelPendingScroll = useCallback(() => cancelPendingScrollRef.current?.(), []);
@@ -485,8 +500,12 @@ function TranscriptImpl({
     sources: quoteSources,
     reveal: revealState.reveal,
     container: containerEl,
-    ensureMessageVisible: quote ? ensureSearchItemVisible : ensureItemVisible,
-    ready: display.conversationId === conversationId && !!scroller?.el && !!scrollToItemRef.current,
+    ensureMessageVisible: ensureSearchItemVisible,
+    ready:
+      visible &&
+      display.conversationId === conversationId &&
+      !!scroller?.el &&
+      !!scrollToItemRef.current,
     rangeNonce: spacerMeasureNonce,
     readerViewId: viewId,
     historyBlocks: historyWindow?.blocks,
@@ -507,7 +526,11 @@ function TranscriptImpl({
     reveal: revealState,
     ensureMessageVisible: ensureSearchItemVisible,
     cancelPendingScroll,
-    ready: display.conversationId === conversationId && !!scroller?.el && !!scrollToItemRef.current,
+    ready:
+      visible &&
+      display.conversationId === conversationId &&
+      !!scroller?.el &&
+      !!scrollToItemRef.current,
     rangeNonce: spacerMeasureNonce,
   });
 
@@ -617,20 +640,26 @@ function TranscriptImpl({
   const readyLabel = parentActivity?.ready ? parentActivity.label : null;
   const arcaWarning = useArcaShutdownBanner();
   const showArcaBanner = arcaWarning.showForHost(hostId);
-  const returnToLatest = () => {
-    if (!conversationId || !viewId) return;
-    closeTranscriptHistoryWindow(conversationId, viewId);
+  const returnToLatest = (event?: MouseEvent<HTMLButtonElement>) => {
+    if (conversationId && viewId) closeTranscriptHistoryWindow(conversationId, viewId);
     if (messageId) {
       const nextParams = new URLSearchParams(searchParams);
       nextParams.delete(MESSAGE_QUERY_PARAM);
-      if (routeMessageId) {
+      if (routeMessageId && conversationId) {
         navigateConversation(
           { pathname: `/c/${encodeURIComponent(conversationId)}`, search: nextParams.toString() },
           { replace: true },
         );
       } else setSearchParams(nextParams, { replace: true });
     }
-    if (scroller) requestAnimationFrame(scroller.scrollToBottom);
+    if (scroller) {
+      const { el } = scroller;
+      if (event) focusTranscriptAfterEdgeActivation(el, event);
+      cancelTranscriptScrollOwner(el);
+      cancelPendingScroll();
+      if (!animateTranscriptScroll(el, () => el.scrollHeight - el.clientHeight, true))
+        scroller.scrollToBottom();
+    }
   };
   return (
     <ChatSearchRevealContext.Provider value={revealState}>
@@ -643,7 +672,11 @@ function TranscriptImpl({
         data-focused-transcript={focused ? display.conversationId : undefined}
         className="@container/chat relative flex min-h-0 flex-1 overflow-hidden"
       >
-        <TranscriptConversation className="chat-scroll-fade flex-1">
+        <TranscriptConversation
+          active={visible}
+          viewKey={conversationId ?? undefined}
+          className="chat-scroll-fade flex-1"
+        >
           <ConversationContent
             scrollClassName="transcript-hide-native-scrollbar"
             className={cn(
@@ -765,10 +798,7 @@ function TranscriptImpl({
               </>
             )}
           </ConversationContent>
-          <ConversationScrollButton
-            hasNewer={!!historyWindow?.hasNewer}
-            {...(historyWindow ? { onClick: returnToLatest } : {})}
-          />
+          <ConversationScrollButton hasNewer={!!historyWindow?.hasNewer} onClick={returnToLatest} />
         </TranscriptConversation>
         {/* Constant-height scrollbar. Sibling of Conversation so it escapes the
         chat-scroll-fade mask. */}
@@ -839,7 +869,7 @@ export function activeTurnIdAtBubbleIndex(bubbles: Bubble[], midIndex: number): 
 export interface TranscriptGeometry {
   cancelPendingScroll: () => void;
   /** Pulls a turn's row into the mounted window; false if its id isn't found. */
-  scrollToItem: (itemId: string, mountOnly?: boolean) => boolean;
+  scrollToItem: (itemId: string, mountOnly?: boolean, approach?: boolean) => boolean;
   /** itemId of the user turn owning the viewport midpoint, or null. */
   activeTurnId: string | null;
   /** Bumps whenever the mounted range changes, so the spacer can re-measure a
@@ -1536,33 +1566,41 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
     return cleanup;
   }, [conversationId, scrollEl, messageId, visible, readerScope, viewId, historyReady]);
 
-  const scrollToItem = useCallback((itemId: string, mountOnly = false): boolean => {
-    const index = bubblesRef.current.findIndex(
-      (b) =>
-        (b.kind === "user" && (b.itemId === itemId || b.aliases?.includes(itemId))) ||
-        (b.kind === "subagent_activity" && subagentCardItemIds(b.data).includes(itemId)) ||
-        (b.kind === "assistant" &&
-          (b.responseId === itemId ||
-            b.items.some(
-              (item) =>
-                item.kind === "subagent_activity" &&
-                subagentCardItemIds(item.data).includes(itemId),
-            ))),
-    );
-    if (index < 0) return false;
-    const c = ctxRef.current;
-    c.stopScroll();
-    c.state.isAtBottom = false;
-    c.state.escapedFromLock = true;
-    if (mountOnly) {
-      // Search owns subsequent measurement correction and cancellation.
-      // Avoid starting the virtualizer's independent index-reconcile loop.
-      virtualizerRef.current.cancelScroll();
-      const offset = virtualizerRef.current.getOffsetForIndex(index, "auto")?.[0];
-      if (offset !== undefined) c.state.scrollTop = offset;
-    } else virtualizerRef.current.scrollToIndex(index, { align: "center" });
-    return true;
-  }, []);
+  const scrollToItem = useCallback(
+    (itemId: string, mountOnly = false, approach = false): boolean => {
+      const index = bubblesRef.current.findIndex(
+        (b) =>
+          (b.kind === "user" && (b.itemId === itemId || b.aliases?.includes(itemId))) ||
+          (b.kind === "subagent_activity" && subagentCardItemIds(b.data).includes(itemId)) ||
+          (b.kind === "assistant" &&
+            (b.responseId === itemId ||
+              b.items.some(
+                (item) =>
+                  item.kind === "subagent_activity" &&
+                  subagentCardItemIds(item.data).includes(itemId),
+              ))),
+      );
+      if (index < 0) return false;
+      const c = ctxRef.current;
+      c.stopScroll();
+      c.state.isAtBottom = false;
+      c.state.escapedFromLock = true;
+      if (mountOnly) {
+        // Search owns subsequent measurement correction and cancellation.
+        // Avoid starting the virtualizer's independent index-reconcile loop.
+        virtualizerRef.current.cancelScroll();
+        const offset = virtualizerRef.current.getOffsetForIndex(
+          index,
+          approach ? "center" : "auto",
+        )?.[0];
+        const pane = virtualizerRef.current.scrollElement;
+        if (offset !== undefined)
+          c.state.scrollTop = approach && pane ? transcriptJumpStart(pane, offset) : offset;
+      } else virtualizerRef.current.scrollToIndex(index, { align: "center" });
+      return true;
+    },
+    [],
+  );
   const cancelPendingScroll = useCallback(() => virtualizerRef.current.cancelScroll(), []);
 
   const totalSize = virtualizer.getTotalSize();

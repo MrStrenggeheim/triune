@@ -1,8 +1,17 @@
 import { mergeStartupInputReceipts, type RetainedInputReceipt } from "@/lib/startupInputReceipts";
 import { projectPeerDeliveryIssues } from "@/lib/peerMessagePlacement";
 import { restoreStartupInputText } from "@/lib/quoteDraftDestinations";
-import { useTranscriptDisclosureAnchor } from "@/hooks/useTranscriptDisclosureAnchor";
-import { isTranscriptAtBottom } from "@/lib/chatScrollPreference";
+import {
+  claimTranscriptScrollOwner,
+  hasTranscriptScrollOwner,
+  useTranscriptDisclosureAnchor,
+} from "@/hooks/useTranscriptDisclosureAnchor";
+import {
+  animateTranscriptScroll,
+  focusTranscriptAfterEdgeActivation,
+  isTranscriptAtBottom,
+  watchTranscriptScrollInput,
+} from "@/lib/chatScrollPreference";
 import { useResourceViewId } from "@/lib/panelFolder";
 import {
   TranscriptReaderContext,
@@ -30,6 +39,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
 } from "react";
 import {
   ArrowUpIcon,
@@ -95,7 +105,12 @@ import { Link } from "@/lib/routing";
 import { getCurrentAuthorId } from "@/lib/identity";
 import { QueryClientContext } from "@tanstack/react-query";
 import { useAgentTurnChoices } from "@/hooks/useWorkspaceComparisons";
-import { ApiError, continueFailedTurn, retrySession } from "@/lib/sessionsApi";
+import {
+  ApiError,
+  continueFailedTurn,
+  retrySession,
+  SESSION_HISTORY_PAGE_SIZE,
+} from "@/lib/sessionsApi";
 import type {
   ConversationState,
   PendingUserMessage,
@@ -1704,6 +1719,10 @@ export function HistoryAutoLoader({
     const deadline = performance.now() + 500;
     const align = () => {
       if (!followPage.current) return;
+      if (hasTranscriptScrollOwner(pane)) {
+        followPage.current = null;
+        return;
+      }
       const height = pane.scrollHeight;
       stable =
         height === previousHeight && Math.abs(height - pane.clientHeight - pane.scrollTop) <= 1
@@ -2430,6 +2449,8 @@ export function JumpToTopButton({
   const [atTop, setAtTop] = useState(true);
   const [hovering, setHovering] = useState(false);
   const [jumping, setJumping] = useState(false);
+  const jumpController = useRef<AbortController | null>(null);
+  useEffect(() => () => jumpController.current?.abort(), [scroller]);
   // Reveal the pill while the user is scrolling up, then fade it back out.
   const [scrolledUp, setScrolledUp] = useState(false);
 
@@ -2491,48 +2512,67 @@ export function JumpToTopButton({
   const canJump = hasMoreHistory || !atTop;
   const visible = jumping || ((hovering || scrolledUp) && canJump);
 
-  const jumpToTop = useCallback(async () => {
-    if (!scroller) return;
-    const { el, state, stopScroll } = scroller;
-    const nextFrame = () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => resolve());
-      });
-    setJumping(true);
-    try {
-      // Release StickToBottom's bottom-lock so prepend-driven scrolls bail
-      // instead of yanking the view back to the bottom.
-      stopScroll();
-      state.isAtBottom = false;
-      state.escapedFromLock = true;
-
-      // Page in every older block before scrolling. loadMoreHistory serializes
-      // via its own guard; the rAF wait yields a frame for the prepend to
-      // commit. The iteration cap is a backstop against a server that never
-      // reports done.
-      /* oxlint-disable no-await-in-loop */
-      for (let i = 0; i < 1000 && useChatStore.getState().hasMoreHistory; i++) {
-        await useChatStore.getState().loadMoreHistory();
-        // Keep the lock released — a prepend that briefly lands us near the
-        // bottom can otherwise re-arm it via the library's scroll handler.
+  const jumpToTop = useCallback(
+    async (event: ReactMouseEvent<HTMLButtonElement>) => {
+      if (!scroller) return;
+      const { el, state, stopScroll } = scroller;
+      focusTranscriptAfterEdgeActivation(el, event);
+      const controller = new AbortController();
+      jumpController.current?.abort();
+      jumpController.current = controller;
+      const abort = () => controller.abort();
+      const release = claimTranscriptScrollOwner(el, abort, true);
+      const unwatch = watchTranscriptScrollInput(el, abort);
+      const nextFrame = () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => resolve());
+        });
+      setJumping(true);
+      try {
+        // Release StickToBottom's bottom-lock so prepend-driven scrolls bail
+        // instead of yanking the view back to the bottom.
+        stopScroll();
         state.isAtBottom = false;
         state.escapedFromLock = true;
-        await nextFrame();
-      }
-      // Pin to the very top, re-asserting across frames until it holds.
-      for (let i = 0, stable = 0; i < 60 && stable < 2; i++) {
-        if (el.scrollTop === 0) stable += 1;
-        else {
-          el.scrollTop = 0;
-          stable = 0;
+
+        // Page in every older block before scrolling. loadMoreHistory serializes
+        // via its own guard; the rAF wait yields a frame for the prepend to
+        // commit. The iteration cap is a backstop against a server that never
+        // reports done.
+        /* oxlint-disable no-await-in-loop */
+        for (
+          let i = 0;
+          i < 1000 && !controller.signal.aborted && useChatStore.getState().hasMoreHistory;
+          i++
+        ) {
+          await useChatStore.getState().loadMoreHistory(undefined, {
+            limit: SESSION_HISTORY_PAGE_SIZE,
+            signal: controller.signal,
+          });
+          if (controller.signal.aborted) return;
+          // Keep the lock released — a prepend that briefly lands us near the
+          // bottom can otherwise re-arm it via the library's scroll handler.
+          state.isAtBottom = false;
+          state.escapedFromLock = true;
+          await nextFrame();
         }
-        await nextFrame();
+        if (!controller.signal.aborted) {
+          const animation = animateTranscriptScroll(el, () => 0, false, controller.signal);
+          if (animation) await animation;
+          else el.scrollTop = 0;
+        }
+        /* oxlint-enable no-await-in-loop */
+      } finally {
+        release();
+        unwatch();
+        if (jumpController.current === controller) {
+          jumpController.current = null;
+          setJumping(false);
+        }
       }
-      /* oxlint-enable no-await-in-loop */
-    } finally {
-      setJumping(false);
-    }
-  }, [scroller, useChatStore]);
+    },
+    [scroller, useChatStore],
+  );
 
   return (
     <div
@@ -2547,7 +2587,7 @@ export function JumpToTopButton({
         size="sm"
         disabled={jumping}
         loading={jumping}
-        onClick={() => void jumpToTop()}
+        onClick={(event) => void jumpToTop(event)}
         aria-label="Jump to the first message"
         componentId="chat.nav.jump_to_top"
         // When hidden keep the button out of the tab order and a11y tree.

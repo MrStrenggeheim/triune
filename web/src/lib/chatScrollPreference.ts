@@ -42,8 +42,11 @@ export function useChatScrollPreference() {
 
 export const TRANSCRIPT_BOTTOM_THRESHOLD_PX = 24;
 const FOLLOW_TIME_CONSTANT_MS = 47;
+const JUMP_DURATION_MS = 180;
+const MAX_JUMP_FRAME_MS = 40;
 /** Overlay thumb input shared by the follow controller and history loader. */
 export const TRANSCRIPT_SCROLLBAR_DRAG_EVENT = "transcript-scrollbar-drag";
+const transcriptScrollDisposeEvent = "transcript-scroll-dispose";
 
 export interface TranscriptScrollbarDragDetail {
   direction: "up" | "down";
@@ -57,7 +60,101 @@ export function isTranscriptAtBottom(viewport: HTMLElement): boolean {
   );
 }
 
-function scrollsTranscript(viewport: HTMLElement, target: EventTarget | null, direction: number) {
+export function transcriptJumpStart(viewport: HTMLElement, destination: number): number {
+  if (viewport.ownerDocument.defaultView?.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
+    return destination;
+  const remaining = destination - viewport.scrollTop;
+  const approach = Math.min(160, viewport.clientHeight / 3);
+  return Math.abs(remaining) > approach
+    ? destination - Math.sign(remaining) * approach
+    : viewport.scrollTop;
+}
+
+type ScrollTarget = () => number | undefined;
+const controllers = new WeakMap<HTMLElement, ReturnType<typeof observeChatScroll>>();
+
+/** Use the controller for this pane. Standalone renderers have no controller. */
+export function animateTranscriptScroll(
+  viewport: HTMLElement,
+  target: ScrollTarget,
+  bottom = false,
+  signal?: AbortSignal,
+): Promise<boolean> | undefined {
+  return controllers.get(viewport)?.animate(target, bottom, signal);
+}
+
+export function hasTranscriptScrollController(viewport: HTMLElement): boolean {
+  return controllers.has(viewport);
+}
+
+export function canFollowTranscriptSend(viewport: HTMLElement): boolean {
+  return controllers.get(viewport)?.following() === true && isTranscriptAtBottom(viewport);
+}
+
+/** An edge control disappears on arrival. Leave keyboard focus in its pane. */
+export function focusTranscriptAfterEdgeActivation(
+  viewport: HTMLElement,
+  event: { detail: number; currentTarget: HTMLElement },
+): void {
+  if (event.detail !== 0 || event.currentTarget !== viewport.ownerDocument.activeElement) return;
+  if (!viewport.hasAttribute("tabindex")) viewport.tabIndex = -1;
+  viewport.focus({ preventScroll: true });
+}
+
+/** Abort preparation as well as motion when the reader takes over. */
+export function watchTranscriptScrollInput(viewport: Element, cancel: () => void): () => void {
+  const keys = (event: KeyboardEvent) => {
+    if (!(event.target instanceof Element) || !viewport.contains(event.target)) return;
+    const direction = scrollKeyDirection(event);
+    if (
+      direction &&
+      !event.defaultPrevented &&
+      scrollsTranscript(viewport, event.target, direction)
+    )
+      cancel();
+  };
+  const wheel = (event: WheelEvent) => {
+    if (!(event instanceof WheelEvent)) {
+      cancel();
+      return;
+    }
+    if (
+      !event.defaultPrevented &&
+      !event.ctrlKey &&
+      Math.abs(event.deltaY) >= Math.abs(event.deltaX) &&
+      scrollsTranscript(viewport, event.target, event.deltaY)
+    )
+      cancel();
+  };
+  const inputs = [
+    "touchstart",
+    "pointerdown",
+    TRANSCRIPT_SCROLLBAR_DRAG_EVENT,
+    transcriptScrollDisposeEvent,
+  ];
+  for (const type of inputs) viewport.addEventListener(type, cancel, { passive: true });
+  viewport.addEventListener("wheel", wheel as EventListener, { passive: true });
+  viewport.addEventListener("keydown", keys as EventListener);
+  return () => {
+    for (const type of inputs) viewport.removeEventListener(type, cancel);
+    viewport.removeEventListener("wheel", wheel as EventListener);
+    viewport.removeEventListener("keydown", keys as EventListener);
+  };
+}
+
+function scrollKeyDirection(event: KeyboardEvent): number {
+  if (
+    event.target instanceof Element &&
+    (event.target.closest('input, textarea, select, [contenteditable="true"]') ||
+      (event.key === " " && event.target.closest("button, [role=button]")))
+  )
+    return 0;
+  if (["ArrowUp", "PageUp", "Home"].includes(event.key) || (event.key === " " && event.shiftKey))
+    return -1;
+  return ["ArrowDown", "PageDown", "End", " "].includes(event.key) ? 1 : 0;
+}
+
+function scrollsTranscript(viewport: Element, target: EventTarget | null, direction: number) {
   let element = target instanceof Element ? target : null;
   while (element && element !== viewport) {
     const { overflowY, overscrollBehaviorY } = getComputedStyle(element);
@@ -90,6 +187,8 @@ export function observeChatScroll(
   let previousWidth = viewport.clientWidth;
   let previousTop = viewport.scrollTop;
   let animation: { frame: number; time: number; top: number } | undefined;
+  let motion: { frame: number; finish: (completed: boolean) => void; bottom: boolean } | undefined;
+  const cancelMotion = () => motion?.finish(false);
   const cancelFollow = () => {
     if (animation) cancelAnimationFrame(animation.frame);
     animation = undefined;
@@ -103,7 +202,7 @@ export function observeChatScroll(
   let publishedFollowing: boolean | undefined;
   const publish = () => {
     // Keep virtualizer anchoring and Jump to latest stable while catching up.
-    const pinned = atBottom || (follow && following);
+    const pinned = atBottom || (follow && following) || motion?.bottom === true;
     if (publishedAtBottom === pinned && publishedFollowing === following) return;
     publishedAtBottom = pinned;
     publishedFollowing = following;
@@ -114,6 +213,7 @@ export function observeChatScroll(
     viewport.removeAttribute("data-native-reader-anchoring");
   };
   const stop = () => {
+    cancelMotion();
     cancelFollow();
     // A resize correction can move scrollTop toward the end during an upward gesture.
     needsReturnInput = true;
@@ -138,6 +238,7 @@ export function observeChatScroll(
   const readMovement = (nextExtent: number, top: number) => {
     // Let layout reconcile a clamp without treating it as reader movement.
     if (nextExtent !== previousExtent && top === Math.min(previousTop, nextExtent)) return;
+    if (motion && top !== previousTop) cancelMotion();
     // previousTop is the browser's readback, including scroll offset rounding.
     if (animation && top === previousTop) return;
     const movedUp = animation && top < previousTop;
@@ -165,6 +266,7 @@ export function observeChatScroll(
   };
   const layout = (time?: number) => {
     if (!viewport.clientHeight) {
+      cancelMotion();
       cancelFollow();
       previousHeight = 0;
       return;
@@ -172,7 +274,7 @@ export function observeChatScroll(
     const nextExtent = extent();
     const top = viewport.scrollTop;
     readMovement(nextExtent, top);
-    if (follow && following) {
+    if (!motion && follow && following) {
       const gap = nextExtent - top;
       const ease =
         !reducedMotion?.matches &&
@@ -207,6 +309,7 @@ export function observeChatScroll(
     updatePosition(nextExtent);
   };
   const scrollToBottom = () => {
+    cancelMotion();
     cancelFollow();
     if (!viewport.clientHeight) return false;
     const nextExtent = extent();
@@ -215,7 +318,72 @@ export function observeChatScroll(
     updatePosition(nextExtent);
     return true;
   };
+  const animate = (
+    target: ScrollTarget,
+    bottom: boolean,
+    signal?: AbortSignal,
+  ): Promise<boolean> => {
+    if (signal?.aborted) return Promise.resolve(false);
+    releaseNativeReading();
+    stop();
+    return new Promise((resolve) => {
+      const previousOverflowAnchor = viewport.style.overflowAnchor;
+      const abort = () => request.finish(false);
+      const request = {
+        frame: 0,
+        bottom,
+        finish(completed: boolean) {
+          if (motion !== request) return;
+          cancelAnimationFrame(request.frame);
+          signal?.removeEventListener("abort", abort);
+          motion = undefined;
+          viewport.style.overflowAnchor = previousOverflowAnchor;
+          viewport.removeAttribute("data-transcript-motion");
+          if (completed && bottom) resume();
+          updatePosition(extent());
+          resolve(completed);
+        },
+      };
+      const destination = () => {
+        const offset = target();
+        return offset === undefined ? undefined : Math.max(0, Math.min(offset, extent()));
+      };
+      let previousTime: number | undefined;
+      let elapsed = 0;
+      let startTop = viewport.scrollTop;
+      const tick = (time: number) => {
+        if (motion !== request) return;
+        const end = destination();
+        if (!viewport.clientHeight || end === undefined) {
+          request.finish(false);
+          return;
+        }
+        if (previousTime === undefined) startTop = transcriptJumpStart(viewport, end);
+        // A send can commit between widely spaced frames. Keep part of the
+        // approach for subsequent paints instead of spending it in one write.
+        else elapsed += Math.min(MAX_JUMP_FRAME_MS, Math.max(0, time - previousTime));
+        previousTime = time;
+        const progress = reducedMotion?.matches ? 1 : Math.min(1, elapsed / JUMP_DURATION_MS);
+        const remaining = (1 - progress) ** 3;
+        viewport.scrollTop = end + (startTop - end) * remaining;
+        if (progress === 1 || Math.abs(end - viewport.scrollTop) <= 1) {
+          if (viewport.scrollTop !== end) viewport.scrollTop = end;
+          request.finish(true);
+        } else {
+          updatePosition(extent());
+          request.frame = requestAnimationFrame(tick);
+        }
+      };
+      motion = request;
+      viewport.style.overflowAnchor = "none";
+      viewport.setAttribute("data-transcript-motion", "");
+      signal?.addEventListener("abort", abort, { once: true });
+      request.frame = requestAnimationFrame(tick);
+      publish();
+    });
+  };
   const readInput = (direction: number) => {
+    cancelMotion();
     if (direction < 0) {
       viewport.setAttribute("data-transcript-reading-backward", "");
       stop();
@@ -248,24 +416,16 @@ export function observeChatScroll(
       input(event, event.deltaY);
   };
   const touchStart = (event: TouchEvent) => {
+    cancelMotion();
     touchY = event.touches.length === 1 ? event.touches[0]?.clientY : undefined;
   };
+  const pointerDown = () => cancelMotion();
   const touchMove = (event: TouchEvent) => {
     const start = touchY;
     touchStart(event);
     if (start !== undefined && touchY !== undefined) input(event, start - touchY);
   };
-  const keyDown = (event: KeyboardEvent) => {
-    if (
-      event.target instanceof Element &&
-      (event.target.closest("input, textarea, select, [contenteditable=true]") ||
-        (event.key === " " && event.target.closest("button, [role=button]")))
-    )
-      return;
-    if (["ArrowUp", "PageUp", "Home"].includes(event.key) || (event.key === " " && event.shiftKey))
-      input(event, -1);
-    else if (["ArrowDown", "PageDown", "End", " "].includes(event.key)) input(event, 1);
-  };
+  const keyDown = (event: KeyboardEvent) => input(event, scrollKeyDirection(event));
   const observer = new ResizeObserver(() => layout());
   observer.observe(content);
   observer.observe(viewport);
@@ -273,6 +433,7 @@ export function observeChatScroll(
   const mutations = new MutationObserver(() => layout());
   mutations.observe(content, { childList: true, subtree: true, characterData: true });
   viewport.addEventListener("scroll", position, { passive: true });
+  viewport.addEventListener("pointerdown", pointerDown, { passive: true });
   viewport.addEventListener(TRANSCRIPT_SCROLLBAR_DRAG_EVENT, scrollbarDrag);
   viewport.addEventListener("wheel", wheel, { passive: true });
   viewport.addEventListener("touchstart", touchStart, { passive: true });
@@ -280,23 +441,31 @@ export function observeChatScroll(
   viewport.addEventListener("keydown", keyDown);
   publish();
   const dispose = () => {
+    controllers.delete(viewport);
+    viewport.dispatchEvent(new Event(transcriptScrollDisposeEvent));
+    cancelMotion();
     cancelFollow();
     releaseNativeReading();
     mutations.disconnect();
     observer.disconnect();
     viewport.removeEventListener("scroll", position);
+    viewport.removeEventListener("pointerdown", pointerDown);
     viewport.removeEventListener(TRANSCRIPT_SCROLLBAR_DRAG_EVENT, scrollbarDrag);
     viewport.removeEventListener("wheel", wheel);
     viewport.removeEventListener("touchstart", touchStart);
     viewport.removeEventListener("touchmove", touchMove);
     viewport.removeEventListener("keydown", keyDown);
   };
-  return {
+  const controller = {
     dispose,
     scrollToBottom,
+    animate,
+    following: () => following,
     stop: () => {
       releaseNativeReading();
       stop();
     },
   };
+  controllers.set(viewport, controller);
+  return controller;
 }

@@ -3,6 +3,7 @@ import { useConversationChatStore } from "@/workbench/ScopedChatStore";
 import { useContext, useEffect, useRef, useState } from "react";
 import { claimTranscriptScrollOwner } from "@/hooks/useTranscriptDisclosureAnchor";
 import { releaseConversationScrollLock } from "@/components/ai-elements/conversation";
+import { animateTranscriptScroll, watchTranscriptScrollInput } from "@/lib/chatScrollPreference";
 import type { Bubble } from "@/lib/renderItems";
 import { findMessageElement } from "@/lib/messageDeepLink";
 import { toast } from "@/lib/notifications";
@@ -187,6 +188,7 @@ export function useChatSearchHighlights(options: ChatSearchHighlightOptions): vo
     const { target, query: activationQuery } = latest.current.options;
     if (!container || !target || !ready || loadingConversation || completed.current === key) return;
     let cancelled = false;
+    const motion = new AbortController();
     let disposed = false;
     let timer = 0;
     let wake: (() => void) | undefined;
@@ -197,38 +199,24 @@ export function useChatSearchHighlights(options: ChatSearchHighlightOptions): vo
       });
     let releaseScrollOwner = () => {};
     const cancel = () => {
+      motion.abort();
+      unwatch();
       releaseScrollOwner();
       cancelled = true;
       completed.current = key;
       clearTimeout(timer);
       wake?.();
     };
-    const interrupt = (event: Event) => {
-      if (
-        event instanceof KeyboardEvent &&
-        !["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)
-      )
-        return;
-      if (
-        event instanceof KeyboardEvent &&
-        event.target instanceof Element &&
-        event.target.closest('input, textarea, [contenteditable="true"]')
-      )
-        return;
-      cancel();
-    };
     const scroller = scrollElement ?? container;
-    for (const event of ["wheel", "touchstart", "pointerdown"]) {
-      scroller.addEventListener(event, interrupt, { passive: true });
-    }
-    scroller.ownerDocument.addEventListener("keydown", interrupt);
-    releaseScrollOwner = claimTranscriptScrollOwner(scroller);
+    const unwatch = watchTranscriptScrollInput(scroller, cancel);
+    releaseScrollOwner = claimTranscriptScrollOwner(scroller, cancel);
     releaseConversationScrollLock(scroller);
     latest.current.options.cancelPendingScroll?.();
     // Stop a deep-link's already-started native smooth scroll as search takes ownership.
     scrollElement?.scrollTo?.({ top: scrollElement.scrollTop, behavior: "instant" });
     const notify = (message: string, retryHistory = false) => {
       if (cancelled) return;
+      unwatch();
       releaseScrollOwner();
       completed.current = key;
       cancelled = true;
@@ -269,6 +257,7 @@ export function useChatSearchHighlights(options: ChatSearchHighlightOptions): vo
       let geometry: number[] | undefined;
       let alignedGeometry: number[] | undefined;
       let resolved = false;
+      let canAnimate = true;
       let stableSince = performance.now();
       let correctionDeadline: number | undefined;
       for (let poll = 0; poll < 1000; poll++) {
@@ -451,8 +440,18 @@ export function useChatSearchHighlights(options: ChatSearchHighlightOptions): vo
             await pause();
             continue;
           }
-          if (scrollElement && Math.abs(residual) > 1)
-            scrollElement.scrollBy({ top: residual, behavior: "auto" });
+          if (scrollElement && Math.abs(residual) > 1) {
+            const animation =
+              canAnimate &&
+              animateTranscriptScroll(scrollElement, () => destination, false, motion.signal);
+            canAnimate = false;
+            if (animation) {
+              if (!(await animation)) {
+                cancel();
+                return;
+              }
+            } else scrollElement.scrollBy({ top: residual, behavior: "auto" });
+          }
           correctionDeadline ??= now + CORRECTION_BUDGET_MS;
           stableSince = now;
         }
@@ -464,14 +463,12 @@ export function useChatSearchHighlights(options: ChatSearchHighlightOptions): vo
     void run();
     return () => {
       disposed = true;
+      motion.abort();
       releaseScrollOwner();
       cancelled = true;
       clearTimeout(timer);
       wake?.();
-      for (const event of ["wheel", "touchstart", "pointerdown"]) {
-        scroller.removeEventListener(event, interrupt);
-      }
-      scroller.ownerDocument.removeEventListener("keydown", interrupt);
+      unwatch();
     };
   }, [
     activation,
