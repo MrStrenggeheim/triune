@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ExternalLinkIcon, PlusIcon, SearchIcon } from "lucide-react";
+import { ConnectorIcon } from "@/components/ConnectorIcon";
 import { McpRegistryConnections } from "@/components/McpRegistry";
 import { Button } from "@/components/ui/button";
 import {
@@ -64,14 +65,17 @@ export function SettingsConnectorsSection() {
                   key={item.name}
                   className="flex flex-wrap items-center justify-between gap-3 py-3"
                 >
-                  <div className="min-w-0 flex-[1_1_12rem] wrap-anywhere">
-                    <div className="font-medium">{item.title}</div>
-                    <div className="text-xs text-muted-foreground">{item.url}</div>
-                    {option?.auth && (
-                      <div className="mt-1 text-xs text-muted-foreground">
-                        Requires authorization
-                      </div>
-                    )}
+                  <div className="flex min-w-0 flex-[1_1_12rem] items-center gap-2 wrap-anywhere">
+                    <ConnectorIcon url={item.url} className="shrink-0" />
+                    <div className="min-w-0">
+                      <div className="font-medium">{item.title}</div>
+                      <div className="text-xs text-muted-foreground">{item.url}</div>
+                      {option?.auth && (
+                        <div className="mt-1 text-xs text-muted-foreground">
+                          Requires authorization
+                        </div>
+                      )}
+                    </div>
                   </div>
                   <ConnectorDialog item={item} reserved={reserved} />
                 </li>
@@ -215,12 +219,15 @@ function ConnectorEditor({
                   key={entry.name}
                   className="flex flex-wrap items-center justify-between gap-2 py-3"
                 >
-                  <div className="min-w-0 flex-[1_1_12rem]">
-                    <div className="font-medium">{entry.title}</div>
-                    <p className="text-ui text-muted-foreground">{entry.description}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      {entry.auth ? "Requires authorization" : "No sign-in required"}
-                    </p>
+                  <div className="flex min-w-0 flex-[1_1_12rem] items-center gap-2">
+                    <ConnectorIcon url={entry.url} className="shrink-0" />
+                    <div className="min-w-0">
+                      <div className="font-medium">{entry.title}</div>
+                      <p className="text-ui text-muted-foreground">{entry.description}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {entry.auth ? "Requires authorization" : "No sign-in required"}
+                      </p>
+                    </div>
                   </div>
                   <Button
                     size="sm"
@@ -240,7 +247,7 @@ function ConnectorEditor({
               </p>
             )}
             <Button size="sm" variant="ghost" data-connector="" onClick={() => choose(custom)}>
-              <PlusIcon aria-hidden />
+              <ConnectorIcon className="size-4" />
               Add custom connector
             </Button>
           </div>
@@ -316,7 +323,10 @@ function ConnectorEditor({
                     </label>
                   )}
                   <label className="block space-y-1">
-                    <span>MCP server URL</span>
+                    <span className="flex items-center gap-2">
+                      <ConnectorIcon url={draft.url.trim()} className="size-4" />
+                      MCP server URL
+                    </span>
                     <Input
                       type="url"
                       required

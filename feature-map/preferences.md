@@ -320,6 +320,9 @@ observed results, any mocked services, and remaining entry-point gaps.
 
 Open Settings → Connectors on desktop or mobile, even on a server without managed services.
 Open Add and search for an official provider or choose a custom HTTPS MCP server.
+Check that each official provider has its icon beside its name on light and dark backgrounds.
+An unrecognized custom address shows a plug.
+Check that the same managed service has the same icon in Settings and the new chat picker.
 Check the provider's authentication instructions before saving.
 Reopen Settings and confirm the saved entry survives a reload.
 Change a custom endpoint and remove the entry when finished.

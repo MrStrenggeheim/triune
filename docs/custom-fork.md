@@ -484,6 +484,12 @@ Editable session agents can copy a saved entry into their MCP configuration.
 Native agents use the [managed gateway](../designs/MCP_REGISTRY_GATEWAY.md) for per-chat selection.
 The existing `/settings/mcp` route also opens Connectors.
 
+Run `node web/scripts/sync-connector-icons.mjs` with Node 24 and FFmpeg on the path to refresh icons for the [official catalog](../web/src/lib/connectorCatalog.ts).
+The script tries the documentation host's favicon by default and supports explicit product artwork for sites with a generic or incompatible favicon.
+Review the generated PNGs in `web/public/connector-icons` on light and dark backgrounds before committing them.
+Triune serves the icons locally and uses a plug for unrecognized endpoints or missing images.
+Opening the catalog or typing a custom address sends no icon requests to external services.
+
 ## Iteration6 source status
 
 Iteration6 activated as `0.20.0-9dc3656856a6` from `9dc3656856a63f341c77311c267285f5ba370236` on 2026-11-16 at 23:10:34 UTC.

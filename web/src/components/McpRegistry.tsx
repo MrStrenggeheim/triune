@@ -2,7 +2,7 @@
 import { ContentSkeleton } from "@/components/ui/loading";
 import { toast } from "@/lib/notifications";
 import { useEffect, useState } from "react";
-import { PlugIcon } from "lucide-react";
+import { ConnectorIcon } from "@/components/ConnectorIcon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -81,9 +81,12 @@ function ServiceConnection({
   return (
     <div className="space-y-2 rounded-md border border-border p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0 flex-[1_1_15rem] wrap-anywhere">
-          <p className="text-sm font-medium">{service.title}</p>
-          <p className="text-sm text-muted-foreground">{service.description}</p>
+        <div className="flex min-w-0 flex-[1_1_15rem] items-center gap-2 wrap-anywhere">
+          <ConnectorIcon serviceId={service.id} className="shrink-0" />
+          <div className="min-w-0">
+            <p className="text-sm font-medium">{service.title}</p>
+            <p className="text-sm text-muted-foreground">{service.description}</p>
+          </div>
         </div>
         <span className="text-xs text-muted-foreground">
           {service.auth === "none"
@@ -265,7 +268,7 @@ export function McpRegistryPicker({
             <li key={service.id} className="px-3 py-1.5">
               <label className="flex items-center gap-3" title={service.description}>
                 <span className="flex min-w-0 flex-1 items-center gap-2">
-                  <PlugIcon className="size-4 shrink-0 text-muted-foreground" />
+                  <ConnectorIcon serviceId={service.id} className="size-4 shrink-0" />
                   <span className="min-w-0">
                     <span className="block truncate text-sm text-foreground">{service.title}</span>
                     <span
@@ -347,10 +350,14 @@ export function McpRegistryPicker({
           unavailable.map((id) => (
             <li key={id} className="px-3 py-1.5">
               <label className="flex items-center justify-between gap-3 text-sm">
-                <span className="min-w-0">
-                  <span className="block truncate">{id}</span>
-                  <span className="block text-xs text-muted-foreground">
-                    {error ? "Could not load service" : "No longer available"} · turn off to remove
+                <span className="flex min-w-0 flex-1 items-center gap-2">
+                  <ConnectorIcon serviceId={id} className="size-4 shrink-0" />
+                  <span className="min-w-0">
+                    <span className="block truncate">{id}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      {error ? "Could not load service" : "No longer available"} · turn off to
+                      remove
+                    </span>
                   </span>
                 </span>
                 <Switch

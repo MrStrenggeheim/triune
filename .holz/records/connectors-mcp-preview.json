@@ -5,9 +5,9 @@
   "action": "adopt",
   "title": "Manage official and custom MCP connectors in Settings",
   "scope": "Triune preview, Settings connector catalog and management",
-  "body": "Give the connector catalog and management a dedicated Settings page. Include official and custom MCP servers in the first preview.",
+  "body": "Give the connector catalog and management a dedicated Settings page. Include official and custom MCP servers in the first preview. Show connector icons alongside their names.",
   "exceptions": ["Composio and other non-MCP integration providers are outside this preview."],
-  "source": "Owner request for an MCP-only preview on 2026-12-20, based on 472cafa32.",
+  "source": "Owner requested the MCP-only preview and connector icons on 2026-12-20. The icon request follows preview 07903a7c5.",
   "createdAt": "2026-12-20",
-  "files": ["web/src/pages/settings/SettingsConnectorsSection.tsx", "web/src/shell/settingsNav.tsx"]
+  "files": ["web/src/pages/settings/SettingsConnectorsSection.tsx", "web/src/shell/settingsNav.tsx", "web/src/components/ConnectorIcon.tsx", "web/src/components/McpRegistry.tsx"]
 }
