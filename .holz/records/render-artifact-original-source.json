@@ -1,0 +1,22 @@
+{
+  "id": "render-artifact-original-source",
+  "type": "scenario",
+  "title": "Recover original artifact source after preview interaction",
+  "body": "Compare displayed source, clipboard text and downloaded files with authored SVG, Triune figure JSON, Vega-Lite JSON and uploaded HTML. Check the touch menu with a distinct display title and original filename. Compare inline and attachment downloads after changing state and Appearance.",
+  "files": [
+    "web/src/artifacts/ArtifactFrame.tsx",
+    "web/src/artifacts/UploadedArtifact.tsx",
+    "web/src/artifacts/VegaLiteFigure.tsx",
+    "web/src/artifacts/artifactProtocol.ts",
+    "web/src/components/blocks/ChatMarkdown.tsx",
+    "web/src/artifacts/ArtifactFrame.test.tsx",
+    "tests/browser_ui/chat/test_inline_artifact_source.py",
+    "tests/browser_ui/chat/test_workspace_selection_design.py"
+  ],
+  "command": [
+    "heavy-job", "--", ".venv/bin/python", "-m", "pytest", "-q", "--browser-ui-skip-build",
+    "tests/browser_ui/chat/test_inline_artifact_source.py::test_original_artifact_actions",
+    "tests/browser_ui/chat/test_workspace_selection_design.py::test_uploaded_artifact_fence_retains_appearance_state_and_originals"
+  ],
+  "links": ["artifact-frame", "artifact-original-source"]
+}

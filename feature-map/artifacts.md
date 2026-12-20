@@ -1,11 +1,14 @@
-# Interactive HTML artifacts
+# Artifacts and inline figures
 
 Uploaded HTML renders inline through an explicit artifact fence and in the existing HTML attachment preview, with isolated local interactions and the optional Triune kit.
 
 ## Inline figures (private preview)
 
 Native harnesses can include these optional fenced blocks in ordinary assistant Markdown.
-The client renders a complete block in the shared inline frame, without an upload or another model turn.
+The client renders inline figures without an upload or another model turn.
+During generation, a [live SVG preview](../.holz/records/inline-svg-streaming.json) shows drawable shapes as they arrive, before the closing fence.
+The preview batches rapid changes so the chat stays responsive.
+JSON figures wait for a complete block.
 
 | Fence | Contents |
 |---|---|
@@ -62,6 +65,29 @@ A table should serve a distinct lookup need.
 Exercise controls, fallback behavior and responsive layout independently with fixed renderer fixtures.
 See `tests/runtime/test_ui_contract.py` for startup/catalog coverage.
 
+## Original source and downloads
+
+Use **Show source**, **Copy source** and **Download artifact** to recover the [original artifact](../.holz/records/artifact-original-source.json).
+On touch screens, open **More** for the available actions.
+
+| Input | Expected source and download |
+|---|---|
+| `triune-artifact` or HTML attachment | Original uploaded HTML, including authored scripts |
+| `triune-svg` | Authored SVG markup |
+| `vega-lite` | Original Vega-Lite JSON specification |
+| `triune-figure` | Original versioned JSON with all steps or cases |
+
+Preserve the formatting of the fence body, including its final newline, and omit the Markdown fences.
+For uploads, compare the download byte for byte with the file identified by the fence.
+Preview wrappers, injected kit assets, theme changes and restored form values stay in the viewer.
+An HTML file that relies on the injected kit may look different outside Triune.
+
+A generic download returns the original.
+For ordinary code fences, **Copy Code** and **Download file** preserve the code body, including indentation and line endings.
+For [Mermaid](../.holz/records/external-mermaid-renderer.json), **Download diagram** opens a format menu.
+Choose **MMD** for the same authored text as **Copy Code**.
+Choose **SVG** or **PNG** to convert the rendered diagram into a vector or raster image.
+
 ## Sub-features
 
 - `inline`: a `triune-artifact` fence identifies one authorized uploaded HTML file in its source chat.
@@ -71,7 +97,7 @@ See `tests/runtime/test_ui_contract.py` for startup/catalog coverage.
 - `appearance`: palette, density and UI typography update without remounting the document.
   An opted-in document supplies the chat font family to kit roots that inherit from the body.
 - `state`: native form, disclosure and scroll state survive remount/reload; explicit application JSON is bounded to 16KiB.
-- `controls`: source, original download, self-contained export and isolated full-window viewing use shared controls.
+- `controls`: shared controls expose the original source, download and isolated full-window view.
 - `chat-actions`: inline SVG, Vega-Lite, Triune figures, HTML, Mermaid, tables and code share a floating toolbar at the upper right.
   Hover or keyboard focus reveals the controls without moving content, and opening a menu keeps them visible.
   Touch keeps actions available with larger targets.
@@ -98,9 +124,9 @@ See `tests/runtime/test_ui_contract.py` for startup/catalog coverage.
 ````
 
 - Attachments: open an uploaded HTML file's existing preview to use the same interactive document boundary.
-- Toolbar: inspect Source, download original or self-contained HTML, or open the isolated full-window view.
+- Toolbar: inspect and copy source, download the original or open the isolated full-window view.
 - Appearance: change theme, accent, density or font while the artifact is open.
-- Linked files: open a self-contained export through the normal File Editor/HTML preview.
+- Linked files: open the original HTML through the normal File Editor/HTML preview.
 - Phones: use the same artifact and controls within the narrow chat layout.
 
 ## Driving it with the repro environment
@@ -110,14 +136,24 @@ Preconditions: follow the [verification skill](skills/verify-omnigent/SKILL.md),
 - Script execution and opaque browser boundary: `tests/browser_ui/chat/test_inline_artifact_boundary.py` uses a browser document without the Triune SPA/server.
 - Canonical fences, code examples and invalid path/URL references: `web/src/artifacts/artifactProtocol.test.ts`.
 - Source/channel validation, bounded resize/state, retained identity and viewer-scoped restoration: `web/src/artifacts/ArtifactFrame.test.tsx`.
-- Document preparation, kit injection and self-contained export: `web/src/artifacts/artifactDocument.test.ts`.
+- The [original source check](../.holz/records/render-artifact-original-source.json) covers all four formats and compares both HTML download routes after interaction.
+  `tests/browser_ui/chat/test_inline_artifact_source.py` covers the desktop figure controls, the touch HTML menu and live SVG updates.
+- [Mermaid source and image export](../.holz/records/render-mermaid-source-actions.json) covers the diagram menu.
+  `web/src/components/ai-elements/message.test.tsx` checks exact source text for diagrams and ordinary code fences.
+- Document preparation and kit injection: `web/src/artifacts/artifactDocument.test.ts`.
 - Mixed controls: `test_kit_control_row_keeps_labeled_controls_aligned` in the browser boundary test measures default/sm/xs geometry, wrapping and large fonts directly from generated kit CSS.
 - Large HTML and source-chat routes: `web/src/components/ChatAttachment.test.tsx` and `web/src/components/blocks/ChatMarkdown.fileLinks.test.tsx`.
 - Mixed reply spacing: `test_inline_artifact_matches_other_prose_block_spacing` compares artifacts, Mermaid and tables in desktop and touch Chromium.
 - Original bytes, source deletion, session association and permission denial: `tests/server/routes/test_chat_attachments.py`.
 - Upload a 740KiB+ HTML tool and render its fence; interact near its tail, then change Appearance and density.
 - Hide/reveal, reload and inspect restored state; inspect source/downloads, then try its file ID from another chat and expect access denial.
-- Open the self-contained export as a linked HTML file; verify controls and kit styles work without external assets.
+- On desktop and touch, compare displayed source, clipboard text and downloads against each [original input](#original-source-and-downloads) after interacting and changing Appearance.
+- For the [live SVG check](../.holz/records/render-inline-svg-streaming.json), stream a rectangle and then a circle in one open `triune-svg` fence, pausing between shapes and midway through an attribute.
+  Verify both stages appear before completion, the last image stays visible between shapes and the chat still scrolls during bursts.
+  Use `web/src/artifacts/StreamingSvg.test.tsx` to check parsing and image preparation work across token boundaries.
+  Close the fence and check the final image, source and overflow at narrow and wide sizes.
+  Interrupt an open fence and check that the original code returns without temporary closing tags.
+  A user message containing the same example stays code.
 
 ### Kit control rows
 
@@ -186,7 +222,9 @@ Checks: `web/src/components/ai-elements/mermaidTheme.test.tsx`, `web/src/compone
 Built-SPA entry points and failed-chunk recovery: `tests/browser_ui/files/test_mermaid_lazy_loading.py`.
 
 - Cold-load an empty page, then open the first diagram: engine loading moves to first use; measure the combined SPA before claiming initial-load savings.
-- Open diagrams from chat, reasoning, File Preview and TipTap on desktop/phone in light/dark: fonts, appearance, SVG export, source and expansion retain their behavior.
+- Open diagrams from chat, reasoning, File Preview and TipTap on desktop and phone in light and dark themes.
+  Compare Copy Code and MMD against the original text, including whitespace.
+  Check SVG and PNG against the visible diagram, then expand it and verify its fonts and appearance.
 - Block the engine chunk: expect the existing error card and preserved source; restore the asset and reload to verify recovery.
 
 The standalone source probe postpones engine requests while increasing first-use cost; it does not establish full-SPA or production-network savings.
@@ -197,7 +235,6 @@ Same-document retry after a failed module import remains unproven; a stale remov
 - Ordinary `html` fences remain code; only an explicit artifact fence requests execution.
 - Arbitrary server paths and URLs do not substitute for authorized file identities.
 - Uploaded bytes survive source deletion. The file viewer downloads the original bytes.
-- Self-contained export embeds the kit once and captures current theme/typography.
 - Fresh installs serve kit assets under `artifacts/kit/1.0.0/` beneath the app base path; CDNs are unnecessary.
 - Inline scripts/styles and data/blob media are available; external scripts, fetch, images and frame navigation are blocked.
 - There is no privileged host API.

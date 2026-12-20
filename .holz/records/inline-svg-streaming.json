@@ -1,0 +1,23 @@
+{
+  "id": "inline-svg-streaming",
+  "type": "rule",
+  "status": "active",
+  "createdAt": "2026-12-20",
+  "source": "Owner instruction, 2026-12-20, Triune private preview baseline 0c5a4e895.",
+  "title": "Render inline assistant SVG progressively during generation",
+  "aliases": ["triune-svg", "live SVG preview", "streaming SVG"],
+  "scope": "Open top-level triune-svg fences in streaming assistant Markdown in the private preview.",
+  "body": "Show drawable content before the fence closes and update it as more shapes arrive. Keep updates lightweight by batching bursts and avoiding full document work per token. Incomplete markup must preserve isolation. On completion use the normal validated rendering, source actions and overflow behavior.",
+  "exceptions": [
+    "Ordinary svg fences remain code. JSON figures and uploaded HTML keep their existing completion rules."
+  ],
+  "files": [
+    "web/src/artifacts/StreamingSvg.tsx",
+    "web/src/artifacts/streamingSvgPreview.ts",
+    "web/src/components/blocks/ChatMarkdown.tsx",
+    "web/src/artifacts/artifactProtocol.ts",
+    "web/src/artifacts/inlineSvg.ts"
+  ],
+  "check": {"kind": "scenario", "id": "render-inline-svg-streaming"},
+  "links": ["streaming-svg", "artifact-frame", "render-inline-svg-streaming", "artifact-original-source", "triune-overflow-scrollbars"]
+}

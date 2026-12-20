@@ -1,8 +1,18 @@
 // PolyForm Noncommercial 1.0.0; see LICENSING.md.
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 
-const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
-const MAX_SVG_LENGTH = 256 * 1024;
+export const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
+export const MAX_SVG_LENGTH = 256 * 1024;
+export const SVG_IMAGE_PREFIX = "data:image/svg+xml;charset=utf-8,";
+
+export function encodeSvg(svg: string) {
+  try {
+    return encodeURIComponent(svg);
+  } catch {
+    // A malformed UTF-16 sequence cannot be used in a data URL.
+    return null;
+  }
+}
 
 /** Wrap SVG in a non-interactive image document, never insert it into the HTML DOM. */
 export function renderInlineSvg(raw: string): string | null {
@@ -33,12 +43,9 @@ export function renderInlineSvg(raw: string): string | null {
 
   // Encoding keeps every author-controlled byte inside the image URL.
   // The browser's SVG image mode disables scripts, interaction and external resources.
-  let source: string;
-  try {
-    source = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-  } catch {
-    return null;
-  }
+  const encoded = encodeSvg(svg);
+  if (encoded === null) return null;
+  const source = SVG_IMAGE_PREFIX + encoded;
 
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><style>
 html,body{margin:0;background:transparent}

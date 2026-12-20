@@ -777,6 +777,15 @@ describe("CodeViewer markdown preview rendering (issue #970)", () => {
     expect(screen.queryByTestId("mermaid-preview")).toBeNull();
   });
 
+  it("copies Mermaid source with the original file line endings", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const body = "flowchart LR\r\n  A --> B\r\n";
+    renderMd("```mermaid\r\n" + body + "```");
+    fireEvent.click(await screen.findByRole("button", { name: "Copy Code" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(body));
+  });
+
   // TRIUNE-FULL-AUDIT-08f064a15cd056
   it.skip("explains an invalid Mermaid fence instead of dumping the parser error", async () => {
     vi.stubGlobal("IntersectionObserver", VisibleIntersectionObserver);

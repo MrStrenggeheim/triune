@@ -1,0 +1,13 @@
+{
+  "id": "streaming-svg",
+  "type": "component",
+  "title": "Live assistant SVG preview",
+  "role": "Show successive SVG images while an assistant reply is streaming",
+  "file": "web/src/artifacts/StreamingSvg.tsx",
+  "selector": "[data-streaming-svg]",
+  "files": [
+    "web/src/artifacts/streamingSvgPreview.ts",
+    "web/src/components/blocks/ChatMarkdown.tsx"
+  ],
+  "links": ["inline-svg-streaming", "artifact-frame"]
+}

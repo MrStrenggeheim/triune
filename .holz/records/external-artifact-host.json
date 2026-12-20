@@ -2,9 +2,10 @@
   "id": "external-artifact-host",
   "type": "reference",
   "status": "specified",
-  "title": "Keep inline artifacts isolated and separate original from export",
+  "title": "Isolate HTML previews and preserve the original artifact",
   "scope": "Inline HTML, attached HTML, Source and expanded artifact views",
-  "body": "Render an explicitly identified upload in an isolated frame. Inline height stops at 60% of the visible owning view and the document owns one scrollbar. Keep 16 px prose gaps, a shared action toolbar and lazy local assets. Source uses normal highlighting, Copy and wrapping. More opens a Triune tab or isolated window. Download artifact exports a portable copy with supported state; the ordinary attachment download retains the original bytes.",
+  "body": "Render an explicitly identified upload in an isolated frame. Inline height stops at 60% of the visible owning view and the document owns one scrollbar. Keep 16 px prose gaps, a shared action toolbar and lazy local assets. Source uses normal highlighting, Copy and wrapping. More opens a Triune tab or isolated window. Show source, Copy source and Download artifact preserve the original upload.",
+  "links": ["artifact-original-source", "artifact-frame"],
   "source": "feature-map/artifacts.md",
   "files": [
     "docs/custom-fork.md",
@@ -12,7 +13,7 @@
   ],
   "exceptions": [
     "Expanded and standalone views own their scroll areas and are exempt from the inline cap.",
-    "Keep Source and Download guidance; More uses its own menu semantics.",
+    "More uses its own menu semantics.",
     "Theme and density changes preserve supported interaction state."
   ]
 }

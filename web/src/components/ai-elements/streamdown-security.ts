@@ -6,6 +6,7 @@ import { defaultRehypePlugins, type LinkSafetyConfig, type StreamdownProps } fro
 import { lazyCodePlugin } from "./lazyCodePlugin";
 import { isAllowedRemoteImageSource, parseSessionFileSource } from "@/lib/remoteImagePolicy";
 import { parsePdfDestination, type PdfDestination } from "@/lib/fileDocumentDestination";
+import { preserveFenceEnding } from "@/shell/markdownFence";
 
 type StreamdownRehypePlugins = NonNullable<StreamdownProps["rehypePlugins"]>;
 type StreamdownRehypePlugin = StreamdownRehypePlugins[number];
@@ -359,5 +360,6 @@ function createStreamdownRehypePlugins(
     throw new Error("Streamdown default rehype plugins carry no sanitize step");
   }
 
+  plugins.push(preserveFenceEnding);
   return plugins;
 }

@@ -12,7 +12,12 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react";
-import type { IconMap, MermaidErrorComponentProps, MermaidOptions } from "streamdown";
+import {
+  parseMarkdownIntoBlocks,
+  type IconMap,
+  type MermaidErrorComponentProps,
+  type MermaidOptions,
+} from "streamdown";
 
 const MermaidBlock = lazy(() =>
   import("./MermaidBlock").then(({ MermaidBlock }) => ({ default: MermaidBlock })),
@@ -45,29 +50,56 @@ export function LazyMermaidBlock(props: ComponentProps<typeof MermaidBlock>) {
   );
 }
 
-function MermaidPre({ children, inline = true }: ComponentProps<"pre"> & { inline?: boolean }) {
+function MermaidPre({ children, source }: ComponentProps<"pre"> & { source?: string }) {
   const block = isValidElement(children)
-    ? cloneElement(children, { "data-block": "true" } as Record<string, unknown>)
+    ? cloneElement(children, {
+        "data-block": "true",
+        ...(source !== undefined && { children: source }),
+      } as Record<string, unknown>)
     : children;
-  return isMermaidPre(children) ? <LazyMermaidBlock block={block} inline={inline} /> : block;
+  if (!isMermaidPre(children)) return block;
+  return <LazyMermaidBlock block={block} inline={source === undefined} />;
 }
 
-function MermaidViewPre(props: ComponentProps<"pre">) {
-  return <MermaidPre {...props} inline={false} />;
+const CODE_FENCE = /`{3}|~{3}/;
+
+// Streamdown's lexer normalizes CRLF before handing each block to Markdown.
+export function sourceMarkdownBlocks(markdown: string) {
+  const blocks = parseMarkdownIntoBlocks(markdown);
+  if (
+    !markdown.includes("\r\n") ||
+    !CODE_FENCE.test(markdown) ||
+    blocks.join("") !== markdown.replaceAll("\r\n", "\n")
+  ) {
+    return blocks;
+  }
+  const endings = markdown.match(/\r?\n/g)!;
+  let line = 0;
+  return blocks.map((block) => {
+    const restored = block.replaceAll("\n", () => endings[line++]);
+    return CODE_FENCE.test(block) ? restored : block;
+  });
 }
 
 export const MERMAID_STREAMDOWN_PROPS = {
+  parseMarkdownIntoBlocksFn: sourceMarkdownBlocks,
   components: { pre: MermaidPre },
   controls: { mermaid: MERMAID_INLINE_CONTROLS },
   icons: PREVIEW_STREAMDOWN_ICONS,
 };
 
 /** Standalone/editor views keep their own scrolling and full-height geometry. */
-export const MERMAID_PREVIEW_STREAMDOWN_PROPS = {
-  ...MERMAID_STREAMDOWN_PROPS,
-  components: { pre: MermaidViewPre },
-  controls: { mermaid: MERMAID_NO_FULLSCREEN },
-};
+export function mermaidPreviewStreamdownProps(source: string) {
+  // The synthetic fence adds a newline. Give the diagram and its actions the exact editor body.
+  function MermaidViewPre(props: ComponentProps<"pre">) {
+    return <MermaidPre {...props} source={source} />;
+  }
+  return {
+    components: { pre: MermaidViewPre },
+    controls: { mermaid: MERMAID_NO_FULLSCREEN },
+    icons: PREVIEW_STREAMDOWN_ICONS,
+  };
+}
 
 function LazyMermaidError(props: MermaidErrorComponentProps) {
   return (

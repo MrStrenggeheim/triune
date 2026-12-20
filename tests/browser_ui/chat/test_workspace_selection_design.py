@@ -87,7 +87,7 @@ def test_uploaded_artifact_fence_retains_appearance_state_and_originals(
     width: int,
     padding: int,
 ) -> None:
-    """Sealed upload contract, portable exports and source-chat artifact controls."""
+    """Sealed upload contract, original downloads and source-chat artifact controls."""
     from tests.browser_ui.chat._geometry_helpers import TOLERANCE, box
 
     chat, other = workspace_journey.chats
@@ -139,6 +139,10 @@ def test_uploaded_artifact_fence_retains_appearance_state_and_originals(
                 file_resource,
             )
     page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    page.add_init_script("""
+      if (window === window.top && !localStorage.getItem('omnigent:list-density'))
+        localStorage.setItem('omnigent:list-density', 'comfortable');
+    """)
     page.set_viewport_size({"width": width, "height": 1000})
     page.emulate_media(reduced_motion="reduce")
     page.goto(chat.url)
@@ -183,10 +187,11 @@ def test_uploaded_artifact_fence_retains_appearance_state_and_originals(
     page.reload()
     chat.wait_for_stream()
     view = page.get_by_role("tabpanel", name="Chat A", exact=True, include_hidden=True)
-    artifact = view.locator("[data-triune-artifact]").filter(has_text=title)
+    artifact = view.locator(f'[data-triune-artifact="{chat.session_id}:{file_id}"]')
     outer = artifact.get_by_title(title, exact=True)
     expect(outer).to_be_visible(timeout=30_000)
-    toolbar = artifact.locator(":scope > header")
+    toolbar = artifact.get_by_role("group", name=f"{title} actions")
+    artifact.hover()
     expect(toolbar.get_by_role("button")).to_have_count(4)
     for label in ("Source", "Download artifact", "Expand artifact", "More"):
         expect(toolbar.get_by_role("button", name=label, exact=True)).to_be_enabled()
@@ -209,11 +214,9 @@ def test_uploaded_artifact_fence_retains_appearance_state_and_originals(
     expect(inner.get_by_role("button", name="Run tail action")).to_be_visible()
     boot = inner.locator("body").evaluate("() => window.artifactInstance")
     outer_identity = outer.element_handle()
-    body = artifact.get_by_role("region", name=f"{title} preview", exact=True)
-    page.wait_for_function("""() => {
-      const body = document.querySelector('[data-inline-preview] > [role="region"]');
-      return body && body.scrollHeight > body.clientHeight;
-    }""")
+    expect(artifact.get_by_role("region", name=f"{title} preview", exact=True)).to_be_visible()
+    scroll_root = inner.locator("html")
+    expect(scroll_root).to_have_js_property("scrollTop", 0)
 
     def inline_geometry() -> dict:
         geometry = artifact.evaluate("""element => {
@@ -221,30 +224,30 @@ def test_uploaded_artifact_fence_retains_appearance_state_and_originals(
             '[data-workbench-view], [data-resource-view]').getBoundingClientRect();
           const top = visualViewport?.offsetTop ?? 0;
           const height = visualViewport?.height ?? innerHeight;
-          const header = element.querySelector(':scope > header');
           const body = element.querySelector(':scope > [role="region"]');
           return {available: Math.min(view.bottom, top + height) - Math.max(view.top, top),
             frame: element.getBoundingClientRect().toJSON(),
-            header: header.getBoundingClientRect().toJSON(),
             body: body.getBoundingClientRect().toJSON(),
             borders: [getComputedStyle(element).borderTopWidth,
-              getComputedStyle(header).borderBottomWidth, getComputedStyle(body).borderTopWidth],
-            bodyPadding: getComputedStyle(body).padding,
-            scrollHeight: body.scrollHeight, clientHeight: body.clientHeight};
+              getComputedStyle(body).borderTopWidth],
+            bodyPadding: getComputedStyle(body).padding};
         }""")
+        geometry.update(
+            scroll_root.evaluate(
+                "n => ({scrollHeight:n.scrollHeight, clientHeight:n.clientHeight})"
+            )
+        )
         assert geometry["frame"]["height"] == pytest.approx(
             geometry["available"] * 0.6, abs=TOLERANCE
         ), geometry
-        assert geometry["borders"] == ["1px", "1px", "0px"], geometry
+        assert geometry["borders"] == ["0px", "0px"], geometry
         assert geometry["bodyPadding"] == "0px", geometry
-        assert geometry["body"]["y"] == pytest.approx(
-            geometry["header"]["y"] + geometry["header"]["height"], abs=TOLERANCE
-        ), geometry
+        assert geometry["body"]["y"] == pytest.approx(geometry["frame"]["y"], abs=TOLERANCE)
         assert geometry["scrollHeight"] > geometry["clientHeight"], geometry
         return geometry
 
     initial_geometry = inline_geometry()
-    body.evaluate("node => { node.scrollTop = 48; }")
+    scroll_root.evaluate("node => { node.scrollTop = 48; }")
     page.set_viewport_size({"width": width, "height": 760})
     page.wait_for_function("""() => {
       const frame = document.querySelector('[data-inline-preview][data-triune-artifact]');
@@ -253,10 +256,10 @@ def test_uploaded_artifact_fence_retains_appearance_state_and_originals(
     }""")
     resized_geometry = inline_geometry()
     assert box(artifact)["height"] < initial_geometry["frame"]["height"]
-    assert body.evaluate("node => node.scrollTop") == 48
+    assert scroll_root.evaluate("node => node.scrollTop") == 48
     assert outer.evaluate("(node, original) => node === original", outer_identity)
     assert inner.locator("body").evaluate("() => window.artifactInstance") == boot
-    body.evaluate("node => { node.scrollTop = 0; }")
+    scroll_root.evaluate("node => { node.scrollTop = 0; }")
     page.set_viewport_size({"width": width, "height": 1000})
     expect(inner.locator("main")).to_have_attribute("data-density", "comfortable")
     inner.get_by_role("button", name="Run tail action").click()
@@ -311,7 +314,7 @@ def test_uploaded_artifact_fence_retains_appearance_state_and_originals(
     _capture(page, str(evidence), "artifact-selected-appearance")
     if width < 768:
         page.get_by_role("button", name="Open navigation", exact=True).click()
-    page.get_by_role("link", name="Back", exact=True).click()
+    page.get_by_role("button", name="Back", exact=True).click()
     expect(page).to_have_url(chat.url)
     if width < 768:
         _close_navigation(page)
@@ -323,6 +326,7 @@ def test_uploaded_artifact_fence_retains_appearance_state_and_originals(
     _capture(page, str(evidence), "artifact-appearance-without-reset")
 
     source_toggle = toolbar.get_by_role("button", name="Source", exact=True)
+    artifact.hover()
     source_toggle.click()
     expect(source_toggle).to_have_attribute("aria-pressed", "true")
     expect(outer).to_be_hidden()
@@ -335,10 +339,10 @@ def test_uploaded_artifact_fence_retains_appearance_state_and_originals(
     if language == "html":
         expect(source.locator('[data-code-highlighted="true"]')).to_be_visible()
         expect(source.locator('pre code span[style*="--shiki-dark"]').first).to_be_attached()
-    copy_source = source.get_by_role("button", name="Copy source", exact=True)
+    copy_source = toolbar.get_by_role("button", name="Copy source", exact=True)
     copy_source.click()
     assert page.evaluate("navigator.clipboard.readText()").encode() == html
-    wrap = source.get_by_role("button", name="Toggle word wrap", exact=True)
+    wrap = toolbar.get_by_role("button", name="Toggle word wrap", exact=True)
     expect(wrap).to_have_attribute("aria-pressed", "true")
     expect(source.locator("pre")).to_have_css("white-space", "pre-wrap")
     wrap.click()
@@ -362,38 +366,11 @@ def test_uploaded_artifact_fence_retains_appearance_state_and_originals(
     assert original.suggested_filename == filename
     assert Path(original.path()).read_bytes() == html
     original.save_as(evidence / "artifact-original.html")
-    with page.expect_download() as export_download:
+    artifact.hover()
+    with page.expect_download() as inline_download:
         toolbar.get_by_role("button", name="Download artifact", exact=True).click()
-    exported = export_download.value
-    assert exported.suggested_filename == f"{title}.html"
-    complete = Path(exported.path()).read_text()
-    assert "data-triune-kit-embedded" in complete
-    assert "frame-src about:" in complete
-    assert complete.count("data-triune-kit-embedded") == 1
-    portable = evidence / "artifact-self-contained.html"
-    exported.save_as(portable)
-    with page.context.browser.new_context(offline=True) as offline:
-        saved = offline.new_page()
-        saved.goto(portable.as_uri())
-        saved_inner = saved.frame_locator("iframe")
-        expect(saved_inner.get_by_label("Artifact count")).to_have_text("1")
-        expect(saved_inner.get_by_label("Artifact draft")).to_have_value(
-            "Draft survives Appearance and reload"
-        )
-        expect(saved_inner.get_by_text("Restored disclosure content")).to_be_visible()
-        expect(saved_inner.get_by_label("Saved checkbox", exact=True)).to_be_checked()
-        expect(saved_inner.get_by_label("Saved mixed checkbox", exact=True)).to_have_js_property(
-            "indeterminate", True
-        )
-        expect(saved_inner.get_by_label("Saved level", exact=True)).to_have_value("95")
-        assert saved_inner.locator("body").evaluate("() => window.artifactFormEdits") == 0
-        expect(saved_inner.locator("main")).to_have_attribute("data-theme", "dark")
-        expect(saved_inner.locator("main")).to_have_attribute("data-density", "compact")
-        expect(saved_inner.locator("main")).to_have_css("font-size", "17px")
-        expect(saved_inner.locator("main")).to_have_css("font-family", re.compile("Georgia"))
-        saved_inner.get_by_role("button", name="Run tail action").click()
-        expect(saved_inner.get_by_label("Artifact count")).to_have_text("2")
-        _capture(saved, str(evidence), "artifact-portable-offline")
+    assert inline_download.value.suggested_filename == filename
+    assert inline_download.value.path().read_bytes() == html
     more.click()
     expect(page.get_by_role("menuitem")).to_have_count(2)
     with page.expect_popup() as opened:
@@ -407,15 +384,29 @@ def test_uploaded_artifact_fence_retains_appearance_state_and_originals(
     expect(popup_inner.get_by_label("Artifact draft")).to_have_value(
         "Draft survives Appearance and reload"
     )
+    expect(popup_inner.get_by_text("Restored disclosure content")).to_be_visible()
+    expect(popup_inner.get_by_label("Saved checkbox", exact=True)).to_be_checked()
+    expect(popup_inner.get_by_label("Saved mixed checkbox", exact=True)).to_have_js_property(
+        "indeterminate", True
+    )
+    expect(popup_inner.get_by_label("Saved level", exact=True)).to_have_value("95")
+    assert popup_inner.locator("body").evaluate("() => window.artifactFormEdits") == 0
+    expect(popup_inner.locator("main")).to_have_attribute("data-theme", "dark")
+    expect(popup_inner.locator("main")).to_have_attribute("data-density", "compact")
+    expect(popup_inner.locator("main")).to_have_css("font-size", "17px")
+    expect(popup_inner.locator("main")).to_have_css("font-family", re.compile("Georgia"))
+    popup_inner.get_by_role("button", name="Run tail action").click()
+    expect(popup_inner.get_by_label("Artifact count")).to_have_text("2")
     _capture(popup, str(evidence), "artifact-new-window")
     popup.close()
+    artifact.hover()
     toolbar.get_by_role("button", name="Expand artifact", exact=True).click()
-    expect(page.get_by_role("tab", name=title, exact=True)).to_have_count(1)
-    docked = _view(page, title).locator("[data-triune-artifact]")
+    expect(page.get_by_role("tab", name=filename, exact=True)).to_have_count(1)
+    viewer = _view(page, filename).get_by_test_id("file-viewer")
+    docked = viewer.locator("[data-triune-artifact]")
     expect(docked).to_have_attribute("data-triune-artifact", f"{chat.session_id}:{file_id}")
     expect(docked.locator(":scope > header")).to_have_count(0)
-    preview_header = _view(page, title).locator("section > header")
-    expect(preview_header.get_by_role("button", name="Source", exact=True)).to_be_visible()
+    preview_header = viewer.get_by_test_id("FILESTOOLBAR")
     expect(docked.get_by_role("button", name="Expand artifact", exact=True)).to_have_count(0)
     expect(docked).to_have_css("max-height", "none")
     docked_inner = docked.locator("iframe").content_frame.frame_locator("iframe")
@@ -423,17 +414,30 @@ def test_uploaded_artifact_fence_retains_appearance_state_and_originals(
     expect(docked_inner.get_by_label("Artifact draft")).to_have_value(
         "Draft survives Appearance and reload"
     )
-    preview_header.get_by_role("button", name="Source", exact=True).click()
-    expect(docked.get_by_role("button", name="Toggle word wrap", exact=True)).to_have_attribute(
-        "aria-pressed", "false"
+    overflow = preview_header.get_by_role("button", name="More actions")
+    if width < 768:
+        overflow.click()
+        page.get_by_role("menuitem", name="View mode", exact=True).click()
+    else:
+        preview_header.get_by_role("button", name="View mode: Preview").click()
+    page.get_by_role("menuitem", name="Source", exact=True).click()
+    expect(viewer.locator(".monaco-editor")).to_be_visible(timeout=15_000)
+    settings = (
+        overflow if width < 768 else preview_header.get_by_role("button", name="View settings")
     )
+    settings.click()
+    with page.expect_download() as tab_download:
+        page.get_by_role("menuitem", name="Download file", exact=True).click()
+    assert tab_download.value.suggested_filename == filename
+    assert tab_download.value.path().read_bytes() == html
     _capture(page, str(evidence), "artifact-source-chat-preview-tab")
-    page.get_by_role("button", name=f"Close {title}", exact=True).click()
+    page.get_by_role("button", name=f"Close {filename}", exact=True).click()
     page.get_by_role("tab", name="Chat A", exact=True).click()
+    artifact.hover()
     more.click()
     page.get_by_role("menuitem", name="Open in tab", exact=True).click()
-    expect(page.get_by_role("tab", name=title, exact=True)).to_have_count(1)
-    page.get_by_role("button", name=f"Close {title}", exact=True).click()
+    expect(page.get_by_role("tab", name=filename, exact=True)).to_have_count(1)
+    page.get_by_role("button", name=f"Close {filename}", exact=True).click()
     page.get_by_role("tab", name="Chat A", exact=True).click()
     page.reload()
     chat.wait_for_stream()

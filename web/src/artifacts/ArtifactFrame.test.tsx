@@ -1,7 +1,12 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import { ArtifactFrame } from "./ArtifactFrame";
+import { UploadedArtifact } from "./UploadedArtifact";
+import VegaLiteFigure from "./VegaLiteFigure";
+import { renderInlineFigure } from "./inlineFigure";
+import { renderInlineSvg } from "./inlineSvg";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import userEvent from "@testing-library/user-event";
 import { copyText } from "@/lib/clipboard";
@@ -16,18 +21,51 @@ function renderFrame(ui: React.ReactNode) {
   return rawRender(<TooltipProvider delayDuration={0}>{ui}</TooltipProvider>);
 }
 
+function htmlProps(html: string) {
+  return { html, original: { format: "html" as const, source: html } };
+}
+
+async function expectSource(language: string, source: string) {
+  const selector = `[data-language="${language}"] [data-code-highlighted="true"] pre code > span`;
+  await waitFor(() => {
+    const lines = Array.from(document.querySelectorAll(selector), (line) =>
+      line.textContent === "\n" ? "" : line.textContent,
+    );
+    expect(lines).toEqual(source.split(/\r?\n/));
+  });
+  await userEvent.setup().click(screen.getByRole("button", { name: "Copy source" }));
+  expect(copyText).toHaveBeenCalledWith(source);
+}
+
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
   delete document.documentElement.dataset.listDensity;
   localStorage.clear();
   viewer.id = "artifact-viewer-a";
 });
 
-it("offers one portable download with kit, appearance and saved state", async () => {
+it("keeps the kit, appearance and saved state out of the original upload", async () => {
   document.documentElement.dataset.listDensity = "comfortable";
-  const html = '<main data-triune-kit="1"><button>Local tool</button></main>';
-  renderFrame(<ArtifactFrame html={html} identity="export-chat:file" title="Exported tool" />);
-  const frame = (await screen.findByTitle("Exported tool")) as HTMLIFrameElement;
+  const html = '<main data-triune-kit="1"><button>Local tool</button></main>\r\n';
+  const bytes = new TextEncoder().encode("\uFEFF" + html);
+  const name = "My original.htm";
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ name }))
+      .mockResolvedValueOnce(new Response(bytes, { headers: { "Content-Type": "text/html" } })),
+  );
+  renderFrame(
+    <QueryClientProvider client={new QueryClient()}>
+      <UploadedArtifact sessionId="source-chat" reference={{ file_id: "upload", title: "Tool" }} />
+    </QueryClientProvider>,
+  );
+  const frame = (await screen.findByTitle("Tool")) as HTMLIFrameElement;
+  expect(frame.srcdoc).toContain("data-triune-kit-embedded");
+  expect(frame.srcdoc).toContain("comfortable");
   const channel = JSON.parse(frame.srcdoc.match(/const channel = (".*?");/)![1]);
   act(() =>
     window.dispatchEvent(
@@ -39,24 +77,73 @@ it("offers one portable download with kit, appearance and saved state", async ()
   );
   fireEvent.click(screen.getByRole("button", { name: "Download artifact" }));
   const [blob, filename] = vi.mocked(downloadBlob).mock.calls.at(-1)!;
-  expect(filename).toBe("Exported tool.html");
-  const complete = await blob.text();
-  expect(complete).toContain("frame-src about:");
-  expect(complete).toContain("Local tool");
-  expect(complete).toContain("data-triune-kit-embedded");
-  expect(complete).toContain("saved-value");
-  expect(complete).toContain("comfortable");
-  expect(screen.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual([
-    "Source",
-    "Download artifact",
-    "More",
-  ]);
+  expect(filename).toBe(name);
+  expect(Array.from(new Uint8Array(await blob.arrayBuffer()))).toEqual(Array.from(bytes));
+  fireEvent.click(screen.getByRole("button", { name: "Source" }));
+  await expectSource("html", html);
+});
+
+it.each([
+  {
+    format: "triune-svg",
+    source: '  <svg viewBox="0 0 2 2"><title>α</title></svg> \r\n',
+    filename: "Figure.svg",
+    language: "xml",
+  },
+  {
+    format: "triune-figure",
+    source: '\n { "v":1, "kind":"rows", "title":"Test", "rows":[{"label":"x","value":2}] }\n\n',
+    filename: "Figure.json",
+    language: "json",
+  },
+  {
+    format: "vega-lite",
+    source: '\t{ "mark": "bar", "title": "<Chart>" }\r\n',
+    filename: "Chart.vl.json",
+    language: "json",
+  },
+] as const)("preserves $format", async ({ format, source, filename, language }) => {
+  renderFrame(
+    format === "vega-lite" ? (
+      <VegaLiteFigure source={source} identity={format}>
+        Invalid chart
+      </VegaLiteFigure>
+    ) : (
+      <ArtifactFrame
+        inline
+        structuredFigure
+        title="Figure"
+        identity={format}
+        html={(format === "triune-svg" ? renderInlineSvg(source) : renderInlineFigure(source))!}
+        original={{ source, format }}
+      />
+    ),
+  );
+  const frame = await screen.findByTitle(format === "vega-lite" ? "Chart" : "Figure");
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "More" }));
+  await user.click(screen.getByRole("menuitem", { name: "Show source" }));
+  expect(frame).not.toBeVisible();
+  await expectSource(language, source);
+  await user.click(screen.getByRole("button", { name: "Download artifact" }));
+  await user.click(screen.getByRole("button", { name: "More" }));
+  await user.click(screen.getByRole("menuitem", { name: "Download artifact" }));
+  expect(downloadBlob).toHaveBeenCalledTimes(2);
+  const downloads = vi.mocked(downloadBlob).mock.calls;
+  expect(downloads.map(([, name]) => name)).toEqual([filename, filename]);
+  expect(await Promise.all(downloads.map(([blob]) => blob.text()))).toEqual([source, source]);
+});
+
+it("leaves all commands to the file viewer when the toolbar is hidden", async () => {
+  renderFrame(<ArtifactFrame hideToolbar html="<main>File</main>" identity="file" title="File" />);
+  expect(await screen.findByTitle("File")).toHaveAttribute("sandbox", "allow-scripts");
+  expect(screen.queryByRole("button")).toBeNull();
 });
 
 it("binds state and size messages to the actual frame/channel and restores state only for its viewer and identity", async () => {
   const html = '<main class="ta-root"><input aria-label="Draft"></main>';
   const first = renderFrame(
-    <ArtifactFrame html={html} identity="source-chat:file-one" title="Stateful" />,
+    <ArtifactFrame {...htmlProps(html)} identity="source-chat:file-one" title="Stateful" />,
   );
   const frame = (await screen.findByTitle("Stateful")) as HTMLIFrameElement;
   const channel = JSON.parse(frame.srcdoc.match(/const channel = (".*?");/)![1]);
@@ -94,13 +181,15 @@ it("binds state and size messages to the actual frame/channel and restores state
   expect(frame.srcdoc).toBe(documentBefore);
   first.unmount();
   const second = renderFrame(
-    <ArtifactFrame html={html} identity="source-chat:file-one" title="Restored" />,
+    <ArtifactFrame {...htmlProps(html)} identity="source-chat:file-one" title="Restored" />,
   );
   const restored = (await screen.findByTitle("Restored")) as HTMLIFrameElement;
   expect(restored.srcdoc).toContain("private-counter-seven");
   second.unmount();
   viewer.id = "artifact-viewer-b";
-  renderFrame(<ArtifactFrame html={html} identity="source-chat:file-one" title="Other viewer" />);
+  renderFrame(
+    <ArtifactFrame {...htmlProps(html)} identity="source-chat:file-one" title="Other viewer" />,
+  );
   const other = (await screen.findByTitle("Other viewer")) as HTMLIFrameElement;
   expect(other.srcdoc).not.toContain("private-counter-seven");
 });
@@ -108,19 +197,11 @@ it("binds state and size messages to the actual frame/channel and restores state
 it("shows escaped HTML through the shared highlighter and copies complete source with remembered wrapping", async () => {
   const html =
     '<!doctype html>\n<script>window.sourceMustNotRun=true</script>\n<p title="&amp;">&lt;literal&gt;</p>';
-  renderFrame(<ArtifactFrame html={html} identity="source:test" title="Source test" />);
+  renderFrame(<ArtifactFrame {...htmlProps(html)} identity="source:test" title="Source test" />);
   await screen.findByTitle("Source test");
   fireEvent.click(screen.getByRole("button", { name: "Source" }));
   expect(document.querySelector("script")).toBeNull();
-  await waitFor(() =>
-    expect(document.querySelector("[data-code-highlighted]")).toHaveAttribute(
-      "data-code-highlighted",
-      "true",
-    ),
-  );
-  expect(document.querySelector("pre code")?.textContent).toContain("window.sourceMustNotRun=true");
-  await userEvent.setup().click(screen.getByRole("button", { name: "Copy source" }));
-  expect(copyText).toHaveBeenCalledWith(html);
+  await expectSource("html", html);
   const wrap = screen.getByRole("button", { name: "Toggle word wrap" });
   expect(wrap).toHaveAttribute("aria-pressed", "true");
   fireEvent.click(wrap);
@@ -135,7 +216,7 @@ it("routes Open in tab through its consumer and uses the same opaque sandbox in 
   const open = vi.spyOn(window, "open").mockReturnValue(popup as unknown as Window);
   renderFrame(
     <ArtifactFrame
-      html='<main class="ta-root">Local</main>'
+      {...htmlProps('<main class="ta-root">Local</main>')}
       identity="open:test"
       title="Open test"
       onOpenTab={onOpenTab}
@@ -167,7 +248,7 @@ it("caps inline documents to their dock view and expands through the existing ro
       <div data-workbench-view="chat">
         <ArtifactFrame
           inline
-          html="<main>Retained</main>"
+          {...htmlProps("<main>Retained</main>")}
           identity="inline:test"
           title="Inline"
           onOpenTab={onOpenTab}
@@ -210,6 +291,7 @@ it("lets structured figures flow up to one view height while keeping tall figure
           inline
           structuredFigure
           html="<main>Graph</main>"
+          original={{ format: "triune-figure", source: "{}" }}
           identity="figure:cap"
           title="Figure"
         />

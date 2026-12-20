@@ -1,0 +1,20 @@
+{
+  "id": "render-mermaid-source-actions",
+  "type": "scenario",
+  "title": "Distinguish Mermaid source from an explicit image export",
+  "body": "From chat, reasoning, file preview and editor, compare Copy Code and the MMD download to the diagram source. Choose SVG separately and check the rendered graphic.",
+  "files": [
+    "web/src/components/ai-elements/MermaidBlock.tsx",
+    "web/src/components/ai-elements/mermaidStreamdown.tsx",
+    "web/src/components/ai-elements/message.tsx",
+    "web/src/components/ai-elements/streamdown-security.ts",
+    "web/src/components/ai-elements/message.test.tsx",
+    "web/src/shell/MermaidPreview.tsx",
+    "tests/browser_ui/files/test_mermaid_lazy_loading.py"
+  ],
+  "command": [
+    "heavy-job", "--", ".venv/bin/python", "-m", "pytest", "-q", "--browser-ui-skip-build",
+    "tests/browser_ui/files/test_mermaid_lazy_loading.py::test_lazy_mermaid_entrypoints"
+  ],
+  "links": ["external-mermaid-renderer", "artifact-original-source"]
+}

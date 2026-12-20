@@ -1,5 +1,5 @@
 // Modified for Triune.
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setEmbedRoot } from "@/lib/host";
 import { MermaidPreview } from "@/shell/MermaidPreview";
@@ -233,6 +233,73 @@ describe("MessageResponse", () => {
     );
 
     expect(container.firstElementChild).toHaveClass("wrap-anywhere", "math-config-a");
+  });
+});
+
+describe("Fenced source actions", () => {
+  const body = "sequenceDiagram\n  %% Keep `ticks` & spaces\n  A->>B: once; twice  ";
+  const markdown = "```mermaid\n" + body + "\n```";
+  const plain = '  <span title="raw">&amp;</span>  \n\n';
+
+  it.each([
+    ["chat", <MessageResponse>{markdown}</MessageResponse>, body + "\n", "diagram.mmd"],
+    [
+      "reasoning",
+      <Reasoning open>
+        <ReasoningContent>{markdown}</ReasoningContent>
+      </Reasoning>,
+      body + "\n",
+      "diagram.mmd",
+    ],
+    ["file preview", <MermaidPreview source={body + "\n\n"} />, body + "\n\n", "diagram.mmd"],
+    ["editor", <MermaidPreview source={body} />, body, "diagram.mmd"],
+    [
+      "CRLF chat",
+      <MessageResponse>{markdown.replaceAll("\n", "\r\n")}</MessageResponse>,
+      body.replaceAll("\n", "\r\n") + "\r\n",
+      "diagram.mmd",
+    ],
+    ["plaintext", <MessageResponse>{"```\n" + plain + "```"}</MessageResponse>, plain, "file.txt"],
+    [
+      "mixed endings",
+      <MessageResponse>{"Intro\n\n~~~text\r\nA\r\nB\nC\r\n~~~\n\nEnd"}</MessageResponse>,
+      "A\r\nB\nC\r\n",
+      "file.txt",
+    ],
+    ["HTML", <MessageResponse>{"```html\n" + plain + "```"}</MessageResponse>, plain, "file.html"],
+  ] as const)("preserves %s copy and download", async (_, content, source, filename) => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(Navigator.prototype, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const createObjectURL = vi.fn((_blob: Blob) => "blob:source");
+    vi.stubGlobal(
+      "URL",
+      Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL: vi.fn() }),
+    );
+    const downloads: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      downloads.push(this.download);
+    });
+
+    render(content);
+    const copy = await screen.findByRole("button", { name: "Copy Code" });
+    await act(async () => {
+      fireEvent.click(copy);
+    });
+    if (filename === "diagram.mmd") {
+      fireEvent.click(screen.getByRole("button", { name: "Download diagram" }));
+      fireEvent.click(screen.getByRole("button", { name: "MMD" }));
+    } else {
+      fireEvent.click(screen.getByRole("button", { name: "Download file" }));
+    }
+
+    expect(downloads).toEqual([filename]);
+    expect(await createObjectURL.mock.calls[0][0].text()).toBe(source);
+    expect(writeText).toHaveBeenCalledWith(source);
   });
 });
 

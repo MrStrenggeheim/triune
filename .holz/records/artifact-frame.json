@@ -1,0 +1,15 @@
+{
+  "id": "artifact-frame",
+  "type": "component",
+  "title": "Shared artifact preview and source controls",
+  "role": "Inspect the original artifact alongside its isolated preview",
+  "file": "web/src/artifacts/ArtifactFrame.tsx",
+  "selector": "[data-triune-artifact]",
+  "files": [
+    "web/src/artifacts/UploadedArtifact.tsx",
+    "web/src/artifacts/VegaLiteFigure.tsx",
+    "web/src/components/blocks/ChatMarkdown.tsx",
+    "web/src/shell/CodeViewer.tsx"
+  ],
+  "links": ["artifact-original-source", "inline-svg-streaming"]
+}

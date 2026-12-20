@@ -245,8 +245,8 @@ Uploaded HTML can render inline with an explicit `triune-artifact` code fence co
 The private preview accepts inline SVG, Vega-Lite data graphics and the existing figure shorthand directly in assistant Markdown.
 See the [inline figure contract](../feature-map/artifacts.md#inline-figures-private-preview).
 Codex receives uploaded text files inline. Its identified composer echo restores the original file cards and typed prose for chat history.
-The shared isolated viewer retains complete bytes, local interactions and bounded state, with highlighted source and a portable self-contained download.
-Its More menu opens a Triune view tab or an isolated new window; ordinary attachment downloads retain the original bytes.
+The isolated viewer supports local interactions and bounded state while preserving the [original artifact for source, copy and download](../feature-map/artifacts.md#original-source-and-downloads).
+Its More menu opens a Triune view tab or an isolated new window.
 The first-party artifact kit supplies Appearance-aware native controls without external CDNs.
 Native checkbox, mixed-state checkbox, range and progress controls retain their form behavior and restored state.
 Its versioned assets and manifest ship beneath `artifacts/kit/`; see the [artifact feature map](../feature-map/artifacts.md).

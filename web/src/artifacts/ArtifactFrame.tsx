@@ -43,6 +43,28 @@ import "@/components/ai-elements/previewToolbar.css";
 
 const memory = new Map<string, unknown>();
 
+const formats = {
+  "triune-svg": { language: "xml", label: "SVG", extension: "svg", mime: "image/svg+xml" },
+  "triune-figure": { language: "json", label: "JSON", extension: "json", mime: "application/json" },
+  "vega-lite": { language: "json", label: "JSON", extension: "vl.json", mime: "application/json" },
+  html: { language: "html", label: "HTML", extension: "html", mime: "text/html" },
+} as const;
+
+interface OriginalArtifact {
+  source: string;
+  format: keyof typeof formats;
+  filename?: string;
+  blob?: Blob;
+}
+
+function downloadOriginal(original: OriginalArtifact, title: string) {
+  const { mime, extension } = formats[original.format];
+  downloadBlob(
+    original.blob ?? new Blob([original.source], { type: `${mime};charset=utf-8` }),
+    original.filename ?? `${title}.${extension}`,
+  );
+}
+
 function readState(key: string): unknown {
   if (memory.has(key)) return memory.get(key);
   try {
@@ -58,12 +80,13 @@ function readState(key: string): unknown {
 /** One opaque document boundary for uploaded inline artifacts and existing HTML attachments. */
 export function ArtifactFrame({
   html,
+  original,
   identity,
   title,
   onOpenTab,
   inline = false,
   structuredFigure = false,
-  hideToolbar = false,
+  hideToolbar,
 }: {
   html: string;
   identity: string;
@@ -73,9 +96,11 @@ export function ArtifactFrame({
   inline?: boolean;
   /** Bounded generated figures can occupy the full view before internal scrolling. */
   structuredFigure?: boolean;
-  /** The shared file viewer owns the controls and original download. */
-  hideToolbar?: boolean;
-}) {
+} & (
+  | { hideToolbar?: false; original: OriginalArtifact }
+  // The shared file viewer owns the controls and original download.
+  | { hideToolbar: true; original?: never }
+)) {
   const viewerId = useViewerId();
   const chatVisible = useConversationChatVisible();
   const themeMode = useResolvedThemeMode();
@@ -99,7 +124,8 @@ export function ArtifactFrame({
   );
   const channel = documentIdentity.channel;
   const [documentHtml, setDocumentHtml] = useState<string>();
-  const [source, setSource] = useState(false);
+  const [showSource, setShowSource] = useState(false);
+  const source = showSource && !!original && !hideToolbar;
   const [wrap, setWrap] = useWrapPreference("chat");
   const [height, setHeight] = useState(360);
   const [intersecting, setIntersecting] = useState(true);
@@ -220,19 +246,16 @@ export function ArtifactFrame({
     container.current?.dispatchEvent(new Event("triune-artifact:update"));
   }, [active, themeMode, maximumBodyHeight]);
 
-  function completeDocument() {
-    return buildArtifactDocument(html, {
+  function openWindow() {
+    const preview = buildArtifactDocument(html, {
       channel: crypto.randomUUID(),
       kit: artifactKit,
       theme: currentTheme.current,
       state: storageKey ? readState(storageKey) : undefined,
       active: true,
     });
-  }
-
-  function openWindow() {
     if (
-      !openHtmlArtifactInNewTab(completeDocument(), title, window, {
+      !openHtmlArtifactInNewTab(preview, title, window, {
         sandbox: ARTIFACT_SANDBOX,
         newWindow: true,
         prepared: true,
@@ -241,16 +264,9 @@ export function ArtifactFrame({
       toast.error("The artifact window was blocked. Allow popups and retry.");
   }
 
-  function downloadArtifact() {
-    downloadBlob(
-      new Blob([completeDocument()], { type: "text/html;charset=utf-8" }),
-      /\.html?$/i.test(title) ? title : `${title}.html`,
-    );
-  }
-
   const overlay = inline && !hideToolbar;
   const directActionClass = overlay ? "[@media(hover:none)]:hidden" : undefined;
-  const sourceActions = (
+  const sourceActions = original && (
     <>
       <HeaderActionButton
         aria-label="Toggle word wrap"
@@ -259,10 +275,10 @@ export function ArtifactFrame({
       >
         <WrapTextIcon />
       </HeaderActionButton>
-      <CodeBlockCopyButton aria-label="Copy source" sourceText={html} headerAction />
+      <CodeBlockCopyButton aria-label="Copy source" sourceText={original.source} headerAction />
     </>
   );
-  const actions = (
+  const actions = original && (
     <>
       {overlay && source && sourceActions}
       <Tooltip>
@@ -272,7 +288,7 @@ export function ArtifactFrame({
             data-preview-action
             className={directActionClass}
             aria-pressed={source}
-            onClick={() => setSource(!source)}
+            onClick={() => setShowSource(!source)}
           >
             <CodeIcon />
           </HeaderActionButton>
@@ -285,8 +301,7 @@ export function ArtifactFrame({
             aria-label="Download artifact"
             data-preview-action
             className={directActionClass}
-            disabled={!documentHtml}
-            onClick={downloadArtifact}
+            onClick={() => downloadOriginal(original, title)}
           >
             <DownloadIcon />
           </HeaderActionButton>
@@ -314,10 +329,10 @@ export function ArtifactFrame({
         <DropdownMenuContent align="end">
           {overlay && (
             <div className="[@media(hover:hover)]:hidden">
-              <DropdownMenuItem onSelect={() => setSource(!source)}>
+              <DropdownMenuItem onSelect={() => setShowSource(!source)}>
                 <CodeIcon /> {source ? "Show preview" : "Show source"}
               </DropdownMenuItem>
-              <DropdownMenuItem disabled={!documentHtml} onSelect={downloadArtifact}>
+              <DropdownMenuItem onSelect={() => downloadOriginal(original, title)}>
                 <DownloadIcon /> Download artifact
               </DropdownMenuItem>
               <DropdownMenuItem disabled={!documentHtml} onSelect={onOpenTab ?? openWindow}>
@@ -391,12 +406,14 @@ export function ArtifactFrame({
           <div>
             <CodeBlock
               className="rounded-none border-0"
-              code={html}
-              language={html.length > 512 * 1024 ? "text" : "html"}
+              code={original.source}
+              language={
+                original.source.length > 512 * 1024 ? "text" : formats[original.format].language
+              }
               wrap={wrap}
             >
               <CodeBlockHeader className={overlay ? "chat-preview-source-header" : undefined}>
-                <CodeBlockTitle>HTML</CodeBlockTitle>
+                <CodeBlockTitle>{formats[original.format].label}</CodeBlockTitle>
                 {!overlay && (
                   <CodeBlockActions data-preview-toolbar>{sourceActions}</CodeBlockActions>
                 )}

@@ -40,6 +40,7 @@ import { queryIdentity, useWorkbenchWorkspace } from "@/lib/workbenchWorkspace";
 import type { BundledLanguage, ThemedToken } from "shiki";
 import { highlightCode } from "@/components/ai-elements/code-block";
 import { normalizeExplicitMathDelimiters } from "@/components/ai-elements/mathMarkdown";
+import { preserveFenceEnding } from "./markdownFence";
 import ReactMarkdown, { type Components, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkEmoji from "remark-emoji";
@@ -170,6 +171,7 @@ const MARKDOWN_SANITIZE_SCHEMA = {
 // headings, and sanitize runs after raw parsing and GFM — only KaTeX comes
 // later, rendering math from the already-sanitized tree.
 const MARKDOWN_REHYPE_PLUGINS: Options["rehypePlugins"] = [
+  preserveFenceEnding,
   rehypeRaw,
   rehypeSlug,
   rehypeGithubAlerts,

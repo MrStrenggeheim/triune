@@ -14,7 +14,14 @@ export default function VegaLiteFigure({
 }) {
   const html = useMemo(() => renderVegaLite(source), [source]);
   return html ? (
-    <ArtifactFrame inline structuredFigure title="Chart" identity={identity} html={html} />
+    <ArtifactFrame
+      inline
+      structuredFigure
+      title="Chart"
+      identity={identity}
+      html={html}
+      original={{ source, format: "vega-lite" }}
+    />
   ) : (
     children
   );

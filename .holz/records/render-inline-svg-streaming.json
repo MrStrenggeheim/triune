@@ -1,0 +1,22 @@
+{
+  "id": "render-inline-svg-streaming",
+  "type": "scenario",
+  "title": "Watch a growing assistant SVG before the closing fence",
+  "body": "Stream nested shapes and check successive pixels in the same image before completion. Verify the final sandboxed rendering. Interrupted fences and user examples stay code.",
+  "files": [
+    "web/src/components/blocks/ChatMarkdown.tsx",
+    "web/src/artifacts/artifactProtocol.ts",
+    "web/src/artifacts/inlineSvg.ts",
+    "web/src/artifacts/StreamingSvg.tsx",
+    "web/src/artifacts/streamingSvgPreview.ts",
+    "web/src/artifacts/artifactProtocol.test.ts",
+    "web/src/artifacts/StreamingSvg.test.tsx",
+    "tests/browser_ui/chat/test_inline_artifact_source.py"
+  ],
+  "command": [
+    "heavy-job", "--", ".venv/bin/python", "-m", "pytest", "-q", "--browser-ui-skip-build",
+    "tests/browser_ui/chat/test_inline_artifact_source.py::test_streaming_svg_draws_nested_groups",
+    "tests/browser_ui/chat/test_inline_artifact_source.py::test_interrupted_and_user_svg"
+  ],
+  "links": ["streaming-svg", "inline-svg-streaming"]
+}

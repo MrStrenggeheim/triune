@@ -26,7 +26,16 @@ import { quoteSourceFromHref } from "@/lib/replyDraft";
 // without importing the block dispatcher that renders them.
 
 import type React from "react";
-import { createContext, isValidElement, useMemo, useContext, useId, lazy, Suspense } from "react";
+import {
+  createContext,
+  isValidElement,
+  useEffect,
+  useMemo,
+  useContext,
+  useId,
+  lazy,
+  Suspense,
+} from "react";
 import { GitPullRequestIcon, Link2Icon } from "lucide-react";
 import { defaultRemarkPlugins } from "streamdown";
 import remarkBreaks from "remark-breaks";
@@ -73,6 +82,7 @@ import { isPathologicalMarkdownText } from "@/lib/markdownText";
 import { splitArtifactMarkdown } from "@/artifacts/artifactProtocol";
 import { renderInlineFigure } from "@/artifacts/inlineFigure";
 import { renderInlineSvg } from "@/artifacts/inlineSvg";
+import { StreamingSvg } from "@/artifacts/StreamingSvg";
 
 const VegaLiteFigure = lazy(() => import("@/artifacts/VegaLiteFigure"));
 
@@ -83,9 +93,9 @@ function renderGraphic(source: string, format: "triune-figure" | "triune-svg") {
 const UploadedArtifact = lazy(() =>
   import("@/artifacts/UploadedArtifact").then((module) => ({ default: module.UploadedArtifact })),
 );
-const ArtifactFrame = lazy(() =>
-  import("@/artifacts/ArtifactFrame").then((module) => ({ default: module.ArtifactFrame })),
-);
+const loadArtifactFrame = () =>
+  import("@/artifacts/ArtifactFrame").then((module) => ({ default: module.ArtifactFrame }));
+const ArtifactFrame = lazy(loadArtifactFrame);
 
 // Streamdown hands each component override the source hast node alongside the
 // element's own props. Overrides here spread their props onto a DOM element, so
@@ -738,37 +748,43 @@ export function FilePathAwareMessageResponse({
     [breaks, sessionId, fileLinks, rebase],
   );
 
-  // Throttle the markdown so the live (still-growing) bubble re-parses a few
-  // times per second instead of on every store commit. `children` is a string
-  // at both call sites (a text RenderItem and the user bubble); finalized/static
-  // text changes once, which emits immediately, so this is a no-op off the
-  // streaming path. The hook must be called unconditionally (rules of hooks), so
-  // non-string children (none today) pass an inert "" and bypass the result.
+  // Throttle before scanning or normalizing. A stopped stream uses its final text immediately.
   const isString = typeof children === "string";
-  const normalizedText = useMemo(
-    () => (isString ? normalizeExplicitMathDelimiters(children as string) : ""),
-    [isString, children],
-  );
-  const throttledText = useThrottledValue(normalizedText, STREAM_MARKDOWN_THROTTLE_MS);
+  const rawText = isString ? children : "";
+  const throttledText = useThrottledValue(rawText, STREAM_MARKDOWN_THROTTLE_MS);
+  const text = props.mode === "streaming" ? throttledText : rawText;
+  const streamingSvg = assistantFiles && !userQuotes && props.mode === "streaming";
   // Defense-in-depth: a string child that is huge or carries a
   // giant unbroken token (e.g. a base64 data URL serialized into the text
   // stream) would lock the tab in the markdown pipeline + layout. Render it as
   // plain break-anywhere text instead. Both call sites (assistant text blocks
   // and the user bubble) flow through here, so this one guard covers both.
-  const pathological = useMemo(
-    () => isString && isPathologicalMarkdownText(children as string),
-    [isString, children],
-  );
+  const pathological = useMemo(() => isPathologicalMarkdownText(text), [text]);
   const artifactParts = useMemo(() => {
     if (!isString || pathological) return [];
     const cards =
-      fileLinks && sessionId && throttledText.includes("triune-file")
-        ? readChatFileMarkdown(throttledText, sessionId).cards
+      fileLinks && sessionId && text.includes("triune-file")
+        ? readChatFileMarkdown(text, sessionId).cards
         : undefined;
-    return splitArtifactMarkdown(throttledText, userQuotes ? undefined : renderGraphic, cards);
-  }, [isString, pathological, throttledText, userQuotes, fileLinks, sessionId]);
+    // Keep source and offsets in the original message, including the final newline of each fence.
+    const render = userQuotes ? undefined : renderGraphic;
+    return splitArtifactMarkdown(text, render, cards, streamingSvg).map((part) =>
+      part.kind === "markdown"
+        ? { ...part, text: normalizeExplicitMathDelimiters(part.text) }
+        : part,
+    );
+  }, [isString, pathological, text, userQuotes, fileLinks, sessionId, streamingSvg]);
+  // Warm the lazy chunk during generation so closing the fence needn't wait on a download.
+  const previewingSvg = artifactParts.at(-1)?.kind === "streaming-svg";
+  useEffect(() => {
+    if (previewingSvg)
+      void loadArtifactFrame().catch((error) =>
+        console.warn("Could not preload figure frame", error),
+      );
+  }, [previewingSvg]);
+
   if (pathological) {
-    return <PlainTextFallback text={children as string} />;
+    return <PlainTextFallback text={text} />;
   }
 
   return (
@@ -802,10 +818,14 @@ export function FilePathAwareMessageResponse({
                   <UploadedArtifact sessionId={sessionId} reference={part.reference} />
                 </Suspense>
               </div>
-            ) : part.kind === "figure" || part.kind === "vega-lite" ? (
+            ) : part.kind === "figure" ||
+              part.kind === "vega-lite" ||
+              part.kind === "streaming-svg" ? (
               <div key={`figure:${part.offset}`} className="my-4 min-w-0 first:mt-0 last:mb-0">
                 <Suspense fallback={<ContentSkeleton label="Loading figure…" rows={3} />}>
-                  {part.kind === "vega-lite" ? (
+                  {part.kind === "streaming-svg" ? (
+                    <StreamingSvg source={part.source} />
+                  ) : part.kind === "vega-lite" ? (
                     <VegaLiteFigure
                       source={part.source}
                       identity={JSON.stringify([
@@ -836,6 +856,7 @@ export function FilePathAwareMessageResponse({
                       ])}
                       title="Figure"
                       html={part.html}
+                      original={{ source: part.source, format: part.format }}
                     />
                   )}
                 </Suspense>

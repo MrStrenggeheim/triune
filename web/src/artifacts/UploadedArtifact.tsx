@@ -81,6 +81,7 @@ export function UploadedArtifact({
       identity={`${sessionId}:${reference.file_id}`}
       title={reference.title || data.filename}
       html={data.html}
+      original={{ source: data.html, format: "html", filename: data.filename, blob: data.blob }}
       onOpenTab={
         canOpenTab ? () => preview.openAttachment?.(request, { placement: "tab" }) : undefined
       }

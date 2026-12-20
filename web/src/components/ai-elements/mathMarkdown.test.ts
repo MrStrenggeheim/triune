@@ -1,5 +1,23 @@
+// Modified for Triune.
 import { describe, expect, it } from "vitest";
 import { normalizeExplicitMathDelimiters } from "./mathMarkdown";
+
+it.each([
+  ["```", "```literal", "\n"],
+  ["~~~", "  ~~~~ \t literal", "\r\n"],
+  ["````", "```", "\n"],
+])("preserves math after %s lookalike %s through the real closing line", (marker, literal, eol) => {
+  const code = [
+    marker + "triune-svg",
+    "<svg><text><![CDATA[",
+    literal,
+    String.raw`\(x\) and \[y\]`,
+    "]]></text></svg>",
+  ].join(eol);
+  expect(normalizeExplicitMathDelimiters(code)).toBe(code);
+  const closed = code + eol + "   " + marker + marker[0] + " \t" + eol;
+  expect(normalizeExplicitMathDelimiters(closed + "\\(z\\)")).toBe(closed + "$$z$$");
+});
 
 describe("normalizeExplicitMathDelimiters — dollar handling", () => {
   // TRIUNE-FULL-AUDIT-d731e590f5c30b

@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Optional 1–3 space indent + a fence run, per CommonMark. Matching the full
 // run (not just the first three chars) also keeps a ````-fenced block from
 // leaking its fourth backtick into inline-code tracking.
@@ -38,12 +39,12 @@ export function normalizeExplicitMathDelimiters(text: string, sourceOffsets?: nu
   function emit(value: string, from: number, consumed = value.length) {
     result += value;
     if (sourceOffsets)
-      for (let offset = 0; offset < value.length; offset++)
-        sourceOffsets.push(from + Math.min(offset, consumed - 1));
+      for (let index = 0; index < value.length; index++)
+        sourceOffsets.push(from + Math.min(index, consumed - 1));
   }
   // The marker (`` ``` `` / `~~~` run) that opened the current fenced block, or
-  // "" when outside a fence. CommonMark closes a fence only with the same char
-  // and a run at least as long, so a stray `~~~` inside a ``` block stays code.
+  // "" outside a fence. A closing run must match or extend it and be followed
+  // only by spaces or tabs on that line.
   let openFence = "";
   // Length of the backtick run that opened the current inline-code span, or 0
   // when not in inline code. Tracking the run length lets a ``…`` span close
@@ -63,7 +64,10 @@ export function normalizeExplicitMathDelimiters(text: string, sourceOffsets?: nu
         const marker = fence[1];
         if (!openFence) {
           openFence = marker;
-        } else if (marker[0] === openFence[0] && marker.length >= openFence.length) {
+        } else if (
+          marker.startsWith(openFence) &&
+          /^[ \t]*\r?(?:\n|$)/.test(text.slice(i + fence[0].length))
+        ) {
           openFence = "";
         }
         emit(fence[0], i);

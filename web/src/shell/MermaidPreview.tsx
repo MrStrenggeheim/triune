@@ -6,7 +6,7 @@
 
 import { Streamdown } from "streamdown";
 import {
-  MERMAID_PREVIEW_STREAMDOWN_PROPS,
+  mermaidPreviewStreamdownProps,
   mermaidOptionsForTheme,
   mermaidPlugin,
 } from "@/components/ai-elements/mermaidStreamdown";
@@ -19,22 +19,21 @@ const MERMAID_STREAMDOWN_PLUGINS = { mermaid: mermaidPlugin };
 /** Render mermaid `source` (the diagram body, no fence) as an SVG diagram. */
 export function MermaidPreview({ source }: { source: string }) {
   const themeMode = useResolvedThemeMode();
-  const trimmed = source.replace(/\n$/, "");
   // Fence with more backticks than any run in the source, so a ``` line inside
   // the diagram can't close the wrapper early and spill out as plain markdown.
-  const fence = fenceForBody(trimmed);
+  const fence = fenceForBody(source);
   return (
     <div data-testid="mermaid-preview" className="not-prose my-4 overflow-auto">
       <MarkdownErrorBoundary source={source}>
         {/* Mermaid renders async with no cancellation. Remount on source or theme
             changes to discard a superseded in-flight render. */}
         <Streamdown
-          {...MERMAID_PREVIEW_STREAMDOWN_PROPS}
-          key={`${themeMode}:${trimmed}`}
+          {...mermaidPreviewStreamdownProps(source)}
+          key={`${themeMode}:${source}`}
           plugins={MERMAID_STREAMDOWN_PLUGINS}
           mermaid={mermaidOptionsForTheme(themeMode)}
         >
-          {`${fence}mermaid\n${trimmed}\n${fence}`}
+          {`${fence}mermaid\n${source}\n${fence}`}
         </Streamdown>
       </MarkdownErrorBoundary>
     </div>

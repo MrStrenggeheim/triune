@@ -52,6 +52,7 @@ import {
   mermaidOptionsForTheme,
   MERMAID_INLINE_CONTROLS,
   PREVIEW_STREAMDOWN_ICONS,
+  sourceMarkdownBlocks,
 } from "./mermaidStreamdown";
 import "./previewToolbar.css";
 
@@ -641,6 +642,7 @@ export const MessageResponse = memo(
             className,
           )}
           plugins={STREAMDOWN_PLUGINS}
+          parseMarkdownIntoBlocksFn={sourceMarkdownBlocks}
           // Let links open on a plain click (and cmd/ctrl-click in a new tab)
           // instead of Streamdown's default "Open external link?" modal.
           linkSafety={CHAT_LINK_SAFETY}

@@ -1,3 +1,4 @@
+// Modified for Triune; inherited notices remain applicable.
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { CodeBlock } from "./code-block";
@@ -5,6 +6,54 @@ import { CodeBlock } from "./code-block";
 afterEach(cleanup);
 
 describe("CodeBlock — lazy Shiki highlighting", () => {
+  it("keeps simultaneous highlights and cached results separate when only the middle differs", async () => {
+    const source = (value: string) => `"${"a".repeat(120)}${value}${"b".repeat(120)}"`;
+    const first = source("first");
+    const second = source("other");
+    const { container, rerender } = render(
+      <>
+        <CodeBlock code={first} language="json" />
+        <CodeBlock code={second} language="json" />
+      </>,
+    );
+    const highlighted = () =>
+      Array.from(
+        container.querySelectorAll('[data-code-highlighted="true"] code'),
+        (node) => node.textContent,
+      );
+    await waitFor(() => expect(highlighted()).toEqual([first, second]));
+    rerender(<CodeBlock code={first} language="json" />);
+    expect(highlighted()).toEqual([first]);
+    rerender(<CodeBlock code={second} language="json" />);
+    expect(highlighted()).toEqual([second]);
+  });
+
+  it("displays the current source immediately and after pending highlights settle", async () => {
+    const { container, rerender } = render(<CodeBlock code="initial" language="text" />);
+    const highlighted = () =>
+      container.querySelector('[data-code-highlighted="true"] code')?.textContent;
+    await waitFor(() => expect(highlighted()).toBe("initial"));
+    const latest = "\x1b[31mlatest";
+    rerender(<CodeBlock code={latest} language="ansi" />);
+    rerender(<CodeBlock code={latest} language="text" />);
+    expect(container.querySelector("code")?.textContent).toBe(latest);
+    await waitFor(() => expect(highlighted()).toBe(latest));
+    rerender(<CodeBlock code={latest} language="ansi" />);
+    expect(container.querySelector("code")?.textContent).toBe("latest");
+    await waitFor(() => expect(highlighted()).toBe("latest"));
+  });
+
+  it("highlights large sources without keeping a shared cache entry", async () => {
+    const source = "x".repeat(64 * 1024);
+    const { container, rerender } = render(<CodeBlock code={source} language="text" />);
+    const highlighted = () =>
+      container.querySelector('[data-code-highlighted="true"] code')?.textContent;
+    await waitFor(() => expect(highlighted()).toBe(source));
+    rerender(<CodeBlock key="new-viewer" code={source} language="text" />);
+    expect(highlighted()).toBeUndefined();
+    await waitFor(() => expect(highlighted()).toBe(source));
+  });
+
   // TRIUNE-FULL-AUDIT-19a946f4a8f522
   it.skip("renders the raw code immediately before the highlighter loads", () => {
     render(<CodeBlock code={"const answer = 42;"} language="typescript" />);

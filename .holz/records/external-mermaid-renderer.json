@@ -3,8 +3,10 @@
   "type": "decision",
   "status": "authorized",
   "title": "Preserve Mermaid semantics and readable rendering",
+  "aliases": ["Download diagram", "Mermaid MMD", "Mermaid source", "Mermaid SVG export"],
   "scope": "Shared Mermaid renderer in chat, files, editor and expanded view",
-  "body": "Keep native shapes, arrowheads, authored classes and directional meaning. Default to Dagre classic with 24 px node gap, 56 px rank gap, 12 px padding and meaningful labels at least 14 px in the UI font. Use accent depth washes of 8/16/24%, readable dark accent and adjacent-surface contrast. Give labels the enclosing group's opaque backing and preserve SVG download.",
+  "body": "Keep native shapes, arrowheads, authored classes and directional meaning. Default to Dagre classic with 24 px node gap, 56 px rank gap, 12 px padding and meaningful labels at least 14 px in the UI font. Use accent depth washes of 8/16/24%, readable dark accent and adjacent-surface contrast. Give labels the enclosing group's opaque backing. Copy Code and MMD preserve authored Mermaid text. SVG and PNG explicitly request conversions of the rendered diagram.",
+  "links": ["artifact-original-source", "render-mermaid-source-actions"],
   "source": "MERMAID-STYLE-6, owner approval and integration hold lifted 2026-11-16",
   "files": [
     "web/src/components/ai-elements/MermaidBlock.tsx",
@@ -17,6 +19,7 @@
     "Centered-port changes were excluded and textbook packet styling deferred."
   ],
   "evidence": [
+    "Owner instruction on original source and downloads, 2026-12-20, private preview baseline 0c5a4e895.",
     "Installed-engine checks compared native vector geometry, XML, themes, contrast and multiple entry points."
   ]
 }

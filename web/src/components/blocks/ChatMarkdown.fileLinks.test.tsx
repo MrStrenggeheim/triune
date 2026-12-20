@@ -20,6 +20,7 @@ import { MediaBatch } from "@/components/MediaBatch";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ConversationScopeContext } from "@/components/chat/conversationScope";
 import { FilePathAwareMessageResponse } from "./ChatMarkdown";
+import { BlockRenderer } from "./BlockRenderer";
 import { ChatSearchRevealContext } from "@/lib/chatSearchHighlights";
 import { ContextReferenceNavigationContext } from "@/lib/contextReferenceNavigation";
 import { useQuoteTarget, finishQuote } from "@/hooks/useQuoteNavigation";
@@ -676,20 +677,82 @@ const figureSource = JSON.stringify({
 });
 
 it.each([
-  ["triune-svg", '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/></svg>', "Figure"],
+  ["triune-svg", '<svg viewBox="0 0 20 20"><text>\n```literal\n\\(π\\)</text></svg>', "Figure"],
+  ["triune-figure", figureSource, "Figure"],
   [
     "vega-lite",
     '{"mark":"point","data":{"values":[{"x":1}]},"encoding":{"x":{"field":"x","type":"quantitative"}}}',
     "Chart",
   ],
-])("renders assistant %s in the shared frame", async (language, source, title) => {
-  renderMarkdown(`Before\n\n\`\`\`${language}\n${source}\n\`\`\`\nAfter`);
+])("renders assistant %s and copies the original fence body", async (language, source, title) => {
+  const body = `  ${source}  \r\n\r\n`;
+  renderMarkdown(`Before \\(x\\)\n\n\`\`\`${language}\r\n${body}\`\`\`\nAfter`);
   expect(await screen.findByTitle(title, {}, { timeout: 5000 })).toHaveAttribute(
     "sandbox",
     "allow-scripts",
   );
   expect(screen.getByText("After")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Source" }));
+  fireEvent.click(screen.getByRole("button", { name: "Copy source" }));
+  expect(copyTextMock).toHaveBeenCalledWith(body);
   expect(fetchMock).not.toHaveBeenCalled();
+});
+
+const openSvg = '```triune-svg\n<svg viewBox="0 0 20 20"><rect width="8" height="8"/>';
+
+it("keeps the live assistant SVG mounted until the closing fence reaches the 100 ms update", async () => {
+  const view = (text: string) => (
+    <TooltipProvider>
+      <BlockRenderer
+        items={[{ kind: "text", itemId: null, text, final: false }]}
+        sessionStatus="running"
+        turnLifecycle="streaming"
+      />
+    </TooltipProvider>
+  );
+  vi.useFakeTimers();
+  try {
+    const { container, rerender } = render(view(openSvg));
+    const preview = container.querySelector("[data-streaming-svg]");
+    expect(preview).toBeInTheDocument();
+    const drawing = openSvg + '<circle r="5"/>';
+    rerender(view(drawing));
+    rerender(view(drawing + "</svg>\n```"));
+    act(() => vi.advanceTimersByTime(99));
+    expect(container.querySelector("[data-streaming-svg]")).toBe(preview);
+    expect(container.querySelector("iframe")).toBeNull();
+    act(() => vi.advanceTimersByTime(1));
+    expect(preview).not.toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(await screen.findByTitle("Figure")).toHaveAttribute("sandbox", "allow-scripts");
+});
+
+it("returns an incomplete native SVG to code immediately when the turn stops", () => {
+  const view = (live: boolean) => (
+    <BlockRenderer
+      items={[{ kind: "text", itemId: "live:svg", text: openSvg, final: true }]}
+      sessionStatus={live ? "running" : "idle"}
+      isLastAssistant
+      turnLifecycle={live ? "completed" : "cancelled"}
+    />
+  );
+  const { container, rerender } = render(view(true));
+  expect(container.querySelector("[data-streaming-svg]")).toBeInTheDocument();
+  rerender(view(false));
+  expect(container.querySelector("[data-streaming-svg], iframe")).toBeNull();
+  expect(container.querySelector("[data-streamdown=code-block]")).toHaveTextContent("<rect");
+});
+
+it.each([true, false])("keeps non-assistant SVG examples inert (user=%s)", (userQuotes) => {
+  const { container } = render(
+    <FilePathAwareMessageResponse mode="streaming" userQuotes={userQuotes}>
+      {openSvg}
+    </FilePathAwareMessageResponse>,
+  );
+  expect(container.querySelector("[data-streaming-svg], iframe")).toBeNull();
+  expect(container.querySelector("[data-streamdown=code-block]")).toHaveTextContent("<rect");
 });
 
 it("renders a complete inline figure through the shared sandbox without a file request", async () => {
@@ -752,13 +815,16 @@ it("restores figure state for its source item rather than another item's figure"
 });
 
 it.each([
+  openSvg,
+  openSvg + "\n```",
+  "```svg\n<svg/>\n```",
   `\`\`\`triune-figure\n${figureSource}`,
   '```triune-figure\n{"fixture":\n```',
   '```triune-figure\n{"v":1,"kind":"unknown"}\n```',
   `\`\`\`\`md\n\`\`\`triune-figure\n${figureSource}\n\`\`\`\n\`\`\`\``,
 ])("preserves incomplete, malformed and example figure fences as code: %s", (markdown) => {
   renderMarkdown(markdown, [], FILE_VIEWER, "figure-source-item");
-  expect(document.querySelector("iframe")).toBeNull();
+  expect(document.querySelector("[data-streaming-svg], iframe")).toBeNull();
   expect(document.querySelector("[data-streamdown=code-block]")).not.toBeNull();
   expect(fetchMock).not.toHaveBeenCalled();
 });
