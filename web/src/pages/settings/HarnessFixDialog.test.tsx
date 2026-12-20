@@ -51,6 +51,12 @@ vi.mock("@/lib/CapabilitiesContext", () => ({
       "pi-native",
       "qwen-native",
       "deepseek-harness",
+      "cursor-native",
+      "kiro-native",
+      "antigravity-native",
+      "goose-native",
+      "grok",
+      "jcode",
     ],
   }),
 }));
@@ -98,7 +104,7 @@ const catalog = {
     "cursor-native": [
       {
         kind: "install",
-        action: "command",
+        action: "install",
         command: "cursor-install",
         update_command: "cursor-update",
         status_key: "installed",
@@ -183,6 +189,120 @@ beforeEach(() => {
 });
 
 describe("HarnessFixDialog", () => {
+  describe.each(["Settings", "New Chat"])("%s managed installers", (surface) => {
+    it.each([
+      ["cursor-native", "cursor", true],
+      ["antigravity-native", "antigravity", true],
+      ["kiro-native", "kiro", false],
+      ["goose-native", "goose", false],
+      ["grok", "grok", false],
+      ["jcode", "jcode", false],
+    ] as const)("verifies %s before offering one private login", async (harness, slug, tracked) => {
+      const host = {
+        ...baseProps.host,
+        configured_harnesses: { [harness]: "binary-missing" },
+        managed_harnesses: [harness],
+        login_harnesses: [slug],
+      };
+      const installUrl = `/v1/hosts/host%2F1/harnesses/${harness}/install`;
+      let finishInstall!: (response: Response) => void;
+      const installation = new Promise<Response>((resolve) => {
+        finishInstall = resolve;
+      });
+      const posts: string[] = [];
+      vi.mocked(authenticatedFetch).mockImplementation(async (input, init) => {
+        const url = String(input);
+        if (init?.method === "POST") posts.push(url);
+        if (url === "/v1/hosts") return json({ hosts: [host] });
+        if (url === "/v1/harnesses")
+          return json({
+            setup_steps: {
+              [harness]: [
+                {
+                  ...catalog.setup_steps["cursor-native"][0],
+                  title: "Install CLI",
+                  detail: "",
+                  command: "manual-install",
+                },
+                {
+                  ...catalog.setup_steps["cursor-native"][1],
+                  title: "Connect provider",
+                  detail: "Choose your provider.",
+                  login_harness: slug,
+                  command: "manual-login",
+                  status_key: tracked ? "authed" : null,
+                },
+              ],
+            },
+          });
+        if (url === installUrl) return installation;
+        if (url.endsWith("/harnesses/refresh"))
+          return json({ configured_harnesses: { [harness]: true } });
+        throw new Error(`Unexpected URL: ${url}`);
+      });
+      const onOpenChange = vi.fn();
+      if (surface === "Settings") {
+        renderDialog({ mode: "setup", host, harness, harnessLabel: slug, onOpenChange });
+      } else {
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        render(
+          <QueryClientProvider client={client}>
+            <HarnessSetupDialog
+              open
+              host={host}
+              harness={harness}
+              agentName={slug}
+              onOpenChange={onOpenChange}
+            />
+          </QueryClientProvider>,
+          { reactStrictMode: true },
+        );
+      }
+      const user = userEvent.setup();
+      const confirm = await screen.findByRole("button", { name: "Install" });
+      const dialog = screen.getByRole("dialog");
+      expect(posts).toEqual([]);
+      expect(screen.queryByText("manual-install")).toBeNull();
+      expect(screen.queryByRole("button", { name: /Sign in/ })).toBeNull();
+      await user.click(confirm);
+      await waitFor(() => expect(posts).toEqual([installUrl]));
+      expect(dialog).toHaveTextContent(/Installing .*on Local laptop/);
+      finishInstall(
+        json({
+          configured_harnesses: { [harness]: tracked ? "needs-auth" : true },
+          version: "2.0",
+        }),
+      );
+      const signIn = await screen.findByRole("button", { name: /^Sign in/ });
+      expect(screen.getByRole("dialog")).toBe(dialog);
+      expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
+      expect(screen.queryByRole("button", { name: /Finish .* sign-in/ })).toBeNull();
+      expect(screen.queryByText("manual-login")).toBeNull();
+      expect(onOpenChange).not.toHaveBeenCalled();
+      if (!tracked) expect(dialog).toHaveTextContent(/can’t verify provider sign-in/);
+      await user.click(signIn);
+      const finishName = `Finish ${slug} sign-in on host/1`;
+      await screen.findByRole("button", { name: finishName });
+      expect(screen.getByRole("dialog")).toBe(dialog);
+      if (harness === "cursor-native") {
+        await user.click(screen.getByRole("button", { name: "Disconnect" }));
+        expect(await screen.findByText("manual-login")).toBeVisible();
+        expect(posts).toEqual([installUrl]);
+        expect(onOpenChange).not.toHaveBeenCalled();
+        await user.click(screen.getByRole("button", { name: /^Sign in/ }));
+      }
+      await user.click(await screen.findByRole("button", { name: finishName }));
+      await waitFor(() =>
+        expect(posts).toEqual([installUrl, "/v1/hosts/host%2F1/harnesses/refresh"]),
+      );
+      if (surface === "Settings") {
+        await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+      } else {
+        expect(await screen.findByRole("button", { name: "Done" })).toBeEnabled();
+      }
+    });
+  });
+
   it("offers installation after a successful Node prerequisite check, before asking for a key", async () => {
     const calls: string[] = [];
     vi.mocked(authenticatedFetch).mockImplementation(async (input) => {
@@ -367,6 +487,68 @@ describe("HarnessFixDialog", () => {
       ).toBe(false);
     },
   );
+
+  it.each(["install", "verification"] as const)(
+    "offers the Cursor command after a failed %s without launching login",
+    async (failure) => {
+      const calls: string[] = [];
+      vi.mocked(authenticatedFetch).mockImplementation(async (input) => {
+        const url = String(input);
+        if (url === "/v1/harnesses") return json(catalog);
+        calls.push(url);
+        if (failure === "install") return json({ detail: "Download failed" }, { status: 502 });
+        return json({ configured_harnesses: { "cursor-native": "probe-failed" } });
+      });
+      const props = renderDialog({
+        mode: "setup",
+        harness: "cursor-native",
+        harnessLabel: "Cursor",
+        host: {
+          ...baseProps.host,
+          managed_harnesses: ["cursor-native"],
+          login_harnesses: ["cursor"],
+          configured_harnesses: { "cursor-native": "binary-missing" },
+        },
+      });
+      await userEvent.click(screen.getByRole("button", { name: "Install" }));
+      expect(await screen.findByText("cursor-install")).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Sign in to Cursor" })).toBeNull();
+      expect(props.onFixed).not.toHaveBeenCalled();
+      expect(calls.filter((url) => url.endsWith("/install"))).toHaveLength(1);
+      expect(calls.filter((url) => url.endsWith("/refresh"))).toHaveLength(
+        failure === "verification" ? 1 : 0,
+      );
+    },
+  );
+
+  it("requires an explicit update for a managed CLI and skips login when the host confirms readiness", async () => {
+    const updates = vi.fn();
+    vi.mocked(authenticatedFetch).mockImplementation(async (input) => {
+      if (input === "/v1/harnesses") return json(catalog);
+      if (input === "/v1/hosts/host%2F1/harnesses/cursor-native/install?update=true") {
+        updates();
+        return json({ configured_harnesses: { "cursor-native": true }, version: "2.0" });
+      }
+      throw new Error(`Unexpected URL: ${input}`);
+    });
+    const props = renderDialog({
+      mode: "update",
+      harness: "cursor-native",
+      harnessLabel: "Cursor",
+      host: {
+        ...baseProps.host,
+        managed_harnesses: ["cursor-native"],
+        login_harnesses: ["cursor"],
+        configured_harnesses: { "cursor-native": true },
+      },
+    });
+    const confirm = await screen.findByRole("button", { name: "Update" });
+    expect(updates).not.toHaveBeenCalled();
+    await userEvent.click(confirm);
+    await waitFor(() => expect(props.onFixed).toHaveBeenCalledOnce());
+    expect(updates).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("button", { name: "Sign in to Cursor" })).toBeNull();
+  });
 
   it("unlocks the host's login after a manual install and rechecks after exit", async () => {
     vi.mocked(authenticatedFetch)

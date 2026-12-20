@@ -880,7 +880,7 @@ def test_try_install_harness_cli_manual_only() -> None:
 def test_installed_harness_version_for_manual_install(
     harness: str, binary_name: str, monkeypatch, tmp_path
 ):
-    assert hi.ui_install_key(harness) is None
+    assert hi.MANAGED_HARNESS_BINARIES[harness] == binary_name
     monkeypatch.setenv("PATH", str(tmp_path))
     assert hi.installed_harness_version(harness) is None
     binary = tmp_path / binary_name
@@ -1691,9 +1691,11 @@ def test_ui_install_key_resolves_bare_and_native_spellings() -> None:
     assert hi.ui_install_key("codex-native") == OPENAI_FAMILY
     assert hi.ui_install_key("qwen-native") == hi.QWEN_KEY
     assert hi.ui_install_key("claude-native") == ANTHROPIC_FAMILY
-    # Non-installable (curl/OAuth/SDK) harnesses resolve to None.
+    # SDK spellings must never select their native installer.
     assert hi.ui_install_key("cursor") is None
-    assert hi.ui_install_key("cursor-native") is None
+    assert hi.ui_install_key("cursor-native") == hi.CURSOR_KEY
+    assert hi.ui_install_key("antigravity") is None
+    assert hi.ui_install_key("native-agy") == GEMINI_FAMILY
     assert hi.ui_install_key("claude-sdk") is None
 
 
@@ -1794,6 +1796,160 @@ def test_builtin_setup_covers_all_cli_harnesses_without_expanding_key_access():
     assert catalog["jcode"][1]["command"] == "jcode login"
     assert catalog["kiro-native"][0]["update_command"] == "kiro-cli update"
     assert catalog["kimi-native"][0]["update_command"] == "kimi upgrade"
+    assert catalog["antigravity-native"][1]["command"] == "agy login --no-browser"
+    assert catalog["goose-native"][1]["command"] == "goose configure"
+    assert catalog["kiro-native"][1]["status_key"] == "authed"
+    for name in hi.MANAGED_HARNESS_BINARIES:
+        install, auth = catalog[name]
+        assert install["action"] == "install" and install["command"]
+        assert auth["login_harness"] in hi.UI_LOGIN_COMMANDS
+        assert name not in hi.ui_credential_configurable_harnesses()
+
+
+@pytest.mark.parametrize("harness,binary", sorted(hi.MANAGED_HARNESS_BINARIES.items()))
+@pytest.mark.parametrize("update", [False, True])
+def test_managed_cli_verifies_selected_user_launcher(
+    tmp_path, monkeypatch, harness, binary, update
+):
+    from omnigent.onboarding import managed_cli
+
+    launcher = tmp_path / ".local" / "bin" / binary
+    launcher.parent.mkdir(parents=True)
+    if update:
+        launcher.touch(mode=0o755)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("PATH", str(launcher.parent))
+    monkeypatch.setattr("omnigent.config.load_global_config", dict)
+    monkeypatch.setattr(managed_cli, "supports_managed_cli", lambda name: name == binary)
+    calls = []
+
+    def install(name, *, update):
+        calls.append((name, update))
+        launcher.touch(mode=0o755)
+        return launcher
+
+    def probe(argv, **kwargs):
+        assert argv == [str(launcher), "--version"]
+        return subprocess.CompletedProcess(argv, 0, stdout="2026.12.20", stderr="")
+
+    monkeypatch.setattr(managed_cli, "install_managed_cli", install)
+    monkeypatch.setattr(hi.subprocess, "run", probe)
+    assert hi.install_managed_harness(harness, update=update) == "2026.12.20"
+    assert calls == [(binary, update)]
+    assert hi.installed_harness_version(harness) == "2026.12.20"
+
+
+@pytest.mark.parametrize(
+    "problem", ["unsupported", "missing", "shadow", "override", "arguments", "custom", "sdk"]
+)
+def test_managed_cli_refuses_unsafe_target_before_install(tmp_path, monkeypatch, problem):
+    from omnigent.onboarding import managed_cli
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("PATH", str(tmp_path))
+    config = {}
+    if problem == "shadow":
+        (tmp_path / "cursor-agent").touch(mode=0o755)
+    elif problem == "override":
+        monkeypatch.setenv("OMNIGENT_CURSOR_PATH", str(tmp_path / "missing-wrapper"))
+    elif problem == "arguments":
+        config = {"harness": {"cursor-native": {"args": ["--profile", "other"]}}}
+    monkeypatch.setattr("omnigent.config.load_global_config", lambda: config)
+    monkeypatch.setattr(managed_cli, "supports_managed_cli", lambda _: problem != "unsupported")
+    monkeypatch.setattr(
+        managed_cli, "install_managed_cli", lambda *a, **k: pytest.fail("unexpected installer")
+    )
+    harness = {"custom": "acp:cursor-agent", "sdk": "cursor"}.get(problem, "native-cursor")
+    with pytest.raises((ValueError, RuntimeError)):
+        hi.install_managed_harness(harness, update=problem == "missing")
+
+
+@pytest.mark.parametrize("problem", ["wrong", "shadow", "not-executable", "old", "unparseable"])
+def test_managed_cli_rejects_bad_publication(tmp_path, monkeypatch, problem):
+    from omnigent.onboarding import managed_cli
+
+    launcher = tmp_path / ".local" / "bin" / "kiro-cli"
+    launcher.parent.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("PATH", os.pathsep.join([str(tmp_path), str(launcher.parent)]))
+    monkeypatch.setattr("omnigent.config.load_global_config", dict)
+    monkeypatch.setattr(managed_cli, "supports_managed_cli", lambda _: True)
+
+    def install(name, *, update):
+        launcher.touch(mode=0o600 if problem == "not-executable" else 0o755)
+        if problem == "shadow":
+            (tmp_path / name).touch(mode=0o755)
+        return tmp_path / name if problem == "wrong" else launcher
+
+    def probe(argv, **kwargs):
+        assert problem in {"old", "unparseable"}
+        assert argv == [str(launcher), "--version"]
+        version = "1.0.0" if problem == "old" else "?"
+        return subprocess.CompletedProcess(argv, 0, stdout=version, stderr="")
+
+    monkeypatch.setattr(managed_cli, "install_managed_cli", install)
+    monkeypatch.setattr(hi.subprocess, "run", probe)
+    with pytest.raises(RuntimeError):
+        hi.install_managed_harness("kiro-native", update=False)
+
+
+@pytest.mark.parametrize(
+    "returncode,identity,expected",
+    [(0, '{"email":"user@example.test"}', True), (1, "{}", False), (0, "invalid", False)],
+)
+def test_kiro_status_uses_private_identity_probe(
+    monkeypatch, tmp_path, returncode, identity, expected
+):
+    binary = tmp_path / "kiro-cli"
+    monkeypatch.setattr(hi, "harness_cli_binary", lambda _: str(binary))
+
+    def probe(argv, **kwargs):
+        assert argv == [str(binary), "whoami", "--format", "json"]
+        assert kwargs["capture_output"] and kwargs["stdin"] == subprocess.DEVNULL
+        return subprocess.CompletedProcess(argv, returncode, stdout=identity, stderr="")
+
+    monkeypatch.setattr(hi.subprocess, "run", probe)
+    assert hi.harness_cli_logged_in(hi.KIRO_KEY) is expected
+
+
+@pytest.mark.parametrize("modern,signed_in", [(False, False), (True, False), (True, True)])
+def test_antigravity_login_and_status(tmp_path, monkeypatch, modern, signed_in):
+    from omnigent.onboarding import gemini_auth
+
+    binary = tmp_path / "agy"
+    binary.touch(mode=0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setattr("omnigent.config.load_global_config", dict)
+    monkeypatch.setattr(gemini_auth, "GEMINI_OAUTH_CRED_PATHS", ())
+    calls = []
+
+    def probe(argv, **kwargs):
+        assert argv[0] == str(binary)
+        calls.append(argv[1:])
+        assert kwargs["stdin"] == subprocess.DEVNULL
+        if argv[1:] == ["--help"]:
+            text = "Commands:\n  login  Sign in" if modern else "Commands:\n  models"
+            return subprocess.CompletedProcess(argv, 0, stdout=text, stderr="")
+        assert modern, "legacy agy must never receive a login argument"
+        if argv[1:] == ["login", "--help"]:
+            return subprocess.CompletedProcess(argv, 0, stdout="--no-browser --status", stderr="")
+        assert argv[1:] == ["login", "--status"]
+        return subprocess.CompletedProcess(argv, 0 if signed_in else 1, stdout="", stderr="")
+
+    monkeypatch.setattr(hi.subprocess, "run", probe)
+    if modern:
+        assert hi.ui_login_binary("antigravity") == str(binary)
+        assert gemini_auth.gemini_login_detected() is signed_in
+        assert calls == [["--help"], ["login", "--help"], ["login", "--status"]]
+    else:
+        with pytest.raises(ValueError, match="Run agy"):
+            hi.ui_login_binary("antigravity")
+        credential = tmp_path / "oauth.json"
+        credential.write_text('{"access_token":"fake-token"}')
+        monkeypatch.setattr(gemini_auth, "GEMINI_OAUTH_CRED_PATHS", (credential,))
+        assert gemini_auth.gemini_login_detected()
+        assert calls == [["--help"]]
 
 
 @pytest.mark.parametrize("slug", ["claude", "codex", "hermes", "kimi", "grok", "kiro"])

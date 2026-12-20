@@ -12,6 +12,7 @@
 import { isAutoHarness, useHarnessSetupSteps, type SetupStepWire } from "@/lib/agentLabels";
 import type { Host } from "@/hooks/useHosts";
 import { isFeatureEnabled, type ServerInfo } from "@/lib/capabilities";
+import { nativeCodingAgentForHarness } from "@/lib/nativeCodingAgents";
 import { canonicalNativeHarness } from "@/lib/nativeHarnessModes";
 
 /** Whether a step is satisfied, still needed, or not locally determinable. */
@@ -318,6 +319,23 @@ const VENDOR_INSTALL_HARNESSES = new Set(
   ["hermes", "devin", "kimi"].flatMap((key) => [key, `${key}-native`, `native-${key}`]),
 );
 
+// Only these installers need the additional per-host capability. Bare Cursor
+// and Antigravity are SDK harnesses, distinct from their native CLIs.
+const MANAGED_CLI_HARNESSES = new Set([
+  "cursor-native",
+  "kiro-native",
+  "antigravity-native",
+  "goose-native",
+  "goose",
+  "grok",
+  "grok-build",
+  "jcode",
+]);
+
+export function usesManagedCliInstaller(harness: string): boolean {
+  return MANAGED_CLI_HARNESSES.has(nativeCodingAgentForHarness(harness)?.harness ?? harness);
+}
+
 /**
  * Whether the server will install *harness* onto a host from the UI.
  *
@@ -339,6 +357,8 @@ export function harnessInstallableOnHost(
     info.installable_harnesses.includes(harness) &&
     (!update || host?.harness_update === true) &&
     (!VENDOR_INSTALL_HARNESSES.has(harness) || host?.vendor_installers === true) &&
+    (!usesManagedCliInstaller(harness) ||
+      (Array.isArray(host?.managed_harnesses) && host.managed_harnesses.includes(harness))) &&
     !(
       harness === DEEPSEEK_HARNESS_ID && host?.configured_harnesses?.[harness] === "version-too-low"
     ) &&

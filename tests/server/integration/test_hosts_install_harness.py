@@ -684,7 +684,9 @@ async def test_install_harness_route_hidden_when_flag_off(
 # ── Allowlist enforcement ───────────────────────────────
 
 
-@pytest.mark.parametrize("harness", ["cursor", "goose", "gemini", "kiro", "grok", "acp:custom"])
+@pytest.mark.parametrize(
+    "harness", ["cursor", "antigravity", "gemini", "kiro", "grok;id", "acp:custom"]
+)
 async def test_install_harness_rejects_non_allowlisted(
     install_setup: tuple[
         FastAPI,
@@ -710,8 +712,10 @@ async def test_install_harness_rejects_non_allowlisted(
 async def test_host_setup_actions_follow_live_capabilities(install_setup):
     from omnigent.host.frames import (
         CAP_CLAUDE_LOGIN_TERMINAL,
+        CAP_GUIDED_CLI_LOGIN,
         CAP_HARNESS_LOGIN_TERMINAL,
         CAP_HARNESS_UPDATE,
+        CAP_MANAGED_CLI_PREFIX,
         CAP_VENDOR_INSTALLERS,
     )
 
@@ -722,6 +726,7 @@ async def test_host_setup_actions_follow_live_capabilities(install_setup):
         old = (await client.get("/v1/hosts")).json()["hosts"][0]
         assert not old["login_harnesses"] and not old["vendor_installers"]
         assert not old["harness_update"]
+        assert old["managed_harnesses"] == []
         conn.hello.capabilities.append(CAP_CLAUDE_LOGIN_TERMINAL)
         url = f"/v1/hosts/{_HOST_ID}"
         assert (await client.get(url)).json()["login_harnesses"] == ["claude"]
@@ -731,10 +736,58 @@ async def test_host_setup_actions_follow_live_capabilities(install_setup):
         current = (await client.get(url)).json()
         assert current["vendor_installers"] and current["harness_update"]
         assert "codex" in current["login_harnesses"]
+        assert "goose" not in current["login_harnesses"]
+        assert "antigravity" not in current["login_harnesses"]
+        assert not current["managed_harnesses"]
+        conn.hello.capabilities.extend(
+            [
+                CAP_GUIDED_CLI_LOGIN,
+                f"{CAP_MANAGED_CLI_PREFIX}goose",
+                f"{CAP_MANAGED_CLI_PREFIX}bash",
+                f"{CAP_MANAGED_CLI_PREFIX}acp:custom",
+            ]
+        )
+        current = (await client.get("/v1/hosts")).json()["hosts"][0]
+        assert {"antigravity", "goose"} <= set(current["login_harnesses"])
+        assert set(current["managed_harnesses"]) == {"goose", "goose-native", "native-goose"}
         conn.account_generation = "other"
         stale = (await client.get(url)).json()
         assert not stale["login_harnesses"] and not stale["harness_update"]
-        assert not stale["vendor_installers"]
+        assert not stale["vendor_installers"] and not stale["managed_harnesses"]
+
+
+@pytest.mark.parametrize(
+    "binary,harnesses",
+    [
+        ("cursor-agent", {"cursor-native", "native-cursor"}),
+        ("kiro-cli", {"kiro-native", "native-kiro"}),
+        ("agy", {"antigravity-native", "native-antigravity", "agy-native", "native-agy"}),
+        ("grok", {"grok", "grok-build"}),
+        ("goose", {"goose", "goose-native", "native-goose"}),
+        ("jcode", {"jcode"}),
+    ],
+)
+async def test_managed_install_requires_matching_host_binary(install_setup, binary, harnesses):
+    from omnigent.host.frames import CAP_HARNESS_UPDATE, CAP_MANAGED_CLI_PREFIX
+
+    app, registry, _, _, _ = install_setup
+    conn = registry.get(_HOST_ID)
+    assert conn
+    url = f"/v1/hosts/{_HOST_ID}"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        for harness in harnesses:
+            path = f"{url}/harnesses/{harness}/install"
+            assert (await client.post(path)).status_code == 409
+        conn.hello.capabilities.append(f"{CAP_MANAGED_CLI_PREFIX}{binary}")
+        assert set((await client.get(url)).json()["managed_harnesses"]) == harnesses
+        for harness in harnesses:
+            path = f"{url}/harnesses/{harness}/install"
+            assert (await client.post(path)).status_code == 200
+            assert (await client.post(path + "?update=true")).status_code == 409
+        conn.hello.capabilities.append(CAP_HARNESS_UPDATE)
+        for harness in harnesses:
+            path = f"{url}/harnesses/{harness}/install"
+            assert (await client.post(path + "?update=true")).status_code == 200
 
 
 @pytest.mark.parametrize("harness", ["hermes-native", "devin-native", "kimi-native"])

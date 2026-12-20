@@ -536,11 +536,13 @@ function reconfigurationReason(reason: string | null) {
 
 function HarnessStatusText({
   status,
+  installedOnly,
   installedVersion,
   configuredCredential,
   enhanced,
 }: {
   status: ReturnType<typeof harnessStatus>;
+  installedOnly: boolean;
   installedVersion?: string;
   configuredCredential?: string;
   enhanced: boolean;
@@ -548,7 +550,7 @@ function HarnessStatusText({
   if (status.ready) {
     return (
       <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs wrap-anywhere">
-        <span className="text-success">Configured</span>
+        <span className="text-success">{installedOnly ? "Installed" : "Configured"}</span>
         {installedVersion && <span className="text-muted-foreground">{installedVersion}</span>}
         {configuredCredential && (
           <span className="text-muted-foreground">· {configuredCredential}</span>
@@ -648,7 +650,9 @@ function AddHarnessDialog({
       {page?.kind === "managed" ? (
         <HarnessFixDialog
           open
-          mode="setup"
+          mode={
+            page.host.configured_harnesses?.[page.entry.harness] === true ? "reconfigure" : "setup"
+          }
           host={page.host}
           harness={page.entry.harness}
           harnessLabel={page.entry.name}
@@ -721,6 +725,7 @@ function AddHarnessDialog({
               {matches.map((entry) => {
                 const status = harnessStatus(entry.harness, host);
                 const custom = entry.harness.startsWith("acp:");
+                const installedOnly = status.ready && !custom && !entry.tracksAuth;
                 const busy = installing.has(entry.harness);
                 return (
                   <li
@@ -736,7 +741,9 @@ function AddHarnessDialog({
                           <div className="text-xs text-muted-foreground">{entry.harness}</div>
                         )}
                         {status.ready ? (
-                          <span className="text-xs text-success">Configured</span>
+                          <span className="text-xs text-success">
+                            {installedOnly ? "Installed · Sign-in unverified" : "Configured"}
+                          </span>
                         ) : (
                           <span className="text-xs text-muted-foreground">
                             {status.prerequisite ??
@@ -747,7 +754,7 @@ function AddHarnessDialog({
                         )}
                       </div>
                     </div>
-                    {!status.ready && (custom || canFix) && (
+                    {(!status.ready || installedOnly) && (custom || canFix) && (
                       <Button
                         size="sm"
                         variant="secondary"
@@ -908,6 +915,7 @@ function HarnessCard({
       )}
       <HarnessStatusText
         status={harnessStatus(entry.harness, host)}
+        installedOnly={!custom && !entry.tracksAuth}
         enhanced={canSetup}
         configuredCredential={
           canSetup && !custom && entry.tracksAuth
@@ -960,6 +968,7 @@ function HarnessDetail({
             <h1 className="settings-page-title truncate text-2xl font-semibold">{entry.name}</h1>
             <HarnessStatusText
               status={status}
+              installedOnly={!entry.tracksAuth}
               enhanced={canSetup}
               installedVersion={
                 version.data || (version.isFetching ? undefined : "Version unavailable")

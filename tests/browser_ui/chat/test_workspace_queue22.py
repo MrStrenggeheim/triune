@@ -269,7 +269,7 @@ def test_harness_update_in_selected_host_header(
     installed = {"version": "1.0.0"}
     browser_contract.json(
         "/v1/info",
-        {"features": {"harness_install": True}, "installable_harnesses": [harness]},
+        {"features": {"harness_install": True}, "installable_harnesses": [harness, "kiro-native"]},
     )
     browser_contract.json(
         "/v1/hosts",
@@ -307,7 +307,9 @@ def test_harness_update_in_selected_host_header(
         button = page.get_by_role("button", name="Update", exact=True)
         label = page.get_by_text(version, exact=True)
         expect(label).to_be_visible()
-        expect(label.locator("..")).to_contain_text("Configured")
+        # Neither CLI reports account readiness. This host only supports the Qwen update.
+        expect(label.locator("..")).to_contain_text("Installed")
+        expect(label.locator("..")).not_to_contain_text("Signed in")
         for density in ("compact", "comfortable"):
             _set_density(page, density)
             title_box, button_box = box(title), box(button)

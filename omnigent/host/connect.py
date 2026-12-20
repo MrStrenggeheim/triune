@@ -63,12 +63,14 @@ from omnigent.gateway_inference import gateway_inference_map
 from omnigent.harness_aliases import canonicalize_harness, is_claude_sdk_harness_name
 from omnigent.harness_availability import (
     HARNESS_BINARY_MISSING,
+    HARNESS_NEEDS_AUTH,
     HARNESS_PROBE_FAILED,
     HarnessAvailability,
 )
 from omnigent.host import HOST_FATAL_EXIT_CODE
 from omnigent.host.daemon_lifecycle import DaemonLifecycleLock
 from omnigent.host.frames import (
+    CAP_MANAGED_CLI_PREFIX,
     HARNESS_NOT_CONFIGURED_ERROR_CODE,
     HOST_CAPABILITIES,
     LAUNCH_HANDLER_FAILED_ERROR_CODE,
@@ -153,11 +155,13 @@ from omnigent.onboarding.harness_auth import (
     store_harness_credential,
 )
 from omnigent.onboarding.harness_install import (
+    MANAGED_HARNESS_BINARIES,
     VENDOR_INSTALL_KEYS,
     harness_cli_installed,
     harness_cli_version,
     harness_probe_failure_hint,
     harness_setup_hint,
+    install_managed_harness,
     installed_harness_version,
     invalidate_harness_probe_caches,
     try_install_harness_cli,
@@ -3122,6 +3126,28 @@ class HostProcess:
                 status="failed",
                 error=f"harness {frame.harness!r} is not installable from the UI",
             )
+        if frame.harness in MANAGED_HARNESS_BINARIES:
+            try:
+                version = install_managed_harness(frame.harness, update=frame.update)
+            except (OSError, RuntimeError, ValueError) as exc:
+                return HostInstallHarnessResultFrame(
+                    request_id=frame.request_id, status="failed", error=str(exc)
+                )
+            configured = configured_harness_map()
+            if configured.get(frame.harness) not in (True, HARNESS_NEEDS_AUTH):
+                return HostInstallHarnessResultFrame(
+                    request_id=frame.request_id,
+                    status="failed",
+                    error=f"Installed {frame.harness} {version}, but host readiness failed. "
+                    "Check the selected launcher and refresh readiness.",
+                )
+            return HostInstallHarnessResultFrame(
+                request_id=frame.request_id,
+                status="ok",
+                configured_harnesses=configured,
+                version=version,
+                gateway_inference=gateway_inference_map(),
+            )
         if not frame.update and harness_cli_installed(key):
             # Already installed — skip the slow npm re-resolve and just report
             # current readiness (which may still be "needs-auth", e.g. codex).
@@ -4983,6 +5009,13 @@ class HostProcess:
                 _tel_install_id = _get_install_id()
         except Exception:  # noqa: BLE001
             pass
+        from omnigent.onboarding.managed_cli import supports_managed_cli
+
+        supported = [
+            f"{CAP_MANAGED_CLI_PREFIX}{binary}"
+            for binary in sorted(set(MANAGED_HARNESS_BINARIES.values()))
+            if supports_managed_cli(binary)
+        ]
         hello = HostHelloFrame(
             version=VERSION,
             frame_protocol_version=1,
@@ -4993,7 +5026,7 @@ class HostProcess:
             interactive_shells=self._interactive_shells,
             telemetry_opt_out=_tel_opt_out,
             installation_id=_tel_install_id,
-            capabilities=list(HOST_CAPABILITIES),
+            capabilities=[*HOST_CAPABILITIES, *supported],
             connection_id=connection_id,
         )
         try:

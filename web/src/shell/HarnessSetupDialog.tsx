@@ -31,6 +31,7 @@ import {
   harnessReadinessOnHost,
   isNativeCursorHarness,
   manualSetupCommand,
+  usesManagedCliInstaller,
   useResolvedSetupSteps,
   type ResolvedSetupStep,
 } from "@/lib/harnessSetup";
@@ -168,6 +169,9 @@ export function HarnessSetupDialog({
     host?.status === "online" &&
     !host.sandbox_provider;
   const steps = useResolvedSetupSteps(harness, host);
+  const managedCli = !!harness && usesManagedCliInstaller(harness);
+  const installStep = steps.find((step) => step.kind === "install");
+  const authStep = steps.find((step) => step.kind === "auth");
   const readiness = harnessReadinessOnHost(harness, host);
   const needsCheck =
     readiness.reason === "probe-failed" ||
@@ -179,32 +183,33 @@ export function HarnessSetupDialog({
   const installComplete = steps.every((step) => step.kind !== "install" || step.status === "done");
   const allDone =
     host?.status === "online" && steps.length > 0 && steps.every((step) => step.status === "done");
-  const login = harnessLoginOnHost(
-    info,
-    host,
-    steps.find((step) => step.kind === "auth"),
-  );
+  const installedOnly = readiness.reason === "ready" && authStep?.status_key === null;
+  const login = harnessLoginOnHost(info, host, authStep);
   const [activeLogin, setActiveLogin] = useState<string | null>(null);
+  const [failedLogin, setFailedLogin] = useState<string | null>(null);
   const [savingCredential, setSavingCredential] = useState(false);
   const loginKey = JSON.stringify([host?.host_id, harness, login]);
   const signingIn = login && activeLogin === loginKey && open;
   useEffect(() => {
     if (!open || activeLogin !== loginKey) setActiveLogin(null);
-  }, [open, loginKey, activeLogin]);
+    if (!open || failedLogin !== loginKey) setFailedLogin(null);
+  }, [open, loginKey, activeLogin, failedLogin]);
 
-  const checkAgain = () => {
+  const checkAgain = (afterLogin = false) => {
     if (!canCheck || refresh.isPending || savingCredential || !harness) return;
     refresh.mutate(host.host_id, {
       onSuccess: (result) => {
         if (result.configured_harnesses[harness] !== true) {
+          if (afterLogin) setFailedLogin(loginKey);
           if (!needsCheck) showToast(`${name} still needs setup on ${host.name}.`);
-        } else if (steps.some((step) => step.kind === "auth" && step.status_key === null)) {
+        } else if (authStep?.status_key === null) {
           showToast(
             `${name} is available on ${host.name}. The host can’t verify provider sign-in.`,
           );
         }
       },
       onError: (reason) => {
+        if (afterLogin) setFailedLogin(loginKey);
         if (
           reason instanceof ApiError &&
           (reason.code === "refresh_unsupported" || reason.status === 504)
@@ -236,6 +241,11 @@ export function HarnessSetupDialog({
   // Read every pending mutation, since one observer remembers only the latest.
   const installing = useInstallingHarnesses(host?.host_id ?? "");
   const installingThisHarness = !!harness && installing.has(harness);
+  const installFailed =
+    install.variables === harness &&
+    (install.isError || (install.isSuccess && (!installComplete || needsCheck)));
+  const manualCommand =
+    installFailed && managedCli ? manualSetupCommand(installStep, update) : null;
 
   const startInstall = (h: string) => {
     // useInstallHarness updates the cache even when a later call replaces these callbacks.
@@ -244,9 +254,9 @@ export function HarnessSetupDialog({
         // The install succeeded, but the harness may still need a credential
         // (e.g. Codex → "needs-auth"): key the toast on the refreshed readiness
         // so it doesn't claim "ready" while a sign-in row is still showing.
-        const ready =
-          result.configured_harnesses[h] === true &&
-          !steps.some((step) => step.kind === "auth" && step.status_key === null);
+        const availability = result.configured_harnesses[h];
+        if (availability !== true && availability !== "needs-auth") return;
+        const ready = availability === true && authStep?.status_key !== null;
         showToast(
           ready
             ? `${name} is ready on ${host?.name}.`
@@ -287,6 +297,11 @@ export function HarnessSetupDialog({
               {name} is ready on {host?.name}.
             </DialogDescription>
           )}
+          {installedOnly && !signingIn && (
+            <DialogDescription>
+              {name} is installed on {host?.name}. The host can’t verify provider sign-in.
+            </DialogDescription>
+          )}
         </DialogHeader>
 
         {!host || host.status !== "online" ? (
@@ -299,10 +314,20 @@ export function HarnessSetupDialog({
               Checking {name} on {host.name}…
             </OperationStatus>
           ) : (
-            <DialogDescription>
-              Couldn’t verify {name} on {host.name}. Check the executable and reconnect the host,
-              then check again.
-            </DialogDescription>
+            <>
+              <DialogDescription>
+                Couldn’t verify {name} on {host.name}.{" "}
+                {manualCommand
+                  ? "Run this command there, then check again."
+                  : "Check the executable and reconnect the host, then check again."}
+              </DialogDescription>
+              {manualCommand && (
+                <SetupCommandRow
+                  command={manualCommand}
+                  label={update ? "Copy update command" : "Copy install command"}
+                />
+              )}
+            </>
           )
         ) : signingIn && login ? (
           <HarnessLogin
@@ -310,11 +335,13 @@ export function HarnessSetupDialog({
             slug={login}
             onExit={(completed) => {
               setActiveLogin(null);
-              if (completed) checkAgain();
-              else
+              if (completed) checkAgain(true);
+              else {
+                setFailedLogin(loginKey);
                 showToast("Sign-in was interrupted. Retry or use the host command.", {
                   duration: 0,
                 });
+              }
             }}
           />
         ) : steps.length ? (
@@ -328,7 +355,8 @@ export function HarnessSetupDialog({
                 authable={authable}
                 installComplete={installComplete}
                 installing={installingThisHarness}
-                installFailed={install.isError && install.variables === harness}
+                installFailed={installFailed}
+                hideLoginCommand={managedCli && !!login && failedLogin !== loginKey}
                 busy={refresh.isPending || savingCredential}
                 onPendingChange={setSavingCredential}
                 update={update}
@@ -336,7 +364,10 @@ export function HarnessSetupDialog({
                 onInstall={startInstall}
                 onSignIn={
                   login && installComplete && !refresh.isPending
-                    ? () => setActiveLogin(loginKey)
+                    ? () => {
+                        setFailedLogin(null);
+                        setActiveLogin(loginKey);
+                      }
                     : undefined
                 }
               />
@@ -356,7 +387,7 @@ export function HarnessSetupDialog({
             disabled={savingCredential}
             onClick={() => (signingIn ? setActiveLogin(null) : onOpenChange(false))}
           >
-            {signingIn ? "Back" : allDone ? "Done" : "Close"}
+            {signingIn ? "Back" : allDone || installedOnly ? "Done" : "Close"}
           </Button>
           {!signingIn && !allDone && !installingThisHarness && canCheck && (
             <Button
@@ -364,7 +395,7 @@ export function HarnessSetupDialog({
               variant="outline"
               loading={refresh.isPending}
               disabled={savingCredential}
-              onClick={checkAgain}
+              onClick={() => checkAgain()}
             >
               Check again
             </Button>
@@ -401,6 +432,7 @@ function SetupStepRow({
   installComplete,
   installing,
   installFailed,
+  hideLoginCommand,
   busy,
   onPendingChange,
   host,
@@ -416,6 +448,7 @@ function SetupStepRow({
   installComplete: boolean;
   installing: boolean;
   installFailed: boolean;
+  hideLoginCommand: boolean;
   busy: boolean;
   onPendingChange: (pending: boolean) => void;
   host: Host | undefined | null;
@@ -427,21 +460,37 @@ function SetupStepRow({
   const isInstall = step.kind === "install";
   const showInstall = isInstall && step.action === "install" && installable;
   const needsNode = isInstall && update && step.harness === DEEPSEEK_HARNESS_ID;
-  const command = needsNode ? null : manualSetupCommand(step, isInstall && update);
+  const command =
+    needsNode || (!isInstall && hideLoginCommand)
+      ? null
+      : manualSetupCommand(step, isInstall && update);
   // A host refresh also advances manual installs. Only expose credential
   // actions once installation has finished, never start login or save a key.
-  const readyForAuth = step.kind === "auth" && !done && installComplete && !installing;
+  if (step.kind === "auth" && (!installComplete || installing)) return null;
+  const readyForAuth = step.kind === "auth" && !done;
   const showForm = readyForAuth && authable;
-  const detail = done
-    ? doneDetail(step.kind)
-    : needsNode
-      ? `Install ${DEEPSEEK_NODE_REQUIREMENT} on ${host?.name}.`
-      : isInstall && update
-        ? `Update the installed version on ${host?.name}.`
-        : /(?:omni|omnigent|triune) setup/i.test(step.detail) ||
-            (isInstall && !showInstall && step.action === "install" && !command)
-          ? `Install ${label} on ${host?.name} and configure its provider credentials.`
-          : step.detail;
+  const managedCli = isInstall && usesManagedCliInstaller(step.harness);
+  let detail: React.ReactNode = step.detail;
+  if (done) {
+    detail = doneDetail(step.kind);
+  } else if (needsNode) {
+    detail = `Install ${DEEPSEEK_NODE_REQUIREMENT} on ${host?.name}.`;
+  } else if (managedCli && (installFailed || !showInstall) && command) {
+    detail = `Run this command on ${host?.name}, then check again.`;
+  } else if (managedCli && showInstall) {
+    detail = (
+      <>
+        Triune will verify the executable in <code>~/.local/bin</code> on {host?.name}.
+      </>
+    );
+  } else if (isInstall && update) {
+    detail = `Update the installed version on ${host?.name}.`;
+  } else if (
+    /(?:omni|omnigent|triune) setup/i.test(step.detail) ||
+    (isInstall && !showInstall && step.action === "install" && !command)
+  ) {
+    detail = `Install ${label} on ${host?.name} and configure its provider credentials.`;
+  }
 
   return (
     <li className="flex min-w-0 flex-col gap-2" data-testid={`harness-setup-step-${step.kind}`}>

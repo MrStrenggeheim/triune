@@ -40,8 +40,10 @@ from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.harness_aliases import canonicalize_harness
 from omnigent.host.frames import (
     CAP_CLAUDE_LOGIN_TERMINAL,
+    CAP_GUIDED_CLI_LOGIN,
     CAP_HARNESS_LOGIN_TERMINAL,
     CAP_HARNESS_UPDATE,
+    CAP_MANAGED_CLI_PREFIX,
     CAP_REFRESH_HARNESSES,
     CAP_VENDOR_INSTALLERS,
     HARNESS_NOT_CONFIGURED_ERROR_CODE,
@@ -60,6 +62,7 @@ from omnigent.host.frames import (
     workspace_missing_message,
 )
 from omnigent.onboarding.harness_install import (
+    MANAGED_HARNESS_BINARIES,
     UI_LOGIN_COMMANDS,
     VENDOR_INSTALL_KEYS,
     ui_credential_configurable_harnesses,
@@ -678,14 +681,25 @@ def create_hosts_router(
             or conn.owner not in {None, host.user_id}
             or conn.account_generation != host.account_generation
         ):
-            return {"login_harnesses": [], "vendor_installers": False, "harness_update": False}
+            return {
+                "login_harnesses": [],
+                "managed_harnesses": [],
+                "vendor_installers": False,
+                "harness_update": False,
+            }
         capabilities = conn.hello.capabilities
         return {
+            "managed_harnesses": [
+                name
+                for name, binary in MANAGED_HARNESS_BINARIES.items()
+                if f"{CAP_MANAGED_CLI_PREFIX}{binary}" in capabilities
+            ],
             "login_harnesses": [
                 slug
                 for slug in UI_LOGIN_COMMANDS
                 if (CAP_CLAUDE_LOGIN_TERMINAL if slug == "claude" else CAP_HARNESS_LOGIN_TERMINAL)
                 in capabilities
+                and (slug not in {"antigravity", "goose"} or CAP_GUIDED_CLI_LOGIN in capabilities)
             ],
             "vendor_installers": CAP_VENDOR_INSTALLERS in capabilities,
             "harness_update": CAP_HARNESS_UPDATE in capabilities,
@@ -1656,14 +1670,14 @@ def create_hosts_router(
         # cancelled (client disconnect) mid-install, the shared task keeps
         # running to completion and stays in the map, so a follow-up request
         # coalesces onto it instead of starting a second npm install.
-        if update and not setup_capabilities(host, conn)["harness_update"]:
+        actions = setup_capabilities(host, conn)
+        if update and not actions["harness_update"]:
             raise HTTPException(409, "update the host to update installed harnesses")
 
         install_key = ui_install_key(harness) or harness
-        if (
-            install_key in VENDOR_INSTALL_KEYS
-            and not setup_capabilities(host, conn)["vendor_installers"]
-        ):
+        if harness in MANAGED_HARNESS_BINARIES and harness not in actions["managed_harnesses"]:
+            raise HTTPException(409, "Use the manual instructions for this harness on this host.")
+        if install_key in VENDOR_INSTALL_KEYS and not actions["vendor_installers"]:
             raise HTTPException(409, "This host does not support managed vendor installs.")
         update_key = f"update:{install_key}"
         if update and (installing := conn.inflight_installs.get(install_key)) is not None:

@@ -1,8 +1,8 @@
+# Modified for Triune.
 """Detect Google Antigravity (``agy``) credentials for ``antigravity-native``.
 
-The ``agy`` CLI authenticates via a browser OAuth flow on first interactive run
-— it has no ``agy login`` / ``agy auth status`` subcommand. *Where* and *how* it
-persists the resulting token is **platform-specific**:
+Current CLIs report sign-in via ``agy login --status``. Older versions
+authenticate on first interactive run and store platform-specific tokens:
 
 As of agy 1.1.13, it can instead use a non-empty ambient ``GEMINI_API_KEY``
 with ``modelProvider: "gemini"`` in its settings.
@@ -26,7 +26,7 @@ with ``modelProvider: "gemini"`` in its settings.
   goes into the **Keychain**. A signed-in Mac therefore has neither file above,
   and a file-only check locks the user out of a harness they can actually run.
 
-Detection is file-first with a macOS-only CLI fallback, mirroring
+Legacy detection is file-first with a macOS-only CLI fallback, mirroring
 :func:`omnigent.onboarding.ambient._claude_login_detected` (Claude Code has the
 same Keychain split). A non-empty ``access_token`` / ``refresh_token`` string —
 flat (macOS) or nested under ``token`` (Linux) — counts as a completed login.
@@ -126,7 +126,8 @@ def gemini_auth_has_credential(creds_path: Path | None = None) -> bool:
     """Return whether ``agy`` has a usable API key or OAuth login.
 
     First accepts a non-empty ambient ``GEMINI_API_KEY``. With *creds_path*
-    unset, checks every known platform location
+    unset, prefers the dedicated CLI status and falls back on older builds
+    to every known platform location
     (:data:`GEMINI_OAUTH_CRED_PATHS`) and returns ``True`` if any carries a
     usable token — so a logged-in user is recognized on both macOS
     (``oauth_creds.json``) and Linux
@@ -154,6 +155,12 @@ def gemini_auth_has_credential(creds_path: Path | None = None) -> bool:
     api_key = os.environ.get(_GEMINI_API_KEY_ENV)
     if api_key is not None and api_key.strip():
         return True
+    if creds_path is None:
+        binary = harness_install.harness_cli_binary(GEMINI_FAMILY)
+        if binary and harness_install.agy_supports_login(binary):
+            return harness_install.harness_cli_logged_in(
+                GEMINI_FAMILY, timeout=harness_install.READINESS_CLI_PROBE_TIMEOUT_S
+            )
     paths = (creds_path,) if creds_path is not None else GEMINI_OAUTH_CRED_PATHS
     if any(_file_carries_token(path) for path in paths):
         return True

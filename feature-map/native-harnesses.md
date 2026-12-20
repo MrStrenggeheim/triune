@@ -114,8 +114,10 @@ implements them separately, so a fix for one harness does not reach the others.
 - `harness-setup`: Every entry point for an unconfigured harness uses **Set up**.
   The guided dialog automates installation, authentication and configuration where the machine and harness support them.
   Installation starts only after the user confirms **Install**.
+  Cursor, Kiro, Antigravity, Grok, Jcode and Goose use built-in user-local installers when the selected machine supports them.
+  Setup verifies the installed executable before moving to authentication or configuration.
   The user completes interactive sign-in or enters credentials when required.
-  Manual steps show instructions for the selected agent and machine.
+  When inline installation is unavailable or fails, setup shows the applicable manual commands for the selected agent and machine.
 
 ## How to get to it (user POV)
 
@@ -470,8 +472,17 @@ Cross-harness journeys:
   Open **+ Add**, filter the list and open a managed harness, then repeat with custom ACP.
   Confirm each setup page replaces the list inside one dialog and its header’s **Back** button restores the search and results.
   With a simulated host, check that **Set up** waits for **Install** confirmation before sending an installation request.
+  For Cursor, Kiro, Antigravity, Grok, Jcode and Goose, check a supported host, a host without inline installation support, and a failed install or executable verification.
+  Confirm that a verified install advances to authentication or configuration when required, and that unavailable or failed installs show the manual command.
   For an installed harness missing credentials, check that setup goes to interactive sign-in and completes supported configuration.
   Compare manual instructions with the selected agent and machine, then check that a configured harness offers **Update**.
+
+  Run the installer and host contract tests with mocked vendor commands and host responses.
+
+  ```sh
+  heavy-job -- .venv/bin/python -m pytest -q tests/onboarding/test_harness_install.py tests/server/integration/test_hosts_install_harness.py
+  ```
+
   Check the [three Harnesses selectors](./preferences.md#how-to-get-to-it-user-pov) at rest, on hover and with keyboard focus.
   The [Holz decision](../.holz/records/harness-gallery-and-new-session-controls.json) records the approved scope.
 

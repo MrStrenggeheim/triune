@@ -351,9 +351,9 @@ class HostWorkbenchTerminals:
         login = UI_LOGIN_COMMANDS.get(harness)
         if login is None:
             raise ValueError("Unsupported sign-in command")
+        binary = await asyncio.to_thread(ui_login_binary, harness)
         if harness in self._active_logins or channel_id in self.channels:
             raise ValueError("Sign-in is already open")
-        binary = ui_login_binary(harness)
         if not binary:
             raise FileNotFoundError("The sign-in CLI is not available on this host")
         channel = TerminalChannel(channel_id, send)

@@ -295,6 +295,65 @@ describe("harnessInstallableOnHost", () => {
     expect(harnessInstallableOnHost(info(), "codex-native", online)).toBe(true);
   });
 
+  it.each([
+    "cursor-native",
+    "native-cursor",
+    "kiro-native",
+    "native-kiro",
+    "antigravity-native",
+    "native-antigravity",
+    "agy-native",
+    "native-agy",
+    "goose",
+    "goose-native",
+    "native-goose",
+    "grok",
+    "grok-build",
+    "jcode",
+  ])("requires the server and selected host to support the exact %s installer", (harness) => {
+    const server = info({ installable_harnesses: [harness] });
+    const older = { ...online, vendor_installers: true, harness_update: true };
+    const supported = { ...older, managed_harnesses: [harness] };
+    for (const update of [false, true]) {
+      expect(harnessInstallableOnHost(server, harness, older, update)).toBe(false);
+      expect(
+        harnessInstallableOnHost(
+          server,
+          harness,
+          { ...older, managed_harnesses: ["other"] },
+          update,
+        ),
+      ).toBe(false);
+      expect(harnessInstallableOnHost(info(), harness, supported, update)).toBe(false);
+      expect(harnessInstallableOnHost(server, harness, supported, update)).toBe(true);
+    }
+    expect(
+      harnessInstallableOnHost(server, harness, { ...supported, harness_update: false }, true),
+    ).toBe(false);
+  });
+
+  it.each([
+    "claude-native",
+    "codex-native",
+    "pi-native",
+    "qwen-native",
+    "opencode-native",
+    "deepseek-harness",
+    "kimi-native",
+    "hermes-native",
+    "devin-native",
+  ])("keeps the existing %s installer independent of managed_harnesses", (harness) => {
+    const server = info({ installable_harnesses: [harness] });
+    const supported = {
+      ...online,
+      vendor_installers: true,
+      harness_update: true,
+      managed_harnesses: [],
+    };
+    expect(harnessInstallableOnHost(server, harness, supported)).toBe(true);
+    expect(harnessInstallableOnHost(server, harness, supported, true)).toBe(true);
+  });
+
   it("false when the feature is off, harness not listed, host offline, or loading", () => {
     expect(
       harnessInstallableOnHost(

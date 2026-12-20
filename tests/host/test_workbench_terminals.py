@@ -99,10 +99,12 @@ async def test_terminal_channel_flushes_captured_exit_before_close() -> None:
 @pytest.mark.parametrize(
     "slug,binary,args",
     [
+        ("antigravity", "agy", ["login", "--no-browser"]),
         ("claude", "claude", ["auth", "login", "--claudeai"]),
         ("codex", "codex", ["login", "--device-auth"]),
         ("cursor", "cursor-agent", ["login"]),
         ("devin", "devin", ["auth", "login"]),
+        ("goose", "goose", ["configure"]),
         ("grok", "grok", ["login", "--device-auth"]),
         ("hermes", "hermes", ["model"]),
         ("jcode", "jcode", ["login"]),
@@ -134,6 +136,7 @@ async def test_login_uses_fixed_command_and_never_persists_output(
         await channel.send_bytes(b"private sign-in prompt")
 
     monkeypatch.setattr(harness_install, "resolve_cli_binary", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(harness_install, "agy_supports_login", lambda _binary: True)
     monkeypatch.setattr("omnigent.config.load_global_config", dict)
     monkeypatch.setattr(
         "omnigent.host.harness_startup.resolve_cli_binary", lambda name, **_: f"/bin/{name}"

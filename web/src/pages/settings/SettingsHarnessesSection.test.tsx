@@ -183,6 +183,8 @@ vi.mock("@/lib/CapabilitiesContext", () => ({
     databricks_features: databricksFeatures,
     features: { harness_install: harnessInstall },
     installable_harnesses: [
+      "cursor-native",
+      "grok",
       "deepseek-harness",
       "claude-native",
       "codex-native",
@@ -244,7 +246,18 @@ function renderHarnesses(harness?: string, search = "") {
   queryClient.setQueryData(["harness-labels"], {
     labels: { "acp:fixture": "Fixture", grok: "Grok Build", future: "Future CLI", codex: "Codex" },
     acpHarnesses: new Set(["grok", "future"]),
-    setupSteps: {},
+    setupSteps: {
+      grok: [
+        { kind: "install", action: "install", status_key: "installed", command: "install-grok" },
+        {
+          kind: "auth",
+          action: "command",
+          status_key: null,
+          login_harness: "grok",
+          command: "grok login --device-auth",
+        },
+      ],
+    },
     effortFamilies: {},
   });
   render(
@@ -717,6 +730,26 @@ describe("Harness card navigation", () => {
     fireEvent.click(screen.getByTestId("harness-settings-qwen-native"));
     fireEvent.click(screen.getByRole("button", { name: "Set up sign-in" }));
     expect(screen.getByTestId("fix-dialog")).toHaveAttribute("data-mode", "reconfigure");
+  });
+
+  it("keeps an installed CLI with unverified sign-in accessible in Add without reinstalling", async () => {
+    hosts = [
+      {
+        ...ONLINE,
+        configured_harnesses: { grok: true },
+        managed_harnesses: ["grok"],
+        login_harnesses: ["grok"],
+      },
+    ];
+    renderHarnesses();
+    expect(card("grok")).toHaveTextContent("Installed");
+    expect(card("grok")).not.toHaveTextContent("Configured");
+    const add = openAdd();
+    expect(option("grok")).toHaveTextContent("Sign-in unverified");
+    await userEvent.click(add.getByRole("button", { name: "Set up Grok Build" }));
+    expect(add.getByRole("button", { name: "Sign in to Grok Build" })).toBeEnabled();
+    expect(add.queryByRole("button", { name: "Install" })).toBeNull();
+    expect(installHarness).not.toHaveBeenCalled();
   });
 });
 

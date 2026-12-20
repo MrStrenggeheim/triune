@@ -46,6 +46,7 @@ import subprocess
 import sys
 import threading
 import time
+from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
 
@@ -83,8 +84,7 @@ CURSOR_KEY = "cursor"
 # Moonshot API key). The standalone installer also works without Node.js.
 KIMI_KEY = "kimi"
 
-# Kiro authenticates against its own backend and ships as a standalone native
-# installer, not an npm package managed by ``omni setup``.
+# Kiro authenticates against its own backend.
 KIRO_KEY = "kiro"
 
 # Minimum CLI versions for native harnesses where the runtime has a known
@@ -290,18 +290,12 @@ _HARNESS_INSTALL: dict[str, HarnessInstallSpec] = {
         "Kiro",
         "kiro-cli",
         package=None,
+        status_args=("whoami", "--format", "json"),
         install_hint="curl -fsSL https://cli.kiro.dev/install | bash",
         min_version=_KIRO_MIN_VERSION,
     ),
-    # The native Antigravity (agy) TUI bridge wraps the ``agy`` CLI. agy's auth
-    # service is reached by launching ``agy`` itself (no login subcommand); after
-    # the browser flow completes, ``agy models`` exits 0 and provides the same
-    # revocation-aware status probe Codex gets from ``codex login status``. An
-    # empty ``login_args`` tuple intentionally means “run the binary with no
-    # arguments” in ``harness_login``. ``agy`` ships via a shell installer rather
-    # than npm, so ``package`` is ``None`` and the manual command lives in
-    # ``install_hint`` (shown as guidance; ``install_harness_cli`` refuses to
-    # auto-run it).
+    # Older agy builds sign in only through the TUI. Keep that CLI fallback
+    # separate from private sign-in, which requires a dedicated login command.
     GEMINI_FAMILY: HarnessInstallSpec(
         "Antigravity",
         "agy",
@@ -349,9 +343,7 @@ _HARNESS_INSTALL: dict[str, HarnessInstallSpec] = {
 # CLI, ``pi`` / ``pi-native`` the ``pi`` CLI, ``opencode-native`` the
 # ``opencode`` CLI, ``qwen`` / ``qwen-code`` the ``qwen`` CLI,
 # ``cursor-native`` / ``native-cursor`` the ``cursor-agent`` CLI, and
-# ``kiro-native`` / ``native-kiro`` the ``kiro-cli`` CLI. Cursor and Kiro
-# install out-of-band rather than through npm — see their ``install_hint``
-# values.
+# ``kiro-native`` / ``native-kiro`` the ``kiro-cli`` CLI.
 # SDK-based harnesses run in-process and are deliberately absent, so they
 # resolve to "no CLI required": ``claude-sdk``, ``codex``, ``openai-agents-sdk``,
 # the in-process ``antigravity`` Gemini SDK harness, and the SDK ``cursor``
@@ -415,6 +407,7 @@ _HARNESS_NAME_TO_KEY: dict[str, str] = {
 # Only built-in packages and explicitly reviewed vendor installers. Never
 # promote a display hint or a plugin's install command to a host operation.
 VENDOR_INSTALL_KEYS = frozenset({HERMES_KEY, DEVIN_KEY, KIMI_KEY})
+MANAGED_CLI_KEYS = frozenset({CURSOR_KEY, KIRO_KEY, GEMINI_FAMILY, GOOSE_KEY, "grok", "jcode"})
 _UI_INSTALLABLE_HARNESS_TO_KEY: dict[str, str] = {
     "claude": ANTHROPIC_FAMILY,
     "codex": OPENAI_FAMILY,
@@ -424,19 +417,16 @@ _UI_INSTALLABLE_HARNESS_TO_KEY: dict[str, str] = {
     **{key: key for key in VENDOR_INSTALL_KEYS},
 }
 
-# Builtin ACP CLI harnesses (omnigent/acp_cli_harnesses.py) with an npm package
-# are one-click installable; rows shipping via curl/shell installers stay out,
-# like cursor/kimi above.
+# Only built-in ACP rows can use a reviewed host installer.
 for _acp_name, _acp_row in ACP_CLI_HARNESSES.items():
-    if _acp_row.install.package is not None:
+    if _acp_row.install.package is not None or _acp_name in MANAGED_CLI_KEYS:
         for _acp_spelling in (_acp_name, *_acp_row.aliases):
             _UI_INSTALLABLE_HARNESS_TO_KEY[_acp_spelling] = _acp_name
 
 
-# Family keys the UI may install, derived once from the allowlist so the
-# executor-spelling fallback in ``ui_install_key`` can't admit a non-installable
-# family (e.g. cursor) that happens to share the name map.
-_UI_INSTALLABLE_KEYS: frozenset[str] = frozenset(_UI_INSTALLABLE_HARNESS_TO_KEY.values())
+# Cursor and Antigravity have separate SDKs. Only their native spellings
+# may request installation, so the family keys are not UI ids.
+_UI_INSTALLABLE_KEYS = frozenset(_UI_INSTALLABLE_HARNESS_TO_KEY.values()) | MANAGED_CLI_KEYS
 
 
 def ui_install_key(harness: str) -> str | None:
@@ -522,6 +512,13 @@ def _builtin_spec(key: str) -> HarnessInstallSpec:
     return _HARNESS_INSTALL[key] if key in _HARNESS_INSTALL else ACP_CLI_HARNESSES[key].install
 
 
+MANAGED_HARNESS_BINARIES = {
+    name: _builtin_spec(key).binary
+    for name, key in sorted((_HARNESS_NAME_TO_KEY | _UI_INSTALLABLE_HARNESS_TO_KEY).items())
+    if key in MANAGED_CLI_KEYS
+}
+
+
 def _dedicated_login(key: str) -> LoginCommand:
     args = _builtin_spec(key).login_args
     if not args:
@@ -530,10 +527,12 @@ def _dedicated_login(key: str) -> LoginCommand:
 
 
 UI_LOGIN_COMMANDS = {
+    "antigravity": LoginCommand(GEMINI_FAMILY, ("login", "--no-browser")),
     "claude": _dedicated_login(ANTHROPIC_FAMILY),
     "codex": LoginCommand(OPENAI_FAMILY, ("login", "--device-auth")),
     "cursor": _dedicated_login(CURSOR_KEY),
     "devin": _dedicated_login(DEVIN_KEY),
+    "goose": LoginCommand(GOOSE_KEY, ("configure",)),
     "grok": _dedicated_login("grok"),
     "hermes": LoginCommand(HERMES_KEY, ("model",)),
     "jcode": _dedicated_login("jcode"),
@@ -580,7 +579,9 @@ _UI_AUTH_STEP_BY_KEY: dict[str, SetupStep] = {
     CURSOR_KEY: _login_step("cursor", "Follow the browser link to sign in.", tracked=True),
     DEVIN_KEY: _login_step("devin", "Follow the Devin CLI sign-in prompt."),
     HERMES_KEY: _login_step("hermes", "Choose a provider, sign in and select a model."),
-    KIRO_KEY: _login_step("kiro", "Open the verification link and enter the device code."),
+    KIRO_KEY: _login_step(
+        "kiro", "Open the verification link and enter the device code.", tracked=True
+    ),
     KIMI_KEY: _login_step(
         "kimi",
         "Sign in with a membership or configure an API key in ~/.kimi-code/config.toml.",
@@ -609,20 +610,15 @@ _UI_AUTH_STEP_BY_KEY: dict[str, SetupStep] = {
         action="command",
         command="qwen",
     ),
-    GEMINI_FAMILY: SetupStep(
-        kind="auth",
-        title="Sign in to Antigravity",
-        detail="Start Antigravity on the host and complete browser sign-in.",
-        action="command",
-        command="agy",
-        status_key="authed",
+    GEMINI_FAMILY: _login_step(
+        "antigravity",
+        "Open the link and paste the browser code into the terminal. "
+        "On older versions, run agy on the host and follow the sign-in prompt.",
+        tracked=True,
     ),
-    GOOSE_KEY: SetupStep(
-        kind="auth",
-        title="Connect Goose",
-        detail="Choose a provider and model on the host.",
-        action="command",
-        command="goose configure",
+    GOOSE_KEY: _login_step(
+        "goose",
+        "Choose Configure Providers, select a provider and model, then exit configuration.",
     ),
 }
 
@@ -749,12 +745,69 @@ def ui_login_binary(slug: str) -> str | None:
         return None
     # A single sign-in can serve both native and headless variants.
     harnesses = [slug] if slug in ACP_CLI_HARNESSES else [f"{slug}-native"]
-    if slug in {"codex", "hermes", "kimi"}:
+    if slug in {"codex", "hermes", "kimi", "goose"}:
         harnesses.append(slug)
     for harness in harnesses:
         if _selected_harness_binary(harness, spec, login=True) != binary:
             raise ValueError("Custom launcher detected. Sign in with that launcher on the host.")
+    if slug == "antigravity" and not agy_supports_login(binary):
+        raise ValueError("This version needs interactive sign-in. Run agy on the host.")
     return binary
+
+
+def install_managed_harness(harness: str, *, update: bool) -> str:
+    """Install a reviewed user-local CLI and verify the actual launch path."""
+    from omnigent.config import load_global_config
+    from omnigent.harness_aliases import canonicalize_harness
+    from omnigent.harness_startup_config import resolve_harness_args, resolve_harness_command
+    from omnigent.onboarding.managed_cli import install_managed_cli, supports_managed_cli
+
+    key = ui_install_key(harness)
+    if key is None or key not in MANAGED_CLI_KEYS:
+        raise ValueError("Unsupported managed harness.")
+    spec = _builtin_spec(key)
+    if not supports_managed_cli(spec.binary):
+        raise RuntimeError(f"Use the manual {spec.display} instructions on this host.")
+
+    expected = Path.home() / ".local" / "bin" / spec.binary
+    canonical = canonicalize_harness(harness) or harness
+    if key == CURSOR_KEY:
+        canonical = "cursor-native"
+    config = load_global_config()
+    command = resolve_harness_command(canonical, default=spec.binary, cfg=config)
+    if command not in {spec.binary, str(expected)} or resolve_harness_args(
+        canonical, (), cfg=config
+    ):
+        raise RuntimeError(f"Use the configured {spec.display} launcher on the host.")
+    current = resolve_cli_binary(spec.binary)
+    if current and Path(current) != expected:
+        raise RuntimeError(f"Use the installer that owns {current} on the host.")
+    if update and not current:
+        raise RuntimeError(f"Cannot identify the selected {spec.display} executable to update.")
+
+    # Only the installer can establish ownership of an existing destination.
+    # No command, URL, path or package argument comes from the caller.
+    try:
+        installed = install_managed_cli(spec.binary, update=update)
+    finally:
+        invalidate_harness_probe_caches()
+    if (
+        installed != expected
+        or not installed.is_absolute()
+        or not installed.is_file()
+        or not os.access(installed, os.X_OK)
+        or resolve_cli_binary(spec.binary) != str(installed)
+        or _selected_harness_binary(canonical, spec) != str(installed)
+    ):
+        raise RuntimeError(f"Check the host PATH and launcher. Expected {expected}.")
+    version = _harness_cli_version_string(spec, str(installed), READINESS_CLI_PROBE_TIMEOUT_S)
+    if not version or not _harness_cli_version_satisfies(
+        spec, str(installed), READINESS_CLI_PROBE_TIMEOUT_S
+    ):
+        raise RuntimeError(
+            f"Could not verify a supported version of {spec.display} at {installed}."
+        )
+    return version
 
 
 def installed_harness_version(harness: str) -> str | None:
@@ -950,6 +1003,7 @@ def invalidate_harness_probe_caches() -> None:
     with _PROBE_CACHE_LOCK:
         _VERSION_PROBE_CACHE.clear()
         _LOGIN_PROBE_CACHE.clear()
+        _agy_login_help.cache_clear()
 
 
 def _binary_signature(binary: str) -> tuple[str, int, int] | None:
@@ -964,6 +1018,40 @@ def _binary_signature(binary: str) -> tuple[str, int, int] | None:
     except OSError:
         return None
     return (binary, stat.st_mtime_ns, stat.st_size)
+
+
+@lru_cache(maxsize=8)
+def _agy_login_help(signature: tuple[str, int, int]) -> bool:
+    """Only request login help after the top-level CLI advertises a subcommand."""
+    binary = signature[0]
+
+    def help_text(*args: str) -> str:
+        result = subprocess.run(
+            [binary, *args, "--help"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=4,
+            check=True,
+            cwd=_cli_probe_cwd(),
+        )
+        return result.stdout + "\n" + result.stderr
+
+    if not re.search(r"(?m)^\s*(?:agy\s+)?login(?:\s|$)", help_text()):
+        return False
+    command_help = help_text("login")
+    return "--no-browser" in command_help and "--status" in command_help
+
+
+def agy_supports_login(binary: str) -> bool:
+    """Older versions interpret a positional argument as an agent prompt."""
+    signature = _binary_signature(binary)
+    if signature is None or not os.path.isabs(binary):
+        return False
+    try:
+        return _agy_login_help(signature)
+    except (OSError, UnicodeError, subprocess.SubprocessError):
+        return False
 
 
 def _harness_cli_version_satisfies(
@@ -1532,12 +1620,9 @@ def harness_cli_logged_in(key: str, timeout: float = _DEFAULT_CLI_PROBE_TIMEOUT_
     successful ``claude auth login``. The status command reads wherever the CLI
     actually stored the credential, so this is correct on every platform.
 
-    Two output shapes are handled, selected explicitly by the spec's
-    ``login_status_key``: a CLI that publishes a JSON status object names its
-    boolean field there (Claude ``loggedIn`` / Cursor ``isAuthenticated``) and
-    is read structurally; a CLI with no ``login_status_key`` has no JSON verdict
-    (Codex's human line, ``agy models``' model list), so the exit code decides
-    (``0`` only when logged in) and stdout is never parsed.
+    Claude and Cursor publish a JSON boolean. Kiro reports a JSON identity
+    on success. Other commands use the exit code, including modern agy's
+    dedicated ``login --status`` and the older ``models`` fallback.
 
     Positive verdicts are cached for :data:`_LOGIN_PROBE_CACHE_TTL_S`
     seconds per ``(key, binary)`` so readiness refreshes don't exec the
@@ -1572,9 +1657,12 @@ def harness_cli_logged_in(key: str, timeout: float = _DEFAULT_CLI_PROBE_TIMEOUT_
     with _PROBE_CACHE_LOCK:
         if time.monotonic() < _LOGIN_PROBE_CACHE.get(cache_key, 0.0):
             return True
+    status_args = spec.status_args
+    if key == GEMINI_FAMILY and agy_supports_login(binary):
+        status_args = ("login", "--status")
     try:
         result = subprocess.run(
-            [binary, *spec.status_args],
+            [binary, *status_args],
             check=False,
             timeout=timeout,
             # Concurrent probes must not change or restore a shared terminal's input mode.
@@ -1585,20 +1673,24 @@ def harness_cli_logged_in(key: str, timeout: float = _DEFAULT_CLI_PROBE_TIMEOUT_
         )
     except (OSError, subprocess.TimeoutExpired):
         return False
-    # Dispatch is explicit per spec: a harness that publishes a JSON status
-    # object names its boolean field in ``login_status_key`` (Claude
-    # ``loggedIn`` / Cursor ``isAuthenticated``). When that key is unset the
-    # harness has no JSON verdict (Codex's human line, agy's model list), so the
-    # exit code is authoritative and stdout is never parsed — output that merely
-    # happens to be JSON can't flip the verdict.
+    # Only parse commands with a documented JSON result.
     status_key = spec.login_status_key
     logged_in = result.returncode == 0
-    if status_key is not None:
+    if status_key is not None or key == KIRO_KEY:
         try:
             payload = json.loads(result.stdout)
         except (json.JSONDecodeError, ValueError):
             payload = None
-        logged_in = isinstance(payload, dict) and payload.get(status_key) is True
+        if key == KIRO_KEY:
+            # whoami returns an identity on success. Never retain or log it.
+            logged_in = (
+                logged_in
+                and isinstance(payload, dict)
+                and bool(payload)
+                and not payload.get("error")
+            )
+        else:
+            logged_in = isinstance(payload, dict) and payload.get(status_key) is True
     if logged_in:
         with _PROBE_CACHE_LOCK:
             if len(_LOGIN_PROBE_CACHE) >= _PROBE_CACHE_MAX_ENTRIES:

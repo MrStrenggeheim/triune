@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for :mod:`omnigent.onboarding.gemini_auth`.
 
 Covers both real ``agy`` token formats — macOS ``oauth_creds.json``
@@ -48,6 +49,7 @@ def _isolate_detection(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         (home / "oauth_creds.json", home / "antigravity-cli" / "antigravity-oauth-token"),
     )
     monkeypatch.setattr(harness_install, "harness_cli_logged_in", lambda key: False)
+    monkeypatch.setattr(harness_install, "harness_cli_binary", lambda key: None)
 
 
 @pytest.mark.skipif(

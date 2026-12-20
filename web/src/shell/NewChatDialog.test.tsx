@@ -7150,6 +7150,32 @@ describe("NewChatLandingScreen", () => {
     expect(screen.queryByTestId("harness-credential-form")).toBeNull();
   });
 
+  it("points a missing managed CLI at guided setup on the selected host", async () => {
+    mockAgents([
+      DEFAULT_LANDING_AGENTS[0],
+      testAgent("a_cursor", "cursor-native-ui", {
+        display_name: "Cursor",
+        harness: "cursor-native",
+      }),
+    ]);
+    mockHosts([
+      {
+        ...host("online"),
+        configured_harnesses: { "claude-native": true, "cursor-native": "binary-missing" },
+        managed_harnesses: ["cursor-native"],
+      },
+    ]);
+    renderLanding({ harness_install_enabled: true, installable_harnesses: ["cursor-native"] });
+    fireEvent.pointerDown(screen.getByTestId("new-chat-landing-agent-select"), { button: 0 });
+    if (!screen.queryByTestId("new-chat-landing-agent-a_cursor")) {
+      fireEvent.click(screen.getByTestId("new-chat-landing-harness-more"));
+    }
+    fireEvent.focus(screen.getByTestId("new-chat-landing-agent-warning-a_cursor"));
+    const tooltip = await screen.findByRole("tooltip");
+    expect(tooltip).toHaveTextContent(/machine-1.*Set up for Cursor/);
+    expect(tooltip).not.toHaveTextContent("cursor.com/install");
+  });
+
   it("shows setup-required harness badges with a real tooltip", async () => {
     mockHosts([
       { ...host("online"), configured_harnesses: { "codex-native": "needs-auth" } } as Host,

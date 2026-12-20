@@ -5189,11 +5189,66 @@ def test_handle_install_harness_rejects_non_allowlisted(
     monkeypatch.setattr(connect, "try_install_harness_cli", _must_not_install)
 
     host = _make_host_process()
-    result = host._handle_install_harness(HostInstallHarnessFrame(request_id="i3", harness="grok"))
+    result = host._handle_install_harness(
+        HostInstallHarnessFrame(request_id="i3", harness="acp:custom")
+    )
 
     assert result.status == "failed"
-    assert result.error is not None and "grok" in result.error
+    assert result.error is not None and "acp:custom" in result.error
     assert result.configured_harnesses is None
+
+
+async def test_host_advertises_only_supported_managed_binaries(monkeypatch):
+    from omnigent.host.frames import CAP_MANAGED_CLI_PREFIX
+
+    monkeypatch.setattr(
+        "omnigent.onboarding.managed_cli.supports_managed_cli", lambda binary: binary == "agy"
+    )
+    host = _make_host_process()
+    monkeypatch.setattr(host, "_start_capability_discovery", Mock())
+    monkeypatch.setattr(host, "_harness_readiness_loop", AsyncMock())
+    tunnel = _FakeTunnel()
+    with pytest.raises(ConnectionError, match="test disconnect"):
+        await host._serve_frames(tunnel)
+    hello = decode_host_frame(tunnel.sent[0])
+    assert isinstance(hello, HostHelloFrame)
+    assert [c for c in hello.capabilities if c.startswith(CAP_MANAGED_CLI_PREFIX)] == [
+        f"{CAP_MANAGED_CLI_PREFIX}agy"
+    ]
+
+
+@pytest.mark.parametrize("state", [True, "needs-auth", "binary-missing", "probe-failed", None])
+async def test_managed_harness_install_rechecks_readiness(monkeypatch, state):
+    import omnigent.host.connect as connect
+
+    installer = Mock(return_value="1.2.3")
+    monkeypatch.setattr(connect, "install_managed_harness", installer)
+    readiness = {"agy-native": state} if state is not None else {}
+    monkeypatch.setattr(connect, "configured_harness_map", lambda: readiness)
+    monkeypatch.setattr(connect, "gateway_inference_map", dict)
+    host = _make_host_process()
+    result = host._handle_install_harness(
+        HostInstallHarnessFrame(request_id="managed", harness="agy-native", update=True)
+    )
+    installer.assert_called_once_with("agy-native", update=True)
+    if state is True or state == "needs-auth":
+        assert result.status == "ok" and result.version == "1.2.3"
+        assert result.configured_harnesses == readiness
+    else:
+        assert result.status == "failed" and result.error
+
+
+async def test_managed_harness_install_returns_manual_fallback_on_failure(monkeypatch):
+    import omnigent.host.connect as connect
+
+    monkeypatch.setattr(
+        connect, "install_managed_harness", Mock(side_effect=RuntimeError("Use manual setup"))
+    )
+    host = _make_host_process()
+    result = host._handle_install_harness(
+        HostInstallHarnessFrame(request_id="managed", harness="goose")
+    )
+    assert result.status == "failed" and result.error == "Use manual setup"
 
 
 def test_handle_store_secret_key_writes_and_returns_readiness(

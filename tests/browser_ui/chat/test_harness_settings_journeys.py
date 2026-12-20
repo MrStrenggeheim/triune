@@ -4,7 +4,9 @@
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import NamedTuple
 
+import pytest
 from playwright.sync_api import Locator, Page, Request, expect
 
 from tests._helpers.picker_routes import OWN_AGENTS
@@ -124,6 +126,214 @@ def _activate(locator: Locator, touch: bool) -> None:
         locator.tap()
     else:
         locator.click()
+
+
+class ManagedHarness(NamedTuple):
+    harness: str
+    label: str
+    command: str
+    tracks_auth: bool
+
+
+MANAGED = [
+    ManagedHarness("cursor-native", "Cursor", "cursor-agent login", True),
+    ManagedHarness("kiro-native", "Kiro", "kiro-cli login --use-device-flow", True),
+    ManagedHarness("antigravity-native", "Antigravity", "agy login --no-browser", True),
+    ManagedHarness("grok", "Grok Build", "grok login --device-auth", False),
+    ManagedHarness("jcode", "Jcode", "jcode login", False),
+    ManagedHarness("goose-native", "Goose", "goose configure", False),
+]
+
+
+@pytest.fixture(params=MANAGED, ids=lambda item: item.harness)
+def managed_harness(
+    request: pytest.FixtureRequest, chat_session_contract: ChatSessionContract
+) -> ManagedHarness:
+    item: ManagedHarness = request.param
+    login = item.harness.removesuffix("-native")
+    chat = chat_session_contract
+    _stub_harnesses(chat)
+    contract = chat.contract
+    contract.json(
+        "/v1/info",
+        {"features": {"harness_install": True}, "installable_harnesses": [item.harness]},
+    )
+    # Older hosts can support other vendor installers and updates without this installer.
+    host = {
+        "owner": "e2e",
+        "status": "online",
+        "vendor_installers": True,
+        "harness_update": True,
+        "configured_harnesses": {item.harness: "binary-missing"},
+    }
+    contract.json(
+        "/v1/hosts",
+        {
+            "hosts": [
+                {**host, "host_id": "legacy", "name": "Older machine"},
+                {
+                    **host,
+                    "host_id": chat.host_id,
+                    "name": "Selected machine",
+                    "harness_update": False,
+                    "managed_harnesses": [item.harness],
+                    "login_harnesses": [login],
+                },
+            ]
+        },
+    )
+    steps = [
+        {
+            "kind": "install",
+            "title": f"Install {item.label}",
+            "detail": "Install on this machine.",
+            "action": "install",
+            "command": f"fixture-install {item.harness}",
+            "status_key": "installed",
+        },
+        {
+            "kind": "auth",
+            "title": f"Connect {item.label}",
+            "detail": f"Connect {item.label} on this machine.",
+            "action": "command",
+            "command": item.command,
+            "login_harness": login,
+            "status_key": "authed" if item.tracks_auth else None,
+        },
+    ]
+    # Grok and Jcode are built-in ACP rows supplied by the server catalog.
+    rows = []
+    if item.harness in {"grok", "jcode"}:
+        rows.append(
+            {
+                "id": item.harness,
+                "label": item.label,
+                "capabilities": {"integration_mode": "acp-subprocess"},
+            }
+        )
+    contract.json("/v1/harnesses", {"data": rows, "setup_steps": {item.harness: steps}})
+    return item
+
+
+def _open_setup(page: Page, item: ManagedHarness, touch: bool) -> Locator:
+    _activate(page.get_by_test_id("harness-add"), touch)
+    catalog = page.get_by_role("dialog", name="Add harness")
+    catalog.get_by_role("searchbox").fill(item.label)
+    title = f"Set up {item.label}"
+    _activate(catalog.get_by_role("button", name=title, exact=True), touch)
+    setup = page.get_by_role("dialog", name=title, exact=True)
+    expect(setup).to_be_visible()
+    return setup
+
+
+def test_managed_harness_install(
+    page: Page,
+    chat_session_contract: ChatSessionContract,
+    managed_harness: ManagedHarness,
+    appearance: tuple[str, str, str],
+    output_path: str,
+) -> None:
+    item = managed_harness
+    chat = chat_session_contract
+    touch = appearance[0] == "phone"
+    gallery = f"{chat.base_url}/settings/harnesses"
+    path = f"/v1/hosts/{chat.host_id}/harnesses/{item.harness}/install"
+    installs: list[str] = []
+
+    def install(request: Request) -> dict:
+        installs.append(request.url)
+        # A binary-only readiness signal must still lead to the provider instructions.
+        return {
+            "object": "harness_install",
+            "harness": item.harness,
+            "version": "2.0.0",
+            "configured_harnesses": {item.harness: "needs-auth" if item.tracks_auth else True},
+            "gateway_inference": {},
+        }
+
+    chat.contract.json(path, install, method="POST")
+    page.goto(gallery)
+    expect(page.get_by_test_id("harness-host-select")).to_contain_text("Older machine")
+    _activate(page.get_by_test_id("harness-host-select"), touch)
+    _activate(page.get_by_role("menuitem", name="Selected machine"), touch)
+    setup = _open_setup(page, item, touch)
+    expect(setup).to_contain_text("Selected machine")
+    expect(setup.locator("code")).to_have_text("~/.local/bin")
+    sign_in = setup.get_by_role("button", name=f"Sign in to {item.label}")
+    expect(sign_in).to_have_count(0)
+    confirm = setup.get_by_role("button", name="Install", exact=True)
+    expect(confirm).to_be_enabled()
+    _capture(page, output_path, "confirm")
+    assert installs == []
+    _activate(confirm, touch)
+    expect(sign_in).to_be_enabled()
+    expect(setup.locator("code")).to_have_count(0)
+    if not item.tracks_auth:
+        expect(setup.get_by_role("status")).to_contain_text("can’t verify provider sign-in")
+    expect(confirm).to_have_count(0)
+    _capture(page, output_path, "authentication")
+    assert installs == [chat.base_url + path]
+    # The strict browser contract also rejects unsolicited login sockets and credential writes.
+    expect(setup.locator("[data-harness-login]")).to_have_count(0)
+    expect(page).to_have_url(gallery)
+    assert page.context.pages == [page]
+
+
+def test_managed_install_failure_offers_manual_recovery(
+    page: Page,
+    chat_session_contract: ChatSessionContract,
+    managed_harness: ManagedHarness,
+    output_path: str,
+) -> None:
+    item = managed_harness
+    chat = chat_session_contract
+    path = f"/v1/hosts/{chat.host_id}/harnesses/{item.harness}/install"
+    chat.contract.json(
+        path, {"detail": "Installed executable failed verification"}, method="POST", status=502
+    )
+    page.goto(f"{chat.base_url}/settings/harnesses?host={chat.host_id}")
+    setup = _open_setup(page, item, touch=False)
+    setup.get_by_role("button", name="Install", exact=True).click()
+    expect(setup.get_by_role("alert")).to_contain_text("failed verification")
+    expect(setup).to_contain_text("Selected machine")
+    manual = setup.get_by_test_id("harness-setup-command")
+    retry = setup.get_by_role("button", name="Try again")
+    sign_in = setup.get_by_role("button", name=re.compile("Sign in"))
+    expect(manual).to_contain_text(f"fixture-install {item.harness}")
+    expect(retry).to_be_enabled()
+    expect(sign_in).to_have_count(0)
+    _capture(page, output_path, "verification-failed")
+
+    # A successful HTTP retry alone does not establish that the CLI is usable.
+    chat.contract.json(
+        path, {"configured_harnesses": {item.harness: "binary-missing"}}, method="POST"
+    )
+    with page.expect_response(chat.base_url + path):
+        retry.click()
+    expect(retry).to_have_count(0)
+    expect(manual).to_contain_text(f"fixture-install {item.harness}")
+    expect(sign_in).to_have_count(0)
+    _capture(page, output_path, "binary-missing")
+
+    page.goto(f"{chat.base_url}/settings/harnesses?host=legacy")
+    legacy = _open_setup(page, item, touch=False)
+    expect(legacy).to_contain_text("Older machine")
+    expect(legacy.get_by_test_id("harness-setup-command")).to_contain_text(
+        f"fixture-install {item.harness}"
+    )
+    expect(legacy.get_by_role("button", name="Install", exact=True)).to_have_count(0)
+    _capture(page, output_path, "legacy-manual")
+
+    # Simulate the user installing outside Triune. The older host has no login terminal.
+    chat.contract.json(
+        "/v1/hosts/legacy/harnesses/refresh",
+        {"configured_harnesses": {item.harness: "needs-auth" if item.tracks_auth else True}},
+        method="POST",
+    )
+    legacy.get_by_role("button", name="Check again", exact=True).click()
+    expect(legacy.locator("code")).to_have_text(item.command)
+    expect(legacy.get_by_role("button", name=re.compile("Sign in"))).to_have_count(0)
+    _capture(page, output_path, "legacy-authentication")
 
 
 def _trigger_states(page: Page, trigger: Locator, output_path: str, name: str) -> dict:

@@ -26,6 +26,8 @@ export interface Host {
   login_harnesses?: string[];
   /** Whether the host supports the Hermes, Devin and Kimi vendor installers. */
   vendor_installers?: boolean;
+  /** Exact harness spellings supported by the host's user-local CLI installers. */
+  managed_harnesses?: string[];
   /** Older hosts can report installation support without supporting updates. */
   harness_update?: boolean;
   /**

@@ -944,6 +944,15 @@ def test_configured_harness_map_reports_version_too_low_for_outdated_clis(
         )
 
 
+def test_kiro_picker_tracks_whoami_without_changing_the_launch_gate(monkeypatch):
+    _all_clis_installed(monkeypatch)
+    monkeypatch.setattr(hi, "harness_cli_logged_in", lambda *_args, **_kwargs: False)
+    assert harness_is_configured("kiro-native") is True
+    assert hr._harness_availability("kiro-native") == "needs-auth"
+    monkeypatch.setattr(hi, "harness_cli_logged_in", lambda *_args, **_kwargs: True)
+    assert hr._harness_availability("kiro-native") is True
+
+
 def test_antigravity_native_requires_credential(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

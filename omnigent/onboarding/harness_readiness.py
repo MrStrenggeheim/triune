@@ -98,8 +98,7 @@ _SDK_HARNESSES: frozenset[str] = frozenset(
     {"claude-sdk", "openai-agents", "openai-agents-sdk", "antigravity"}
 )
 
-# Families/harnesses whose CLIs authenticate via file-based credentials rather
-# than a CLI login-status command. For these, ``harness_is_configured`` checks
+# Families with a separate credential check. For these, ``harness_is_configured`` checks
 # BOTH the binary (via ``harness_cli_installed``) AND the credential (via the
 # callable here). ``agy`` accepts ``GEMINI_API_KEY`` or writes an OAuth token on
 # its first interactive run; ``kimi login`` writes
@@ -325,10 +324,7 @@ def _harness_availability_core(harness: str) -> HarnessAvailability:
         return True
     install_key = _install_key(canonical)
     availability = _installer_only_availability(install_key)
-    # Families that authenticate via file-based credentials (not a CLI login
-    # command) require both the binary AND a stored credential. The ``agy`` CLI
-    # falls into this category: it has no ``agy login`` subcommand and writes
-    # OAuth creds on the first interactive browser run instead.
+    # Kimi and Antigravity require both the binary and a credential.
     if availability is not True:
         return availability
     credential_check = _FAMILY_CREDENTIAL_CHECK.get(install_key)
@@ -952,6 +948,15 @@ def _harness_availability(canonical: str) -> HarnessAvailability:
         from omnigent.harnesses.codex_native.main import _codex_auth_unavailable_reason
 
         return _codex_auth_unavailable_reason() or True
+    if canonical in _KIRO_NATIVE_HARNESSES:
+        from omnigent.onboarding.harness_install import harness_cli_logged_in
+
+        state = _installer_only_availability(KIRO_KEY)
+        if state is not True:
+            return state
+        if not harness_cli_logged_in(KIRO_KEY, timeout=READINESS_CLI_PROBE_TIMEOUT_S):
+            return HARNESS_NEEDS_AUTH
+        return True
     # The launch gate historically folds both states into False. Distinguish
     # them in the picker so an installed CLI can go straight to sign-in.
     key = _install_key(canonical)

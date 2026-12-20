@@ -78,12 +78,16 @@ CAP_WORKBENCH_TERMINALS = "workbench_terminals"
 CAP_CLAUDE_LOGIN_TERMINAL = "claude_login_terminal"
 CAP_HARNESS_LOGIN_TERMINAL = "harness_login_terminal"
 CAP_VENDOR_INSTALLERS = "vendor_installers"
+CAP_GUIDED_CLI_LOGIN = "guided_cli_login"
+# Only the host knows which distributions are available for its platform.
+CAP_MANAGED_CLI_PREFIX = "managed_cli:"
 
 # Every capability THIS build supports; reported verbatim in the hello frame.
 HOST_CAPABILITIES: list[str] = [
     CAP_WORKBENCH_TERMINALS,
     CAP_CLAUDE_LOGIN_TERMINAL,
     CAP_HARNESS_LOGIN_TERMINAL,
+    CAP_GUIDED_CLI_LOGIN,
     CAP_VENDOR_INSTALLERS,
     CAP_CODEX_SIDE_CHAT,
     CAP_FILESYSTEM_ATTACHMENTS,

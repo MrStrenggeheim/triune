@@ -15,6 +15,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from omnigent.host.frames import (
     CAP_CLAUDE_LOGIN_TERMINAL,
+    CAP_GUIDED_CLI_LOGIN,
     CAP_HARNESS_LOGIN_TERMINAL,
     CAP_WORKBENCH_TERMINALS,
     HostTerminalRequestFrame,
@@ -211,6 +212,23 @@ def test_claude_sign_in_is_owner_only_and_uses_a_private_channel(terminal_api):
     assert isinstance(request, HostTerminalRequestFrame) and request.op == "claude_login"
     assert set(request.params) == {"channel_id"}
     assert not conn.terminal_channels
+
+
+@pytest.mark.parametrize("slug", ["antigravity", "goose"])
+def test_new_private_login_requires_explicit_host_support(terminal_api, slug):
+    client, _, conn, sent, _ = terminal_api
+    headers = {"X-Forwarded-Email": "owner@example.test"}
+    path = f"/v1/hosts/host/harnesses/{slug}/login"
+    conn.hello.capabilities.append(CAP_HARNESS_LOGIN_TERMINAL)
+    with pytest.raises(WebSocketDisconnect) as exc:
+        with client.websocket_connect(path, headers=headers):
+            pass
+    assert exc.value.code == 4404 and not sent
+    conn.hello.capabilities.append(CAP_GUIDED_CLI_LOGIN)
+    with client.websocket_connect(path, headers=headers) as ws:
+        assert ws.receive_bytes() == b"attached output"
+    assert sent[0].params["harness"] == slug
+    assert set(sent[0].params) == {"harness", "channel_id"}
 
 
 def test_device_sign_in_requires_host_support_and_forwards_only_a_slug(terminal_api):

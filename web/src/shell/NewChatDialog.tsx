@@ -125,6 +125,7 @@ import {
 import { useServerInfo } from "@/lib/CapabilitiesContext";
 import { HarnessSetupDialog, ManualHarnessHint } from "@/shell/HarnessSetupDialog";
 import {
+  harnessInstallableOnHost,
   harnessReadinessOnHost,
   harnessUnavailableReasonOnHost,
   harnessUnconfiguredOnHost,
@@ -132,6 +133,7 @@ import {
   isCodexHarness,
   isNativeCursorHarness,
   skillInvocationPrefix,
+  usesManagedCliInstaller,
 } from "@/lib/harnessSetup";
 
 // Re-exported for tests that import the readiness helpers from this module.
@@ -1450,15 +1452,21 @@ export function AgentHarnessPicker({
     (agent) => agent.id === effectiveAgentId,
   );
   const selectedReadiness = harnessReadinessOnHost(selectedEntry?.harness, host);
+  const pickerWarning = (agent: AvailableAgent, reason: string | null) => {
+    if (
+      agent.harness &&
+      reason !== "probe-failed" &&
+      usesManagedCliInstaller(agent.harness) &&
+      harnessInstallableOnHost(info, agent.harness, host, reason === "version-too-low")
+    ) {
+      return `In Settings → Harnesses, select ${host?.name}, open Add and choose Set up for ${agent.display_name}.`;
+    }
+    return harnessWarningMessage(agent.display_name, host?.name, reason, agent.harness);
+  };
   const selectedUnavailable =
     selectedEntry != null && !selectedReadiness.selectable && selectedReadiness.fallbackRelevant;
   const selectedWarningMessage = selectedUnavailable
-    ? harnessWarningMessage(
-        selectedEntry.display_name,
-        host?.name,
-        selectedReadiness.reason,
-        selectedEntry.harness,
-      )
+    ? pickerWarning(selectedEntry, selectedReadiness.reason)
     : null;
   const triggerModelText = triggerModel ? compactModelTriggerLabel(triggerModel.value) : "";
   const triggerEffortText = triggerEffort ? compactModelTriggerLabel(triggerEffort.value) : "";
@@ -1592,9 +1600,7 @@ export function AgentHarnessPicker({
       blockedReason !== undefined
         ? "No models available"
         : harnessWarningBadgeText(readiness.reason, collapsedBadge);
-    const warningMessage =
-      blockedReason ??
-      harnessWarningMessage(agent.display_name, host?.name, readiness.reason, agent.harness);
+    const warningMessage = blockedReason ?? pickerWarning(agent, readiness.reason);
     return (
       <HarnessPickerEntry
         key={agent.id}

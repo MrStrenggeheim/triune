@@ -27,6 +27,7 @@ import {
   harnessReadinessOnHost,
   isCodexHarness,
   manualSetupCommand,
+  usesManagedCliInstaller,
   useResolvedSetupSteps,
   type HarnessCredentialKind,
 } from "@/lib/harnessSetup";
@@ -123,6 +124,10 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
   const steps = useResolvedSetupSteps(harness, host);
   const install = steps.find((step) => step.kind === "install");
   const auth = steps.find((step) => step.kind === "auth");
+  const managedCli = usesManagedCliInstaller(harness);
+  const unverifiedAuth = auth?.status_key === null;
+  // A true result for a binary-only probe confirms installation, not sign-in.
+  const offerProviderSetup = props.mode !== "update" && (unverifiedAuth || (managedCli && !auth));
   const slug = harnessLoginOnHost(info, host, auth);
   const canCheck =
     isFeatureEnabled(info, "harness_install") && host.status === "online" && !host.sandbox_provider;
@@ -142,7 +147,7 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
         ? "setup"
         : !installable
           ? "manual"
-          : props.mode === "update" && !checkedHost
+          : props.mode === "update" && !checkedHost && !managedCli
             ? "progress"
             : "install";
   const [phase, setPhase] = useState<Phase>(initialPhase);
@@ -183,7 +188,7 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
       const result = await installHarness(harness);
       if (runId.current !== id) return;
       const availability = result.configured_harnesses[harness];
-      if (availability === true && !(mode === "install" && auth?.status_key === null)) {
+      if (availability === true && !offerProviderSetup) {
         finish(result.configured_harnesses, undefined, result.version, result.gateway_inference);
         return;
       }
@@ -196,6 +201,7 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
         availability === false
       ) {
         setPhase("manual");
+        if (managedCli) setError(`Couldn’t verify the installed executable on ${hostName}.`);
       } else {
         // A missing or failed probe gives no evidence that login is the next step.
         setPhase("check");
@@ -252,8 +258,7 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
       const availability = result.configured_harnesses[harness];
       if (
         (from === "manual" || from === "error" || from === "check") &&
-        (availability === "needs-auth" ||
-          (availability === true && mode === "install" && auth?.status_key === null))
+        (availability === "needs-auth" || (availability === true && offerProviderSetup))
       ) {
         setPhase("setup");
       } else if (availability === true) {
@@ -269,7 +274,7 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
         const nextHost = { ...host, configured_harnesses: result.configured_harnesses };
         const nextMode = setupMode(harness, nextHost);
         if (nextMode === "check") {
-          setPhase("check");
+          setPhase(managedCli && mode !== "check" && installCommand ? "manual" : "check");
           setError(
             `Couldn’t verify ${harnessLabel}. Check the executable and reconnect ${hostName}, then check again.`,
           );
@@ -319,7 +324,7 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
     phase === "progress"
       ? `${mode === "update" ? "Updating" : "Installing"} ${harnessLabel}…`
       : phase === "install"
-        ? `Install ${harnessLabel}`
+        ? `${mode === "update" ? "Update" : "Install"} ${harnessLabel}`
         : phase === "error"
           ? `Couldn’t ${mode} ${harnessLabel}`
           : phase === "manual" && mode === "update"
@@ -333,7 +338,7 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
   const contents = (
     <>
       <HarnessSetupHeader
-        title={props.mode === "setup" ? `Set up ${harnessLabel}` : title}
+        title={onBack || props.mode === "setup" ? `Set up ${harnessLabel}` : title}
         onBack={onBack}
         busy={saving || checking || phase === "progress"}
       />
@@ -349,6 +354,12 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
           ) : phase === "install" ? (
             <DialogDescription>
               {mode === "update" ? "Update" : "Install"} {harnessLabel} on {hostName}.
+              {managedCli && (
+                <>
+                  {" "}
+                  Triune will verify the executable in <code>~/.local/bin</code>.
+                </>
+              )}
             </DialogDescription>
           ) : phase === "progress" ? (
             <ProgressState
@@ -394,10 +405,16 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
             />
           ) : (
             <>
-              {mode === "update" && (
+              {unverifiedAuth ? (
                 <p role="status" className="text-sm text-muted-foreground">
-                  {harnessLabel} was updated but still needs to be set up on {hostName}.
+                  {harnessLabel} is installed on {hostName}. The host can’t verify provider sign-in.
                 </p>
+              ) : (
+                mode === "update" && (
+                  <p role="status" className="text-sm text-muted-foreground">
+                    {harnessLabel} was updated but still needs to be set up on {hostName}.
+                  </p>
+                )
               )}
               {canStore ? (
                 <HarnessCredentialForm
@@ -428,7 +445,7 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
                       Sign in to {harnessLabel}
                     </Button>
                   )}
-                  {loginCommand && (
+                  {loginCommand && (!managedCli || !slug || error) && (
                     <SetupCommandRow command={loginCommand} label="Copy login command" />
                   )}
                 </>
