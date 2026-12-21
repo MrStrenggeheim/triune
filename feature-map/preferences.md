@@ -333,6 +333,14 @@ observed results, any mocked services, and remaining entry-point gaps.
   release. Its presence does not mean an import is still running. Leave it in
   place so concurrent import processes coordinate on the same lock file.
 
+## Customize
+
+Open Settings on a phone and desktop.
+Verify Customize lists Hosts, Harnesses, Connectors and Custom agents in that order.
+Fresh servers enable harness setup and custom agents by default.
+Installing a harness still requires confirmation and account access still requires authorization.
+With `OMNIGENT_FEATURES=-harness_install,-custom_agents_settings_ui`, verify the installer and Custom agents are unavailable while the three other pages remain accessible.
+
 ## Connectors
 
 Open Settings → Connectors on desktop or mobile, even on a server without managed services.

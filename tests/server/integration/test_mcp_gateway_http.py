@@ -82,12 +82,27 @@ async def test_real_http_oauth_refresh_through_gateway(client, app, demo_mcp):
         mcp_servers=[MCPServerConfig(name="tracker", transport="registry")],
     )
     proxy = ProxyMcpManager(sid, client)
+    assert not (await proxy.schemas_for(spec)).tool_names
+    granted = await client.put(
+        "/v1/mcp-registry/services/tracker/access",
+        json={
+            "grant_id": catalog.json()["data"][0]["grant_id"],
+            "access": {"tools": ["whoami", "read_ticket"], "session_id": sid},
+        },
+    )
+    assert granted.is_success, granted.text
     schemas = await proxy.schemas_for(spec)
     assert schemas.tool_names == {"tracker__whoami", "tracker__read_ticket"}
     grant = store.get("local", "mcp:tracker", with_secret=True)
     assert grant is not None
     # Force the real provider refresh path without waiting for the token TTL.
-    store.update_secret("local", "mcp:tracker", secret=grant.secret, metadata={"expires_at": 0})
+    assert store.update_secret(
+        "local",
+        "mcp:tracker",
+        secret=grant.secret,
+        metadata={"expires_at": 0},
+        expected_grant=grant.metadata["grant_id"],
+    )
     result = await proxy.call_tool(spec, "tracker__whoami", {})
     assert "alice@example.test" in result
     assert '"refresh_count":1' in result.replace(" ", "")
@@ -105,7 +120,7 @@ async def test_real_http_oauth_refresh_through_gateway(client, app, demo_mcp):
         await registry.execute("tracker", "local", app.state, tool="delete_ticket")
     disconnected = await client.delete("/v1/mcp-registry/services/tracker/connection")
     assert disconnected.status_code == 200
-    assert "Connect" in await proxy.call_tool(spec, "tracker__whoami", {})
+    assert "Reconnect" in await proxy.call_tool(spec, "tracker__whoami", {})
     with pytest.raises(ConnectionError, match="Connect"):
         await replacement.execute("tracker", "local", app.state, tool="whoami")
     assert (await client.get("/v1/mcp-registry/services")).json()["data"][0]["connected"] is False

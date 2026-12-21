@@ -1,8 +1,10 @@
+# Modified for Triune.
 """Catalog and per-user account management for server-side MCP services."""
 
 from __future__ import annotations
 
 import asyncio
+import secrets
 from bisect import bisect_right
 from typing import Any
 
@@ -10,6 +12,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from omnigent.server.auth import RESERVED_USER_LOCAL, AuthProvider
+from omnigent.server.mcp_access import AccessUpdate, saved_access
 from omnigent.server.mcp_registry import McpOAuthHooks, McpRegistry, McpUpstreamError
 from omnigent.server.routes._auth_helpers import require_user
 from omnigent.server.routes.connections_base import ConnectionError, create_connection_router
@@ -51,6 +54,7 @@ def create_mcp_registry_router(
         page = ids[start : start + limit]
         for service_id in page:
             entry = services[service_id]
+            account: dict[str, Any] = {}
             connected = entry.auth == "none"
             if entry.auth in {"github", "databricks"}:
                 store = getattr(request.app.state, f"{entry.auth}_store", None)
@@ -58,10 +62,20 @@ def create_mcp_registry_router(
                     store is not None and await asyncio.to_thread(store.get, user_id) is not None
                 )
             elif entry.auth in {"oauth", "bearer"} and registry.store is not None:
-                connected = (
-                    await asyncio.to_thread(registry.store.get, user_id, f"mcp:{entry.id}")
-                    is not None
+                connection = await asyncio.to_thread(
+                    registry.store.get, user_id, f"mcp:{entry.id}"
                 )
+                connected = connection is not None
+                if connection:
+                    account = {
+                        "grant_id": connection.metadata.get("grant_id"),
+                        "access": saved_access(connection.metadata, entry).model_dump(),
+                        "resource_label": entry.resource_scope.label
+                        if entry.resource_scope
+                        else None,
+                        "renewable": bool(connection.metadata.get("renewable")),
+                        "expires_at": connection.metadata.get("expires_at"),
+                    }
             data.append(
                 {
                     "id": entry.id,
@@ -72,6 +86,7 @@ def create_mcp_registry_router(
                     "tools": entry.tools,
                     **({"personal_url": entry.url} if service_id in personal else {}),
                     "connect_provider": f"mcp-{entry.id}" if entry.oauth else entry.auth,
+                    **account,
                 }
             )
         return {
@@ -94,11 +109,31 @@ def create_mcp_registry_router(
                 user(request),
                 f"mcp:{entry.id}",
                 secret={"access_token": body.token},
-                metadata={},
+                metadata={"grant_id": secrets.token_hex(16)},
             )
         except SecretTooLargeError as exc:
             raise HTTPException(400, str(exc)) from None
         return {"connected": True}
+
+    @router.put("/mcp-registry/services/{service_id}/access")
+    async def set_access(request: Request, service_id: str, body: AccessUpdate) -> dict[str, bool]:
+        entry = await service(request, service_id)
+        if entry.auth not in {"oauth", "bearer"} or registry.store is None:
+            raise HTTPException(400, "Manage access through the provider account.")
+        try:
+            body.access.validate_for(entry)
+        except ConnectionError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        saved = await asyncio.to_thread(
+            registry.store.update_access,
+            user(request),
+            f"mcp:{entry.id}",
+            grant_id=body.grant_id,
+            access=body.access.model_dump(),
+        )
+        if not saved:
+            raise HTTPException(409, "Account changed. Reload and review access again.")
+        return {"saved": True}
 
     @router.delete("/mcp-registry/services/{service_id}/connection")
     async def disconnect(request: Request, service_id: str) -> dict[str, bool]:

@@ -72,6 +72,7 @@ def verify_workspace_defaults(info: dict) -> None:
     required = {
         "canvas",
         "custom_agents_settings_ui",
+        "harness_install",
         "import_review",
         "sidebar_grouping_ui",
         "splittable_terminal_view_ui",

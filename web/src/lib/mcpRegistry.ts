@@ -1,6 +1,15 @@
+// Modified for Triune.
 import { authenticatedFetch } from "./identity";
 import { withBasePath } from "./basePath";
 import { databricksConnectUrl } from "./databricksIntegration";
+
+export interface ConnectorAccess {
+  tools: string[];
+  session_id: string | null;
+  agent_id: string | null;
+  host_id: string | null;
+  resource_id: string | null;
+}
 
 export interface RegistryService {
   personal_url?: string;
@@ -11,6 +20,11 @@ export interface RegistryService {
   connected: boolean;
   tools: string[];
   connect_provider: string;
+  grant_id?: string | null;
+  access?: ConnectorAccess;
+  resource_label?: string | null;
+  renewable?: boolean;
+  expires_at?: number | null;
 }
 
 export async function registryRequest<T>(path = "", init?: RequestInit): Promise<T> {
@@ -30,7 +44,7 @@ export function authorizeRegistryService(
   if (service.auth === "databricks" && !workspace?.trim()) {
     return Promise.reject(new Error("Enter your Databricks workspace URL."));
   }
-  const returnTo = withBasePath("/settings/mcp");
+  const returnTo = withBasePath("/settings/connectors");
   const url =
     service.auth === "databricks"
       ? databricksConnectUrl(workspace!.trim(), returnTo)

@@ -84,8 +84,8 @@ describe("settingsNavGroups", () => {
     expect(general?.items.slice(0, 4).map((item) => item.id)).toEqual([
       "general",
       "appearance",
-      "hosts",
-      "harnesses",
+      "git",
+      "shortcuts",
     ]);
   });
 
@@ -134,9 +134,10 @@ describe("settingsNavGroups", () => {
   });
 
   // TRIUNE-FULL-AUDIT-f83e2c7b338cfa
-  it.skip("places Desktop immediately after General", () => {
+  it.skip("places Desktop immediately after Customize", () => {
     expect(settingsNavGroups(false, true).map((group) => group.title)).toEqual([
       "General",
+      "Customize",
       "Desktop",
       "Archived",
     ]);
@@ -360,11 +361,17 @@ describe("useSettingsRoute", () => {
       const hostsLink = screen.getByRole("link", { name: "Hosts" });
       const harnessesLink = screen.getByRole("link", { name: "Harnesses" });
       const section = screen.getByRole("region", {
-        name: customAgentsEnabled ? "Customize" : "General",
+        name: "Customize",
       });
       const links = within(section).getAllByRole("link");
       expect(links).toContain(hostsLink);
       expect(links[links.indexOf(hostsLink) + 1]).toBe(harnessesLink);
+      expect(links.map((link) => link.getAttribute("href"))).toEqual([
+        "/settings/hosts",
+        "/settings/harnesses",
+        "/settings/connectors",
+        ...(customAgentsEnabled ? ["/settings/custom-agents"] : []),
+      ]);
       expect(hostsLink).toHaveAttribute("aria-current", "page");
       expect(hostsLink).toHaveAttribute("href", "/settings/hosts");
     },
@@ -522,8 +529,7 @@ describe("custom agent settings availability", () => {
     renderBody();
     const enabled = flag === true && api;
     expect(!!screen.queryByTestId("settings-nav-custom-agents")).toBe(enabled);
-    expect(!!screen.queryByRole("heading", { name: "Customize" })).toBe(enabled);
-    const group = screen.getByRole("heading", { name: enabled ? "Customize" : "General" });
+    const group = screen.getByRole("heading", { name: "Customize" });
     expect(group.parentElement).toContainElement(screen.getByTestId("settings-nav-harnesses"));
     if (enabled) {
       expect(group.parentElement).toContainElement(
@@ -550,7 +556,7 @@ describe("custom agent settings availability", () => {
     ]);
     expect(
       groups.find((group) => group.title === "Customize")?.items.map((item) => item.id),
-    ).toEqual(["hosts", "harnesses", "custom-agents"]);
+    ).toEqual(["hosts", "harnesses", "connectors", "custom-agents"]);
     expect(
       groups.flatMap((group) => group.items).filter((item) => item.id === "harnesses"),
     ).toHaveLength(1);

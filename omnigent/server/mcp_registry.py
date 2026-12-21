@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Administrator-configured MCP services using the shared per-user credential store."""
 
 from __future__ import annotations
@@ -86,6 +87,14 @@ class OAuthConfig(BaseModel):
     resource: str | None = None
 
 
+class ResourceScope(BaseModel):
+    """A trusted, top-level target identifier shared by all allowed tools."""
+
+    model_config = ConfigDict(extra="forbid")
+    argument: str = Field(pattern=r"^[a-zA-Z][a-zA-Z0-9_]{0,63}$")
+    label: str = Field(min_length=1, max_length=80)
+
+
 class McpService(BaseModel):
     """A catalog entry. Only the server operator can choose upstream destinations."""
 
@@ -100,6 +109,7 @@ class McpService(BaseModel):
     tools: list[str] = Field(min_length=1)
     allow_http: bool = False
     timeout: int = Field(default=60, ge=1, le=300)
+    resource_scope: ResourceScope | None = None
 
     @model_validator(mode="after")
     def validate_service(self) -> McpService:
@@ -107,6 +117,12 @@ class McpService(BaseModel):
             raise ValueError("MCP service ids cannot contain the tool namespace separator '__'")
         if (self.auth == "oauth") != (self.oauth is not None):
             raise ValueError("oauth configuration is required only for auth=oauth")
+        if urlsplit(self.url).hostname == "slidesmcp.googleapis.com":
+            if self.resource_scope and self.resource_scope.argument != "presentationId":
+                raise ValueError("Slides requires presentationId as the resource argument")
+            self.resource_scope = ResourceScope(argument="presentationId", label="Presentation ID")
+        if self.resource_scope and self.auth not in {"bearer", "oauth"}:
+            raise ValueError("Resource scoping requires an OAuth or bearer account")
         urls = [self.url]
         if self.oauth:
             urls += [self.oauth.authorize_url, self.oauth.token_url]
@@ -271,6 +287,7 @@ class McpRegistry:
                         f"mcp:{service.id}",
                         secret=tokens,
                         metadata=self.metadata(tokens),
+                        expected_grant=conn.metadata.get("grant_id"),
                     )
                 except SecretTooLargeError as exc:
                     raise ConnectionError(str(exc)) from None
@@ -453,6 +470,9 @@ class McpOAuthHooks:
         }
         if oauth.resource:
             params["resource"] = oauth.resource
+        if urlsplit(oauth.authorize_url).hostname == "accounts.google.com":
+            params["access_type"] = "offline"
+            params["prompt"] = "consent"
         separator = "&" if "?" in oauth.authorize_url else "?"
         return ConnectStart(authorize_url=oauth.authorize_url + separator + urlencode(params))
 
@@ -492,7 +512,11 @@ class McpOAuthHooks:
                 user_id,
                 f"mcp:{self.service.id}",
                 secret=tokens,
-                metadata=self.registry.metadata(tokens),
+                metadata={
+                    **self.registry.metadata(tokens),
+                    "grant_id": secrets.token_hex(16),
+                    "renewable": bool(tokens.get("refresh_token")),
+                },
             )
         except SecretTooLargeError as exc:
             raise ConnectionError(str(exc)) from None

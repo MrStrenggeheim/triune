@@ -93,7 +93,7 @@ async def test_info_returns_expected_fields(client: httpx.AsyncClient) -> None:
     assert isinstance(data["managed_sandboxes_enabled"], bool)
     assert data["features"] == {
         "usage_page": True,
-        "harness_install": False,
+        "harness_install": True,
         "canvas": True,
         "import_review": True,
         "custom_agents_settings_ui": True,
@@ -103,11 +103,8 @@ async def test_info_returns_expected_fields(client: httpx.AsyncClient) -> None:
         "splittable_terminal_view_ui": True,
     }
     # Compatibility field for frontend builds predating the nested map.
-    assert data["harness_install_enabled"] is False
-    # installable_harnesses is the allowlist the SPA offers setup for; blank
-    # while the feature is off so the UI never offers an install the disabled
-    # route would reject.
-    assert data["installable_harnesses"] == []
+    assert data["harness_install_enabled"] is True
+    assert data["installable_harnesses"]
     # Gates the web's archive worktree prompt; older servers omit it.
     assert data["archive_worktree_cleanup"] is True
     # Gates the palette's grouped session search; older servers omit it.

@@ -1,8 +1,9 @@
 # Managed MCP registry and gateway prototype
 
-Connect an external account once in **Settings → MCP**, then add its tools to
-sessions on local machines, remote hosts or sandboxes. The server holds and
-refreshes upstream credentials. Runners receive a catalog reference and tool schemas.
+Connect an external account in **Settings → Customize → Connectors** and [choose access](account-access.md).
+Then add its tools to sessions on local machines, remote hosts or sandboxes.
+The server holds and refreshes upstream credentials.
+Runners receive a catalog reference and tool schemas.
 
 The **registry** is administrator-owned configuration: service IDs, destinations,
 authentication and allowed tools/users. The **gateway** executes requests through

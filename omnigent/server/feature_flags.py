@@ -82,6 +82,7 @@ FEATURE_DEFINITIONS: tuple[FeatureDefinition, ...] = (
         description="Install and configure missing harnesses from the web UI",
         owner="onboarding",
         review_by_release="0.11.0",
+        default_enabled=True,
     ),
     FeatureDefinition(
         feature=Feature.CANVAS,
@@ -178,6 +179,8 @@ def resolve_feature_flags(environ: Mapping[str, str] | None = None) -> FeatureFl
         definition.feature for definition in FEATURE_DEFINITIONS if definition.default_enabled
     }
     disabled: set[Feature] = set()
+    if legacy_harness_install:
+        disabled.add(Feature.HARNESS_INSTALL)
     unknown: list[str] = []
     for name in names:
         try:
