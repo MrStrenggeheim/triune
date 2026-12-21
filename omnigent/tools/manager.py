@@ -194,6 +194,15 @@ class ToolManager:
         self._register_comment_tools()
         self._register_policy_tools()
         self._register_scheduled_task_tools()
+        if self._spec.tool_groups.vault_commands:
+            from omnigent.tools.builtins.vault_commands import VaultCommandsTool, VaultRunTool
+
+            for command in (VaultCommandsTool(), VaultRunTool()):
+                if command.name() in self._tools:
+                    raise ValueError(
+                        f"framework tool {command.name()!r} collides with a registered tool"
+                    )
+                self._tools[command.name()] = command
         self._register_browser_tools()
         self._register_ui_capabilities_tool()
 

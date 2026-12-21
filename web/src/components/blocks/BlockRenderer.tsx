@@ -36,6 +36,7 @@ import { renderGroupMembers, renderItemIdentity, type RenderItem } from "@/lib/r
 import type { SessionStatus } from "@/lib/types";
 import type { ActiveResponse } from "@/store/types";
 import { cn } from "@/lib/utils";
+import { Link } from "@/lib/routing";
 import { ChatSearchRevealContext } from "@/lib/chatSearchHighlights";
 import { MediaBatch, MediaBatchItems, isVisualOnlyMessage } from "@/components/MediaBatch";
 import { FilePathAwareMessageResponse } from "./ChatMarkdown";
@@ -855,11 +856,30 @@ function renderToolRunFragment(
 
 const ADVISE_MODELS_NAMES = new Set(["sys_advise_models", "mcp__omnigent__sys_advise_models"]);
 const SESSION_SEND_NAMES = new Set(["sys_session_send", "mcp__omnigent__sys_session_send"]);
+const VAULT_RUN_NAMES = new Set(["sys_vault_run", "mcp__omnigent__sys_vault_run"]);
+
+function requestsVaultApproval(item: Extract<RenderItem, { kind: "tool" }>): boolean {
+  if (!VAULT_RUN_NAMES.has(item.execution.name) || !item.output || item.output.length > 8192)
+    return false;
+  try {
+    let value = JSON.parse(item.output);
+    if (Array.isArray(value)) {
+      const text = value.find((part) => part?.type === "text")?.text;
+      if (typeof text !== "string") return false;
+      value = JSON.parse(text);
+    }
+    return value?.requires_approval === true && typeof value.request_id === "string";
+  } catch {
+    return false;
+  }
+}
 
 function isPersistentToolCard(item: RenderItem): boolean {
   return (
     item.kind === "tool" &&
-    (ADVISE_MODELS_NAMES.has(item.execution.name) || SESSION_SEND_NAMES.has(item.execution.name))
+    (ADVISE_MODELS_NAMES.has(item.execution.name) ||
+      SESSION_SEND_NAMES.has(item.execution.name) ||
+      requestsVaultApproval(item))
   );
 }
 
@@ -949,6 +969,16 @@ function renderItem(
         />
       );
     case "tool":
+      if (requestsVaultApproval(item)) {
+        return (
+          <div key={key} className="flex flex-wrap items-baseline gap-2 text-ui">
+            <span>Command approval requested.</span>
+            <Link to="/settings/vault" className="underline underline-offset-2">
+              Review in Vault
+            </Link>
+          </div>
+        );
+      }
       // Intelligent routing's fan-out sizing gets a structured plan card
       // instead of the generic name(json) row + raw-JSON expansion.
       if (ADVISE_MODELS_NAMES.has(item.execution.name)) {

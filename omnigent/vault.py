@@ -43,6 +43,9 @@ class VaultWrite(BaseModel):
     scope: _Scope
     binding: _Scope
     expected_revision: _Revision
+    invalidate_items: list[
+        Annotated[str, Field(pattern=r"^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$")]
+    ] = Field(default_factory=list, max_length=1000)
     envelope: VaultEnvelope
 
 

@@ -201,7 +201,7 @@ async function read(): Promise<Snapshot> {
   return result.data;
 }
 
-async function write(next: Snapshot) {
+async function write(next: Snapshot, invalidate: string[] = []) {
   const response = await request({
     method: "PUT",
     headers: { "Content-Type": "application/json" },
@@ -210,6 +210,7 @@ async function write(next: Snapshot) {
       binding: next.binding,
       expected_revision: next.revision - 1,
       envelope: next.envelope,
+      ...(invalidate.length ? { invalidate_items: invalidate } : {}),
     }),
   });
   if (!z.strictObject({ revision: z.literal(next.revision) }).safeParse(response).success)
@@ -278,7 +279,7 @@ export class Vault {
     }
   }
 
-  async #commit(rows: VaultEntry[], passphrase?: string) {
+  async #commit(rows: VaultEntry[], passphrase?: string, invalidate?: string[]) {
     const key = this.#requireKey();
     if (this.#writing) throw new VaultError("busy");
     this.#writing = true;
@@ -292,7 +293,7 @@ export class Vault {
       const nextKey = passphrase === undefined ? key : await derive(passphrase, salt);
       const next = await seal(this.#record, parsed.data, nextKey, salt);
       this.#requireKey();
-      await write(next);
+      await write(next, invalidate);
       this.#requireKey();
       this.#record = next;
       this.#key = nextKey;
@@ -325,7 +326,11 @@ export class Vault {
     await this.verify(currentPassword);
     const rows = await openBackup(backup, backupPassword);
     if (record !== this.#record) throw new VaultError("conflict");
-    await this.#commit(rows, currentPassword);
+    await this.#commit(
+      rows,
+      currentPassword,
+      this.#rows.map((row) => row.id),
+    );
   }
 
   async save(value: VaultDraft, id?: string): Promise<void> {
@@ -342,13 +347,13 @@ export class Vault {
       updatedAt: now,
       usage: prior ? [{ action: "edit" as const, at: now }, ...prior.usage].slice(0, 20) : [],
     };
-    await this.#commit(rows);
+    await this.#commit(rows, undefined, prior ? [prior.id] : []);
   }
 
   async remove(id: string): Promise<void> {
     const retained = this.entries().filter((row) => row.id !== id);
     if (retained.length === this.#rows.length) throw new VaultError("rejected");
-    await this.#commit(retained);
+    await this.#commit(retained, undefined, [id]);
   }
 
   async recordUse(id: string, action: "reveal" | "copy" | "signIn"): Promise<void> {

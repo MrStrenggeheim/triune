@@ -40,6 +40,7 @@ import {
   type Vault,
 } from "@/lib/vault";
 import { VaultItemDialog } from "./VaultItemDialog";
+import { VaultCommandAccess } from "./VaultCommandAccess";
 
 const idleMs = 5 * 60_000;
 
@@ -55,6 +56,7 @@ function VaultPage() {
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState<string | null>(null);
+  const [commandItem, setCommandItem] = useState<string>();
   const verifiedAt = useRef(0);
   const [operation, setOperation] = useState<"password" | "restore">();
   const active = useRef<Vault | undefined>(undefined);
@@ -66,6 +68,7 @@ function VaultPage() {
     verifiedAt.current = 0;
     setQuery("");
     setEditing(null);
+    setCommandItem(undefined);
     setOperation(undefined);
     setVault(undefined);
     setError(message);
@@ -270,15 +273,26 @@ function VaultPage() {
               </p>
             )}
             <p className="pt-1 text-xs text-muted-foreground">
-              Encrypted before saving to Triune. Private items lock when you leave or after five
-              minutes of inactivity.
+              To let an agent run a specific operation, open an item and choose Use with commands.
+              Private items lock when you leave or after five minutes of inactivity.
             </p>
           </section>
+          <VaultCommandAccess
+            vault={vault}
+            query={term}
+            createFor={commandItem}
+            dismissCreate={() => setCommandItem(undefined)}
+            onLock={lock}
+          />
           {editing !== null && (
             <VaultItemDialog
               vault={vault}
               item={entries.find((item) => item.id === editing)}
               verifiedAt={verifiedAt}
+              onCommands={(id) => {
+                setEditing(null);
+                setCommandItem(id);
+              }}
               onClose={(changed) => {
                 if (changed) setQuery("");
                 setEditing(null);
@@ -496,7 +510,7 @@ function VaultSettingsDialog({
           <DialogTitle>{restore ? "Restore backup" : "Change vault password"}</DialogTitle>
           <DialogDescription>
             {restore
-              ? "This replaces all private items and their activity. Changes since the backup will be lost. Your current vault password and connector accounts stay the same."
+              ? "This replaces all private items and revokes their command access. Changes since the backup will be lost. Your current vault password and connector accounts stay the same."
               : "Existing backups still use your previous password. Download a new backup after changing it. Triune can’t reset a lost password."}
           </DialogDescription>
         </DialogHeader>

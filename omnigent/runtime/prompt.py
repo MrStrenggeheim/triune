@@ -108,15 +108,22 @@ def native_connector_instructions(spec: AgentSpec | None) -> str | None:
         for server in getattr(spec, "mcp_servers", ())
         if server.transport == "registry" and re.fullmatch(r"[a-z][a-z0-9_-]{0,39}", server.name)
     ]
-    if not namespaces:
-        return None
-    return (
-        "Search prefixes for selected MCP tools in the mcp__omnigent namespace: "
-        + ", ".join(namespaces)
-        + ". When a relevant tool is missing from the initial list, search deferred tools by "
-        "prefix and operation before reporting that the connector is unavailable. "
-        "Use only discovered tools and respect their access limits."
-    )
+    instructions = []
+    if getattr(getattr(spec, "tool_groups", None), "vault_commands", False):
+        instructions.append(
+            "When the owner asks for a saved credentialed operation, search deferred tools for "
+            "sys_vault_commands and sys_vault_run. Use only a listed command in its permitted "
+            "scope. Never ask for secrets or put them in a shell, prompt or tool arguments."
+        )
+    if namespaces:
+        instructions.append(
+            "Search prefixes for selected MCP tools in the mcp__omnigent namespace: "
+            + ", ".join(namespaces)
+            + ". When a relevant tool is missing from the initial list, search deferred tools by "
+            "prefix and operation before reporting that the connector is unavailable. "
+            "Use only discovered tools and respect their access limits."
+        )
+    return " ".join(instructions) or None
 
 
 def _framework_instructions_for(spec: AgentSpec) -> list[str]:

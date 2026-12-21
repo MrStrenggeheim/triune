@@ -757,6 +757,40 @@ describe("BlockRenderer dispatch", () => {
       duration: undefined,
     });
 
+    it("keeps command review outside the fold and never follows a tool-supplied path", () => {
+      const request = tool(2, "mcp__omnigent__sys_vault_run");
+      if (request.kind !== "tool") throw new Error("Missing tool fixture");
+      request.output = JSON.stringify([
+        {
+          type: "text",
+          text: JSON.stringify({
+            requires_approval: true,
+            request_id: "id",
+            review_path: "https://other.invalid",
+          }),
+        },
+      ]);
+      render(
+        <MemoryRouter>
+          <FileViewerContext.Provider value={FILE_VIEWER_NOOP}>
+            <BlockRenderer
+              items={[
+                tool(1),
+                request,
+                tool(3),
+                { kind: "text", itemId: "m1", text: "Waiting", final: true },
+              ]}
+              sessionStatus="idle"
+            />
+          </FileViewerContext.Provider>
+        </MemoryRouter>,
+      );
+      expect(screen.getByRole("link", { name: "Review in Vault" })).toHaveAttribute(
+        "href",
+        "/settings/vault",
+      );
+    });
+
     it("keeps an assistant message visible before a folded tool run", () => {
       const items: RenderItem[] = [
         { kind: "text", itemId: "m0", text: "Planning the run.", final: true },

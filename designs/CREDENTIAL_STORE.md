@@ -293,3 +293,33 @@ stamp instead of the MCP proxy.
 - **Databricks token exchange:** what the server exchanges the omni identity for
   (AIGW OAuth token / RFC 8693 token exchange / Databricks U2M/M2M grant) —
   drives the `provider=databricks` row shape and refresh cadence.
+
+## Vault command grants
+
+The [command executor](../omnigent/server/vault_commands/README.md) supports a small set of fixed operations.
+An owner explicitly copies a credential into encrypted server storage to authorize an operation.
+The server stores that copy under the `vault-command` provider.
+Private Vault backups exclude these grants.
+Changing or deleting a private item in the app revokes the associated copies in the same transaction as the encrypted Vault update.
+
+Agent tools list eligible operation IDs, display names, operation kinds and approval requirements.
+The runner supplies the current chat ID and tunnel binding.
+The tools accept no new URL, username, credential or shell argument.
+They expose no grant-management action.
+Set `tool_groups.vault_commands: false` on an agent to remove both tools.
+
+One-use approvals expire after five minutes.
+The server waits briefly for a decision, then returns a link to Vault and a request ID.
+After approval, the agent can resume the same request in the same chat.
+The store consumes approval under a lock before contacting the executor.
+An uncertain result requires a new approval.
+
+Reusable chat grants follow the exact chat, agent, host, project and workspace.
+Automation grants also require a matching active run and the execution settings captured at launch.
+The gateway keeps twenty outcomes per command without recording arguments or results.
+
+Use the owner-only HTTPS gateway and configure `PREVIEW_ORIGIN` to match its exact origin.
+The control endpoints require browser requests and matching Vault revision and account binding.
+These checks separate normal tool calls from grant changes.
+An administrator or process with the API's Unix privileges can still access local server keys.
+Use separate OS identities for untrusted workloads and keep operators and local shells inside the deployment's trust boundary.

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """``tool_groups:`` on the runner side: the native relay and the dispatch gate.
 
 Native harnesses see only the relay surface, and every other harness is held
@@ -25,6 +26,7 @@ from omnigent.tools.manager import ToolManager
 _ALL_OFF = ToolGroupsConfig(
     browser=False,
     scheduled_tasks=False,
+    vault_commands=False,
     comments=False,
     policies=False,
     agent_discovery=False,
@@ -42,9 +44,9 @@ def _registered(spec: AgentSpec) -> set[str]:
 
 
 def _gated() -> frozenset[str]:
-    """Tools the five groups control, derived from registration itself."""
+    """Grouped tools, derived from registration itself."""
     gated = frozenset(_registered(_spec(ToolGroupsConfig())) - _registered(_spec(_ALL_OFF)))
-    assert len(gated) == 16, sorted(gated)
+    assert len(gated) == 18, sorted(gated)
     return gated
 
 
@@ -57,7 +59,7 @@ def _relay_names(spec: AgentSpec) -> set[str]:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0d4c13d0cc243d"
 )
 def test_native_relay_carries_every_group_by_default() -> None:
-    """Without a ``tool_groups:`` block the relay advertises all 16 gated tools."""
+    """Without a ``tool_groups:`` block the relay advertises all gated tools."""
     missing = _gated() - _relay_names(_spec(ToolGroupsConfig()))
     assert not missing, f"relay dropped {sorted(missing)} with every group on"
 

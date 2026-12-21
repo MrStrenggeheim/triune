@@ -1,0 +1,9 @@
+[Unit]
+Description=Allow only public HTTPS and the host DNS stub for approved Triune commands
+After=nftables.service
+Before=triune-vault-commands.socket
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/nft -f /etc/triune-vault-commands.nft
+RemainAfterExit=yes

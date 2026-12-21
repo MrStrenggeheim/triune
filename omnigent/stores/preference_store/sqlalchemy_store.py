@@ -400,6 +400,21 @@ class SqlAlchemyPreferenceStore:
             current = self._lock_record(session, user_id, key, identity)
             if current.scope != scope or current.revision != operation.expected_revision:
                 raise OmnigentError("Vault changed. Unlock it again.", code=ErrorCode.CONFLICT)
+            if operation.invalidate_items:
+                # The encrypted snapshot and its revoked server grants commit together.
+                removed = set(operation.invalidate_items)
+                rows = session.scalars(
+                    select(SqlConnection)
+                    .where(
+                        SqlConnection.workspace_id == current_workspace_id(),
+                        SqlConnection.user_id == self.identity(user_id).user_id,
+                        SqlConnection.provider == "vault-command",
+                    )
+                    .with_for_update()
+                )
+                for row in rows:
+                    if json.loads(row.metadata_json).get("item_id") in removed:
+                        session.delete(row)
             saved = VaultSnapshot(
                 scope=scope,
                 binding=identity.binding,
@@ -414,6 +429,17 @@ class SqlAlchemyPreferenceStore:
             return saved.revision
 
         return run_write_transaction(self._write_session, "write_vault", write)
+
+    def check_vault_revision(
+        self, session: Session, *, user_id: str | None, binding: str, revision: int
+    ) -> None:
+        """Lock the Vault first, serializing command issuance against owner edits."""
+        identity = self._vault_identity(session, user_id)
+        if binding != identity.binding:
+            raise OmnigentError("Vault owner changed", code=ErrorCode.FORBIDDEN)
+        current = self._lock_record(session, user_id, f"vault.v1.{identity.scope}", identity)
+        if not current.envelope or current.revision != revision or current.scope != identity.scope:
+            raise OmnigentError("Vault changed. Unlock it again.", code=ErrorCode.CONFLICT)
 
     def read_mcp_presets(self, *, user_id: str | None) -> McpPresets:
         with self._session("read_mcp_presets") as session:

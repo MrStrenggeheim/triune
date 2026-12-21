@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for omnigent.tools.manager (ToolManager)."""
 
 from __future__ import annotations
@@ -88,6 +89,8 @@ _ALWAYS_PRESENT_TOOLS: frozenset[str] = frozenset(
         "sys_scheduled_task_list",
         "sys_scheduled_task_update",
         "sys_scheduled_task_delete",
+        "sys_vault_commands",
+        "sys_vault_run",
         # Embedded-browser tools are always auto-registered (framework-
         # owned) so any agent can drive the desktop app's browser without
         # the spec opting in. Schema-only; runner-dispatched.
@@ -1676,6 +1679,7 @@ def test_get_tool_names_returns_registered_names() -> None:
 # Every tool each ``tool_groups`` key controls. Kept explicit so a group
 # quietly growing or shrinking a tool shows up here as a failure.
 _TOOL_GROUP_MEMBERS: dict[str, frozenset[str]] = {
+    "vault_commands": frozenset({"sys_vault_commands", "sys_vault_run"}),
     "browser": frozenset(
         {
             "browser_navigate",
@@ -1710,7 +1714,7 @@ def _grouped_spec(**groups: bool) -> AgentSpec:
 
 
 def test_tool_groups_default_registers_every_group() -> None:
-    """An absent ``tool_groups:`` block changes nothing: all 16 register."""
+    """All groups register by default."""
     names = _tool_names(_grouped_spec())
     for group, members in _TOOL_GROUP_MEMBERS.items():
         assert members <= names, f"{group} members missing by default: {members - names}"
@@ -1728,13 +1732,13 @@ def test_tool_groups_false_drops_only_that_group(group: str) -> None:
 
 def test_tool_groups_all_false_keeps_the_load_bearing_tools() -> None:
     """
-    With every group off, the 16 gated tools are gone but the session
+    With every group off, the gated tools are gone but the session
     reads, ``sys_session_rename`` and ``sys_cancel_task`` stay: multi-agent
     participation and async handles depend on them, so they have no key.
     """
     names = _tool_names(_grouped_spec(**dict.fromkeys(_TOOL_GROUP_MEMBERS, False)))
     gated = frozenset().union(*_TOOL_GROUP_MEMBERS.values())
-    assert len(gated) == 16
+    assert len(gated) == 18
     assert not (gated & names)
     assert {
         "sys_session_list",

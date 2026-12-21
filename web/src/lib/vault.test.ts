@@ -76,8 +76,12 @@ it("keeps all private fields local, stores only usage metadata, and locks access
   const vault = await createVault(pass);
   await vault.save(item);
   const [original] = vault.entries();
+  const lastWrite = () => JSON.parse(fetchVault.mock.calls.at(-1)![1].body);
+  expect(lastWrite().invalidate_items).toBeUndefined();
   await vault.save({ ...item, secret: "replacement synthetic" }, original.id);
+  expect(lastWrite().invalidate_items).toEqual([original.id]);
   await vault.recordUse(original.id, "copy");
+  expect(lastWrite().invalidate_items).toBeUndefined();
   await vault.recordUse(original.id, "reveal");
   await vault.recordUse(original.id, "signIn");
   expect(vault.loginBinding()).toEqual({ binding: server.binding, revision: server.revision });
@@ -101,6 +105,7 @@ it("keeps all private fields local, stores only usage metadata, and locks access
   expect(restored.usage[0].site).toBe(item.url);
   expect(JSON.stringify(restored)).not.toContain(item.secret);
   await unlocked.remove(restored.id);
+  expect(lastWrite().invalidate_items).toEqual([original.id]);
   expect((await unlockVault(pass)).entries()).toEqual([]);
 });
 

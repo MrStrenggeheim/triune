@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Callable
 from typing import Any, cast
 
 from sqlalchemy import delete, select
@@ -140,6 +141,7 @@ class CredentialStore:
         metadata: dict[str, Any],
         account_id: str = "",
         require_unclaimed: bool = False,
+        check_vault: Callable[[Session], None] | None = None,
     ) -> ProviderConnection:
         """Create or replace a user's connection for *provider*.
 
@@ -179,6 +181,8 @@ class CredentialStore:
 
         def initial_write(session: Session) -> ProviderConnection:
             require_active_account(session, user_id)
+            if check_vault is not None:
+                check_vault(session)
             row = _apply(
                 session, session.get(SqlConnection, pk, with_for_update=require_unclaimed)
             )
@@ -194,6 +198,8 @@ class CredentialStore:
 
         def conflict_write(session: Session) -> ProviderConnection:
             require_active_account(session, user_id)
+            if check_vault is not None:
+                check_vault(session)
             row = _apply(
                 session, session.get(SqlConnection, pk, with_for_update=require_unclaimed)
             )
@@ -201,6 +207,36 @@ class CredentialStore:
             return self._build_entity(row, secret)
 
         return run_write_transaction(self._session_immediate, "upsert_retry", conflict_write)
+
+    def change_vault_command(
+        self,
+        user_id: str,
+        command_id: str,
+        change: Callable[[dict[str, Any]], dict[str, Any] | None],
+        *,
+        check_vault: Callable[[Session], None] | None = None,
+    ) -> None:
+        """Serialize grant changes and consume one-time approvals under the same row lock."""
+
+        def write(session: Session) -> None:
+            require_active_account(session, user_id)
+            if check_vault is not None:
+                check_vault(session)
+            row = session.get(
+                SqlConnection,
+                (current_workspace_id(), user_id, "vault-command", command_id),
+                with_for_update=True,
+            )
+            if row is None:
+                raise GrantConflictError("Command no longer exists.")
+            metadata = change(json.loads(row.metadata_json))
+            if metadata is None:
+                session.delete(row)
+            else:
+                row.metadata_json = json.dumps(metadata)
+                row.updated_at = now_epoch()
+
+        run_write_transaction(self._session_immediate, "change_vault_command", write)
 
     def update_secret(
         self,

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, type MutableRefObject } from "react";
-import { CopyIcon, EyeIcon, EyeOffIcon, LogInIcon, Trash2Icon } from "lucide-react";
+import { CopyIcon, EyeIcon, EyeOffIcon, LogInIcon, TerminalIcon, Trash2Icon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -47,12 +47,14 @@ export function VaultItemDialog({
   vault,
   item,
   verifiedAt,
+  onCommands,
   onClose,
   onLock,
 }: {
   vault: Vault;
   item?: VaultEntry;
   verifiedAt: MutableRefObject<number>;
+  onCommands: (itemId: string) => void;
   onClose: (changed?: boolean) => void;
   onLock: (message: string) => void;
 }) {
@@ -367,10 +369,12 @@ export function VaultItemDialog({
               : pending
                 ? "Enter your vault password to continue."
                 : mode === "delete"
-                  ? `Remove ${entry?.name} and its history from Vault? Existing backups will keep their copies.`
+                  ? `Remove ${entry?.name}, its history and command access? Existing backups keep the private item.`
                   : mode === "view"
                     ? `${login ? "Login" : "API key"} · Updated ${timestamp.format(entry?.updatedAt)}`
-                    : "Private items aren’t shared with agents."}
+                    : entry
+                      ? "Saving changes revokes any commands using this item."
+                      : "Only you can see this item. Command access requires separate approval."}
           </DialogDescription>
         </DialogHeader>
         {mode === "signIn" && entry && website && (
@@ -639,6 +643,15 @@ export function VaultItemDialog({
                     <p className="whitespace-pre-wrap">{entry.notes}</p>
                   </div>
                 )}
+                <Button
+                  type="button"
+                  className="w-full justify-start"
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() => onCommands(entry.id)}
+                >
+                  <TerminalIcon aria-hidden /> Use with commands
+                </Button>
                 <details className="border-t border-border pt-3">
                   <summary className="cursor-pointer">Recent activity</summary>
                   {entry.usage.length ? (

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Typed dataclasses representing a parsed agent image spec."""
 
 from __future__ import annotations
@@ -886,6 +887,7 @@ class ToolGroupsConfig:
 
     :param browser: The ``browser_*`` embedded-browser tools (5).
     :param scheduled_tasks: The ``sys_scheduled_task_*`` tools (4).
+    :param vault_commands: Discover and request scoped Vault commands.
     :param comments: ``list_comments`` and ``update_comment``.
     :param policies: ``sys_add_policy`` and ``sys_policy_registry``.
     :param agent_discovery: The read-only ``sys_agent_*`` tools (3).
@@ -893,6 +895,7 @@ class ToolGroupsConfig:
 
     browser: bool = True
     scheduled_tasks: bool = True
+    vault_commands: bool = True
     comments: bool = True
     policies: bool = True
     agent_discovery: bool = True

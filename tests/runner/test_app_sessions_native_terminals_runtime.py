@@ -916,7 +916,9 @@ async def test_auto_create_codex_terminal_uses_persisted_resume_launch_config(
     assert build_calls[0]["cwd"] == tmp_path / "workspace"
     assert build_calls[0]["trust_project"] is True
     assert build_calls[0]["reconcile_process_registry"] is False
-    assert build_calls[0]["developer_instructions"] == "Be a concise, careful coding assistant."
+    instructions = build_calls[0]["developer_instructions"]
+    assert instructions.startswith("Be a concise, careful coding assistant.\n\n")
+    assert "sys_vault_commands" in instructions and "sys_vault_run" in instructions
     # Persisted pass-through args must reach launch resolution (--profile layering).
     assert resolve_calls and all(
         call["terminal_launch_args"] == ["--config", "approval_policy=on-request"]
@@ -1942,7 +1944,9 @@ async def test_auto_create_codex_terminal_uses_worktree_workspace_not_bundle_dir
         "mean the session snapshot workspace was ignored."
     )
     assert build_calls[0]["cwd"] != bundle_dir.resolve()  # never the spec-bundle dir
-    assert build_calls[0]["developer_instructions"] == "Be a concise, careful coding assistant."
+    instructions = build_calls[0]["developer_instructions"]
+    assert instructions.startswith("Be a concise, careful coding assistant.\n\n")
+    assert "sys_vault_commands" in instructions and "sys_vault_run" in instructions
 
     # Sandbox-override regression: the launched Codex terminal must inherit
     # the agent's sandbox: none rather than falling back to the platform

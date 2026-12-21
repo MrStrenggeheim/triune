@@ -358,6 +358,28 @@ Confirm that the private backup excludes connector accounts.
 Delete an item and confirm its removal after unlocking again.
 Keep screenshots, analytics, traces and logs free of credentials.
 
+### Command access
+
+On a server with encrypted command storage, open a synthetic login or API key and choose Use with commands.
+Give it a name your agent can recognize.
+Choose a fixed operation, check the exact destination and review what the chat will receive.
+An HTTPS read shares the status and up to eight named JSON fields.
+GitHub reads return a repository summary or up to 30 branch names and commit IDs.
+An HTTPS Git remote can return up to 30 branch names and commit IDs.
+
+Choose Ask every time, then authorize the command with your vault password.
+Ask the agent in a private chat to run it by name.
+Open Review in Vault from the chat and confirm the requesting chat, operation, output and expiry.
+Approve one use and follow Return to chat.
+Check Usage and verify that replay fails.
+
+In Manage, allow one specific chat or automation and verify a run while Vault is locked.
+Confirm unrelated chats, shared sessions and forks cannot reuse this permission.
+Revoke access and verify that another run fails.
+Editing or deleting a private item revokes associated commands.
+Restoring over a vault revokes its previous commands.
+Connector accounts retain their separate tool permissions.
+
 ### Website sign-in
 
 Save a disposable login with the full HTTPS sign-in page, including its path on port 443.

@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("@/hooks/useViewerId", () => ({ useViewerId: () => state.viewer }));
 vi.mock("@/components/VaultAccounts", () => ({ VaultAccounts: () => null }));
+vi.mock("./VaultCommandAccess", () => ({ VaultCommandAccess: () => null }));
 vi.mock("@/lib/vaultLogin", () => ({
   VaultBrowserError: class extends Error {},
   startVaultLogin: state.login,

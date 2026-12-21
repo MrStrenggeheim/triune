@@ -1,0 +1,19 @@
+# Apply atomically. Never replace another service's chains.
+table inet triune_vault_commands {
+  chain commands { }
+  chain egress {
+    type filter hook output priority -10; policy accept;
+  }
+}
+flush chain inet triune_vault_commands egress
+flush chain inet triune_vault_commands commands
+add rule inet triune_vault_commands egress meta skuid "triune-vault-cmd" jump commands
+add rule inet triune_vault_commands commands oifname "lo" ip daddr 127.0.0.53 udp dport 53 accept
+add rule inet triune_vault_commands commands oifname "lo" ip daddr 127.0.0.53 tcp dport 53 accept
+add rule inet triune_vault_commands commands fib daddr type != unicast counter reject
+add rule inet triune_vault_commands commands oifname "tailscale*" counter reject
+add rule inet triune_vault_commands commands ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 168.63.129.16, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.0.2.0/24, 192.31.196.0/24, 192.52.193.0/24, 192.88.99.0/24, 192.168.0.0/16, 192.175.48.0/24, 198.18.0.0/15, 198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/4, 240.0.0.0/4 } counter reject
+add rule inet triune_vault_commands commands ip6 daddr != 2000::/3 counter reject
+add rule inet triune_vault_commands commands ip6 daddr { 2001::/23, 2001:db8::/32, 2002::/16, 2620:4f:8000::/48, 3fff::/20 } counter reject
+add rule inet triune_vault_commands commands tcp dport 443 counter accept
+add rule inet triune_vault_commands commands counter reject
