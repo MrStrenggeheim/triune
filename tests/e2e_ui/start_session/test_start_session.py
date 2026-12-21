@@ -52,7 +52,7 @@ import re
 from typing import Any
 
 import pytest
-from playwright.async_api import Request, Route, async_playwright, expect
+from playwright.async_api import Page, Request, Route, async_playwright, expect
 
 from tests._helpers.async_thread import run_in_fresh_loop as _run_in_fresh_loop
 from tests._helpers.picker_routes import OWN_AGENTS
@@ -1142,7 +1142,10 @@ async def _drive_landing_clears_after_navigating_away(
             await browser.close()
 
 
-def test_start_session_remembers_last_picked_host(seeded_session: tuple[str, str]) -> None:
+@pytest.mark.parametrize("width", [1440, 390], ids=["desktop", "phone"])
+def test_start_session_remembers_last_picked_host(
+    seeded_session: tuple[str, str], width: int
+) -> None:
     """The host chip restores the last explicitly-picked host after a reload.
 
     With no stored pick the composer auto-selects the first online host
@@ -1153,15 +1156,17 @@ def test_start_session_remembers_last_picked_host(seeded_session: tuple[str, str
     the "Modal Sandbox" default.
     """
     base_url, session_id = seeded_session
-    _run_in_fresh_loop(_drive_remembers_last_picked_host(base_url, session_id))
+    _run_in_fresh_loop(_drive_remembers_last_picked_host(base_url, session_id, width))
 
 
-async def _drive_remembers_last_picked_host(base_url: str, session_id: str) -> None:
+async def _drive_remembers_last_picked_host(base_url: str, session_id: str, width: int) -> None:
     alpha_id, alpha_name = _HOST_ALPHA
     beta_id, beta_name = _HOST_BETA
     async with async_playwright() as pw:
         browser = await pw.chromium.launch()
-        page = await browser.new_page()
+        page = await browser.new_page(
+            viewport={"width": width, "height": 844}, has_touch=width < 768
+        )
         try:
             create_bodies: list[dict[str, Any]] = []
             await _register_common_routes(
@@ -1205,13 +1210,20 @@ async def _drive_remembers_last_picked_host(base_url: str, session_id: str) -> N
                 state="visible", timeout=30_000
             )
 
-            chip = page.get_by_test_id("new-chat-landing-host-chip")
+            chip = page.get_by_test_id("new-chat-landing-workspace-chip")
             # No stored pick yet → auto-selects the first online host (alpha).
             await expect(chip).to_have_attribute("aria-label", re.compile(alpha_name))
 
             # Explicitly pick the second host.
-            await chip.click()
-            await page.get_by_test_id(f"new-chat-landing-host-{beta_id}").click()
+            await _stub_host_choice_folders(page)
+            await open_landing_workspace_picker(page)
+            dialog = page.get_by_test_id("workspace-selection-dialog")
+            await expect(dialog.get_by_text("More host options", exact=True)).to_have_count(0)
+            hosts = dialog.get_by_role("region", name="Host", exact=True)
+            await expect(hosts.get_by_role("button").last).to_have_accessible_name("Add host…")
+            await dialog.get_by_test_id(f"workspace-selection-host-{beta_id}").click()
+            await expect(chip).to_have_attribute("aria-label", re.compile(alpha_name))
+            await commit_landing_workspace_picker(page)
             await expect(chip).to_have_attribute("aria-label", re.compile(beta_name))
 
             # Reload: a full document load resets the in-memory landing draft, so
@@ -1221,10 +1233,22 @@ async def _drive_remembers_last_picked_host(base_url: str, session_id: str) -> N
             await page.get_by_test_id("new-chat-landing-input").wait_for(
                 state="visible", timeout=30_000
             )
-            chip = page.get_by_test_id("new-chat-landing-host-chip")
+            chip = page.get_by_test_id("new-chat-landing-workspace-chip")
             await expect(chip).to_have_attribute("aria-label", re.compile(beta_name))
         finally:
             await browser.close()
+
+
+async def _stub_host_choice_folders(page: Page) -> None:
+    await page.route(
+        _FILESYSTEM_RE,
+        lambda route: route.fulfill(
+            json={
+                "data": [{"name": "src", "path": "/work/repo/src", "type": "directory"}],
+                "has_more": False,
+            }
+        ),
+    )
 
 
 @pytest.mark.parametrize("managed", [False, True], ids=["connected-host", "managed-sandbox"])
@@ -1259,7 +1283,6 @@ async def _drive_keeps_offline_host_selected(
             {"host_id": f"host_e2e_{name}", "name": name, "owner": "e2e", "status": "offline"}
             for name in offline_names
         )
-        stale_row = page.get_by_test_id("new-chat-landing-host-host_e2e_workstation")
         try:
             create_bodies: list[dict[str, Any]] = []
             await _register_common_routes(
@@ -1294,72 +1317,46 @@ async def _drive_keeps_offline_host_selected(
             )
 
             await page.goto(f"{base_url}/")
-            chip = page.get_by_test_id("new-chat-landing-host-chip")
-            await chip.click()
-            beta_row = page.get_by_test_id(f"new-chat-landing-host-{beta_id}")
-            await expect(beta_row).to_be_visible()
-            await expect(stale_row).to_have_count(0)
-            toggle = page.get_by_role("menuitem", name="Offline hosts (7)")
-            await expect(toggle).to_have_attribute("aria-expanded", "false")
-            await toggle.click()
-            offline = page.get_by_role("group", name="Offline hosts")
-            await expect(offline.get_by_role("menuitem")).to_have_count(5)
-            await expect(offline.get_by_role("menuitem")).to_have_text(
-                [f"{name}offline" for name in offline_names[:5]]
-            )
-            await expect(stale_row).to_have_attribute("aria-disabled", "true")
-            # Keyboard activation must also keep the menu open.
-            more = page.get_by_role("menuitem", name="Show more (2 remaining)")
-            await more.focus()
-            await more.press("Enter")
-            await expect(offline.get_by_role("menuitem")).to_have_count(7)
-            await expect(more).to_have_count(0)
-            assert await offline.evaluate("el => el.scrollHeight > el.clientHeight")
-            await offline.evaluate("el => { el.scrollTop = el.scrollHeight; }")
-            await expect(offline.get_by_role("menuitem").last).to_be_in_viewport()
-            await toggle.click()
-            await expect(offline).to_have_count(0)
-            await toggle.click()
-            await expect(offline.get_by_role("menuitem")).to_have_count(5)
+            await _stub_host_choice_folders(page)
+            chip = page.get_by_test_id("new-chat-landing-workspace-chip")
+            await open_landing_workspace_picker(page)
+            dialog = page.get_by_test_id("workspace-selection-dialog")
+            beta_row = dialog.get_by_test_id(f"workspace-selection-host-{beta_id}")
+            for name in offline_names:
+                await expect(
+                    dialog.get_by_test_id(f"workspace-selection-host-host_e2e_{name}")
+                ).to_be_disabled()
             await beta_row.click()
-            await expect(chip).to_have_attribute("aria-label", f"Host: {beta_name}, Online")
-            await expect(page.get_by_test_id("new-chat-landing-host-menu")).to_have_count(0)
-            await chip.click()
-            await expect(toggle).to_have_attribute("aria-expanded", "false")
-            await page.keyboard.press("Escape")
+            await commit_landing_workspace_picker(page)
+            await expect(chip).to_have_attribute("aria-label", re.compile(beta_name))
 
             # Reload without the in-memory draft after the chosen host disconnects.
             hosts["hosts"][1]["status"] = "offline"
             await page.reload()
-            await expect(chip).to_have_attribute("aria-label", f"Host: {beta_name}, Offline")
+            await expect(chip).to_have_attribute("aria-label", re.compile(beta_name))
             prompt = page.get_by_test_id("new-chat-landing-input")
             await prompt.fill("Work on this repository")
-            await expect(page.get_by_test_id("new-chat-landing-workspace-chip")).to_have_attribute(
-                "aria-label", "Working directory: /work/repo"
-            )
+            await expect(chip).to_have_attribute("aria-label", re.compile("/work/repo"))
             submit = page.get_by_test_id("new-chat-landing-submit")
             await expect(submit).to_be_disabled()
             await prompt.press("Enter")
-            await chip.click()
-            await expect(
-                page.get_by_test_id(f"new-chat-landing-host-{beta_id}")
-            ).to_have_attribute("data-active", "true")
-            await expect(stale_row).to_have_count(0)
-            await toggle.click()
-            await expect(offline.get_by_role("menuitem")).to_have_count(5)
+            await open_landing_workspace_picker(page)
+            await expect(beta_row).to_have_attribute("aria-pressed", "true")
+            await expect(beta_row).to_be_disabled()
             await expect(beta_row).to_have_count(1)
-            await expect(offline.get_by_test_id(f"new-chat-landing-host-{beta_id}")).to_have_count(
-                0
-            )
             assert create_bodies == []
 
             # Only an explicit destination change permits creation elsewhere.
             replacement = (
                 "new-chat-landing-sandbox-option"
                 if managed
-                else f"new-chat-landing-host-{alpha_id}"
+                else f"workspace-selection-host-{alpha_id}"
             )
-            await page.get_by_test_id(replacement).click()
+            await dialog.get_by_test_id(replacement).click()
+            if not managed:
+                await commit_landing_workspace_picker(page)
+            else:
+                await expect(dialog).to_be_hidden()
             await expect(submit).to_be_enabled()
             await submit.click()
             await poll_until_async(lambda: len(create_bodies) == 1)
@@ -1436,10 +1433,8 @@ async def _drive_preserves_unavailable_remembered_host(base_url: str, session_id
             ) as landing_hosts:
                 await page.get_by_test_id("new-chat-button").click()
             await (await landing_hosts.value).finished()
-            chip = page.get_by_test_id("new-chat-landing-host-chip")
-            await expect(chip).to_have_attribute(
-                "aria-label", re.compile("No host selected, Offline")
-            )
+            chip = page.get_by_test_id("new-chat-landing-workspace-chip")
+            await expect(chip).to_have_attribute("aria-label", re.compile("No host selected"))
 
             # A later host refresh reports the continuously preferred VM again.
             # The empty slot lets that saved choice heal automatically.
@@ -1633,9 +1628,10 @@ async def _drive_managed_remembers_host(base_url: str, session_id: str) -> None:
             await expect(chip).to_have_attribute("aria-label", re.compile("Modal Sandbox"))
 
             # Explicitly pick the connected host instead.
-            await chip.click()
-            await page.get_by_test_id("new-chat-landing-host-chip").click()
-            await page.get_by_test_id(f"new-chat-landing-host-{host_id}").click()
+            await _stub_host_choice_folders(page)
+            await open_landing_workspace_picker(page)
+            await page.get_by_test_id(f"workspace-selection-host-{host_id}").click()
+            await commit_landing_workspace_picker(page)
             await expect(chip).to_have_attribute("aria-label", re.compile(host_display_name))
 
             # Reload: the host must be restored, NOT reverted to the sandbox
@@ -1733,8 +1729,7 @@ async def _drive_managed_multi_provider(base_url: str, session_id: str) -> None:
 
             # Open the picker: one row per provider, the first keeping the
             # original testid and later rows a provider-scoped one.
-            await chip.click()
-            await page.get_by_test_id("new-chat-landing-host-chip").click()
+            await open_landing_workspace_picker(page)
             await expect(page.get_by_test_id("new-chat-landing-sandbox-option")).to_contain_text(
                 "Modal Sandbox"
             )
@@ -1743,6 +1738,7 @@ async def _drive_managed_multi_provider(base_url: str, session_id: str) -> None:
 
             # Pick the non-default provider; the chip reflects it.
             await e2b_row.click()
+            await expect(page.get_by_test_id("workspace-selection-dialog")).to_be_hidden()
             await expect(chip).to_have_attribute("aria-label", re.compile("E2B Sandbox"))
 
             # A managed create carries the chosen provider in its body.
@@ -1860,8 +1856,7 @@ async def _drive_managed_sandbox_after_slow_info(base_url: str, session_id: str)
             # Open the host picker: the "Modal Sandbox" option must be
             # present, proving the SPA adopted the late /v1/info rather than
             # staying pinned to the fail-closed fallback (where it never appears).
-            await page.get_by_test_id("new-chat-landing-workspace-chip").click()
-            await page.get_by_test_id("new-chat-landing-host-chip").click()
+            await open_landing_workspace_picker(page)
             sandbox_option = page.get_by_test_id("new-chat-landing-sandbox-option")
             await expect(sandbox_option).to_be_visible(timeout=15_000)
             await expect(sandbox_option).to_contain_text("Modal Sandbox")
@@ -2527,13 +2522,11 @@ async def _drive_folder_selection(base_url: str, session_id: str) -> None:
                 "e2e"
             )
 
-            # Every entry point uses the same viewport-safe full-screen browser.
+            # Host choice and folder browsing share one bounded dialog.
             await open_landing_workspace_picker(page)
-            picker_dialog = page.get_by_test_id("workspace-picker-dialog")
-            await expect(picker_dialog).to_be_visible()
-            picker = page.get_by_test_id("workspace-picker")
-            await expect(picker).to_have_css("width", "800px")
-            await expect(picker).to_have_css("height", "600px")
+            picker_dialog = page.get_by_test_id("workspace-selection-dialog")
+            await expect(picker_dialog.get_by_role("region", name="Host")).to_be_in_viewport()
+            await expect(picker_dialog.get_by_test_id("workspace-picker")).to_be_in_viewport()
 
             # Navigate into "projects"; the landing chip remains unchanged
             # until the explicit Confirm action commits the provisional path.

@@ -18,18 +18,19 @@ async def stub_empty_host_picker_data(page: Page, host_id: str) -> None:
 
 
 async def open_landing_workspace_picker(page: Page) -> None:
-    """Open the second-stage filesystem picker from the workspace recents menu."""
+    """Open the new-session host and folder dialog."""
     await page.get_by_test_id("new-chat-landing-workspace-chip").click()
-    open_folder = page.get_by_test_id("new-chat-landing-workspace-open-folder")
-    await expect(open_folder).to_be_visible()
-    await open_folder.click()
-    await expect(page.get_by_test_id("workspace-picker")).to_be_visible()
+    await expect(page.get_by_test_id("workspace-selection-dialog")).to_be_visible()
 
 
 async def commit_landing_workspace_picker(page: Page) -> None:
     """Commit the currently browsed directory back to the landing composer."""
-    await page.get_by_test_id("workspace-picker-select").click()
-    await expect(page.get_by_test_id("workspace-picker")).to_be_hidden()
+    dialog = page.get_by_test_id("workspace-selection-dialog")
+    await expect(dialog.get_by_test_id("workspace-picker-listing")).not_to_have_attribute(
+        "aria-busy", "true"
+    )
+    await dialog.get_by_role("button", name="Use workspace", exact=True).click()
+    await expect(dialog).to_be_hidden()
 
 
 async def select_landing_agent(page: Page, agent_id: str) -> None:

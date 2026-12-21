@@ -271,6 +271,8 @@ and steers messages while the agent is busy.
   a server without agent install.
 - Landing and existing chats use one workspace button with a host monitor, online dot and folder basename.
   Its tooltip identifies the host and full path, and its folder icon opens the same picker at narrow widths.
+- The new-chat workspace picker uses one host list, with eligible **New Sandbox** and desktop **Use this machine** or reconnect actions in the list and **Add host…** at the bottom.
+  Choose an ordinary host, then pick a folder and confirm with **Use workspace**.
 - `workspace-worktrees`: the new-session workspace picker shows existing worktrees and new-branch controls for Git folders.
   Naming a new branch uses the browsed folder and clears any existing-worktree selection.
   Apply the choice with **Use workspace** or dismiss the dialog to keep the previous choice.
@@ -470,6 +472,7 @@ sends a message. Run e2e tests through the instance:
 - Composer controls, PR/task retention and crowded phone geometry: `tests/browser_ui/chat/test_composer_acceptance.py`.
 - New and existing composer control placement: `tests/browser_ui/chat/test_composer_geometry_contract.py::test_workspace_controls_live_in_the_card_action_row`.
 - Workspace picker at phone width, cancel behavior and shared entry points: `tests/browser_ui/chat/test_workspace_selection_design.py`.
+- Use the [new-chat host list scenario](../.holz/records/render-new-chat-workspace-host-list.json) to check direct host selection, Add host and explicit folder confirmation.
 - New, existing and non-Git worktree choices: `tests/e2e_ui/start_session/test_start_session.py::test_start_session_add_worktree`, `tests/e2e_ui/start_session/test_start_session.py::test_start_session_select_existing_worktree` and `tests/e2e_ui/start_session/test_non_git_worktree_reset.py`.
 
 ```sh

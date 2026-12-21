@@ -343,6 +343,11 @@ function openHostOptions(): void {
   fireEvent.pointerDown(screen.getByTestId("new-chat-landing-host-chip"), { button: 0 });
 }
 
+function selectSandbox(): void {
+  fireEvent.click(screen.getByTestId("new-chat-landing-workspace-chip"));
+  fireEvent.click(screen.getByTestId("new-chat-landing-sandbox-option"));
+}
+
 /** Wait for the working directory to seed from the recent before submitting. */
 async function waitForWorkspaceSeed(): Promise<void> {
   // The chip shows the basename ("foo") once the seed effect runs.
@@ -961,8 +966,7 @@ describe("NewChatLandingScreen create flow", () => {
         embedded,
       );
       if (surface === "sandbox") {
-        openHostOptions();
-        fireEvent.click(screen.getByTestId("new-chat-landing-sandbox-option"));
+        selectSandbox();
       } else {
         await waitForWorkspaceSeed();
       }
@@ -1152,8 +1156,7 @@ describe("NewChatLandingScreen create flow", () => {
     });
 
     renderLanding([], { managed_sandboxes_enabled: true });
-    openHostOptions();
-    fireEvent.click(screen.getByTestId("new-chat-landing-sandbox-option"));
+    selectSandbox();
     typeMessage("start a sandbox");
     fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
 
@@ -1200,8 +1203,7 @@ describe("NewChatLandingScreen create flow", () => {
     });
 
     renderLanding([], { managed_sandboxes_enabled: true });
-    openHostOptions();
-    fireEvent.click(screen.getByTestId("new-chat-landing-sandbox-option"));
+    selectSandbox();
     typeMessage("start a sandbox");
     fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
     await waitFor(() => expect(authenticatedFetch).toHaveBeenCalledTimes(1));

@@ -40,6 +40,9 @@ import { useHosts } from "@/hooks/useHosts";
 import type { AvailableAgent } from "@/hooks/useAvailableAgents";
 import { useAvailableAgents } from "@/hooks/useAvailableAgents";
 import { useOnboardingRunnerHost } from "@/hooks/useOnboardingRunnerHost";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { FALLBACK_SERVER_INFO } from "@/lib/capabilities";
+import { CapabilitiesProvider } from "@/lib/CapabilitiesContext";
 import { readLastHostChoice, writeLastHostChoice } from "@/lib/hostPreferences";
 import { NewChatLandingScreen, resetLandingDraft } from "./NewChatDialog";
 
@@ -62,6 +65,7 @@ vi.mock("@/hooks/useHosts", () => ({
   useHostModelOptions: vi.fn(() => ({ data: [] })),
   useInstallHarness: vi.fn(() => ({ mutate: vi.fn(), isPending: false })),
   useInstallingHarnesses: vi.fn(() => new Set<string>()),
+  useRefreshHarnesses: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
 }));
 vi.mock("@/hooks/useAvailableAgents", () => ({ useAvailableAgents: vi.fn() }));
 vi.mock("@/hooks/useHostFilesystem", () => ({
@@ -96,12 +100,16 @@ function renderLanding() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(<NewChatLandingScreen />, {
     wrapper: ({ children }: { children: ReactNode }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      <QueryClientProvider client={client}>
+        <CapabilitiesProvider info={FALLBACK_SERVER_INFO}>
+          <TooltipProvider>{children}</TooltipProvider>
+        </CapabilitiesProvider>
+      </QueryClientProvider>
     ),
   });
 }
 
-const chip = () => screen.getByTestId("new-chat-landing-host-chip");
+const chip = () => screen.getByTestId("new-chat-landing-workspace-chip");
 
 beforeEach(() => {
   vi.mocked(useHosts).mockReturnValue({
@@ -135,21 +143,30 @@ describe("NewChatLandingScreen onboarding runner", () => {
   it("selects the onboarding runner over the remembered host, and remembers it", async () => {
     vi.mocked(useOnboardingRunnerHost).mockReturnValue({ pending: false, hostId: "host_2" });
     renderLanding();
-    await waitFor(() => expect(chip().getAttribute("aria-label")).toContain("onboarding-box"));
+    await waitFor(() => expect(chip()).toHaveAccessibleName(/onboarding-box/));
     expect(readLastHostChoice()).toBe("host_2");
   });
 
   it("applies the onboarding runner once, so a later pick survives a project switch", async () => {
     vi.mocked(useOnboardingRunnerHost).mockReturnValue({ pending: false, hostId: "host_2" });
     const { rerender } = renderLanding();
-    await waitFor(() => expect(chip().getAttribute("aria-label")).toContain("onboarding-box"));
-    fireEvent.pointerDown(chip(), { button: 0 });
-    fireEvent.click(screen.getByRole("menuitem", { name: /remembered-box/ }));
-    await waitFor(() => expect(chip().getAttribute("aria-label")).toContain("remembered-box"));
+    await waitFor(() => expect(chip()).toHaveAccessibleName(/onboarding-box/));
+    fireEvent.click(chip());
+    fireEvent.click(screen.getByTestId("workspace-selection-host-host_1"));
+    expect(screen.getByTestId("workspace-selection-host-host_1")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(readLastHostChoice()).toBe("host_2");
+    fireEvent.change(screen.getByRole("textbox", { name: "Current folder path" }), {
+      target: { value: "/workspace/remembered" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Use workspace" }));
+    await waitFor(() => expect(chip()).toHaveAccessibleName(/remembered-box.*remembered/));
     // Another project's pencil changes the param in place, which clears the pick.
     searchParams = new URLSearchParams("project=Beta");
     rerender(<NewChatLandingScreen />);
-    await waitFor(() => expect(chip().getAttribute("aria-label")).toContain("remembered-box"));
+    await waitFor(() => expect(chip()).toHaveAccessibleName(/remembered-box/));
     expect(readLastHostChoice()).toBe("host_1");
   });
 
@@ -167,7 +184,6 @@ describe("NewChatLandingScreen onboarding runner", () => {
     // Once the landing screen has settled, the default-host effect must not have picked anything.
     await waitFor(() => expect(useOnboardingRunnerHost).toHaveBeenCalled());
     await act(async () => {});
-    expect(chip().getAttribute("aria-label")).not.toContain("remembered-box");
-    expect(chip().getAttribute("aria-label")).not.toContain("onboarding-box");
+    expect(chip()).not.toHaveAccessibleName(/remembered-box|onboarding-box/);
   });
 });

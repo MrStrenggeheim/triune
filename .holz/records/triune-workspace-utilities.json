@@ -6,12 +6,13 @@
   "exceptions": [
     "For subchat expander hover use chat-and-chrome-surface-roles with the other sidebar row actions."
   ],
-  "scope": "Descendant counts and tree styles, workspace picker Add host, and live workspace-file chips.",
+  "scope": "Descendant counts and tree styles, workspace picker host actions, and live workspace-file chips.",
   "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L279-L281",
   "links": [
     "chat-and-chrome-surface-roles",
     "triune-navigation-tree",
-    "triune-file-origin"
+    "triune-file-origin",
+    "render-new-chat-workspace-host-list"
   ],
-  "body": "- Sidebar counts represent all unique descendants; guides and expander hover/cursor follow shared tree styles.\n- Add host is directly reachable in every workspace picker and reuses the existing server-specific CLI instructions.\n- Live workspace-file chips open the normal File Editor; folder references remain inline code.\n"
+  "body": "- Sidebar counts represent all unique descendants; guides and expander hover/cursor follow shared tree styles.\n- Add host is directly reachable in every workspace picker and reuses the existing server-specific CLI instructions.\n- Owner correction on 2026-12-21 against preview 1b4197fab: use one host list in the new-chat workspace selector. Remove More host options, its secondary menu and its grouping labels. Show eligible New Sandbox and desktop Use this machine actions, including reconnect, directly in that list. Put Add host… at the bottom. Choosing an ordinary host leads to folder selection and explicit confirmation.\n- Live workspace-file chips open the normal File Editor; folder references remain inline code.\n"
 }

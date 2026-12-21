@@ -116,9 +116,14 @@ def _notice_text(notice: Locator) -> str | None:
 
 
 def _select_host(page: Page, host_id: str) -> None:
-    page.get_by_test_id("new-chat-landing-host-chip").click()
-    expect(page.get_by_test_id("new-chat-landing-host-menu")).to_be_visible()
-    page.get_by_test_id(f"new-chat-landing-host-{host_id}").click()
+    page.get_by_test_id("new-chat-landing-workspace-chip").click()
+    dialog = page.get_by_test_id("workspace-selection-dialog")
+    dialog.get_by_test_id(f"workspace-selection-host-{host_id}").click()
+    expect(dialog.get_by_test_id("workspace-picker-listing")).not_to_have_attribute(
+        "aria-busy", "true"
+    )
+    dialog.get_by_role("button", name="Use workspace", exact=True).click()
+    expect(dialog).to_be_hidden()
 
 
 def test_configured_acp_slug_agent_shows_no_setup_notice(

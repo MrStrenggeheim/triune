@@ -45,6 +45,10 @@ from omnigent.runner.transports.ws_tunnel.frames import (
 )
 from tests._helpers.async_thread import run_in_fresh_loop as _run_in_fresh_loop
 from tests._helpers.picker_routes import OWN_AGENTS
+from tests.e2e_ui.start_session.helpers import (
+    commit_landing_workspace_picker,
+    open_landing_workspace_picker,
+)
 
 _AGENT_ID = "ag_claude_native_e2e"
 _HARNESS = "claude-native"
@@ -266,13 +270,9 @@ async def _open_picker_on_host(page: Any, base_url: str, host_id: str) -> None:
     )
     await page.goto(f"{base_url}/")
     await page.get_by_test_id("new-chat-landing-input").wait_for(state="visible", timeout=30_000)
-    await page.get_by_test_id("new-chat-landing-host-chip").click()
-    await expect(page.get_by_test_id(f"new-chat-landing-host-{host_id}")).to_be_visible(
-        timeout=15_000
-    )
-    await page.get_by_test_id(f"new-chat-landing-host-{host_id}").click()
-    # Wait for the host menu to unmount so it cannot steal focus from the picker.
-    await expect(page.locator('[data-slot="dropdown-menu-content"]')).to_have_count(0)
+    await open_landing_workspace_picker(page)
+    await page.get_by_test_id(f"workspace-selection-host-{host_id}").click()
+    await commit_landing_workspace_picker(page)
     await page.get_by_test_id("new-chat-landing-agent-select").click()
 
 

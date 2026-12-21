@@ -32,6 +32,9 @@ export type WorkspaceSelectionHandler = (
   selection: WorkspaceSelection,
 ) => void | boolean | Promise<void | boolean>;
 
+export const WORKSPACE_HOST_ROW_CLASS_NAME =
+  "density-row hover:bg-[var(--workspace-content)] disabled:cursor-default";
+
 export interface WorkspaceSelectionDialogProps {
   open: boolean;
   /** The control that opened this instance, when opened by a user. */
@@ -46,7 +49,13 @@ export interface WorkspaceSelectionDialogProps {
   allowHostChange?: boolean;
   hostLabel?: string;
   hosts?: Host[];
-  hostActions?: ReactNode;
+  reconnectHost?: {
+    id: string;
+    disabled: boolean;
+    onClick: () => void;
+    action: ReactNode;
+  };
+  hostActions?: ReactNode | ((selectedHostId: string | null) => ReactNode);
   /** Cloud workspaces have no filesystem until their runner is provisioned. */
   pathUnavailableReason?: string;
   workspacePath?: string;
@@ -86,6 +95,7 @@ function WorkspaceSelectionContent({
   allowHostChange = true,
   hostLabel,
   hosts: suppliedHosts,
+  reconnectHost,
   hostActions,
   pathUnavailableReason,
   workspacePath,
@@ -122,6 +132,7 @@ function WorkspaceSelectionContent({
   const selectedHost = hosts.find((host) => host.host_id === selectedHostId);
   const choices = allowHostChange ? hosts : hosts.filter((host) => host.host_id === hostId);
   const missingSelected = !choices.some((host) => host.host_id === selectedHostId);
+  const actions = typeof hostActions === "function" ? hostActions(selectedHostId) : hostActions;
 
   async function confirm(path: string, worktree?: WorkspaceWorktreeDraft) {
     if (inFlight.current || busy) return;
@@ -213,49 +224,61 @@ function WorkspaceSelectionContent({
                 </button>
               </MenuItem>
             )}
-            {choices.map((host) => (
-              <MenuItem
-                asChild
-                density="none"
-                active={host.host_id === selectedHostId}
-                key={host.host_id}
-                className={cn(
-                  "density-row hover:bg-[var(--workspace-content)] disabled:cursor-default",
-                  host.host_id === selectedHostId &&
-                    "bg-[var(--workspace-selected)] hover:bg-[var(--workspace-selected)]",
-                )}
-              >
-                <button
-                  type="button"
-                  disabled={busy || confirming || host.status !== "online"}
-                  aria-pressed={host.host_id === selectedHostId}
-                  onClick={() => {
-                    setSelectedHostId(host.host_id);
-                    setError(null);
-                  }}
-                  className="w-full text-left"
-                  data-testid={`workspace-selection-host-${host.host_id}`}
-                >
-                  <MonitorIcon className="size-4 shrink-0" aria-hidden />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">{host.name}</span>
-                    <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                      <span
-                        className={cn(
-                          "size-1.5 rounded-full",
-                          host.status === "online" ? "bg-green-600" : "bg-muted-foreground",
-                        )}
-                      />
-                      {host.status === "online" ? "Connected" : "Offline"}
-                    </span>
-                  </span>
-                  {host.host_id === selectedHostId && (
-                    <CheckIcon className="size-4 shrink-0 text-primary" aria-hidden />
+            {choices.map((host) => {
+              const reconnect =
+                host.status === "offline" && reconnectHost?.id === host.host_id
+                  ? reconnectHost
+                  : undefined;
+              return (
+                <MenuItem
+                  asChild
+                  density="none"
+                  active={host.host_id === selectedHostId}
+                  key={host.host_id}
+                  className={cn(
+                    WORKSPACE_HOST_ROW_CLASS_NAME,
+                    host.host_id === selectedHostId &&
+                      "bg-[var(--workspace-selected)] hover:bg-[var(--workspace-selected)]",
                   )}
-                </button>
-              </MenuItem>
-            ))}
-            {selectedHostId === null && (
+                >
+                  <button
+                    type="button"
+                    disabled={
+                      busy || confirming || (reconnect?.disabled ?? host.status !== "online")
+                    }
+                    aria-pressed={host.host_id === selectedHostId}
+                    onClick={
+                      reconnect?.onClick ??
+                      (() => {
+                        setSelectedHostId(host.host_id);
+                        setError(null);
+                      })
+                    }
+                    className="w-full text-left"
+                    data-testid={`workspace-selection-host-${host.host_id}`}
+                  >
+                    <MonitorIcon className="size-4 shrink-0" aria-hidden />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium">{host.name}</span>
+                      <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                        <span
+                          className={cn(
+                            "size-1.5 rounded-full",
+                            host.status === "online" ? "bg-green-600" : "bg-muted-foreground",
+                          )}
+                        />
+                        {host.status === "online" ? "Connected" : "Offline"}
+                      </span>
+                    </span>
+                    {reconnect?.action ??
+                      (host.host_id === selectedHostId && (
+                        <CheckIcon className="size-4 shrink-0 text-primary" aria-hidden />
+                      ))}
+                  </button>
+                </MenuItem>
+              );
+            })}
+            {selectedHostId === null && (hostLabel || !actions) && (
               <p className="px-2 py-2 text-sm text-muted-foreground">
                 {hostLabel ?? "Choose a host"}
               </p>
@@ -265,6 +288,7 @@ function WorkspaceSelectionContent({
                 {hostsQuery.error.message}
               </p>
             )}
+            {actions}
           </div>
           <ConnectHostDialog open={connectOpen} onOpenChange={setConnectOpen}>
             <Button
@@ -276,7 +300,6 @@ function WorkspaceSelectionContent({
               Add host…
             </Button>
           </ConnectHostDialog>
-          {hostActions}
         </section>
         <section
           aria-label="Path"
