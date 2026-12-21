@@ -117,7 +117,7 @@ it("filters harnesses by host while preserving a saved unavailable choice", asyn
   expect(screen.queryByRole("option", { name: /Codex/ })).toBeNull();
 });
 
-it.each(["opencode-native", "cursor-native", "deepseek-harness", "acp:example"])(
+it.each(["opencode-native", "deepseek-harness", "acp:example"])(
   "skips the catalog for %s without a launch picker",
   (harness) => {
     render(<DefaultModelSettings harness={harness} hostId="host-a" />);
@@ -126,11 +126,16 @@ it.each(["opencode-native", "cursor-native", "deepseek-harness", "acp:example"])
   },
 );
 
-it.each(["pi-native", "devin-native"])("saves the %s launch model", async (harness) => {
-  render(<DefaultModelSettings harness={harness} hostId="host-a" />);
-  await choose("Default model", "Model A");
-  expect(readDefaultModel(harness)).toBe("model-a");
-});
+it.each(["pi-native", "devin-native", "cursor-native", "kiro-native"])(
+  "saves the %s launch model and explicit harness default",
+  async (harness) => {
+    render(<DefaultModelSettings harness={harness} hostId="host-a" />);
+    await choose("Default model", "Model A");
+    expect(readDefaultModel(harness)).toBe("model-a");
+    await choose("Default model", "Harness default");
+    expect(readDefaultModel(harness)).toBe("");
+  },
+);
 
 // TRIUNE-FULL-AUDIT-0e40d15972792f
 it("configures independent model defaults without changing the default agent", async () => {

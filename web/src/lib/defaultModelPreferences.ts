@@ -1,5 +1,10 @@
 export const DEFAULT_MODELS_STORAGE_KEY = "omnigent:default-model-by-harness";
 
+/** These native pickers have a host model catalog and no effort control. */
+export function hasModelOnlyPicker(harness: string | null | undefined) {
+  return harness === "cursor-native" || harness === "kiro-native";
+}
+
 /** Missing means use the remembered choice; an empty string explicitly uses the harness default. */
 export function readDefaultModels(): Record<string, string> {
   try {

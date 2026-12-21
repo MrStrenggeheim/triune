@@ -16,7 +16,11 @@ import { isAcpHarnessAgent, selectableSessionAgents } from "@/lib/agentGrouping"
 import { CLAUDE_NATIVE_MODELS } from "@/lib/claudeNativeModels";
 import { nativeModelLabel } from "@/lib/composerModelLabel";
 import { readDefaultAgentId, writeDefaultAgentId } from "@/lib/defaultAgentPreferences";
-import { readDefaultModels, writeDefaultModel } from "@/lib/defaultModelPreferences";
+import {
+  hasModelOnlyPicker,
+  readDefaultModels,
+  writeDefaultModel,
+} from "@/lib/defaultModelPreferences";
 import { DEEPSEEK_HARNESS_ID, harnessReadinessOnHost } from "@/lib/harnessSetup";
 import {
   nativeCodingAgentForAvailableAgent,
@@ -129,11 +133,13 @@ interface ModelSettingsProps {
 
 export function DefaultModelSettings({ harness, hostId }: ModelSettingsProps) {
   const native = nativeCodingAgentForHarness(harness);
+  if (!native) return null;
   // Match New Chat's model_override gate. Codex and Devin have dedicated pickers.
   if (
-    !native?.capabilities?.includes("modelPicker") &&
-    native?.harness !== "codex-native" &&
-    native?.harness !== "devin-native"
+    !native.capabilities?.includes("modelPicker") &&
+    !hasModelOnlyPicker(native.harness) &&
+    native.harness !== "codex-native" &&
+    native.harness !== "devin-native"
   ) {
     return null;
   }

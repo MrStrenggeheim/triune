@@ -1,6 +1,10 @@
 import { ContentSkeleton, OperationStatus } from "@/components/ui/loading";
 // Modified for Triune.
-import { readDefaultModel, availableDefaultModel } from "@/lib/defaultModelPreferences";
+import {
+  readDefaultModel,
+  availableDefaultModel,
+  hasModelOnlyPicker,
+} from "@/lib/defaultModelPreferences";
 import { useLoadedConversations } from "@/hooks/useSidebarData";
 import { useComposerContext } from "@/hooks/useComposerContext";
 import { useSlashCompletion } from "@/hooks/useSlashCompletion";
@@ -2717,6 +2721,9 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   // An explicit pick rides along and is remembered (seeded back on a later visit
   // via the harness-seed effect below).
   const [pickedModel, _setPickedModel] = useState<string>(() => restoredDraft?.pickedModel ?? "");
+  const restoredModelRef = useRef(
+    restoredDraft?.project === projectParam ? restoredDraft.pickedModel : undefined,
+  );
   const [pickedEffort, setPickedEffort] = useState<string>(() => restoredDraft?.pickedEffort ?? "");
   const [pickerEdits, setPickerEdits] = useState<{
     agentId: string | null;
@@ -2962,6 +2969,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       prefillConfigSig !== seededConfigSigRef.current;
     if (!projectChanged && !configChanged) return;
     const keepExplicitAgent = !projectChanged && agentExplicitlySelectedRef.current;
+    if (projectChanged) restoredModelRef.current = undefined;
     setSandboxSelected(false);
     setSelectedHostId(null);
     if (!keepExplicitAgent) {
@@ -3357,6 +3365,15 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   } = useHostModelOptions(selectedHostId, "devin-native", canLoadHostModels("devin-native"), {
     poll: selectedNativeHarness === "devin-native",
   });
+  const cliHarness =
+    !sandboxSelected && hasModelOnlyPicker(selectedNativeHarness) ? selectedNativeHarness : null;
+  const cliModels = useHostModelOptions(
+    selectedHostId,
+    cliHarness ?? "",
+    cliHarness !== null && canLoadHostModels(cliHarness),
+    { poll: false },
+  );
+  const cliCatalog = cliHarness && !cliModels.error ? cliModels.data : undefined;
   const previewHarness = selectedNativeHarness ?? pickedHarness ?? selectedAgent?.harness ?? null;
   const previewSandboxProvider =
     sandboxProvider ?? (info !== "loading" ? info.sandbox_provider : null);
@@ -3509,7 +3526,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   const supportsCursorMode = capabilities.includes("cursorMode");
   const supportsDevinPermission = capabilities.includes("devinPermission");
   const supportsAgySkipPermissions = capabilities.includes("skipPermissions");
-  const supportsModelPicker = capabilities.includes("modelPicker");
+  const supportsModelPicker = capabilities.includes("modelPicker") || !!cliCatalog?.length;
   const hideUnconfiguredHarnesses = useMemo(() => readHideUnconfiguredHarnesses(), []);
   // Smart Routing as a Model choice is offered on the two native harnesses
   // whose running CLI accepts a per-turn model switch (the server injects
@@ -3552,7 +3569,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     return rest;
   }, [brainHarnessLabelsAll, brainRoutable]);
   const isEntryConfigurable = (agent: AvailableAgent) =>
-    (sandboxHasModelCatalog && agent.id === effectiveAgentId) ||
+    ((sandboxHasModelCatalog || supportsModelPicker) && agent.id === effectiveAgentId) ||
     agentHasModelSettings(agent) ||
     agentHasAdvancedSettings(agent, brainHarnessLabelsAll);
   // Only an eligible harness can display active per-turn Smart Routing.
@@ -3590,16 +3607,15 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     }
     if (smartRoutingHarnessSelected) return [];
     if (supportsModelPicker && !supportsPermissionMode) {
-      const modelValue =
-        piModelOptions.find((model) => model.id === pickedModel)?.displayName ??
-        defaultModelLabel(piModelOptions);
+      const catalog = cliCatalog ?? piModelOptions;
+      const modelValue = formatStatusModelLabel(pickedModel, catalog) ?? defaultModelLabel(catalog);
       const thinkingLevelValue = normalizeEffortLabel(pickedEffort);
       return [
         { label: "Model", value: modelValue },
         ...(selectedNativeHarness === "pi-native" && thinkingLevelValue
           ? [{ label: "Thinking level", value: thinkingLevelValue }]
           : []),
-        ...sourceRows(piModelOptions),
+        ...sourceRows(catalog),
       ];
     }
     if (supportsPermissionMode) {
@@ -3650,6 +3666,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     supportsApprovalMode,
     supportsDevinMode,
     supportsModelPicker,
+    cliCatalog,
     selectedAgent,
     brainHarnessLabelsAll,
     routingOn,
@@ -3717,7 +3734,12 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
           ? piModelOptions
           : selectedNativeHarness === "codex-native"
             ? codexModelOptions
-            : [];
+            : (cliCatalog ?? []);
+  // Cursor can mark Auto as its default. Keep an explicit Auto pin distinct
+  // from delegating to the CLI, even when both currently resolve to Auto.
+  const nativeAuto = sandboxSelected
+    ? undefined
+    : pickerModelOptions.find((option) => option.id.toLowerCase() === "auto");
   const [pickerModelSearch, setPickerModelSearch] = useState("");
   const pickerModelsLoading =
     sandboxCatalogPending ||
@@ -3756,6 +3778,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       : undefined;
   const pickerDataLoadingBesidesCatalog =
     agentsLoading ||
+    (cliHarness !== null && cliModels.isLoading) ||
     (cachedPickerOptions !== null && (hostsLoading || info === "loading")) ||
     (projectParam !== "" &&
       (projectListLoading ||
@@ -4042,7 +4065,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
             ...((sandboxDefaultModelsEnabled && !sandboxSelectedUnsupported) ||
             (!sandboxInferenceConfigured &&
               pickerModelOptions.length > 0 &&
-              !pickerModelOptions.some((option) => option.isDefault))
+              (nativeAuto?.isDefault || !pickerModelOptions.some((option) => option.isDefault)))
               ? [
                   {
                     key: "__default__",
@@ -4061,13 +4084,17 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
                 (option.fusion !== undefined
                   ? isFusionModelUid(pickedModel) ||
                     (pickedModel === "" && option.isDefault === true)
-                  : pickedModel === option.id || (pickedModel === "" && option.isDefault === true)),
+                  : pickedModel === option.id ||
+                    (pickedModel === "" && option.isDefault === true && option !== nativeAuto)),
               // The Fusion row always opens its Lead/Sidekick selectors,
               // even when Fusion is the catalog default (routing it
               // through MODEL_SELECT_DEFAULT would hide them).
               onSelect: option.fusion
                 ? () => selectFusionModel(option.fusion!.default)
-                : () => selectPickerModel(option.isDefault ? MODEL_SELECT_DEFAULT : option.id),
+                : () =>
+                    selectPickerModel(
+                      option.isDefault && option !== nativeAuto ? MODEL_SELECT_DEFAULT : option.id,
+                    ),
               testId: `new-chat-landing-agent-model-${option.id}`,
               title: nativeModelTooltip(option),
               className: "whitespace-normal break-words [&>span:last-child]:min-w-0",
@@ -4280,6 +4307,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     prevAgentIdRef.current = effectiveAgentId;
     if (prev === undefined || prev === null || prev === effectiveAgentId) return;
     userPickedModelRef.current = false;
+    restoredModelRef.current = undefined;
     userPickedEffortRef.current = false;
     setCostControlMode(null);
   }, [effectiveAgentId, setCostControlMode]);
@@ -4351,10 +4379,17 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     // vocab) outranks both the remembered pick and remembered routing while
     // the composer sits on the project's configured agent — unless the user
     // already committed an explicit pick this visit, which always wins.
-    const projectSeed = (options: readonly { id: string }[]) =>
-      userPickedModelRef.current
-        ? null
-        : (availableDefaultModel(projectDefaultModel, options) ?? null);
+    const modelSeed = (options: readonly { id: string }[]) => {
+      if (userPickedModelRef.current) return null;
+      const configured = availableDefaultModel(projectDefaultModel, options);
+      if (configured !== undefined || !nativeAuto || storedRoutingOn) return configured;
+      // Only a fresh chat without a remembered choice can inherit native Auto.
+      // An empty model is an explicit request for the harness default.
+      if (restoredModelRef.current !== undefined) {
+        return availableDefaultModel(restoredModelRef.current, options);
+      }
+      return stored.model === undefined ? nativeAuto.id : null;
+    };
     // Project effort outranks the remembered effort when the seeded model's ladder offers it.
     const projectEffortSeed = (
       modelOptions: readonly NativeModelOption[],
@@ -4377,7 +4412,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     if (supportsDevinMode) {
       const fusion = fusionOption(devinModelOptions)?.fusion;
       const model =
-        projectSeed(devinModelOptions) ??
+        modelSeed(devinModelOptions) ??
         (stored.model &&
         (devinModelOptions.some((option) => option.id === stored.model) ||
           fusion?.combos.some((combo) => combo.modelUid === stored.model))
@@ -4390,9 +4425,14 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       );
       setPickedEffort(stored.effort && levels.includes(stored.effort) ? stored.effort : "");
     }
+    if (cliHarness) {
+      const options = cliCatalog ?? [];
+      setPickedModel(modelSeed(options) ?? availableDefaultModel(stored.model, options) ?? "");
+      setPickedEffort("");
+    }
     if (selectedNativeHarness === "pi-native") {
       setPickedModel(
-        projectSeed(piModelOptions) ??
+        modelSeed(piModelOptions) ??
           (stored.model != null && piModelOptions.some((model) => model.id === stored.model)
             ? stored.model
             : ""),
@@ -4410,7 +4450,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       // nothing stored (or a retired id) it resolves to "" — unselected, so the
       // create omits the override and Claude Code uses its own configured model.
       setPickedModel(
-        projectSeed(claudeModelOptions) ??
+        modelSeed(claudeModelOptions) ??
           (!storedRoutingOn &&
           stored.model != null &&
           claudeModelOptions.some((m) => m.id === stored.model)
@@ -4430,7 +4470,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       // also drops any model/effort left in the shared state (e.g. seeded for
       // Claude Code before the harness switch).
       const seededCodexModel =
-        (selectedNativeHarness === "codex-native" ? projectSeed(codexModelOptions) : null) ??
+        (selectedNativeHarness === "codex-native" ? modelSeed(codexModelOptions) : null) ??
         (!storedRoutingOn &&
         selectedNativeHarness === "codex-native" &&
         stored.model != null &&
@@ -4460,7 +4500,10 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     sandboxInferenceConfigured,
+    nativeAuto,
     selectedNativeHarness,
+    cliHarness,
+    cliCatalog,
     claudeModelOptions,
     codexModelOptions,
     piModelOptions,

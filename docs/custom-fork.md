@@ -54,6 +54,11 @@ Their conversations remain in the session list.
 Smart Routing requires a routing backend and managed sandboxes require a configured launcher.
 Check `smart_routing_enabled`, `smart_routing_sources`, `managed_sandboxes_enabled` and `sandbox_providers` in the running server's `/v1/info` for availability.
 
+Native Auto lets the selected CLI choose a model within its own service.
+It works independently of the server's Smart Routing capability.
+New chats can use the Auto model reported by the selected host when there is no explicit model preference.
+An explicit harness default still delegates to the CLI's normal configuration.
+
 ### December 3 workspace and delegation changes
 
 Finder shares one search field across Find files, Changes and Search content.

@@ -162,6 +162,9 @@ and steers messages while the agent is busy.
 - `effort-terminal-mirror`: an effort change typed in the Codex terminal shows
   in the composer, and a composer pick is not reverted by later terminal turns.
 - `new-session-controls`: The new-session composer reuses the existing chat-style control and shows the selected harness’s supported approval modes.
+  When a native model catalog offers Auto, check the selection on a fresh chat with no stored model choice.
+  Pick another model and confirm the explicit choice survives a catalog refresh and is used at launch.
+  Check that a catalog without Auto keeps the existing model choices.
   For an unconfigured harness, **Set up** opens [guided setup](./native-harnesses.md#sub-features) where available.
   Check the visible choice and submitted settings after switching harnesses.
 - `permission-mode`: the harness's native approval modes; the selected mode is marked.
