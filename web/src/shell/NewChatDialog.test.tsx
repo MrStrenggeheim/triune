@@ -2045,8 +2045,9 @@ describe("NewChatLandingScreen initial picker loading", () => {
 
   it.each([
     { harness: "cursor-native", label: "Cursor" },
+    { harness: "kiro-native", label: "Kiro" },
     { harness: "opencode-native", label: "OpenCode" },
-  ])("does not request unrelated model catalogs for $label", ({ harness, label }) => {
+  ])("does not request unrelated model catalogs for $label", async ({ harness, label }) => {
     mockAgents([
       {
         id: "a_no_models",
@@ -2060,7 +2061,14 @@ describe("NewChatLandingScreen initial picker loading", () => {
     mockModelQueries(() => pendingModels);
     renderLanding();
 
-    expect(expectReadyPicker()).toHaveAccessibleName(new RegExp(label));
+    if (harness !== "opencode-native") {
+      expectLoading();
+      mockModelQueries(() => ({ ...SUCCESS_QUERY_STATE, data: [] }));
+      editDraft("Continue without a catalog");
+      expect((await submitAndReadBody()).body.model_override).toBeUndefined();
+    } else {
+      expect(expectReadyPicker()).toHaveAccessibleName(new RegExp(label));
+    }
     expect(useHostModelOptionsMock).toHaveBeenCalledWith(
       "host_1",
       "claude-native",
@@ -2068,6 +2076,49 @@ describe("NewChatLandingScreen initial picker loading", () => {
       expect.any(Object),
     );
   });
+
+  it.each(["", "standard"])(
+    "keeps remembered model %j when Auto appears and the draft is restored",
+    async (model) => {
+      mockAgents([testAgent("cursor", "cursor-native-ui", { harness: "cursor-native" })]);
+      localStorage.setItem(HARNESS_OPTIONS_KEY, JSON.stringify({ "cursor-native": { model } }));
+      const data = [
+        { id: "standard", displayName: "Standard" },
+        { id: "auto", displayName: "Auto" },
+      ];
+      mockModelQueries(() => ({ ...SUCCESS_QUERY_STATE, data }));
+      const view = renderLanding();
+      expect(expectReadyPicker()).toHaveTextContent(model ? "Standard" : "Default");
+      editDraft("Restore this selection");
+      view.unmount();
+      localStorage.removeItem(HARNESS_OPTIONS_KEY);
+      renderLanding();
+      expect(screen.getByTestId("new-chat-landing-input")).toHaveValue("Restore this selection");
+      expect((await submitAndReadBody()).body.model_override).toBe(model || undefined);
+    },
+  );
+
+  it.each(["default", "standard", "auto"])(
+    "keeps the explicit %s model across a native Auto catalog refresh and launch",
+    async (choice) => {
+      mockAgents([testAgent("cursor", "cursor-native-ui", { harness: "cursor-native" })]);
+      const models = [
+        { id: "standard", displayName: "Standard" },
+        { id: "auto", displayName: "Auto", isDefault: true },
+      ];
+      mockModelQueries(() => ({ ...SUCCESS_QUERY_STATE, data: models }));
+      renderLanding();
+      expect(expectReadyPicker()).toHaveTextContent("Auto");
+      openAgentModels("cursor");
+      fireEvent.click(screen.getByTestId(`new-chat-landing-agent-model-${choice}`));
+      closeMenu();
+      mockModelQueries(() => ({ ...SUCCESS_QUERY_STATE, data: [...models] }));
+      editDraft("Keep my pick");
+      const expected = choice === "default" ? "" : choice;
+      expect(readHarnessOptions("cursor-native").model).toBe(expected);
+      expect((await submitAndReadBody()).body.model_override).toBe(expected || undefined);
+    },
+  );
 
   it("waits for project config, pinned agents, and the configured host's model before showing its defaults", () => {
     localStorage.setItem(LAST_AGENT_KEY, "a2");

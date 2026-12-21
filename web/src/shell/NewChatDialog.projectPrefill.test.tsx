@@ -375,8 +375,48 @@ describe("NewChatLandingScreen project prefill", () => {
       }
       renderLanding();
       const body = await submitAndReadBody();
-      const supported = ["claude-native", "codex-native", "pi-native", "devin-native"];
+      const supported = [
+        "claude-native",
+        "codex-native",
+        "pi-native",
+        "devin-native",
+        "cursor-native",
+        "kiro-native",
+      ];
       expect(body.model_override).toBe(supported.includes(harness) ? "model-a" : undefined);
+    },
+  );
+
+  it.each([
+    ["cursor-native", "auto", undefined, "auto"],
+    ["kiro-native", "auto", undefined, "auto"],
+    ["pi-native", "auto", undefined, "auto"],
+    ["cursor-native", "other", undefined, undefined],
+    ["kiro-native", "auto", "", undefined],
+    ["cursor-native", "auto", "standard", "standard"],
+    ["kiro-native", "auto", "retired", undefined],
+  ] as const)(
+    "launches %s with catalog ID %s and configured default %j as %j",
+    async (harness, id, configured, expected) => {
+      searchParams = new URLSearchParams("");
+      const spec = NATIVE_CODING_AGENTS.find((entry) => entry.harness === harness)!;
+      vi.mocked(useAvailableAgents).mockReturnValue({
+        data: [agent({ name: spec.agentName, display_name: spec.displayName, harness })],
+      } as ReturnType<typeof useAvailableAgents>);
+      vi.mocked(useHostModelOptions).mockReturnValue({
+        data: [
+          { id: "standard", displayName: "Standard", isDefault: true },
+          { id, displayName: "Auto" },
+        ],
+      } as ReturnType<typeof useHostModelOptions>);
+      writeDefaultModel(harness, configured);
+      renderLanding();
+      expect(screen.getByTestId("new-chat-landing-agent-select")).toHaveTextContent(
+        expected === "auto" ? "Auto" : "Standard",
+      );
+      const body = await submitAndReadBody();
+      expect(body.model_override).toBe(expected);
+      expect(body.cost_control_mode_override).not.toBe("on");
     },
   );
 

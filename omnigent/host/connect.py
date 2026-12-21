@@ -3698,15 +3698,23 @@ class HostProcess:
                 models=with_source(pi_models),
             )
 
-        if harness == "devin-native":
-            # devin authenticates through its own CLI login; the host shells
-            # ``devin models list`` (list_devin_cli_model_options) to preview the
-            # family catalog before a session exists. Effort is a separate axis
-            # the runner recombines at launch, so the families are the picker rows.
+        if harness in {"cursor-native", "kiro-native", "devin-native"}:
+            # Use the same CLI catalogs as the running sessions.
+            name = harness.removesuffix("-native").title()
             try:
-                from omnigent.harnesses.devin_native.main import list_devin_cli_model_options
+                if harness == "cursor-native":
+                    from omnigent.harnesses.cursor_native.main import list_cursor_cli_model_options
 
-                devin_models = await asyncio.to_thread(list_devin_cli_model_options)
+                    rows = await asyncio.to_thread(list_cursor_cli_model_options)
+                    models = [dict(row) for row in rows]
+                elif harness == "kiro-native":
+                    from omnigent.harnesses.kiro_native.main import list_kiro_cli_model_options
+
+                    models = await asyncio.to_thread(list_kiro_cli_model_options)
+                else:
+                    from omnigent.harnesses.devin_native.main import list_devin_cli_model_options
+
+                    models = await asyncio.to_thread(list_devin_cli_model_options)
             except click.ClickException as exc:
                 # A missing optional CLI is an expected picker result, even when
                 # an older client keeps requesting its catalog.
@@ -3716,16 +3724,16 @@ class HostProcess:
                     error=str(exc),
                 )
             except Exception:  # no catalog, never a crash
-                _logger.warning("Devin model catalog unavailable", exc_info=True)
+                _logger.warning("%s model catalog unavailable", name, exc_info=True)
                 return HostModelOptionsResultFrame(
                     request_id=frame.request_id,
                     status="failed",
-                    error="failed to resolve Devin model options",
+                    error=f"failed to resolve {name} model options",
                 )
             return HostModelOptionsResultFrame(
                 request_id=frame.request_id,
                 status="ok",
-                models=with_source(devin_models),
+                models=with_source(models),
             )
 
         if is_claude_sdk_harness_name(harness):

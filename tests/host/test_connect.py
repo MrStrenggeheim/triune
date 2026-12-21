@@ -760,18 +760,35 @@ async def test_handle_model_options_codex_probe_failure_is_failed(
     _cleanup_host(host)
 
 
+@pytest.mark.parametrize("cli", ["cursor", "kiro"])
+async def test_handle_model_options_previews_native_cli(
+    monkeypatch: pytest.MonkeyPatch, cli: str
+) -> None:
+    """The prelaunch catalog preserves the model IDs reported by the CLI."""
+    monkeypatch.setattr(
+        f"omnigent.harnesses.{cli}_native.main.list_{cli}_cli_model_options",
+        lambda: [{"id": "standard"}, {"id": "auto"}],
+    )
+    host = _make_host_process()
+    result = await host._handle_model_options(
+        HostModelOptionsFrame(request_id="req_models", harness=f"{cli}-native"),
+    )
+    assert result.status == "ok"
+    assert [row["id"] for row in result.models] == ["standard", "auto"]
+
+
 async def test_handle_model_options_rejects_unsupported_harness() -> None:
     """Only launch paths with host-resolved model catalogs are accepted."""
     host = _make_host_process()
 
     result = await host._handle_model_options(
-        HostModelOptionsFrame(request_id="req_models", harness="cursor-native"),
+        HostModelOptionsFrame(request_id="req_models", harness="unknown-native"),
     )
 
     assert result == HostModelOptionsResultFrame(
         request_id="req_models",
         status="failed",
-        error="model options are unsupported for harness 'cursor-native'",
+        error="model options are unsupported for harness 'unknown-native'",
     )
 
 

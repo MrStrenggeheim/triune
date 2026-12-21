@@ -1,0 +1,13 @@
+{
+  "id": "native-auto-model",
+  "type": "decision",
+  "status": "active",
+  "action": "adopt",
+  "title": "Use a harness's own Auto option when available",
+  "scope": "Native model choices on new chats",
+  "body": "Use the native Auto model when the selected harness offers it. Keep explicit model choices and saved settings. Leave the harness default available. Only offer models from the actual catalog.",
+  "source": "Owner chose native Auto during the December 21 preview review on 75c696b4b.",
+  "createdAt": "2026-12-21",
+  "links": ["harness-gallery-and-new-session-controls"],
+  "files": ["web/src/shell/NewChatDialog.tsx", "feature-map/composer.md"]
+}
