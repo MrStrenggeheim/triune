@@ -1,4 +1,4 @@
-import { createRef, useState, type FormEvent, type ReactNode } from "react";
+import { createRef, useState, type ClipboardEvent, type FormEvent, type ReactNode } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -440,6 +440,90 @@ describe("ChatComposer", () => {
     expect(submit).not.toHaveBeenCalled();
     fireEvent.keyDown(editor, { key: "Enter" });
     expect(submit).toHaveBeenCalledWith(`\n\nSee ${token} first.`);
+  });
+
+  it("keeps a URL editable while typing and activates the editor at the boundary", () => {
+    const url = "https://example.test/a?query=a%2Bb#part";
+    const { input } = renderEditor("");
+    fireEvent.change(input, { target: { value: url } });
+    expect(screen.getByRole("textbox", { name: "Draft" })).toBe(input);
+    fireEvent.change(input, { target: { value: `${url} ` } });
+    expect(screen.getByRole("textbox", { name: "Draft" })).toHaveAttribute(
+      "data-inline-mention-editor",
+    );
+    expect(input).toHaveValue(`${url} `);
+  });
+
+  it("activates on a native paste and retains the rich editor when the paste is undone", async () => {
+    const createRange = document.createRange.bind(document);
+    const measureCaret = vi.spyOn(document, "createRange").mockImplementation(() => {
+      const range = createRange();
+      range.getBoundingClientRect = () => new DOMRect();
+      range.getClientRects = () => [new DOMRect()] as unknown as DOMRectList;
+      return range;
+    });
+    const user = userEvent.setup();
+    const url = "https://github.com/org/repo/pull/42?diff=split#files";
+    const original = "Review this today";
+    const pasted = `Review ${url} today`;
+    try {
+      const { input } = renderEditor(original);
+      await user.click(input);
+      input.setSelectionRange(7, 11);
+      await user.paste(url);
+      const editor = screen.getByRole("textbox", { name: "Draft" });
+      expect(editor).toHaveAttribute("data-inline-mention-editor");
+      expect(editor).toHaveFocus();
+      expect(input).toHaveValue(pasted);
+      expect(input.selectionStart).toBe(7 + url.length);
+      expect(screen.getByText("repo#42")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Remove link github.com" }));
+      expect(input).toHaveValue("Review  today");
+      expect(screen.getByRole("textbox", { name: "Draft" })).toBe(editor);
+      fireEvent.keyDown(editor, { key: "z", ctrlKey: true });
+      expect(input).toHaveValue(pasted);
+      fireEvent.keyDown(editor, { key: "z", ctrlKey: true });
+      expect(input).toHaveValue(original);
+      expect(screen.getByRole("textbox", { name: "Draft" })).toBe(editor);
+      fireEvent.keyDown(editor, { key: "z", ctrlKey: true, shiftKey: true });
+      expect(input).toHaveValue(pasted);
+    } finally {
+      measureCaret.mockRestore();
+    }
+  });
+
+  it("gives the attachment handler first refusal on a clipboard with link text", () => {
+    const onPaste = vi.fn((event: ClipboardEvent<HTMLTextAreaElement>) => event.preventDefault());
+    render(
+      <ChatComposer
+        keyboard={{ submitWithModEnter: false, preventsKeyboardSubmit: false }}
+        input={{ "aria-label": "Draft", onPaste }}
+        actions={{ leading: null, trailing: null }}
+      />,
+    );
+    const input = screen.getByRole("textbox", { name: "Draft" });
+    fireEvent.paste(input, { clipboardData: { getData: () => "https://example.test/" } });
+    expect(onPaste).toHaveBeenCalledOnce();
+    expect(screen.getByRole("textbox", { name: "Draft" })).toBe(input);
+    expect(input).toHaveValue("");
+  });
+
+  it("renders a restored trailing link and returns to plain input on external reset", () => {
+    const url = "https://example.test/a?query=1#heading";
+    const composer = (value: string) => (
+      <ChatComposer
+        keyboard={{ submitWithModEnter: false, preventsKeyboardSubmit: false }}
+        input={{ value, "aria-label": "Draft", onChange: () => {} }}
+        actions={{ leading: null, trailing: null }}
+      />
+    );
+    const { rerender } = render(composer(url));
+    expect(screen.getByRole("textbox", { name: "Draft" })).toHaveAttribute(
+      "data-inline-mention-editor",
+    );
+    rerender(composer(""));
+    expect(screen.getByRole("textbox", { name: "Draft" })).toBeInstanceOf(HTMLTextAreaElement);
   });
 });
 

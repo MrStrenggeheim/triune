@@ -74,6 +74,12 @@ and steers messages while the agent is busy.
   Only a fresh `@` trigger reopens it.
 - In main, side and new-session composers, lines with chat, file or folder chips retain the normal text inset, line height and alignment.
   A chip at the start of a line aligns with plain text on the next line, and adjacent chips have even gaps.
+- [Inline link chips](../.holz/records/composer-inline-link-chips.json) show complete pasted HTTP or HTTPS URLs immediately as compact chat-style links with a trailing ×.
+  A URL being typed stays editable until a boundary such as whitespace.
+  Click or tap ×, or press Backspace immediately after a chip, to remove the whole URL.
+  Sending preserves the literal URL, including its query and fragment.
+  Chip labels use the URL already in the draft.
+  Chips apply to editable text around sourced quotes, and typed Markdown `>` stays editable as text.
 - In Appearance → Chat defaults → Chat scrolling, fresh profiles use **Follow answer when at bottom**.
   In main and side chats on desktop and phone, watch a reply stream at the bottom.
   [Follow](../.holz/records/transcript-streaming-follow.json) moves smoothly toward the newest line, even when more lines arrive mid-scroll.
@@ -443,6 +449,9 @@ sends a message. Run e2e tests through the instance:
 - Plan marker semantics and active-border precedence: `web/src/shell/TodoPanel.test.tsx` and `web/src/components/ui/checkbox.test.tsx`; markers add no input, tab stop or spinner.
 - Safe unified folder/file/chat mentions and caret reveal in both ordinary and quoted drafts: `tests/browser_ui/chat/test_current_refinement_iteration.py::test_iteration5_composer_mention_safety_and_local_caret`.
 - After building the web UI, check chip spacing, typo recovery and dismissal with `heavy-job -- .venv/bin/python -m pytest -q tests/browser_ui/chat/test_composer_geometry_contract.py -k 'mention' --browser-ui-skip-build`.
+- Run the [inline link scenario](../.holz/records/render-composer-links.json) against the matching web build to verify paste, removal, undo and exact prompt submission on desktop and phone.
+  In a quoted draft, paste a link beside an existing `@` reference and confirm each chip can be removed independently.
+  Type another URL and confirm it stays editable until Space, then paste a file to check attachment handling.
 - At desktop and phone widths, tab to a question choice and check for one inset outline on the outer row.
   Edit a free-form answer and check that only its row shows the accent border and neutral halo.
 - `header-usage`: `tests/browser_ui/chat/test_status_indicators.py::test_header_usage_updates_without_opening_popup` uses synthetic observations and a matching web build.

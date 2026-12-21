@@ -1,0 +1,33 @@
+{
+  "id": "composer-inline-link-chips",
+  "type": "decision",
+  "title": "Show complete draft URLs as removable inline chips",
+  "scope": "Editable text in the shared main, side and new-session composers, including the text around sourced reply quotes on desktop and touch.",
+  "status": "authorized",
+  "action": "adopt",
+  "body": "Show a pasted complete HTTP or HTTPS URL immediately as a compact inline chip in the chat link style, with a trailing × control. Keep a URL being typed editable as text until a boundary such as whitespace. Clicking or tapping × or pressing Backspace immediately after the chip removes the whole URL and leaves surrounding text in place. Keep the literal URL, including its query and fragment, in the draft and the outgoing message. Use a label derived locally from the URL and keep the normal composer inset and line height.",
+  "exceptions": [
+    "The existing attachment paste handler keeps precedence when it claims clipboard files.",
+    "Existing @ references retain their own selection, serialization and removal behavior.",
+    "Apply chips in editable text around sourced quotes. Keep quote bodies, source actions, spacing and placement under external-quote-band. Authored Markdown quote markers remain editable text.",
+    "Rendering a chip uses only the URL already present in the draft."
+  ],
+  "source": "Owner request on 2026-12-21 against preview revision ae323fb44. Approval covers link chips in the composer.",
+  "createdAt": "2026-12-21",
+  "files": [
+    "feature-map/composer.md",
+    "web/src/components/composer/ChatComposer.tsx",
+    "web/src/components/composer/ComposerLinkChip.tsx",
+    "web/src/components/composer/InlineMentionEditor.tsx",
+    "web/src/components/composer/ReplyDraftBlocks.tsx",
+    "web/src/components/blocks/ChatMarkdown.tsx",
+    "web/src/lib/composerLinks.ts"
+  ],
+  "links": [
+    "external-composer-references",
+    "external-quote-band",
+    "chat-and-chrome-surface-roles",
+    "render-composer-links"
+  ],
+  "check": { "kind": "scenario", "id": "render-composer-links" }
+}

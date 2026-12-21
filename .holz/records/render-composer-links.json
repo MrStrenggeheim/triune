@@ -1,0 +1,18 @@
+{
+  "id": "render-composer-links",
+  "type": "scenario",
+  "title": "Check composer link paste, removal, undo and exact submission",
+  "body": "On the landing and in-session composers at desktop and phone widths, paste a complete URL after text and see the chip immediately. Backspace removes the first chip as a unit and Undo restores it. Paste a second URL and use its × to remove only that chip, then undo. Send and verify the literal URLs, including their encoded query and fragment, with zero attachment uploads and zero requests to the linked hosts.",
+  "files": [
+    "web/src/components/composer/ChatComposer.tsx",
+    "web/src/components/composer/ComposerLinkChip.tsx",
+    "web/src/components/composer/InlineMentionEditor.tsx",
+    "web/src/lib/composerLinks.ts",
+    "tests/browser_ui/chat/test_composer_links.py"
+  ],
+  "command": [
+    "heavy-job", "--", ".venv/bin/python", "-m", "pytest", "-q",
+    "tests/browser_ui/chat/test_composer_links.py", "--browser-ui-skip-build"
+  ],
+  "links": ["composer-inline-link-chips"]
+}

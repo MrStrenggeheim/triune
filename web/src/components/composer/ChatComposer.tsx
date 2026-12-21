@@ -3,6 +3,7 @@ import {
   forwardRef,
   useLayoutEffect,
   useRef,
+  useState,
   type ComponentPropsWithRef,
   type ComponentPropsWithoutRef,
   type KeyboardEvent,
@@ -21,6 +22,7 @@ import {
 import { CHAT_COLUMN_WIDTH } from "@/pages/chatLayout";
 import "./composerShelves.css";
 import { InlineMentionEditor } from "./InlineMentionEditor";
+import { inlineComposerLinks } from "@/lib/composerLinks";
 import { inlineMentions } from "@/lib/composerMentions";
 
 export const COMPOSER_COLUMN_WIDTH = `w-full ${CHAT_COLUMN_WIDTH}`;
@@ -110,8 +112,7 @@ export const ChatComposer = forwardRef<HTMLDivElement, ChatComposerProps>(functi
         className={slots?.inputPrefix ? "max-h-[320px] overflow-y-auto" : undefined}
       >
         {slots?.inputPrefix}
-        {slots?.inputBackdrop}
-        <ComposerTextInput input={input} keyboard={keyboard} />
+        <ComposerTextInput input={input} keyboard={keyboard} backdrop={slots?.inputBackdrop} />
         {slots?.inputHint}
       </ComposerInputArea>
       {slots?.attachments}
@@ -249,13 +250,68 @@ function insertComposerText(
 export function ComposerTextInput({
   input: { onMentionSelectionChange, ...input },
   keyboard,
-}: Pick<ChatComposerProps, "input" | "keyboard">) {
-  const value = String(input.value ?? "");
-  const rich = inlineMentions(value).length > 0;
+  backdrop,
+}: Pick<ChatComposerProps, "input" | "keyboard"> & { backdrop?: ReactNode }) {
+  const [edit, setEdit] = useState<{
+    value: string;
+    linkEditor: boolean;
+    paste?: { text: string; start: number };
+  } | null>(null);
+  const pendingPaste = useRef<{ text: string; start: number } | undefined>(undefined);
+  const composing = useRef(false);
+  const value = String(input.value ?? edit?.value ?? input.defaultValue ?? "");
+  const currentEdit = edit?.value === value ? edit : null;
+  // An external draft replacement ends this editing history.
+  if (edit && !currentEdit) setEdit(null);
+  const linkEditor = currentEdit?.linkEditor ?? inlineComposerLinks(value).length > 0;
+  const rich = linkEditor || inlineMentions(value).length > 0;
   return (
     <>
+      {!rich && backdrop}
       <ComposerTextarea
         {...input}
+        onChange={(event) => {
+          const next = event.currentTarget.value;
+          const paste = pendingPaste.current;
+          const keepLinkEditor =
+            linkEditor ||
+            (!composing.current &&
+              inlineComposerLinks(next, rich || paste !== undefined).length > 0);
+          // Record uncommitted URLs too, so a typed trailing URL stays editable.
+          if (currentEdit || keepLinkEditor || inlineComposerLinks(next).length) {
+            setEdit({ value: next, linkEditor: keepLinkEditor, paste });
+          }
+          input.onChange?.(event);
+        }}
+        onCompositionStart={(event) => {
+          composing.current = true;
+          input.onCompositionStart?.(event);
+        }}
+        onCompositionEnd={(event) => {
+          composing.current = false;
+          const next = event.currentTarget.value;
+          if (!rich && next === value && inlineComposerLinks(next, false).length) {
+            setEdit({ value: next, linkEditor: true });
+          }
+          input.onCompositionEnd?.(event);
+        }}
+        onPaste={(event) => {
+          input.onPaste?.(event);
+          if (rich || event.defaultPrevented || input.disabled || input.readOnly) return;
+          const text = (event.clipboardData?.getData?.("text/plain") ?? "").replace(/\r\n?/g, "\n");
+          if (!inlineComposerLinks(text).length) return;
+          const field = event.currentTarget;
+          const { value: previous, selectionStart, selectionEnd } = field;
+          const next = previous.slice(0, selectionStart) + text + previous.slice(selectionEnd);
+          if (!inlineComposerLinks(next).length) return;
+          event.preventDefault();
+          pendingPaste.current = { text: previous, start: selectionStart };
+          try {
+            insertComposerText(field, text);
+          } finally {
+            pendingPaste.current = undefined;
+          }
+        }}
         onSelect={(event) => {
           input.onSelect?.(event);
           onMentionSelectionChange?.(event.currentTarget);
@@ -310,16 +366,23 @@ export function ComposerTextInput({
             shouldSteerAllFromKeyboard,
           });
           if (event.defaultPrevented) return;
-          const edit = listStartEdit ?? listEdit;
-          if (edit) {
+          const listChange = listStartEdit ?? listEdit;
+          if (listChange) {
             event.preventDefault();
-            insertComposerText(event.currentTarget, edit.text, edit.start, edit.end);
+            insertComposerText(
+              event.currentTarget,
+              listChange.text,
+              listChange.start,
+              listChange.end,
+            );
           }
         }}
       />
       {rich && (
         <InlineMentionEditor
           value={value}
+          initialText={currentEdit?.paste?.text}
+          initialPasteStart={currentEdit?.paste?.start}
           label={input["aria-label"] ?? input.placeholder ?? "Message"}
           disabled={input.disabled || input.readOnly}
           testId={input["data-testid"]}

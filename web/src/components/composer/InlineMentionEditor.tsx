@@ -1,13 +1,15 @@
 // Triune additions: PolyForm Noncommercial 1.0.0; see LICENSING.md.
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Fragment, Schema, Slice, type Node as DocumentNode } from "@tiptap/pm/model";
-import { EditorState, TextSelection, type Command } from "@tiptap/pm/state";
-import { EditorView } from "@tiptap/pm/view";
-import { history, redo, undo } from "@tiptap/pm/history";
+import { EditorState, Plugin, TextSelection, type Command } from "@tiptap/pm/state";
+import { EditorView, type NodeViewConstructor } from "@tiptap/pm/view";
+import { closeHistory, history, isHistoryTransaction, redo, undo } from "@tiptap/pm/history";
 import { keymap } from "@tiptap/pm/keymap";
 import { baseKeymap } from "@tiptap/pm/commands";
-import { inlineMentions, type MentionItem } from "@/lib/composerMentions";
+import { inlineComposerLinks, type ComposerLink } from "@/lib/composerLinks";
+import { inlineMentions } from "@/lib/composerMentions";
+import { ComposerLinkChip } from "./ComposerLinkChip";
 import { ComposerMentionChip } from "./ComposerMentionChip";
 import { isComposerAltNewlineKey } from "@/lib/composerSendShortcutPreferences";
 
@@ -29,6 +31,13 @@ const schema = new Schema({
       toDOM: (node) => ["span", "@" + node.attrs.item.path],
       attrs: { token: {}, item: {} },
     },
+    link: {
+      inline: true,
+      group: "inline",
+      atom: true,
+      toDOM: (node) => ["span", node.attrs.link.token],
+      attrs: { link: {} },
+    },
   },
 });
 
@@ -39,12 +48,28 @@ function appendText(nodes: DocumentNode[], text: string) {
   });
 }
 
-function documentFor(text: string) {
+function linkNode(link: ComposerLink) {
+  return schema.nodes.link.create({ link });
+}
+
+function documentFor(text: string, links = inlineComposerLinks(text)) {
   const nodes: DocumentNode[] = [];
+  const atoms = [
+    ...inlineMentions(text).map(({ start, token, item }) => ({
+      start,
+      token,
+      node: schema.nodes.mention.create({ token, item }),
+    })),
+    ...links.map((link) => ({
+      ...link,
+      node: linkNode(link),
+    })),
+  ].sort((a, b) => a.start - b.start);
   let end = 0;
-  for (const { start, token, item } of inlineMentions(text)) {
+  for (const { start, token, node } of atoms) {
+    if (start < end) continue;
     appendText(nodes, text.slice(end, start));
-    nodes.push(schema.nodes.mention.create({ token, item }));
+    nodes.push(node);
     end = start + token.length;
   }
   appendText(nodes, text.slice(end));
@@ -53,6 +78,7 @@ function documentFor(text: string) {
 
 function atomText(node: DocumentNode, forClipboard = false): string {
   if (node.type === schema.nodes.lineBreak) return "\n";
+  if (node.type === schema.nodes.link) return node.attrs.link.token;
   return forClipboard ? "@" + node.attrs.item.path : node.attrs.token;
 }
 
@@ -77,22 +103,124 @@ const insertLineBreak: Command = (state, dispatch) => {
   return true;
 };
 
+function moveCaretToDocumentEdge(edge: "start" | "end"): Command {
+  return ({ doc, tr }, dispatch, view) => {
+    if (dispatch) {
+      const position = edge === "start" ? 0 : doc.content.size;
+      dispatch(tr.setSelection(TextSelection.create(doc, position)).scrollIntoView());
+      view?.focus();
+    }
+    return true;
+  };
+}
+
+function deleteAdjacentLink(direction: -1 | 1): Command {
+  return (state, dispatch) => {
+    const { selection } = state;
+    if (!selection.empty) {
+      let containsLink = false;
+      state.doc.nodesBetween(selection.from, selection.to, (node) => {
+        if (node.type === schema.nodes.link) containsLink = true;
+      });
+      if (!containsLink) return false;
+      dispatch?.(closeHistory(state.tr.deleteSelection()).scrollIntoView());
+      return true;
+    }
+    if (!(selection instanceof TextSelection) || !selection.$cursor) return false;
+    const { pos, nodeBefore, nodeAfter } = selection.$cursor;
+    const adjacent = direction === -1 ? nodeBefore : nodeAfter;
+    if (adjacent?.type !== schema.nodes.link) return false;
+    const start = direction === -1 ? pos - adjacent.nodeSize : pos;
+    dispatch?.(closeHistory(state.tr.delete(start, start + adjacent.nodeSize)).scrollIntoView());
+    return true;
+  };
+}
+
+const deleteLinkBackward = deleteAdjacentLink(-1);
+const deleteLinkForward = deleteAdjacentLink(1);
+const touchCommands: Partial<Record<string, Command>> = {
+  deleteContentBackward: deleteLinkBackward,
+  deleteContentForward: deleteLinkForward,
+  historyUndo: undo,
+  historyRedo: redo,
+};
+
+const LINK_PASTE_RANGE = "composer-link-paste-range";
+
+interface PasteRange {
+  start: number;
+  end: number;
+}
+
+function linkifyTypedText(isComposing: () => boolean) {
+  return new Plugin({
+    appendTransaction(transactions, _, state) {
+      if (
+        isComposing() ||
+        !transactions.some((transaction) => transaction.docChanged) ||
+        transactions.some(isHistoryTransaction)
+      ) {
+        return null;
+      }
+      const { doc, selection } = state;
+      const text = draftText(doc);
+      const paste: PasteRange | undefined = transactions
+        .map((transaction) => transaction.getMeta(LINK_PASTE_RANGE) as PasteRange | undefined)
+        .find(Boolean);
+      const pastedText = paste ? text.slice(paste.start, paste.end) : "";
+      const standalone = inlineComposerLinks(pastedText).find((link) => link.href === pastedText);
+      const transaction = state.tr;
+      for (const candidate of inlineComposerLinks(text, Boolean(paste))) {
+        // The full draft determines whether this position is inside prose. A standalone
+        // clipboard URL keeps its exact punctuation even when followed by existing text.
+        const link =
+          standalone && candidate.start === paste?.start
+            ? { ...standalone, start: candidate.start }
+            : candidate;
+        const end = link.start + link.token.length;
+        if (paste && (link.start < paste.start || end > paste.end)) continue;
+        const startPosition = editorPosition(doc, link.start);
+        const endPosition = editorPosition(doc, end);
+        // Respect existing atoms and leave a URL being typed at the caret editable.
+        if (doc.textBetween(startPosition, endPosition, "") !== link.token) continue;
+        if (
+          !paste &&
+          selection.empty &&
+          selection.from > startPosition &&
+          selection.from <= endPosition
+        )
+          continue;
+        transaction.replaceWith(
+          transaction.mapping.map(startPosition),
+          transaction.mapping.map(endPosition),
+          linkNode(link),
+        );
+      }
+      return transaction.docChanged ? transaction : null;
+    },
+  });
+}
+
 interface ChipView {
+  id: number;
   element: HTMLElement;
-  item: MentionItem;
-  remove: () => void;
+  content: ReactNode;
 }
 
 /** The native field remains the interface to dictation, completion, quote and draft owners.
  * ProseMirror handles browser editing, atomic selection, clipboard and undo while chips are present. */
 export function InlineMentionEditor({
   value,
+  initialText,
+  initialPasteStart,
   label,
   disabled,
   testId,
   onSelectionChange,
 }: {
   value: string;
+  initialText?: string;
+  initialPasteStart?: number;
   label: string;
   disabled?: boolean;
   testId?: string;
@@ -100,6 +228,8 @@ export function InlineMentionEditor({
 }) {
   const mount = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
+  const beforeFirstPaste = useRef(initialText);
+  const firstPasteStart = useRef(initialPasteStart);
   const selectionChange = useRef(onSelectionChange);
   selectionChange.current = onSelectionChange;
   const [chips, setChips] = useState<ChipView[]>([]);
@@ -107,6 +237,7 @@ export function InlineMentionEditor({
     const host = mount.current!;
     const field = host.previousElementSibling as HTMLTextAreaElement;
     const views = new Set<ChipView>();
+    let nextChipId = 0;
     const restoreCaret = (event?: Event) => {
       event?.preventDefault();
       const { doc } = view.state;
@@ -118,15 +249,67 @@ export function InlineMentionEditor({
       if (!selection.eq(view.state.selection)) view.dispatch(view.state.tr.setSelection(selection));
       view.focus();
     };
+    const chipView: NodeViewConstructor = (node, editor, getPos) => {
+      const element = host.ownerDocument.createElement("span");
+      element.contentEditable = "false";
+      element.className = "inline-flex h-[1lh] max-w-full items-center pe-0.5 align-top";
+      const remove = () => {
+        const pos = getPos();
+        if (pos === undefined || !editor.editable) return;
+        const transaction = editor.state.tr.delete(pos, pos + node.nodeSize);
+        editor.dispatch(
+          closeHistory(transaction.setSelection(TextSelection.create(transaction.doc, pos))),
+        );
+        editor.focus();
+      };
+      const chip = {
+        id: nextChipId++,
+        element,
+        content:
+          node.type === schema.nodes.link ? (
+            <ComposerLinkChip link={node.attrs.link} onRemove={remove} />
+          ) : (
+            <ComposerMentionChip item={node.attrs.item} onRemove={remove} inline />
+          ),
+      };
+      views.add(chip);
+      return {
+        dom: element,
+        stopEvent: () => true,
+        ignoreMutation: () => true,
+        destroy: () => {
+          views.delete(chip);
+        },
+      };
+    };
+    const before = beforeFirstPaste.current;
+    const currentText = field.value;
+    const { selectionStart, selectionEnd } = field;
+    const seededPaste = before !== undefined && before !== currentText;
+    const initialDoc = seededPaste ? documentFor(before, []) : documentFor(currentText);
+    const initialEnd = seededPaste
+      ? Math.max(0, selectionStart + before.length - currentText.length)
+      : selectionEnd;
+    const initialStart = seededPaste ? (firstPasteStart.current ?? initialEnd) : selectionStart;
     const view = new EditorView(host, {
       state: EditorState.create({
-        doc: documentFor(field.value),
+        doc: initialDoc,
+        selection: TextSelection.create(
+          initialDoc,
+          editorPosition(initialDoc, initialStart),
+          editorPosition(initialDoc, initialEnd),
+        ),
         plugins: [
           history(),
+          linkifyTypedText(() => viewRef.current?.composing ?? false),
           keymap({
             "Mod-z": undo,
             "Mod-Shift-z": redo,
             "Mod-y": redo,
+            "Ctrl-Home": moveCaretToDocumentEdge("start"),
+            "Ctrl-End": moveCaretToDocumentEdge("end"),
+            Backspace: deleteLinkBackward,
+            Delete: deleteLinkForward,
             Enter: insertLineBreak,
             "Shift-Enter": insertLineBreak,
           }),
@@ -141,34 +324,9 @@ export function InlineMentionEditor({
         class:
           "[&_img.ProseMirror-separator]:inline composer-input-text min-h-[1lh] max-h-[180px] overflow-y-auto whitespace-pre-wrap break-words text-ui text-foreground outline-none md:min-h-[42px]",
       },
-      nodeViews: {
-        mention(node, _view, getPos) {
-          const element = document.createElement("span");
-          element.contentEditable = "false";
-          element.className = "inline-flex h-[1lh] max-w-full items-center pe-0.5 align-top";
-          const chip = {
-            element,
-            item: node.attrs.item,
-            remove: () => {
-              const pos = getPos();
-              if (pos === undefined || !view.editable) return;
-              const tr = view.state.tr.delete(pos, pos + 1);
-              view.dispatch(tr.setSelection(TextSelection.create(tr.doc, pos)));
-              view.focus();
-            },
-          };
-          views.add(chip);
-          return {
-            dom: element,
-            stopEvent: () => true,
-            ignoreMutation: () => true,
-            destroy: () => {
-              views.delete(chip);
-            },
-          };
-        },
-      },
+      nodeViews: { mention: chipView, link: chipView },
       dispatchTransaction(tr) {
+        if (tr.getMeta("uiEvent") === "cut") closeHistory(tr);
         view.updateState(view.state.apply(tr));
         const { doc, selection } = view.state;
         const next = draftText(doc);
@@ -192,20 +350,34 @@ export function InlineMentionEditor({
         const forwarded = new Event("paste", { bubbles: true, cancelable: true });
         Object.defineProperty(forwarded, "clipboardData", { value: event.clipboardData });
         if (!field.dispatchEvent(forwarded)) return true;
+        const text = (event.clipboardData?.getData("text/plain") ?? "").replace(/\r\n?/g, "\n");
+        const { doc, selection } = view.state;
+        const start = draftText(doc, selection.from).length;
         const nodes: DocumentNode[] = [];
-        appendText(nodes, event.clipboardData?.getData("text/plain") ?? "");
-        view.dispatch(view.state.tr.replaceSelection(new Slice(Fragment.from(nodes), 0, 0)));
+        appendText(nodes, text);
+        const transaction = view.state.tr
+          .replaceSelection(new Slice(Fragment.from(nodes), 0, 0))
+          .setMeta(LINK_PASTE_RANGE, { start, end: start + text.length });
+        view.dispatch(closeHistory(transaction));
         return true;
       },
       handleDOMEvents: {
         keydown(editor, event) {
-          if (event.isComposing || event.keyCode === 229) return false;
+          if (editor.composing || event.isComposing || event.keyCode === 229) return false;
           if (isComposerAltNewlineKey(event)) {
             event.preventDefault();
             return insertLineBreak(editor.state, editor.dispatch);
           }
           const forwarded = new KeyboardEvent("keydown", event);
           if (field.dispatchEvent(forwarded)) return false;
+          event.preventDefault();
+          return true;
+        },
+        beforeinput(editor, event) {
+          if (!editor.editable || editor.composing || event.isComposing || !event.cancelable)
+            return false;
+          const command = touchCommands[event.inputType];
+          if (!command?.(editor.state, editor.dispatch)) return false;
           event.preventDefault();
           return true;
         },
@@ -222,6 +394,21 @@ export function InlineMentionEditor({
       },
     });
     viewRef.current = view;
+    if (seededPaste) {
+      const transaction = view.state.tr
+        .replaceWith(0, initialDoc.content.size, documentFor(currentText, []).content)
+        .setMeta(LINK_PASTE_RANGE, { start: firstPasteStart.current ?? 0, end: selectionStart });
+      const { doc: pasted } = transaction;
+      view.dispatch(
+        transaction.setSelection(
+          TextSelection.create(
+            pasted,
+            editorPosition(pasted, selectionStart),
+            editorPosition(pasted, selectionEnd),
+          ),
+        ),
+      );
+    }
     setChips([...views]);
     field.addEventListener("composer-caret", restoreCaret);
     field.addEventListener("focus", restoreCaret);
@@ -255,13 +442,7 @@ export function InlineMentionEditor({
   }, [value, label, disabled, testId]);
   return (
     <div ref={mount}>
-      {chips.map((chip, index) =>
-        createPortal(
-          <ComposerMentionChip item={chip.item} onRemove={chip.remove} inline />,
-          chip.element,
-          String(index),
-        ),
-      )}
+      {chips.map((chip) => createPortal(chip.content, chip.element, String(chip.id)))}
     </div>
   );
 }
