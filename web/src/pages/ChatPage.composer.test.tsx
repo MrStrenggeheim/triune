@@ -7137,6 +7137,9 @@ describe("Composer config gear", () => {
     const trigger = await screen.findByTestId("chat-accounts-trigger");
     await waitFor(() => expect(trigger).toHaveTextContent("Account: Default"));
     await user.click(trigger);
+    const accountMenu = screen.getByTestId("chat-accounts-menu");
+    expect(trigger.closest('[role="menu"]')).not.toContainElement(accountMenu);
+    expect(screen.getByTestId("composer-agent-models")).toBeVisible();
     const work = screen.getByTestId(`chat-account-${accountId}`);
     expect(work).toHaveAttribute("data-disabled");
     expect(switchCalls()).toHaveLength(0);
@@ -7145,6 +7148,7 @@ describe("Composer config gear", () => {
 
     await user.click(screen.getByTestId("chat-account-default"));
     expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(trigger).toHaveFocus();
     expect(switchCalls()).toHaveLength(0);
     await user.click(trigger);
     await user.click(screen.getByTestId(`chat-account-${accountId}`));

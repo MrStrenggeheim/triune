@@ -573,9 +573,13 @@ describe("NewChatLandingScreen create flow", () => {
       expect(accountTrigger).toHaveTextContent("Account: Default");
       expect(screen.queryByTestId(`new-chat-landing-account-${accountId}`)).toBeNull();
       fireEvent.click(accountTrigger);
+      const accountMenu = await screen.findByTestId("new-chat-landing-accounts-menu");
+      expect(accountTrigger.closest('[role="menu"]')).not.toContainElement(accountMenu);
+      expect(models).toBeVisible();
       fireEvent.click(await screen.findByTestId(`new-chat-landing-account-${accountId}`));
       expect(accountTrigger).toHaveTextContent("Account: Work profile");
       expect(accountTrigger).toHaveAttribute("aria-expanded", "false");
+      expect(accountTrigger).toHaveFocus();
       expect(models).toBeVisible();
       typeMessage("use the selected account");
       if (multipart) {

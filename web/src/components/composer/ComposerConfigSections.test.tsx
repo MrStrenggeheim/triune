@@ -2,22 +2,37 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ComposerConfigSections, type ComposerConfigSection } from "./ComposerConfigSections";
 import { DropdownMenu, DropdownMenuContent } from "@/components/ui/dropdown-menu";
+import { HarnessPickerConfigPage } from "./HarnessPicker";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 // The checkbox rows need a menu context; render the sections inside an open
 // menu, the same way both harness pickers mount them.
-function renderSections(props: {
+function renderSections({
+  mobile,
+  ...props
+}: {
+  mobile?: boolean;
   sdk?: ComposerConfigSection;
   account?: ComposerConfigSection;
   models?: ComposerConfigSection;
   efforts?: ComposerConfigSection;
   extra?: ComposerConfigSection[];
 }) {
+  const sections = <ComposerConfigSections {...props} />;
   return render(
     <DropdownMenu open>
       <DropdownMenuContent>
-        <ComposerConfigSections {...props} />
+        {mobile ? (
+          <HarnessPickerConfigPage backTestId="config-back" onBack={vi.fn()}>
+            {sections}
+          </HarnessPickerConfigPage>
+        ) : (
+          sections
+        )}
       </DropdownMenuContent>
     </DropdownMenu>,
   );
@@ -45,24 +60,26 @@ const modelsSection = (testId: string): ComposerConfigSection => ({
   ],
 });
 
+const accountSection = (onSelect = vi.fn()): ComposerConfigSection => ({
+  testId: "accounts",
+  header: "Account",
+  choices: [
+    { key: "default", label: "Default", checked: false, testId: "account-default" },
+    {
+      key: "work",
+      label: "Work profile",
+      checked: true,
+      onSelect,
+      testId: "account-work",
+    },
+  ],
+});
+
 describe("ComposerConfigSections", () => {
-  it("discloses accounts by keyboard and returns focus after reselecting the current account", async () => {
+  it("opens a separate submenu by keyboard and returns focus after reselecting the account", async () => {
     const selectCurrent = vi.fn();
     renderSections({
-      account: {
-        testId: "accounts",
-        header: "Account",
-        choices: [
-          { key: "default", label: "Default", checked: false, testId: "account-default" },
-          {
-            key: "work",
-            label: "Work profile",
-            checked: true,
-            onSelect: selectCurrent,
-            testId: "account-work",
-          },
-        ],
-      },
+      account: accountSection(selectCurrent),
       models: modelsSection("models"),
     });
 
@@ -74,9 +91,13 @@ describe("ComposerConfigSections", () => {
     trigger.focus();
     fireEvent.keyDown(trigger, { key: "Enter" });
     expect(trigger).toHaveAttribute("aria-expanded", "true");
-    const defaultChoice = screen.getByTestId("account-default");
-    expect(defaultChoice).toBeVisible();
-    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    const flyout = screen.getByTestId("accounts-menu");
+    const model = screen.getByTestId("models-opus");
+    expect(flyout).not.toContainElement(model);
+    expect(trigger.closest('[role="menu"]')).not.toContainElement(flyout);
+    expect(model).toBeVisible();
+    const defaultChoice = within(flyout).getByTestId("account-default");
+    fireEvent.keyDown(flyout, { key: "ArrowDown" });
     await waitFor(() => expect(defaultChoice).toHaveFocus());
     fireEvent.keyDown(defaultChoice, { key: "ArrowDown" });
     const current = screen.getByTestId("account-work");
@@ -87,6 +108,42 @@ describe("ComposerConfigSections", () => {
     expect(trigger).toHaveFocus();
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByTestId("account-work")).toBeNull();
+    expect(screen.getByTestId("models-opus")).toBeVisible();
+  });
+
+  it("replaces the phone config page and restores it through Back or selection", () => {
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      matches: query === "(max-width: 767.98px)",
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    const selectCurrent = vi.fn();
+    renderSections({
+      mobile: true,
+      account: accountSection(selectCurrent),
+      models: modelsSection("models"),
+    });
+
+    fireEvent.click(screen.getByTestId("accounts-trigger"));
+    const back = screen.getByTestId("accounts-back");
+    expect(back).toHaveFocus();
+    expect(screen.queryByTestId("config-back")).toBeNull();
+    expect(screen.queryByTestId("models-opus")).toBeNull();
+    fireEvent.click(back);
+
+    expect(screen.getByTestId("config-back")).toBeVisible();
+    expect(screen.getByTestId("models-opus")).toBeVisible();
+    const trigger = screen.getByTestId("accounts-trigger");
+    expect(trigger).toHaveFocus();
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByTestId("account-work"));
+    expect(selectCurrent).toHaveBeenCalledOnce();
+    expect(screen.getByTestId("accounts-trigger")).toHaveFocus();
     expect(screen.getByTestId("models-opus")).toBeVisible();
   });
 

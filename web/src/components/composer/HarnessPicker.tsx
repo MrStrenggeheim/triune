@@ -34,7 +34,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { ComposerConfigSections, type ComposerConfigSection } from "./ComposerConfigSections";
+import {
+  ComposerConfigSections,
+  NestedConfigPageContext,
+  type ComposerConfigSection,
+} from "./ComposerConfigSections";
 
 type TriggerProps = ComponentProps<typeof ComposerHarnessTrigger> & { "data-testid"?: string };
 const PickerInteractionContext = createContext<{
@@ -65,7 +69,7 @@ function useMenuInteractionProps(configOpen = false) {
     },
     onKeyDownCapture: (event: KeyboardEvent<HTMLElement>) => {
       interaction.onKeyboardInteraction();
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !event.defaultPrevented) {
         event.preventDefault();
         event.stopPropagation();
         interaction.closeMenu();
@@ -651,20 +655,27 @@ export function HarnessPickerConfigPage({
   testId?: string;
   children: ReactNode;
 }) {
+  const [nestedPage, setNestedPage] = useState(false);
   return (
-    <div className="animate-in fade-in-0 slide-in-from-right-2 duration-150">
-      <DropdownMenuItem
-        data-testid={backTestId}
-        className="items-center font-medium"
-        onSelect={(event) => {
-          event.preventDefault();
-          onBack();
-        }}
-      >
-        <ChevronLeftIcon className="size-4 shrink-0 opacity-70" /> Back
-      </DropdownMenuItem>
-      <DropdownMenuSeparator />
-      <div data-testid={testId}>{children}</div>
-    </div>
+    <NestedConfigPageContext.Provider value={setNestedPage}>
+      <div className="animate-in fade-in-0 slide-in-from-right-2 duration-150">
+        {!nestedPage && (
+          <>
+            <DropdownMenuItem
+              data-testid={backTestId}
+              className="items-center font-medium"
+              onSelect={(event) => {
+                event.preventDefault();
+                onBack();
+              }}
+            >
+              <ChevronLeftIcon className="size-4 shrink-0 opacity-70" /> Back
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        )}
+        <div data-testid={testId}>{children}</div>
+      </div>
+    </NestedConfigPageContext.Provider>
   );
 }

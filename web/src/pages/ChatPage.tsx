@@ -5878,13 +5878,16 @@ function SessionHarnessPicker({
         models={modelSection}
         efforts={effortSection}
         extra={fusionSections}
+        trailing={
+          accountSection &&
+          routingControl && (
+            <>
+              <DropdownMenuSeparator />
+              {routingControl}
+            </>
+          )
+        }
       />
-      {accountSection && routingControl && (
-        <>
-          <DropdownMenuSeparator />
-          {routingControl}
-        </>
-      )}
     </>
   );
   return (
