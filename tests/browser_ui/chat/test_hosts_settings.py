@@ -9,6 +9,7 @@ from playwright.sync_api import Locator, Page, Request, Route, expect
 from tests.browser_ui.chat._geometry_helpers import assert_same_vertical_center, box, open_landing
 from tests.browser_ui.chat.session_contract import ChatSessionContract
 from tests.browser_ui.chat.test_harness_settings_journeys import _activate, _stub_harnesses
+from tests.browser_ui.chat.test_iteration6 import _evidence
 from tests.browser_ui.chat.test_iteration6 import appearance as appearance
 from tests.browser_ui.chat.test_unified_workspace import _capture
 
@@ -17,6 +18,8 @@ pytestmark = pytest.mark.timeout(90)
 ONLINE_NAME = "Fixture workstation"
 OFFLINE_NAME = "Fixture notebook"
 LONG_NAME = "Workstation-" + "longname" * 6
+LONG_ROW_NAME = "Fixture-" + "abcdefghijklmn" * 4
+NO_LAST_SEEN_NAME = "Fixture without a timestamp"
 NEW_NAME = "New fixture workstation"
 OFFLINE_ID = "fixture-offline"
 NEW_ID = "fixture-new"
@@ -87,6 +90,17 @@ def test_hosts_details_rename_and_harness_target(
 ) -> None:
     chat = chat_session_contract
     touch = appearance[0] == "phone"
+    hosts["fixture-unknown-last-seen"] = {
+        **hosts[OFFLINE_ID],
+        "host_id": "fixture-unknown-last-seen",
+        "name": NO_LAST_SEEN_NAME,
+        "last_seen_at": None,
+    }
+    hosts["fixture-long-name"] = {
+        **hosts[chat.host_id],
+        "host_id": "fixture-long-name",
+        "name": LONG_ROW_NAME,
+    }
     assert page.viewport_size
     open_landing(page, chat, dict(page.viewport_size))
     assert page.evaluate("matchMedia('(pointer: coarse)').matches") == touch
@@ -109,16 +123,25 @@ def test_hosts_details_rename_and_harness_target(
     expect(region.get_by_role("heading")).to_have_count(1)
     online = _host_link(page, ONLINE_NAME)
     offline = _host_link(page, OFFLINE_NAME)
-    expect(online).to_have_accessible_name(re.compile(r"\bOnline\b"))
-    expect(offline).to_have_accessible_name(re.compile(r"\bOffline\b"))
-    assert box(online.get_by_text("Online", exact=True))["width"] <= 1
-    assert box(offline.get_by_text("Offline", exact=True))["width"] <= 1
+    no_timestamp = _host_link(page, NO_LAST_SEEN_NAME)
+    long_name = _host_link(page, LONG_ROW_NAME)
+    rows = {
+        "online": (online, ONLINE_NAME, online.get_by_text("Online", exact=True)),
+        "offline_dated": (offline, OFFLINE_NAME, offline.locator("time").locator("..")),
+        "offline_undated": (
+            no_timestamp,
+            NO_LAST_SEEN_NAME,
+            no_timestamp.get_by_text("Offline", exact=True),
+        ),
+        "long_name": (long_name, LONG_ROW_NAME, long_name.get_by_text("Online", exact=True)),
+    }
     expect(online.locator("time")).to_have_count(0)
+    expect(no_timestamp.locator("time")).to_have_count(0)
     expect(online.get_by_text("1 harness", exact=True)).to_be_visible()
     expect(offline.locator("time")).to_have_attribute(
         "datetime", hosts[OFFLINE_ID]["last_seen_at"]
     )
-    expect(region.get_by_role("list").get_by_role("link")).to_have_count(2)
+    expect(region.get_by_role("list").get_by_role("link")).to_have_count(len(rows))
     expect(
         region.get_by_text(re.compile("System information|Version|Architecture"))
     ).to_have_count(0)
@@ -128,8 +151,39 @@ def test_hosts_details_rename_and_harness_target(
     assert box(heading)["x"] < box(add)["x"]
     _fits_width(page, region)
     _capture(page, output_path, "hosts-list")
+    geometry = {
+        state: {
+            "row": box(row),
+            "name": box(row.get_by_text(name, exact=True)),
+            "status": box(status),
+        }
+        for state, (row, name, status) in rows.items()
+    }
+    _evidence(output_path, "host-rows", {"viewport": page.viewport_size, "rows": geometry})
+    for row, name, status in rows.values():
+        _fits_width(page, row)
+        expect(row).to_have_accessible_name(re.compile(re.escape(name)))
+        expect(status).to_be_visible()
+    heights = [item["row"]["height"] for item in geometry.values()]
+    assert max(heights) - min(heights) <= 1, geometry
+    name_heights = [item["name"]["height"] for item in geometry.values()]
+    assert max(name_heights) - min(name_heights) <= 1, geometry
+    for item in geometry.values():
+        name, status = item["name"], item["status"]
+        assert status["width"] > 1, item
+        assert name["y"] + name["height"] <= status["y"] + 1, item
+    expect(offline).to_have_accessible_name(re.compile(r"^Fixture notebook Offline Last seen\b"))
+    assert box(offline.get_by_text("Offline", exact=True))["width"] <= 1
+    expect(no_timestamp.get_by_text(re.compile(r"^Last seen"))).to_have_count(0)
 
-    _activate(online, touch)
+    add.focus()
+    page.keyboard.press("Tab")
+    expect(online).to_be_focused()
+    assert online.evaluate("node => node.matches(':focus-visible')")
+    if touch:
+        online.tap()
+    else:
+        page.keyboard.press("Enter")
     expect(page).to_have_url(f"{chat.base_url}/settings/hosts/{chat.host_id}")
     expect(region.get_by_text("Linux", exact=True)).to_be_visible()
     expect(region.get_by_text("aarch64", exact=True)).to_be_visible()

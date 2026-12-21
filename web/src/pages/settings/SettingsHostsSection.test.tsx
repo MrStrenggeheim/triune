@@ -132,6 +132,7 @@ describe("Hosts settings", () => {
     renderHosts();
 
     const laptopRow = await screen.findByRole("link", { name: /Laptop\s*Online/ });
+    expect(within(laptopRow).getByText("Online")).toBeVisible();
     expect(await within(laptopRow).findByText("2 harnesses")).toBeInTheDocument();
     expect(laptopRow).toHaveAttribute("href", "/settings/hosts/laptop%2B1");
     const desktopRow = screen.getByRole("link", { name: /Desktop\s*Offline\s*Last seen/ });
@@ -154,6 +155,16 @@ describe("Hosts settings", () => {
     expect(within(instructions).getByText("triune upgrade --dry-run")).toBeVisible();
     await user.click(within(instructions).getByRole("button", { name: "Copy command" }));
     expect(await navigator.clipboard.readText()).toBe("triune upgrade --dry-run");
+  });
+
+  it.each([undefined, "invalid date"])("shows Offline when last seen is %s", async (lastSeen) => {
+    const name = "A long machine name that must remain readable to a screen reader";
+    hosts = [{ ...desktop, name, last_seen_at: lastSeen }];
+    renderHosts();
+
+    const row = await screen.findByRole("link", { name: new RegExp(`${name}\\s*Offline`) });
+    expect(within(row).getByText("Offline")).toBeVisible();
+    expect(within(row).queryByText(/Last seen/)).toBeNull();
   });
 
   it("retains a failed rename and shows the saved name after revisiting", async () => {

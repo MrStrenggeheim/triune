@@ -34,17 +34,32 @@ function HostStatus({ host, detail = false }: { host: Host; detail?: boolean }) 
   const online = host.status === "online";
   const lastSeen = !online && host.last_seen_at ? Date.parse(host.last_seen_at) : NaN;
   const format = detail ? lastSeenFormat : lastSeenDateFormat;
+  const status = online ? "Online" : "Offline";
+  const lastSeenLabel = Number.isFinite(lastSeen) ? (
+    <>
+      Last seen <time dateTime={host.last_seen_at ?? undefined}>{format.format(lastSeen)}</time>
+    </>
+  ) : null;
+
+  if (!detail) {
+    return (
+      <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+        <HostStatusDot online={online} />
+        <span className="min-w-0 truncate">
+          {lastSeenLabel && <span className="sr-only">Offline </span>}
+          {lastSeenLabel ?? status}
+        </span>
+      </span>
+    );
+  }
+
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-      <span className={detail ? "inline-flex items-center gap-2" : "sr-only"}>
-        {detail && <HostStatusDot online={online} />}
-        {online ? "Online" : "Offline"}
+      <span className="inline-flex items-center gap-2">
+        <HostStatusDot online={online} />
+        {status}
       </span>
-      {Number.isFinite(lastSeen) && (
-        <span>
-          Last seen <time dateTime={host.last_seen_at ?? undefined}>{format.format(lastSeen)}</time>
-        </span>
-      )}
+      {lastSeenLabel && <span>{lastSeenLabel}</span>}
     </span>
   );
 }
@@ -146,13 +161,12 @@ function HostRow({ host, count }: { host: Host; count: number | null }) {
         componentId="settings.hosts.open"
         className="focus-control flex min-h-11 items-center gap-3 rounded-lg px-2.5 py-2 text-ui hover:bg-[var(--workspace-control-hover)] active:bg-[var(--workspace-control-active)]"
       >
-        <HostStatusDot online={host.status === "online"} />
         <span className="min-w-0 flex-1">
-          <span className="block font-medium wrap-anywhere">{host.name}</span>
+          <span className="block truncate font-medium">{host.name}</span>
           <HostStatus host={host} />
         </span>
         {count !== null && (
-          <span className="shrink-0 text-xs text-muted-foreground">
+          <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground">
             {count} {count === 1 ? "harness" : "harnesses"}
           </span>
         )}

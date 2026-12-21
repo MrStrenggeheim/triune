@@ -5,12 +5,12 @@
   "action": "adopt",
   "status": "active",
   "scope": "Settings → Hosts in desktop and phone layouts",
-  "body": "Place Hosts immediately above Harnesses. List the user's own non-sandbox machines with minimal labels and text. Use a status dot and screen-reader status label in the list and a visible status label in details. Show last seen for offline hosts. Let users open details, see system information, save a rename, and reach Harnesses for the selected machine. Show copyable local Update instructions from the version's icon action in details where applicable. Reuse the server-specific connection wizard for Add and surface the new host when it connects. Offer reconnection guidance for an offline host and require explicit confirmation before removing it.",
+  "body": "Place Hosts immediately above Harnesses. List the user's own non-sandbox machines in equal-height rows across connection states. Use one line for the host name and a second line for the status dot and one visible status label: Online, Last seen with a short date, or Offline when no date is available. Preserve the Offline status for screen readers on dated rows and the full accessible name when a long name truncates. Keep a visible status label in details. Let users open details, see system information, save a rename, and reach Harnesses for the selected machine. Show copyable local Update instructions from the version's icon action in details where applicable. Reuse the server-specific connection wizard for Add and surface the new host when it connects. Offer reconnection guidance for an offline host and require explicit confirmation before removing it.",
   "exceptions": [
     "Reconnect and update instructions guide the user on their own machine, without server-side remote operations."
   ],
   "createdAt": "2026-12-21",
-  "source": "Owner-approved December 21 Hosts scope for preview, based on 4ae05cf93.",
+  "source": "Owner-approved December 21 Hosts scope based on 4ae05cf93 and uniform two-line list rows based on e5ea410e0.",
   "files": [
     "web/src/pages/SettingsPage.tsx",
     "web/src/pages/settings/SettingsHostsSection.tsx",
