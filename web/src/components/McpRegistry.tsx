@@ -27,8 +27,7 @@ export function McpRegistryConnections({
       <div>
         <h3 className="text-sm font-medium">Managed MCP services</h3>
         <p className="text-sm text-muted-foreground">
-          Choose these services from MCPs in a new chat. Supported agents can reuse your account
-          across sessions.
+          Supported agents can reuse your account across sessions.
         </p>
       </div>
       {callbackFailed && (

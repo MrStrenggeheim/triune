@@ -58,11 +58,7 @@ def test_personal_connector_from_customize(page: Page, live_server: str, width, 
     page.goto(live_server)
     expect(page.get_by_test_id("new-chat-landing-submit")).to_be_in_viewport(ratio=1)
     expect(page.get_by_test_id("new-chat-landing-agent-select")).to_be_in_viewport(ratio=1)
-    page.get_by_test_id("new-chat-landing-mcp-registry-chip").click()
-    toggle = page.get_by_role("switch", name="Sample docs")
-    expect(toggle).not_to_be_checked()
-    toggle.click()
-    expect(toggle).to_be_checked()
+    expect(page.get_by_test_id("new-chat-landing-mcp-registry-chip")).to_have_count(0)
     if directory:
         page.screenshot(path=Path(directory) / f"personal-{width}.png", animations="disabled")
     page.goto(f"{live_server}/settings/connectors")
@@ -128,19 +124,13 @@ def test_managed_mcp_account_controls(page: Page, live_server: str) -> None:
     [(1280, True), (390, False)],
     ids=["desktop-sandbox", "mobile-local-host"],
 )
-def test_managed_mcp_selection_is_sent_with_launch(
+def test_managed_mcp_can_be_configured_after_launch(
     seeded_session: tuple[str, str], width: int, managed: bool
 ) -> None:
     _run_in_fresh_loop(_drive_launch(*seeded_session, width, managed))
 
 
-def test_databricks_connects_from_launch_picker(seeded_session: tuple[str, str]) -> None:
-    _run_in_fresh_loop(_drive_launch(*seeded_session, 1280, False, databricks=True))
-
-
-async def _drive_launch(
-    base_url: str, session_id: str, width: int, managed: bool, databricks: bool = False
-) -> None:
+async def _drive_launch(base_url: str, session_id: str, width: int, managed: bool) -> None:
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch()
         context = await browser.new_context(
@@ -149,7 +139,6 @@ async def _drive_launch(
         )
         page = await context.new_page()
         creates: list[dict] = []
-        connected = not databricks
         try:
             await _register_common_routes(
                 page, created_session_id=session_id, create_bodies=creates
@@ -196,135 +185,27 @@ async def _drive_launch(
                             {
                                 "id": "tracker",
                                 "title": "Demo work tracker",
-                                "auth": "databricks" if databricks else "oauth",
-                                "connected": connected,
-                                "tools": ["read_ticket"],
-                                "connect_provider": "databricks" if databricks else "mcp-tracker",
-                            },
-                            {
-                                "id": "github-demo",
-                                "title": "GitHub",
                                 "auth": "oauth",
                                 "connected": True,
-                                "tools": ["list_repositories"],
-                                "connect_provider": "mcp-github-demo",
+                                "tools": ["read_ticket"],
+                                "connect_provider": "mcp-tracker",
                             },
-                            {
-                                "id": "search-demo",
-                                "title": "Knowledge search",
-                                "auth": "none",
-                                "connected": True,
-                                "tools": ["search"],
-                                "connect_provider": "",
-                            },
-                            *[
-                                {
-                                    "id": f"extra-{number}",
-                                    "title": f"Extra service {number}",
-                                    "auth": "none",
-                                    "connected": True,
-                                    "tools": [],
-                                }
-                                for number in range(24 if managed else 0)
-                            ],
                         ]
                     }
                 ),
             )
 
-            async def connect_workspace(route):
-                nonlocal connected
-                params = parse_qs(urlsplit(route.request.url).query)
-                assert params["workspace"] == ["https://workspace.example.test"]
-                assert params["return_to"] == ["/settings/connectors"]
-                connected = True
-                await route.fulfill(
-                    status=302,
-                    headers={
-                        "Location": base_url + params["return_to"][0] + "?databricks=connected"
-                    },
-                )
-
-            if databricks:
-                await page.context.route(
-                    "**/v1/connections/databricks/connect?*", connect_workspace
-                )
             await page.goto(base_url)
             await page.get_by_test_id("new-chat-landing-input").fill("Read the demo ticket")
             await async_expect(page.get_by_test_id("new-chat-landing-submit")).to_be_enabled()
-            composer = page.get_by_test_id("new-chat-landing-composer")
-            chip = composer.get_by_test_id("new-chat-landing-workspace-controls").get_by_test_id(
-                "new-chat-landing-mcp-registry-chip"
-            )
-            await async_expect(chip).to_be_in_viewport(ratio=1)
-            await chip.click()
-            toggle = page.get_by_role("switch", name="Demo work tracker")
-            await toggle.click()
-            if databricks:
-                await async_expect(toggle).not_to_be_checked()
-                await page.get_by_label("Databricks workspace URL").fill(
-                    "https://workspace.example.test"
-                )
-                if directory := os.environ.get("E2E_SCREENSHOT_DIR"):
-                    await page.screenshot(
-                        path=Path(directory) / "mcp-databricks-workspace.png",
-                        animations="disabled",
-                    )
-                await page.get_by_role("button", name="Connect workspace").click()
-            await async_expect(toggle).to_be_checked()
-            if managed:
-                last_toggle = page.get_by_role("switch", name="Extra service 23", exact=True)
-                await last_toggle.click()
-                await async_expect(last_toggle).to_be_checked()
-                await async_expect(last_toggle).to_be_in_viewport(ratio=1)
-                await async_expect(toggle).not_to_be_in_viewport()
-                await async_expect(
-                    page.get_by_role("heading", name="Tools for this session")
-                ).to_be_in_viewport(ratio=1)
-                manage = page.get_by_role("link", name="Manage connectors")
-                await async_expect(manage).to_be_in_viewport(ratio=1)
-                await async_expect(manage).to_have_attribute("href", "/settings/connectors")
-                if directory := os.environ.get("E2E_SCREENSHOT_DIR"):
-                    await page.screenshot(
-                        path=Path(directory) / "mcp-picker-overflow.png", animations="disabled"
-                    )
-                await last_toggle.click()
-                await async_expect(last_toggle).not_to_be_checked()
-                await toggle.scroll_into_view_if_needed()
-            if directory := os.environ.get("E2E_SCREENSHOT_DIR"):
-                await page.screenshot(
-                    path=Path(directory)
-                    / f"mcp-launch-{'sandbox' if managed else 'local'}-{width}.png",
-                    animations="disabled",
-                )
-            await page.keyboard.press("Escape")
-            if directory := os.environ.get("E2E_SCREENSHOT_DIR"):
-                await page.screenshot(
-                    path=Path(directory) / f"mcp-topbar-{width}.png",
-                    animations="disabled",
-                )
-            if not databricks:
-                await page.reload()
-                await async_expect(chip).to_have_attribute(
-                    "aria-label", "MCP services: 1 selected"
-                )
-                await chip.click()
-                await async_expect(toggle).to_be_checked()
-                await toggle.click()
-                await async_expect(toggle).not_to_be_checked()
-                await page.reload()
-                await chip.click()
-                await async_expect(toggle).not_to_be_checked()
-                await toggle.click()
-                await async_expect(toggle).to_be_checked()
-                await page.keyboard.press("Escape")
-                await page.get_by_test_id("new-chat-landing-input").fill("Read the demo ticket")
+            await async_expect(
+                page.get_by_test_id("new-chat-landing-mcp-registry-chip")
+            ).to_have_count(0)
             await page.get_by_test_id("new-chat-landing-submit").click()
             await page.wait_for_url(f"{base_url}/c/{session_id}")
             assert len(creates) == 1
-            assert creates[0]["mcp_registry_services"] == ["tracker"]
-            if not databricks:
-                await _check_session_management(page, session_id, width, info)
+            assert "mcp_registry_services" not in creates[0]
+            await _check_session_management(page, session_id, width, info)
         finally:
             await page.unroute_all(behavior="wait")
             await context.close()

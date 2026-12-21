@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { authorizeRegistryService, registryRequest, type RegistryService } from "@/lib/mcpRegistry";
-import { readLastMcpServices, writeLastMcpServices } from "@/lib/mcpPreferences";
 
 export function useMcpRegistryCatalog(enabled = true) {
   const [services, setServices] = useState<RegistryService[]>([]);
@@ -49,38 +48,6 @@ export function useMcpRegistryCatalog(enabled = true) {
     return () => window.removeEventListener("focus", onFocus);
   }, [enabled, refresh]);
   return { services, error, loading, refresh };
-}
-
-/** Keep preferences intact until an explicit toggle; filter only the launch payload. */
-export function useMcpRegistrySelection(draft: string[] | undefined, enabled: boolean) {
-  const [selected, setSelected] = useState(() => draft ?? readLastMcpServices());
-  const catalog = useMcpRegistryCatalog(enabled);
-  const toggle = (id: string, next: boolean) => {
-    setSelected((current) => {
-      const updated = next ? [...new Set([...current, id])] : current.filter((s) => s !== id);
-      writeLastMcpServices(
-        updated.filter((name) => !catalog.services.some((s) => s.id === name && s.personal_url)),
-      );
-      return updated;
-    });
-  };
-  const selectionError =
-    enabled && selected.length > 0
-      ? catalog.loading
-        ? "Loading MCP services…"
-        : catalog.error
-          ? "Could not load MCP services. Open MCPs to retry or turn them off."
-          : null
-      : null;
-  return {
-    selected,
-    toggle,
-    catalog,
-    selectionError,
-    servicesForLaunch: enabled
-      ? selected.filter((id) => catalog.services.some((service) => service.id === id))
-      : [],
-  };
 }
 
 /** Sign-in failure for one service, kept apart from the catalog's own load error. */

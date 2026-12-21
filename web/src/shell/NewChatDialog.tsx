@@ -8,14 +8,12 @@ import {
 import { useLoadedConversations } from "@/hooks/useSidebarData";
 import { useComposerContext } from "@/hooks/useComposerContext";
 import { useSlashCompletion } from "@/hooks/useSlashCompletion";
-import { useMcpRegistrySelection } from "@/hooks/useMcpRegistry";
 import {
   supportsHarnessAccounts,
   useHarnessAccounts,
   usePreferredHarnessAccount,
 } from "@/hooks/useHarnessAccounts";
 import { hostSupportsHarnessAccounts } from "@/lib/harnessAccountBinding";
-import { McpRegistryLaunchPicker } from "./McpRegistryLaunchPicker";
 import {
   HarnessPicker,
   HarnessPickerEntry,
@@ -2072,7 +2070,6 @@ interface LaunchHarnessAccount {
 interface LandingDraft {
   createToken?: string;
   startupError?: string;
-  mcpRegistryServices: string[];
   // `?project=` context the draft was composed under ("" = plain visit).
   // A draft restored under a DIFFERENT project only brings back its text and
   // attachments — the agent/host/workspace slots are discarded so the new
@@ -2459,7 +2456,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       { replace: true, state: location.state },
     );
   }, [linkedPrompt, searchParams, location.hash, location.state, navigate]);
-  const [mcpAuthorizing, setMcpAuthorizing] = useState(false);
   // Composer text captured when voice dictation starts, so Esc can revert to it.
   const voiceSnapshotRef = useRef("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -2504,14 +2500,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   // fails closed (option hidden) until the boot probe resolves.
   const info = useServerInfo();
   const managedSandboxesEnabled = info !== "loading" && info.managed_sandboxes_enabled;
-  const mcpRegistryEnabled = info !== "loading" && !!info.enabled_connections?.includes("mcp");
-  const {
-    selected: mcpRegistryServices,
-    toggle: toggleMcpRegistryService,
-    catalog: mcpRegistryCatalog,
-    selectionError: mcpSelectionError,
-    servicesForLaunch: mcpServicesForLaunch,
-  } = useMcpRegistrySelection(restoredDraft?.mcpRegistryServices, mcpRegistryEnabled);
   const smartRoutingEnabled = info !== "loading" && info.smart_routing_enabled;
   // Which router can answer a pick. The external AI-Gateway router only covers
   // a family the host runs through the gateway; the built-in judge covers any
@@ -2837,7 +2825,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   const draftRef = useRef<LandingDraft>(null as unknown as LandingDraft);
   draftRef.current = {
     startupError: createError ?? undefined,
-    mcpRegistryServices,
     project: projectParam,
     message,
     files,
@@ -5458,8 +5445,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
 
   const canSubmit =
     (message.trim().length > 0 || files.length > 0) &&
-    !mcpAuthorizing &&
-    mcpSelectionError === null &&
     !pickerLoading &&
     !workspaceStartLoading &&
     !worktreeRequestPending &&
@@ -5473,31 +5458,29 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   // Name the next missing input in the submit tooltip.
   const submitDisabledReason = canSubmit
     ? null
-    : mcpAuthorizing || mcpSelectionError
-      ? (mcpSelectionError ?? "Finish signing in to the MCP service…")
-      : pendingSkillCompletion
-        ? "Loading skills…"
-        : pickerLoading || workspaceStartLoading || worktreeRequestPending
-          ? "Loading session configuration…"
-          : pickerSelectionError || sandboxCatalogError
-            ? (pickerSelectionError ?? sandboxCatalogError)
-            : sandboxSelected && sandboxRepoOverCap
-              ? `This sandbox provider clones at most ${maxSandboxRepos} ${
-                  maxSandboxRepos === 1 ? "repository" : "repositories"
-                } — remove the extras`
-              : sandboxSelected && !sandboxRepoValid
-                ? "Please enter a valid repository URL"
-                : !sandboxSelected && selectedHostId && selectedHost?.status !== "online"
-                  ? "Selected host is unavailable. Reconnect it or choose another host."
-                  : !sandboxSelected && (!selectedHostId || !workspaceValid)
-                    ? "Please choose a host and working directory"
-                    : configuredAgentUnavailable && selectedAgent == null
-                      ? projectParam !== "" && prefillConfig?.agentId
-                        ? "This project's configured agent is unavailable — pick an agent to continue"
-                        : "Your default agent is unavailable — pick an agent to continue"
-                      : message.trim().length === 0 && files.length === 0
-                        ? "Enter a message to get started"
-                        : null;
+    : pendingSkillCompletion
+      ? "Loading skills…"
+      : pickerLoading || workspaceStartLoading || worktreeRequestPending
+        ? "Loading session configuration…"
+        : pickerSelectionError || sandboxCatalogError
+          ? (pickerSelectionError ?? sandboxCatalogError)
+          : sandboxSelected && sandboxRepoOverCap
+            ? `This sandbox provider clones at most ${maxSandboxRepos} ${
+                maxSandboxRepos === 1 ? "repository" : "repositories"
+              } — remove the extras`
+            : sandboxSelected && !sandboxRepoValid
+              ? "Please enter a valid repository URL"
+              : !sandboxSelected && selectedHostId && selectedHost?.status !== "online"
+                ? "Selected host is unavailable. Reconnect it or choose another host."
+                : !sandboxSelected && (!selectedHostId || !workspaceValid)
+                  ? "Please choose a host and working directory"
+                  : configuredAgentUnavailable && selectedAgent == null
+                    ? projectParam !== "" && prefillConfig?.agentId
+                      ? "This project's configured agent is unavailable — pick an agent to continue"
+                      : "Your default agent is unavailable — pick an agent to continue"
+                    : message.trim().length === 0 && files.length === 0
+                      ? "Enter a message to get started"
+                      : null;
   useLayoutEffect(() => {
     if (submitDisabledReason !== null) return;
     setSubmitTooltipState("closed");
@@ -5987,9 +5970,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
           }
         }
         if (sandboxSelected) metadata.host_type = "managed";
-        if (mcpServicesForLaunch.length) {
-          metadata.mcp_registry_services = mcpServicesForLaunch;
-        }
         // A config-seeded workspace is omitted on a `project_id` create so the
         // server default-fills it (same field semantics as the JSON path).
         if (workspaceTrimmed && !workspaceFromProjectConfig) metadata.workspace = workspaceTrimmed;
@@ -6074,7 +6054,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
           // Config-seeded agent on a `project_id` create: omitted so the
           // server default-fills it from the project config.
           ...(agentFromProjectConfig ? {} : { agent_id: effectiveAgentId }),
-          ...(mcpServicesForLaunch.length ? { mcp_registry_services: mcpServicesForLaunch } : {}),
           ...(createProjectId !== null ? { project_id: createProjectId } : {}),
           ...(sandboxSelected
             ? {
@@ -6442,17 +6421,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       </DropdownMenuItem>
     );
   };
-
-  const mcpRegistryPicker = mcpRegistryEnabled ? (
-    <McpRegistryLaunchPicker
-      key="mcp-registry-picker"
-      selected={mcpRegistryServices}
-      catalog={mcpRegistryCatalog}
-      disabled={creating}
-      onAuthorizingChange={setMcpAuthorizing}
-      onToggle={toggleMcpRegistryService}
-    />
-  ) : null;
 
   const workspaceHostActions = (
     <DropdownMenu
@@ -7100,23 +7068,19 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
                             </div>
                           </PopoverContent>
                         </Popover>
-                        {mcpRegistryPicker}
                       </div>
                     )}
-                    {!sandboxSelected && (
+                    {!sandboxSelected && workspaceLoading && cachedWorkspace === null && (
                       <div
                         key="workspace-controls"
                         className="flex min-w-0 items-center gap-1"
                         data-testid="new-chat-landing-workspace-controls"
                       >
-                        {workspaceLoading && cachedWorkspace === null && (
-                          <NewChatPickerLoading
-                            label="Loading working directory"
-                            testId="new-chat-landing-workspace-loading"
-                            className="h-6 md:h-6"
-                          />
-                        )}
-                        {mcpRegistryPicker}
+                        <NewChatPickerLoading
+                          label="Loading working directory"
+                          testId="new-chat-landing-workspace-loading"
+                          className="h-6 md:h-6"
+                        />
                       </div>
                     )}
 

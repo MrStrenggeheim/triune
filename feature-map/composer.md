@@ -188,12 +188,8 @@ and steers messages while the agent is busy.
   refused or failed (next press moves past it, or retries it when it is the only
   other mode), no other mode (native focus move, no
   `aria-keyshortcuts`).
-- `managed-mcp-picker`: choose administrator-configured services before launch
-  on a host or sandbox. States: loading, empty, error/retry, selected, unavailable,
-  remembered selection, explicitly none, restored connection needing sign-in.
-- `managed-mcp-sign-in`: selecting an unconnected service opens inline sign-in;
-  selection and launch wait for success. States: connected, pending, cancelled,
-  failed, popup blocked, Databricks workspace prompt, bearer token needed.
+- `mcp-launcher`: new, embedded and existing chat composers omit the MCP launcher selector and ignore saved per-launch MCP choices.
+  See the [composer MCP decision](../.holz/records/composer-mcp-launch-selection.json).
 - `slash-menu`: typing `/` opens commands and skills with keyboard navigation.
   The main composer lists its full built-in set and the session's skills; a live
   side chat offers a narrower menu — `/help` plus the session's skills. A built-in
@@ -402,17 +398,8 @@ and steers messages while the agent is busy.
   resumes after the first input is delivered.
 - Select a Codex host and workspace, then type `$<skill-name>` and select the
   namespaced plugin suggestion before starting the session.
-- Open **MCPs** beside the workspace picker in the composer (the plug icon when space is tight), then turn
-  services on or off in **Tools for this session** before launching on a host or
-  sandbox. Turning a service off keeps its account connected. Explicit selections
-  are remembered for new sessions in this browser; an unsent draft takes precedence.
-  Reload to verify both remembered selections and choosing none.
-  If the catalog fails, retry or turn off saved services by ID to launch without
-  MCPs. The error itself leaves preferences intact.
-- Turn on an unconnected OAuth service to open its sign-in popup. Complete sign-in
-  to select it; for Databricks, first enter the workspace URL and choose
-  **Connect workspace**. Bearer-token services require **Manage connectors**
-  before selection. Use **Reconnect** if a selected service loses its connection.
+- Open **Settings → Customize → Connectors** to manage connector accounts.
+  Use agent, session or automation configuration to configure MCP services for that scope.
 - Dictate with the microphone button or ⌘/Ctrl+Alt+V before the first send.
 - Open the agent picker's custom agents, then Create custom agent → Import
   bundle: pick a `.tar.gz` agent bundle. It installs, closes the dialog, and
@@ -494,13 +481,6 @@ Tests under `tests/browser_ui/` stub every backend call and need no instance:
 `uv run pytest <test> --browser-ui-skip-build --video=on --output="$VERIFY_EVIDENCE/composer"`.
 
 - **`new-session-controls`:** Use the [harness settings browser command](./native-harnesses.md#driving-it-with-the-repro-environment). In a fresh chat, compare the chat-style picker with the existing chat control. Switch between harnesses with different approval modes and check the launch request for the selected harness’s mode.
-
-For managed MCP journeys, the server must have an administrator-configured
-registry enabled and a service visible to the current account; otherwise the
-picker is hidden or the catalog is empty. Host and sandbox runners must support
-managed MCP services. Use a fictional local OAuth provider for live sign-in
-checks and allow popups; the browser tests below stub the catalog and callbacks.
-Other connection providers alone do not enable the managed MCP picker.
 
 - **`blocked-start`:** on a fresh new-session page with no working directory,
   enter a prompt or attach a file. Hover disabled Start, click it, then move
@@ -617,33 +597,9 @@ Other connection providers alone do not enable the managed MCP picker.
   `web/src/shell/ForkSessionDialog.test.tsx`; drive the model and effort
   pickers by hand: fork a Codex session, pick another effort in the dialog, and
   expect the new session's pill to show it. See [sessions](./sessions.md).
-- **`managed-mcp-picker`, new-session composer:**
-  `tests/e2e_ui/sessions/test_mcp_registry_connections.py::test_managed_mcp_selection_is_sent_with_launch`
-  covers desktop sandbox and mobile local-host launches, including a long catalog
-  in a short viewport with a reachable last row and visible heading and footer.
-  After launch, the same cases use desktop agent info and mobile **Agent info** to select managed
-  services on a builtin agent and remove unavailable references after registry
-  disablement, while custom MCP controls remain read-only. The module has four
-  browser cases: these two launches, settings sign-in routing, and the
-  Databricks sign-in launch below. Selection persistence,
-  explicit opt-out during a persistent catalog failure, launch gating during
-  sign-in, and an absent picker without registry enablement
-  are covered in `web/src/shell/NewChatDialog.flow.test.tsx`.
-- **`managed-mcp-sign-in`, new-session composer:**
-  `tests/e2e_ui/sessions/test_mcp_registry_connections.py::test_databricks_connects_from_launch_picker`
-  covers the workspace prompt and successful sign-in before a desktop host
-  launch. `web/src/components/McpRegistry.test.tsx` and
-  `web/src/lib/mcpRegistry.test.ts` cover selection after sign-in, cancellation,
-  retry, reconnect, and closed or blocked popups (`pnpm --dir web test`).
-  `tests/server/integration/test_mcp_gateway_http.py::test_real_http_oauth_refresh_through_gateway`
-  covers real OAuth, refresh, account reuse, and disconnect without a browser
-  or external credentials (`uv run --no-sync pytest tests/server/integration/test_mcp_gateway_http.py`).
-  Manually on desktop and mobile: select an unconnected OAuth service, confirm
-  launch is disabled while sign-in is pending, then approve in the popup and
-  expect it to close with the service checked and the selection count updated.
-  Repeat with popup cancellation: expect an error, an unchecked service, and a
-  usable retry. Launch on a host and a sandbox with the selected service and
-  confirm its tools are available on the first turn.
+- **`mcp-launcher`:** check desktop and phone with a visible registry service and a saved legacy launch choice.
+  Verify the selector is absent in new, embedded and existing chat composers and fresh launches ignore browser preferences and restored draft choices.
+  Check that Connectors, agent and session configuration, automation configuration and `/mcp` in a started chat remain available under their existing gates.
 - **`new-command`:**
   `tests/browser_ui/chat/test_slash_menu.py::test_new_command_opens_landing_in_current_project`
   covers Enter, Tab then Enter, and clicking the command, with first-class,
@@ -890,11 +846,6 @@ Local/native waiter resolution remains separate; missing receiver evidence keeps
   terminal command actually landed before blaming the mirror.
 - The mock environment configures Claude and Codex only. Other harnesses'
   catalogs need real CLIs or credentials.
-- The managed MCP picker uses only the administrator's registry; it does not
-  add arbitrary MCP URLs or enable itself from existing GitHub/Databricks
-  connections. Bearer-token accounts must be connected in settings first.
-- Managed MCP browser tests stub launch and authentication. They prove composer
-  wiring; the HTTP integration test proves the real provider boundary.
 - Dictation always captures the client device's microphone, regardless of the selected host.
   A successful `/v1/info` response without server dictation enables Web Speech where supported.
   The microphone and shortcut stay unavailable during a pending or failed probe or when neither engine exists.

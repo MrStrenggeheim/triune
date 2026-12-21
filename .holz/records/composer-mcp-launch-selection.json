@@ -1,0 +1,18 @@
+{
+  "id": "composer-mcp-launch-selection",
+  "type": "decision",
+  "status": "active",
+  "action": "adopt",
+  "title": "Remove MCP launcher selection from chat composers",
+  "scope": "New-chat, embedded new-chat and existing-chat composers on desktop and mobile",
+  "source": "Owner direction on 2026-12-21 against preview 7cb02b445.",
+  "createdAt": "2026-12-21",
+  "body": "Remove the MCP tool selector and its launch-time sign-in flow from chat composers. Ignore legacy per-launch MCP selections from browser preferences and restored drafts. Composer launches must omit MCP service overrides derived from those selections for both JSON and attachment submissions.",
+  "exceptions": ["Keep Settings → Customize → Connectors, per-agent and per-session MCP configuration, automation MCP configuration, and /mcp status and sign-in in started chats."],
+  "files": [
+    "web/src/shell/NewChatDialog.tsx",
+    "web/src/pages/ChatPage.tsx",
+    "feature-map/composer.md"
+  ],
+  "links": ["connectors-mcp-preview"]
+}
