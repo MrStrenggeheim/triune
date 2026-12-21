@@ -1472,7 +1472,7 @@ def register_core_routes(
             from omnigent.server.routes.session_mcp_servers import _require_registry_service
 
             for service_id in parsed_metadata.mcp_registry_services:
-                _require_registry_service(request, service_id, user_id)
+                await _require_registry_service(request, service_id, user_id)
             labels = {
                 **parsed_metadata.labels,
                 **registry_selection_labels(spec, parsed_metadata.mcp_registry_services),

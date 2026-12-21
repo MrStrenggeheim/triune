@@ -79,8 +79,7 @@ export function McpRegistryLaunchPicker({
         <div className="shrink-0 border-b border-border px-3 py-2.5">
           <h3 className="text-sm font-medium">Tools for this session</h3>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Turn on the server-configured MCP services this session should use. You’ll be asked to
-            sign in when needed.
+            Turn on the services this chat can use. Personal connectors apply only to this chat.
           </p>
         </div>
         <McpRegistryPicker

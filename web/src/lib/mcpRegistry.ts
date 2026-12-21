@@ -3,6 +3,7 @@ import { withBasePath } from "./basePath";
 import { databricksConnectUrl } from "./databricksIntegration";
 
 export interface RegistryService {
+  personal_url?: string;
   id: string;
   title: string;
   description: string;

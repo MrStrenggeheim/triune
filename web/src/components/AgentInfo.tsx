@@ -854,7 +854,7 @@ function McpServerManagerDialog({
           <DialogTitle>{registryEnabled ? "MCP services" : "Manage MCP Servers"}</DialogTitle>
           <DialogDescription>
             {registryEnabled
-              ? "Enable tools for this session. Account connections are shared across your sandboxes."
+              ? "Choose trusted services for this session. Personal connectors send no credentials."
               : "Add, edit, or remove MCP servers for this session."}
           </DialogDescription>
         </DialogHeader>

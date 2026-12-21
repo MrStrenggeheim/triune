@@ -21,6 +21,57 @@ from tests.e2e_ui.start_session.test_start_session import (
 )
 
 
+@pytest.mark.parametrize(("width", "scheme"), [(1280, "light"), (390, "dark")])
+def test_personal_connector_from_customize(page: Page, live_server: str, width, scheme) -> None:
+    """No registry configuration or provider account is required to save an endpoint."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+    page.goto(f"{live_server}/settings/general")
+    group = page.get_by_role("region", name="Customize", exact=True)
+    link = group.get_by_role("link", name="Connectors", exact=True)
+    expect(link).to_be_visible()
+    link.scroll_into_view_if_needed()
+    if directory := os.environ.get("E2E_SCREENSHOT_DIR"):
+        page.screenshot(path=Path(directory) / f"customize-{width}.png", animations="disabled")
+    link.click()
+    expect(page).to_have_url(f"{live_server}/settings/connectors")
+    empty = page.get_by_text("Choose Add to browse", exact=False)
+    expect(empty).to_be_visible()
+    add = page.get_by_role("button", name="Add", exact=True)
+    expect(add).to_be_enabled()
+    expect(page.get_by_role("heading", name="Managed MCP services")).to_have_count(0)
+    if directory:
+        page.screenshot(path=Path(directory) / f"empty-{width}.png", animations="disabled")
+    add.click()
+    for service in ("Context7", "Microsoft Learn", "Google Slides"):
+        expect(page.get_by_role("button", name=f"Set up {service}")).to_be_visible()
+    if directory:
+        page.screenshot(path=Path(directory) / f"catalog-{width}.png", animations="disabled")
+    page.get_by_role("button", name="Add custom connector").click()
+    page.get_by_label("Name", exact=True).fill("Sample docs")
+    page.get_by_label("MCP server URL", exact=True).fill("https://docs.example.test/mcp")
+    page.get_by_role("button", name="Save connector").click()
+    edit = page.get_by_role("button", name="Edit Sample docs")
+    expect(edit).to_be_visible()
+    page.reload()
+    expect(edit).to_be_visible()
+    page.goto(live_server)
+    page.get_by_test_id("new-chat-landing-mcp-registry-chip").click()
+    toggle = page.get_by_role("switch", name="Sample docs")
+    expect(toggle).not_to_be_checked()
+    toggle.click()
+    expect(toggle).to_be_checked()
+    if directory:
+        page.screenshot(path=Path(directory) / f"personal-{width}.png", animations="disabled")
+    page.goto(f"{live_server}/settings/connectors")
+    edit.click()
+    remove = page.get_by_role("button", name="Remove", exact=True)
+    remove.click()
+    expect(page.get_by_role("heading", name="Remove connector?")).to_be_visible()
+    remove.click()
+    expect(empty).to_be_visible()
+
+
 def test_managed_mcp_account_controls(page: Page, live_server: str) -> None:
     def info(route: Route) -> None:
         response = route.fetch()

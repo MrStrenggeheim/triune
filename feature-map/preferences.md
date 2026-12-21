@@ -352,4 +352,9 @@ Verify the tools in the launched session before relying on them.
 In an editable session, open Agent info → Manage MCP servers and choose a saved connector under custom servers.
 Review its endpoint, supply any required headers, save and restart the session.
 Editing or deleting a saved entry leaves existing session copies unchanged.
-Native sessions only offer managed services through this dialog.
+Native sessions can also select saved public HTTPS endpoints from MCPs or Manage MCP servers.
+Verify that a personal entry shows the correct host and stays off in the next new chat.
+Choose only trusted endpoints, since all their discoverable tools are available to the chat.
+Personal selections send no account credentials and stop working after the address changes or the entry is deleted.
+For providers requiring sign-in, use a managed service.
+In Codex, request an operation by name and confirm the selected tool is found even when its schema is deferred.

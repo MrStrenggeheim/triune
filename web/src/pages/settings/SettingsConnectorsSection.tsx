@@ -44,8 +44,9 @@ export function SettingsConnectorsSection() {
       <div className="space-y-2">
         <h2 className="text-sm font-medium">Saved connectors</h2>
         <p className="text-ui text-muted-foreground">
-          Save an MCP server address for reuse in chats that allow custom servers. Open Agent info →
-          Manage MCP servers to apply it. Native agents use managed services instead.
+          {managed
+            ? "Choose trusted public servers from MCPs in a new chat or Agent info → Manage MCP servers. Personal connections send no credentials. Services requiring sign-in need a managed connection."
+            : "Open Agent info → Manage MCP servers to use a saved address in an editable chat."}
         </p>
         {isLoading ? (
           <ContentSkeleton label="Loading saved connectors…" />
@@ -272,8 +273,8 @@ function ConnectorEditor({
             {confirmRemove && item ? (
               <>
                 <DialogDescription>
-                  Remove {item.title} from your saved connectors? Existing chats will keep their
-                  settings.
+                  Remove {item.title}? Chats using the personal connection will lose access. Copies
+                  saved as custom servers will keep their settings.
                 </DialogDescription>
                 <div className="flex justify-end gap-2">
                   <Button
@@ -307,7 +308,7 @@ function ConnectorEditor({
               >
                 <DialogDescription>
                   {item
-                    ? "Changes apply the next time you use this connector."
+                    ? "Changing the address ends access for chats using this personal connection."
                     : "Saving an address does not contact the server or sign you in."}
                 </DialogDescription>
                 <fieldset disabled={busy} className="min-w-0 space-y-3">
