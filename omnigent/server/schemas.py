@@ -1553,6 +1553,16 @@ _MAX_MANAGED_WORKSPACES = 10
 _MANAGED_HOST_ID_RE = re.compile(r"[0-9a-f]{32}")
 
 
+HarnessAccountId = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
+
+
+class SessionHarnessAccount(BaseModel):
+    """The selected native harness account, or null for the machine's default."""
+
+    model_config = ConfigDict(extra="forbid")
+    harness_account_id: HarnessAccountId | None
+
+
 class _SessionCreateRequestBase(BaseModel):
     """
     JSON request body for ``POST /v1/sessions``.
@@ -1735,6 +1745,7 @@ class _SessionCreateRequestBase(BaseModel):
     subagent_routing_override: str | None = None
     harness_override: str | None = None
     smart_routing_message: str | None = None
+    harness_account_id: HarnessAccountId | None = None
 
     @model_validator(mode="after")
     def _check_startup_input(self) -> Self:
@@ -1978,6 +1989,7 @@ class SessionCreateMetadata(BaseModel):
     parent_session_id: str | None = None
     host_type: Literal["external", "managed"] = "external"
     sandbox_provider: str | None = None
+    harness_account_id: HarnessAccountId | None = None
 
     model_config = ConfigDict(extra="forbid")
 

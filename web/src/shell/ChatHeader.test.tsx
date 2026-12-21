@@ -1,5 +1,5 @@
 // Modified for Triune; inherited notices remain applicable.
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
@@ -9,7 +9,10 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import type { Agent } from "@/hooks/useAgents";
 import type { Conversation } from "@/hooks/useConversations";
 import type * as NativeBridgeModule from "@/lib/nativeBridge";
+import { CapabilitiesProvider } from "@/lib/CapabilitiesContext";
+import { FALLBACK_SERVER_INFO, type ServerInfo } from "@/lib/capabilities";
 import { setOmnigentHostConfig } from "@/lib/host";
+import type { Session } from "@/lib/types";
 import { ChatHeader } from "./ChatHeader";
 import { MobileWorkspaceProvider, type MobileWorkspaceTab } from "./MobileWorkspace";
 import {
@@ -71,6 +74,8 @@ function renderHeader(props: {
   subAgentName?: string | null;
   childConversationTitle?: string | null;
   conversationId?: string;
+  session?: Session;
+  serverInfo?: ServerInfo;
   actionConversation?: Conversation | null;
   conversationTitle?: string | null;
   projectName?: string | null;
@@ -91,9 +96,11 @@ function renderHeader(props: {
   mobileMenu?: typeof mobileMenu;
   onOpenSidebar?: (peek?: boolean) => void;
   onFork?: () => void;
+  onShare?: () => void;
   settingsMode?: boolean;
 }) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  if (props.session) qc.setQueryData(["session", props.session.id], props.session);
   const menu = props.mobileMenu ?? mobileMenu;
   const tabs: MobileWorkspaceTab[] = [];
   const addTab = (id: string, label: string, open: () => void) =>
@@ -123,7 +130,7 @@ function renderHeader(props: {
             : menu.executionLogsOpen
               ? "logs"
               : null;
-  return render(
+  const tree = (
     <MemoryRouter initialEntries={["/"]}>
       <QueryClientProvider client={qc}>
         <TooltipProvider>
@@ -150,7 +157,7 @@ function renderHeader(props: {
               forkDisabledReason={props.forkDisabledReason}
               shareDisabled={props.shareDisabled}
               shareDisabledReason={props.shareDisabledReason}
-              onShare={() => {}}
+              onShare={props.onShare ?? (() => {})}
               onFork={props.onFork ?? (() => {})}
               hasAgentInfo={props.hasAgentInfo ?? false}
               onAgentInfo={() => {}}
@@ -165,7 +172,10 @@ function renderHeader(props: {
           </MobileWorkspaceProvider>
         </TooltipProvider>
       </QueryClientProvider>
-    </MemoryRouter>,
+    </MemoryRouter>
+  );
+  return render(
+    <CapabilitiesProvider info={props.serverInfo ?? "loading"}>{tree}</CapabilitiesProvider>,
   );
 }
 
@@ -878,6 +888,131 @@ describe("ChatHeader — title-adjacent conversation actions", () => {
     permission_level: 3,
   };
 
+  const hostedSession: Session = {
+    id: conversation.id,
+    title: conversation.title ?? null,
+    status: "idle",
+    createdAt: conversation.created_at,
+    agentId: "agent-1",
+    agentName: null,
+    hostId: "host-1",
+    runnerId: "runner-1",
+    runnerOnline: true,
+    permissionLevel: 4,
+    parentSessionId: null,
+    subAgentName: null,
+    kind: "default",
+    items: [],
+  };
+
+  it.each([
+    { mobile: false, status: "running" as const, runnerOnline: true, canStop: true },
+    { mobile: true, status: "idle" as const, runnerOnline: true, canStop: true },
+    { mobile: false, status: "idle" as const, runnerOnline: undefined, canStop: true },
+    { mobile: true, status: "idle" as const, runnerOnline: false, canStop: false },
+  ])("offers runner stop by reachability ($status, online=$runnerOnline)", (example) => {
+    isMobileMock.mockReturnValue(example.mobile);
+    renderHeader({
+      sidebarOpen: true,
+      conversationId: conversation.id,
+      conversationTitle: conversation.title,
+      actionConversation: conversation,
+      session: { ...hostedSession, status: example.status, runnerOnline: example.runnerOnline },
+    });
+
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Conversation actions" }), {
+      button: 0,
+    });
+    expect(screen.getByRole("menuitem", { name: "Copy link" })).toBeVisible();
+    expect(!!screen.queryByRole("menuitem", { name: "Stop session" })).toBe(example.canStop);
+  });
+
+  it.each([
+    {
+      mobile: false,
+      sharingMode: "on" as const,
+      reason: "Only the session owner can share this session",
+    },
+    {
+      mobile: true,
+      sharingMode: "off" as const,
+      reason: "Sharing has been disabled for this Triune server.",
+    },
+  ])("keeps non-owner mutations disabled while letting them copy the link", async (example) => {
+    const onShare = vi.fn();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    setOmnigentHostConfig({ transformShareLink: (path) => `https://preview.example.test${path}` });
+    isMobileMock.mockReturnValue(example.mobile);
+    try {
+      renderHeader({
+        sidebarOpen: true,
+        conversationId: conversation.id,
+        conversationTitle: conversation.title,
+        session: { ...hostedSession, permissionLevel: 3 },
+        serverInfo: { ...FALLBACK_SERVER_INFO, sharing_mode: example.sharingMode },
+        onShare,
+      });
+
+      fireEvent.pointerDown(
+        screen.getByRole("button", {
+          name: example.mobile ? "Session actions" : "Conversation actions",
+        }),
+        { button: 0 },
+      );
+      const share = screen.getByRole("menuitem", { name: "Share" });
+      expect(share).toHaveAccessibleDescription(example.reason);
+      fireEvent.click(share);
+      expect(onShare).not.toHaveBeenCalled();
+      const stop = screen.getByRole("menuitem", { name: "Stop session" });
+      expect(stop).toHaveAccessibleDescription("Only the session owner can stop this session");
+      fireEvent.click(stop);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      fireEvent.click(screen.getByRole("menuitem", { name: "Copy link" }));
+      await waitFor(() =>
+        expect(writeText).toHaveBeenCalledWith("https://preview.example.test/c/conv-1"),
+      );
+    } finally {
+      if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
+  it("omits Share on single-user servers while keeping Copy link and runner stop", () => {
+    renderHeader({
+      sidebarOpen: true,
+      conversationId: conversation.id,
+      conversationTitle: conversation.title,
+      actionConversation: conversation,
+      session: hostedSession,
+      serverInfo: { ...FALLBACK_SERVER_INFO, single_user: true },
+    });
+
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Conversation actions" }), {
+      button: 0,
+    });
+    expect(screen.queryByRole("menuitem", { name: "Share" })).toBeNull();
+    expect(screen.getByRole("menuitem", { name: "Copy link" })).toBeVisible();
+    expect(screen.getByRole("menuitem", { name: "Stop session" })).toBeVisible();
+  });
+
+  it("does not offer sharing or runner stop inside a child session", () => {
+    renderHeader({
+      sidebarOpen: true,
+      isChildSession: true,
+      conversationId: "child",
+      session: { ...hostedSession, id: "child", parentSessionId: conversation.id },
+    });
+
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Conversation actions" }), {
+      button: 0,
+    });
+    expect(screen.getByRole("menuitem", { name: "Copy link" })).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: "Share" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Stop session" })).toBeNull();
+  });
+
   // TRIUNE-FULL-AUDIT-8ba4aa0284c110
   it.skip.each([
     { name: "landing", actionConversation: null },
@@ -1081,6 +1216,7 @@ describe("ChatHeader — title-adjacent conversation actions", () => {
 
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent?.trim())).toEqual([
       "Pin",
+      "Copy link",
       "Export",
       "Rename",
       "Mark as unread",
@@ -1143,8 +1279,8 @@ describe("ChatHeader — title-adjacent conversation actions", () => {
     fireEvent.pointerDown(screen.getByTestId("session-actions-menu"), { button: 0 });
 
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent?.trim())).toEqual([
-      "Fork",
       "Share",
+      "Fork",
       "Agent info",
     ]);
   });

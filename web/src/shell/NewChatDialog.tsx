@@ -9,6 +9,12 @@ import { useLoadedConversations } from "@/hooks/useSidebarData";
 import { useComposerContext } from "@/hooks/useComposerContext";
 import { useSlashCompletion } from "@/hooks/useSlashCompletion";
 import { useMcpRegistrySelection } from "@/hooks/useMcpRegistry";
+import {
+  supportsHarnessAccounts,
+  useHarnessAccounts,
+  usePreferredHarnessAccount,
+} from "@/hooks/useHarnessAccounts";
+import { hostSupportsHarnessAccounts } from "@/lib/harnessAccountBinding";
 import { McpRegistryLaunchPicker } from "./McpRegistryLaunchPicker";
 import {
   HarnessPicker,
@@ -106,7 +112,12 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { authenticatedFetch, getCurrentUserId, resolveIdentity } from "@/lib/identity";
+import {
+  authenticatedFetch,
+  getCurrentUserId,
+  resolveIdentity,
+  subscribeIdentity,
+} from "@/lib/identity";
 import { backgroundSessionTitlesRequestHeaders } from "@/lib/backgroundSessionTitlesPreferences";
 import { fetchGithubBranches, fetchGithubRepos, type GithubRepo } from "@/lib/githubIntegration";
 import { composerContextToLabels } from "@/lib/composerContextAdapters";
@@ -1344,6 +1355,7 @@ export function AgentHarnessPicker({
   cyclePreview,
   onDismissCyclePreview,
   blockedReasons,
+  accountHarnesses,
   onPrefetchEntries,
 }: {
   agentEntries: AvailableAgent[];
@@ -1424,6 +1436,7 @@ export function AgentHarnessPicker({
   onDismissCyclePreview?: () => void;
   /** Agent id → why the target can't run it; those rows render disabled. */
   blockedReasons?: ReadonlyMap<string, string>;
+  accountHarnesses?: ReadonlySet<string>;
   /** Called with the ids of rows the menu is about to show. */
   onPrefetchEntries?: (agentIds: string[]) => void;
 }) {
@@ -1446,6 +1459,9 @@ export function AgentHarnessPicker({
     (agent) => agent.id === effectiveAgentId,
   );
   const selectedReadiness = harnessReadinessOnHost(selectedEntry?.harness, host);
+  const needsDefaultLogin = (agent: AvailableAgent | undefined, reason: string | null) =>
+    reason === "needs-auth" &&
+    accountHarnesses?.has(nativeCodingAgentForAvailableAgent(agent)?.harness ?? "");
   const pickerWarning = (agent: AvailableAgent, reason: string | null) => {
     if (
       agent.harness &&
@@ -1458,7 +1474,10 @@ export function AgentHarnessPicker({
     return harnessWarningMessage(agent.display_name, host?.name, reason, agent.harness);
   };
   const selectedUnavailable =
-    selectedEntry != null && !selectedReadiness.selectable && selectedReadiness.fallbackRelevant;
+    selectedEntry != null &&
+    !selectedReadiness.selectable &&
+    selectedReadiness.fallbackRelevant &&
+    !needsDefaultLogin(selectedEntry, selectedReadiness.reason);
   const selectedWarningMessage = selectedUnavailable
     ? pickerWarning(selectedEntry, selectedReadiness.reason)
     : null;
@@ -1589,7 +1608,10 @@ export function AgentHarnessPicker({
     const readiness = harnessReadinessOnHost(agent.harness, host);
     const blockedReason = blockedReasons?.get(agent.id);
     const unavailable =
-      blockedReason !== undefined || (!readiness.selectable && readiness.fallbackRelevant);
+      blockedReason !== undefined ||
+      (!readiness.selectable &&
+        readiness.fallbackRelevant &&
+        !needsDefaultLogin(agent, readiness.reason));
     const warning =
       blockedReason !== undefined
         ? "No models available"
@@ -1655,7 +1677,13 @@ export function AgentHarnessPicker({
     for (const agent of harnessEntries) {
       const selected = agent.id === effectiveAgentId;
       const readiness = harnessReadinessOnHost(agent.harness, host);
-      const unavailable = !readiness.selectable && readiness.fallbackRelevant;
+      const unavailable =
+        !readiness.selectable &&
+        readiness.fallbackRelevant &&
+        !(
+          readiness.reason === "needs-auth" &&
+          accountHarnesses?.has(nativeCodingAgentForAvailableAgent(agent)?.harness ?? "")
+        );
       if (!selected && hideUnconfigured && unavailable) continue;
       const key = nativeCodingAgentForAvailableAgent(agent)?.iconKind ?? "";
       const primary = primaryOrder.includes(key) || agent.id === promotedHarnessId;
@@ -1672,7 +1700,14 @@ export function AgentHarnessPicker({
     ready.sort((first, second) => rank(first, primaryOrder) - rank(second, primaryOrder));
     more.sort((first, second) => rank(first, secondaryOrder) - rank(second, secondaryOrder));
     return { readyHarnessEntries: ready, moreHarnessEntries: more };
-  }, [harnessEntries, host, hideUnconfigured, effectiveAgentId, promotedHarnessId]);
+  }, [
+    harnessEntries,
+    host,
+    hideUnconfigured,
+    effectiveAgentId,
+    promotedHarnessId,
+    accountHarnesses,
+  ]);
   // Opening by hotkey skips onOpenChange, so prefetch here like a pointer open.
   const prefetchedOpenNonce = useRef(0);
   useEffect(() => {
@@ -2030,6 +2065,13 @@ export function AgentHarnessPicker({
 }
 
 // Keep startup recovery until acceptance, including attachment bytes on reload.
+interface LaunchHarnessAccount {
+  viewerId: string;
+  hostId: string;
+  harness: string;
+  id: string | null;
+}
+
 interface LandingDraft {
   createToken?: string;
   startupError?: string;
@@ -2044,6 +2086,7 @@ interface LandingDraft {
   pickedAgentId: string | null;
   agentExplicitlySelected: boolean;
   selectedHostId: string | null;
+  harnessAccount?: LaunchHarnessAccount;
   sandboxSelected: boolean;
   sandboxProvider: string | null;
   sandboxRepoSelections: LastSandboxRepo[];
@@ -2240,17 +2283,23 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   const [defaultAgentId] = useState(readDefaultAgentId);
   const [preferredAgentId] = useState(() => defaultAgentId ?? readLastAgentId());
   const [cacheUser, setCacheUser] = useState(getCurrentUserId);
+  const [identityReady, setIdentityReady] = useState(() => getCurrentUserId() !== null);
   useEffect(() => {
-    if (cacheUser !== null) return;
     let cancelled = false;
+    const unsubscribe = subscribeIdentity(() => setCacheUser(getCurrentUserId()));
     // Share the boot identity probe; never read another account's preview.
-    void resolveIdentity().then((user) => {
-      if (!cancelled) setCacheUser(user);
-    });
+    if (getCurrentUserId() === null) {
+      void resolveIdentity().then((user) => {
+        if (cancelled) return;
+        setCacheUser(user);
+        setIdentityReady(true);
+      });
+    }
     return () => {
       cancelled = true;
+      unsubscribe();
     };
-  }, [cacheUser]);
+  }, []);
   const pickerCacheKey = getNewChatPickerCacheKey(projectParam, cacheUser);
   // Snapshot once per scope: editing a cached menu changes the saved preferences.
   const cachedPickerOptions = useMemo(
@@ -2384,6 +2433,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
           agentExplicitlySelected: false,
           pickedHarness: null,
           selectedHostId: null,
+          harnessAccount: undefined,
           sandboxSelected: false,
           sandboxProvider: null,
           // The repo inputs compose the managed create's workspace string, so
@@ -2520,6 +2570,9 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   const agentExplicitlySelectedRef = useRef(restoredDraft?.agentExplicitlySelected ?? false);
   const [selectedHostId, setSelectedHostId] = useState<string | null>(
     () => restoredDraft?.selectedHostId ?? null,
+  );
+  const [harnessAccount, setHarnessAccount] = useState<LaunchHarnessAccount | undefined>(
+    () => restoredDraft?.harnessAccount,
   );
   // Sessions on the selected host — fetched only when a host is selected,
   // to avoid registering hundreds of sessions into the health poll at idle.
@@ -2794,6 +2847,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     pickedAgentId,
     agentExplicitlySelected: agentExplicitlySelectedRef.current,
     selectedHostId,
+    harnessAccount,
     sandboxSelected,
     sandboxProvider,
     sandboxRepoSelections,
@@ -3229,6 +3283,38 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     pickedAgentId !== PENDING_AGENT_ID &&
     !agentList.some((a) => a.id === pickedAgentId);
   const selectedHost = allHosts.find((host) => host.host_id === selectedHostId);
+  const viewerId = cacheUser;
+  const personalHostId =
+    !sandboxSelected &&
+    viewerId !== null &&
+    selectedHost?.owner === viewerId &&
+    !selectedHost.sandbox_provider
+      ? selectedHostId
+      : null;
+  const accountsSupported = !sandboxSelected && hostSupportsHarnessAccounts(selectedHost, viewerId);
+  const codexPreference = usePreferredHarnessAccount(viewerId, personalHostId, "codex-native");
+  const claudePreference = usePreferredHarnessAccount(viewerId, personalHostId, "claude-native");
+  const hasAccountHarness = (harness: string) =>
+    pendingAgent?.harness === harness ||
+    agentList.some((agent) => nativeCodingAgentForAvailableAgent(agent)?.harness === harness);
+  const codexAccounts = useHarnessAccounts(
+    selectedHostId,
+    "codex-native",
+    accountsSupported && hasAccountHarness("codex-native"),
+  );
+  const claudeAccounts = useHarnessAccounts(
+    selectedHostId,
+    "claude-native",
+    accountsSupported && hasAccountHarness("claude-native"),
+  );
+  const accountHarnesses = useMemo(
+    () =>
+      new Set([
+        ...(accountsSupported && codexAccounts.data?.length ? ["codex-native"] : []),
+        ...(accountsSupported && claudeAccounts.data?.length ? ["claude-native"] : []),
+      ]),
+    [accountsSupported, codexAccounts.data, claudeAccounts.data],
+  );
   // Readiness is meaningful only for a connected host; managed sandboxes
   // provision their own tooling and should not drive fallback warnings.
   const harnessWarningHost = !sandboxSelected ? selectedHost : undefined;
@@ -3249,6 +3335,13 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     projectParam === "" &&
     configuredDefaultAgentId === null &&
     !sandboxSelected &&
+    !(
+      harnessAccount?.viewerId === viewerId &&
+      harnessAccount.hostId === personalHostId &&
+      harnessAccount.harness === rememberedNativeAgent?.harness
+    ) &&
+    !(rememberedNativeAgent?.harness === "codex-native" && codexPreference.id) &&
+    !(rememberedNativeAgent?.harness === "claude-native" && claudePreference.id) &&
     !agentExplicitlySelectedRef.current &&
     rememberedNativeAgent != null &&
     rememberedHarnessResolution.source === "fallback"
@@ -3287,6 +3380,68 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     ? nativeCodingAgentForHarness(selectedAgent.harness)
     : nativeCodingAgentForAvailableAgent(selectedAgent);
   const selectedNativeHarness = selectedNativeAgent?.harness ?? null;
+  const canListHarnessAccounts =
+    accountsSupported &&
+    pickedHarness !== AUTO_NATIVE_HARNESS_ID &&
+    supportsHarnessAccounts(selectedNativeHarness);
+  const accounts = selectedNativeHarness === "codex-native" ? codexAccounts : claudeAccounts;
+  const namedAccounts = canListHarnessAccounts ? (accounts.data ?? []) : [];
+  const accountMatchesTarget =
+    harnessAccount !== undefined &&
+    harnessAccount.viewerId === viewerId &&
+    harnessAccount.hostId === personalHostId &&
+    harnessAccount.harness === selectedNativeHarness &&
+    pickedHarness !== AUTO_NATIVE_HARNESS_ID;
+  const preferredAccountId =
+    pickedHarness === AUTO_NATIVE_HARNESS_ID
+      ? null
+      : selectedNativeHarness === "codex-native"
+        ? codexPreference.id
+        : selectedNativeHarness === "claude-native"
+          ? claudePreference.id
+          : null;
+  const harnessAccountId =
+    (accountMatchesTarget ? harnessAccount.id : preferredAccountId) ?? undefined;
+  const accountForModelOptions = useRef(restoredDraft?.harnessAccount?.id ?? undefined);
+  useLayoutEffect(() => {
+    if ((!selectedHost && !sandboxSelected) || viewerId === null) return;
+    if (accountForModelOptions.current === harnessAccountId) return;
+    accountForModelOptions.current = harnessAccountId;
+    userPickedModelRef.current = false;
+    userPickedEffortRef.current = false;
+    restoredModelRef.current = undefined;
+    _setPickedModel("");
+    setPickedEffort("");
+    setPickerEdits((current) => {
+      if (!current) return current;
+      const { model: _model, effort: _effort, routing: _routing, ...options } = current.options;
+      return { ...current, options };
+    });
+    _setCostControlMode(null);
+  }, [harnessAccountId, sandboxSelected, selectedHost, viewerId]);
+  const defaultNeedsLogin =
+    harnessReadinessOnHost(selectedNativeHarness, selectedHost).reason === "needs-auth";
+  const checkingAccountIdentity =
+    viewerId === null &&
+    !identityReady &&
+    !sandboxSelected &&
+    pickedHarness !== AUTO_NATIVE_HARNESS_ID &&
+    selectedHost?.harness_accounts === true &&
+    !selectedHost.sandbox_provider &&
+    supportsHarnessAccounts(selectedNativeHarness);
+  const accountSelectionError = checkingAccountIdentity
+    ? "Checking account preferences…"
+    : harnessAccountId
+      ? !canListHarnessAccounts || accounts.isError
+        ? "Couldn’t verify the selected account. Choose Default or try again."
+        : accounts.isPending
+          ? "Checking the selected account…"
+          : namedAccounts.some(({ id }) => id === harnessAccountId)
+            ? null
+            : "The selected account is unavailable. Choose another account or Default."
+      : canListHarnessAccounts && namedAccounts.length > 0 && defaultNeedsLogin
+        ? "Sign in to Default or choose another account."
+        : null;
   // Probe only the selected, available harness. Older hosts without readiness
   // metadata remain eligible, matching the picker's setup warnings.
   const canLoadHostModels = (harness: string) =>
@@ -3539,6 +3694,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   // can answer.
   const smartRoutingEligible =
     !sandboxHasModelCatalog &&
+    !harnessAccountId &&
     smartRoutingEnabled &&
     selectedNativeHarness !== null &&
     SMART_ROUTING_ARMS.some((harness) => harness === selectedNativeHarness) &&
@@ -3568,7 +3724,12 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     const { [AUTO_HARNESS_ID]: _dropped, ...rest } = brainHarnessLabelsAll;
     return rest;
   }, [brainHarnessLabelsAll, brainRoutable]);
+  const accountInventoryError = canListHarnessAccounts && accounts.isError;
+  const showAccountChoices =
+    namedAccounts.length > 0 || harnessAccountId !== undefined || accountInventoryError;
   const isEntryConfigurable = (agent: AvailableAgent) =>
+    ((accountsSupported || showAccountChoices) &&
+      supportsHarnessAccounts(nativeCodingAgentForAvailableAgent(agent)?.harness)) ||
     ((sandboxHasModelCatalog || supportsModelPicker) && agent.id === effectiveAgentId) ||
     agentHasModelSettings(agent) ||
     agentHasAdvancedSettings(agent, brainHarnessLabelsAll);
@@ -3918,7 +4079,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
         ...options,
       },
     });
-    writeHarnessOption(harness, options);
+    if (!harnessAccountId) writeHarnessOption(harness, options);
   };
   const selectPickerModel = (model: string) => {
     const selectionHarness =
@@ -3981,6 +4142,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   };
   const handleSetPickedHarness = useCallback(
     (harness: string | null, agentId?: string) => {
+      setHarnessAccount(undefined);
       setSmartRoutingDropped(null);
       setPickerEdits(null);
       setPickedHarness(harness);
@@ -4024,12 +4186,24 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     supportsModelPicker ||
     supportsPermissionMode ||
     supportsDevinMode ||
+    smartRoutingEligible ||
     selectedNativeHarness === "codex-native"
       ? {
           testId: "new-chat-landing-agent-models",
           header: "Models",
           leading: (
             <>
+              {smartRoutingEligible && (
+                <DropdownMenuCheckboxItem
+                  checked={routingOn}
+                  onCheckedChange={() => selectPickerModel(MODEL_SELECT_SMART)}
+                  onSelect={(event) => event.preventDefault()}
+                  data-testid="new-chat-landing-agent-model-smart-routing"
+                >
+                  <WandSparklesIcon className="size-4" aria-hidden="true" />
+                  {SMART_ROUTING_LABEL}
+                </DropdownMenuCheckboxItem>
+              )}
               {sandboxHasModelCatalog &&
                 !sandboxSelectedUnsupported &&
                 sandboxModels.data?.provider_label && (
@@ -4146,83 +4320,122 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       !creating &&
       (!pickerLoading || pickerInteractiveWhileLoading),
   );
+  const selectLaunchAccount = (id: string | undefined) => {
+    if (
+      !viewerId ||
+      !personalHostId ||
+      !supportsHarnessAccounts(selectedNativeHarness) ||
+      (id && (accounts.isError || !namedAccounts.some((account) => account.id === id)))
+    )
+      return;
+    setHarnessAccount({
+      id: id ?? null,
+      viewerId,
+      hostId: personalHostId,
+      harness: selectedNativeHarness,
+    });
+  };
+  const accountSection: ComposerConfigSection | undefined = showAccountChoices
+    ? {
+        testId: "new-chat-landing-accounts",
+        header: "Account",
+        leading:
+          accountSelectionError || accountInventoryError ? (
+            <div className="flex items-center gap-2 px-2 py-1 text-xs text-muted-foreground">
+              <p role="status">{accountSelectionError ?? "Couldn’t load accounts."}</p>
+              {accountInventoryError && (
+                <Button
+                  variant="link"
+                  size="xs"
+                  disabled={accounts.isFetching}
+                  onClick={() => void accounts.refetch()}
+                >
+                  Refresh
+                </Button>
+              )}
+            </div>
+          ) : undefined,
+        choices: [
+          {
+            key: "default",
+            label: "Default",
+            checked: !harnessAccountId,
+            onSelect: () => selectLaunchAccount(undefined),
+            testId: "new-chat-landing-account-default",
+          },
+          ...namedAccounts.map(({ id, name }) => ({
+            key: id,
+            label: name,
+            checked: id === harnessAccountId,
+            disabled: accounts.isError,
+            onSelect: () => selectLaunchAccount(id),
+            testId: `new-chat-landing-account-${id}`,
+          })),
+        ],
+      }
+    : undefined;
   const selectedConfigContent =
     selectedAgent && isEntryConfigurable(selectedAgent) ? (
-      <>
-        {smartRoutingEligible && (
-          <>
-            <DropdownMenuCheckboxItem
-              checked={routingOn}
-              onCheckedChange={() => selectPickerModel(MODEL_SELECT_SMART)}
-              onSelect={(event) => event.preventDefault()}
-              data-testid="new-chat-landing-agent-model-smart-routing"
-            >
-              <WandSparklesIcon className="size-4" aria-hidden="true" />
-              {SMART_ROUTING_LABEL}
-            </DropdownMenuCheckboxItem>
-            <DropdownMenuSeparator />
-          </>
-        )}
-        <ComposerConfigSections
-          sdk={
-            selectedAgentHasAdvancedSettings && selectedAgent
-              ? {
-                  testId: "new-chat-landing-config-harness",
-                  header: "Agent SDK",
-                  choices: sdkEntries.map(([id, label]) => ({
-                    key: id,
-                    label: (
-                      <span className="flex min-w-0 items-center gap-2">
-                        <span className="truncate">{label}</span>
-                        {id === AUTO_HARNESS_ID && (
-                          <span className="truncate text-[11px] text-muted-foreground/70">
-                            {AUTO_HARNESS_DESCRIPTION}
-                          </span>
-                        )}
-                        {harnessUnconfiguredOnHost(id, harnessWarningHost) && (
-                          <Badge
-                            variant="outline"
-                            className="border-amber-300 bg-amber-50 text-sm text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-400"
-                            data-testid={`new-chat-landing-harness-warning-${id}`}
-                          >
-                            {harnessWarningBadgeText(
-                              harnessUnavailableReasonOnHost(id, harnessWarningHost),
-                              harnessInstallEnabled,
-                            )}
-                          </Badge>
-                        )}
-                      </span>
+      <ComposerConfigSections
+        sdk={
+          selectedAgentHasAdvancedSettings && selectedAgent
+            ? {
+                testId: "new-chat-landing-config-harness",
+                header: "Agent SDK",
+                choices: sdkEntries.map(([id, label]) => ({
+                  key: id,
+                  label: (
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="truncate">{label}</span>
+                      {id === AUTO_HARNESS_ID && (
+                        <span className="truncate text-[11px] text-muted-foreground/70">
+                          {AUTO_HARNESS_DESCRIPTION}
+                        </span>
+                      )}
+                      {harnessUnconfiguredOnHost(id, harnessWarningHost) && (
+                        <Badge
+                          variant="outline"
+                          className="border-amber-300 bg-amber-50 text-sm text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-400"
+                          data-testid={`new-chat-landing-harness-warning-${id}`}
+                        >
+                          {harnessWarningBadgeText(
+                            harnessUnavailableReasonOnHost(id, harnessWarningHost),
+                            harnessInstallEnabled,
+                          )}
+                        </Badge>
+                      )}
+                    </span>
+                  ),
+                  checked: id === activeSdk,
+                  onSelect: () =>
+                    handleSetPickedHarness(
+                      id === selectedAgent.harness ? null : id,
+                      selectedAgent.id,
                     ),
-                    checked: id === activeSdk,
-                    onSelect: () =>
-                      handleSetPickedHarness(
-                        id === selectedAgent.harness ? null : id,
-                        selectedAgent.id,
-                      ),
-                    testId: `new-chat-landing-harness-${id}`,
-                    className: "whitespace-normal [&>span:last-child]:min-w-0",
-                  })),
-                }
-              : undefined
+                  testId: `new-chat-landing-harness-${id}`,
+                  className: "whitespace-normal [&>span:last-child]:min-w-0",
+                })),
+              }
+            : undefined
+        }
+        account={accountSection}
+        models={
+          modelSection && {
+            ...modelSection,
+            choices: modelSection.choices.filter(
+              (choice) =>
+                choice.key === "__default__" ||
+                pickerModelSearch
+                  .toLowerCase()
+                  .trim()
+                  .split(/\s+/)
+                  .every((term) => `${choice.key} ${choice.label}`.toLowerCase().includes(term)),
+            ),
           }
-          models={
-            modelSection && {
-              ...modelSection,
-              choices: modelSection.choices.filter(
-                (choice) =>
-                  choice.key === "__default__" ||
-                  pickerModelSearch
-                    .toLowerCase()
-                    .trim()
-                    .split(/\s+/)
-                    .every((term) => `${choice.key} ${choice.label}`.toLowerCase().includes(term)),
-              ),
-            }
-          }
-          efforts={effortSection}
-          extra={fusionSections}
-        />
-      </>
+        }
+        efforts={effortSection}
+        extra={fusionSections}
+      />
     ) : null;
   const hostModelCatalogs: Record<string, NativeModelOption[] | undefined> = {
     "claude-native": availableClaudeModels,
@@ -4359,7 +4572,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   // default. Keyed on the harness so an in-composer edit isn't clobbered on
   // re-render — only a harness switch reseeds.
   useEffect(() => {
-    if (!selectedNativeHarness) return;
+    if (!selectedNativeHarness || harnessAccountId || checkingAccountIdentity) return;
     // In-memory edits survive late catalogs even when persistence is unavailable.
     const editedOptions =
       pickerEdits?.agentId === effectiveAgentId && pickerEdits.harness === selectedNativeHarness
@@ -4502,6 +4715,8 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     sandboxInferenceConfigured,
     nativeAuto,
     selectedNativeHarness,
+    harnessAccountId,
+    checkingAccountIdentity,
     cliHarness,
     cliCatalog,
     claudeModelOptions,
@@ -4595,10 +4810,10 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   ]);
   // Native harnesses receive skill invocations as plain text for their CLI to interpret.
   const isNativeTerminalAgent = selectedNativeAgent !== undefined;
-  const selectedAgentUnconfigured = harnessUnconfiguredOnHost(
-    selectedAgent?.harness,
-    harnessWarningHost,
-  );
+  const selectedAgentUnconfigured =
+    (!harnessAccountId ||
+      harnessReadinessOnHost(selectedNativeHarness, selectedHost).reason !== "needs-auth") &&
+    harnessUnconfiguredOnHost(selectedAgent?.harness, harnessWarningHost);
   // Smart Routing routes between native Claude Code and Codex, so both wrapper
   // agents must be registered and both CLIs ready on the target host — a router
   // with one arm is just that arm. The Claude wrapper is the placeholder the
@@ -5235,7 +5450,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
             : null;
   const pickerSelectionError = pickerLoading
     ? null
-    : (permissionSelectionError ?? modelSelectionError);
+    : (accountSelectionError ?? permissionSelectionError ?? modelSelectionError);
   useEffect(() => {
     if (!pickerLoading && pickerSelectionError === null && pickerEdits?.pendingValidation) {
       setPickerEdits({ ...pickerEdits, pendingValidation: false });
@@ -5368,6 +5583,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     setSmartRoutingDropped(null);
     const placeholder = smartRoutingWrappers.claude;
     if (placeholder == null) return;
+    setHarnessAccount(undefined);
     setPickerEdits(null);
     agentFromConfigRef.current = false;
     setPickedAgentId(placeholder.id);
@@ -5377,6 +5593,8 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
 
   // Keep the new pick on this draft until a session actually starts.
   const handleSelectAgent = (agent: AvailableAgent) => {
+    const harness = nativeCodingAgentForAvailableAgent(agent)?.harness;
+    setHarnessAccount((account) => (account?.harness === harness ? account : undefined));
     agentExplicitlySelectedRef.current = true;
     setSmartRoutingDropped(null);
     if (agent.id !== effectiveAgentId || pickedHarness === AUTO_NATIVE_HARNESS_ID) {
@@ -5401,6 +5619,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     }
   };
   const handleSelectPending = () => {
+    setHarnessAccount(undefined);
     agentExplicitlySelectedRef.current = true;
     setPickerEdits(null);
     agentFromConfigRef.current = false;
@@ -5419,6 +5638,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     // never re-runs to fill the field back in — and a host the user already
     // has selected (e.g. the auto-picked first online host) is exactly the
     // one they're most likely to click in the menu.
+    setHarnessAccount((account) => (account?.hostId === hostId ? account : undefined));
     if (hostId === selectedHostId) return;
     setSandboxSelected(false);
     setSelectedHostId(hostId);
@@ -5430,6 +5650,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   }
 
   function selectSandbox(provider: string | null = null) {
+    setHarnessAccount(undefined);
     // Persist the explicit sandbox pick (as the reserved sentinel) even when
     // it's already selected, mirroring selectHost — so the sandbox becomes the
     // sticky default for the next visit, on the provider just picked.
@@ -5561,11 +5782,24 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     };
     try {
       const previous = submittedDraftRef.current;
+      const current = draftRef.current;
+      const submission = {
+        ...current,
+        harnessAccount:
+          harnessAccountId && viewerId && personalHostId && selectedNativeHarness
+            ? {
+                id: harnessAccountId,
+                viewerId,
+                hostId: personalHostId,
+                harness: selectedNativeHarness,
+              }
+            : current.harnessAccount,
+      };
       const createToken =
-        previous?.createToken && landingDraftKey(previous) === landingDraftKey(draftRef.current)
+        previous?.createToken && landingDraftKey(previous) === landingDraftKey(submission)
           ? previous.createToken
           : newTempConversation().token;
-      const submittedDraft = { ...draftRef.current, createToken, startupError: undefined };
+      const submittedDraft = { ...submission, createToken, startupError: undefined };
       submittedDraftRef.current = submittedDraft;
       await saveDraft(submittedDraft);
       submittedDraftRevisionRef.current = draftStore.revision;
@@ -5652,7 +5886,9 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       // Resolved default (shown when nothing is pinned): the catalog's default
       // row's provider-facing model id, else its row id.
       const defaultModelRow = pickerModelOptions.find((option) => option.isDefault);
-      const resolvedDefaultModel = defaultModelRow?.model ?? defaultModelRow?.id ?? null;
+      const resolvedDefaultModel = harnessAccountId
+        ? null
+        : (defaultModelRow?.model ?? defaultModelRow?.id ?? null);
 
       // Classify and deliver the same prompt, including inline workspace markers.
       const initialPrompt = sanitizeInitialPrompt(
@@ -5737,9 +5973,10 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
         // Custom agents upload their bundle with the session, then launch on the host below.
         const bundle = await buildAgentBundle(pendingAgent);
         const metadata: Record<string, unknown> = { labels: createLabels };
+        if (harnessAccountId) metadata.harness_account_id = harnessAccountId;
         if (terminalLaunchArgs) metadata.terminal_launch_args = terminalLaunchArgs;
         if (serverOwnsInitialInput) metadata.initial_input = initialInput;
-        if (serverOwnsInitialInput && !sandboxSelected) {
+        if ((serverOwnsInitialInput || harnessAccountId) && !sandboxSelected) {
           metadata.host_id = selectedHostId;
           if (shouldCreateWorktree) {
             metadata.git = {
@@ -5777,7 +6014,13 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
         markSessionCreated(data.id, sandboxSelected ? "sandbox" : "computer");
         // Launch the runner on the selected host. The multipart create
         // only stores DB rows — launchRunner binds + starts the runner.
-        if (!serverOwnsInitialInput && !sandboxSelected && selectedHostId && workspaceTrimmed) {
+        if (
+          !serverOwnsInitialInput &&
+          !harnessAccountId &&
+          !sandboxSelected &&
+          selectedHostId &&
+          workspaceTrimmed
+        ) {
           // Create a new worktree, bind an existing one (records the branch
           // for the sidebar + delete flow without creating anything), or
           // neither — mirrored on the `git` block.
@@ -5828,6 +6071,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
           item.labels?.[CLIENT_CREATE_TOKEN_LABEL] === requestCreateToken;
         const createPayload = JSON.stringify({
           ...(serverOwnsInitialInput ? { initial_input: initialInput } : {}),
+          harness_account_id: harnessAccountId,
           // Config-seeded agent on a `project_id` create: omitted so the
           // server default-fills it from the project config.
           ...(agentFromProjectConfig ? {} : { agent_id: effectiveAgentId }),
@@ -5941,7 +6185,14 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
                 ),
               });
             }
-            return { error: await describeCreateError(response) };
+            const error = await describeCreateError(response);
+            if (harnessAccountId && response.status === 404) void accounts.refetch();
+            return {
+              error:
+                harnessAccountId && /sign in to the selected harness account/i.test(error)
+                  ? "Sign in to the selected account in Settings → Harnesses, then try again."
+                  : error,
+            };
           }
           const created = (await response.json()) as {
             id: string;
@@ -6000,7 +6251,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       // storage eagerly so an immediate Send cannot observe stale state; this
       // successful-create snapshot also covers restored drafts and every
       // harness-specific creation path.
-      if (!smartRoutingHarnessSelected) {
+      if (!smartRoutingHarnessSelected && !harnessAccountId) {
         const launchedOptions = createdHarnessOptions({
           harness: selectedNativeHarness,
           supportsModelPicker: supportsModelPicker || supportsApprovalMode || supportsDevinMode,
@@ -6928,6 +7179,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
                         agentEntries={agentEntries}
                         harnessEntries={harnessEntries}
                         blockedReasons={sandboxSelected ? sandboxBlockedReasons : undefined}
+                        accountHarnesses={accountHarnesses}
                         onPrefetchEntries={prefetchSandboxPreviews}
                         effectiveAgentId={effectiveAgentId}
                         agentLabel={agentLabel}

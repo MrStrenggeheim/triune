@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import re
 import secrets
 import uuid
 import weakref
@@ -27,7 +28,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Any, Literal, cast
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response, WebSocket
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from omnigent.db.utils import now_epoch
 from omnigent.debug_logging import (
@@ -43,6 +44,7 @@ from omnigent.harness_availability import HarnessAvailability
 from omnigent.host.frames import (
     CAP_CLAUDE_LOGIN_TERMINAL,
     CAP_GUIDED_CLI_LOGIN,
+    CAP_HARNESS_ACCOUNTS,
     CAP_HARNESS_LOGIN_TERMINAL,
     CAP_HARNESS_UPDATE,
     CAP_MANAGED_CLI_PREFIX,
@@ -75,7 +77,12 @@ from omnigent.runner.identity import token_bound_runner_id
 from omnigent.runtime.agent_cache import AgentCache
 from omnigent.server.auth import RESERVED_USER_LOCAL, AuthProvider
 from omnigent.server.feature_flags import Feature, FeatureFlags, resolve_feature_flags
-from omnigent.server.host_registry import HostConnection, HostRegistry
+from omnigent.server.host_registry import (
+    HARNESS_ACCOUNT_HARNESSES,
+    HARNESS_ACCOUNT_ID_PATTERN,
+    HostConnection,
+    HostRegistry,
+)
 from omnigent.server.routes._auth_helpers import require_user
 from omnigent.server.routes._host_launch import (
     LAUNCH_TIMEOUT_ENV_VAR,
@@ -107,6 +114,21 @@ class RenameHostRequest(BaseModel):
     ]
 
 
+class CreateHarnessAccountRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=64, pattern=r"^[^\x00-\x1f\x7f]+$"
+        ),
+    ]
+
+
+class HostHarnessAccount(BaseModel):
+    id: str
+    name: str
+
+
 class HostSummary(BaseModel):
     host_id: str
     name: str
@@ -124,6 +146,7 @@ class HostSummary(BaseModel):
     managed_harnesses: list[str]
     vendor_installers: bool
     harness_update: bool
+    harness_accounts: bool = False
 
 
 class HostDetail(HostSummary):
@@ -708,6 +731,16 @@ def create_hosts_router(
     flags = feature_flags or resolve_feature_flags()
     router = APIRouter()
 
+    def supports_harness_accounts(host: Host, conn: HostConnection | None) -> bool:
+        return (
+            conn is not None
+            and host.sandbox_provider is None
+            and not conn.registered_with_managed_token
+            and conn.owner == host.user_id
+            and conn.account_generation == host.account_generation
+            and CAP_HARNESS_ACCOUNTS in conn.hello.capabilities
+        )
+
     def setup_capabilities(host: Host, conn: HostConnection | None) -> dict[str, Any]:
         """Only advertise actions this connection can serve for its current owner."""
         if (
@@ -743,6 +776,7 @@ def create_hosts_router(
 
     def host_fields(host: Host, *, now: int | None = None) -> dict[str, Any]:
         # Liveness is cross-replica. Setup capabilities come from the local tunnel.
+        conn = host_registry.get(host.host_id)
         return {
             "host_id": host.host_id,
             "name": host.display_name or host.name,
@@ -758,8 +792,64 @@ def create_hosts_router(
             "configured_harnesses": host.configured_harnesses,
             "gateway_inference": host_registry.gateway_inference(host.host_id),
             "interactive_shells": host_registry.interactive_shells(host.host_id),
-            **setup_capabilities(host, host_registry.get(host.host_id)),
+            "harness_accounts": supports_harness_accounts(host, conn),
+            **setup_capabilities(host, conn),
         }
+
+    async def harness_accounts_connection(
+        request: Request, host_id: str, harness: str
+    ) -> HostConnection:
+        user_id = require_user(request, auth_provider)
+        owner = RESERVED_USER_LOCAL if user_id is None else user_id
+        if harness not in HARNESS_ACCOUNT_HARNESSES:
+            raise HTTPException(404, "Harness accounts are unavailable for this harness")
+        host = await asyncio.to_thread(host_store.get_host, host_id)
+        if host is None:
+            raise HTTPException(404, "Host not found")
+        if host.user_id != owner or host.sandbox_provider is not None:
+            raise HTTPException(403, "Harness accounts require an owned personal host")
+        conn = host_registry.get(host_id)
+        if conn is None:
+            raise host_absent_error(host)
+        if conn.owner != owner or conn.account_generation != host.account_generation:
+            raise HTTPException(403, "Host connection ownership changed")
+        if not supports_harness_accounts(host, conn):
+            raise HTTPException(409, "Host does not support harness accounts")
+        return conn
+
+    @router.get("/hosts/{host_id}/harnesses/{harness}/accounts")
+    async def list_harness_accounts(
+        request: Request, host_id: str, harness: str
+    ) -> dict[str, list[HostHarnessAccount]]:
+        """List the named accounts configured on the owner's machine."""
+        conn = await harness_accounts_connection(request, host_id, harness)
+        reply = await host_registry.request_harness_accounts(conn, harness, "list")
+        return {"accounts": [HostHarnessAccount(**account) for account in reply["accounts"]]}
+
+    @router.post("/hosts/{host_id}/harnesses/{harness}/accounts", status_code=201)
+    async def create_harness_account(
+        request: Request, host_id: str, harness: str, body: CreateHarnessAccountRequest
+    ) -> HostHarnessAccount:
+        """Create a named local profile without starting a sign-in."""
+        conn = await harness_accounts_connection(request, host_id, harness)
+        reply = await host_registry.request_harness_accounts(
+            conn, harness, "create", name=body.name
+        )
+        return HostHarnessAccount(**reply)
+
+    @router.delete(
+        "/hosts/{host_id}/harnesses/{harness}/accounts/{account_id}",
+        status_code=204,
+        response_class=Response,
+    )
+    async def remove_harness_account(
+        request: Request, host_id: str, harness: str, account_id: str
+    ) -> None:
+        """Remove a named managed profile on the owner's machine."""
+        conn = await harness_accounts_connection(request, host_id, harness)
+        await host_registry.request_harness_accounts(
+            conn, harness, "remove", account_id=account_id
+        )
 
     @router.get("/hosts")
     async def list_hosts(request: Request) -> dict[str, list[HostSummary]]:
@@ -913,7 +1003,15 @@ def create_hosts_router(
         # unauthenticated caller slipping through as None could launch
         # a runner on another user's host. 401 instead.
         user_id = require_user(request, auth_provider)
+        from omnigent.server.routes._sessions.helpers import _relaunch_locks
 
+        lock = _relaunch_locks.setdefault(body.session_id, asyncio.Lock())
+        async with lock:
+            return await launch_runner_locked(host_id, body, user_id)
+
+    async def launch_runner_locked(
+        host_id: str, body: LaunchRunnerRequest, user_id: str | None
+    ) -> dict[str, Any]:
         # Authorize against BOTH the host and the session before
         # spawning anything (see _host_launch for the threat model).
         target = await asyncio.to_thread(
@@ -989,6 +1087,21 @@ def create_hosts_router(
         harness: str | None = None
         if agent_store is not None and agent_cache is not None:
             harness = await _resolve_agent_harness(target.conv, agent_store, agent_cache)
+
+        from omnigent.server.session_harness_accounts import (
+            require_harness_account_idle_transition,
+            selected_harness_account,
+            validate_harness_account_on_connection,
+        )
+
+        require_harness_account_idle_transition(body.session_id)
+        harness_account_id = selected_harness_account(target.conv.labels)
+        if harness_account_id is not None:
+            if not supports_harness_accounts(target.host, conn):
+                raise HTTPException(409, "Host does not support harness accounts")
+            await validate_harness_account_on_connection(
+                host_registry, conn, harness, harness_account_id
+            )
 
         git_branch: str | None = None
         worktree = None
@@ -1196,6 +1309,7 @@ def create_hosts_router(
                 workspace=workspace,
                 session_id=body.session_id,
                 harness=harness,
+                harness_account_id=harness_account_id,
                 inference_config=(
                     target.conv.inference_snapshot["runtime_config"]
                     if target.conv.inference_snapshot
@@ -1525,7 +1639,16 @@ def create_hosts_router(
     @router.websocket("/hosts/{host_id}/harnesses/{harness}/login")
     async def harness_login_terminal(websocket: WebSocket, host_id: str, harness: str) -> None:
         """Open an owner-only interactive sign-in on the selected host."""
-        if not flags.enabled(Feature.HARNESS_INSTALL) or harness not in UI_LOGIN_COMMANDS:
+        account_id = websocket.query_params.get("account_id")
+        if account_id is not None:
+            if not re.fullmatch(HARNESS_ACCOUNT_ID_PATTERN, account_id):
+                await websocket.close(code=4400)
+                return
+            harness = harness.removesuffix("-native")
+            if f"{harness}-native" not in HARNESS_ACCOUNT_HARNESSES:
+                await websocket.close(code=4404)
+                return
+        elif not flags.enabled(Feature.HARNESS_INSTALL) or harness not in UI_LOGIN_COMMANDS:
             await websocket.close(code=4404)
             return
         try:
@@ -1537,7 +1660,10 @@ def create_hosts_router(
         if host is None:
             await websocket.close(code=4404)
             return
-        if (user_id is not None and host.user_id != user_id) or host.sandbox_provider:
+        owner = RESERVED_USER_LOCAL if user_id is None else user_id
+        if host.sandbox_provider is not None or (
+            (user_id is not None or account_id is not None) and host.user_id != owner
+        ):
             await websocket.close(code=4403)
             return
         conn = host_registry.get(host.host_id)
@@ -1550,7 +1676,11 @@ def create_hosts_router(
         ):
             await websocket.close(code=4403)
             return
-        if harness not in setup_capabilities(host, conn)["login_harnesses"]:
+        if account_id is not None:
+            if not supports_harness_accounts(host, conn):
+                await websocket.close(code=4404)
+                return
+        elif harness not in setup_capabilities(host, conn)["login_harnesses"]:
             await websocket.close(code=4404)
             return
 
@@ -1559,6 +1689,8 @@ def create_hosts_router(
             params: dict[str, object] = {"channel_id": channel_id}
             if harness != "claude":
                 params["harness"] = harness
+            if account_id is not None:
+                params["account_id"] = account_id
             await request_host_terminal(
                 host_registry,
                 conn,

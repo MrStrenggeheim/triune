@@ -67,6 +67,7 @@ from omnigent.runner.session_init_protocol import build_runner_session_init_payl
 from omnigent.runtime import (
     pending_elicitations,
     session_change_signal,
+    session_stream,
     user_session_stream,
 )
 from omnigent.runtime.agent_cache import AgentCache
@@ -231,6 +232,7 @@ from omnigent.server.schemas import (
     SessionCreateRequest,
     SessionEventInput,
     SessionForkRequest,
+    SessionHarnessAccount,
     SessionLabelsResponse,
     SessionList,
     SessionListItem,
@@ -847,7 +849,29 @@ def register_core_routes(
         host_id: str,
         workspace: str | None,
         harness: str | None,
-        conversation: Conversation | None = None,
+    ) -> tuple[str, bool] | None:
+        from omnigent.server.routes._sessions.helpers import _relaunch_locks
+
+        # A switch can win between creating the row and this launch. Read the
+        # current binding under the same lock used by the switch.
+        async with _relaunch_locks.setdefault(session_id, asyncio.Lock()):
+            return await _bind_and_launch_on_caller_host_locked(
+                request,
+                user_id=user_id,
+                session_id=session_id,
+                host_id=host_id,
+                workspace=workspace,
+                harness=harness,
+            )
+
+    async def _bind_and_launch_on_caller_host_locked(
+        request: Request,
+        *,
+        user_id: str | None,
+        session_id: str,
+        host_id: str,
+        workspace: str | None,
+        harness: str | None,
     ) -> tuple[str, bool] | None:
         """
         Bind a just-created session to a caller-supplied host and launch.
@@ -881,9 +905,6 @@ def register_core_routes(
             requires it with ``host_id``) and raises.
         :param harness: Canonical harness for the host-side
             configuration check, or ``None`` to skip it.
-        :param conversation: Optional authoritative row already returned by
-            session creation, used to avoid re-reading it during launch
-            authorization. Its id must match ``session_id``.
         :returns: ``(runner_id, launch_failed)`` after the bind, or
             ``None`` when the server has no host registry/store wired
             (minimal test wirings — nothing was attempted).
@@ -916,9 +937,18 @@ def register_core_routes(
                 host_registry=host_registry,
                 conversation_store=conversation_store,
                 permission_store=permission_store,
-                conversation=conversation,
             )
         conn = target.conn
+        from omnigent.server.session_harness_accounts import (
+            selected_harness_account,
+            validate_harness_account_on_connection,
+        )
+
+        account_id = selected_harness_account(target.conv.labels)
+        if account_id is not None:
+            if target.conv.host_id != conn.host_id or target.host.sandbox_provider is not None:
+                raise OmnigentError("Chat machine binding changed", code=ErrorCode.CONFLICT)
+            await validate_harness_account_on_connection(host_registry, conn, harness, account_id)
         await host_registry.admit_launch(conn, session_id)
         binding_token = secrets.token_urlsafe(32)
         runner_id = token_bound_runner_id(binding_token)
@@ -964,6 +994,7 @@ def register_core_routes(
                 # spawning. None (agent not resolvable) skips the
                 # host-side check.
                 harness=harness,
+                harness_account_id=account_id,
                 inference_config=(
                     target.conv.inference_snapshot["runtime_config"]
                     if target.conv.inference_snapshot
@@ -1353,7 +1384,6 @@ def register_core_routes(
                 workspace=resp.workspace,
                 # Already canonical (see _resolve_harness).
                 harness=resp.harness,
-                conversation=conv,
             )
             if launched is not None:
                 runner_id, launch_failed = launched
@@ -1537,6 +1567,29 @@ def register_core_routes(
             host_store=getattr(request.app.state, "host_store", None),
             parent=parent_conv,
         )
+        if parsed_metadata.harness_account_id is not None:
+            from omnigent.server.session_harness_accounts import (
+                HARNESS_ACCOUNT_LABEL,
+                validate_session_harness_account,
+            )
+
+            await validate_session_harness_account(
+                request,
+                user_id=user_id,
+                host_id=parsed_metadata.host_id,
+                host_type=parsed_metadata.host_type,
+                parent_session_id=parsed_metadata.parent_session_id,
+                harness=spec_harness(spec),
+                account_id=parsed_metadata.harness_account_id,
+            )
+            parsed_metadata = parsed_metadata.model_copy(
+                update={
+                    "labels": {
+                        **parsed_metadata.labels,
+                        HARNESS_ACCOUNT_LABEL: parsed_metadata.harness_account_id,
+                    }
+                }
+            )
         with creation_stage("create_persistence_ms"):
             result = await asyncio.to_thread(
                 _create_session_from_bundle,
@@ -1863,6 +1916,202 @@ def register_core_routes(
             # user's pin key to a native harness bridge).
             labels=labels_with_closed_status(_labels_for_viewer(conv.labels, user_id), conv.title),
         )
+
+    async def owned_account_session(session_id: str, user_id: str | None) -> Conversation:
+        if user_id is not None and permission_store is None:
+            raise OmnigentError("Session ownership is unavailable", code=ErrorCode.FORBIDDEN)
+        access = await _require_access_and_level(
+            user_id,
+            session_id,
+            LEVEL_OWNER,
+            permission_store,
+            conversation_store,
+            use_cache=False,
+        )
+        if permission_store is not None and user_id is not None:
+            grant = await asyncio.to_thread(permission_store.get, user_id, session_id)
+            if grant is None or grant.level < LEVEL_OWNER:
+                raise OmnigentError(
+                    "Only the session owner can access its account", code=ErrorCode.FORBIDDEN
+                )
+        conv = access.conversation or await asyncio.to_thread(
+            conversation_store.get_conversation, session_id
+        )
+        if conv is None:
+            raise _session_not_found()
+        return conv
+
+    @router.get("/sessions/{session_id}/harness-account")
+    async def get_session_harness_account(
+        request: Request, response: Response, session_id: str
+    ) -> SessionHarnessAccount:
+        """Return the owner's selected native harness account."""
+        from omnigent.server.session_harness_accounts import selected_harness_account
+
+        response.headers["Cache-Control"] = "no-store"
+        conv = await owned_account_session(session_id, _require_user(request, auth_provider))
+        return SessionHarnessAccount(harness_account_id=selected_harness_account(conv.labels))
+
+    @router.put(
+        "/sessions/{session_id}/harness-account", dependencies=[Depends(require_json_content_type)]
+    )
+    async def update_session_harness_account(
+        request: Request, response: Response, session_id: str, body: SessionHarnessAccount
+    ) -> SessionHarnessAccount:
+        """Select an account between turns and retire the previous runner."""
+        from omnigent.server.routes._sessions.helpers import (
+            _query_host_runner_status,
+            _relaunch_locks,
+            _session_active_response_cache,
+        )
+        from omnigent.server.routes._sessions.orchestration import (
+            _session_is_starting,
+            _stop_host_runner_intentionally,
+        )
+        from omnigent.server.session_harness_accounts import (
+            HARNESS_ACCOUNT_LABEL,
+            account_switches,
+            require_default_harness_ready,
+            selected_harness_account,
+            validate_session_harness_account,
+        )
+        from omnigent.server.startup_inputs import STARTUP_LABEL, is_failed_peer_input
+        from omnigent.server.workspace_transition import require_workspace_ready
+
+        def require_idle(conv: Conversation) -> None:
+            require_workspace_ready(conv.id, conv)
+            if (
+                conv.archived
+                or _session_status_from_cache(conv.id, conv.live_status) == "running"
+                or _session_active_response_cache.get(conv.id)
+                or _session_is_starting(conv.id)
+                or _has_working_background_task(conv.id)
+                or _session_terminal_pending_cache.get(conv.id)
+                or conv.pending_elicitation_count
+                or pending_elicitations.count_for(conv.id)
+                or conv.labels.get(STARTUP_LABEL) == "pending"
+            ):
+                raise OmnigentError("Finish pending chat activity first", code=ErrorCode.CONFLICT)
+
+        async def require_same_binding(original: Conversation) -> None:
+            current = await owned_account_session(session_id, user_id)
+            require_idle(current)
+            if (
+                current.host_id,
+                current.runner_id,
+                current.agent_id,
+                current.harness_override,
+                current.workspace,
+                selected_harness_account(current.labels),
+            ) != (
+                original.host_id,
+                original.runner_id,
+                original.agent_id,
+                original.harness_override,
+                original.workspace,
+                selected_harness_account(original.labels),
+            ):
+                raise OmnigentError("Chat binding changed", code=ErrorCode.CONFLICT)
+
+        user_id = _require_user(request, auth_provider)
+        session_id = (await owned_account_session(session_id, user_id)).id
+        response.headers["Cache-Control"] = "no-store"
+        lock = _relaunch_locks.setdefault(session_id, asyncio.Lock())
+        async with lock:
+            account_switches[session_id] = True
+            try:
+                conv = await owned_account_session(session_id, user_id)
+                require_idle(conv)
+                harness = await asyncio.to_thread(
+                    _resolve_harness, conv, agent_store=agent_store, agent_cache=agent_cache
+                )
+                conn = await validate_session_harness_account(
+                    request,
+                    user_id=user_id,
+                    host_id=conv.host_id,
+                    host_type="external",
+                    parent_session_id=conv.parent_conversation_id,
+                    harness=harness,
+                    account_id=body.harness_account_id,
+                )
+                if selected_harness_account(conv.labels) == body.harness_account_id:
+                    return body
+                registry = request.app.state.host_registry
+                if body.harness_account_id is None:
+                    await require_default_harness_ready(registry, conn, harness)
+                saved = await asyncio.to_thread(conversation_store.list_pending_inputs, session_id)
+                if any(not is_failed_peer_input(item) for item in saved):
+                    raise OmnigentError(
+                        "Finish pending chat activity first", code=ErrorCode.CONFLICT
+                    )
+
+                async def retire_runner_and_save() -> None:
+                    if registry.get(conn.host_id) is not conn:
+                        raise OmnigentError("Machine connection changed", code=ErrorCode.CONFLICT)
+                    if conv.runner_id is not None:
+                        try:
+                            stopped = await _stop_host_runner_intentionally(
+                                session_id,
+                                conn.host_id,
+                                conv.runner_id,
+                                registry,
+                                conversation_store,
+                                expected_connection=conn,
+                            )
+                        except ConnectionError:
+                            stopped = False
+                        if not stopped:
+                            status = await _query_host_runner_status(
+                                conn, registry, conv.runner_id
+                            )
+                            if status != "dead" or (
+                                runner_router is not None
+                                and runner_router.runner_is_online(conv.runner_id)
+                            ):
+                                raise OmnigentError(
+                                    "Could not confirm the previous runner stopped",
+                                    code=ErrorCode.RUNNER_UNAVAILABLE,
+                                )
+                    await require_same_binding(conv)
+                    if registry.get(conn.host_id) is not conn:
+                        raise OmnigentError("Machine connection changed", code=ErrorCode.CONFLICT)
+                    await asyncio.to_thread(persist_selection)
+                    session_stream.publish(
+                        session_id,
+                        {"type": "session.runtime_notices", "conversation_id": session_id},
+                    )
+
+                if conv.runner_id is not None:
+                    bound = await asyncio.to_thread(
+                        conversation_store.list_runner_session_statuses, conv.runner_id, limit=2
+                    )
+                    if any(bound_id != session_id for bound_id, _ in bound):
+                        raise OmnigentError(
+                            "Close chats sharing this runner before changing accounts",
+                            code=ErrorCode.CONFLICT,
+                        )
+                await require_same_binding(conv)
+
+                def persist_selection() -> None:
+                    # The next turn must resolve a new runner on the same host.
+                    if conv.runner_id is not None:
+                        conversation_store.clear_runner_id(session_id)
+                    if body.harness_account_id is None:
+                        conversation_store.delete_label(session_id, HARNESS_ACCOUNT_LABEL)
+                    else:
+                        conversation_store.set_labels(
+                            session_id, {HARNESS_ACCOUNT_LABEL: body.harness_account_id}
+                        )
+
+                persist = asyncio.create_task(retire_runner_and_save())
+                try:
+                    await asyncio.shield(persist)
+                except asyncio.CancelledError:
+                    await persist
+                    raise
+                return body
+            finally:
+                account_switches.pop(session_id, None)
 
     # ── GET /sessions ───────────────────────────────────────────
 
@@ -3453,13 +3702,17 @@ def register_core_routes(
         try:
             # A live effort/model change must read the settings its predecessor confirmed
             # or restored; otherwise a refusal can restore a value Codex never applied.
-            if not body.silent and {"reasoning_effort", "model_override"} & body.model_fields_set:
-                live_change = _live_settings_change(session_id)
-                async with live_change.lock:
-                    return await _update_session(
-                        request, session_id, body, include_usage, live_change
-                    )
-            return await _update_session(request, session_id, body, include_usage)
+            with contextlib.ExitStack() as in_flight:
+                if (
+                    not body.silent
+                    and {"reasoning_effort", "model_override"} & body.model_fields_set
+                ):
+                    live_change = _live_settings_change(session_id)
+                    async with live_change.lock:
+                        return await _update_session(
+                            request, session_id, body, include_usage, in_flight, live_change
+                        )
+                return await _update_session(request, session_id, body, include_usage, in_flight)
         finally:
             # Even a partly applied PATCH may have moved the row or its stream scope.
             if {"runner_id", "share_workspace_files"} & body.model_fields_set:
@@ -3538,6 +3791,7 @@ def register_core_routes(
         session_id: str,
         body: UpdateSessionRequest,
         include_usage: bool,
+        in_flight: contextlib.ExitStack,
         live_change: _LiveSettingsChange | None = None,
     ) -> SessionResponse:
         """Apply the PATCH that :func:`update_session` documents."""
@@ -3605,6 +3859,10 @@ def register_core_routes(
                     f"To fork this session instead, run: omnigent run --fork {session_id}",
                     code=ErrorCode.FORBIDDEN,
                 )
+        if body.runner_id is not None or body.archived is not None:
+            from omnigent.server.routes._sessions.orchestration import _mark_dispatch_in_flight
+
+            in_flight.enter_context(_mark_dispatch_in_flight(session_id))
         if body.labels:
             _reject_server_reserved_label_seed(body.labels)
             # Advisor-owned cost_control.* labels are written only by the
@@ -3815,15 +4073,27 @@ def register_core_routes(
             raise _session_not_found()
         if body.model_fields_set & {
             "runner_id",
-            "agent_id",
-            "harness_override",
             "model_override",
             "reasoning_effort",
             "terminal_launch_args",
         }:
+            from omnigent.server.session_harness_accounts import (
+                require_harness_account_idle_transition,
+                selected_harness_account,
+            )
             from omnigent.server.workspace_transition import require_workspace_ready
 
             require_workspace_ready(session_id, conv)
+            require_harness_account_idle_transition(session_id)
+            if (
+                body.runner_id is not None
+                and body.runner_id.strip() != conv.runner_id
+                and selected_harness_account(conv.labels) is not None
+            ):
+                raise OmnigentError(
+                    "Resume the chat on its configured account or select the host default first",
+                    code=ErrorCode.CONFLICT,
+                )
         previous_runner_id = conv.runner_id
         if body.runner_id is not None:
             # Empty string is the clear sentinel (None = leave unchanged);
@@ -4724,8 +4994,9 @@ def register_core_routes(
         # freshly chosen mode. Only on an explicit pick: an untouched picker
         # sends no launch args and the label carries over as before.
         from omnigent.harnesses.codex_native.side_chat import TERMINAL_ONLY_SIDE_CHAT_LABEL
+        from omnigent.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
 
-        dropped_label_keys_set: set[str] = set(SUBCHAT_LABEL_KEYS)
+        dropped_label_keys_set: set[str] = {*SUBCHAT_LABEL_KEYS, HARNESS_ACCOUNT_LABEL}
         if TERMINAL_ONLY_SIDE_CHAT_LABEL in source.labels:
             dropped_label_keys_set.add(TERMINAL_ONLY_SIDE_CHAT_LABEL)
         if launch_args_set:

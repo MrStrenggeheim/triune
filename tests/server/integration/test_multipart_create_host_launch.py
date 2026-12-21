@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Integration tests for the multipart ``POST /v1/sessions`` external-host path.
 
@@ -30,15 +31,19 @@ import pytest_asyncio
 from fastapi import FastAPI
 
 from omnigent.host.frames import (
+    CAP_HARNESS_ACCOUNTS,
     HostHelloFrame,
     HostLaunchRunnerFrame,
     HostStatFrame,
+    HostTerminalRequestFrame,
+    HostTerminalResultFrame,
     decode_host_frame,
 )
 from omnigent.runtime.agent_cache import AgentCache
 from omnigent.server.app import create_app
 from omnigent.server.auth import RESERVED_USER_LOCAL
 from omnigent.server.host_registry import HostConnection
+from omnigent.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
 from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
 from omnigent.stores.artifact_store.local import LocalArtifactStore
 from omnigent.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
@@ -54,6 +59,53 @@ pytestmark = pytest.mark.asyncio
 
 _HOST_ID = "7a2b1c9dfe310a4bb2cc56d1a0e47b3c"
 _WORKSPACE = "/Users/alice/projects/bundled"
+_ACCOUNT_ID = "a" * 32
+
+
+async def test_named_account_for_bundle_and_json_create(
+    app: FastAPI,
+    conv_store: SqlAlchemyConversationStore,
+    register_host: RegisterHost,
+) -> None:
+    captured = register_host(account_signed_in=True)
+    app.state.host_store.update_harness_readiness(_HOST_ID, {"codex-native": "needs-auth"})
+    bundle = build_agent_bundle(
+        name="profile-test-agent",
+        executor={"type": "omnigent", "config": {"harness": "codex-native"}},
+        include_llm=False,
+    )
+    metadata = {"host_id": _HOST_ID, "workspace": _WORKSPACE, "harness_account_id": _ACCOUNT_ID}
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        bundled = await client.post(
+            "/v1/sessions",
+            data={"metadata": json.dumps(metadata)},
+            files={"bundle": ("agent.tar.gz", bundle, "application/gzip")},
+        )
+        assert bundled.status_code == 201, bundled.text
+        agent_id = bundled.json()["agent_id"]
+        created = await client.post("/v1/sessions", json={**metadata, "agent_id": agent_id})
+        assert created.status_code == 201, created.text
+        assert HARNESS_ACCOUNT_LABEL not in created.json().get("labels", {})
+        account_check = {"action": "check", "harness": "codex-native", "account_id": _ACCOUNT_ID}
+        assert [frame.params for frame in captured.account_checks] == [account_check] * 4
+
+        captured.account_signed_in = False
+        unsigned_bundle = await client.post(
+            "/v1/sessions",
+            data={"metadata": json.dumps(metadata)},
+            files={"bundle": ("agent.tar.gz", bundle, "application/gzip")},
+        )
+        unsigned_json = await client.post("/v1/sessions", json={**metadata, "agent_id": agent_id})
+        assert unsigned_bundle.status_code == unsigned_json.status_code == 409
+
+    session_ids = [bundled.json()["session_id"], created.json()["id"]]
+    for session_id in session_ids:
+        conv = conv_store.get_conversation(session_id)
+        assert conv is not None and conv.labels[HARNESS_ACCOUNT_LABEL] == _ACCOUNT_ID
+    assert [frame.harness_account_id for frame in captured.launch] == [_ACCOUNT_ID, _ACCOUNT_ID]
+    assert [frame.params for frame in captured.account_checks] == [account_check] * 6
 
 
 @pytest.fixture()
@@ -120,6 +172,8 @@ class _HostCapture:
 
     stats: list[HostStatFrame] = field(default_factory=list)
     launch: list[HostLaunchRunnerFrame] = field(default_factory=list)
+    account_checks: list[HostTerminalRequestFrame] = field(default_factory=list)
+    account_signed_in: bool | None = None
 
 
 # register(*, launch_status=) -> _HostCapture
@@ -147,26 +201,43 @@ async def register_host(
     """
     conns: list[HostConnection] = []
 
-    def _register(*, launch_status: str = "launched") -> _HostCapture:
+    def _register(
+        *, launch_status: str = "launched", account_signed_in: bool | None = None
+    ) -> _HostCapture:
         HostStore(db_uri).upsert_on_connect(_HOST_ID, "bundle-host", RESERVED_USER_LOCAL)
         conn = app.state.host_registry.register(
             host_id=_HOST_ID,
             ws=_FakeWebSocket(),  # type: ignore[arg-type] — duck-typed
             hello=HostHelloFrame(
-                version="0.1.0-test", frame_protocol_version=1, name="bundle-host"
+                version="0.1.0-test",
+                frame_protocol_version=1,
+                name="bundle-host",
+                capabilities=[CAP_HARNESS_ACCOUNTS] if account_signed_in is not None else [],
             ),
             owner=RESERVED_USER_LOCAL,
         )
-        cap = _HostCapture()
+        cap = _HostCapture(account_signed_in=account_signed_in)
 
         async def _drain() -> None:
-            """Answer stat/launch frames; capture them."""
+            """Answer stat, account check, and launch frames."""
             while True:
                 frame_text = await conn.outbound_queue.get()
                 if frame_text is None:
                     return
                 frame = decode_host_frame(frame_text.data)
-                if isinstance(frame, HostStatFrame):
+                if isinstance(frame, HostTerminalRequestFrame) and frame.op == "harness_accounts":
+                    cap.account_checks.append(frame)
+                    fut = conn.pending_terminals.get(frame.request_id)
+                    if fut is not None and not fut.done():
+                        fut.set_result(
+                            HostTerminalResultFrame(
+                                frame.request_id,
+                                {},
+                                error=None if cap.account_signed_in else "Not signed in",
+                                error_status=409,
+                            )
+                        )
+                elif isinstance(frame, HostStatFrame):
                     cap.stats.append(frame)
                     fut = conn.pending_stats.pop(frame.request_id, None)
                     if fut is not None and not fut.done():

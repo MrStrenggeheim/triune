@@ -1927,6 +1927,8 @@ async def _ensure_local_codex_resume_rollout(
     codex_path: str | None,
     model: str | None = None,
     terminal_launch_args: Sequence[str] | None = None,
+    require_committed_history: bool = False,
+    committed_items: list[_JsonObject] | None = None,
 ) -> Path:
     """
     Refresh Codex's local rollout JSONL for cold resume.
@@ -1966,6 +1968,8 @@ async def _ensure_local_codex_resume_rollout(
         must not cost the carried history.
     :param terminal_launch_args: Persisted Codex approval/sandbox launch args.
     :param model: Target model for synthesized turn contexts and replay budgeting.
+    :param require_committed_history: Rebuild from server items and skip local dead letters.
+    :param committed_items: Server history already fetched for this account launch.
     :returns: Path to the refreshed rollout, or to a valid local fallback when
         server history is temporarily unavailable.
     :raises click.ClickException: If Omnigent history cannot be fetched and no
@@ -1977,10 +1981,17 @@ async def _ensure_local_codex_resume_rollout(
             f"Cannot resume Codex session {session_id!r}: persisted thread id "
             f"{external_session_id!r} is not a safe Codex rollout id."
         )
-    await _replay_dead_letters_before_resume(client, codex_home.parent)
+    if not require_committed_history:
+        await _replay_dead_letters_before_resume(client, codex_home.parent)
     try:
-        items = await _fetch_all_session_items_for_codex_resume(client, session_id)
+        items = (
+            committed_items
+            if committed_items is not None
+            else await _fetch_all_session_items_for_codex_resume(client, session_id)
+        )
     except _CodexResumeHistoryUnavailableError:
+        if require_committed_history:
+            raise
         existing = _find_codex_rollout(codex_home, external_session_id)
         if existing is not None and _is_resumable_codex_rollout(
             existing, external_session_id=external_session_id
@@ -2014,8 +2025,12 @@ async def _ensure_local_codex_resume_rollout(
     # rebuilt thread can open local cached copies, as on a live turn.
     items = await resolve_session_item_file_references(client, session_id=session_id, items=items)
     items = _codex_items_with_attachment_references(items, bridge_dir=codex_home.parent)
-    if target.is_file() and await asyncio.to_thread(
-        can_reuse, target, session_id=session_id, items=raw_items, scope=scope
+    if (
+        not require_committed_history
+        and target.is_file()
+        and await asyncio.to_thread(
+            can_reuse, target, session_id=session_id, items=raw_items, scope=scope
+        )
     ):
         _logger.info(
             "Reusing verified Codex rollout: session=%s thread=%s", session_id, external_session_id
@@ -2039,6 +2054,8 @@ async def _ensure_local_codex_resume_rollout(
         cli_version=cli_version or "0.0.0",
         terminal_launch_args=terminal_launch_args,
     )
+    if require_committed_history and len(records) == 1:
+        raise click.ClickException("Could not rebuild committed Codex history")
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     tmp: Path | None = None
     try:

@@ -10,7 +10,15 @@ from dataclasses import dataclass, field
 import pytest
 
 from omnigent.db.db_models import workspace_scope
-from omnigent.host.frames import CAP_CODEX_SIDE_CHAT, HostHelloFrame
+from omnigent.host.frames import (
+    CAP_CODEX_SIDE_CHAT,
+    CAP_HARNESS_ACCOUNTS,
+    HOST_CAPABILITIES,
+    HostHelloFrame,
+    HostLaunchRunnerFrame,
+    decode_host_frame,
+    encode_host_frame,
+)
 from omnigent.server.host_registry import HostRegistry, RunnerExitReports
 
 
@@ -95,6 +103,22 @@ def test_host_supports_codex_side_chat_by_capability() -> None:
     assert registry.host_supports_codex_side_chat("host_old") is False
     # Fail-open: an unknown/offline host isn't declared too old.
     assert registry.host_supports_codex_side_chat("host_absent") is True
+
+
+def test_harness_account_launch_frame_preserves_legacy_wire() -> None:
+    assert CAP_HARNESS_ACCOUNTS in HOST_CAPABILITIES
+    default = HostLaunchRunnerFrame("request", "fixture-binding", "/fixture")
+    default_wire = encode_host_frame(default)
+    assert "harness_account_id" not in default_wire
+    assert decode_host_frame(default_wire) == default
+
+    selected = HostLaunchRunnerFrame(
+        "request", "fixture-binding", "/fixture", harness_account_id="a" * 32
+    )
+    wire = encode_host_frame(selected)
+    assert decode_host_frame(wire) == selected
+    with pytest.raises(ValueError, match="invalid harness_account_id"):
+        decode_host_frame(wire.replace("a" * 32, "../profile"))
 
 
 def test_interactive_shells_survive_disconnect() -> None:

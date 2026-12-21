@@ -13,10 +13,12 @@ const TerminalView = lazy(() =>
 export function HarnessLogin({
   hostId,
   slug,
+  accountId,
   onExit,
 }: {
   hostId: string;
   slug: string;
+  accountId?: string;
   onExit: (completed: boolean) => void;
 }) {
   return (
@@ -31,9 +33,9 @@ export function HarnessLogin({
       <div className="flex h-[min(26rem,50dvh)] min-h-0 overflow-hidden rounded-lg border border-border">
         <Suspense fallback={<OperationStatus>Opening sign-in…</OperationStatus>}>
           <TerminalView
-            signIn={{ hostId, harness: slug }}
+            signIn={{ hostId, harness: slug, accountId }}
             sessionId=""
-            terminalId={`${slug}-sign-in`}
+            terminalId={accountId ? `${slug}-sign-in-${accountId}` : `${slug}-sign-in`}
             onStateChange={(state) => {
               // tmux can report "terminal gone" after the login process exits.
               if (state?.kind === "closed") {

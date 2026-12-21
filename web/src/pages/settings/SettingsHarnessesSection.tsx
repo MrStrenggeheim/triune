@@ -53,6 +53,7 @@ import {
   useInstallingHarnesses,
   type Host,
 } from "@/hooks/useHosts";
+import { supportsHarnessAccounts } from "@/hooks/useHarnessAccounts";
 import { ApiError } from "@/lib/sessionsApi";
 import { INVENTORY_HARNESS_IDS } from "@/hooks/useHarnessInventory";
 import { BRAND_HARNESSES } from "@/components/onboarding/harnessBrand";
@@ -86,6 +87,7 @@ import {
   type HarnessFixMode,
   type HarnessFixResult,
 } from "./HarnessFixDialog";
+import { HarnessAccountsSettings } from "./HarnessAccountsSettings";
 import { useSettingsRoute } from "../../shell/settingsNav";
 
 interface HarnessEntry {
@@ -1051,6 +1053,14 @@ function HarnessDetail({
         showStatus={canSetup}
       />
     ) : null;
+  const accounts =
+    host?.harness_accounts === true && supportsHarnessAccounts(entry.harness) ? (
+      <HarnessAccountsSettings
+        key={`${host.host_id}:${entry.harness}`}
+        host={host}
+        harness={entry.harness}
+      />
+    ) : null;
   const settings = host ? (
     <div className="flex flex-col gap-6">
       <DefaultModelSettings harness={entry.harness} hostId={host.host_id} />
@@ -1058,6 +1068,7 @@ function HarnessDetail({
         <HarnessWarning entry={entry} host={host} reason={status.reason} />
       )}
       {credentialCard}
+      {accounts}
       <StartupSettings host={host} harness={entry.harness} />
     </div>
   ) : null;
@@ -1101,6 +1112,7 @@ function HarnessDetail({
             Set up {entry.name} on {host.name} to manage its MCP servers, skills, and plugins.
           </p>
         )}
+        {accounts}
       </div>
     </>
   );

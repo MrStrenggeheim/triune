@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   moveToProject: vi.fn(),
   archive: vi.fn(),
   deleteConversation: vi.fn(),
+  stopSession: vi.fn(),
   markUnread: vi.fn(),
   fork: vi.fn(),
   exportTranscript: vi.fn(),
@@ -56,6 +57,7 @@ vi.mock("@/hooks/useConversations", async (importOriginal) => {
       mutate: mocks.deleteConversation,
       isPending: false,
     }),
+    useStopSession: () => ({ mutate: mocks.stopSession, isPending: false }),
   };
 });
 
@@ -86,9 +88,11 @@ const CONVERSATION: Conversation = {
   created_at: 1_700_000_000,
   updated_at: 1_700_000_100,
   labels: {},
-  permission_level: 3,
+  permission_level: 4,
   git_branch: "feature/quarterly-planning",
 };
+
+const HOSTED_CONVERSATION = { ...CONVERSATION, host_id: "host-1", runner_id: "runner-1" };
 
 const SECOND_CONVERSATION: Conversation = {
   ...CONVERSATION,
@@ -142,6 +146,65 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("HeaderConversationMenu", () => {
+  it("only stops the runner after confirmation and reports a failed stop", () => {
+    renderMenu({ conversation: HOSTED_CONVERSATION });
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Stop session" }));
+    const dialog = screen.getByRole("dialog", { name: "Stop session?" });
+    expect(dialog).toHaveAccessibleDescription(
+      /including side chats running on it.*histories are kept/i,
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(mocks.stopSession).not.toHaveBeenCalled();
+
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Stop session" }));
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Stop session" }),
+    );
+    expect(mocks.stopSession).toHaveBeenCalledExactlyOnceWith(CONVERSATION.id, {
+      onError: expect.any(Function),
+    });
+    const [, options] = mocks.stopSession.mock.calls[0];
+    options.onError(new Error("Runner unavailable"));
+    expect(toast).toHaveBeenCalledWith(
+      "Couldn't stop the session: Runner unavailable",
+      expect.any(Object),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("dismisses a stop confirmation when the runner is no longer eligible", () => {
+    const { rerender } = renderMenu({ conversation: HOSTED_CONVERSATION });
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Stop session" }));
+    expect(screen.getByRole("dialog")).toBeVisible();
+
+    rerender(menuTree());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    rerender(menuTree({ conversation: HOSTED_CONVERSATION }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(mocks.stopSession).not.toHaveBeenCalled();
+  });
+
+  it("shows a shared hosted session's link and explains its owner-only actions", () => {
+    renderMenu({
+      conversation: { ...HOSTED_CONVERSATION, permission_level: 3 },
+      canShare: false,
+    });
+    openMenu();
+
+    expect(screen.getByRole("menuitem", { name: "Copy link" })).toBeVisible();
+    expect(screen.getByRole("menuitem", { name: "Share" })).toHaveAccessibleDescription(
+      "Only the session owner can share this session",
+    );
+    const stop = screen.getByRole("menuitem", { name: "Stop session" });
+    expect(stop).toHaveAccessibleDescription("Only the session owner can stop this session");
+    fireEvent.click(stop);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(mocks.stopSession).not.toHaveBeenCalled();
+  });
+
   it("keeps an unsupported Fork visible without opening its dialog", () => {
     renderMenu({ forkDisabledReason: "Forking this sandbox session is not supported yet." });
     openMenu();
@@ -170,6 +233,7 @@ describe("HeaderConversationMenu", () => {
     // breadcrumb title (HeaderTitle) and folder tag (HeaderProjectTag) shortcuts.
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent?.trim())).toEqual([
       "Pin",
+      "Copy link",
       "Share",
       "Fork",
       "Export",
@@ -539,6 +603,7 @@ describe("HeaderConversationMenu", () => {
 
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent?.trim())).toEqual([
       "Pin",
+      "Copy link",
       "Share",
       "Fork",
       "Export",
@@ -562,6 +627,7 @@ describe("HeaderConversationMenu", () => {
 
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent?.trim())).toEqual([
       "Pin",
+      "Copy link",
       "Share",
       "Fork",
       "Export",
@@ -692,7 +758,7 @@ describe("HeaderConversationMenu", () => {
 
     expect(screen.getByRole("menuitem", { name: "Unpin" })).toBeInTheDocument();
     const share = screen.getByRole("menuitem", { name: "Share" });
-    expect(share).toHaveAttribute("data-disabled");
-    expect(share).toHaveAttribute("title", "Sharing is unavailable from a local server.");
+    expect(share).toHaveAttribute("aria-disabled", "true");
+    expect(share).toHaveAccessibleDescription("Sharing is unavailable from a local server.");
   });
 });

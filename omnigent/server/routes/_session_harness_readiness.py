@@ -27,6 +27,8 @@ async def validate_create_harness_readiness(
 
     Children on an existing runner use their ancestor's host. Legacy hosts
     without readiness reports remain unknown; host launch checks still apply.
+    A default login's needs-auth report is advisory. Named account launches
+    confirm the selected account separately.
     """
     from omnigent.server.routes._host_launch import resolve_host_owner
 

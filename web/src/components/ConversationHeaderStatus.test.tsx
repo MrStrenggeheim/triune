@@ -4,7 +4,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { harnessAccountObservationKey } from "@/lib/harnessAccountBinding";
 import { authenticatedFetch } from "@/lib/identity";
+import { sessionMetadataAuthority } from "@/lib/sessionsApi";
 import type { ModelUsage } from "@/lib/types";
 import { useChatStore } from "@/store/chatStore";
 import { WorkbenchProvider } from "@/workbench/WorkbenchContext";
@@ -13,6 +15,8 @@ import { ConversationHeaderStatus, ConversationUsageContent } from "./Conversati
 vi.mock("@/lib/identity", () => ({
   authenticatedFetch: vi.fn(),
   getCurrentUserId: () => "header-status-viewer",
+  resolveIdentity: async () => "header-status-viewer",
+  subscribeIdentity: () => () => {},
 }));
 const fetch = vi.mocked(authenticatedFetch);
 const originalRefreshSessionUsage = useChatStore.getState().refreshSessionUsage;
@@ -64,6 +68,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   client.clear();
+  localStorage.clear();
   vi.restoreAllMocks();
   vi.useRealTimers();
   useChatStore.setState({ refreshSessionUsage: originalRefreshSessionUsage });
@@ -91,6 +96,258 @@ it("expires a reported window once at its deadline without assuming a zero balan
   expect(fetch).toHaveBeenCalledTimes(2);
   expect(button).not.toHaveTextContent("%");
 });
+
+it("keeps the confirmed Usage account selected until an idle switch completes", async () => {
+  const accountId = "b".repeat(32);
+  const sessionId = "account-switch-chat";
+  const accountPath = `/v1/sessions/${sessionId}/harness-account`;
+  let binding: string | null = null;
+  let confirm!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    confirm = resolve;
+  });
+  fetch.mockImplementation(async (path, init) => {
+    if (path === "/v1/hosts") {
+      return Response.json({
+        hosts: [
+          {
+            host_id: "host-test",
+            owner: "header-status-viewer",
+            status: "online",
+            harness_accounts: true,
+          },
+        ],
+      });
+    }
+    if (path === "/v1/hosts/host-test/harnesses/codex-native/accounts") {
+      return Response.json({ accounts: [{ id: accountId, name: "Work profile" }] });
+    }
+    if (path === accountPath && init?.method === "PUT") {
+      await pending;
+      binding = JSON.parse(String(init.body)).harness_account_id;
+      return Response.json({ harness_account_id: binding });
+    }
+    if (path === accountPath) return Response.json({ harness_account_id: binding });
+    return Response.json({ data: [], quotas: [{ ...quota, reset_at: null }] });
+  });
+  useChatStore.setState({ conversationId: sessionId, status: "idle", sessionStatus: "running" });
+  render(
+    <ConversationHeaderStatus
+      conversationId={sessionId}
+      permissionLevel={4}
+      harness="codex-native"
+      hostId="host-test"
+    />,
+    { wrapper },
+  );
+  const usageButton = screen.getByRole("button", { name: "Usage" });
+  fireEvent.click(usageButton);
+  const select = await screen.findByRole("combobox", { name: "Account" });
+  expect(select).toHaveTextContent("Default");
+  expect(select).toBeDisabled();
+  act(() => useChatStore.setState({ sessionStatus: "idle" }));
+  await waitFor(() => expect(select).toBeEnabled());
+  fireEvent.keyDown(select, { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("option", { name: "Work profile" }));
+  await waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith(accountPath, expect.objectContaining({ method: "PUT" })),
+  );
+  expect(select).toHaveTextContent("Default");
+  expect(usageButton).not.toHaveTextContent("25%");
+  await act(async () => confirm());
+  await waitFor(() => expect(select).toHaveTextContent("Work profile"));
+  expect(fetch).toHaveBeenCalledWith(
+    accountPath,
+    expect.objectContaining({
+      method: "PUT",
+      body: JSON.stringify({ harness_account_id: accountId }),
+    }),
+  );
+  expect(usageButton).not.toHaveTextContent("25%");
+});
+
+it("clears previous quotas on a switch in another tab and remembers the boundary on reload", async () => {
+  const sessionId = "reopened-account-chat";
+  const accountId = "d".repeat(32);
+  const accountPath = `/v1/sessions/${sessionId}/harness-account`;
+  let binding: string | null = null;
+  let accountReads = 0;
+  fetch.mockImplementation(async (path) => {
+    if (path === "/v1/hosts") {
+      return Response.json({
+        hosts: [
+          {
+            host_id: "host-test",
+            owner: "header-status-viewer",
+            status: "online",
+            harness_accounts: true,
+          },
+        ],
+      });
+    }
+    if (path === "/v1/hosts/host-test/harnesses/codex-native/accounts") {
+      return Response.json({ accounts: [{ id: accountId, name: "Work profile" }] });
+    }
+    if (path === accountPath) {
+      accountReads++;
+      return Response.json({ harness_account_id: binding });
+    }
+    return Response.json({ data: [], quotas: [{ ...quota, reset_at: null }] });
+  });
+  useChatStore.setState({ conversationId: sessionId, status: "idle", sessionStatus: "idle" });
+  const header = (
+    <ConversationHeaderStatus
+      conversationId={sessionId}
+      permissionLevel={4}
+      harness="codex-native"
+      hostId="host-test"
+    />
+  );
+  const view = render(header, { wrapper });
+  const usageButton = screen.getByRole("button", { name: "Usage" });
+  fireEvent.click(usageButton);
+  expect(await screen.findByRole("combobox", { name: "Account" })).toHaveTextContent("Default");
+  fireEvent.keyDown(screen.getByRole("dialog", { name: "Conversation usage" }), { key: "Escape" });
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: "Conversation usage" })).toBeNull(),
+  );
+
+  binding = accountId;
+  const key = harnessAccountObservationKey(sessionMetadataAuthority(), sessionId);
+  const observation = JSON.stringify({ id: accountId, usageAfter: Date.now() / 1000 });
+  act(() => {
+    localStorage.setItem(key, observation);
+    window.dispatchEvent(new StorageEvent("storage", { key, newValue: observation }));
+  });
+  await waitFor(() => expect(usageButton).not.toHaveTextContent("25%"));
+  expect(accountReads).toBe(1);
+  fireEvent.click(usageButton);
+  await waitFor(() =>
+    expect(screen.getByRole("combobox", { name: "Account" })).toHaveTextContent("Work profile"),
+  );
+  expect(accountReads).toBe(2);
+  expect(usageButton).not.toHaveTextContent("25%");
+
+  view.unmount();
+  client.clear();
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(header, { wrapper });
+  await waitFor(() =>
+    expect(
+      fetch.mock.calls.filter(([path]) => path === `/v1/sessions/${sessionId}/runtime-notices`)
+        .length,
+    ).toBeGreaterThan(1),
+  );
+  const reloadedUsage = screen.getByRole("button", { name: "Usage" });
+  expect(reloadedUsage).not.toHaveTextContent("25%");
+  fireEvent.click(reloadedUsage);
+  expect(await screen.findByRole("combobox", { name: "Account" })).toHaveTextContent(
+    "Work profile",
+  );
+  expect(accountReads).toBe(3);
+});
+
+it("explains missing login and keeps the previous account after a failed switch", async () => {
+  const accountId = "b".repeat(32);
+  fetch.mockImplementation(async (path, init) => {
+    if (path === "/v1/hosts") {
+      return Response.json({
+        hosts: [
+          {
+            host_id: "host-test",
+            owner: "header-status-viewer",
+            status: "online",
+            harness_accounts: true,
+          },
+        ],
+      });
+    }
+    if (path === "/v1/hosts/host-test/harnesses/codex-native/accounts") {
+      return Response.json({ accounts: [{ id: accountId, name: "Work profile" }] });
+    }
+    if (path === "/v1/sessions/header-chat/harness-account") {
+      return init?.method === "PUT"
+        ? Response.json(
+            { error: { message: "Sign in to the selected harness account first" } },
+            { status: 409 },
+          )
+        : Response.json({ harness_account_id: null });
+    }
+    return Response.json({ data: [], quotas: [] });
+  });
+  useChatStore.setState({ status: "idle", sessionStatus: "idle" });
+  render(
+    <ConversationHeaderStatus
+      conversationId="header-chat"
+      permissionLevel={4}
+      harness="codex-native"
+      hostId="host-test"
+    />,
+    { wrapper },
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Usage" }));
+  const select = await screen.findByRole("combobox", { name: "Account" });
+  await waitFor(() => expect(select).toBeEnabled());
+  fireEvent.keyDown(select, { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("option", { name: "Work profile" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Settings → Harnesses");
+  await waitFor(() =>
+    expect(screen.getByRole("combobox", { name: "Account" })).toHaveTextContent("Default"),
+  );
+});
+
+it.each([false, true])(
+  "opens Claude Usage without quotas (named profile: %s)",
+  async (hasProfile) => {
+    const profilesPath = "/v1/hosts/host-test/harnesses/claude-native/accounts";
+    fetch.mockImplementation(async (path) => {
+      if (path === "/v1/hosts") {
+        return Response.json({
+          hosts: [
+            {
+              host_id: "host-test",
+              owner: "header-status-viewer",
+              status: "online",
+              harness_accounts: true,
+            },
+          ],
+        });
+      }
+      if (path === profilesPath) {
+        return Response.json({
+          accounts: hasProfile ? [{ id: "c".repeat(32), name: "Work profile" }] : [],
+        });
+      }
+      if (path === "/v1/sessions/header-chat/harness-account") {
+        return Response.json({ harness_account_id: null });
+      }
+      return Response.json({ data: [], quotas: [] });
+    });
+    useChatStore.setState({ status: "idle", sessionStatus: "idle" });
+    render(
+      <ConversationHeaderStatus
+        conversationId="header-chat"
+        permissionLevel={4}
+        harness="claude-native"
+        hostId="host-test"
+      />,
+      { wrapper },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Usage" }));
+    const popup = await screen.findByRole("dialog", { name: "Conversation usage" });
+    await waitFor(() =>
+      expect(fetch.mock.calls.some(([path]) => path === profilesPath)).toBe(true),
+    );
+    expect(within(popup).queryByRole("progressbar")).toBeNull();
+    if (hasProfile) {
+      expect(await within(popup).findByRole("combobox", { name: "Account" })).toHaveTextContent(
+        "Default",
+      );
+    } else {
+      expect(within(popup).queryByText("Account")).toBeNull();
+    }
+  },
+);
 
 it("refreshes only when both busy signals clear in the same conversation", async () => {
   const initial = useChatStore.getState();

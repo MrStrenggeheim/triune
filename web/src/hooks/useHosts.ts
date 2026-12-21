@@ -28,6 +28,8 @@ export interface Host {
   sandbox_provider?: string | null;
   /** One-shot login terminals advertised for this host. */
   login_harnesses?: string[];
+  /** This host supports separate managed CLI sign-in profiles. */
+  harness_accounts?: boolean;
   /** Whether the host supports the Hermes, Devin and Kimi vendor installers. */
   vendor_installers?: boolean;
   /** Exact harness spellings supported by the host's user-local CLI installers. */

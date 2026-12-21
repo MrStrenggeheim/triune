@@ -202,30 +202,34 @@ describe("buildAttachPath", () => {
 });
 
 describe("private sign-in terminal", () => {
-  it("uses only the selected host relay and does not reconnect after an interruption", async () => {
-    vi.spyOn(host, "isHostRoutingEnabled").mockReturnValue(true);
-    vi.mocked(resolveInitialAttachUrl).mockImplementation(async (_direct, relay) => relay);
-    render(
-      <StrictMode>
-        <TerminalView
-          sessionId=""
-          terminalId="codex-sign-in"
-          signIn={{ hostId: "host/1", harness: "codex" }}
-          directAttachUrl="http://localhost:9000"
-        />
-      </StrictMode>,
-    );
-    await waitFor(() => expect(terminalSessionMock.instances).toHaveLength(1));
-    const terminal = terminalSessionMock.instances[0];
-    const url = new URL(terminal.url);
-    expect(url.pathname).toBe("/v1/hosts/host%2F1/harnesses/codex/login");
-    expect(url.searchParams.get("omnigent_slice_key")).toBe("host/1");
-    expect(watchDirectUpgrade).not.toHaveBeenCalled();
-    act(() => terminal.onState({ kind: "closed", code: 1006, reason: "" }));
-    fireEvent(document, new Event("visibilitychange"));
-    expect(screen.queryByTestId("terminal-reconnecting")).toBeNull();
-    expect(resolveInitialAttachUrl).toHaveBeenCalledOnce();
-  });
+  it.each([undefined, "0123456789abcdef0123456789abcdef"])(
+    "uses only the selected host relay for account %s and does not reconnect after an interruption",
+    async (accountId) => {
+      vi.spyOn(host, "isHostRoutingEnabled").mockReturnValue(true);
+      vi.mocked(resolveInitialAttachUrl).mockImplementation(async (_direct, relay) => relay);
+      render(
+        <StrictMode>
+          <TerminalView
+            sessionId=""
+            terminalId="codex-sign-in"
+            signIn={{ hostId: "host/1", harness: "codex", accountId }}
+            directAttachUrl="http://localhost:9000"
+          />
+        </StrictMode>,
+      );
+      await waitFor(() => expect(terminalSessionMock.instances).toHaveLength(1));
+      const terminal = terminalSessionMock.instances[0];
+      const url = new URL(terminal.url);
+      expect(url.pathname).toBe("/v1/hosts/host%2F1/harnesses/codex/login");
+      expect(url.searchParams.get("omnigent_slice_key")).toBe("host/1");
+      expect(url.searchParams.get("account_id")).toBe(accountId ?? null);
+      expect(watchDirectUpgrade).not.toHaveBeenCalled();
+      act(() => terminal.onState({ kind: "closed", code: 1006, reason: "" }));
+      fireEvent(document, new Event("visibilitychange"));
+      expect(screen.queryByTestId("terminal-reconnecting")).toBeNull();
+      expect(resolveInitialAttachUrl).toHaveBeenCalledOnce();
+    },
+  );
 });
 
 describe("workspace terminal attachment", () => {

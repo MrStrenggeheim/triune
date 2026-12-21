@@ -68,9 +68,10 @@ from omnigent.harness_availability import (
     HARNESS_PROBE_FAILED,
     HarnessAvailability,
 )
-from omnigent.host import HOST_FATAL_EXIT_CODE
+from omnigent.host import HOST_FATAL_EXIT_CODE, harness_accounts
 from omnigent.host.daemon_lifecycle import DaemonLifecycleLock
 from omnigent.host.frames import (
+    CAP_HARNESS_ACCOUNTS,
     CAP_MANAGED_CLI_PREFIX,
     HARNESS_NOT_CONFIGURED_ERROR_CODE,
     HOST_CAPABILITIES,
@@ -970,6 +971,8 @@ def _build_runner_env(
         or key.startswith(_RUNNER_ENV_ALLOWLIST_PREFIXES)
         or key in forwarded
     }
+    # This binding belongs exclusively to an authenticated launch frame.
+    env.pop(harness_accounts.ACCOUNT_ENV, None)
     env["RUNNER_SERVER_URL"] = server_url
     env[RUNNER_ID_ENV_VAR] = runner_id
     env[RUNNER_TUNNEL_BINDING_TOKEN_ENV_VAR] = binding_token
@@ -1152,6 +1155,7 @@ class _RunnerHandle:
     session_id: str | None = None
     connect_marker: Path | None = None
     stop_requested: bool = False
+    account_lease: contextlib.ExitStack | None = None
 
 
 @dataclass(frozen=True)
@@ -1920,11 +1924,37 @@ class HostProcess:
                     harness=frame.harness,
                 ),
             )
-            return await self._handle_launch_impl(frame)
+            with contextlib.ExitStack() as account_lease:
+                account_home = None
+                if frame.harness_account_id not in (None, "default"):
+                    harness = frame.harness
+                    if harness is None or harness not in harness_accounts.PROFILE_ENV:
+                        return self._launch_failed(frame, "Unsupported harness account type")
+                    try:
+                        home = account_lease.enter_context(
+                            harness_accounts.use_harness_account(harness, frame.harness_account_id)
+                        )
+                        await self._run_host_subprocess_in_thread(
+                            lambda: harness_accounts.require_account_login(harness, home)
+                        )
+                        account_home = home
+                    except (OSError, ValueError) as exc:
+                        _, message = harness_accounts.account_error_response(exc)
+                        return self._launch_failed(
+                            frame,
+                            message,
+                            error_code=HARNESS_NOT_CONFIGURED_ERROR_CODE,
+                        )
+                return await self._handle_launch_impl(
+                    frame, account_home=account_home, account_lease=account_lease
+                )
 
     async def _handle_launch_impl(
         self,
         frame: HostLaunchRunnerFrame,
+        *,
+        account_home: Path | None,
+        account_lease: contextlib.ExitStack,
     ) -> HostLaunchRunnerResultFrame:
         """Handle a launch_runner request from the server.
 
@@ -1953,7 +1983,11 @@ class HostProcess:
             and frame.inference_config is not None
             and (binding_for_harness(frame.inference_config, frame.harness) is not None)
         )
-        if has_binding:
+        if has_binding and account_home is not None:
+            return self._launch_failed(
+                frame, "A configured inference binding controls this harness"
+            )
+        if has_binding or account_home is not None:
             from omnigent.onboarding.harness_install import required_cli_readiness
 
             assert frame.harness is not None
@@ -2032,6 +2066,11 @@ class HostProcess:
             harness_tmp_parent=self._harness_tmp_parent,
             inference_config=frame.inference_config,
         )
+        if account_home is not None:
+            assert frame.harness is not None and frame.harness_account_id is not None
+            env = harness_accounts.isolated_account_env(env)
+            env[harness_accounts.ACCOUNT_ENV] = frame.harness_account_id
+            env[harness_accounts.PROFILE_ENV[frame.harness]] = str(account_home)
         if frame.inference_config is not None:
             try:
                 inference_path = await asyncio.to_thread(
@@ -2041,7 +2080,10 @@ class HostProcess:
                 )
             except OSError as exc:
                 return self._launch_failed(
-                    frame, f"Cannot install session inference config: {exc}"
+                    frame,
+                    "Could not prepare managed account runner settings"
+                    if account_home is not None
+                    else f"Cannot install session inference config: {exc}",
                 )
             env["OMNIGENT_INFERENCE_CONFIG"] = str(inference_path)
         # The runner serves one primary session (plus any co-located subagents);
@@ -2083,7 +2125,9 @@ class HostProcess:
                 proc, log_path = await asyncio.shield(spawn)
             except asyncio.CancelledError:
                 task = asyncio.create_task(
-                    self._stop_abandoned_spawn(spawn),
+                    self._stop_abandoned_spawn(
+                        spawn, account_lease.pop_all() if account_home is not None else None
+                    ),
                     name="host-stop-abandoned-runner-spawn",
                 )
                 self._runner_stop_tasks.add(task)
@@ -2092,7 +2136,9 @@ class HostProcess:
             except OSError as exc:
                 return self._launch_failed(
                     frame,
-                    f"failed to spawn runner: {exc}",
+                    "Could not start the managed account runner"
+                    if account_home is not None
+                    else f"failed to spawn runner: {exc}",
                 )
         # A runner now exists and may connect on its own.
         self._spawned_launch_requests.add(frame.request_id)
@@ -2101,7 +2147,11 @@ class HostProcess:
             # The runner died before Popen returned — its actual error
             # is in the captured log, so ship the tail with the result
             # instead of making the user go find the file on the host.
-            error = _runner_exit_error(proc.returncode, log_path)
+            error = (
+                f"Managed account runner exited before connecting (code {proc.returncode})"
+                if account_home is not None
+                else _runner_exit_error(proc.returncode, log_path)
+            )
             self._trigger_maintenance("runner_launch_failed")
             # The returned result retains the diagnostic tail, while
             # _launch_failed limits the host lifecycle line to its first line.
@@ -2140,6 +2190,7 @@ class HostProcess:
             log_path=log_path,
             session_id=frame.session_id or None,
             connect_marker=_connect_marker_path(log_path),
+            account_lease=account_lease.pop_all() if account_home is not None else None,
         )
         watcher = asyncio.create_task(self._watch_runner(runner_id))
         self._watcher_tasks.add(watcher)
@@ -2320,6 +2371,7 @@ class HostProcess:
     async def _stop_abandoned_spawn(
         self,
         spawn: asyncio.Future[tuple[subprocess.Popen[bytes] | ZygoteRunnerProc, Path]],
+        account_lease: contextlib.ExitStack | None = None,
     ) -> None:
         """Tear down a runner whose launch was cancelled before registration.
 
@@ -2331,24 +2383,21 @@ class HostProcess:
 
         :param spawn: The retained spawn future.
         """
-        try:
-            proc, _log_path = await asyncio.shield(spawn)
-        except asyncio.CancelledError:
-            raise
-        except Exception:  # noqa: BLE001 — a failed spawn created nothing to stop
-            return
-        _logger.warning(
-            "Launch cancelled after runner spawn (pid=%s); terminating the orphan",
-            proc.pid,
-        )
-        try:
-            await self._stop_runner_and_trigger(proc, "runner_spawn_abandoned")
-        except Exception:  # detached cleanup must be observed
+        with account_lease or contextlib.nullcontext():
+            try:
+                proc, _log_path = await asyncio.shield(spawn)
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001 — a failed spawn created nothing to stop
+                return
             _logger.warning(
-                "Failed to stop abandoned runner pid=%s",
+                "Launch cancelled after runner spawn (pid=%s); terminating the orphan",
                 proc.pid,
-                exc_info=True,
             )
+            try:
+                await self._stop_runner_and_trigger(proc, "runner_spawn_abandoned")
+            except Exception:  # detached cleanup must be observed
+                _logger.warning("Failed to stop abandoned runner pid=%s", proc.pid, exc_info=True)
 
     async def _handle_stop(
         self,
@@ -2374,6 +2423,8 @@ class HostProcess:
         # zygote-forked one — run them off the loop so a wedged zygote can't
         # freeze the daemon's control handler.
         await self._stop_runner_and_trigger(handle.proc, "runner_stopped")
+        if handle.account_lease is not None:
+            handle.account_lease.close()
         _logger.info("Stopped runner %s", frame.runner_id)
         print(
             f"  ↓ Runner stopped: {frame.runner_id}",
@@ -2405,6 +2456,8 @@ class HostProcess:
         async def _stop_and_log() -> None:
             try:
                 await self._stop_runner_and_trigger(handle.proc, "runner_superseded")
+                if handle.account_lease is not None:
+                    handle.account_lease.close()
                 _logger.info(
                     "Stopped superseded runner %s for session %s",
                     runner_id,
@@ -2553,6 +2606,8 @@ class HostProcess:
         # loop to avoid freezing the daemon on the enabled path.
         while await asyncio.to_thread(handle.proc.poll) is None:
             await asyncio.sleep(_RUNNER_WATCH_INTERVAL_S)
+        if handle.account_lease is not None:
+            handle.account_lease.close()
         if self._runners.get(runner_id) is not handle:
             # _handle_stop (or _cleanup_runners) removed it first —
             # an intentional termination, not a crash to report.
@@ -2571,14 +2626,22 @@ class HostProcess:
                 _logger.info("Runner %s exited cleanly (code 0); no crash report", runner_id)
                 return
             # Pre-connect code 0 is a failed launch; send its cause to the server.
-            error = _runner_exit_error(handle.proc.returncode, handle.log_path)
+            error = (
+                "Managed account runner exited before connecting"
+                if handle.account_lease is not None
+                else _runner_exit_error(handle.proc.returncode, handle.log_path)
+            )
             _logger.info(
                 "Runner %s exited cleanly (code 0) before connecting; reporting exit",
                 runner_id,
             )
             await self._report_runner_exit(runner_id, error, had_connected=had_connected)
             return
-        error = _runner_exit_error(handle.proc.returncode, handle.log_path)
+        error = (
+            f"Managed account runner exited (code {handle.proc.returncode})"
+            if handle.account_lease is not None
+            else _runner_exit_error(handle.proc.returncode, handle.log_path)
+        )
         # A credential refusal before connecting needs renewed sign-in.
         # Other exits remain runner faults; the log tail carries the cause.
         auth_rejected = (
@@ -4688,6 +4751,10 @@ class HostProcess:
                 handle.proc.wait(timeout=5.0)
             except subprocess.TimeoutExpired:
                 handle.proc.kill()
+                if handle.account_lease is not None:
+                    handle.proc.wait(timeout=5.0)
+            if handle.account_lease is not None:
+                handle.account_lease.close()
         self._runners.clear()
 
     async def _connect_and_serve(self) -> None:
@@ -5025,6 +5092,9 @@ class HostProcess:
             for binary in sorted(set(MANAGED_HARNESS_BINARIES.values()))
             if supports_managed_cli(binary)
         ]
+        capabilities = [*HOST_CAPABILITIES, *supported]
+        if not harness_accounts.supports_harness_accounts():
+            capabilities.remove(CAP_HARNESS_ACCOUNTS)
         hello = HostHelloFrame(
             version=VERSION,
             frame_protocol_version=1,
@@ -5035,7 +5105,7 @@ class HostProcess:
             interactive_shells=self._interactive_shells,
             telemetry_opt_out=_tel_opt_out,
             installation_id=_tel_install_id,
-            capabilities=[*HOST_CAPABILITIES, *supported],
+            capabilities=capabilities,
             connection_id=connection_id,
             os=platform.system() or None,
             arch=platform.machine() or None,
@@ -5286,6 +5356,34 @@ class HostProcess:
         with telemetry.consume_frame_span(kind, carrier):
             await self._dispatch_host_frame(ws, frame)
 
+    @staticmethod
+    def _harness_account_request(frame: HostTerminalRequestFrame) -> dict[str, object]:
+        params = frame.params
+        if set(params) - {"action", "harness", "name", "account_id"}:
+            raise ValueError("Invalid harness account parameters")
+        harness = params.get("harness")
+        action = params.get("action")
+        if not isinstance(harness, str) or harness not in harness_accounts.PROFILE_ENV:
+            raise ValueError("Unsupported harness account type")
+        if action == "list":
+            return {"accounts": harness_accounts.list_harness_accounts(harness)}
+        if action == "create":
+            name = params.get("name")
+            if not isinstance(name, str):
+                raise ValueError("Enter a harness account name")
+            return dict(harness_accounts.create_harness_account(harness, name))
+        if action not in ("remove", "check"):
+            raise ValueError("Unsupported harness account operation")
+        account_id = params.get("account_id")
+        if not isinstance(account_id, str):
+            raise ValueError("Invalid harness account ID")
+        if action == "remove":
+            harness_accounts.remove_harness_account(harness, account_id)
+        else:
+            with harness_accounts.use_harness_account(harness, account_id) as home:
+                harness_accounts.require_account_login(harness, home)
+        return {}
+
     async def _dispatch_host_frame(
         self,
         ws: websockets.asyncio.client.ClientConnection,
@@ -5317,16 +5415,26 @@ class HostProcess:
                 async with self._runner_lifecycle_lock:
                     launch_result = await self._handle_launch(frame)
             except Exception as exc:  # noqa: BLE001 — a pre-spawn fault still owes a result
-                launch_fault = exc
+                named_account = frame.harness_account_id not in (None, "default")
+                launch_fault = (
+                    RuntimeError("Host could not launch the managed account runner")
+                    if named_account
+                    else exc
+                )
                 # Do not report failure after spawn: servers may terminate the
                 # launch or revoke its binding before the runner connects.
                 # Before the spawn no runner can connect, and staying silent
                 # would make the server wait out its result timeout as if the
                 # host were merely slow.
                 if frame.request_id not in self._spawned_launch_requests:
+                    message = (
+                        "Host could not launch the managed account runner"
+                        if named_account
+                        else f"host failed to handle the launch request: {exc}"
+                    )
                     launch_result = self._launch_failed(
                         frame,
-                        f"host failed to handle the launch request: {exc}",
+                        message,
                         error_code=LAUNCH_HANDLER_FAILED_ERROR_CODE,
                     )
             finally:
@@ -5410,6 +5518,7 @@ class HostProcess:
 
             if frame.op in {"claude_login", "harness_login"}:
                 slug = "claude" if frame.op == "claude_login" else frame.params.get("harness")
+                account_id = frame.params.get("account_id")
                 channel_id = frame.params.get("channel_id")
                 if not isinstance(channel_id, str) or not re.fullmatch(
                     r"[0-9a-f]{32}", channel_id
@@ -5427,8 +5536,14 @@ class HostProcess:
                 try:
                     if not isinstance(slug, str):
                         raise ValueError("Missing sign-in harness")
+                    if account_id is not None and not isinstance(account_id, str):
+                        raise ValueError("Invalid harness account ID")
                     await self._workbench_terminals.attach_harness_login(
-                        slug, channel_id, send_terminal_stream, started
+                        slug,
+                        channel_id,
+                        send_terminal_stream,
+                        started,
+                        **({"account_id": account_id} if account_id is not None else {}),
                     )
                 except Exception as exc:  # noqa: BLE001
                     if acknowledged:
@@ -5437,6 +5552,12 @@ class HostProcess:
                                 channel_id, "close", "Sign-in terminal unavailable", 1011
                             )
                         )
+                    elif account_id is not None:
+                        status, message = harness_accounts.account_error_response(exc)
+                        result = HostTerminalResultFrame(
+                            frame.request_id, error=message, error_status=status
+                        )
+                        await self._send_text(ws, encode_host_frame(result))
                     else:
                         message = (
                             str(exc)
@@ -5447,6 +5568,19 @@ class HostProcess:
                             frame.request_id, error=message, error_status=409
                         )
                         await self._send_text(ws, encode_host_frame(result))
+                return
+            if frame.op == "harness_accounts":
+                try:
+                    payload = await self._run_host_subprocess_in_thread(
+                        lambda: self._harness_account_request(frame)
+                    )
+                    result = HostTerminalResultFrame(frame.request_id, payload)
+                except Exception as exc:  # noqa: BLE001 — reply without exposing host details
+                    status, message = harness_accounts.account_error_response(exc)
+                    result = HostTerminalResultFrame(
+                        frame.request_id, error=message, error_status=status
+                    )
+                await self._send_text(ws, encode_host_frame(result))
                 return
             try:
                 payload = await self._workbench_terminals.request(frame)

@@ -30,10 +30,12 @@ from omnigent.server.runtime_notices import (
     save_runtime_notice,
 )
 from omnigent.server.schemas import RuntimeQuota
+from omnigent.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
 from omnigent.stores.conversation_store import ConversationStore
 from omnigent.stores.permission_store import PermissionStore
 
 _MAX_SESSIONS = 512
+_Profile = tuple[str | None, str] | None
 
 
 def _routing_key(observation: dict[str, Any]) -> str | None:
@@ -64,6 +66,7 @@ class _Binding:
     scope: str
     sequence: int
     windows: list[RuntimeQuota]
+    profile: _Profile
 
     def matches(self, conv: Conversation) -> bool:
         entry = conv.runtime_notice_state.get("codex", {})
@@ -119,6 +122,18 @@ class RuntimeQuotaSharing:
         self._sessions: OrderedDict[tuple[int, str], str] = OrderedDict()
         self._groups: dict[str, _Group] = {}
 
+    def _profile(self, conv: Conversation) -> _Profile:
+        account_id = conv.labels.get(HARNESS_ACCOUNT_LABEL)
+        if account_id is not None:
+            return (conv.host_id, account_id)
+        if conv.runner_id and conv.root_conversation_id not in {None, conv.id}:
+            root = self.store.get_conversation(conv.root_conversation_id)
+            if root is not None and root.runner_id == conv.runner_id:
+                account_id = root.labels.get(HARNESS_ACCOUNT_LABEL)
+                if account_id is not None:
+                    return (root.host_id, account_id)
+        return None
+
     def _owners(self, conversations: list[Conversation]) -> dict[str, str]:
         if self.mode == "none":
             return {}
@@ -165,7 +180,12 @@ class RuntimeQuotaSharing:
         targets = set()
         for sid, peer in peers.items():
             owner, binding = candidates[sid]
-            if sid in owners and keys[owners[sid]] == owner and binding.matches(peer):
+            if (
+                sid in owners
+                and keys[owners[sid]] == owner
+                and binding.matches(peer)
+                and binding.profile == self._profile(peer)
+            ):
                 targets.add(sid)
         return targets
 
@@ -192,11 +212,12 @@ class RuntimeQuotaSharing:
                 owner = self._owners([conv]).get(session_id)
                 if user_id is None or user_id == owner:
                     owner_key = self._owner_key(owner)
-            candidates = self._record(conv, owner_key, routing)
+            profile = self._profile(conv) if owner_key else None
+            candidates = self._record(conv, owner_key, routing, profile)
         return {session_id, *self._active_peers(candidates)}
 
     def _record(
-        self, conv: Conversation, owner_key: str | None, routing: str | None
+        self, conv: Conversation, owner_key: str | None, routing: str | None, profile: _Profile
     ) -> dict[str, tuple[str, _Binding]]:
         session_id = conv.id
         key = (current_workspace_id(), session_id)
@@ -208,7 +229,7 @@ class RuntimeQuotaSharing:
                 del self._groups[previous].members[session_id]
                 changed.add(previous)
             if owner_key:
-                group_key = _digest([owner_key, routing])
+                group_key = _digest([owner_key, routing, profile])
                 group = self._groups.setdefault(group_key, _Group(owner_key))
                 windows = [
                     q
@@ -216,7 +237,9 @@ class RuntimeQuotaSharing:
                     if q.provider == "codex"
                     and (q.used_percent is not None or q.reset_at is not None)
                 ]
-                group.members[session_id] = _Binding(entry["scope"], entry["sequence"], windows)
+                group.members[session_id] = _Binding(
+                    entry["scope"], entry["sequence"], windows, profile
+                )
                 self._sessions[key] = group_key
                 changed.add(group_key)
             if len(self._sessions) > _MAX_SESSIONS:
@@ -244,6 +267,21 @@ class RuntimeQuotaSharing:
                     )
             return candidates
 
+    def _eligible_peers(
+        self, conv: Conversation, user_id: str, sources: dict[str, _Binding]
+    ) -> dict[str, Conversation] | None:
+        peers = self.store.get_conversations(list(sources))
+        owners = self._owners([conv, *peers.values()])
+        if owners.get(conv.id) != user_id:
+            return None
+        return {
+            sid: peer
+            for sid, peer in peers.items()
+            if owners.get(sid) == user_id
+            and sources[sid].matches(peer)
+            and sources[sid].profile == self._profile(peer)
+        }
+
     def quotas(self, conv: Conversation, user_id: str | None) -> list[RuntimeQuota]:
         local = runtime_quotas(conv)
         with self._lock:
@@ -260,18 +298,37 @@ class RuntimeQuotaSharing:
             if not sources:
                 return local
             latest = group.latest
+            members = group.members.copy()
         with shared_read_scope():
-            if self._owner_key(user_id, reading=True) != group.owner:
+            owner_key = self._owner_key(user_id, reading=True)
+            if owner_key != group.owner or target.profile != self._profile(conv):
                 return local
-            peers = self.store.get_conversations(list(sources))
-            owners = self._owners([conv, *peers.values()])
-            if owners.get(conv.id) != user_id:
+            peers = self._eligible_peers(conv, user_id, sources)
+            if peers is None:
                 return local
+            if len(peers) != len(sources):
+                # The indexed donor can retire before its next observation.
+                # Re-select each window and reset cycle from eligible members.
+                peers = self._eligible_peers(
+                    conv,
+                    user_id,
+                    {sid: binding for sid, binding in members.items() if sid != conv.id},
+                )
+                if not peers:
+                    return local
+                eligible = _Group(
+                    group.owner,
+                    {
+                        sid: binding
+                        for sid, binding in members.items()
+                        if sid == conv.id or sid in peers
+                    },
+                )
+                eligible.refresh()
+                latest = eligible.latest
             windows = {q.window: q for q in local if q.provider == "codex"}
             now = time.time()
             for sid, peer in peers.items():
-                if owners.get(sid) != user_id or not sources[sid].matches(peer):
-                    continue
                 for quota in runtime_quotas(peer):
                     if quota.provider != "codex" or latest.get(quota.window) != (
                         quota.observed_at,

@@ -884,6 +884,8 @@ async def _stop_host_runner_intentionally(
     runner_id: str,
     host_registry: Any,
     conversation_store: ConversationStore,
+    *,
+    expected_connection: HostConnection | None = None,
 ) -> bool:
     """Carry stop intent to the active sessions sharing the terminated runner.
 
@@ -949,7 +951,12 @@ async def _stop_host_runner_intentionally(
         attempt = _HostRunnerStopAttempt()
         try:
             acknowledged = await _facade._stop_session_host_runner(
-                session_id, host_id, runner_id, host_registry, attempt=attempt
+                session_id,
+                host_id,
+                runner_id,
+                host_registry,
+                attempt=attempt,
+                expected_connection=expected_connection,
             )
         finally:
             if not acknowledged and (not attempt.dispatched or attempt.rejected):
@@ -1233,6 +1240,8 @@ def _labels_for_viewer(labels: dict[str, str], user_id: str | None) -> dict[str,
     :returns: A copy with the pin and sandbox-repo families collapsed to their
         canonical bare keys.
     """
+    from omnigent.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
+
     my_key = pinned_label_key(user_id)
     my_pin = labels.get(my_key)
     repos = read_managed_repo_workspaces(labels)
@@ -1240,6 +1249,7 @@ def _labels_for_viewer(labels: dict[str, str], user_id: str | None) -> dict[str,
         k: v
         for k, v in labels.items()
         if k != PINNED_LABEL_KEY
+        and k != HARNESS_ACCOUNT_LABEL
         and k != ARCHIVE_OPERATION_LABEL_KEY
         and not k.startswith(f"{PINNED_LABEL_KEY}.")
         and k != MANAGED_REPO_LABEL_KEY
@@ -5370,6 +5380,10 @@ async def _maybe_relaunch_managed_sandbox(
         can wait for the existing host to reconnect.
     :raises OmnigentError: 503 when the relaunch failed or timed out.
     """
+    from omnigent.server.session_harness_accounts import selected_harness_account
+
+    if selected_harness_account(conv.labels) is not None:
+        return False
     host_store = getattr(app_state, "host_store", None)
     sandbox_config = getattr(app_state, "sandbox_config", None)
     tracker = getattr(app_state, "managed_launches", None)
@@ -5477,6 +5491,10 @@ async def _maybe_wake_stale_resumable_managed_sandbox(
     :param conversation_store: Store holding the session row.
     :returns: ``True`` when a managed wake ran and settled.
     """
+    from omnigent.server.session_harness_accounts import selected_harness_account
+
+    if selected_harness_account(conv.labels) is not None:
+        return False
     host_store = getattr(app_state, "host_store", None)
     sandbox_config = getattr(app_state, "sandbox_config", None)
     if host_store is None or sandbox_config is None or conv.host_id is None:
@@ -8447,9 +8465,11 @@ def _mark_dispatch_in_flight(conversation_id: str) -> Iterator[None]:
 
     :param conversation_id: Session/conversation identifier.
     """
+    from omnigent.server.session_harness_accounts import require_harness_account_idle_transition
     from omnigent.server.workspace_transition import require_workspace_ready
 
     require_workspace_ready(conversation_id)
+    require_harness_account_idle_transition(conversation_id)
     _dispatch_in_flight[conversation_id] = _dispatch_in_flight.get(conversation_id, 0) + 1
     try:
         yield
@@ -12662,6 +12682,18 @@ async def _create_session_from_existing_agent(
         host_store=getattr(request.app.state, "host_store", None),
         parent=_parent_for_routing,
     )
+    if body.harness_account_id is not None:
+        from omnigent.server.session_harness_accounts import validate_session_harness_account
+
+        await validate_session_harness_account(
+            request,
+            user_id=user_id,
+            host_id=body.host_id,
+            host_type=body.host_type,
+            parent_session_id=body.parent_session_id,
+            harness=selected_harness if body.harness_override != "auto" else None,
+            account_id=body.harness_account_id,
+        )
 
     # Git worktree options (optional). Two modes on body.git:
     #  - create (default): make a worktree; it becomes the stored
@@ -12794,6 +12826,10 @@ async def _create_session_from_existing_agent(
     native_agent = native_coding_agent_for_agent_name(agent.name)
     initial_labels = dict(body.labels) if body.labels else {}
     initial_labels.update(registry_labels)
+    if body.harness_account_id is not None:
+        from omnigent.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
+
+        initial_labels[HARNESS_ACCOUNT_LABEL] = body.harness_account_id
     if created_worktree_path is not None:
         from omnigent.server.routes._host_worktree import (
             WORKTREE_ROOT_LABEL_KEY,

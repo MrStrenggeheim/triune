@@ -200,6 +200,7 @@ from omnigent.server.routes._sessions.helpers import (
     _get_runner_client,
     _get_runner_client_for_resource_access,
     _handle_external_session_todos,
+    _HostLaunchAttempt,
     _is_codex_native_subagent,
     _is_devin_native_subagent,
     _iter_live_events,
@@ -1069,7 +1070,7 @@ def register_events_routes(
                                     session_id,
                                     event,
                                     in_flight=in_flight
-                                    if event.type in {"message", "session_message"}
+                                    if event.type in dispatch_event_types
                                     else None,
                                 )
                             )
@@ -1097,7 +1098,7 @@ def register_events_routes(
                     request,
                     session_id,
                     submitted,
-                    in_flight=in_flight if body.type in {"message", "session_message"} else None,
+                    in_flight=in_flight if body.type in dispatch_event_types else None,
                 )
                 return await ack_with_position(session_id, ack)
 
@@ -1240,6 +1241,30 @@ def register_events_routes(
         auth_provider=auth_provider,
     )
 
+    dispatch_event_types = frozenset(
+        {
+            "message",
+            "session_message",
+            _SLASH_COMMAND_TYPE,
+            "retry_session",
+            "retry_peer_receipt",
+            "framework_input",
+        }
+    )
+
+    async def dispatch_internal_event(
+        request: StartupInputContext | _RunnerEventContext,
+        session_id: str,
+        body: SessionEventInput,
+    ) -> dict[str, bool | str]:
+        with contextlib.ExitStack() as in_flight:
+            return await _post_event_impl(
+                request,
+                session_id,
+                body,
+                in_flight=in_flight if body.type in dispatch_event_types else None,
+            )
+
     async def ingest_runner_batch(
         *,
         app: Any,
@@ -1262,7 +1287,7 @@ def register_events_routes(
                     return EventAckFrame(batch.id, index, "source_id required for tunnel replay")
             try:
                 body = SessionEventInput.model_validate(payload)
-                await _post_event_impl(request, batch.session_id, body)
+                await dispatch_internal_event(request, batch.session_id, body)
             except _RunnerNotBoundError:
                 # The session moved to another runner, which mirrors its own
                 # transcript. Acknowledge this runner's late events as handled:
@@ -1446,6 +1471,16 @@ def register_events_routes(
                 "subagent_failure_receipt",
             ),
         )
+        if in_flight is not None:
+            from omnigent.server.workspace_transition import require_workspace_ready
+
+            in_flight.enter_context(_mark_dispatch_in_flight(conv.id))
+            if conv.host_id is not None:
+                # Authorization may have read the row before an account switch committed.
+                conv = await asyncio.to_thread(conversation_store.get_conversation, conv.id)
+                if conv is None:
+                    raise _session_not_found()
+            require_workspace_ready(conv.id, conv)
         if body.type == "subagent_failure_receipt":
             from omnigent.server.routes._sessions.helpers import _publish_child_status_to_parent
             from omnigent.server.subagent_activity import independent_failure_receipt
@@ -1556,10 +1591,6 @@ def register_events_routes(
             raise OmnigentError(
                 "Native communication requires the bound runner", code=ErrorCode.FORBIDDEN
             )
-        if body.type in {"message", "session_message"}:
-            from omnigent.server.workspace_transition import require_workspace_ready
-
-            require_workspace_ready(session_id, conv)
         peer_message = body.type == "session_message"
         if peer_message:
             if not isinstance(request, Request):
@@ -1629,8 +1660,6 @@ def register_events_routes(
             )
             from omnigent.server.session_orchestration import accept_peer_message
 
-            if in_flight is not None:
-                in_flight.enter_context(_mark_dispatch_in_flight(session_id))
             # Resolve replica ownership before accepting a durable input locally.
             await _raise_if_runner_on_another_replica(conv, request.app.state, conversation_store)
             return await accept_peer_message(
@@ -1684,10 +1713,6 @@ def register_events_routes(
             await _require_access_and_level(
                 user_id, session_id, LEVEL_OWNER, permission_store, conversation_store
             )
-        if in_flight is not None:
-            # Marked only after authorization, so an unauthorized caller
-            # cannot flip a session to "running" even transiently.
-            in_flight.enter_context(_mark_dispatch_in_flight(session_id))
         created_by = _attribution_user(user_id)
         body_created_by = _attribution_user(body.created_by)
         if body_created_by is not None:
@@ -2127,6 +2152,25 @@ def register_events_routes(
             # ``function_call`` as an unknown inbound event type).
             return {"verdict": "allow"}
 
+        async def launch_event_runner(
+            launch_conv: Conversation, registry: HostRegistry, conn: HostConnection
+        ) -> _HostLaunchAttempt:
+            from omnigent.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
+
+            try:
+                return await _launch_runner_on_host(
+                    launch_conv, conversation_store, registry, conn
+                )
+            except OmnigentError as exc:
+                if HARNESS_ACCOUNT_LABEL in launch_conv.labels and user_id not in {
+                    None,
+                    conn.owner,
+                }:
+                    raise OmnigentError(
+                        "Could not launch the chat runner", code=ErrorCode.RUNNER_UNAVAILABLE
+                    ) from exc
+                raise
+
         async def _wake_bound_runner_for_control(
             wake_conv: Any,
         ) -> tuple[Any, httpx.AsyncClient | None]:
@@ -2184,18 +2228,14 @@ def register_events_routes(
                         )
                 _relaunched_runner_id: str | None = None
                 _host_conn = _host_reg.get(wake_conv.host_id) if _host_reg is not None else None
-                if _host_conn is not None:
-                    _attempt = await _launch_runner_on_host(
-                        wake_conv,
-                        conversation_store,
-                        _host_reg,
-                        _host_conn,
-                    )
+                if _host_reg is not None and _host_conn is not None:
+                    _attempt = await launch_event_runner(wake_conv, _host_reg, _host_conn)
                     # A structured refusal (harness not configured / workspace
                     # missing) leaves no runner to compact against — treat as
                     # unwakeable; the caller surfaces the reconnect error.
-                    if _attempt.error_code is None:
-                        _relaunched_runner_id = _attempt.runner_id
+                    if _attempt.error_code or _attempt.error:
+                        return wake_conv, None
+                    _relaunched_runner_id = _attempt.runner_id
                 elif await _maybe_relaunch_managed_sandbox(
                     session_id=session_id,
                     conv=wake_conv,
@@ -3715,12 +3755,7 @@ def register_events_routes(
                         if runner_client is not None:
                             conv = fresh_conv
                 if runner_client is None and _host_conn is not None:
-                    launch_attempt = await _launch_runner_on_host(
-                        conv,
-                        conversation_store,
-                        _host_reg,
-                        _host_conn,
-                    )
+                    launch_attempt = await launch_event_runner(conv, _host_reg, _host_conn)
                     host_error_code = _classify_launch_refusal(
                         launch_attempt.error_code,
                         launch_attempt.error,
@@ -4249,7 +4284,7 @@ def register_events_routes(
         return response
 
     if register_startup_dispatch is not None:
-        register_startup_dispatch(_post_event_impl)
+        register_startup_dispatch(dispatch_internal_event)
 
     # ── GET /sessions/{session_id}/stream ────────────────────────
 

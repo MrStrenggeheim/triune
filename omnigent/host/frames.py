@@ -19,6 +19,7 @@ see.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from enum import Enum
@@ -77,6 +78,7 @@ CAP_MCP_REGISTRY = "mcp_registry"
 CAP_WORKBENCH_TERMINALS = "workbench_terminals"
 CAP_CLAUDE_LOGIN_TERMINAL = "claude_login_terminal"
 CAP_HARNESS_LOGIN_TERMINAL = "harness_login_terminal"
+CAP_HARNESS_ACCOUNTS = "harness_accounts"
 CAP_VENDOR_INSTALLERS = "vendor_installers"
 CAP_GUIDED_CLI_LOGIN = "guided_cli_login"
 # Only the host knows which distributions are available for its platform.
@@ -87,6 +89,7 @@ HOST_CAPABILITIES: list[str] = [
     CAP_WORKBENCH_TERMINALS,
     CAP_CLAUDE_LOGIN_TERMINAL,
     CAP_HARNESS_LOGIN_TERMINAL,
+    CAP_HARNESS_ACCOUNTS,
     CAP_GUIDED_CLI_LOGIN,
     CAP_VENDOR_INSTALLERS,
     CAP_CODEX_SIDE_CHAT,
@@ -318,6 +321,7 @@ class HostLaunchRunnerFrame:
         :data:`HARNESS_NOT_CONFIGURED_ERROR_CODE` when not.
         ``None`` (older server, or no resolvable harness) skips
         the check — fail open.
+    :param harness_account_id: Optional managed account identifier for this launch.
     :param superseded_runner_ids: Runners this launch replaces, which the
         host stops once the new runner is alive. ``None`` (an older server)
         falls back to stopping every runner launched for ``session_id``; an
@@ -332,6 +336,7 @@ class HostLaunchRunnerFrame:
     harness: str | None = None
     inference_config: dict[str, Any] | None = None
     superseded_runner_ids: tuple[str, ...] | None = None
+    harness_account_id: str | None = None
 
 
 @dataclass
@@ -1546,6 +1551,8 @@ def encode_host_frame(frame: HostFrame) -> str:
         }
         if frame.superseded_runner_ids is not None:
             payload["superseded_runner_ids"] = list(frame.superseded_runner_ids)
+        if frame.harness_account_id is not None:
+            payload["harness_account_id"] = frame.harness_account_id
         return _encode_payload(payload)
     if isinstance(frame, HostLaunchRunnerResultFrame):
         return _encode_payload(
@@ -2499,6 +2506,9 @@ def _decode_launch_runner(msg: _JsonObject) -> HostLaunchRunnerFrame:
     inference_config = msg.get("inference_config")
     if inference_config is not None and not isinstance(inference_config, dict):
         raise ValueError("inference_config must be an object or null")
+    harness_account_id = _optional_nullable_str(msg, "harness_account_id")
+    if harness_account_id is not None and not re.fullmatch(r"[0-9a-f]{32}", harness_account_id):
+        raise ValueError("invalid harness_account_id")
     return HostLaunchRunnerFrame(
         request_id=_required_str(msg, "request_id"),
         binding_token=_required_str(msg, "binding_token"),
@@ -2506,6 +2516,7 @@ def _decode_launch_runner(msg: _JsonObject) -> HostLaunchRunnerFrame:
         session_id=_optional_nullable_str(msg, "session_id"),
         harness=_optional_nullable_str(msg, "harness"),
         inference_config=inference_config,
+        harness_account_id=harness_account_id,
         # Absent (an older server) is distinct from an empty list.
         superseded_runner_ids=(
             tuple(_optional_str_list(msg, "superseded_runner_ids"))
