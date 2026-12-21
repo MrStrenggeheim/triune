@@ -28,9 +28,9 @@ def create_mcp_registry_router(
     def user(request: Request) -> str:
         return require_user(request, auth_provider) or RESERVED_USER_LOCAL
 
-    def service(request: Request, service_id: str):
+    async def service(request: Request, service_id: str):
         try:
-            return registry.service(service_id, user(request))
+            return await asyncio.to_thread(registry.service, service_id, user(request))
         except ConnectionError as exc:
             raise HTTPException(404, str(exc)) from exc
 
@@ -44,11 +44,13 @@ def create_mcp_registry_router(
         response.headers["Cache-Control"] = "no-store"
         user_id = user(request)
         data = []
-        ids = sorted(entry.id for entry in registry.services.values() if entry.permits(user_id))
+        personal = await asyncio.to_thread(registry.personal_services, user_id)
+        services = {**registry.services, **personal}
+        ids = sorted(entry.id for entry in services.values() if entry.permits(user_id))
         start = bisect_right(ids, after)
         page = ids[start : start + limit]
         for service_id in page:
-            entry = registry.services[service_id]
+            entry = services[service_id]
             connected = entry.auth == "none"
             if entry.auth in {"github", "databricks"}:
                 store = getattr(request.app.state, f"{entry.auth}_store", None)
@@ -68,6 +70,7 @@ def create_mcp_registry_router(
                     "auth": entry.auth,
                     "connected": connected,
                     "tools": entry.tools,
+                    **({"personal_url": entry.url} if service_id in personal else {}),
                     "connect_provider": f"mcp-{entry.id}" if entry.oauth else entry.auth,
                 }
             )
@@ -80,7 +83,7 @@ def create_mcp_registry_router(
     async def connect_token(
         request: Request, service_id: str, body: ConnectMcpToken
     ) -> dict[str, bool]:
-        entry = service(request, service_id)
+        entry = await service(request, service_id)
         if entry.auth != "bearer" or registry.store is None:
             raise HTTPException(400, "This service does not accept a personal bearer token")
         if any(c.isspace() for c in body.token):
@@ -99,7 +102,7 @@ def create_mcp_registry_router(
 
     @router.delete("/mcp-registry/services/{service_id}/connection")
     async def disconnect(request: Request, service_id: str) -> dict[str, bool]:
-        entry = service(request, service_id)
+        entry = await service(request, service_id)
         if entry.auth not in {"oauth", "bearer"} or registry.store is None:
             raise HTTPException(
                 400, "Manage the shared provider connection in Sandbox Integrations"
@@ -111,7 +114,7 @@ def create_mcp_registry_router(
 
     @router.post("/mcp-registry/services/{service_id}/test")
     async def test_connection(request: Request, service_id: str) -> dict[str, Any]:
-        entry = service(request, service_id)
+        entry = await service(request, service_id)
         try:
             tools = await registry.execute(entry.id, user(request), request.app.state)
         except McpUpstreamError as exc:

@@ -1,7 +1,8 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { authorizeRegistryService, type RegistryService } from "@/lib/mcpRegistry";
-import { useRegistrySignIn } from "./useMcpRegistry";
+import { authorizeRegistryService, registryRequest, type RegistryService } from "@/lib/mcpRegistry";
+import { readLastMcpServices, writeLastMcpServices } from "@/lib/mcpPreferences";
+import { useMcpRegistrySelection, useRegistrySignIn } from "./useMcpRegistry";
 
 vi.mock("@/lib/mcpRegistry", () => ({
   registryRequest: vi.fn(),
@@ -39,6 +40,22 @@ function pendingPopup() {
   });
   return { signals, finish: () => resolve() };
 }
+
+it("keeps personal connectors out of future chats while remembering managed selections", async () => {
+  const personal = { ...wiki, id: "p-wiki-abcd", personal_url: "https://docs.example/mcp" };
+  vi.mocked(registryRequest).mockResolvedValue({ data: [tracker, personal] });
+  const { result, unmount } = renderHook(() => useMcpRegistrySelection([], true));
+  try {
+    await waitFor(() => expect(result.current.catalog.loading).toBe(false));
+    act(() => result.current.toggle(tracker.id, true));
+    act(() => result.current.toggle(personal.id, true));
+    expect(result.current.servicesForLaunch).toEqual([tracker.id, personal.id]);
+    expect(readLastMcpServices()).toEqual([tracker.id]);
+  } finally {
+    unmount();
+    writeLastMcpServices([]);
+  }
+});
 
 describe("useRegistrySignIn", () => {
   beforeEach(() => {

@@ -77,7 +77,7 @@ class McpPolicyAdapter:
             raise HTTPException(404, "MCP gateway is not configured")
         try:
             user = registry_user(_build_actor(caller))
-            service = registry.service(service_id, user)
+            service = await asyncio.to_thread(registry.service, service_id, user)
         except ConnectionError as exc:
             raise HTTPException(403, str(exc)) from None
         return McpPolicyContext(
@@ -92,7 +92,7 @@ class McpPolicyAdapter:
         return [
             t.model_dump(by_alias=True, exclude_none=True)
             for t in tools
-            if t.name in context.service.tools
+            if context.service.permits_tool(t.name)
             and (context.config.tools is None or t.name in context.config.tools)
         ]
 

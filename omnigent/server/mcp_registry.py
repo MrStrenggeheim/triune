@@ -26,6 +26,7 @@ from omnigent.entities import ProviderConnection
 from omnigent.server.routes.connections_base import ConnectionError, ConnectStart
 from omnigent.stores.credential_store.secret_cipher import SecretTooLargeError
 from omnigent.stores.credential_store.sqlalchemy_store import CredentialStore
+from omnigent.stores.preference_store import McpPresetStore
 
 _logger = logging.getLogger(__name__)
 
@@ -126,6 +127,9 @@ class McpService(BaseModel):
     def permits(self, user_id: str) -> bool:
         return self.allowed_users is None or user_id in self.allowed_users
 
+    def permits_tool(self, name: str) -> bool:
+        return name in self.tools
+
 
 class McpRegistryConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -175,7 +179,14 @@ class McpConnectionStore:
 class McpRegistry:
     """Resolve credentials and execute approved catalog tools on the server."""
 
-    def __init__(self, config: McpRegistryConfig, store: CredentialStore | None) -> None:
+    def __init__(
+        self,
+        config: McpRegistryConfig,
+        store: CredentialStore | None,
+        *,
+        presets: McpPresetStore | None = None,
+    ) -> None:
+        self.presets = presets
         self.config = config
         self.services = {service.id: service for service in config.services}
         self.store = store
@@ -190,8 +201,29 @@ class McpRegistry:
                 "Set OMNIGENT_MCP_OAUTH_STATE_SECRET to at least 32 random characters"
             )
 
+    def personal_services(self, user_id: str) -> dict[str, McpService]:
+        from omnigent.server.personal_mcp import PersonalMcpService
+
+        if self.presets is None:
+            return {}
+        entries = self.presets.read_mcp_presets(user_id=user_id).presets
+        services = (
+            PersonalMcpService.from_preset(p, user_id)
+            for p in entries
+            if urlsplit(p.url).hostname
+            not in {
+                "slidesmcp.googleapis.com",
+                "api.githubcopilot.com",
+                "mcp.linear.app",
+                "mcp.notion.com",
+            }
+        )
+        return {s.id: s for s in services if s.id not in self.services}
+
     def service(self, service_id: str, user_id: str) -> McpService:
         service = self.services.get(service_id)
+        if service is None and service_id.startswith("p-"):
+            service = self.personal_services(user_id).get(service_id)
         if service is None or not service.permits(user_id):
             raise ConnectionError("MCP service is unavailable for this user")
         return service
@@ -315,17 +347,30 @@ class McpRegistry:
         tool: str | None = None,
         arguments: dict[str, Any] | None = None,
     ) -> Any:
-        service = self.service(service_id, user_id)
-        if tool is not None and tool not in service.tools:
+        from omnigent.server.personal_mcp import PersonalMcpService, PublicEndpointTransport
+
+        service = await asyncio.to_thread(self.service, service_id, user_id)
+        personal = isinstance(service, PersonalMcpService)
+        if tool is not None and not service.permits_tool(tool):
             raise ConnectionError("Tool is not allowed by the MCP registry")
         token = await self.token(service, user_id, app_state)
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         try:
             async with asyncio.timeout(service.timeout):
-                async with (
+                client = (
                     httpx.AsyncClient(
+                        trust_env=False,
+                        transport=PublicEndpointTransport(),
+                        follow_redirects=False,
+                        timeout=service.timeout,
+                    )
+                    if personal
+                    else httpx.AsyncClient(
                         headers=headers, follow_redirects=False, timeout=service.timeout
-                    ) as client,
+                    )
+                )
+                async with (
+                    client,
                     streamable_http_client(service.url, http_client=client) as (
                         read,
                         write,
@@ -340,7 +385,7 @@ class McpRegistry:
                     cursor = None
                     for _ in range(100):
                         result = await session.list_tools(cursor=cursor)
-                        tools.extend(t for t in result.tools if t.name in service.tools)
+                        tools.extend(t for t in result.tools if service.permits_tool(t.name))
                         cursor = result.nextCursor
                         if not cursor:
                             return tools

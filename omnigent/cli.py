@@ -4968,7 +4968,7 @@ def server(
 
     from omnigent.server.mcp_registry import McpRegistry, McpRegistryConfig
 
-    mcp_registry = None
+    mcp_registry = McpRegistry(McpRegistryConfig(services=[]), None, presets=preset_store)
     registry_config = McpRegistryConfig.from_env()
     if registry_config is not None:
         from omnigent.stores.credential_store import build_secret_cipher
@@ -4978,6 +4978,7 @@ def server(
         mcp_registry = McpRegistry(
             registry_config,
             CredentialStore(db_uri, registry_cipher) if registry_cipher else None,
+            presets=preset_store,
         )
 
     # Accounts mode ergonomics: when accounts mode is selected

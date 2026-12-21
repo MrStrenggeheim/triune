@@ -5426,12 +5426,17 @@ async def _auto_create_codex_terminal(
         from omnigent.inner.hook_scripts.subagent_router import smart_routing_spawn_note
 
         _codex_routing_note = smart_routing_spawn_note("codex-native")
+    from omnigent.runtime.prompt import native_connector_instructions
+
     _codex_developer_instructions = (
         "\n\n".join(
             x
             for x in [
                 _native_startup_raw_instructions_from_spec(agent_spec),
                 _codex_routing_note,
+                native_connector_instructions(
+                    agent_spec.spec if isinstance(agent_spec, ResolvedSpec) else agent_spec
+                ),
             ]
             if x
         )

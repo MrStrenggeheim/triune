@@ -12640,7 +12640,7 @@ async def _create_session_from_existing_agent(
                 "Cannot load the agent's MCP configuration", code=ErrorCode.INVALID_INPUT
             )
         for service_id in body.mcp_registry_services:
-            _require_registry_service(request, service_id, user_id)
+            await _require_registry_service(request, service_id, user_id)
         registry_labels = registry_selection_labels(selection_spec, body.mcp_registry_services)
 
     # Validate the host workspace before creating a session or worktree.

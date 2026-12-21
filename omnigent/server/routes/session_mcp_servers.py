@@ -289,7 +289,7 @@ def create_session_mcp_servers_router(
     ) -> MCPServerSummary:
         agent = await _bound_agent(request, session_id, LEVEL_OWNER)
         user_id = get_user_id(request, auth_provider)
-        _require_registry_service(request, body.name, user_id)
+        await _require_registry_service(request, body.name, user_id)
         await _require_registry_runtime(request, session_id, body.name)
         spec = await _selection_spec(session_id, agent)
         existing = {server.name: server for server in spec.mcp_servers}
@@ -525,7 +525,9 @@ def _summary_from_spec(spec: AgentSpec, name: str) -> MCPServerSummary:
     raise OmnigentError("MCP server was not saved", code=ErrorCode.INTERNAL_ERROR)
 
 
-def _require_registry_service(request: Request, service_id: str, user_id: str | None) -> None:
+async def _require_registry_service(
+    request: Request, service_id: str, user_id: str | None
+) -> None:
     from omnigent.server.auth import RESERVED_USER_LOCAL
     from omnigent.server.routes.connections_base import ConnectionError
 
@@ -533,7 +535,13 @@ def _require_registry_service(request: Request, service_id: str, user_id: str | 
     try:
         if registry is None:
             raise ConnectionError("MCP registry is not configured")
-        registry.service(service_id, user_id or RESERVED_USER_LOCAL)
+        service = await asyncio.to_thread(
+            registry.service, service_id, user_id or RESERVED_USER_LOCAL
+        )
+        from omnigent.server.personal_mcp import PersonalMcpService, public_address
+
+        if isinstance(service, PersonalMcpService):
+            await public_address(httpx.URL(service.url))
     except ConnectionError as exc:
         raise OmnigentError(str(exc), code=ErrorCode.FORBIDDEN) from exc
 

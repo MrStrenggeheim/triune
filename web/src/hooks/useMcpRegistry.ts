@@ -58,7 +58,9 @@ export function useMcpRegistrySelection(draft: string[] | undefined, enabled: bo
   const toggle = (id: string, next: boolean) => {
     setSelected((current) => {
       const updated = next ? [...new Set([...current, id])] : current.filter((s) => s !== id);
-      writeLastMcpServices(updated);
+      writeLastMcpServices(
+        updated.filter((name) => !catalog.services.some((s) => s.id === name && s.personal_url)),
+      );
       return updated;
     });
   };

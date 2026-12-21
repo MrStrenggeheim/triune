@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -38,12 +39,12 @@ async def registry_tools(
         if config.transport != "registry":
             continue
         try:
-            service = registry.service(config.name, user)
+            service = await asyncio.to_thread(registry.service, config.name, user)
             definitions = await gateway_backend(registry, request.app.state).list_tools(
                 service, user
             )
             for tool in definitions:
-                if tool.name in service.tools and (
+                if service.permits_tool(tool.name) and (
                     config.tools is None or tool.name in config.tools
                 ):
                     tools.append(
@@ -75,8 +76,8 @@ async def execute_registry_tool(
         if config.tools is not None and tool not in config.tools:
             raise ConnectionError("Tool is not enabled for this session")
         user = registry_user({"run_as": credential_user} if credential_user else None)
-        service = registry.service(config.name, user)
-        if tool not in service.tools:
+        service = await asyncio.to_thread(registry.service, config.name, user)
+        if not service.permits_tool(tool):
             raise ConnectionError("Tool is not allowed by the MCP registry")
         result = await gateway_backend(registry, request.app.state).call_tool(
             service, user, tool, arguments

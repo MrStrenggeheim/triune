@@ -15,10 +15,12 @@ export function McpRegistryConnections({
   catalog,
 }: { catalog?: ReturnType<typeof useMcpRegistryCatalog> } = {}) {
   const fallback = useMcpRegistryCatalog(!catalog);
-  const { services, error, loading, refresh } = catalog ?? fallback;
+  const { services: entries, error, loading, refresh } = catalog ?? fallback;
+  const services = entries.filter((entry) => !entry.personal_url);
   const callbackFailed = [...new URLSearchParams(window.location.search)].some(
     ([key, value]) => key.startsWith("mcp-") && value === "error",
   );
+  if (!loading && !services.length && !error && !callbackFailed) return null;
   return (
     <div className="space-y-4">
       <div>
@@ -48,11 +50,6 @@ export function McpRegistryConnections({
         />
       ))}
       {loading && <ContentSkeleton label="Loading MCP services…" rows={3} />}
-      {!loading && !services.length && !error && (
-        <p className="text-sm text-muted-foreground">
-          No managed services are available for your account.
-        </p>
-      )}
     </div>
   );
 }
@@ -256,7 +253,7 @@ export function McpRegistryPicker({
       {loading && <ContentSkeleton label="Loading MCP services…" rows={3} />}
       {!loading && !error && !services.length && (
         <p className="px-3 py-2 text-xs text-muted-foreground">
-          No managed services are available for your account.
+          Save a connector in Settings to use it here.
         </p>
       )}
       <ul className="min-h-0 overflow-y-auto py-1 empty:hidden">
@@ -268,7 +265,11 @@ export function McpRegistryPicker({
             <li key={service.id} className="px-3 py-1.5">
               <label className="flex items-center gap-3" title={service.description}>
                 <span className="flex min-w-0 flex-1 items-center gap-2">
-                  <ConnectorIcon serviceId={service.id} className="size-4 shrink-0" />
+                  <ConnectorIcon
+                    serviceId={service.id}
+                    url={service.personal_url}
+                    className="size-4 shrink-0"
+                  />
                   <span className="min-w-0">
                     <span className="block truncate text-sm text-foreground">{service.title}</span>
                     <span
@@ -283,13 +284,15 @@ export function McpRegistryPicker({
                         ? "A custom server already uses this name"
                         : authorizing === service.id
                           ? "Authorizing…"
-                          : service.auth === "none"
-                            ? "No sign-in required"
-                            : service.connected
-                              ? "Connected"
-                              : tokenNeeded
-                                ? "Connect your account in settings"
-                                : "Needs sign-in"}
+                          : service.personal_url
+                            ? `Personal · ${service.description}`
+                            : service.auth === "none"
+                              ? "No sign-in required"
+                              : service.connected
+                                ? "Connected"
+                                : tokenNeeded
+                                  ? "Connect your account in settings"
+                                  : "Needs sign-in"}
                     </span>
                   </span>
                 </span>
