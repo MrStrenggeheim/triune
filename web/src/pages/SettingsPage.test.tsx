@@ -14,6 +14,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { Conversation } from "@/hooks/useConversations";
 import { useAvailableAgents } from "@/hooks/useAvailableAgents";
+import { FALLBACK_SERVER_INFO } from "@/lib/capabilities";
+import { SERVER_INFO_OFFLINE_FALLBACK } from "@/lib/bootCapabilities";
 import { listMcpPresets, saveMcpPreset, deleteMcpPreset } from "@/lib/mcpPresets";
 import {
   DEFAULT_AGENT_STORAGE_KEY,
@@ -46,6 +48,8 @@ const mocks = vi.hoisted(() => ({
   bulkArchiveMutate: vi.fn(),
   bulkDeleteMutate: vi.fn(),
   accountsEnabled: true,
+  needsSetup: false,
+  infoOverride: undefined as typeof FALLBACK_SERVER_INFO | "loading" | undefined,
   importSessionsPanel: vi.fn(() => null),
   enabledConnections: [] as string[],
   // login_url: non-null for any sign-in mode (accounts OR OIDC), null in
@@ -97,12 +101,14 @@ vi.mock("@/hooks/useSessionOrchestrationPreference", () => ({
   }),
 }));
 vi.mock("@/lib/CapabilitiesContext", () => ({
-  useServerInfo: () => ({
-    accounts_enabled: mocks.accountsEnabled,
-    login_url: mocks.loginUrl,
-    single_user: mocks.singleUser,
-    enabled_connections: mocks.enabledConnections,
-  }),
+  useServerInfo: () =>
+    mocks.infoOverride ?? {
+      accounts_enabled: mocks.accountsEnabled,
+      needs_setup: mocks.needsSetup,
+      login_url: mocks.loginUrl,
+      single_user: mocks.singleUser,
+      enabled_connections: mocks.enabledConnections,
+    },
 }));
 vi.mock("@/shell/ImportSessionsPanel", () => ({
   ImportSessionsPanel: mocks.importSessionsPanel,
@@ -328,6 +334,9 @@ beforeEach(() => {
   mocks.theme = "system";
   mocks.isEmbedded = false;
   mocks.accountsEnabled = true;
+  mocks.needsSetup = false;
+  mocks.singleUser = false;
+  mocks.infoOverride = undefined;
   mocks.importSessionsPanel.mockClear();
   mocks.enabledConnections = [];
   mocks.loginUrl = "/login";
@@ -548,6 +557,80 @@ describe("SettingsPage", () => {
       );
     },
   );
+
+  describe("Server access", () => {
+    beforeEach(() => {
+      mocks.me = { id: "alice", is_admin: true };
+    });
+
+    it("hides access details from non-admins and while capabilities load", () => {
+      mocks.me = { id: "bob", is_admin: false };
+      const page = renderPage("/settings/general");
+      expect(screen.queryByRole("heading", { name: "Server access" })).toBeNull();
+      page.unmount();
+      mocks.me = { id: "alice", is_admin: true };
+      mocks.infoOverride = "loading";
+      renderPage("/settings/general");
+      expect(screen.queryByRole("heading", { name: "Server access" })).toBeNull();
+    });
+
+    it("opens member management for configured built-in accounts", async () => {
+      renderPage("/settings/general");
+      expect(screen.getByText(/Built-in accounts/)).toBeVisible();
+      expect(screen.getByText(/First administrator setup is complete/)).toBeVisible();
+      expect(screen.getByRole("link", { name: "My account" })).toHaveAttribute(
+        "href",
+        "/settings/account",
+      );
+      await userEvent.click(screen.getByRole("link", { name: "Manage members" }));
+      expect(await screen.findByText("members-page-stub")).toBeVisible();
+    });
+
+    it("leaves pending administrator setup to the first-run screen", () => {
+      mocks.needsSetup = true;
+      renderPage("/settings/general");
+      const group = screen.getByRole("heading", { name: "Server access" }).closest("section")!;
+      expect(within(group).getByText(/setup is pending/)).toBeVisible();
+      expect(within(group).queryByRole("link")).toBeNull();
+      expect(within(group).queryByRole("button")).toBeNull();
+    });
+
+    it("links to read-only Members and the signed-in account under OIDC", async () => {
+      mocks.accountsEnabled = false;
+      mocks.loginUrl = "/auth/login";
+      renderPage("/settings/general");
+      expect(screen.getByText(/Single sign-on/)).toBeVisible();
+      expect(screen.getByRole("link", { name: "View members" })).toHaveAttribute(
+        "href",
+        "/settings/members",
+      );
+      await userEvent.click(screen.getByRole("link", { name: "My account" }));
+      expect(await screen.findByRole("button", { name: /Sign out/ })).toBeVisible();
+    });
+
+    it.each([
+      [true, /Single user/],
+      [false, /External header authentication/],
+    ] as const)("distinguishes single_user=%s without a login URL", (singleUser, mode) => {
+      mocks.accountsEnabled = false;
+      mocks.loginUrl = null;
+      mocks.singleUser = singleUser;
+      renderPage("/settings/general");
+      const group = screen.getByRole("heading", { name: "Server access" }).closest("section")!;
+      expect(within(group).getByText(mode)).toBeVisible();
+      expect(within(group).queryByRole("link")).toBeNull();
+    });
+
+    it.each([FALLBACK_SERVER_INFO, SERVER_INFO_OFFLINE_FALLBACK])(
+      "does not infer header authentication from probe fallback %#",
+      (fallback) => {
+        mocks.infoOverride = fallback;
+        renderPage("/settings/general");
+        expect(screen.getByText(/Server access information is unavailable/)).toBeVisible();
+        expect(screen.queryByText(/External header authentication/)).toBeNull();
+      },
+    );
+  });
 
   it("keeps automatic naming as the only Sessions preference in General", () => {
     renderPage("/settings/general");

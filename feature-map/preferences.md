@@ -44,6 +44,23 @@ local; automatic client sync and shared/machine scope controls remain deferred.
 - `configuration-onboarding`: offer save/import once per interactive login
   context; declining is remembered and headless startup never prompts.
 
+## Server access
+
+On desktop or mobile, open **Settings → General → Server access** as an administrator.
+Check the sign-in mode and first administrator setup status.
+The section is read-only and hidden from other users.
+
+| Server mode | First administrator | Links |
+| --- | --- | --- |
+| Built-in accounts | First-run setup opens before Settings when pending | Manage members, My account |
+| Single sign-on (OIDC) | No built-in setup | View members, My account |
+| External header authentication | No built-in setup | None |
+| Single user | No built-in setup | None |
+
+Open the member link to check that only built-in accounts offer member changes.
+Open **My account** to see your sign-in details.
+If the server information request fails, the section reports that information is unavailable.
+
 ## How to get to it (user POV)
 
 **Local CLI and files:** `triune config set --global model=<model>` or

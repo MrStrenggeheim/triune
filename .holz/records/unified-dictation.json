@@ -1,0 +1,12 @@
+{
+  "id": "unified-dictation",
+  "type": "decision",
+  "action": "adopt",
+  "status": "active",
+  "title": "Use the configured server recognizer consistently in every browser",
+  "scope": "Dictation in new and existing chats and side chats",
+  "body": "When the server advertises dictation, use that recognizer even if the browser supplies a speech recognition API. Keep microphone consent and draft ownership with the client.",
+  "source": "Owner request for unified transcription on 2026-12-21 following preview 168ed326b.",
+  "createdAt": "2026-12-21",
+  "files": ["web/src/components/ComposerMicButton.tsx", "feature-map/composer.md"]
+}

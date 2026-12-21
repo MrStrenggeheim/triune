@@ -1,26 +1,12 @@
 // Modified for Triune.
-// Tests for ComposerMicButton — Web Speech API voice dictation plus the
-// server-dictation fallback.
-//
-// Web Speech mode: the button toggles a SpeechRecognition session; final
-// transcripts are emitted via onTranscript. It renders nothing when the
-// browser has no SpeechRecognition constructor AND the server offers no
-// dictation. None of this is e2e-testable (CI has no real mic / Web Speech
-// engine), so it's pinned here by stubbing the global SpeechRecognition
-// constructor with a fake whose addEventListener captures the handlers the
-// test then fires. getUserMedia (used only for the visualizer) is stubbed to
-// reject so no AudioContext is constructed in jsdom.
-//
-// Server mode: when there is no SpeechRecognition constructor but the
-// /v1/info capability probe reports dictation_available, the button drives a
-// DictationSession instead (mocked here — the real transport needs a mic,
-// an AudioWorklet, and a WebSocket; the full loop runs in the Playwright
-// e2e test against the server's fake engine).
+// Exercise routing with a Web Speech constructor installed by default.
+// DictationSession stands in for the server transport and microphone.
 
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { CapabilitiesContext } from "@/lib/CapabilitiesContext";
-import type { ServerInfo } from "@/lib/capabilities";
+import { SERVER_INFO_OFFLINE_FALLBACK } from "@/lib/bootCapabilities";
+import { FALLBACK_SERVER_INFO, type ServerInfo } from "@/lib/capabilities";
 import type { DictationSessionEvents } from "@/lib/dictation";
 import { ComposerMicButton } from "./ComposerMicButton";
 
@@ -144,25 +130,33 @@ afterEach(() => {
   }
 });
 
+function renderBrowserMic(element: React.ReactElement) {
+  return render(
+    <CapabilitiesContext.Provider value={NO_DICTATION_INFO}>
+      {element}
+    </CapabilitiesContext.Provider>,
+  );
+}
+
 describe("ComposerMicButton", () => {
   // TRIUNE-AUDIT-20261203-157
   it.skip("renders nothing when the browser has no SpeechRecognition support", () => {
     vi.stubGlobal("SpeechRecognition", undefined);
     vi.stubGlobal("webkitSpeechRecognition", undefined);
-    const { container } = render(<ComposerMicButton onTranscript={vi.fn()} />);
+    const { container } = renderBrowserMic(<ComposerMicButton onTranscript={vi.fn()} />);
     expect(container).toBeEmptyDOMElement();
   });
 
   // TRIUNE-FULL-AUDIT-0b13f786a0be22
   it.skip("renders an idle, un-pressed dictation button when supported", () => {
-    render(<ComposerMicButton onTranscript={vi.fn()} />);
+    renderBrowserMic(<ComposerMicButton onTranscript={vi.fn()} />);
     const button = screen.getByRole("button", { name: "Voice dictation" });
     expect(button).toHaveAttribute("aria-pressed", "false");
   });
 
   // TRIUNE-FULL-AUDIT-e60be7c8cbff8a
   it.skip("allows a caller to override sizing without changing dictation state classes", () => {
-    render(<ComposerMicButton className="size-8 md:size-7" onTranscript={vi.fn()} />);
+    renderBrowserMic(<ComposerMicButton className="size-8 md:size-7" onTranscript={vi.fn()} />);
     const button = screen.getByRole("button", { name: "Voice dictation" });
 
     expect(button).toHaveClass("size-8", "md:size-7");
@@ -180,7 +174,7 @@ describe("ComposerMicButton", () => {
   it.skip("defaults Web Speech to the browser language", () => {
     Object.defineProperty(navigator, "language", { configurable: true, value: "ja-JP" });
 
-    render(<ComposerMicButton onTranscript={vi.fn()} />);
+    renderBrowserMic(<ComposerMicButton onTranscript={vi.fn()} />);
 
     expect(recognitionLang).toBe("ja-JP");
   });
@@ -189,7 +183,7 @@ describe("ComposerMicButton", () => {
   it.skip("prefers an explicit language over the browser language", () => {
     Object.defineProperty(navigator, "language", { configurable: true, value: "ja-JP" });
 
-    render(<ComposerMicButton onTranscript={vi.fn()} lang="en-GB" />);
+    renderBrowserMic(<ComposerMicButton onTranscript={vi.fn()} lang="en-GB" />);
 
     expect(recognitionLang).toBe("en-GB");
   });
@@ -198,14 +192,14 @@ describe("ComposerMicButton", () => {
   it.skip("falls back to en-US when the browser language is empty", () => {
     Object.defineProperty(navigator, "language", { configurable: true, value: "" });
 
-    render(<ComposerMicButton onTranscript={vi.fn()} />);
+    renderBrowserMic(<ComposerMicButton onTranscript={vi.fn()} />);
 
     expect(recognitionLang).toBe("en-US");
   });
 
   // TRIUNE-FULL-AUDIT-81a95bea103cba
   it.skip("starts recognition on click and reflects the recording state", () => {
-    render(<ComposerMicButton onTranscript={vi.fn()} />);
+    renderBrowserMic(<ComposerMicButton onTranscript={vi.fn()} />);
     const button = screen.getByRole("button", { name: "Voice dictation" });
 
     fireEvent.click(button);
@@ -218,7 +212,7 @@ describe("ComposerMicButton", () => {
 
   // TRIUNE-FULL-AUDIT-9f9d699c25764f
   it.skip("stops recognition on a second click once recording", () => {
-    render(<ComposerMicButton onTranscript={vi.fn()} />);
+    renderBrowserMic(<ComposerMicButton onTranscript={vi.fn()} />);
     const button = screen.getByRole("button", { name: "Voice dictation" });
 
     fireEvent.click(button);
@@ -230,7 +224,7 @@ describe("ComposerMicButton", () => {
   // TRIUNE-FULL-AUDIT-cf6fe0657a74f2
   it.skip("delivers the trimmed final transcript via onTranscript", () => {
     const onTranscript = vi.fn();
-    render(<ComposerMicButton onTranscript={onTranscript} />);
+    renderBrowserMic(<ComposerMicButton onTranscript={onTranscript} />);
     fireEvent.click(screen.getByRole("button", { name: "Voice dictation" }));
     act(() => handlers.start?.({}));
 
@@ -241,7 +235,7 @@ describe("ComposerMicButton", () => {
   // TRIUNE-FULL-AUDIT-d62b37daec36f1
   it.skip("does not emit a transcript while the composer is disabled", () => {
     const onTranscript = vi.fn();
-    render(<ComposerMicButton onTranscript={onTranscript} disabled />);
+    renderBrowserMic(<ComposerMicButton onTranscript={onTranscript} disabled />);
     // The button is disabled, but a late recognition result must still be
     // dropped by the disabled guard rather than reaching the callback.
     act(() => handlers.result?.(resultEvent("late words")));
@@ -250,11 +244,7 @@ describe("ComposerMicButton", () => {
 
   // TRIUNE-FULL-AUDIT-2f598f990fbc12
   it.skip("surfaces a permission-denied error in the tooltip and a toast", async () => {
-    render(
-      <CapabilitiesContext.Provider value={DICTATION_INFO}>
-        <ComposerMicButton onTranscript={vi.fn()} />
-      </CapabilitiesContext.Provider>,
-    );
+    renderBrowserMic(<ComposerMicButton onTranscript={vi.fn()} />);
     const button = screen.getByRole("button", { name: "Voice dictation" });
 
     act(() => handlers.error?.({ error: "not-allowed" }));
@@ -266,7 +256,7 @@ describe("ComposerMicButton", () => {
 
   // TRIUNE-FULL-AUDIT-5740d1a76de6ed
   it.skip("ignores routine no-speech/aborted errors (no tooltip change, no toast)", async () => {
-    render(<ComposerMicButton onTranscript={vi.fn()} />);
+    renderBrowserMic(<ComposerMicButton onTranscript={vi.fn()} />);
     const button = screen.getByRole("button", { name: "Voice dictation" });
 
     act(() => handlers.error?.({ error: "no-speech" }));
@@ -277,7 +267,7 @@ describe("ComposerMicButton", () => {
   // TRIUNE-FULL-AUDIT-36c40c724a8ac9
   it.skip("snapshots via onVoiceStart when dictation begins", () => {
     const onVoiceStart = vi.fn();
-    render(<ComposerMicButton onTranscript={vi.fn()} onVoiceStart={onVoiceStart} />);
+    renderBrowserMic(<ComposerMicButton onTranscript={vi.fn()} onVoiceStart={onVoiceStart} />);
     fireEvent.click(screen.getByRole("button", { name: "Voice dictation" }));
 
     act(() => handlers.start?.({}));
@@ -287,7 +277,7 @@ describe("ComposerMicButton", () => {
   // TRIUNE-FULL-AUDIT-30e70c58dad170
   it.skip("Enter while listening stops dictation and keeps the text (no discard)", () => {
     const onVoiceDiscard = vi.fn();
-    render(<ComposerMicButton onTranscript={vi.fn()} onVoiceDiscard={onVoiceDiscard} />);
+    renderBrowserMic(<ComposerMicButton onTranscript={vi.fn()} onVoiceDiscard={onVoiceDiscard} />);
     fireEvent.click(screen.getByRole("button", { name: "Voice dictation" }));
     act(() => handlers.start?.({}));
 
@@ -304,7 +294,7 @@ describe("ComposerMicButton", () => {
   // TRIUNE-FULL-AUDIT-4807178f06e996
   it.skip("Esc while listening stops dictation and discards the text", () => {
     const onVoiceDiscard = vi.fn();
-    render(<ComposerMicButton onTranscript={vi.fn()} onVoiceDiscard={onVoiceDiscard} />);
+    renderBrowserMic(<ComposerMicButton onTranscript={vi.fn()} onVoiceDiscard={onVoiceDiscard} />);
     fireEvent.click(screen.getByRole("button", { name: "Voice dictation" }));
     act(() => handlers.start?.({}));
 
@@ -321,7 +311,7 @@ describe("ComposerMicButton", () => {
   // TRIUNE-FULL-AUDIT-5afc47368be7c9
   it.skip("drops a late transcript that arrives after an Esc discard", () => {
     const onTranscript = vi.fn();
-    render(<ComposerMicButton onTranscript={onTranscript} onVoiceDiscard={vi.fn()} />);
+    renderBrowserMic(<ComposerMicButton onTranscript={onTranscript} onVoiceDiscard={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Voice dictation" }));
     act(() => handlers.start?.({}));
 
@@ -337,7 +327,7 @@ describe("ComposerMicButton", () => {
   // TRIUNE-FULL-AUDIT-9cd0350477bd70
   it.skip("does not intercept Enter/Esc when not listening", () => {
     const onVoiceDiscard = vi.fn();
-    render(<ComposerMicButton onTranscript={vi.fn()} onVoiceDiscard={onVoiceDiscard} />);
+    renderBrowserMic(<ComposerMicButton onTranscript={vi.fn()} onVoiceDiscard={onVoiceDiscard} />);
     // Never started listening.
     const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
     const esc = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
@@ -382,9 +372,15 @@ function renderServerMode(
   props: Partial<React.ComponentProps<typeof ComposerMicButton>> = {},
   info: ServerInfo = DICTATION_INFO,
 ) {
-  // No SpeechRecognition constructor → the component must pick server mode.
   vi.stubGlobal("SpeechRecognition", undefined);
   vi.stubGlobal("webkitSpeechRecognition", undefined);
+  return renderMic(props, info);
+}
+
+function renderMic(
+  props: Partial<React.ComponentProps<typeof ComposerMicButton>> = {},
+  info: ServerInfo | "loading" = DICTATION_INFO,
+) {
   return render(
     <CapabilitiesContext.Provider value={info}>
       <ComposerMicButton onTranscript={vi.fn()} {...props} />
@@ -400,6 +396,125 @@ async function clickMic() {
 }
 
 describe("ComposerMicButton (server dictation)", () => {
+  it("waits for a successful probe before enabling the mic or shortcut", async () => {
+    const mic = <ComposerMicButton enableHotkey onTranscript={vi.fn()} />;
+    const { rerender } = renderMic({ enableHotkey: true }, "loading");
+    const shortcut = () => fireEvent.keyDown(window, { code: "KeyV", ctrlKey: true, altKey: true });
+    for (const info of ["loading", SERVER_INFO_OFFLINE_FALLBACK, FALLBACK_SERVER_INFO] as const) {
+      rerender(<CapabilitiesContext.Provider value={info}>{mic}</CapabilitiesContext.Provider>);
+      expect(screen.queryByRole("button", { name: "Voice dictation" })).toBeNull();
+      shortcut();
+    }
+    expect(sessionStartMock).not.toHaveBeenCalled();
+    expect(startSpy).not.toHaveBeenCalled();
+    rerender(
+      <CapabilitiesContext.Provider value={DICTATION_INFO}>{mic}</CapabilitiesContext.Provider>,
+    );
+    await act(async () => {
+      shortcut();
+    });
+    expect(sessionStartMock).toHaveBeenCalledTimes(1);
+    expect(startSpy).not.toHaveBeenCalled();
+  });
+
+  it("streams server speech, flushes on Enter and discards on Escape with Web Speech present", async () => {
+    const onTranscript = vi.fn();
+    const onInterim = vi.fn();
+    const onVoiceDiscard = vi.fn();
+    sessionStopMock.mockResolvedValue("tail");
+    renderMic({ onTranscript, onInterim, onVoiceDiscard });
+    await clickMic();
+    expect(recognitionLang).toBeUndefined();
+    act(() => sessionEvents?.onPartial("hel"));
+    expect(onInterim).toHaveBeenCalledWith("hel");
+    act(() => sessionEvents?.onFinal("hello"));
+    await act(async () => {
+      fireEvent.keyDown(window, { key: "Enter" });
+    });
+    expect(onTranscript.mock.calls).toEqual([["hello"], ["tail"]]);
+    await clickMic();
+    const cancelled = sessionEvents;
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(sessionCancelMock).toHaveBeenCalledTimes(1);
+    expect(onVoiceDiscard).toHaveBeenCalledTimes(1);
+    await clickMic();
+    act(() => cancelled?.onFinal("stale"));
+    expect(onTranscript).toHaveBeenCalledTimes(2);
+    expect(sessionStartMock).toHaveBeenCalledTimes(3);
+    expect(startSpy).not.toHaveBeenCalled();
+  });
+
+  it("reports denial and stream failures without switching engines on retry", async () => {
+    vi.stubGlobal("webkitSpeechRecognition", Reflect.get(window, "SpeechRecognition"));
+    vi.stubGlobal("SpeechRecognition", undefined);
+    sessionStartMock.mockRejectedValueOnce(new DOMException("denied", "NotAllowedError"));
+    const onTranscript = vi.fn();
+    renderMic({ onTranscript });
+    await clickMic();
+    expect(showToastMock).toHaveBeenCalledWith(expect.stringMatching(/microphone access denied/i));
+    expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
+    await clickMic();
+    act(() => {
+      sessionEvents?.onPartial("still here");
+      sessionEvents?.onError("connection lost");
+    });
+    expect(onTranscript).toHaveBeenCalledWith("still here");
+    expect(showToastMock).toHaveBeenCalledTimes(2);
+    await clickMic();
+    expect(sessionStartMock).toHaveBeenCalledTimes(3);
+    expect(startSpy).not.toHaveBeenCalled();
+  });
+
+  it("cancels a late handshake when the composer closes during startup", async () => {
+    let ready!: (session: SessionStub) => void;
+    sessionStartMock.mockReturnValueOnce(
+      new Promise<SessionStub>((resolve) => {
+        ready = resolve;
+      }),
+    );
+    const { unmount } = renderMic();
+    await clickMic();
+    expect(screen.getByRole("button", { name: "Voice dictation" })).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+    await clickMic();
+    expect(sessionStartMock).toHaveBeenCalledOnce();
+    unmount();
+    await act(async () => ready({ stop: sessionStopMock, cancel: sessionCancelMock }));
+    expect(sessionCancelMock).toHaveBeenCalledOnce();
+    expect(startSpy).not.toHaveBeenCalled();
+  });
+
+  it("keeps the last partial and unlocks the mic when stopping fails", async () => {
+    const onTranscript = vi.fn();
+    sessionStopMock.mockRejectedValueOnce(new Error("lost connection"));
+    renderMic({ onTranscript });
+    await clickMic();
+    act(() => sessionEvents?.onPartial("last words"));
+    await clickMic();
+    expect(onTranscript).toHaveBeenCalledWith("last words");
+    expect(showToastMock).toHaveBeenCalledOnce();
+    await clickMic();
+    expect(sessionStartMock).toHaveBeenCalledTimes(2);
+    expect(startSpy).not.toHaveBeenCalled();
+  });
+
+  it("uses browser finals only when the server reports no engine", async () => {
+    const onTranscript = vi.fn();
+    renderMic({ onTranscript }, NO_DICTATION_INFO);
+    await clickMic();
+    expect(startSpy).toHaveBeenCalledOnce();
+    act(() => {
+      handlers.start({});
+      handlers.result(resultEvent("  voice  "));
+      handlers.error({ error: "not-allowed" });
+    });
+    expect(onTranscript).toHaveBeenCalledWith("voice");
+    expect(showToastMock).toHaveBeenCalledOnce();
+    expect(sessionStartMock).not.toHaveBeenCalled();
+  });
+
   // TRIUNE-FULL-AUDIT-be202d3bb28bb4
   it.skip("renders the button when the server advertises dictation", () => {
     renderServerMode();
@@ -541,42 +656,20 @@ describe("ComposerMicButton (server dictation)", () => {
   });
 
   // TRIUNE-FULL-AUDIT-32629ab23f313e
-  it.skip.each(["network", "service-not-allowed"])("falls back on %s", async (error) => {
-    // The browser exposes Web Speech but its service rejects the request.
-    // Server transcription can still use the client's microphone.
-    const onInterim = vi.fn();
-    render(
-      <CapabilitiesContext.Provider value={DICTATION_INFO}>
-        <ComposerMicButton onTranscript={vi.fn()} onInterim={onInterim} />
-      </CapabilitiesContext.Provider>,
-    );
-    const button = screen.getByRole("button", { name: "Voice dictation" });
-
-    fireEvent.click(button);
-    expect(startSpy).toHaveBeenCalledTimes(1);
-    await act(async () => handlers.error?.({ error }));
-
-    // The take restarted on the server path, with no error tooltip for
-    // the silent switch, and partials flow.
-    expect(sessionStartMock).toHaveBeenCalledTimes(1);
-    expect(button).toHaveAttribute("aria-pressed", "true");
-    await expectTooltip(button, "Voice dictation");
-    act(() => sessionEvents?.onPartial("via server"));
-    expect(onInterim).toHaveBeenCalledWith("via server");
-
-    // Stale events from the dead recognizer must not clobber the live
-    // server take's state (Chrome fires "end" after a failed start).
-    act(() => handlers.end?.({}));
-    expect(button).toHaveAttribute("aria-pressed", "true");
-
-    // The fallback is per take, not sticky: after stopping, the next
-    // take tries Web Speech again (a transient Chrome blip must not
-    // permanently downgrade the page to the server model).
-    await clickMic(); // stop the server take
-    await clickMic(); // next take
-    expect(startSpy).toHaveBeenCalledTimes(2);
-    expect(sessionStartMock).toHaveBeenCalledTimes(1);
-  });
+  it.skip.each(["SpeechRecognition", "webkitSpeechRecognition"])(
+    "uses the server on successive takes despite %s",
+    async (name) => {
+      const ctor = Reflect.get(window, "SpeechRecognition");
+      vi.stubGlobal("SpeechRecognition", undefined);
+      vi.stubGlobal(name, ctor);
+      renderMic();
+      await clickMic();
+      await clickMic();
+      await clickMic();
+      expect(sessionStartMock).toHaveBeenCalledTimes(2);
+      expect(startSpy).not.toHaveBeenCalled();
+    },
+  );
 
   // TRIUNE-FULL-AUDIT-090ceeccbfea69
   it.skip("reports a busy server distinctly from a broken one", async () => {
@@ -630,9 +723,6 @@ describe("ComposerMicButton (server dictation)", () => {
 
   // TRIUNE-FULL-AUDIT-a89fef018941ac
   it.skip("in Electron goes straight to the server, skipping the doomed Web Speech take", async () => {
-    // Electron HAS a SpeechRecognition constructor but no backend: a Web Speech
-    // take always fails with "network" and only then falls back, a visible ~1s
-    // stall. With the server available the button must skip it entirely.
     (window as unknown as Record<string, unknown>).omnigentDesktop = { kind: "electron" };
     try {
       render(
