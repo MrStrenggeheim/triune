@@ -278,6 +278,7 @@ function VaultPage() {
             </p>
           </section>
           <VaultCommandAccess
+            verifiedAt={verifiedAt.current}
             vault={vault}
             query={term}
             createFor={commandItem}

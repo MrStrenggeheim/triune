@@ -42,10 +42,12 @@ class VaultRunTool(VaultCommandsTool):
     @classmethod
     def description(cls) -> str:
         return (
-            "Run one fixed owner-configured Vault operation by ID. "
+            "Run an owner-configured Vault action by ID, using only the typed inputs "
+            "listed by sys_vault_commands. "
             "For a pending request, direct the owner to Settings → Vault. "
-            "After approval repeat with the same command_id and returned request_id. "
-            "Never provide credentials, URLs, arguments or scripts."
+            "After approval repeat with the same command_id, exact arguments and "
+            "returned request_id. "
+            "Never provide credentials, destination URLs, scripts or claims of approval."
         )
 
     def get_schema(self) -> dict[str, Any]:
@@ -55,6 +57,13 @@ class VaultRunTool(VaultCommandsTool):
                 "command_id": {
                     "type": "string",
                     "description": "Command ID from sys_vault_commands.",
+                },
+                "arguments": {
+                    "type": "object",
+                    "description": "Exact named inputs required by the action. No other fields.",
+                    "additionalProperties": {
+                        "anyOf": [{"type": "string"}, {"type": "integer"}, {"type": "boolean"}]
+                    },
                 },
                 "request_id": {
                     "type": "string",

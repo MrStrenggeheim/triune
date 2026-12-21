@@ -4836,10 +4836,13 @@ async def _execute_vault_tool(
             response = await server_client.get(url, timeout=15.0)
         elif (
             name == "sys_vault_run"
-            and set(args) in ({"command_id"}, {"command_id", "request_id"})
+            and "command_id" in args
+            and set(args) <= {"command_id", "request_id", "arguments"}
+            and isinstance(args.get("arguments", {}), dict)
             and all(
                 isinstance(value, str) and re.fullmatch(r"[a-f0-9]{32}", value)
-                for value in args.values()
+                for key, value in args.items()
+                if key != "arguments"
             )
         ):
             response = await server_client.post(url, json=args, timeout=60.0)

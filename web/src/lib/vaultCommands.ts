@@ -7,21 +7,53 @@ import { vaultWebsite } from "./vaultWebsite";
 const endpoint = "/v1/vault/commands";
 const id = z.string().regex(/^[A-Za-z0-9_-]+$/);
 const target = z.object({ id: z.string(), title: z.string() });
+const argumentValue = z.union([z.string(), z.number(), z.boolean()]);
+const parameter = z.object({
+  type: z.enum(["slug", "repository", "integer", "choice", "boolean", "text"]),
+  choices: z.array(z.string()).optional(),
+});
+const cliAction = z.object({
+  id: z.string(),
+  title: z.string(),
+  version: z.string(),
+  program: z.string(),
+  argv: z.array(z.string()),
+  host: z.string(),
+  credential: z.string(),
+  risk: z.enum(["read", "write", "payment", "unknown"]),
+  parameters: z.array(parameter.extend({ name: z.string() })),
+  fields: z.array(z.string()),
+});
 const operationSchema = z.object({
-  kind: z.enum(["https_get", "github_repo", "github_branches", "git_ls_remote"]),
+  kind: z.enum(["https_get", "github_repo", "github_branches", "git_ls_remote", "http", "cli"]),
   target: z.string(),
   auth: z.enum(["bearer", "basic"]),
   fields: z.array(z.string()).default([]),
+  method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]).optional(),
+  body: z.record(z.string(), z.unknown()).nullable().optional(),
+  parameters: z.record(z.string(), parameter).optional(),
+  arguments: z.record(z.string(), argumentValue).optional(),
+  definition: z.string().optional(),
 });
 const command = z.object({
   id,
   title: z.string(),
   item_id: id,
   operation: operationSchema,
-  mode: z.enum(["ask", "session", "schedule"]),
+  mode: z.enum(["auto", "ask", "session", "schedule"]),
+  allow_exact_write: z.boolean().optional(),
+  category: z.enum(["read", "write", "payment", "unknown"]).optional(),
   target_id: z.string().nullable(),
   version: z.string(),
-  usage: z.array(z.object({ at: z.number(), session_id: z.string(), succeeded: z.boolean() })),
+  usage: z.array(
+    z.object({
+      at: z.number(),
+      session_id: z.string(),
+      succeeded: z.boolean(),
+      reason: z.string().optional(),
+      category: z.string().optional(),
+    }),
+  ),
 });
 const approval = z.object({
   id,
@@ -29,6 +61,12 @@ const approval = z.object({
   session_id: z.string(),
   expires_at: z.number(),
   status: z.enum(["pending", "approved", "denied"]),
+  reason: z.string().optional(),
+  category: z.enum(["read", "write", "payment", "unknown"]).optional(),
+  arguments: z.record(z.string(), argumentValue).optional(),
+  operation: operationSchema.optional(),
+  agent_id: z.string().nullable().optional(),
+  host_id: z.string().nullable().optional(),
 });
 const catalog = z.object({
   available: z.boolean(),
@@ -36,13 +74,16 @@ const catalog = z.object({
   requests: z.array(approval).default([]),
   sessions: z.array(target).default([]),
   schedules: z.array(target).default([]),
+  cli: z.array(cliAction).default([]),
 });
 
+export type VaultCli = z.infer<typeof cliAction>;
+export type VaultParameter = z.infer<typeof parameter>;
 export type VaultCommand = z.infer<typeof command>;
 export type VaultOperation = z.infer<typeof operationSchema>;
 export type VaultCommands = z.infer<typeof catalog>;
 export type VaultApproval = z.infer<typeof approval>;
-export type CommandScope = Pick<VaultCommand, "mode" | "target_id">;
+export type CommandScope = Pick<VaultCommand, "mode" | "target_id" | "allow_exact_write">;
 export type CommandChange =
   | {
       kind: "create";
@@ -52,10 +93,11 @@ export type CommandChange =
       scope: CommandScope;
     }
   | { kind: "edit"; command: VaultCommand; scope: CommandScope }
-  | { kind: "revoke"; command: VaultCommand }
-  | { kind: "decide"; request: VaultApproval; approved: boolean };
+  | { kind: "revoke"; command: VaultCommand };
 
 export const operationLabels = {
+  http: "HTTP request",
+  cli: "Connected CLI",
   https_get: "Read an HTTPS endpoint",
   github_repo: "Read a GitHub repository summary",
   github_branches: "List GitHub branches",
@@ -70,7 +112,9 @@ export function commandDestination(op: VaultOperation) {
 }
 
 export function commandOutput(op: VaultOperation) {
-  if (op.kind === "https_get") return ["HTTP status", ...op.fields].join(" · ");
+  if (op.kind === "cli") return ["Status", ...op.fields].join(" · ");
+  if (op.kind === "https_get" || op.kind === "http")
+    return ["HTTP status", ...op.fields].join(" · ");
   if (op.kind === "github_repo")
     return "Visibility, archive status, default branch, star, fork and open issue counts";
   return "Up to 30 branch names and commit IDs";
@@ -80,12 +124,33 @@ const repo = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/
 const sensitive =
   /password|passwd|passphrase|secret|credential|token|key|cookie|authorization|signature|session|bearer|private/i;
 
+export function cliDefinition(data: VaultCommands | undefined, operation: VaultOperation) {
+  return data?.cli.find(
+    (cli) => cli.id === operation.target && cli.version === operation.definition,
+  );
+}
+
+export function exactWriteAllowed(op: VaultOperation, data?: VaultCommands) {
+  if (Object.keys(op.parameters ?? {}).length) return false;
+  if (op.kind === "cli") return cliDefinition(data, op)?.risk === "write";
+  return false;
+}
+
+function containsSecret(value: unknown, secret: string): boolean {
+  if (typeof value === "string") return value.includes(secret);
+  if (!value || typeof value !== "object") return false;
+  return Object.entries(value).some(
+    ([name, child]) => name.includes(secret) || containsSecret(child, secret),
+  );
+}
+
 export function commandProblem(item: VaultEntry, title: string, op: VaultOperation) {
   if (!title.trim()) return "Name this command so your agent can find it.";
   if (
     title.includes(item.secret) ||
     commandDestination(op).includes(item.secret) ||
-    op.fields.some((name) => name.includes(item.secret))
+    op.fields.some((name) => name.includes(item.secret)) ||
+    containsSecret([op.arguments, op.body, op.parameters], item.secret)
   ) {
     return "Keep the credential out of the command name, destination and field names.";
   }
@@ -93,7 +158,10 @@ export function commandProblem(item: VaultEntry, title: string, op: VaultOperati
     return "Use a login with a username that contains no colon.";
   if (op.auth === "bearer" && !/^[a-zA-Z0-9._~+/-]+=*$/.test(item.secret))
     return "This command requires a bearer token. Check the saved API key.";
-  if (op.kind === "github_repo" || op.kind === "github_branches") {
+  if (op.kind === "cli") {
+    if (!op.definition || !op.target || item.kind !== "apiKey")
+      return "Select a connected CLI and API key.";
+  } else if (op.kind === "github_repo" || op.kind === "github_branches") {
     if (item.kind !== "apiKey" || !repo.test(op.target) || op.target.includes(".."))
       return "Enter the GitHub owner and repository, for example octo/project.";
   } else {
@@ -160,9 +228,6 @@ export async function changeVaultCommand(
       secret: item.secret,
       ...(operation.auth === "basic" ? { username: item.username } : {}),
     };
-  } else if (change.kind === "decide") {
-    path += "/requests/" + encodeURIComponent(change.request.id);
-    body = { ...binding, approved: change.approved };
   } else {
     path += "/" + encodeURIComponent(change.command.id);
     method = change.kind === "edit" ? "PUT" : "DELETE";
@@ -172,6 +237,36 @@ export async function changeVaultCommand(
       ...(change.kind === "edit" ? change.scope : {}),
     };
   }
+  await send(path, method, body, signal);
+}
+
+export async function decideVaultRequest(
+  vault: Vault,
+  request: VaultApproval,
+  approved: boolean,
+  signal: AbortSignal,
+) {
+  if (
+    request.status !== "pending" ||
+    Date.now() >= request.expires_at * 1000 ||
+    signal.aborted ||
+    vault.locked ||
+    document.hidden
+  )
+    throw new Error("Request no longer available.");
+  await send(
+    endpoint + "/requests/" + encodeURIComponent(request.id),
+    "POST",
+    {
+      ...vault.loginBinding(),
+      approved,
+      session_id: request.session_id,
+    },
+    signal,
+  );
+}
+
+async function send(path: string, method: string, body: object, signal: AbortSignal) {
   const response = await authenticatedFetch(path, {
     method,
     cache: "no-store",

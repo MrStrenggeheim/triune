@@ -1,0 +1,91 @@
+[
+  {
+    "id": "github-issue",
+    "title": "Read a GitHub issue",
+    "program": "/usr/bin/curl",
+    "sha256": "52d94698e64cbcfc0e2432e7c54d324e5bac268ba0e559856fa7322e5a4e8fc1",
+    "host": "api.github.com",
+    "credential": "bearer_stdin",
+    "risk": "read",
+    "argv": [
+      "--request",
+      "GET",
+      "--url",
+      "https://api.github.com/repos/{repository}/issues/{number}"
+    ],
+    "parameters": {
+      "repository": {
+        "type": "repository"
+      },
+      "number": {
+        "type": "integer"
+      }
+    },
+    "fields": [
+      "number",
+      "state",
+      "comments",
+      "locked"
+    ]
+  },
+  {
+    "id": "github-pull",
+    "title": "Read a GitHub pull request",
+    "program": "/usr/bin/curl",
+    "sha256": "52d94698e64cbcfc0e2432e7c54d324e5bac268ba0e559856fa7322e5a4e8fc1",
+    "host": "api.github.com",
+    "credential": "bearer_stdin",
+    "risk": "read",
+    "argv": [
+      "--request",
+      "GET",
+      "--url",
+      "https://api.github.com/repos/{repository}/pulls/{number}"
+    ],
+    "parameters": {
+      "repository": {
+        "type": "repository"
+      },
+      "number": {
+        "type": "integer"
+      }
+    },
+    "fields": [
+      "number",
+      "state",
+      "merged",
+      "draft"
+    ]
+  },
+  {
+    "id": "github-add-issue-label",
+    "title": "Add a label to a GitHub issue",
+    "program": "/usr/bin/curl",
+    "sha256": "52d94698e64cbcfc0e2432e7c54d324e5bac268ba0e559856fa7322e5a4e8fc1",
+    "host": "api.github.com",
+    "credential": "bearer_stdin",
+    "risk": "write",
+    "argv": [
+      "--request",
+      "POST",
+      "--header",
+      "Content-Type: application/json",
+      "--data-raw",
+      "{\"labels\":[\"{label}\"]}",
+      "--url",
+      "https://api.github.com/repos/{repository}/issues/{number}/labels"
+    ],
+    "parameters": {
+      "repository": {
+        "type": "repository"
+      },
+      "number": {
+        "type": "integer"
+      },
+      "label": {
+        "type": "slug"
+      }
+    },
+    "fields": []
+  }
+]

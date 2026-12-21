@@ -1100,6 +1100,21 @@ def register_events_routes(
                     submitted,
                     in_flight=in_flight if body.type in dispatch_event_types else None,
                 )
+                if body.type in {
+                    "message",
+                    _STOP_SESSION_TYPE,
+                    _INTERRUPT_TYPE,
+                    _RETRY_SESSION_TYPE,
+                }:
+                    from omnigent.server.vault_action_trust import note_submission
+
+                    note_submission(
+                        request,
+                        session_id,
+                        _get_user_id(request, auth_provider),
+                        body,
+                        body.data.get("stable_id") if not ack.get("denied") else None,
+                    )
                 return await ack_with_position(session_id, ack)
 
             key = request.headers.get("Idempotency-Key")

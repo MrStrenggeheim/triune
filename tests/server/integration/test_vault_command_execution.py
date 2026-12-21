@@ -8,19 +8,20 @@ import json
 import pytest
 
 from omnigent.runner.tool_dispatch import execute_tool
-from omnigent.server.vault_commands import executor
+from omnigent.server.vault_commands import cli_catalog, executor
 from omnigent.server.vault_commands.models import CommandRequest
 from omnigent.spec.types import AgentSpec
 from tests.server.integration.test_vault_command_routes import OWNER, PATH, RUNNER
 from tests.server.integration.test_vault_command_routes import env as env
+from tests.server.test_vault_actions import example_actions as example_actions
 from tests.server.test_vault_commands import _TOKEN, _URL
 from tests.server.test_vault_commands import isolated_commands as isolated_commands
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", ["https_get", "git_ls_remote"])
+@pytest.mark.parametrize("kind", ["https_get", "git_ls_remote", "http", "cli"])
 async def test_native_approval_runs_once_without_returning_secrets(
-    env, isolated_commands, caplog, kind
+    env, isolated_commands, caplog, kind, example_actions
 ):
     # Replace only the systemd boundary. Revalidate exactly what the worker would receive.
     async def dispatch(operation, token, *, username=None):
@@ -31,7 +32,33 @@ async def test_native_approval_runs_once_without_returning_secrets(
 
     env.run.side_effect = dispatch
     encoded = base64.b64encode(f"fixture:{_TOKEN}".encode()).decode()
-    if kind == "https_get":
+    dynamic = {}
+    account = {}
+    if kind == "cli":
+        entry = next(item for item in cli_catalog() if item["id"] == "github-add-issue-label")
+        operation = {
+            "kind": kind,
+            "target": entry["id"],
+            "definition": entry["version"],
+            "arguments": {"repository": "team/project"},
+            "parameters": {"number": {"type": "integer"}, "label": {"type": "slug"}},
+        }
+        dynamic = {"number": 42, "label": "approved"}
+        expected = {"status": 200}
+        received = ("/repos/team/project/issues/42/labels", "Bearer " + _TOKEN)
+    elif kind == "http":
+        operation = {
+            "kind": kind,
+            "method": "PATCH",
+            "target": _URL,
+            "fields": ["count"],
+            "body": {"fixed": True},
+            "parameters": {"number": {"type": "integer"}},
+        }
+        dynamic = {"number": 42}
+        expected = {"status": 200, "fields": {"count": 5}}
+        received = ("/summary", "Bearer " + _TOKEN)
+    elif kind == "https_get":
         operation = {"kind": kind, "auth": "bearer", "target": _URL, "fields": ["count"]}
         expected = {"status": 200, "fields": {"count": 5}}
         received = ("/summary", "Bearer " + _TOKEN)
@@ -67,6 +94,8 @@ async def test_native_approval_runs_once_without_returning_secrets(
     catalog = await native("sys_vault_commands", {})
     assert catalog["commands"][0]["id"] == command["id"]
     args = {"command_id": command["id"]}
+    if dynamic:
+        args["arguments"] = dynamic
     pending = await native("sys_vault_run", args)
     assert pending["requires_approval"] and isolated_commands["received"] == []
     decision = await env.http.post(
@@ -77,9 +106,19 @@ async def test_native_approval_runs_once_without_returning_secrets(
     assert decision.status_code == 200
     assert isolated_commands["received"] == []
     approved = args | {"request_id": pending["request_id"]}
+    if dynamic:
+        changed = approved | {"arguments": {**dynamic, "number": 43}}
+        assert "error" in await native("sys_vault_run", changed)
+        assert not isolated_commands["received"]
     assert await native("sys_vault_run", approved) == expected
     assert "error" in await native("sys_vault_run", approved)
     assert isolated_commands["received"] == [received]
+    if kind == "cli":
+        assert isolated_commands["method"] == "POST"
+        assert isolated_commands["body"] == {"labels": ["approved"]}
+    elif kind == "http":
+        assert isolated_commands["method"] == "PATCH"
+        assert isolated_commands["body"] == {"fixed": True, "number": 42}
     assert env.run.await_count == 1
     report = await env.catalog()
     assert not report["requests"]

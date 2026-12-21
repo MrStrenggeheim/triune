@@ -2,6 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { Vault, type VaultEntry } from "./vault";
 import {
   changeVaultCommand,
+  decideVaultRequest,
   commandProblem,
   commandDestination,
   listVaultCommands,
@@ -113,20 +114,16 @@ it("never resends the credential during updates, approval or revocation", async 
     { kind: "edit", command, scope: { mode: "session", target_id: "chat" } },
     signal,
   );
-  await changeVaultCommand(
+  await decideVaultRequest(
     vault,
-    "test unlock",
     {
-      kind: "decide",
-      request: {
-        id: "request",
-        command_id: "cmd",
-        session_id: "chat",
-        expires_at: 100,
-        status: "pending",
-      },
-      approved: true,
+      id: "request",
+      command_id: "cmd",
+      session_id: "chat",
+      expires_at: Date.now() / 1000 + 100,
+      status: "pending",
     },
+    true,
     signal,
   );
   await changeVaultCommand(vault, "test unlock", { kind: "revoke", command }, signal);
@@ -138,7 +135,11 @@ it("never resends the credential during updates, approval or revocation", async 
       "PUT",
       { ...binding, mode: "session", target_id: "chat", version: "one" },
     ],
-    ["/v1/vault/commands/requests/request", "POST", { ...binding, approved: true }],
+    [
+      "/v1/vault/commands/requests/request",
+      "POST",
+      { ...binding, approved: true, session_id: "chat" },
+    ],
     ["/v1/vault/commands/cmd", "DELETE", { ...binding, version: "one" }],
   ]);
 });

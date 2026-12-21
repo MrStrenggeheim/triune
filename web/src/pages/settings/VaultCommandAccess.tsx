@@ -11,6 +11,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { VaultActionReview, VaultActionSummary } from "@/components/VaultActionReview";
+import { ActionFields, actionDraft, buildOperation } from "./VaultActionFields";
 import {
   Select,
   SelectContent,
@@ -22,17 +25,15 @@ import { VaultError, type Vault, type VaultEntry } from "@/lib/vault";
 import { Link } from "@/lib/routing";
 import {
   changeVaultCommand,
-  commandDestination,
-  commandOutput,
+  cliDefinition,
+  exactWriteAllowed,
   commandProblem,
   listVaultCommands,
-  operationLabels,
   type CommandChange,
   type CommandScope,
   type VaultApproval,
   type VaultCommand,
   type VaultCommands,
-  type VaultOperation,
 } from "@/lib/vaultCommands";
 
 interface Selection {
@@ -40,10 +41,15 @@ interface Selection {
   request?: VaultApproval;
 }
 const stamp = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
-const modes = { ask: "Ask every time", session: "One chat", schedule: "One automation" };
+const modes = {
+  auto: "Automatic",
+  ask: "Ask every time",
+  session: "One chat",
+  schedule: "One automation",
+};
 
 function scopeLabel(scope: CommandScope, data: VaultCommands) {
-  if (scope.mode === "ask") return modes.ask;
+  if (scope.mode === "ask" || scope.mode === "auto") return modes[scope.mode];
   const rows = scope.mode === "session" ? data.sessions : data.schedules;
   const target = rows.find((row) => row.id === scope.target_id);
   const suffix = target?.title ? `${target.title} (${target.id.slice(-8)})` : scope.target_id;
@@ -51,6 +57,7 @@ function scopeLabel(scope: CommandScope, data: VaultCommands) {
 }
 
 interface AccessProps {
+  verifiedAt: number;
   vault: Vault;
   query: string;
   createFor?: string;
@@ -59,6 +66,7 @@ interface AccessProps {
 }
 
 export function VaultCommandAccess({
+  verifiedAt,
   vault,
   query,
   createFor,
@@ -208,16 +216,28 @@ export function VaultCommandAccess({
           )}
         </section>
       ) : null}
-      {(item || selection) && (
-        <CommandDialog
-          vault={vault}
+      {selection?.request && data ? (
+        <VaultActionReview
           data={data}
-          error={error}
-          item={item}
-          selection={selection}
+          vault={vault}
+          command={selection.command}
+          request={selection.request}
+          verifiedAt={verifiedAt}
           close={close}
           onLock={onLock}
         />
+      ) : (
+        (item || selection) && (
+          <CommandDialog
+            vault={vault}
+            data={data}
+            error={error}
+            item={item}
+            selection={selection}
+            close={close}
+            onLock={onLock}
+          />
+        )
       )}
     </>
   );
@@ -241,13 +261,12 @@ function CommandDialog({
   onLock: (message: string) => void;
 }) {
   const command = selection?.command;
-  const request = selection?.request;
-  const [kind, setKind] = useState<VaultOperation["kind"]>("https_get");
   const [title, setTitle] = useState("");
-  const [destination, setDestination] = useState(item?.url ?? "");
-  const [fields, setFields] = useState("");
+  const [draft, setDraft] = useState(() => actionDraft(item?.url ?? ""));
+  const [readOnly, setReadOnly] = useState(false);
   const [scope, setScope] = useState<CommandScope>({
-    mode: command?.mode ?? "ask",
+    mode: command?.mode ?? "auto",
+    allow_exact_write: command?.allow_exact_write ?? false,
     target_id: command?.target_id ?? null,
   });
   const [change, setChange] = useState<CommandChange>();
@@ -255,19 +274,40 @@ function CommandDialog({
   const [busy, setBusy] = useState(false);
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
-  const operation: VaultOperation = command?.operation ?? {
-    kind,
-    target: destination.trim(),
-    auth: item?.kind === "login" ? "basic" : "bearer",
-    fields:
-      kind === "https_get"
-        ? fields
-            .split(",")
-            .map((key) => key.trim())
-            .filter(Boolean)
-        : [],
-  };
-  const github = kind === "github_repo" || kind === "github_branches";
+  const built = buildOperation(draft, item, data);
+  const scoped = scope.mode === "session" || scope.mode === "schedule";
+  const canConfirmRead = scoped && !!item && built.operation.method === "GET";
+  const operation =
+    command?.operation ??
+    (canConfirmRead && readOnly
+      ? {
+          kind: "https_get" as const,
+          target: built.operation.target,
+          auth: built.operation.auth,
+          fields: built.operation.fields,
+        }
+      : built.operation);
+  const exact = scoped && exactWriteAllowed(operation, data);
+  const risk = operation.kind === "cli" ? cliDefinition(data, operation)?.risk : command?.category;
+  function permissionDescription() {
+    if (scope.mode === "ask") return "Review every run before it starts.";
+    if (risk === "payment") return "Payments always need your approval.";
+    if (operation.kind === "http")
+      return "Triune asks before each request because it can’t verify this endpoint’s effects.";
+    if (exact && scope.allow_exact_write)
+      return scope.mode === "session"
+        ? "This chat can repeat this exact change when you explicitly request it."
+        : "This automation can run this exact change each time it starts.";
+    if (risk === "write") {
+      if (operation.target === "github-add-issue-label" && draft.variable.includes("number"))
+        return "Triune asks before changing an issue when the agent chooses the issue number.";
+      return "Triune asks before this action changes data.";
+    }
+    if (scope.mode === "auto")
+      return "Triune runs recognized reads you explicitly request. Otherwise it asks.";
+    return "This target can run reads while Vault is locked.";
+  }
+  const policy = permissionDescription();
   const choices = scope.mode === "session" ? data?.sessions : data?.schedules;
   const disabled = !data || error || !data.available;
   const review = (next: CommandChange) => {
@@ -277,10 +317,10 @@ function CommandDialog({
 
   function prepare() {
     if (item) {
-      const issue = commandProblem(item, title.trim(), operation);
+      const issue = built.problem ?? commandProblem(item, title.trim(), operation);
       if (issue) return setProblem(issue);
     }
-    if (scope.mode !== "ask" && !choices?.some((target) => target.id === scope.target_id))
+    if (scoped && !choices?.some((target) => target.id === scope.target_id))
       return setProblem("Select who can use this command.");
     if (item) review({ kind: "create", item, title: title.trim(), operation, scope });
     else if (command) review({ kind: "edit", command, scope });
@@ -297,15 +337,7 @@ function CommandDialog({
     try {
       await changeVaultCommand(vault, passphrase, change, controller.signal);
       if (controller.signal.aborted) return;
-      close(
-        change.kind === "decide"
-          ? change.approved
-            ? "Approved once. If the agent paused, ask it to continue."
-            : "Request denied."
-          : change.kind === "revoke"
-            ? "Command access revoked."
-            : "Command access saved.",
-      );
+      close(change.kind === "revoke" ? "Command access revoked." : "Command access saved.");
     } catch (reason) {
       if (controller.signal.aborted) return;
       if (vault.locked) onLock("Vault locked. Unlock it again before changing command access.");
@@ -324,13 +356,9 @@ function CommandDialog({
     ? ""
     : change.kind === "revoke"
       ? "Revoke access"
-      : change.kind === "decide"
-        ? change.approved
-          ? "Allow once"
-          : "Deny request"
-        : change.kind === "edit"
-          ? "Save access"
-          : "Authorize command";
+      : change.kind === "edit"
+        ? "Save access"
+        : "Authorize command";
   const source =
     item ?? (!vault.locked && vault.entries().find((row) => row.id === command?.item_id));
   return (
@@ -346,13 +374,7 @@ function CommandDialog({
       >
         <DialogHeader>
           <DialogTitle className="pr-5 wrap-anywhere">
-            {change
-              ? action
-              : request
-                ? "Review command request"
-                : command
-                  ? command.title
-                  : "Use with commands"}
+            {change ? action : command ? command.title : "Use with commands"}
           </DialogTitle>
           <DialogDescription className="wrap-anywhere">
             {source
@@ -370,28 +392,18 @@ function CommandDialog({
           </p>
         ) : change || command ? (
           <div className="space-y-2 wrap-anywhere">
-            {(change || request) && <p className="font-medium">{command?.title ?? title.trim()}</p>}
-            <p>{operationLabels[operation.kind]}</p>
-            <p>
-              <span className="text-muted-foreground">Destination</span>
-              <br />
-              <bdi dir="ltr">{commandDestination(operation)}</bdi>
-            </p>
-            <p>
-              <span className="text-muted-foreground">Visible in chat</span>
-              <br />
-              {commandOutput(operation)}
-            </p>
-            {data && (request || change) && (
+            {change && <p className="font-medium">{command?.title ?? title.trim()}</p>}
+            <VaultActionSummary
+              data={data}
+              operation={change?.kind === "create" ? change.operation : operation}
+            />
+            {data && change && (
               <p>
                 <span className="text-muted-foreground">Access</span>
                 <br />
-                {request
-                  ? scopeLabel({ mode: "session", target_id: request.session_id }, data)
-                  : scopeLabel(change?.kind === "revoke" && command ? command : scope, data)}
+                {scopeLabel(change.kind === "revoke" && command ? command : scope, data)}
               </p>
             )}
-            {request && <p>One use. Expires {stamp.format(request.expires_at * 1000)}.</p>}
           </div>
         ) : null}
         {change ? (
@@ -410,13 +422,7 @@ function CommandDialog({
                 send it to this destination. Agents see the command name and results.
               </p>
             )}
-            {(change.kind === "create" || change.kind === "edit") && (
-              <p>
-                {scope.mode === "ask"
-                  ? "Each run needs your approval in Vault."
-                  : "This access allows repeated runs even while Vault is locked and your browser is closed."}
-              </p>
-            )}
+            {(change.kind === "create" || change.kind === "edit") && <p>{policy}</p>}
             {change.kind === "revoke" && (
               <p>
                 This removes the server copy for this command and stops future runs. The private
@@ -455,21 +461,6 @@ function CommandDialog({
               </Button>
             </DialogFooter>
           </form>
-        ) : request ? (
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => review({ kind: "decide", request, approved: false })}
-            >
-              Deny
-            </Button>
-            <Button
-              disabled={disabled}
-              onClick={() => review({ kind: "decide", request, approved: true })}
-            >
-              Allow once
-            </Button>
-          </DialogFooter>
         ) : (
           (!item || !disabled) && (
             <form
@@ -492,78 +483,31 @@ function CommandDialog({
                       autoComplete="off"
                     />
                   </label>
-                  <div className="space-y-1">
-                    <span>Operation</span>
-                    <Select
-                      value={kind}
-                      onValueChange={(value) => {
-                        setKind(value as VaultOperation["kind"]);
-                        setDestination(value === "https_get" ? item.url : "");
-                        setFields("");
-                      }}
-                    >
-                      <SelectTrigger aria-label="Operation" className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {Object.entries(operationLabels)
-                          .filter(([key]) => item.kind === "apiKey" || !key.startsWith("github_"))
-                          .map(([key, label]) => (
-                            <SelectItem key={key} value={key}>
-                              {label}
-                            </SelectItem>
-                          ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <label className="block space-y-1">
-                    <span>{github ? "GitHub repository" : "Destination URL"}</span>
-                    <Input
-                      value={destination}
-                      onChange={(event) => setDestination(event.target.value)}
-                      required
-                      maxLength={2048}
-                      autoComplete="off"
-                      spellCheck={false}
-                      placeholder={
-                        github
-                          ? "owner/repository"
-                          : kind === "git_ls_remote"
-                            ? "https://host.example/owner/repo.git"
-                            : "https://api.example.com/status"
-                      }
-                    />
-                  </label>
-                  {kind === "https_get" && (
-                    <div className="space-y-1">
-                      <label htmlFor="vault-command-fields">JSON fields (optional)</label>
-                      <Input
-                        id="vault-command-fields"
-                        aria-describedby="vault-command-fields-hint"
-                        value={fields}
-                        onChange={(event) => setFields(event.target.value)}
-                        maxLength={400}
-                        autoComplete="off"
-                        placeholder="status, version"
-                      />
-                      <span
-                        id="vault-command-fields-hint"
-                        className="text-xs text-muted-foreground"
-                      >
-                        Leave blank for HTTP status only. Choose up to eight safe fields to share
-                        with the chat.
-                      </span>
-                    </div>
-                  )}
+                  <ActionFields
+                    item={item}
+                    data={data}
+                    draft={draft}
+                    update={(next) => {
+                      setDraft(next);
+                      setReadOnly(false);
+                      setProblem("");
+                      setScope((current) => ({ ...current, allow_exact_write: false }));
+                    }}
+                  />
                 </>
               )}
               <div className="space-y-1">
                 <span>Permission</span>
                 <Select
                   value={scope.mode}
-                  onValueChange={(value) =>
-                    setScope({ mode: value as CommandScope["mode"], target_id: null })
-                  }
+                  onValueChange={(value) => {
+                    setReadOnly(false);
+                    setScope({
+                      mode: value as CommandScope["mode"],
+                      target_id: null,
+                      allow_exact_write: false,
+                    });
+                  }}
                 >
                   <SelectTrigger aria-label="Permission" className="w-full">
                     <SelectValue />
@@ -576,14 +520,15 @@ function CommandDialog({
                     ))}
                   </SelectContent>
                 </Select>
-                {scope.mode === "ask" ? (
-                  <p className="text-xs text-muted-foreground">
-                    Only private chats can request access. Review each use in Vault.
-                  </p>
+                {!scoped ? (
+                  <p className="text-xs text-muted-foreground">{policy}</p>
                 ) : choices?.length ? (
                   <Select
                     value={scope.target_id ?? ""}
-                    onValueChange={(value) => setScope({ ...scope, target_id: value })}
+                    onValueChange={(value) => {
+                      setReadOnly(false);
+                      setScope({ ...scope, target_id: value, allow_exact_write: false });
+                    }}
                   >
                     <SelectTrigger
                       aria-label={scope.mode === "session" ? "Chat" : "Automation"}
@@ -607,6 +552,28 @@ function CommandDialog({
                   </p>
                 )}
               </div>
+              {canConfirmRead && (
+                <label className="flex items-center justify-between gap-2">
+                  I confirm this endpoint only reads data
+                  <Switch checked={readOnly} onCheckedChange={setReadOnly} />
+                </label>
+              )}
+              {exact && (
+                <label className="flex items-center justify-between gap-2">
+                  Allow this exact change without asking again
+                  <Switch
+                    checked={!!scope.allow_exact_write}
+                    onCheckedChange={(allow) => setScope({ ...scope, allow_exact_write: allow })}
+                  />
+                </label>
+              )}
+              {scoped && (
+                <p className="text-xs text-muted-foreground">
+                  {policy}
+                  {command?.operation.method === "GET" &&
+                    " Create a new command to authorize this endpoint as read-only."}
+                </p>
+              )}
               {command && (
                 <details className="space-y-2">
                   <summary className="cursor-pointer">Usage</summary>
@@ -616,6 +583,9 @@ function CommandDialog({
                         {stamp.format(use.at * 1000)} · {use.succeeded ? "Succeeded" : "Failed"} ·{" "}
                         {data?.sessions.find((row) => row.id === use.session_id)?.title ||
                           use.session_id}
+                        {use.reason && (
+                          <span className="block text-muted-foreground">{use.reason}</span>
+                        )}
                       </p>
                     ))
                   ) : (
@@ -639,7 +609,8 @@ function CommandDialog({
                     disabled ||
                     (!!command &&
                       command.mode === scope.mode &&
-                      command.target_id === scope.target_id)
+                      command.target_id === scope.target_id &&
+                      !!command.allow_exact_write === !!scope.allow_exact_write)
                   }
                 >
                   Review access

@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import asyncio
-import os
+import json
 import secrets
 import time
 from functools import partial
@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from omnigent.entities import Conversation
 from omnigent.runner.identity import RUNNER_TUNNEL_TOKEN_HEADER, token_bound_runner_id
+from omnigent.server import vault_action_trust as trust
 from omnigent.server import vault_commands
 from omnigent.server.auth import LEVEL_OWNER, RESERVED_USER_LOCAL, AuthProvider
 from omnigent.server.preference_requests import read_preference_payload
@@ -36,6 +37,10 @@ _Id = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
 _T = TypeVar("_T", bound=BaseModel)
 
 
+def _task_owner(user: str | None) -> str | None:
+    return None if user == RESERVED_USER_LOCAL else user
+
+
 class _Input(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
 
@@ -46,17 +51,21 @@ class _Owner(_Input):
 
 
 class _Scope(_Owner):
-    mode: Literal["ask", "session", "schedule"]
+    mode: Literal["auto", "ask", "session", "schedule"]
     target_id: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_-]{1,128}$")
+    allow_exact_write: bool = False
 
     @model_validator(mode="after")
     def check_target(self) -> _Scope:
-        if (self.mode == "ask") != (self.target_id is None):
+        if (self.mode in {"auto", "ask"}) != (self.target_id is None):
             raise ValueError("Choose one target for a reusable command")
+        if self.allow_exact_write and not self.target_id:
+            raise ValueError("Exact changes require one selected chat or schedule")
         return self
 
 
 class _Create(_Scope):
+    mode: Literal["auto", "ask", "session", "schedule"] = "auto"
     title: str = Field(min_length=1, max_length=128, pattern=r"^[^\p{C}]+$")
     item_id: str = Field(pattern=r"^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$")
     operation: Operation
@@ -85,23 +94,63 @@ class _Revoke(_Owner):
 
 class _Decision(_Owner):
     approved: bool
+    session_id: str | None = None
 
 
 class _Run(_Input):
     command_id: _Id
     request_id: _Id | None = None
+    arguments: dict[str, str | int | bool] = Field(default_factory=dict, max_length=8)
 
 
 async def _body(request: Request, kind: type[_T]) -> _T:
     data = await read_preference_payload(request, 128 * 1024)
     try:
         return kind.model_validate_json(data)
-    except ValidationError:
+    except (ValidationError, vault_commands.CommandError):
         raise HTTPException(422, "Invalid command or credential. Check the fields.") from None
 
 
 def _pending(command: dict[str, Any]) -> list[dict[str, Any]]:
-    return [r for r in command.get("requests", []) if r["expires_at"] > int(time.time())]
+    return [
+        r
+        for r in command.get("requests", [])
+        if r["expires_at"] > int(time.time()) and "action_digest" in r
+    ]
+
+
+def _template(meta: dict[str, Any]) -> Operation:
+    try:
+        op = Operation.model_validate(meta["operation"])
+        op.validate_definition()
+        return op
+    except (ValidationError, vault_commands.CommandError):
+        raise HTTPException(409, "The saved action changed. Review it in Vault.") from None
+
+
+def _validate_write_choice(operation: Operation, enabled: bool) -> None:
+    if enabled and not trust.exact_write(operation):
+        raise HTTPException(
+            422, "Only a fixed trusted non-payment change can be approved in advance."
+        )
+
+
+def _match_digest(
+    command: dict[str, Any],
+    chat: Conversation,
+    user: str | None,
+    action: Operation,
+    args: dict[str, Any],
+) -> str:
+    return trust.digest(
+        command["id"],
+        command["version"],
+        user,
+        session_scope(chat),
+        chat.runner_id,
+        action.model_dump(mode="json"),
+        args,
+    )
 
 
 def _public_command(command: dict[str, Any]) -> dict[str, Any]:
@@ -110,9 +159,19 @@ def _public_command(command: dict[str, Any]) -> dict[str, Any]:
         for key in ("id", "title", "item_id", "operation", "mode", "target_id", "version")
     }
     public["usage"] = [
-        {"at": row["at"], "session_id": row["tool"], "succeeded": row["succeeded"]}
+        {
+            "at": row["at"],
+            "session_id": row["tool"],
+            "succeeded": row["succeeded"],
+            **{k: row[k] for k in ("category", "reason") if k in row},
+        }
         for row in command["usage"]
     ]
+    public["allow_exact_write"] = command.get("allow_exact_write", False)
+    try:
+        public["category"] = trust.category(_template(command))
+    except (HTTPException, vault_commands.CommandError):
+        public["category"] = "unknown"
     return public
 
 
@@ -123,9 +182,11 @@ def _approve_reply(command_id: str, approval: dict[str, Any]) -> dict[str, Any]:
         "command_id": command_id,
         "request_id": approval["id"],
         "expires_at": approval["expires_at"],
+        "category": approval["category"],
+        "reason": approval["reason"],
         "message": (
             "Open Settings → Vault to approve this use. After approval, call "
-            "sys_vault_run again with this command_id and request_id."
+            "sys_vault_run again with this command_id, identical arguments and request_id."
         ),
     }
 
@@ -143,14 +204,7 @@ def create_vault_commands_router(
 
     def owner(request: Request) -> str | None:
         user = require_user(request, auth)
-        origin = os.environ.get("PREVIEW_ORIGIN")
-        if (
-            not origin
-            or request.headers.get("sec-fetch-site") != "same-origin"
-            or request.headers.get("origin", origin if request.method == "GET" else "") != origin
-            or request.headers.get(RUNNER_TUNNEL_TOKEN_HEADER)
-            or request.headers.get("authorization")
-        ):
+        if not trust.owner_browser(request):
             raise HTTPException(403, "Use the owner's Vault settings.")
         return user
 
@@ -188,12 +242,13 @@ def create_vault_commands_router(
             signature = session_scope(private_chat(user, target))
         if target and body.mode == "schedule":
             task = tasks.get(target) if tasks else None
-            if not task or task.user_id != user or task.state == "deleted":
+            if not task or task.user_id != _task_owner(user) or task.state == "deleted":
                 raise HTTPException(404, "Automation unavailable.")
             signature = schedule_scope(task)
         version = secrets.token_hex(16)
         return {
             "mode": body.mode,
+            "allow_exact_write": body.allow_exact_write,
             "target_id": target,
             "signature": signature,
             "version": version,
@@ -223,14 +278,37 @@ def create_vault_commands_router(
                 and grants[chat.id][0].user_id == user
                 and grants[chat.id][0].level == LEVEL_OWNER
             ]
-        schedules = tasks.list(owner_user_id=user) if tasks else []
-        requests = [
-            {k: r[k] for k in ("id", "command_id", "session_id", "expires_at", "status")}
-            for c in records
-            for r in _pending(c)
-        ]
+        schedules = tasks.list(owner_user_id=_task_owner(user)) if tasks else []
+        requests = []
+        for record in records:
+            for item in _pending(record):
+                try:
+                    operation = _template(record).resolve(item["arguments"])
+                except (HTTPException, ValidationError, vault_commands.CommandError):
+                    continue
+                requests.append(
+                    {
+                        **{
+                            k: item[k]
+                            for k in (
+                                "id",
+                                "command_id",
+                                "session_id",
+                                "expires_at",
+                                "status",
+                                "reason",
+                                "category",
+                                "arguments",
+                                "agent_id",
+                                "host_id",
+                            )
+                        },
+                        "operation": operation.model_dump(mode="json"),
+                    }
+                )
         return {
             "available": vault_commands.available(),
+            "cli": vault_commands.cli_catalog(),
             "commands": [_public_command(c) for c in records],
             "requests": requests,
             "sessions": [
@@ -238,7 +316,9 @@ def create_vault_commands_router(
                 for chat in chats
                 if not chat.archived
             ],
-            "schedules": [{"id": t.id, "title": t.name} for t in schedules if t.user_id == user],
+            "schedules": [
+                {"id": t.id, "title": t.name} for t in schedules if t.user_id == _task_owner(user)
+            ],
         }
 
     @router.get("/vault/commands")
@@ -252,6 +332,11 @@ def create_vault_commands_router(
         if not vault_commands.available():
             raise HTTPException(503, "Command executor unavailable.")
         body = await _body(request, _Create)
+        try:
+            body.operation.validate_definition()
+            _validate_write_choice(body.operation, body.allow_exact_write)
+        except vault_commands.CommandError:
+            raise HTTPException(422, "Unrecognized action definition.") from None
         reference = secrets.token_hex(16)
         metadata = await asyncio.to_thread(scope, user, body)
         operation = body.operation.model_dump(mode="json")
@@ -293,6 +378,8 @@ def create_vault_commands_router(
         def mutate(meta):
             if meta["version"] != body.version:
                 raise HTTPException(409, "Command changed.")
+            if replacement:
+                _validate_write_choice(_template(meta), replacement["allow_exact_write"])
             return meta | replacement if replacement else None
 
         try:
@@ -313,15 +400,35 @@ def create_vault_commands_router(
         body = await _body(request, _Decision)
         key = user or RESERVED_USER_LOCAL
         rows = await asyncio.to_thread(commands, key)
-        command_id = next(
-            (c["id"] for c in rows if any(r["id"] == request_id for r in _pending(c))), None
-        )
-        if command_id is None:
+        selected = next(((c, r) for c in rows for r in _pending(c) if r["id"] == request_id), None)
+        if selected is None:
             raise HTTPException(409, "Request expired.")
+        command, review = selected
+        command_id = command["id"]
+        if body.approved:
+            target = review["session_id"]
+            chat = await asyncio.to_thread(private_chat, user, target)
+            receipt = request.app.state.vault_owner_receipts.get(target, user)
+            if (receipt.revision if receipt else None) != review[
+                "owner_request"
+            ] or not await asyncio.to_thread(eligible, user, chat, command):
+                raise HTTPException(409, "The owner request or its scope changed.")
+            try:
+                template = await asyncio.to_thread(_template, command)
+                action = await asyncio.to_thread(template.resolve, review["arguments"])
+            except (ValidationError, vault_commands.CommandError):
+                raise HTTPException(409, "Action unavailable.") from None
+            if (
+                _match_digest(command, chat, user, action, review["arguments"])
+                != review["action_digest"]
+            ):
+                raise HTTPException(409, "Action or chat changed.")
 
         def update(meta):
             for item in _pending(meta):
                 if item["id"] == request_id and item["status"] == "pending":
+                    if body.session_id is not None and body.session_id != item["session_id"]:
+                        raise HTTPException(409, "Approval belongs to another chat.")
                     item["status"] = "approved" if body.approved else "denied"
                     return meta
             raise HTTPException(409, "Request is no longer pending.")
@@ -345,7 +452,7 @@ def create_vault_commands_router(
         return chat
 
     def eligible(user: str | None, chat: Conversation, meta: dict[str, Any]) -> bool:
-        if meta["mode"] == "ask":
+        if meta["mode"] in {"auto", "ask"}:
             return True
         if meta["mode"] == "session":
             return meta["target_id"] == chat.id and meta["signature"] == session_scope(chat)
@@ -362,7 +469,7 @@ def create_vault_commands_router(
         run = tasks.get_running_run_by_conversation(chat.id)
         return bool(
             task
-            and task.user_id == user
+            and task.user_id == _task_owner(user)
             and task.state != "deleted"
             and run
             and run.scheduled_task_id == tid
@@ -380,16 +487,28 @@ def create_vault_commands_router(
             chat = actor(user, session_id, token)
             if not vault_commands.available() or credentials is None:
                 return []
-            return [
-                {
-                    "id": row["id"],
-                    "title": row["title"],
-                    "kind": row["operation"]["kind"],
-                    "requires_approval": row["mode"] == "ask",
-                }
-                for row in commands(user or RESERVED_USER_LOCAL)
-                if eligible(user, chat, row)
-            ]
+            found = []
+            for row in commands(user or RESERVED_USER_LOCAL):
+                if not eligible(user, chat, row):
+                    continue
+                try:
+                    template = _template(row)
+                    category = trust.category(template)
+                except (HTTPException, vault_commands.CommandError):
+                    continue
+                found.append(
+                    {
+                        "id": row["id"],
+                        "title": row["title"],
+                        "kind": template.kind,
+                        "category": category,
+                        "parameters": template.parameter_schema(),
+                        "requires_approval": row["mode"] == "ask"
+                        or category == "payment"
+                        or (template.writes and not row.get("allow_exact_write")),
+                    }
+                )
+            return found
 
         return {"commands": await asyncio.to_thread(listing)}
 
@@ -411,14 +530,51 @@ def create_vault_commands_router(
         version = row.metadata["version"]
         session_pin = session_scope(chat)
         approval = body.request_id
+        receipts = request.app.state.vault_owner_receipts
+        receipt = receipts.get(session_id, user)
+        revision = receipt.revision if receipt else None
+        intent = await asyncio.to_thread(trust.current_intent, conversations, chat, user, receipt)
+        try:
+            template = await asyncio.to_thread(_template, row.metadata)
+            operation = await asyncio.to_thread(template.resolve, body.arguments)
+            decision = trust.decide(
+                row.metadata, template, operation, body.arguments, chat, intent
+            )
+        except (ValidationError, vault_commands.CommandError):
+            raise HTTPException(422, "Review the action and inputs in Vault.") from None
+        if decision.once and intent:
+            # Matching a name or resource shared by several accounts cannot choose one.
+            rows = await asyncio.to_thread(commands, key)
+            for other in rows:
+                if other["id"] == body.command_id:
+                    continue
+                try:
+                    candidate = _template(other).resolve(body.arguments)
+                    if trust.matches_request(
+                        intent.text, other["title"], candidate, body.arguments
+                    ):
+                        decision = trust.Decision(
+                            decision.category,
+                            "More than one saved action matches this request.",
+                            True,
+                        )
+                        break
+                except (ValidationError, HTTPException, vault_commands.CommandError):
+                    continue
+        fingerprint = _match_digest(row.metadata, chat, user, operation, body.arguments)
 
         def claim(meta):
             nonlocal pending
             if meta["version"] != version:
                 raise HTTPException(409, "Command changed.")
-            if meta["mode"] != "ask":
-                if approval is not None:
-                    raise HTTPException(403, "Invalid request.")
+            if not decision.ask and approval is None:
+                if decision.once:
+                    previous = meta.get("executions", [])
+                    if decision.once in previous:
+                        raise HTTPException(
+                            409, "This action was already claimed for this request."
+                        )
+                    meta["executions"] = [decision.once, *previous[:127]]
                 return meta
             requests = meta["requests"] = _pending(meta)
             found = next(
@@ -427,6 +583,18 @@ def create_vault_commands_router(
                     for r in requests
                     if r["session_id"] == session_id
                     and r["signature"] == session_pin
+                    and r["action_digest"] == fingerprint
+                    and (
+                        r["owner_request"] == revision
+                        or (
+                            r["status"] == "approved"
+                            and approval
+                            and intent
+                            and receipt
+                            and receipt.resumes is not None
+                            and r["owner_request"] == receipt.resumes
+                        )
+                    )
                     and (r["id"] == approval if approval else r["status"] == "pending")
                 ),
                 None,
@@ -446,9 +614,18 @@ def create_vault_commands_router(
                     "command_id": body.command_id,
                     "session_id": session_id,
                     "signature": session_pin,
+                    "action_digest": fingerprint,
+                    "owner_request": revision,
+                    "reason": decision.reason,
+                    "category": decision.category,
+                    "arguments": body.arguments,
+                    "agent_id": chat.agent_id,
+                    "host_id": chat.host_id,
                     "expires_at": int(time.time()) + 300,
                 }
                 requests.append(found)
+                if len(json.dumps(meta).encode()) > 55_000:
+                    raise HTTPException(429, "Review pending requests before adding another.")
             pending = found
             return meta
 
@@ -476,6 +653,21 @@ def create_vault_commands_router(
                 if pending is not None:
                     return _approve_reply(body.command_id, pending)
             chat = await asyncio.to_thread(actor, user, session_id, token)
+            if (
+                receipts.get(session_id, user) != receipt
+                or _match_digest(row.metadata, chat, user, operation, body.arguments)
+                != fingerprint
+            ):
+                raise HTTPException(409, "Request or actor changed.")
+            if (
+                decision.once
+                and intent
+                and await asyncio.to_thread(
+                    trust.current_intent, conversations, chat, user, receipt
+                )
+                != intent
+            ):
+                raise HTTPException(409, "Owner request changed.")
             if session_scope(chat) != session_pin or not await asyncio.to_thread(
                 eligible, user, chat, row.metadata
             ):
@@ -492,7 +684,12 @@ def create_vault_commands_router(
                     or current.secret.get("operation") != current.metadata["operation"]
                 ):
                     return {"error": "Command changed or credential unavailable."}
-                operation = Operation.model_validate(current.metadata["operation"])
+                resolved = _template(current.metadata).resolve(body.arguments)
+                if (
+                    _match_digest(current.metadata, chat, user, resolved, body.arguments)
+                    != fingerprint
+                ):
+                    raise HTTPException(409, "Action changed.")
                 result = await vault_commands.execute(
                     operation, current.secret["token"], username=current.secret.get("username")
                 )
@@ -505,6 +702,13 @@ def create_vault_commands_router(
                 )
                 success = True
             except Exception:  # noqa: BLE001 — never propagate upstream response data
+                if operation.kind in {"http", "cli"}:
+                    return {
+                        "error": (
+                            "Outcome unknown. Check the destination before trying again. "
+                            "Do not retry automatically."
+                        )
+                    }
                 return {"error": "The approved operation did not return a usable result."}
             finally:
                 try:
@@ -516,6 +720,8 @@ def create_vault_commands_router(
                         grant_id=version,
                         tool=session_id,
                         succeeded=success,
+                        category=decision.category,
+                        reason="You approved this use." if approval else decision.reason,
                     )
                 except Exception:  # noqa: BLE001 — activity writes must not disclose backend diagnostics
                     raise HTTPException(

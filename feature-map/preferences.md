@@ -362,18 +362,34 @@ Keep screenshots, analytics, traces and logs free of credentials.
 
 On a server with encrypted command storage, open a synthetic login or API key and choose Use with commands.
 Give it a name your agent can recognize.
-Choose a fixed operation, check the exact destination and review what the chat will receive.
-An HTTPS read shares the status and up to eight named JSON fields.
+Choose an operation, check the exact destination and review what the chat will receive.
+An HTTP request shares the status and up to eight named JSON fields.
+Choose a fixed HTTPS URL and GET, POST, PUT, PATCH or DELETE.
+For POST, PUT or PATCH, enter a JSON object and optionally add typed agent inputs.
+Verify that an agent input cannot overwrite any fixed field.
+Use only public data in command names, arguments and request bodies.
 GitHub reads return a repository summary or up to 30 branch names and commit IDs.
 An HTTPS Git remote can return up to 30 branch names and commit IDs.
 
-Choose Ask every time, then authorize the command with your vault password.
-Ask the agent in a private chat to run it by name.
-Open Review in Vault from the chat and confirm the requesting chat, operation, output and expiry.
-Approve one use and follow Return to chat.
+For an API key, try a CLI action installed by the operator.
+Set each argument or turn on Agent chooses for that input.
+Check the executable, destination, fixed arguments, variable inputs and output before granting access.
+Automatic is the default for new actions.
+Request a recognized read by typing `Run <command name>` or `Run <command name> with {"number":42}` in a private chat.
+An ambiguous request, payment, generic HTTP operation or change with variable inputs needs confirmation.
+Choose Ask every time to require a decision even for a recognized read.
+
+Open Review here from the chat.
+Use the Vault dialog to verify your password and review the actual account, change, reason, output and expiry.
+Expand Program and arguments to inspect CLI details.
+Approve once or deny, then confirm the result in that chat.
+When using Settings → Vault instead, a recently verified read can be approved in one click.
 Check Usage and verify that replay fails.
 
-In Manage, allow one specific chat or automation and verify a run while Vault is locked.
+Choose One chat or One automation for a scoped permission.
+At creation, explicitly confirm that a GET endpoint only reads data to allow repeated reads while locked.
+For a fixed non-payment CLI change, check the separate choice to repeat that exact change.
+Varying any change argument requires a fresh decision.
 Confirm unrelated chats, shared sessions and forks cannot reuse this permission.
 Revoke access and verify that another run fails.
 Editing or deleting a private item revokes associated commands.

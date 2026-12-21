@@ -116,6 +116,9 @@ def isolated_commands(tmp_path, monkeypatch):
 
     class Site(BaseHTTPRequestHandler):
         def do_GET(self):
+            state["method"] = self.command
+            if self.command in {"POST", "PUT", "PATCH"}:
+                state["body"] = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             assert process_started.wait(2)
             inspect_process(owned_pid)
             assert self.headers["Host"] == f"docs.example.test:{self.server.server_port}"
@@ -141,6 +144,11 @@ def isolated_commands(tmp_path, monkeypatch):
             self.end_headers()
             self.wfile.write(body)
 
+        do_POST = do_GET
+        do_PUT = do_GET
+        do_PATCH = do_GET
+        do_DELETE = do_GET
+
     state = {
         "status": 200,
         "reply": {"count": 5, "secret": "omit"},
@@ -155,7 +163,7 @@ def isolated_commands(tmp_path, monkeypatch):
         port = server.server_port
         real = executor._run
 
-        def local(args, *, config=None, stdin=b""):
+        def local(args, *, config=None, stdin=b"", body=None):
             process_started.clear()
             assert _TOKEN not in repr(args)
             assert args[0] in {"/usr/bin/git", "/usr/bin/curl"}
@@ -176,7 +184,7 @@ def isolated_commands(tmp_path, monkeypatch):
                 assert args[index].endswith(":443:127.0.0.1")
                 args[index] = pin
                 args[2:2] = ["--cacert", str(ca)]
-            return real(args, config=config, stdin=stdin)
+            return real(args, config=config, stdin=stdin, body=body)
 
         monkeypatch.setattr(executor, "_resolve", lambda host: f"{host}:443:127.0.0.1")
         monkeypatch.setattr(executor, "_run", local)

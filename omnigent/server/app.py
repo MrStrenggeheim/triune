@@ -3781,6 +3781,9 @@ def create_app(
 
     if vault_store is not None:
         from omnigent.server.routes.vault_commands import create_vault_commands_router
+        from omnigent.server.vault_action_trust import OwnerReceipts
+
+        app.state.vault_owner_receipts = OwnerReceipts()
 
         app.include_router(
             create_vault_router(vault_store, auth_provider), prefix="/v1", tags=["vault"]

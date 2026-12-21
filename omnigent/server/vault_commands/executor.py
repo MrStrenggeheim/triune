@@ -1,5 +1,5 @@
 # Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
-"""One-shot read adapter for the restricted Linux service. Never invoke from the API."""
+"""One-shot action adapter for the restricted Linux service. Never invoke from the API."""
 
 from __future__ import annotations
 
@@ -11,9 +11,11 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 from typing import Any
 from urllib.parse import urlsplit
 
+from .catalog import definition_for, verify_binary
 from .models import (
     _REPO_FIELDS,
     MAX_BRANCHES,
@@ -61,14 +63,24 @@ def _resolve(host: str) -> str:
     return f"{host}:443:{selected}"
 
 
-def _run(args: list[str], *, config: str | None = None, stdin: bytes = b"") -> bytes:
-    """Use a sealed anonymous file for Git because its HTTPS helper rereads config."""
+def _run(
+    args: list[str],
+    *,
+    config: str | None = None,
+    stdin: bytes = b"",
+    body: bytes | None = None,
+    native_env: dict[str, str] | None = None,
+) -> bytes:
+    """Keep JSON request bytes and Git's credential config in sealed anonymous files."""
     env = _ENV.copy()
+    if native_env is not None:
+        env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C", "NO_COLOR": "1", **native_env}
     fd = None
     try:
-        if config is not None:
+        if config is not None or body is not None:
             fd = os.memfd_create("git-config", os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
-            data = config.encode("ascii")
+            data = config.encode("ascii") if config else body
+            assert data is not None
             _require(os.write(fd, data) == len(data))
             os.lseek(fd, 0, os.SEEK_SET)
             fcntl.fcntl(
@@ -76,7 +88,17 @@ def _run(args: list[str], *, config: str | None = None, stdin: bytes = b"") -> b
                 fcntl.F_ADD_SEALS,
                 fcntl.F_SEAL_GROW | fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_WRITE | fcntl.F_SEAL_SEAL,
             )
-            env["GIT_CONFIG_GLOBAL"] = f"/proc/self/fd/{fd}"
+            if config:
+                env["GIT_CONFIG_GLOBAL"] = f"/proc/self/fd/{fd}"
+            else:
+                args = [
+                    *args[:-2],
+                    "--header",
+                    "Content-Type: application/json",
+                    "--data-binary",
+                    f"@/proc/self/fd/{fd}",
+                    *args[-2:],
+                ]
         with subprocess.Popen(
             args,
             cwd="/",
@@ -128,8 +150,11 @@ def _unique(items: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
-def _curl(request: CommandRequest, pin: str) -> CommandResult:
+def _curl(request: CommandRequest, pin: str, template: list[str] | None = None) -> CommandResult:
     operation = request.operation
+    approved = template or ["--request", operation.method or "GET", "--url", operation.url]
+    _require(all(request.token not in value for value in approved))
+    payload = operation.body_bytes() if operation.body is not None else None
     result = _run(
         [
             "/usr/bin/curl",
@@ -159,15 +184,20 @@ def _curl(request: CommandRequest, pin: str) -> CommandResult:
             "@-",
             "--write-out",
             "\n%{http_code}",
-            "--url",
-            operation.url,
+            *approved,
         ],
         stdin=f"Authorization: {request.authorization()}\n".encode("ascii"),
+        body=payload,
     )
     body, separator, code = result.rpartition(b"\n")
     _require(separator and len(code) == 3 and code.isdigit() and 200 <= int(code) < 300)
     status = int(code)
-    if operation.kind == "https_get" and not operation.fields:
+    return _project(request, status, body)
+
+
+def _project(request: CommandRequest, status: int, body: bytes) -> CommandResult:
+    operation = request.operation
+    if operation.kind in {"https_get", "http", "cli"} and not operation.fields:
         return CommandResult(status=status)
     obj = json.loads(body.decode("utf-8"), object_pairs_hook=_unique)
     if operation.kind == "github_branches":
@@ -181,7 +211,29 @@ def _curl(request: CommandRequest, pin: str) -> CommandResult:
     return CommandResult(status=status, fields={key: obj[key] for key in fields})
 
 
+def _connected_cli(request: CommandRequest) -> CommandResult:
+    definition = definition_for(request.operation)
+    verify_binary(definition)
+    approved = definition.expand(request.operation.arguments)
+    _require(all(request.token not in value for value in [definition.program, *approved]))
+    pin = _resolve(definition.host)
+    if definition.credential == "bearer_stdin":
+        return _curl(request, pin, approved)
+    with tempfile.TemporaryDirectory(prefix="vault-action-") as home:
+        env = {"HOME": home, "XDG_CONFIG_HOME": home, "TMPDIR": home}
+        stdin = b""
+        if definition.credential == "stdin":
+            stdin = request.token.encode("ascii") + b"\n"
+        else:
+            env[definition.credential] = request.token
+        data = _run([definition.program, *approved], stdin=stdin, native_env=env)
+    return _project(request, 200, data)
+
+
 def perform(request: CommandRequest) -> CommandResult:
+    _require(not request.operation.parameters)
+    if request.operation.kind == "cli":
+        return _connected_cli(request).checked(request)
     host = urlsplit(request.operation.url).hostname
     _require(host)
     pin = _resolve(host or "")

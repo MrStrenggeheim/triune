@@ -49,6 +49,9 @@ async def execute(
     if path is None:
         raise CommandError("The isolated command service is unavailable.")
     try:
+        operation.validate_definition()
+        if operation.parameters:
+            raise CommandError("The action needs resolved arguments.")
         request = CommandRequest(
             operation=Operation.model_validate(operation.model_dump()),
             token=token,

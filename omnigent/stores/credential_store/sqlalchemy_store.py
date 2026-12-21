@@ -313,6 +313,8 @@ class CredentialStore:
         grant_id: str,
         tool: str,
         succeeded: bool,
+        category: str | None = None,
+        reason: str | None = None,
     ) -> bool:
         """Retain the last twenty dispatches for the grant that made the call."""
         return self._update_metadata(
@@ -320,7 +322,12 @@ class CredentialStore:
             provider,
             account_id,
             grant_id,
-            usage={"at": now_epoch(), "tool": tool, "succeeded": succeeded},
+            usage={
+                "at": now_epoch(),
+                "tool": tool,
+                "succeeded": succeeded,
+                **({"reason": reason, "category": category} if reason and category else {}),
+            },
         )
 
     def _update_metadata(
