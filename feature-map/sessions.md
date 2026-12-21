@@ -173,7 +173,7 @@ the header menu), and each place is a separate entry point.
 
 ## How to get to it (user POV)
 
-**Custom agents:** open **Custom agents** in the desktop or mobile sidebar when the server enables Custom agents settings and supports agent installation.
+**Custom agents:** open **Settings → Customize → Custom agents** on desktop or mobile when the server enables Custom agents settings and supports agent installation.
 
 **Import:** open Settings → Import sessions, or choose **Import your recent
 sessions** on the empty landing. Choose a machine, harness, and recent count

@@ -1032,54 +1032,28 @@ describe("Sidebar session list", () => {
     expect(screen.queryByRole("link", { name: "Usage" })).toBeNull();
   });
 
-  it.each([false, true])("opens Custom agents from the sidebar (mobile %s)", (mobile) => {
+  it.each([false, true])("omits the primary Custom agents link (mobile %s)", (mobile) => {
     mockConversations(THREE_TYPE_CONVERSATIONS);
     const matchMedia = window.matchMedia.bind(window);
     const media = vi.spyOn(window, "matchMedia").mockImplementation((query) => {
       const result = matchMedia(query);
       if (query === "(min-width: 768px)")
         Object.defineProperty(result, "matches", { value: !mobile });
+      if (query === "(max-width: 767.98px)")
+        Object.defineProperty(result, "matches", { value: mobile });
       return result;
     });
     try {
-      const onClose = vi.fn();
-      renderSidebar(
-        true,
-        "/",
-        undefined,
-        {
-          ...FALLBACK_SERVER_INFO,
-          agent_install: true,
-          features: { custom_agents_settings_ui: true },
-        },
-        [],
-        onClose,
-      );
-      const link = screen.getByRole("link", { name: "Custom agents" });
-      expect(link).toHaveAttribute("href", "/settings/custom-agents");
-      fireEvent.click(link);
-      expect(link).toHaveAttribute("aria-current", "page");
-      expect(onClose).toHaveBeenCalledTimes(mobile ? 1 : 0);
+      renderSidebar(true, "/", undefined, {
+        ...FALLBACK_SERVER_INFO,
+        agent_install: true,
+        features: { custom_agents_settings_ui: true },
+      });
+      expect(screen.queryByRole("link", { name: "Custom agents" })).toBeNull();
     } finally {
       media.mockRestore();
     }
   });
-
-  it.each([
-    [false, true],
-    [true, false],
-  ])(
-    "hides Custom agents without both the feature and install support (%s, %s)",
-    (enabled, install) => {
-      mockConversations(THREE_TYPE_CONVERSATIONS);
-      renderSidebar(true, "/", undefined, {
-        ...FALLBACK_SERVER_INFO,
-        agent_install: install,
-        features: { custom_agents_settings_ui: enabled },
-      });
-      expect(screen.queryByRole("link", { name: "Custom agents" })).toBeNull();
-    },
-  );
 
   // TRIUNE-FULL-AUDIT-2ef65390906267
   it.skip("hides Canvas navigation while the release feature is off", () => {

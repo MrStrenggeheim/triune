@@ -18,9 +18,7 @@ and deletes owned agents.
 
 ## How to get to it (user POV)
 
-- Open **Custom agents** directly from the main sidebar to see the same list as in Settings.
-- Desktop: open Settings, then Customize → Custom agents in the sidebar.
-- Mobile: open Settings, then Customize → Custom agents in the settings navigation.
+- On desktop or mobile, open **Settings → Customize → Custom agents**.
 - From the list: Create opens the form; an owned row opens its configuration form,
   and a server card opens its read-only summary.
 - Direct links: `/settings/custom-agents`, `/settings/custom-agents/new`, and
@@ -38,9 +36,8 @@ Deletion on a detail page also needs the response to include `user_owned`. Editi
 requires `user_owned: true` and `agent_config_edit: true`.
 
 - Desktop and mobile: open Settings through navigation and select Custom agents.
-  Confirm Customize contains Harnesses and Custom agents, and General no longer
-  contains Harnesses. Confirm server cards and the empty owned state; capture
-  both viewport sizes.
+  Confirm the primary sidebar has no Custom agents shortcut and the Settings Customize group contains Harnesses and Custom agents.
+  Confirm server cards and the empty owned state at both viewport sizes.
 - Create: enter a unique name, a configured model, instructions, and an MCP
   server. Save, verify the summary, reload, and verify persistence through
   `GET /v1/agents/<id>`. Session count must remain unchanged. Return to
@@ -69,8 +66,7 @@ requires `user_owned: true` and `agent_config_edit: true`.
   deletion reports the count and waits for Remove anyway. Only that action
   should force removal.
 - Gating: remove the feature flag, restart the isolated server, and reload.
-  Customize must disappear, Harnesses must return to General, and Custom agents
-  URLs must show General.
+  Customize remains visible with Harnesses, the Custom agents entry is hidden, and Custom agents URLs show General.
   Repeat against a server without the installation capability. With the feature
   and installation enabled but `agent_detail` absent or false, every Custom
   agents URL must show an update notice with no agent requests or management

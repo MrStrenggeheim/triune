@@ -98,7 +98,6 @@ import {
   ListChecksIcon,
   ListFilterIcon,
   LaptopIcon,
-  BotIcon,
   LayoutDashboardIcon,
   Loader2Icon,
   MailIcon,
@@ -229,12 +228,7 @@ import {
 import { useHosts, type Host } from "@/hooks/useHosts";
 import { TooltipButton, Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useServerInfo } from "@/lib/CapabilitiesContext";
-import {
-  customAgentsSettingsEnabled,
-  isFeatureEnabled,
-  isSingleUserMode,
-  sandboxOptionLabel,
-} from "@/lib/capabilities";
+import { isFeatureEnabled, isSingleUserMode, sandboxOptionLabel } from "@/lib/capabilities";
 import { useBranding } from "@/lib/branding";
 import { relativeTime } from "@/lib/relativeTime";
 import { showToast } from "@/components/ui/toast";
@@ -1440,17 +1434,6 @@ function SidebarImpl({
               activePageId={activeExtensionPageId}
               onNavigate={onNavClick}
             />
-            {customAgentsSettingsEnabled(serverInfo) && (
-              <PrimaryNavLink
-                to="/settings/custom-agents"
-                label="Custom agents"
-                icon={BotIcon}
-                active={inSettings && section === "custom-agents"}
-                onClick={onNavClick}
-                componentId="sidebar.custom_agents"
-                testId="custom-agents-nav"
-              />
-            )}
           </SidebarActionGroup>
 
           {/* Keep the list scrollable above the persistent footer. */}
