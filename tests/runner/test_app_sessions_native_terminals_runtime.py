@@ -199,7 +199,7 @@ async def test_create_session_threads_workspace_to_pi_cwd(
         spec_version=1,
         name="pi-worktree-agent",
         skills_filter="none",
-        executor=ExecutorSpec(config={"harness": "pi"}),
+        executor=ExecutorSpec(config={"harness": "pi"}, model="openai/gpt-5.3-codex"),
     )
     harness_client = _ScriptedHarnessClient([])
     pm = _FakeProcessManager(harness_client)
@@ -273,7 +273,7 @@ async def test_create_session_threads_runner_workspace_to_pi_cwd_when_session_wo
         spec_version=1,
         name="pi-runner-workspace-agent",
         skills_filter="none",
-        executor=ExecutorSpec(config={"harness": "pi"}),
+        executor=ExecutorSpec(config={"harness": "pi"}, model="openai/gpt-5.3-codex"),
     )
     harness_client = _ScriptedHarnessClient([])
     pm = _FakeProcessManager(harness_client)
@@ -1017,19 +1017,14 @@ async def test_auto_create_codex_terminal_uses_persisted_resume_launch_config(
 
 
 @pytest.mark.asyncio
-async def test_auto_create_codex_terminal_fork_clones_rollout_and_resumes(
+async def test_auto_create_codex_terminal_fork_uses_captured_history_despite_newer_parent(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """
-    A forked codex clone clones the source rollout and resumes its copy.
+    A fork resumes its captured history under a new thread ID.
 
-    When the clone has no ``external_session_id`` but carries the fork
-    labels, the runner must clone the SOURCE's rollout into the clone's
-    own ``CODEX_HOME`` under a freshly minted thread id, pre-set that id
-    on the Omnigent session, and launch ``codex resume <minted_id>`` (not the
-    source thread). A regression launches fresh (no ``resume`` subcommand)
-    and the clone loses the source's Codex history.
+    The parent's live rollout can contain messages beyond the fork boundary.
 
     :param tmp_path: Temporary directory for isolated bridge state.
     :param monkeypatch: Pytest monkeypatch fixture.
@@ -1069,12 +1064,12 @@ async def test_auto_create_codex_terminal_fork_clones_rollout_and_resumes(
         ),
     )
 
-    # Seed the SOURCE rollout in the source session's CODEX_HOME so the
-    # fork branch finds something to clone.
+    # The source continued after this fork.
     source_home = codex_home_for_bridge_dir(bridge_dir_for_bridge_id(source_id))
     source_rollout_dir = source_home / "sessions" / "2026" / "06" / "05"
     source_rollout_dir.mkdir(parents=True)
-    (source_rollout_dir / f"rollout-2026-06-05T15-23-07-{source_thread}.jsonl").write_text(
+    source_path = source_rollout_dir / f"rollout-2026-06-05T15-23-07-{source_thread}.jsonl"
+    source_path.write_text(
         json.dumps(
             {
                 "type": "session_meta",
@@ -1082,7 +1077,19 @@ async def test_auto_create_codex_terminal_fork_clones_rollout_and_resumes(
             }
         )
         + "\n"
+        + json.dumps(
+            {
+                "type": "response_item",
+                "payload": {
+                    "type": "message",
+                    "role": "user",
+                    "content": [{"type": "input_text", "text": "later parent message"}],
+                },
+            }
+        )
+        + "\n"
     )
+    before = source_path.read_bytes()
 
     patched_external_ids: list[str] = []
 
@@ -1093,8 +1100,8 @@ async def test_auto_create_codex_terminal_fork_clones_rollout_and_resumes(
             self,
             url: str,
             *,
-            timeout: float,
-            params: dict[str, str],
+            timeout: float | None = None,
+            params: dict[str, Any],
         ) -> httpx.Response:
             """
             Return the clone's snapshot carrying fork labels but no thread id.
@@ -1105,6 +1112,14 @@ async def test_auto_create_codex_terminal_fork_clones_rollout_and_resumes(
             :returns: HTTP 200 response with fork labels.
             """
             del timeout
+            if url == f"/v1/sessions/{session_id}/items":
+                assert params["order"] == "asc"
+                item = {
+                    "type": "message",
+                    "role": "user",
+                    "content": [{"type": "input_text", "text": "captured fork context"}],
+                }
+                return httpx.Response(200, json={"data": [item], "has_more": False})
             assert url == f"/v1/sessions/{session_id}"
             assert params == {
                 "include_items": "false",
@@ -1311,11 +1326,13 @@ async def test_auto_create_codex_terminal_fork_clones_rollout_and_resumes(
         f"resume must target the minted thread id, got {launched.args}"
     )
 
-    # The cloned rollout exists in the CLONE's CODEX_HOME under the minted
-    # id, with session_meta.id and cwd rewritten.
+    # Only the committed fork prefix belongs in this workspace.
     clone_home = codex_home_for_bridge_dir(bridge_dir_for_bridge_id(session_id))
     cloned = list(clone_home.glob(f"sessions/**/rollout-*-{minted}.jsonl"))
     assert len(cloned) == 1, f"expected one cloned rollout under {clone_home}, found {cloned}"
+    assert "captured fork context" in cloned[0].read_text()
+    assert "later parent message" not in cloned[0].read_text()
+    assert source_path.read_bytes() == before
     meta = json.loads(cloned[0].read_text().splitlines()[0])["payload"]
     assert meta["id"] == minted
     assert meta["cwd"] == str(workspace.resolve())
@@ -1712,7 +1729,7 @@ async def test_auto_create_codex_terminal_uses_worktree_workspace_not_bundle_dir
             self,
             url: str,
             *,
-            timeout: float,
+            timeout: float | None = None,
             params: dict[str, str] | None = None,
         ) -> httpx.Response:
             """
@@ -1725,6 +1742,8 @@ async def test_auto_create_codex_terminal_uses_worktree_workspace_not_bundle_dir
             :returns: HTTP 200 response carrying the worktree workspace.
             """
             del timeout, params
+            if url == f"/v1/sessions/{session_id}/items":
+                return httpx.Response(200, json={"data": [], "has_more": False})
             assert url == f"/v1/sessions/{session_id}"
             return httpx.Response(
                 200,
@@ -1820,6 +1839,7 @@ async def test_auto_create_codex_terminal_uses_worktree_workspace_not_bundle_dir
             spec: Any,
             resource_role: str | None = None,
             parent_os_env: Any = None,
+            prepare_launch: Any = None,
         ) -> SessionResourceView:
             """
             Record the terminal launch request.
@@ -1990,6 +2010,8 @@ async def test_auto_create_codex_terminal_fresh_launch_loads_relaunch_graph(
             :returns: HTTP 200 response carrying a fresh launch config.
             """
             del kwargs
+            if url == f"/v1/sessions/{session_id}/items":
+                return httpx.Response(200, json={"data": [], "has_more": False})
             assert url == f"/v1/sessions/{session_id}"
             return httpx.Response(
                 200,
@@ -2244,11 +2266,13 @@ async def test_auto_create_codex_terminal_starts_relay_at_session_creation(
             self,
             url: str,
             *,
-            timeout: float,
+            timeout: float | None = None,
             params: dict[str, str] | None = None,
         ) -> httpx.Response:
             """:returns: HTTP 200 fresh-session snapshot."""
-            del timeout, url, params
+            del timeout, params
+            if url == f"/v1/sessions/{session_id}/items":
+                return httpx.Response(200, json={"data": [], "has_more": False})
             return httpx.Response(
                 200,
                 json={
@@ -2306,6 +2330,7 @@ async def test_auto_create_codex_terminal_starts_relay_at_session_creation(
             spec: Any,
             resource_role: str | None = None,
             parent_os_env: Any = None,
+            prepare_launch: Any = None,
         ) -> SessionResourceView:
             """:returns: A fixed terminal resource view."""
             del terminal_name, session_key, spec, resource_role
@@ -2682,6 +2707,15 @@ async def _run_antigravity_auto_create(
         """Server client returning the snapshot + recording external_session_id PATCHes."""
 
         async def get(self, url: str, **_kwargs: Any) -> httpx.Response:
+            if url == f"/v1/sessions/{session_id}/items":
+                return httpx.Response(
+                    200,
+                    json={
+                        "data": [{"type": "message", "role": "user", "content": "earlier"}]
+                        if snapshot.get("external_session_id")
+                        else []
+                    },
+                )
             assert url == f"/v1/sessions/{session_id}"
             return httpx.Response(200, json=snapshot, request=httpx.Request("GET", url))
 
@@ -2892,6 +2926,8 @@ async def test_auto_create_kimi_forwards_launch_args_to_kimi_argv(
         """Server client returning the persisted session snapshot."""
 
         async def get(self, url: str, **_kwargs: Any) -> httpx.Response:
+            if url == f"/v1/sessions/{session_id}/items":
+                return httpx.Response(200, json={"data": []})
             assert url == f"/v1/sessions/{session_id}"
             return httpx.Response(200, json=snapshot, request=httpx.Request("GET", url))
 
@@ -3138,6 +3174,10 @@ async def test_auto_create_antigravity_resume_skips_cold_start(
     """
     session_id = "ac8a43ec8a770428cdb9eb718114efc5"
     resume_id = "68caaeac-2eaf-4e2c-9b95-721b022f4903"
+    monkeypatch.setattr(
+        "omnigent.harnesses.terminal_history._antigravity_matches",
+        lambda identity, rows: identity == resume_id and bool(rows),
+    )
     state, start_cascade_calls, _reader_calls, patch_calls = await _run_antigravity_auto_create(
         tmp_path,
         monkeypatch,
@@ -3408,6 +3448,10 @@ async def test_auto_create_antigravity_wires_reader_task_and_interaction_bridge(
     monkeypatch.setattr(runner_app_mod, "_terminal_tmux_pane", lambda *_a, **_k: (None, None))
     # Skip the 11a cold-start network work (resume launch → no StartCascade).
     resume_id = "efb134b2-d69f-43de-bb54-c9ece346d8a3"
+    monkeypatch.setattr(
+        "omnigent.harnesses.terminal_history._antigravity_matches",
+        lambda identity, rows: identity == resume_id and bool(rows),
+    )
     monkeypatch.setattr(rpc_mod, "_candidate_agy_rpc_ports", list)
 
     # Capture the reader's wiring (client + on_pending_interaction) and park so the
@@ -3482,6 +3526,10 @@ async def test_auto_create_antigravity_wires_reader_task_and_interaction_bridge(
 
     class _SnapshotServerClient:
         async def get(self, url: str, **_kwargs: Any) -> httpx.Response:
+            if url == f"/v1/sessions/{session_id}/items":
+                return httpx.Response(
+                    200, json={"data": [{"type": "message", "role": "user", "content": "earlier"}]}
+                )
             assert url == f"/v1/sessions/{session_id}"
             return httpx.Response(
                 200,
@@ -3614,6 +3662,8 @@ async def test_auto_create_antigravity_wires_omnigent_mcp_relay(
 
     class _SnapshotServerClient:
         async def get(self, url: str, **_kwargs: Any) -> httpx.Response:
+            if url == f"/v1/sessions/{session_id}/items":
+                return httpx.Response(200, json={"data": []})
             assert url == f"/v1/sessions/{session_id}"
             return httpx.Response(200, json=snapshot, request=httpx.Request("GET", url))
 
@@ -3767,6 +3817,8 @@ async def test_auto_create_antigravity_prepends_gemini_dir_to_generated_flags(
 
     class _SnapshotServerClient:
         async def get(self, url: str, **_kwargs: Any) -> httpx.Response:
+            if url == f"/v1/sessions/{session_id}/items":
+                return httpx.Response(200, json={"data": []})
             assert url == f"/v1/sessions/{session_id}"
             return httpx.Response(200, json=snapshot, request=httpx.Request("GET", url))
 
@@ -4103,6 +4155,7 @@ async def test_codex_known_thread_forwarder_marks_its_pane_for_replacement(
     class _AppServer:
         def __init__(self, name: str) -> None:
             self.name = name
+            self.tui_aside_events: asyncio.Queue[object] = asyncio.Queue()
 
         async def close(self) -> None:
             closed.append(self.name)
@@ -4204,6 +4257,8 @@ async def test_codex_discover_thread_and_forward_marks_its_pane_for_replacement(
             return None
 
     class _AppServer:
+        tui_aside_events: asyncio.Queue[object] = asyncio.Queue()
+
         async def close(self) -> None:
             return None
 
@@ -4447,6 +4502,8 @@ async def test_codex_discover_thread_and_forward_waits_while_terminal_alive(
             return None
 
     class _AppServer:
+        tui_aside_events: asyncio.Queue[object] = asyncio.Queue()
+
         async def close(self) -> None:
             timeline.append("app_server_closed")
 
@@ -5131,6 +5188,7 @@ async def test_auto_create_codex_terminal_default_pin_requires_a_fresh_catalog(
             spec: Any,
             resource_role: str | None = None,
             parent_os_env: Any = None,
+            prepare_launch: Any = None,
         ) -> SessionResourceView:
             """
             Accept the terminal launch request.
@@ -5364,6 +5422,7 @@ async def test_auto_create_codex_terminal_accepts_gateway_spelled_override(
             spec: Any,
             resource_role: str | None = None,
             parent_os_env: Any = None,
+            prepare_launch: Any = None,
         ) -> SessionResourceView:
             """Accept the terminal launch request."""
             del terminal_name, session_key, spec, resource_role, parent_os_env

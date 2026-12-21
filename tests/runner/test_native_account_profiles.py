@@ -4,7 +4,7 @@
 import asyncio
 import sys
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import httpx
@@ -152,14 +152,20 @@ def test_named_login_clears_ambient_auth_and_routing(monkeypatch):
     )
 
 
-@pytest.mark.asyncio
-async def test_profile_resume_rebuilds_both_native_histories_from_committed_items(
-    monkeypatch, tmp_path
-):
+@pytest.fixture
+def inline_resume_offloads(monkeypatch):
     async def inline_offload(func, *args, **kwargs):
         return func(*args, **kwargs)
 
-    monkeypatch.setattr(asyncio, "to_thread", inline_offload)
+    native_asyncio = SimpleNamespace(**{**vars(asyncio), "to_thread": inline_offload})
+    monkeypatch.setattr(claude, "asyncio", native_asyncio)
+    monkeypatch.setattr(codex, "asyncio", native_asyncio)
+
+
+@pytest.mark.asyncio
+async def test_profile_resume_rebuilds_both_native_histories_from_committed_items(
+    monkeypatch, tmp_path, inline_resume_offloads
+):
     monkeypatch.setattr("omnigent.harnesses.replay_budget.ENCODINGS", {})
     native_id = "019e96aa-0be2-7343-8d3b-6f914d60936b"
     workspace = tmp_path / "same workspace"
@@ -270,7 +276,9 @@ async def test_profile_switch_refuses_local_resume_when_committed_history_is_una
 
 
 @pytest.mark.asyncio
-async def test_empty_claude_history_can_start_fresh_after_switch(monkeypatch, tmp_path):
+async def test_empty_claude_history_can_start_fresh_after_switch(
+    monkeypatch, tmp_path, inline_resume_offloads
+):
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
     transport = httpx.MockTransport(
         lambda _request: httpx.Response(200, json={"data": [], "has_more": False})

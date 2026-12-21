@@ -395,6 +395,7 @@ def _to_conversation(
         id=row.id,
         created_at=row.created_at,
         updated_at=row.updated_at,
+        sidebar_updated_at=row.sidebar_updated_at,
         title=row.title or None,  # empty string → None at entity layer
         # kind is derived from parent-nullness, not the stored metadata column:
         # a conversation is a sub-agent iff it has a parent. This is the single
@@ -901,6 +902,32 @@ def _is_peer_message(data: object) -> TypeGuard[MessageData]:
         isinstance(data, MessageData)
         and data.communication is not None
         and data.communication.kind == "peer"
+    )
+
+
+def _is_sidebar_final_answer(item: NewConversationItem) -> bool:
+    message = item.data
+    return (
+        item.status == "completed"
+        and item.response_id not in NON_TRANSCRIPT_RESPONSE_IDS
+        and isinstance(message, MessageData)
+        and message.role == "assistant"
+        and message.phase == "final_answer"
+        and not message.is_meta
+        and not message.interrupted
+        and not message.process_receipt
+        and not message.native_aside_partial
+        and not message.subagent_return_id
+        and (
+            message.communication is None
+            or message.communication.kind not in ("system", "external")
+        )
+        and any(
+            block.get("type") == "output_text"
+            and isinstance(value := block.get("text"), str)
+            and bool(value.strip())
+            for block in message.content
+        )
     )
 
 
@@ -1714,6 +1741,7 @@ class SqlAlchemyConversationStore(ConversationStore):
                         SqlConversation.id,
                         SqlConversation.created_at,
                         SqlConversation.updated_at,
+                        SqlConversation.sidebar_updated_at,
                         SqlConversation.parent_conversation_id,
                         SqlConversation.root_conversation_id,
                         SqlConversation.agent_id,
@@ -1749,6 +1777,7 @@ class SqlAlchemyConversationStore(ConversationStore):
                     id=row.id,
                     created_at=row.created_at,
                     updated_at=row.updated_at,
+                    sidebar_updated_at=row.sidebar_updated_at,
                     parent_conversation_id=row.parent_conversation_id,
                     root_conversation_id=row.root_conversation_id,
                     kind="sub_agent" if row.parent_conversation_id is not None else "default",
@@ -4338,6 +4367,8 @@ class SqlAlchemyConversationStore(ConversationStore):
                 if search:
                     fts_rows.append((item_id, conversation_id, search))
                 row_values.append(values)
+                if conv_row is not None and _is_sidebar_final_answer(item):
+                    conv_row.sidebar_updated_at = max(conv_row.sidebar_updated_at, now)
                 persisted.append(
                     ConversationItem(
                         id=item_id,
@@ -5169,8 +5200,8 @@ class SqlAlchemyConversationStore(ConversationStore):
             ``None``. Powers ``GET /v1/sessions`` — sessions
             always have an agent binding. ``None`` disables.
         :param order: Sort direction, ``"desc"`` or ``"asc"``.
-        :param sort_by: Column to sort on, ``"created_at"``
-            or ``"updated_at"``.
+        :param sort_by: Column to sort on, ``"created_at"``, ``"updated_at"``,
+            or the sidebar's ``"sidebar_updated_at"``.
         :param search_query: Case-insensitive substring filter on
             the session title OR conversation item content.
             ``None`` or empty string disables the filter;
@@ -5599,7 +5630,7 @@ class SqlAlchemyConversationStore(ConversationStore):
         Map a ``sort_by`` string to the corresponding
         :class:`SqlConversation` column.
 
-        :param sort_by: ``"created_at"`` or ``"updated_at"``.
+        :param sort_by: Timestamp column name.
         :returns: The mapped column attribute.
         :raises ValueError: If ``sort_by`` is not a valid column
             name.
@@ -5607,6 +5638,7 @@ class SqlAlchemyConversationStore(ConversationStore):
         allowed = {
             "created_at": SqlConversation.created_at,
             "updated_at": SqlConversation.updated_at,
+            "sidebar_updated_at": SqlConversation.sidebar_updated_at,
         }
         col = allowed.get(sort_by)
         if col is None:
@@ -5642,7 +5674,7 @@ class SqlAlchemyConversationStore(ConversationStore):
         :param stmt: The current SELECT statement to augment.
         :param cursor_id: The conversation ID acting as the page cursor,
             e.g. ``"conv_abc123"``.
-        :param sort_col: Primary sort column (``created_at`` or ``updated_at``).
+        :param sort_col: Primary timestamp sort column.
         :param is_desc: ``True`` for descending, ``False`` for ascending.
         :param tiebreaker_col: Secondary sort column; must match the
             secondary ORDER BY column. See ``_tiebreaker_col`` in

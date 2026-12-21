@@ -2221,7 +2221,8 @@ def register_core_routes(
         :param order: Sort direction, ``"desc"`` (newest-first)
             or ``"asc"`` (oldest-first).
         :param sort_by: Column to sort on, ``"created_at"`` or
-            ``"updated_at"``.
+            ``"updated_at"``. Sidebar roots without search use sidebar
+            recency for ``"updated_at"`` ordering.
         :param search_query: Case-insensitive substring filter on
             the session title or conversation content. ``None``
             or empty string disables the filter. A session
@@ -2272,6 +2273,11 @@ def register_core_routes(
         # disabled entirely — no auth_provider).
         user_id = _require_user(request, auth_provider)
         normalized_query = search_query if search_query else None
+        store_sort_by = (
+            "sidebar_updated_at"
+            if sidebar == "roots" and normalized_query is None and sort_by == "updated_at"
+            else sort_by
+        )
         visibility_filters = _session_visibility_filters(
             user_id, visibility, include_archived, project
         )
@@ -2294,7 +2300,7 @@ def register_core_routes(
                 sidebar_rows=sidebar == "roots"
                 or (sidebar == "matches" and normalized_query is None),
                 order=order,
-                sort_by=sort_by,
+                sort_by=store_sort_by,
                 search_query=normalized_query,
                 search_scope=search_scope,
                 project=project,
@@ -2579,6 +2585,7 @@ def register_core_routes(
                 ),
                 status=status,
                 updated_at=row.updated_at,
+                sidebar_updated_at=row.sidebar_updated_at,
                 pending_elicitations_count=pending_count,
                 viewer_last_seen=last_seen,
                 viewer_unread=unread,
@@ -2773,9 +2780,10 @@ def register_core_routes(
         sort_by: Literal["created_at", "updated_at"] = "updated_at",
         visibility: Literal["all", "mine", "shared", "archived"] = "all",
     ) -> PaginatedList:
-        """Page the visible direct sidebar children of one readable session."""
+        """Page visible direct sidebar children, using sidebar recency for updated ordering."""
         user_id = _require_user(request, auth_provider)
         parent_id = uuid_to_bytes(session_id).hex()
+        store_sort_by = "sidebar_updated_at" if sort_by == "updated_at" else sort_by
 
         def load() -> PaginatedList:
             with shared_read_scope():
@@ -2796,7 +2804,7 @@ def register_core_routes(
                 page = conversation_store.list_conversations(
                     limit=limit,
                     after=after,
-                    sort_by=sort_by,
+                    sort_by=store_sort_by,
                     kind=None,
                     has_agent_id=True,
                     include_execution_state=False,

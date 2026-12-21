@@ -1,3 +1,4 @@
+# Modified for Triune.
 """e2e: server-side dictation streams transcripts into the composer.
 
 Drives the full loop the unit tests can't: mic capture (Chromium's fake
@@ -8,9 +9,9 @@ textarea. The fake engine reveals one word of its script per 100 ms of
 audio received, so a second of fake-mic streaming produces the full
 sentence, finalized by the engine, without any ASR model.
 
-The tests exercise missing Web Speech support and a denied browser speech
-service with microphone access still granted. Audio capture and the server
-transport stay real; only the speech recognition service is replaced.
+The tests cover missing Web Speech support and browsers with a recognizer.
+When the server advertises dictation, even a browser service that would
+deny a request must receive zero starts.
 
 A failure here means one of:
 
@@ -44,13 +45,9 @@ def _open_server_dictation_page(
     base_url: str,
     session_id: str,
 ) -> tuple[BrowserContext, Page]:
-    """Open a chat page pinned to *server* dictation mode.
+    """Open a chat with microphone permission and no Web Speech API.
 
-    Returns ``(context, page)``; the caller owns closing the context. A
-    fresh context is built per test to grant the microphone permission,
-    and the SpeechRecognition constructors are stripped before boot so the
-    button takes the server path deterministically instead of relying on
-    Chromium's runtime "network" failure timing.
+    The caller owns closing the context.
     """
     # Spread the plugin's context args so --video/--tracing keep working
     # even though each test builds its own context for the mic permission.
@@ -104,19 +101,26 @@ def test_dictation_streams_transcript_into_composer(
 
 
 @pytest.mark.parametrize("surface", ["session", "landing", "side-chat"])
-def test_speech_service_denial_falls_back_to_client_audio(
+@pytest.mark.parametrize("speech_api", ["SpeechRecognition", "webkitSpeechRecognition"])
+def test_server_dictation_bypasses_browser_recognition(
     page: Page,
     seeded_session: tuple[str, str],
     surface: str,
+    speech_api: str,
 ) -> None:
-    """A denied speech service can still transcribe the browser's microphone."""
+    """The configured server handles the whole take even when Web Speech exists."""
     base_url, session_id = seeded_session
     page.context.grant_permissions(["microphone"])
     page.add_init_script(
+        f'const speechApi = "{speech_api}";\n'
         """window.speechRecognitionStarts = 0;
-        class UnavailableSpeechRecognition extends EventTarget {
+        class BrowserRecognition extends EventTarget {
             start() {
                 window.speechRecognitionStarts += 1;
+                if (speechApi === "SpeechRecognition") {
+                    this.dispatchEvent(new Event("start"));
+                    return;
+                }
                 this.dispatchEvent(Object.assign(new Event("error"), {
                     error: "service-not-allowed",
                 }));
@@ -124,8 +128,9 @@ def test_speech_service_denial_falls_back_to_client_audio(
             }
             stop() { this.dispatchEvent(new Event("end")); }
         }
-        window.SpeechRecognition = UnavailableSpeechRecognition;
-        window.webkitSpeechRecognition = UnavailableSpeechRecognition;
+        window.SpeechRecognition = undefined;
+        window.webkitSpeechRecognition = undefined;
+        window[speechApi] = BrowserRecognition;
         """
     )
     with page.expect_response("**/v1/info") as server_info:
@@ -138,20 +143,24 @@ def test_speech_service_denial_falls_back_to_client_audio(
     mic = page.get_by_role("button", name="Voice dictation")
     if surface == "side-chat":
         page.get_by_test_id("composer-attach").click()
-        page.get_by_role("menuitem", name="Start a new side chat").click()
-        composer = page.get_by_placeholder("Ask a side question...")
-        mic = page.get_by_role("complementary", name="Workspace").get_by_role(
-            "button", name="Voice dictation"
-        )
+        with page.expect_response(f"**/v1/sessions/{session_id}/fork") as fork:
+            page.get_by_test_id("composer-side-chat-action").click()
+        assert fork.value.ok, fork.value.text()
+        child_id = fork.value.json()["id"]
+        # A durable subchat uses the same composer as its parent.
+        child = page.locator(f'[data-conversation-scope="{child_id}"]')
+        composer = child.get_by_label("Message the agent")
+        mic = child.get_by_role("button", name="Voice dictation")
     expect(mic).to_have_attribute("data-server-dictation-available", "true")
     mic.click()
 
-    assert page.evaluate("window.speechRecognitionStarts") == 1
+    assert page.evaluate("window.speechRecognitionStarts") == 0
     expect(composer).to_have_value(_FAKE_SCRIPT, timeout=_TRANSCRIPT_TIMEOUT_MS)
     expect(mic).to_have_attribute("aria-pressed", "true")
     page.keyboard.press("Enter")
     expect(mic).to_have_attribute("aria-pressed", "false")
     expect(composer).to_have_value(_FAKE_SCRIPT)
+    assert page.evaluate("window.speechRecognitionStarts") == 0
 
 
 def test_hotkey_toggles_dictation(

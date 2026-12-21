@@ -1,5 +1,7 @@
 """Executor that bridges Omnigent web-chat turns into the native Kiro TUI."""
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import asyncio
@@ -11,6 +13,7 @@ from omnigent.harnesses.kiro_native.bridge import (
     KIRO_NATIVE_BRIDGE_DIR_ENV_VAR,
     inject_user_message,
 )
+from omnigent.harnesses.terminal_history import deliver
 from omnigent.inner.executor import (
     EnqueuedContent,
     Executor,
@@ -47,7 +50,9 @@ class KiroNativeExecutor(Executor):
             return False
         try:
             async with self._inject_lock:
-                await asyncio.to_thread(inject_user_message, self._bridge_dir, content=text)
+                await asyncio.to_thread(
+                    deliver, inject_user_message, self._bridge_dir, content=text
+                )
         except RuntimeError:
             return False
         return True
@@ -67,7 +72,9 @@ class KiroNativeExecutor(Executor):
             return
         try:
             async with self._inject_lock:
-                await asyncio.to_thread(inject_user_message, self._bridge_dir, content=text)
+                await asyncio.to_thread(
+                    deliver, inject_user_message, self._bridge_dir, content=text
+                )
         except RuntimeError as exc:
             yield ExecutorError(message=describe_exception(exc))
             return

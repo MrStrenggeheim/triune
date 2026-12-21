@@ -1,6 +1,6 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import { useId, useRef, useState } from "react";
-import { PlusIcon, StarIcon } from "lucide-react";
+import { LogInIcon, PlusIcon, StarIcon, Trash2Icon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -63,6 +63,8 @@ function HarnessAccountList({
   const returnFocus = useRef<HTMLButtonElement>(null);
   const headingId = useId();
   const pending = create.isPending || remove.isPending;
+  const rowClassName = "col-span-full grid min-h-11 grid-cols-subgrid items-center px-3 text-ui";
+  const actionClassName = "@[24rem]:w-auto @[24rem]:px-2.5";
 
   function preferenceStar(accountName: string, id: string | null) {
     const selected = preference.id === id;
@@ -117,36 +119,37 @@ function HarnessAccountList({
           Add
         </Button>
       </div>
-      <ul className="divide-y divide-border rounded-xl border border-border">
-        <li className="flex min-h-11 items-center justify-between gap-3 px-3 text-ui font-medium">
-          Default
+      <ul className="@container grid grid-cols-[minmax(0,1fr)_auto_auto_auto] gap-x-1 divide-y divide-border rounded-xl border border-border">
+        <li className={rowClassName}>
+          <span className="font-medium">Default</span>
           {preferenceStar("Default", null)}
         </li>
         {accounts.data?.map((row) => (
-          <li
-            key={row.id}
-            className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1 text-ui"
-          >
-            <span className="min-w-0 flex-[1_1_10rem] font-medium wrap-anywhere">{row.name}</span>
-            <div className="flex shrink-0 items-center gap-1">
-              {preferenceStar(row.name, row.id)}
-              <Button
-                size="sm"
-                variant="ghost"
-                aria-label={`Sign in to ${row.name}`}
-                onClick={(event) => open({ kind: "sign-in", account: row }, event.currentTarget)}
-              >
-                Sign in
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                aria-label={`Remove ${row.name}`}
-                onClick={(event) => open({ kind: "remove", account: row }, event.currentTarget)}
-              >
-                Remove
-              </Button>
-            </div>
+          <li key={row.id} className={rowClassName}>
+            <span className="truncate font-medium">{row.name}</span>
+            {preferenceStar(row.name, row.id)}
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              className={actionClassName}
+              aria-label={`Sign in to ${row.name}`}
+              tooltip={`Sign in to ${row.name}`}
+              onClick={(event) => open({ kind: "sign-in", account: row }, event.currentTarget)}
+            >
+              <LogInIcon className="@[24rem]:hidden" aria-hidden />
+              <span className="hidden @[24rem]:inline">Sign in</span>
+            </Button>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              className={actionClassName}
+              aria-label={`Remove ${row.name}`}
+              tooltip={`Remove ${row.name}`}
+              onClick={(event) => open({ kind: "remove", account: row }, event.currentTarget)}
+            >
+              <Trash2Icon className="@[24rem]:hidden" aria-hidden />
+              <span className="hidden @[24rem]:inline">Remove</span>
+            </Button>
           </li>
         ))}
       </ul>

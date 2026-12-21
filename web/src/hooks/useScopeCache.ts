@@ -70,7 +70,13 @@ export function useScopeCache(
           sidebar: boundedBranches ? "roots" : undefined,
         }),
       );
-      return refreshScopeWindow(client.getQueryData<ScopeCacheData>(queryKey), page, limit, sortBy);
+      return refreshScopeWindow(
+        client.getQueryData<ScopeCacheData>(queryKey),
+        page,
+        limit,
+        sortBy,
+        boundedBranches,
+      );
     },
     select: filterData,
     staleTime: enabled ? 30_000 : "static",
@@ -120,7 +126,7 @@ export function useScopeCache(
         });
         if (controller.signal.aborted) return;
         client.setQueryData<ScopeCacheData>(queryKey, (current) =>
-          current ? appendScopePage(current, page, pageSize, sortBy) : current,
+          current ? appendScopePage(current, page, pageSize, sortBy, boundedBranches) : current,
         );
       })();
       // Refresh waits only for a page request, never for a click queued behind it.

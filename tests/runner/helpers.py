@@ -23,9 +23,13 @@ class NullServerClient:
 
         status_code = 200
 
+        # Modified for Triune.
+        def __init__(self, *, history: bool = False) -> None:
+            self.history = history
+
         def json(self) -> dict[str, Any]:
-            """Return an empty JSON object."""
-            return {}
+            """Return an empty collection for transcript requests."""
+            return {"data": [], "has_more": False} if self.history else {}
 
         def raise_for_status(self) -> None:
             """No-op: stub always succeeds."""
@@ -37,8 +41,8 @@ class NullServerClient:
         :param kwargs: Extra keyword arguments (ignored).
         :returns: Stub 200 response with empty JSON body.
         """
-        del url, kwargs
-        return self._Response()
+        del kwargs
+        return self._Response(history=url.endswith("/items"))
 
     async def post(self, url: str, **kwargs: Any) -> _Response:
         """Return an empty 200 for any POST request.

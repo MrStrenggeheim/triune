@@ -25,6 +25,7 @@ import {
 import { type ReactNode, useCallback, useContext, useEffect, useRef } from "react";
 import { type QueryClient, type QueryKey, useQueryClient } from "@tanstack/react-query";
 import { branchParent } from "@/lib/conversationBranches";
+import { retainSidebarUpdatedAt, sidebarUpdatedAt } from "@/lib/sidebarData";
 import { getCurrentUserId } from "@/lib/identity";
 import { useActiveConversationId } from "@/hooks/useActiveConversationId";
 import {
@@ -76,8 +77,9 @@ function anyBumpCouldEnterWindow(
   const last = data?.pages.at(-1);
   if (filters.sortBy || filters.searchQuery || !last?.has_more) return false;
   const tail = last.data.at(-1);
+  const orderTime = filters.sidebar ? sidebarUpdatedAt : (row: Conversation) => row.updated_at;
   return bumped.some((row) => {
-    if (found.has(row.id) || (tail && row.updated_at < tail.updated_at)) return false;
+    if (found.has(row.id) || (tail && orderTime(row) < orderTime(tail))) return false;
     if (
       filters.visibility === "archived" ? !row.archived : row.archived && !filters.includeArchived
     )
@@ -133,6 +135,7 @@ function applyItemsToCache(
   const affectedParents = new Set<string>();
   const branchRootsChanged = new Set<string>();
   const knownBranchRows = new Set<string>();
+  const bumpedChildren = new Map<string, Map<string, Conversation>>();
   for (const [, data] of [...entries, ...projectEntries, ...branches]) {
     for (const page of data?.pages ?? []) {
       for (const row of page.data) {
@@ -140,7 +143,18 @@ function applyItemsToCache(
         const wire = itemsById.get(row.id);
         if (!wire) continue;
         const before = branchParent(row);
-        const after = branchParent({ ...row, ...wire });
+        const next = { ...row, ...retainSidebarUpdatedAt(wire, row.sidebar_updated_at) };
+        const after = branchParent(next);
+        if (
+          after &&
+          row.id !== activeId &&
+          next.sidebar_updated_at != null &&
+          sidebarUpdatedAt(row) !== sidebarUpdatedAt(next)
+        ) {
+          const bumped = bumpedChildren.get(after) ?? new Map<string, Conversation>();
+          bumped.set(row.id, next);
+          bumpedChildren.set(after, bumped);
+        }
         if (before !== after && (!before || !after)) branchRootsChanged.add(row.id);
         if (
           before !== after ||
@@ -175,28 +189,37 @@ function applyItemsToCache(
     const isChildPage = key[0] === "conversation-branches";
     const parentId = String(key[2]);
     let lineageChanged = false;
-    if (isChildPage && affectedParents.has(parentId)) refetchKeys.push(key);
-    let next = mergeItemsIntoPages(
-      data,
-      itemsById,
-      { searchQuery: "", includeArchived: true, sortBy: "created_at" },
-      activeId,
-    ).data;
+    const filters: ConversationListFilters = {
+      searchQuery: "",
+      includeArchived: true,
+      ...(isChildPage && { sidebar: "children" }),
+      ...((!isChildPage || key[4] === "created_at") && { sortBy: "created_at" }),
+    };
+    const merged = mergeItemsIntoPages(data, itemsById, filters, activeId);
+    let next = merged.data;
+    const bumped = bumpedChildren.get(parentId);
+    if (
+      isChildPage &&
+      (affectedParents.has(parentId) ||
+        merged.needsRefetch ||
+        (bumped && anyBumpCouldEnterWindow(data, merged.found, filters, [...bumped.values()])))
+    )
+      refetchKeys.push(key);
     for (const page of data?.pages ?? []) {
       const moved = new Set<string>();
       for (const row of page.data) {
         const item = itemsById.get(row.id);
         if (!item) continue;
         if (!branchRootsChanged.has(row.id)) foundAnywhere.add(row.id);
-        const merged = { ...row, ...item };
+        const nextRow = { ...row, ...item };
         if (
           isChildPage &&
-          (branchParent(merged) !== parentId ||
-            Boolean(merged.archived) !== Boolean(row.archived) ||
-            Boolean(merged.labels?.["omnigent.pinned"]))
+          (branchParent(nextRow) !== parentId ||
+            Boolean(nextRow.archived) !== Boolean(row.archived) ||
+            Boolean(nextRow.labels?.["omnigent.pinned"]))
         )
           moved.add(row.id);
-        else if (!isChildPage && branchParent(merged) !== branchParent(row)) lineageChanged = true;
+        else if (!isChildPage && branchParent(nextRow) !== branchParent(row)) lineageChanged = true;
       }
       if (moved.size) next = removeIdsFromPages(next, moved).data;
     }
@@ -206,25 +229,29 @@ function applyItemsToCache(
   for (const id of undisplayedChildren) foundAnywhere.add(id);
   if (branchRootsChanged.size) needsMembershipRefetch = true;
   const known = new Set<string>();
-  const bumped = new Map<string, Conversation>();
+  const bumpedByUpdate = new Map<string, Conversation>();
+  const bumpedBySidebar = new Map<string, Conversation>();
   for (const [, data] of [...entries, ...projectEntries]) {
     for (const page of data?.pages ?? []) {
       for (const row of page.data) {
         const item = itemsById.get(row.id);
         if (!item) continue;
         known.add(row.id);
+        if (row.id === activeId) continue;
+        const next = { ...row, ...retainSidebarUpdatedAt(item, row.sidebar_updated_at) };
+        if (isSubAgentRow(next) || branchParent(next)) continue;
+        if (Number.isFinite(next.updated_at) && next.updated_at !== row.updated_at)
+          bumpedByUpdate.set(row.id, next);
         if (
-          row.id === activeId ||
-          !Number.isFinite(item.updated_at) ||
-          item.updated_at === row.updated_at
+          Number.isFinite(sidebarUpdatedAt(next)) &&
+          sidebarUpdatedAt(next) !== sidebarUpdatedAt(row)
         )
-          continue;
-        const next = { ...row, ...item };
-        if (!isSubAgentRow(next) && !branchParent(next)) bumped.set(row.id, next);
+          bumpedBySidebar.set(row.id, next);
       }
     }
   }
-  const bumpedRoots = [...bumped.values()];
+  const bumpedRoots = [...bumpedByUpdate.values()];
+  const bumpedSidebarRoots = [...bumpedBySidebar.values()];
   const newItems = new Map(
     [...itemsById].filter(
       ([id]) => !known.has(id) && !knownBranchRows.has(id) && !undisplayedChildren.has(id),
@@ -240,7 +267,16 @@ function applyItemsToCache(
       needsMembershipRefetch: queryMembershipChanged,
     } = mergeItemsIntoPages(data, itemsById, filters, activeId);
     for (const id of found) foundAnywhere.add(id);
-    if (queryNeedsRefetch || anyBumpCouldEnterWindow(data, found, filters, bumpedRoots, viewerId))
+    if (
+      queryNeedsRefetch ||
+      anyBumpCouldEnterWindow(
+        data,
+        found,
+        filters,
+        filters.sidebar ? bumpedSidebarRoots : bumpedRoots,
+        viewerId,
+      )
+    )
       refetchKeys.push(key);
     needsMembershipRefetch ||= queryMembershipChanged;
     // Surface a brand-new watched session (a create here or elsewhere, a share)
@@ -276,7 +312,9 @@ function applyItemsToCache(
         ? {
             ...PROJECT_FOLDER_FILTERS,
             visibility: "mine",
-            ...(key[2] === "created_at" ? { sortBy: "created_at" } : {}),
+            ...(key[2] === "created_at"
+              ? { sortBy: "created_at" }
+              : key.at(-1) !== "flat" && { sidebar: "roots" }),
           }
         : {
             searchQuery: typeof key[3] === "string" ? key[3] : "",
@@ -301,7 +339,7 @@ function applyItemsToCache(
         key[0] === "project-sessions" && typeof key[1] === "string"
           ? { ...filters, project: key[1] }
           : filters,
-        bumpedRoots,
+        filters.sidebar ? bumpedSidebarRoots : bumpedRoots,
         viewerId,
       )
     )
@@ -316,7 +354,10 @@ function applyItemsToCache(
     const item = itemsById.get(row.id);
     if (item) {
       foundAnywhere.add(row.id);
-      queryClient.setQueryData(key, { ...row, ...item });
+      queryClient.setQueryData(key, {
+        ...row,
+        ...retainSidebarUpdatedAt(item, row.sidebar_updated_at),
+      });
     }
   }
   queryClient.setQueryData<PinnedConversationsResult>(PINNED_CONVERSATIONS_KEY, (previous) => {
@@ -331,7 +372,7 @@ function applyItemsToCache(
         // Pin membership and pin timestamps reconcile through the pinned query.
         return {
           ...row,
-          ...item,
+          ...retainSidebarUpdatedAt(item, row.sidebar_updated_at),
           labels: {
             ...(item.labels ?? row.labels),
             ["omnigent.pinned"]: row.labels["omnigent.pinned"],

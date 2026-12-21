@@ -1122,6 +1122,31 @@ class TestOpenAIAgentsSDKExecutor(unittest.TestCase):
 
         _run(_t())
 
+    def test_rewritten_history_resets_live_session_before_replay(self):
+        from omnigent.inner.resume import HistoryPrefix
+
+        executor = OpenAIAgentsSDKExecutor(client=object())
+        state = executor._get_or_create_session_state(_fake_agents_sdk(), "s1")
+        original = [
+            {"role": "user", "content": "original"},
+            {"role": "assistant", "content": "ok"},
+        ]
+        state.started = True
+        state.history_cursor = 2
+        state.prefix = HistoryPrefix.capture(original)
+        revised = [*original, {"role": "user", "content": "new question"}]
+        revised[0] = {"role": "user", "content": "changed"}
+        _run(executor._prepare_sdk_session_for_turn(state, revised))
+        self.assertFalse(state.started)
+        self.assertEqual(state.history_cursor, 0)
+        replay = executor._build_input_for_turn(
+            state, revised, allow_resume_without_new_input=False
+        )
+        self.assertEqual(
+            [item["content"] for item in replay],
+            ["changed", [{"type": "output_text", "text": "ok"}], "new question"],
+        )
+
     def test_only_fresh_history_has_tool_payloads_bounded(self):
         executor = OpenAIAgentsSDKExecutor(client=object())
         state = executor._get_or_create_session_state(_fake_agents_sdk(), "s1")

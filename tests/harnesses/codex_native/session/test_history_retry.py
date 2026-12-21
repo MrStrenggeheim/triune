@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Codex resume recovers from session API throttling without losing history."""
 
 from __future__ import annotations
@@ -57,7 +58,7 @@ async def test_history_retries_only_the_throttled_page(retry_sleeps: list[float]
     ("retry_after", "attempts", "delays"),
     [(None, 3, [0.75, 1.5]), ("3600", 1, [])],
 )
-async def test_persistent_throttling_uses_only_valid_local_history(
+async def test_persistent_throttling_requires_retry_without_altering_history(
     tmp_path: Path,
     retry_sleeps: list[float],
     local_state: str,
@@ -98,11 +99,8 @@ async def test_persistent_throttling_uses_only_valid_local_history(
             model_provider="test_provider",
             codex_path=None,
         )
-        if local_state == "valid":
-            assert await resume == existing
-        else:
-            with pytest.raises(codex_native._CodexResumeHistoryUnavailableError, match="429"):
-                await resume
+        with pytest.raises(codex_native._CodexResumeHistoryUnavailableError, match=r"429.*Retry"):
+            await resume
 
     assert calls == attempts
     assert retry_sleeps == delays

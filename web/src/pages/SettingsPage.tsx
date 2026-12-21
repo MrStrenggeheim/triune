@@ -39,10 +39,9 @@ import { CompletionNotificationSettings } from "./settings/CompletionNotificatio
  * - **Git** — Git behavior: the global "always use a random worktree" default
  *   and the default base branch pre-filled when naming a new worktree branch.
  * - **Keyboard shortcuts** — the full shortcuts reference, shown inline.
- * - **Account** — only when the accounts auth provider is active. Absorbs
- *   the old sidebar AccountMenu: signed-in identity, change password, and
- *   sign out.
- * - **Members** / **Policies** — admin-only, accounts deploys. Server-wide
+ * - **Account** — signed-in identity and sign out for accounts and OIDC,
+ *   plus password changes for built-in accounts.
+ * - **Members** / **Policies** — admin-only. Server-wide
  *   management surfaces rendered as settings sub-categories (previously
  *   standalone `/members` and `/policies` pages linked from Account) so
  *   entering them stays inside settings — the sidebar keeps the section nav
@@ -65,6 +64,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useIsAdmin } from "@/hooks/useIsAdmin";
 import { useViewerId } from "@/hooks/useViewerId";
 import "./settingsLayout.css";
 import {
@@ -137,6 +137,8 @@ import {
   type DatabricksConnectionStatus,
 } from "@/lib/databricksIntegration";
 import { getCurrentIsAdmin, resolveIdentity } from "@/lib/identity";
+import { SERVER_INFO_OFFLINE_FALLBACK } from "@/lib/bootCapabilities";
+import { FALLBACK_SERVER_INFO, isSingleUserMode } from "@/lib/capabilities";
 import { useServerInfo } from "@/lib/CapabilitiesContext";
 import { useOmnigentAnalytics, useOmnigentPageView } from "@/lib/analytics";
 import {
@@ -150,7 +152,7 @@ import {
 } from "@/hooks/useConversations";
 import { conversationDisplayLabel } from "@/shell/sidebarNav";
 import { absoluteTime } from "@/lib/relativeTime";
-import { useNavigate } from "@/lib/routing";
+import { Link, useNavigate } from "@/lib/routing";
 import { SettingsDirectory, useSettingsRoute } from "@/shell/settingsNav";
 import { ImportSessionsPanel } from "@/shell/ImportSessionsPanel";
 import { isThemeMode, normalizeThemeMode, type ThemeMode } from "@/components/theme/themeMode";
@@ -1916,12 +1918,68 @@ function TerminalClipboardControl() {
   );
 }
 
+function ServerAccessSettings() {
+  const admin = useIsAdmin();
+  const info = useServerInfo();
+  if (!admin || info === "loading") return null;
+
+  // Both probe fallbacks have the same sign-in flags as external header auth.
+  if (info === FALLBACK_SERVER_INFO || info === SERVER_INFO_OFFLINE_FALLBACK) {
+    return (
+      <SettingsGroup title="Server access">
+        <p className="text-ui">Server access information is unavailable.</p>
+      </SettingsGroup>
+    );
+  }
+
+  const singleUser = isSingleUserMode(info);
+  const mode = info.accounts_enabled
+    ? "Built-in accounts · Members sign in with a username and password."
+    : info.login_url
+      ? "Single sign-on (OIDC) · An external provider handles sign-in."
+      : singleUser
+        ? "Single user · This server uses one local identity."
+        : "External header authentication · An upstream service supplies each user’s identity.";
+
+  return (
+    <SettingsGroup title="Server access" contentClassName="flex flex-col gap-4">
+      <div className="text-ui">
+        <p>{mode}</p>
+        <p className="text-muted-foreground">
+          {info.accounts_enabled
+            ? info.needs_setup
+              ? "First administrator setup is pending on the initial sign-in screen."
+              : "First administrator setup is complete."
+            : "This mode skips first administrator setup."}
+        </p>
+      </div>
+      {info.login_url && !info.needs_setup && (
+        <div className="flex flex-wrap gap-2">
+          {!singleUser && (
+            <Button asChild variant="outline">
+              <Link to="/settings/members" componentId="settings.server_access.members">
+                {info.accounts_enabled ? "Manage members" : "View members"}
+              </Link>
+            </Button>
+          )}
+          <Button asChild variant="outline">
+            <Link to="/settings/account" componentId="settings.server_access.account">
+              My account
+            </Link>
+          </Button>
+        </div>
+      )}
+    </SettingsGroup>
+  );
+}
+
 /** App-wide behavior settings. */
 function GeneralSection() {
   return (
     <Section title="General" description="Configure general Triune behavior.">
       <div className="flex flex-col gap-6">
         <ServerConnectionPicker />
+        <ServerAccessSettings />
         <ServerUpdateSettings />
         <SettingsGroup title="Composer" testId="settings-group-composer">
           <ComposerSendShortcutControl />

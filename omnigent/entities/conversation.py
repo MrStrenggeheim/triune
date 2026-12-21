@@ -58,6 +58,7 @@ class Conversation:
     :param created_at: Unix epoch timestamp of creation.
     :param updated_at: Unix epoch timestamp of the last
         update (item append, title change, etc.).
+    :param sidebar_updated_at: Persisted sidebar ordering timestamp in Unix seconds.
     :param title: Optional user-assigned title. Phase 4 named
         sub-agents store ``"<type>:<name>"`` here so the partial
         unique index on ``(parent_conversation_id, title)`` can
@@ -247,6 +248,7 @@ class Conversation:
     created_at: int
     updated_at: int
     root_conversation_id: str
+    sidebar_updated_at: int | None = field(default=None, kw_only=True)
     title: str | None = None
     kind: str = "default"
     parent_conversation_id: str | None = None

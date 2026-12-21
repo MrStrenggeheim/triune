@@ -38,6 +38,11 @@ def _checkpoint(path: Path) -> Path:
     return path.with_name(path.name + ".triune-resume")
 
 
+def has_checkpoint(path: Path) -> bool:
+    """Distinguish a legacy recording from one whose known baseline changed."""
+    return _checkpoint(path).exists()
+
+
 def _fingerprint(path: Path, size: int) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:

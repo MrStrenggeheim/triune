@@ -167,6 +167,7 @@ function useSidebarSources(config: SidebarConfig, identityReady: boolean) {
             mineCursor,
             sharedCursor,
             sessionSortBy,
+            boundedBranches,
           ),
     [
       mineRows,
@@ -179,6 +180,7 @@ function useSidebarSources(config: SidebarConfig, identityReady: boolean) {
       separateShared,
       sessionSortBy,
       sortBy,
+      boundedBranches,
     ],
   );
   const hasNextPage = mine.hasNextPage || (sharedActive && shared.hasNextPage);

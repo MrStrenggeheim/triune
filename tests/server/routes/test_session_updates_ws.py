@@ -178,6 +178,122 @@ def _recv_until(ws: object, wanted: set[str], *, max_frames: int = 50) -> dict[s
     raise AssertionError(f"no frame in {wanted} after {max_frames} frames")
 
 
+@pytest.mark.timeout(20)
+def test_sidebar_recency_pages_and_updates_background_sessions(
+    app, stores, monkeypatch, fast_rescan
+):
+    from omnigent.entities import MessageData, NewConversationItem
+
+    store = stores[0]
+    stamp = 100
+    monkeypatch.setattr(conversation_module, "now_epoch", lambda: stamp)
+    first = _seed_session(stores, owner=ALICE, title="Recency first")
+    stamp = 110
+    second = _seed_session(stores, owner=ALICE, title="Recency second")
+
+    def append(phase):
+        store.append(
+            first,
+            [
+                NewConversationItem(
+                    type="message",
+                    response_id="turn",
+                    data=MessageData(
+                        role="assistant",
+                        agent="test-agent",
+                        phase=phase,
+                        content=[{"type": "output_text", "text": phase}],
+                    ),
+                )
+            ],
+        )
+
+    client = TestClient(app, headers={"X-Forwarded-Email": ALICE})
+
+    def page(**params):
+        response = client.get("/v1/sessions", params={"sort_by": "updated_at", **params})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    with client.websocket_connect("/v1/sessions/updates") as ws:
+        ws.send_json({"type": "watch", "session_ids": [first, second], "sidebar": True})
+        rows = {row["id"]: row for row in _recv_until(ws, {"snapshot"})["items"]}
+        assert rows[first]["sidebar_updated_at"] == 100
+        assert rows[second]["sidebar_updated_at"] == 110
+
+        stamp = 120
+        append("commentary")
+        (changed,) = _recv_until(ws, {"changed"})["items"]
+        assert (changed["id"], changed["updated_at"], changed["sidebar_updated_at"]) == (
+            first,
+            120,
+            100,
+        )
+
+        root_page = page(sidebar="roots", limit=1, search_query="")
+        assert [row["id"] for row in root_page["data"]] == [second]
+        assert root_page["has_more"] is True
+        next_page = page(sidebar="roots", limit=1, after=root_page["last_id"])
+        assert [row["id"] for row in next_page["data"]] == [first]
+        assert [row["id"] for row in page()["data"]] == [first, second]
+        search_page = page(sidebar="roots", search_scope="title", search_query="Recency")
+        assert [row["id"] for row in search_page["data"]] == [first, second]
+
+        # The activity timestamp remains in the same second. The final-answer
+        # timestamp alone must be sufficient to emit another list frame.
+        append("final_answer")
+        (changed,) = _recv_until(ws, {"changed"})["items"]
+        assert (changed["id"], changed["updated_at"], changed["sidebar_updated_at"]) == (
+            first,
+            120,
+            120,
+        )
+        assert [row["id"] for row in page(sidebar="roots")["data"]] == [first, second]
+        created_page = page(sidebar="roots", sort_by="created_at")
+        assert [row["id"] for row in created_page["data"]] == [second, first]
+
+
+def test_sidebar_branch_children_page_by_sidebar_recency(app, stores, monkeypatch):
+    from omnigent.entities import MessageData, NewConversationItem
+
+    store = stores[0]
+    stamp = 100
+    monkeypatch.setattr(conversation_module, "now_epoch", lambda: stamp)
+    root = _seed_session(stores, owner=ALICE, title="Root")
+    first = _seed_session(stores, owner=ALICE, title="First child")
+    stamp = 110
+    second = _seed_session(stores, owner=ALICE, title="Second child")
+    for session_id in (first, second):
+        store.set_labels(session_id, {"omnigent.side_chat.source_id": root})
+
+    stamp = 120
+    store.append(
+        first,
+        [
+            NewConversationItem(
+                type="message",
+                response_id="turn",
+                data=MessageData(
+                    role="assistant",
+                    agent="test-agent",
+                    phase="commentary",
+                    content=[{"type": "output_text", "text": "Progress"}],
+                ),
+            )
+        ],
+    )
+
+    with TestClient(app, headers={"X-Forwarded-Email": ALICE}) as client:
+        path = f"/v1/sessions/{root}/branch-children"
+        page = client.get(path, params={"limit": 1}).json()
+        assert page["has_more"] is True
+        assert [row["id"] for row in page["data"]] == [second]
+        next_page = client.get(path, params={"limit": 1, "after": page["last_id"]}).json()
+        (row,) = next_page["data"]
+        assert (row["id"], row["updated_at"], row["sidebar_updated_at"]) == (first, 120, 100)
+        assert next_page["has_more"] is False
+
+
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f546de9b8086da"
 )
@@ -1310,6 +1426,7 @@ def test_sidebar_reads_only_authorized_pages_and_active_lineage(
         assert set(summary) == {first, second, nested, native.id}
         assert summary[nested]["parent_id"] == first
         assert summary[nested]["status"] == "running"
+        assert summary[nested]["sidebar_updated_at"] == store.get_conversation(nested).created_at
         assert root_row["activity"]["own_status"] == "idle"
         assert root_row["sidebar_tree_working"] is True
         assert next(row for row in roots if row["id"] == peer)["sidebar_tree_working"] is False

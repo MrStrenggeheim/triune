@@ -368,6 +368,28 @@ class TestNormalizeResponseOutput(unittest.TestCase):
 
 
 class TestOpenResponsesExecutor(unittest.TestCase):
+    def test_changed_prefix_invalidates_previous_response_and_local_cache(self):
+        from omnigent.inner.resume import HistoryPrefix
+
+        executor = OpenResponsesExecutor(client=object())
+        state = executor._get_or_create_session_state("s1")
+        original = [
+            {"role": "user", "content": "original"},
+            {"role": "assistant", "content": "ok"},
+        ]
+        state.history_cursor = 2
+        state.prefix = HistoryPrefix.capture(original)
+        state.conversation_items = _convert_messages_to_responses(original)
+        revised = [*original, {"role": "user", "content": "new question"}]
+        # A provider without a response id still has a local prefix.
+        self.assertEqual(len(executor._build_delta_input(state, revised)), 1)
+        state.previous_response_id = "resp_1"
+        revised[0] = {"role": "user", "content": "changed"}
+        replay = executor._build_delta_input(state, revised)
+        self.assertEqual([item["content"] for item in replay], ["changed", "ok", "new question"])
+        self.assertIsNone(state.previous_response_id)
+        self.assertEqual(state.conversation_items, [])
+
     def test_rebuilt_history_bounds_tool_results_while_warm_delta_keeps_them(self):
         executor = OpenResponsesExecutor(client=FakeClient(FakeResponse()))
         state = executor._get_or_create_session_state("test")

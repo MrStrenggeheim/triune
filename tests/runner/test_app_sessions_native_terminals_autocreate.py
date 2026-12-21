@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -161,6 +162,31 @@ class _ResumeSnapshotServerClient(NullServerClient):
         return _Response()
 
 
+def _fresh_claude_transport(
+    handler: Callable[[httpx.Request], httpx.Response],
+) -> httpx.MockTransport:
+    """Fresh Claude sessions verify an empty transcript even with a launch envelope."""
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and request.url.path.endswith("/items"):
+            return httpx.Response(200, json={"data": [], "has_more": False})
+        return handler(request)
+
+    return httpx.MockTransport(handle)
+
+
+def _assert_claude_startup_prompt(args: list[str], session_id: str, author: str = "") -> None:
+    """Only the author's instructions and static contract belong on a pinned launch."""
+    from omnigent.runtime.ui_contract import native_ui_contract
+
+    contract = native_ui_contract(
+        "claude-native", session_id=session_id, server_url="http://127.0.0.1:8000"
+    )
+    assert args.count("--append-system-prompt") == 1
+    expected = f"{author}\n\n{contract}" if author else contract
+    assert args[args.index("--append-system-prompt") + 1] == expected
+
+
 def _load_claude_invocation_settings(args: list[str]) -> dict[str, Any]:
     settings_path = Path(args[args.index("--settings") + 1])
     return json.loads(settings_path.read_text(encoding="utf-8"))
@@ -246,6 +272,7 @@ async def test_auto_create_pi_terminal_launches_required_terminal(
     import omnigent.harnesses.pi_native.credentials as pi_native_credentials
     import omnigent.harnesses.pi_native.main as pi_native
     import omnigent.runner.app as runner_app_mod
+    from omnigent.runtime.ui_contract import native_ui_contract
 
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://127.0.0.1:8000")
     if env_denylist is None:
@@ -371,6 +398,12 @@ async def test_auto_create_pi_terminal_launches_required_terminal(
 
     args = captured["spec"].args
     assert args[-2:] == ["--append-system-prompt", "User addition"]
+    contract = native_ui_contract(
+        "pi-native",
+        tools=[tool["name"] for tool in config["tools"]],
+        session_id=_PI_SESSION_ID,
+        server_url="http://127.0.0.1:8000",
+    )
     if instruction_spec in {"raw", "resolved", "resolved-replace"}:
         assert args.count("--append-system-prompt") == 2
         prompt_flag = (
@@ -386,13 +419,11 @@ async def test_auto_create_pi_terminal_launches_required_terminal(
             path.parent
             == Path(captured["spec"].env[pi_native_bridge.PI_NATIVE_CONFIG_ENV_VAR]).parent
         )
-        assert path.read_text().startswith(instructions + "\n\n")
-        assert "Triune UI contract" in path.read_text()
+        assert path.read_text() == f"{instructions}\n\n{contract}"
         assert instructions not in args
     else:
         assert args.count("--append-system-prompt") == 2
-        assert "Triune UI contract" in instructions_path.read_text()
-        assert "Stale role" not in instructions_path.read_text()
+        assert instructions_path.read_text() == contract
 
 
 @pytest.mark.asyncio
@@ -1199,11 +1230,23 @@ async def test_auto_create_kiro_terminal_launches_required_terminal_with_isolate
 
     published: list[dict[str, Any]] = []
 
+    class _KiroServer(NullServerClient):
+        async def get(self, url: str, **kwargs: Any) -> Any:
+            if url.endswith("/items"):
+                return httpx.Response(
+                    200, json={"data": [{"type": "message", "role": "user", "content": "earlier"}]}
+                )
+            return await super().get(url, **kwargs)
+
+    monkeypatch.setattr(
+        "omnigent.harnesses.terminal_history._kiro_matches",
+        lambda identity, workspace, rows: identity == "kiro-session-123" and bool(rows),
+    )
     await _auto_create_kiro_terminal(
         "823dbd1aab969b5a813fac59bb977a77",
         _FakeResourceRegistry(),  # type: ignore[arg-type]
         lambda _sid, evt: published.append(evt),
-        server_client=NullServerClient(),  # type: ignore[arg-type]
+        server_client=_KiroServer(),  # type: ignore[arg-type]
         ensure_comment_relay=_spy_ensure_relay,
     )
     for _ in range(20):
@@ -1501,6 +1544,10 @@ def _stub_devin_launch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import omnigent.harnesses.devin_native.bridge as bridge
     import omnigent.harnesses.devin_native.main as main
 
+    async def empty_history(_client: object, _session_id: str) -> list[dict[str, object]]:
+        return []
+
+    monkeypatch.setattr("omnigent.harnesses.resume_policy.fetch_history", empty_history)
     monkeypatch.setattr(bridge, "_BRIDGE_ROOT", tmp_path / "devin-bridge")
     monkeypatch.setattr(main, "resolve_devin_executable", lambda **_kwargs: "devin")
     monkeypatch.setattr(main, "resolve_devin_launch_model", lambda _model, _effort: None)
@@ -1606,7 +1653,9 @@ async def test_native_policy_hook_setup_keeps_tunnel_pings_responsive(
         else:
             builder = getattr(orchestration, f"_auto_create_{terminal_name}_terminal")
             with pytest.raises(_TerminalLaunchCaptured):
-                await builder(session_id, Registry(), lambda *_args: None, server_client=None)
+                await builder(
+                    session_id, Registry(), lambda *_args: None, server_client=NullServerClient()
+                )
 
     async def send_text(text: str) -> None:
         sent.append(text)
@@ -1842,7 +1891,7 @@ async def test_auto_create_native_terminal_inherits_agent_sandbox(
             "5f0c2d7e9a8b4c6d8e1f2a3b4c5d6e7f",
             _FakeResourceRegistry(),
             lambda _sid, _evt: None,
-            server_client=None,
+            server_client=NullServerClient(),
             agent_spec=agent_spec,
         )
 
@@ -2003,7 +2052,7 @@ async def test_auto_create_claude_terminal_passes_session_effort(
 
     fake_client = httpx.AsyncClient(
         base_url="http://test-server",
-        transport=httpx.MockTransport(_handle_request),
+        transport=_fresh_claude_transport(_handle_request),
     )
 
     session_id = "f89fd41f6eefee45b2117ac0fcbc73fa"
@@ -2145,7 +2194,7 @@ async def test_auto_create_claude_terminal_rejects_windows_native_claude_under_w
 
     fake_client = httpx.AsyncClient(
         base_url="http://test-server",
-        transport=httpx.MockTransport(_handle_request),
+        transport=_fresh_claude_transport(_handle_request),
     )
 
     with pytest.raises(ClaudeNativeHookInterpreterMismatchError, match="Windows-native"):
@@ -2208,7 +2257,7 @@ async def test_auto_create_claude_terminal_rejects_windows_native_claude_env_ove
 
     fake_client = httpx.AsyncClient(
         base_url="http://test-server",
-        transport=httpx.MockTransport(_handle_request),
+        transport=_fresh_claude_transport(_handle_request),
     )
 
     with pytest.raises(ClaudeNativeHookInterpreterMismatchError, match="Windows-native"):
@@ -2271,7 +2320,7 @@ async def test_auto_create_claude_terminal_honors_compatible_claude_env_override
 
     fake_client = httpx.AsyncClient(
         base_url="http://test-server",
-        transport=httpx.MockTransport(_handle_request),
+        transport=_fresh_claude_transport(_handle_request),
     )
 
     await _auto_create_claude_terminal(
@@ -2425,7 +2474,7 @@ async def test_auto_create_claude_terminal_passes_raw_instructions(
 
     fake_client = httpx.AsyncClient(
         base_url="http://test-server",
-        transport=httpx.MockTransport(_handle_request),
+        transport=_fresh_claude_transport(_handle_request),
     )
 
     session_id = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"
@@ -2445,9 +2494,7 @@ async def test_auto_create_claude_terminal_passes_raw_instructions(
     )
 
     args = captured["spec"].args
-    assert "--append-system-prompt" in args, f"missing --append-system-prompt in {args!r}"
-    idx = args.index("--append-system-prompt")
-    assert args[idx + 1] == "Be a concise, careful coding assistant."
+    _assert_claude_startup_prompt(args, session_id, "Be a concise, careful coding assistant.")
 
 
 @pytest.mark.asyncio
@@ -2517,7 +2564,7 @@ async def test_auto_create_claude_terminal_inherits_agent_sandbox(
 
     fake_client = httpx.AsyncClient(
         base_url="http://test-server",
-        transport=httpx.MockTransport(
+        transport=_fresh_claude_transport(
             lambda req: httpx.Response(200, json={"labels": {}}),
         ),
     )
@@ -2631,7 +2678,7 @@ async def test_auto_create_claude_terminal_injects_ucode_gateway_config(
 
     fake_client = httpx.AsyncClient(
         base_url="http://test-server",
-        transport=httpx.MockTransport(
+        transport=_fresh_claude_transport(
             lambda req: httpx.Response(200, json={"labels": {}}),
         ),
     )
@@ -2718,7 +2765,7 @@ async def test_auto_create_claude_terminal_does_not_cache_transient_resolver_fai
 
     fake_client = httpx.AsyncClient(
         base_url="http://test-server",
-        transport=httpx.MockTransport(
+        transport=_fresh_claude_transport(
             lambda req: httpx.Response(200, json={"labels": {}}),
         ),
     )
@@ -2777,6 +2824,8 @@ async def _run_auto_create_cursor_terminal(
     monkeypatch: pytest.MonkeyPatch,
     agent_spec: AgentSpec | None,
     terminal_launch_args: list[str] | None,
+    external_id: str | None = None,
+    history: list[dict[str, object]] | None = None,
 ) -> dict[str, Any]:
     """Drive ``_auto_create_cursor_terminal`` and return what it wired up.
 
@@ -2852,10 +2901,18 @@ async def _run_auto_create_cursor_terminal(
                 metadata={"terminal_name": "cursor", "session_key": "main", "running": True},
             )
 
-    snapshot = {"workspace": str(workspace), "terminal_launch_args": terminal_launch_args}
+    snapshot = {
+        "workspace": str(workspace),
+        "terminal_launch_args": terminal_launch_args,
+        "external_session_id": external_id,
+    }
     fake_client = httpx.AsyncClient(
         base_url="http://test-server",
-        transport=httpx.MockTransport(lambda req: httpx.Response(200, json=snapshot)),
+        transport=httpx.MockTransport(
+            lambda req: httpx.Response(
+                200, json={"data": history or []} if req.url.path.endswith("/items") else snapshot
+            )
+        ),
     )
     try:
         await _auto_create_cursor_terminal(
@@ -2873,6 +2930,26 @@ async def _run_auto_create_cursor_terminal(
     finally:
         await fake_client.aclose()
     return captured
+
+
+async def test_cursor_missing_store_stages_conversation_without_resume_flag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    captured = await _run_auto_create_cursor_terminal(
+        tmp_path=tmp_path,
+        monkeypatch=monkeypatch,
+        agent_spec=None,
+        terminal_launch_args=[],
+        external_id="0ef42bbf-3b80-4bec-ac39-ca46531cbc47",
+        history=[
+            {"type": "message", "role": "user", "content": "question"},
+            {"type": "message", "role": "assistant", "content": "answer"},
+        ],
+    )
+    assert "--resume" not in captured["spec"].args
+    bridge = cursor_native_bridge.bridge_dir_for_session_id("c42dbcb16fd3a87ee8f5d1fe4cabfdf8")
+    assert cursor_native_bridge.read_fork_preamble(bridge) == "You: question\n\nAssistant: answer"
 
 
 @pytest.mark.asyncio
@@ -3035,6 +3112,7 @@ async def test_auto_create_cursor_terminal_wires_yolo_auto_accept(
         ("02857840-6362-408f-b41f-309e396ed7c6", False, True, True, True, 0),
         ("02857840-6362-408f-b41f-309e396ed7c6", False, False, True, False, 0),
         (None, False, False, False, False, 1),
+        (None, False, True, False, True, 1),
         (None, True, False, True, False, 0),
         ("02857840-6362-408f-b41f-309e396ed7c6", False, True, False, True, 1),
     ],
@@ -3042,6 +3120,7 @@ async def test_auto_create_cursor_terminal_wires_yolo_auto_accept(
         "resume",
         "resume-without-transcript",
         "fresh",
+        "history-without-native-id",
         "history-carrying-fork-without-transcript",
         "older-client-explicit-resume-prompt",
     ],
@@ -3144,9 +3223,11 @@ async def test_auto_create_claude_terminal_forwarder_skips_replayed_transcript_o
         snapshot["external_session_id"] = snapshot_external_id
     if fork_carry_history:
         snapshot["labels"] = {FORK_CARRY_HISTORY_LABEL_KEY: "1"}
-    recorded_user_texts = [
-        initial_prompt if initial_prompt_recorded else "An earlier instruction."
-    ]
+    recorded_user_texts = []
+    if initial_prompt_recorded:
+        recorded_user_texts.append(initial_prompt)
+    elif resume_transcript_available:
+        recorded_user_texts.append("An earlier instruction.")
 
     launched_args: list[str] = []
 
@@ -3210,25 +3291,16 @@ async def test_auto_create_claude_terminal_forwarder_skips_replayed_transcript_o
         f"transcript is re-posted."
     )
 
-    # ``start_at_end`` must be correct *because* the resume branch ran, not
-    # by coincidence: synthesis happens exactly when (and only when) the
-    # snapshot carried an external session id.
+    # A handoff can have committed history without an existing Claude ID.
     if snapshot_external_id is not None:
         assert synth_calls == [snapshot_external_id]
     else:
-        assert len(synth_calls) == int(fork_carry_history)
+        assert len(synth_calls) == int(fork_carry_history or bool(recorded_user_texts))
 
     assert forwarder_kwargs["start_at_offset"] == (len(prefix) if expected_start_at_end else None)
     # Both launches receive only the static UI contract. Title generation
     # runs in a separate job and must never add instructions to this prompt.
-    from omnigent.runtime.ui_contract import native_ui_contract
-
-    assert launched_args.count("--append-system-prompt") == 1
-    assert launched_args[launched_args.index("--append-system-prompt") + 1] == native_ui_contract(
-        "claude-native",
-        session_id="5cdbea97a2fb0c659bc09605401e2bb2",
-        server_url="http://127.0.0.1:8000",
-    )
+    _assert_claude_startup_prompt(launched_args, "5cdbea97a2fb0c659bc09605401e2bb2")
 
     permission_mode_index = launched_args.index("--permission-mode")
     assert launched_args[permission_mode_index + 1] == "auto"
@@ -3382,7 +3454,7 @@ async def test_auto_create_claude_fork_preserves_history_in_another_workspace(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A fork rebuilds missing local history and resumes it in the chosen directory."""
+    """A fork resumes its captured history even if the source changed after the fork."""
     from unittest.mock import AsyncMock
 
     from omnigent.harnesses.claude_native import main as claude_native
@@ -3419,7 +3491,7 @@ async def test_auto_create_claude_fork_preserves_history_in_another_workspace(
             "parentUuid": None,
             "sessionId": source_uuid,
             "cwd": "/missing-workspace",
-            "message": {"role": "user", "content": "Remember the recovery context."},
+            "message": {"role": "user", "content": "Parent continued after the fork."},
         }
     )
     if source_transcript != "missing":
@@ -3499,7 +3571,8 @@ async def test_auto_create_claude_fork_preserves_history_in_another_workspace(
     assert records and all(record["cwd"] == str(workspace) for record in records)
     assert all(record["sessionId"] == resume_id for record in records)
     assert "Remember the recovery context." in transcript.read_text(encoding="utf-8")
-    assert bool(history_requests) is (source_transcript != "available")
+    assert history_requests == [f"/v1/sessions/{session_id}/items"]
+    assert "Parent continued after the fork." not in transcript.read_text(encoding="utf-8")
     assert forwarder.call_args.kwargs["start_at_end"] is True
     if source_transcript != "missing":
         assert source_path.read_text(encoding="utf-8") == source_text + "\n"
@@ -3864,7 +3937,7 @@ def test_publish_native_terminal_start_error_redacts_mismatch_path(
         "code": "native_terminal_start_failed",
         "error_id": error_id,
         "message": (
-            "Claude Code is Windows-native, but Omnigent is running under WSL. "
+            "Claude Code is Windows-native, but Triune is running under WSL. "
             "Install @anthropic-ai/claude-code from WSL so a WSL-native `claude` "
             f"binary wins PATH resolution, then retry. Error ID: {error_id}."
         ),
@@ -4012,7 +4085,7 @@ async def test_auto_create_claude_terminal_resets_stale_bridge_id_label(
 
     fake_client = httpx.AsyncClient(
         base_url="http://test-server",
-        transport=httpx.MockTransport(_handle),
+        transport=_fresh_claude_transport(_handle),
     )
 
     await _auto_create_claude_terminal(
@@ -4130,7 +4203,7 @@ async def test_auto_create_claude_terminal_honours_cleared_bridge_label(
 
     fake_client = httpx.AsyncClient(
         base_url="http://test-server",
-        transport=httpx.MockTransport(_handle),
+        transport=_fresh_claude_transport(_handle),
     )
 
     await _auto_create_claude_terminal(
@@ -4274,7 +4347,7 @@ async def test_auto_create_claude_terminal_rebinds_a_moved_bridge(
         rebinds.append((session_id, bridge_id))
 
     async with httpx.AsyncClient(
-        base_url="http://test-server", transport=httpx.MockTransport(_handle)
+        base_url="http://test-server", transport=_fresh_claude_transport(_handle)
     ) as client:
         await _auto_create_claude_terminal(
             _RELAUNCHED_SESSION_ID,
@@ -5636,6 +5709,7 @@ class _RecordingCodexRegistry:
         spec: Any,
         resource_role: str | None = None,
         parent_os_env: Any = None,
+        prepare_launch: Any = None,
     ) -> SessionResourceView:
         """Record the spec and return a terminal resource view."""
         del terminal_name, session_key, resource_role, parent_os_env
@@ -5816,7 +5890,7 @@ async def test_auto_create_claude_terminal_registers_permission_hook(
     # early no longer cascades into "no server running" (#540).
     assert spec.keep_alive_after_exit is True
     args = spec.args
-    assert "--append-system-prompt" not in args
+    _assert_claude_startup_prompt(args, "4e92b5a0c0ee6db3f874f9c4a3f855a5")
     settings = _load_claude_invocation_settings(args)
     assert "PermissionRequest" in settings["hooks"]
     permission_hook = settings["hooks"]["PermissionRequest"][0]["hooks"][0]
@@ -5942,7 +6016,7 @@ async def _run_auto_create_claude_terminal_for_routing_class(
         snapshot["harness_override"] = "auto"
     fake_client = httpx.AsyncClient(
         base_url="http://test-server",
-        transport=httpx.MockTransport(lambda req: httpx.Response(200, json=snapshot)),
+        transport=_fresh_claude_transport(lambda req: httpx.Response(200, json=snapshot)),
     )
     try:
         await _auto_create_claude_terminal(
@@ -6034,7 +6108,7 @@ async def test_a_routed_claude_native_launch_keeps_the_spawn_gate_and_the_pin(
     assert spec.env["ANTHROPIC_CUSTOM_MODEL_OPTION"] == "databricks-claude-opus-4-7"
     # A pinned session's spawns stay on the claude family, so it gets neither
     # the routed-spawn note nor the pre-approvals the cross-family hop needs.
-    assert "--append-system-prompt" not in spec.args
+    _assert_claude_startup_prompt(spec.args, "4a1c9b1d1f0e4c5da0a1b2c3d4e5f602")
 
 
 async def test_an_auto_harness_launch_without_a_cost_control_stamp_is_still_routed(
@@ -6136,7 +6210,7 @@ async def test_auto_create_claude_terminal_launch_gate_folds_a_canonical_overrid
 
     fake_client = httpx.AsyncClient(
         base_url="http://test-server",
-        transport=httpx.MockTransport(_handle_request),
+        transport=_fresh_claude_transport(_handle_request),
     )
     config = (
         None
@@ -6243,7 +6317,7 @@ async def test_auto_create_claude_terminal_unserved_pick_resets_to_the_catalog_d
 
     fake_client = httpx.AsyncClient(
         base_url="http://test-server",
-        transport=httpx.MockTransport(_handle_request),
+        transport=_fresh_claude_transport(_handle_request),
     )
 
     async def _resolve() -> None:
@@ -6315,7 +6389,7 @@ async def test_auto_create_claude_terminal_keeps_the_pick_when_the_terminal_fail
 
     fake_client = httpx.AsyncClient(
         base_url="http://test-server",
-        transport=httpx.MockTransport(_handle_request),
+        transport=_fresh_claude_transport(_handle_request),
     )
 
     async def _resolve() -> None:
@@ -6417,7 +6491,7 @@ async def test_auto_create_claude_terminal_refreshes_a_stale_catalog_before_rese
 
     fake_client = httpx.AsyncClient(
         base_url="http://test-server",
-        transport=httpx.MockTransport(_handle_request),
+        transport=_fresh_claude_transport(_handle_request),
     )
 
     async def _resolve() -> None:
@@ -6514,7 +6588,7 @@ async def test_auto_create_claude_terminal_launch_gate_folds_a_gateway_namespace
 
     fake_client = httpx.AsyncClient(
         base_url="http://test-server",
-        transport=httpx.MockTransport(_handle_request),
+        transport=_fresh_claude_transport(_handle_request),
     )
     env = {"ANTHROPIC_BASE_URL": "https://gateway.example/anthropic"}
     if custom_option is not None:
@@ -6602,7 +6676,7 @@ async def test_auto_create_claude_terminal_validates_managed_gateway_pick(
         return httpx.Response(200, json={"model_override": pick, "labels": {}})
 
     fake_client = httpx.AsyncClient(
-        base_url="http://test-server", transport=httpx.MockTransport(_handle_request)
+        base_url="http://test-server", transport=_fresh_claude_transport(_handle_request)
     )
 
     async def _resolve() -> None:
@@ -6697,7 +6771,7 @@ async def test_auto_create_claude_terminal_default_pin_requires_a_fresh_catalog(
 
     fake_client = httpx.AsyncClient(
         base_url="http://test-server",
-        transport=httpx.MockTransport(_handle_request),
+        transport=_fresh_claude_transport(_handle_request),
     )
 
     async def _resolve() -> None:

@@ -63,6 +63,7 @@ from omnigent.inner.executor import (
     describe_exception,
 )
 from omnigent.inner.os_env import OSEnvironment, create_os_environment
+from omnigent.inner.resume import needs_replay
 
 logger = logging.getLogger(__name__)
 
@@ -1142,7 +1143,9 @@ class GooseExecutor(Executor):
         # thread — Goose otherwise only ever sees this turn's latest message.
         # Skipped when there's nothing before the latest user turn (the genuine
         # first turn of a brand-new conversation). See :meth:`_history_prefix`.
-        if fresh_session and latest_user_idx is not None and latest_user_idx > 0:
+        if latest_user_idx is not None and needs_replay(
+            "goose", prior=latest_user_idx > 0, live=not fresh_session
+        ):
             history_prefix = self._history_prefix(messages[:latest_user_idx])
             user_text = f"{history_prefix}\n\nuser: {user_text}" if user_text else history_prefix
 

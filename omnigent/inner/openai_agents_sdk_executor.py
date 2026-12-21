@@ -32,6 +32,7 @@ import httpx
 
 from omnigent._platform import IS_WINDOWS
 from omnigent.harnesses.replay_budget import budget_history
+from omnigent.inner.resume import HistoryPrefix, needs_replay
 from omnigent.llms._usage_observer import notify_from_dict as _notify_usage_from_dict
 from omnigent.llms.context_window import get_model_context_window
 from omnigent.llms.errors import is_context_length_exceeded as _is_context_length_exceeded
@@ -755,6 +756,7 @@ class _AgentsSessionState:
     interrupt_requested: bool = False
     stream_consumer_task: asyncio.Task[None] | None = None
     history_cursor: int = 0
+    prefix: HistoryPrefix | None = None
     run_item_count_before: int | None = None
     rollback_to_item_count: int | None = None
 
@@ -1420,15 +1422,17 @@ class OpenAIAgentsSDKExecutor(Executor):
             await self._rewind_sdk_session(state, state.rollback_to_item_count)
             state.rollback_to_item_count = None
 
-        cursor_view = without_tool_history(messages)
-        if (
-            state.started
-            and len(split_transient_tail(cursor_view).persisted) < state.history_cursor
+        persisted = split_transient_tail(without_tool_history(messages)).persisted
+        if state.started and (
+            len(persisted) < state.history_cursor
+            or state.prefix is None
+            or not state.prefix.matches(persisted)
         ):
             await self._rewind_sdk_session(state, 0)
             state.started = False
             state.resume_state = None
             state.history_cursor = 0
+            state.prefix = None
 
     def _build_input_for_turn(
         self,
@@ -1452,7 +1456,7 @@ class OpenAIAgentsSDKExecutor(Executor):
         if not state.started:
             # A fresh SDK session (fork, restart) has no tool state, so replay the tool history.
             items = _normalize_responses_items_for_chat(_convert_messages_to_responses(messages))
-            if len(items) <= 1:
+            if not needs_replay("openai-agents", prior=len(items) > 1, live=False):
                 return items
             return budget_history(
                 items, context_window=get_model_context_window(model) if model else None
@@ -1880,9 +1884,10 @@ class OpenAIAgentsSDKExecutor(Executor):
                 if stepwise_internal_turns and saw_tool_activity and result is not None:
                     state.started = True
                     state.resume_state = result.to_state()
-                    state.history_cursor = len(
+                    state.prefix = HistoryPrefix.capture(
                         split_transient_tail(without_tool_history(messages)).persisted
                     )
+                    state.history_cursor = state.prefix.length
                     yield TurnComplete(continue_turn=True)
                     return
                 logger.error("OpenAIAgentsSDKExecutor: max turns exceeded")
@@ -2001,9 +2006,13 @@ class OpenAIAgentsSDKExecutor(Executor):
 
         if not response_text and final_text:
             yield TextChunk(text=final_text)
-        state.history_cursor = (
-            len(split_transient_tail(without_tool_history(messages)).persisted) + 1
+        state.prefix = HistoryPrefix.capture(
+            [
+                *split_transient_tail(without_tool_history(messages)).persisted,
+                {"role": "assistant", "content": response_text or final_text},
+            ]
         )
+        state.history_cursor = state.prefix.length
         # Aggregate usage across all raw responses for this turn. The SDK
         # accumulates per-request usage on RunResult.raw_responses.
         #

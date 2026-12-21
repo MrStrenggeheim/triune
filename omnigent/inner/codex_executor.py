@@ -67,6 +67,7 @@ from omnigent.harnesses.codex_egress import (
 )
 from omnigent.harnesses.replay_budget import budget_text
 from omnigent.inner.agent_env import clean_agent_env, declared_passthrough
+from omnigent.inner.resume import needs_replay
 from omnigent.llms._usage_observer import notify_from_dict as _notify_usage_from_dict
 from omnigent.models import model_catalog
 from omnigent.models.codex_model_vocabulary import (
@@ -2418,8 +2419,7 @@ def _build_initial_prompt(
     :param messages: Conversation history.
     :returns: A string prompt or a list of content block dicts.
     """
-    user_messages = [msg for msg in messages if msg.get("role") == "user"]
-    if len(messages) <= 1 or len(user_messages) <= 1:
+    if len(messages) <= 1:
         return _extract_latest_user_content(messages)
 
     has_attachments = any(
@@ -2499,7 +2499,7 @@ def _prompt_for_turn(messages: list[Message], *, is_new_thread: bool) -> str | l
         thread.
     :returns: A string prompt or a list of content block dicts.
     """
-    if is_new_thread:
+    if needs_replay("codex", prior=len(messages) > 1, live=not is_new_thread):
         return _build_initial_prompt(messages)
     return _extract_latest_user_content(messages)
 

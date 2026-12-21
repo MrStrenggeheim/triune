@@ -9,6 +9,8 @@ live and the forwarder mirrors the transcript. Mirrors
 :class:`omnigent.inner.goose_native_executor.GooseNativeExecutor`.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import asyncio
@@ -22,6 +24,7 @@ from omnigent.harnesses.hermes_native.bridge import (
     inject_interrupt,
     inject_user_message,
 )
+from omnigent.harnesses.terminal_history import deliver
 from omnigent.inner.executor import (
     EnqueuedContent,
     Executor,
@@ -71,7 +74,9 @@ class HermesNativeExecutor(Executor):
             return False
         try:
             async with self._inject_lock:
-                await asyncio.to_thread(inject_user_message, self._bridge_dir, content=text)
+                await asyncio.to_thread(
+                    deliver, inject_user_message, self._bridge_dir, content=text
+                )
         except RuntimeError:
             return False
         return True
@@ -91,7 +96,9 @@ class HermesNativeExecutor(Executor):
             return
         try:
             async with self._inject_lock:
-                await asyncio.to_thread(inject_user_message, self._bridge_dir, content=text)
+                await asyncio.to_thread(
+                    deliver, inject_user_message, self._bridge_dir, content=text
+                )
         except RuntimeError as exc:
             yield ExecutorError(message=describe_exception(exc))
             return

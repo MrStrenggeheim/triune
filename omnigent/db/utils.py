@@ -523,6 +523,7 @@ def get_or_create_conversation_engine(conv_uri: str) -> Engine:
 def _ensure_conversation_tables(engine: Engine) -> None:
     """Create AP tables (conversations, conversation_items, conversation_labels) if absent."""
     from omnigent.db.db_models import ConversationBase
+    from omnigent.db.sidebar_order import ensure_sidebar_order_schema
 
     with query_name_scope("omnigent.database.ensure_conversation_schema"):
         if is_cockroachdb(engine.dialect.name):
@@ -531,9 +532,12 @@ def _ensure_conversation_tables(engine: Engine) -> None:
             with engine.connect() as connection:
                 _prepare_crdb_schema_transaction(connection, version)
                 ConversationBase.metadata.create_all(bind=connection, checkfirst=True)
+                ensure_sidebar_order_schema(connection)
                 connection.commit()
         else:
-            ConversationBase.metadata.create_all(bind=engine, checkfirst=True)
+            with engine.begin() as connection:
+                ConversationBase.metadata.create_all(bind=connection, checkfirst=True)
+                ensure_sidebar_order_schema(connection)
         ensure_fts_table(engine)
 
 

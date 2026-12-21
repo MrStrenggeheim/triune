@@ -28,6 +28,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 
 from omnigent.harnesses.replay_budget import ReplayBudgetExceeded, budget_text
+from omnigent.harnesses.resume_policy import (
+    ResumeUnavailable,
+    fetch_history,
+    has_context,
+    reject_resume_flags,
+)
+from omnigent.harnesses.terminal_history import prepare_terminal_history
 from omnigent.runner.native.account_profiles import (
     account_auth_env_unset,
     account_codex_bridge_id,
@@ -1647,6 +1654,15 @@ async def _auto_create_opencode_terminal(
         session_id=session_id,
         server_client=server_client,
     )
+    from omnigent.harnesses.resume_policy import (
+        ResumeAction,
+        decide_resume,
+        fetch_history,
+        reject_resume_flags,
+    )
+    from omnigent.runner.native.text_resume import prior_history, verified_opencode
+
+    reject_resume_flags(launch_config.terminal_launch_args or [])
     workspace = str(launch_config.workspace)
     bridge_dir = prepare_bridge_dir(session_id)
     # Seed the token the shared ``serve-mcp`` reads at boot (idempotent) so the
@@ -1862,41 +1878,44 @@ async def _auto_create_opencode_terminal(
     try:
         client = server.client()
         try:
-            opencode_session_id: str | None = None
-            resume_lost_history = False
-            if launch_config.external_session_id is not None:
-                existing = await client.get_session(launch_config.external_session_id)
-                if existing is not None:
-                    opencode_session_id = existing.id
-                else:
-                    # The persisted opencode session is gone (new host / wiped
-                    # XDG store) — we'll rehydrate from the Omnigent transcript
-                    # below instead of silently starting empty.
-                    resume_lost_history = True
-            if opencode_session_id is None:
+            external_id = launch_config.external_session_id
+            prior = prior_history(
+                await fetch_history(server_client, session_id),
+                external_id=external_id,
+                fork=launch_config.fork_carry_history,
+            )
+            action = decide_resume(
+                "opencode-native",
+                has_history=bool(prior),
+                verified=bool(
+                    external_id and prior and await verified_opencode(client, external_id, prior)
+                ),
+            )
+            if action is ResumeAction.REUSE:
+                assert external_id is not None
+                opencode_session_id = external_id
+            else:
                 created = await client.create_session({"title": f"triune:{session_id}"})
                 opencode_session_id = created.id
-                # Rehydrate prior context (text-prefix replay) when this is a
-                # lost-session resume OR a forked clone carrying history — both
-                # seed the copied Omnigent transcript as a noReply preamble.
-                if resume_lost_history or launch_config.fork_carry_history:
+                if action is ResumeAction.REBUILD:
                     await _rehydrate_opencode_session_from_transcript(
                         opencode_client=client,
                         opencode_session_id=opencode_session_id,
                         omnigent_session_id=session_id,
                         server_client=server_client,
                         model_override=model_override,
+                        items=prior,
                     )
-                # Persist the OpenCode session id so a later relaunch resumes
-                # it (best effort, like codex-native).
-                if server_client is not None:
-                    with contextlib.suppress(httpx.HTTPError):
-                        await server_client.patch(
-                            f"/v1/sessions/{urllib.parse.quote(session_id, safe='')}",
-                            json={"external_session_id": opencode_session_id},
-                            params={"include_usage": "false"},
-                            timeout=10.0,
-                        )
+                # Publish only a fully seeded session. A rejected update must
+                # not leave the bridge pointing at a different conversation.
+                assert server_client is not None
+                response = await server_client.patch(
+                    f"/v1/sessions/{urllib.parse.quote(session_id, safe='')}",
+                    json={"external_session_id": opencode_session_id},
+                    params={"include_usage": "false"},
+                    timeout=10.0,
+                )
+                response.raise_for_status()
         finally:
             await client.aclose()
 
@@ -2249,31 +2268,10 @@ def _opencode_native_mcp_servers_from_spec(
 
 
 def _render_opencode_transcript_text(items: list[object]) -> str:
-    """
-    Render committed Omnigent message items into a plain-text transcript.
+    """Render a plain-text transcript for OpenCode's noReply import."""
+    from omnigent.harnesses.resume_text import render_history
 
-    Used for opencode resume's text-prefix replay. Extracts user/assistant
-    text from ``GET /v1/sessions/{id}/items`` message items.
-
-    :param items: Raw API items.
-    :returns: A ``"User: …\\n\\nAssistant: …"`` transcript, or ``""``.
-    """
-    lines: list[str] = []
-    for item in items:
-        if not isinstance(item, dict) or item.get("type") != "message":
-            continue
-        role = item.get("role")
-        content = item.get("content")
-        if role not in ("user", "assistant") or not isinstance(content, list):
-            continue
-        texts = [
-            block["text"]
-            for block in content
-            if isinstance(block, dict) and isinstance(block.get("text"), str) and block["text"]
-        ]
-        if texts:
-            lines.append(f"{role.capitalize()}: " + "\n".join(texts))
-    return "\n\n".join(lines)
+    return render_history([item for item in items if isinstance(item, dict)])
 
 
 async def _rehydrate_opencode_session_from_transcript(
@@ -2283,53 +2281,29 @@ async def _rehydrate_opencode_session_from_transcript(
     omnigent_session_id: str,
     server_client: httpx.AsyncClient | None,
     model_override: str | None,
+    items: list[_JsonObject] | None = None,
 ) -> bool:
-    """
-    Seed a fresh opencode session with prior context (text-prefix replay).
+    """Seed an empty session before it becomes the next resume target."""
+    from omnigent.harnesses.resume_policy import ResumeUnavailable, fetch_history
+    from omnigent.runner.native.text_resume import OPENCODE_HISTORY_HEADER
 
-    opencode has no history-import API, so on a cross-host resume (where the
-    persisted opencode session is gone) inject the Omnigent transcript as a
-    single ``noReply`` context message — the agent resumes with its prior
-    context instead of silent amnesia. Best-effort: returns ``False`` when the
-    transcript can't be fetched or is empty.
-
-    :returns: ``True`` when prior context was seeded.
-    """
-    if server_client is None:
-        return False
-    from omnigent.harnesses.pi_native.resume import fetch_all_session_items_for_pi_resume
-
-    try:
-        items = await fetch_all_session_items_for_pi_resume(server_client, omnigent_session_id)
-    except (httpx.HTTPError, RuntimeError, ValueError):
-        _logger.warning(
-            "opencode resume: could not fetch transcript for %s",
-            omnigent_session_id,
-            exc_info=True,
-        )
-        return False
+    if items is None:
+        items = await fetch_history(server_client, omnigent_session_id)
     transcript = _render_opencode_transcript_text(list(items))
     if not transcript:
+        if items:
+            raise ResumeUnavailable("OpenCode could not restore any committed conversation text.")
         return False
     provider_id: str | None = None
     model_id: str | None = None
     if model_override and "/" in model_override:
         provider_id, model_id = model_override.split("/", 1)
-    text = (
-        "[Resumed session — the prior opencode session was unavailable on this "
-        "host, so the earlier conversation is included below for context. Treat "
-        "it as history; do not re-run prior actions.]\n\n" + transcript
-    )
-    text = _checked_resume_text(text, model_override)
-    try:
-        await opencode_client.seed_context(
-            opencode_session_id, text, provider_id=provider_id, model_id=model_id
-        )
-    except Exception:  # rehydration is best effort.
-        _logger.warning(
-            "opencode resume: rehydration seed failed for %s", omnigent_session_id, exc_info=True
-        )
-        return False
+    text = OPENCODE_HISTORY_HEADER + transcript
+    text = await asyncio.to_thread(_checked_resume_text, text, model_override)
+    if not await opencode_client.seed_context(
+        opencode_session_id, text, provider_id=provider_id, model_id=model_id
+    ):
+        raise ResumeUnavailable("OpenCode did not accept the saved conversation.")
     return True
 
 
@@ -2464,156 +2438,49 @@ async def _resolve_pi_resume_session(
     workspace: Path,
     server_client: httpx.AsyncClient | None,
 ) -> str | None:
-    """
-    Ensure Pi has a local session JSONL and return the id to launch with.
-
-    Three cases, mirroring claude-native / codex-native fork+resume:
-
-    1. **Cold resume** — the session already carries a captured Pi
-       ``external_session_id`` but the local session file may be missing
-       (cross-machine, a fresh runner, or a cleared bridge dir). Synthesize the
-       file from committed Omnigent items so ``pi --session <id>`` opens with
-       prior context. An existing file is reused untouched.
-    2. **Fork rebuild** — a forked clone bound to a pi-native target with NO
-       captured session of its own and a carry-history marker: mint a new Pi
-       session id, build its file from the clone's OWN copied Omnigent items,
-       and patch the server so Omnigent reflects the clone's session id and a
-       later relaunch resumes it via case 1.
-    3. **Fresh / nothing to carry** — return ``None`` so Pi launches a brand
-       new session.
-
-    Best-effort: on any failure we return the (possibly ``None``) captured id
-    so Pi launches fresh rather than pointing ``--session`` at a file that does
-    not exist.
-
-    :param session_id: Omnigent conversation id, e.g. ``"conv_abc123"``.
-    :param launch_config: Resolved Pi launch config (carries the captured id
-        and fork directives).
-    :param session_dir: Directory passed to ``pi --session-dir``.
-    :param workspace: Resolved cwd Pi will run in.
-    :param server_client: Runner Omnigent server client.
-    :returns: Pi session id to launch with via ``--session``, or ``None`` to
-        launch fresh.
-    """
-    if server_client is None:
-        return launch_config.external_session_id
-    if launch_config.external_session_id is None and not launch_config.fork_carry_history:
-        return None
-
+    """Verify or rebuild the Pi recording before using its session ID."""
+    from omnigent.harnesses.pi_native.credentials import resolve_pi_native_provider
     from omnigent.harnesses.pi_native.resume import (
         ensure_local_pi_resume_session,
         mint_pi_session_id,
     )
+    from omnigent.harnesses.resume_policy import ResumeUnavailable
 
-    # Resolve the provider's model only for the synthesized assistant records'
-    # informational ``model`` field; Pi's resume uses the live provider, so a
-    # missing model is harmless.
-    model = ""
-    try:
-        from omnigent.harnesses.pi_native.credentials import resolve_pi_native_provider
-
-        provider = await asyncio.to_thread(resolve_pi_native_provider)
-        if provider is not None and getattr(provider, "model", None):
-            model = provider.model
-    except Exception:  # noqa: BLE001 — informational only; never block launch
-        model = ""
-
-    # Case 1: cold resume of a session that already has a captured Pi id.
-    if launch_config.external_session_id is not None:
-        built: Path | None = None
+    if server_client is None:
+        raise ResumeUnavailable("Cannot verify Pi history without a session server.")
+    if _pi_args_have_session_control(launch_config.terminal_launch_args or []):
+        raise ResumeUnavailable("A manual Pi session selection would bypass history verification.")
+    model = launch_config.model_override or ""
+    if not model and (launch_config.external_session_id or launch_config.fork_carry_history):
         try:
-            built = await ensure_local_pi_resume_session(
-                server_client,
-                session_id=session_id,
-                external_session_id=launch_config.external_session_id,
-                session_dir=session_dir,
-                workspace=workspace,
-                model=model,
-            )
-        except ReplayBudgetExceeded:
-            raise
-        except Exception:  # best-effort; launch fresh on failure
-            built = None
-            _logger.warning(
-                "Could not synthesize Pi resume session for %s; launching fresh",
-                session_id,
-                exc_info=True,
-                extra={"session_id": session_id},
-            )
-        # Only launch with ``--session <id>`` when a session file actually
-        # exists/was written. ``ensure_local_pi_resume_session`` returns
-        # ``None`` when nothing resumable was produced (missing/cleared bridge
-        # dir, empty history, or a transient fetch/write failure caught above).
-        # Returning the captured id regardless would emit ``pi --session <id>``
-        # for a file that does not exist — Pi then exits instead of launching,
-        # defeating the best-effort fallback this function promises. Fall back
-        # to a fresh session (return ``None``) in that case.
-        if built is None:
-            _logger.info(
-                "Pi cold-resume produced no local session file for %s; launching fresh",
-                session_id,
-                extra={"session_id": session_id},
-            )
-            return None
-        return launch_config.external_session_id
-
-    # Case 2: forked clone bound to a pi-native target with no captured session
-    # yet. Build the clone's session from its OWN copied Omnigent items under a
-    # minted id. (A same-provider source's captured id, when present, is stamped
-    # as fork_source_external_id; but Pi session files are runner-local and the
-    # clone has its OWN copied items, so we rebuild from items either way —
-    # there is no cross-session "resume the source's file" like codex's clone.)
-    if launch_config.fork_carry_history:
-        minted = mint_pi_session_id()
+            provider = await asyncio.to_thread(resolve_pi_native_provider)
+            model = getattr(provider, "model", "") or ""
+        except Exception:
+            _logger.warning("Using the default Pi replay budget", exc_info=True)
+    identity = launch_config.external_session_id or mint_pi_session_id()
+    built = await ensure_local_pi_resume_session(
+        server_client,
+        session_id=session_id,
+        external_session_id=identity,
+        session_dir=session_dir,
+        workspace=workspace,
+        model=model,
+    )
+    if built is None:
+        return None
+    if not launch_config.external_session_id:
+        # The extension also reports the ID on session_start.
         try:
-            built = await ensure_local_pi_resume_session(
-                server_client,
-                session_id=session_id,
-                external_session_id=minted,
-                session_dir=session_dir,
-                workspace=workspace,
-                model=model,
+            response = await server_client.patch(
+                f"/v1/sessions/{urllib.parse.quote(session_id, safe='')}",
+                json={"external_session_id": identity},
+                params={"include_usage": "false"},
+                timeout=10.0,
             )
-        except ReplayBudgetExceeded:
-            raise
-        except Exception:  # best-effort; launch fresh on failure
-            built = None
-            _logger.warning(
-                "Could not build Pi session from items for forked clone %s; launching fresh",
-                session_id,
-                exc_info=True,
-                extra={"session_id": session_id},
-            )
-        _logger.info(
-            "Pi terminal fork-rebuild decision: session=%s minted=%s built=%s",
-            session_id,
-            minted,
-            str(built) if built is not None else None,
-            extra={"session_id": session_id},
-        )
-        if built is not None:
-            # Record the minted id so Omnigent reflects the clone's own Pi
-            # session and a later relaunch resumes it via case 1. Best-effort:
-            # the extension also re-captures the id on session_start, so a
-            # failed patch is recovered then.
-            try:
-                await server_client.patch(
-                    f"/v1/sessions/{urllib.parse.quote(session_id, safe='')}",
-                    json={"external_session_id": minted},
-                    params={"include_usage": "false"},
-                    timeout=10.0,
-                )
-            except httpx.HTTPError:
-                _logger.warning(
-                    "Could not pre-set external_session_id for forked Pi clone %s; "
-                    "relying on extension capture",
-                    session_id,
-                    exc_info=True,
-                    extra={"session_id": session_id},
-                )
-            return minted
-
-    return None
+            response.raise_for_status()
+        except httpx.HTTPError:
+            _logger.warning("Pi will report its session ID on startup", exc_info=True)
+    return identity
 
 
 async def _auto_create_pi_terminal(
@@ -3182,68 +3049,49 @@ async def _auto_create_cursor_terminal(
             extra={"session_id": session_id},
         )
         resume_chat_id = None
-    # On cold resume, pre-seed the bridge state with the known store path and
-    # current rowid so the forwarder skips launch-recency discovery (the existing
-    # chat store predates this launch and would fail _discover_store's floor check).
-    # On a fresh start, clear any stale state from a prior terminal so the old
-    # and new forwarders can't double-post the same chat.
-    #
-    # Tie the ``--resume`` decision to preseed success: only resume when we
-    # actually pre-seeded the prior store. If preseed fails (the store dir is
-    # gone), injecting ``--resume`` anyway would reload that store in the TUI
-    # while the cleared forwarder falls back to discovery — whose recency floor
-    # excludes the pre-launch store — so the relaunched chat would go unmirrored.
-    # Dropping resume here starts a genuinely fresh chat that discovery can find.
-    preseeded = resume_chat_id is not None and preseed_resume_state(
-        bridge_dir, workspace, resume_chat_id, launch_epoch_ms
+    from omnigent.harnesses.cursor_native.bridge import clear_fork_preamble, wrap_fork_preamble
+    from omnigent.harnesses.resume_policy import (
+        ResumeAction,
+        decide_resume,
+        fetch_history,
+        reject_resume_flags,
     )
-    if not preseeded:
-        clear_cursor_bridge_state(bridge_dir)
-        # Drop any prior terminal's usage log/state so the new forwarder starts
-        # the cumulative count clean. Preserved across a preseeded resume (the
-        # accumulator's generation-id dedup makes re-reading the log safe).
-        clear_cursor_usage_state(bridge_dir)
-        # Likewise drop the turn-end marker + idle poster state so a stale count
-        # from a prior terminal can't make the new forwarder skip (or re-fire)
-        # the ``external_session_status: idle`` parent-wake edge.
-        clear_cursor_status_state(bridge_dir)
-        if resume_chat_id is not None:
-            _logger.warning(
-                "cursor-native: could not pre-seed prior chat store for %r; "
-                "starting a fresh chat (session=%s).",
-                resume_chat_id,
-                session_id,
-                extra={"session_id": session_id},
-            )
-            resume_chat_id = None
-    # A fork bound to cursor carries history as a text preamble: cursor's
-    # conversation is server-backed, so there's no local store to seed for
-    # ``--resume`` (a fresh fork has no prior chat anyway → ``not preseeded``).
-    # Render the copied Omnigent items once and stash them; the executor prepends
-    # them to the fork's first injected message. Best-effort — a failure just
-    # starts the cursor turn without the prior context.
-    if launch_config.fork_carry_history and not preseeded and server_client is not None:
-        try:
-            from omnigent.harnesses.claude_native.main import (
-                _fetch_all_session_items_for_claude_resume,
-            )
+    from omnigent.runner.native.text_resume import prior_history
 
-            fork_items = await _fetch_all_session_items_for_claude_resume(
-                server_client, session_id
-            )
-            preamble = _cursor_fork_history_preamble(fork_items)
-            write_fork_preamble(
-                bridge_dir, _checked_resume_text(preamble, launch_config.model_override)
-            )
-        except ReplayBudgetExceeded:
-            raise
-        except Exception:  # context carry-over is best-effort
-            _logger.warning(
-                "cursor-native: could not build fork history preamble (session=%s).",
-                session_id,
-                exc_info=True,
-                extra={"session_id": session_id},
-            )
+    reject_resume_flags(launch_config.terminal_launch_args or [])
+    prior = prior_history(
+        await fetch_history(server_client, session_id),
+        external_id=launch_config.external_session_id,
+        fork=launch_config.fork_carry_history,
+    )
+    verified = bool(
+        resume_chat_id
+        and prior
+        and await asyncio.to_thread(
+            preseed_resume_state,
+            bridge_dir,
+            workspace,
+            resume_chat_id,
+            launch_epoch_ms,
+            expected_history=prior,
+        )
+    )
+    action = decide_resume("cursor-native", has_history=bool(prior), verified=verified)
+    if action is not ResumeAction.REUSE:
+        resume_chat_id = None
+        clear_cursor_bridge_state(bridge_dir)
+        clear_cursor_usage_state(bridge_dir)
+        clear_cursor_status_state(bridge_dir)
+    if action is ResumeAction.REBUILD:
+        preamble = _cursor_fork_history_preamble(prior)
+        await asyncio.to_thread(
+            _checked_resume_text,
+            wrap_fork_preamble(preamble, ""),
+            launch_config.model_override or _cursor_native_model_from_spec(agent_spec),
+        )
+        write_fork_preamble(bridge_dir, preamble)
+    else:
+        clear_fork_preamble(bridge_dir)
     write_mcp_config(Path(workspace), bridge_dir)
     # Register the cursor ``stop`` hook that captures per-turn token usage into
     # the bridge dir for the usage forwarder below (see cursor_native_usage).
@@ -3480,6 +3328,16 @@ async def _auto_create_goose_terminal(
     # cold-resume. This closes the "replay the whole transcript on restart"
     # risk: discovery resolves one session, and the wiped bridge cursor
     # (clear_goose_bridge_state above) starts it at the new row's first message.
+    await prepare_terminal_history(
+        "goose-native",
+        server_client,
+        session_id,
+        bridge_dir,
+        identity=launch_config.external_session_id,
+        workspace=workspace,
+        model=launch_config.model_override,
+        args=launch_config.terminal_launch_args or (),
+    )
     goose_session_name = f"{session_id}-{int(time.time() * 1000)}"
     goose_args = [
         "session",
@@ -3681,9 +3539,7 @@ async def _auto_create_hermes_terminal(
     # cursor (clear_hermes_bridge_state above) starts it at that row's first row.
     launch_epoch_s = time.time()
     hermes_args = [*(launch_config.terminal_launch_args or [])]
-    # Resolve the per-session HERMES_HOME early: the fork block below needs it
-    # to place the cloned state.db, and the env block after needs it for the
-    # HERMES_HOME env var.
+    # The isolated home holds the hook configuration for this terminal.
     _hermes_home_path = read_hermes_home(bridge_dir)
     if _hermes_home_path is None:
         raise RuntimeError("Hermes startup requires its isolated session home.")
@@ -3696,71 +3552,16 @@ async def _auto_create_hermes_terminal(
         server_url=_hermes_server_url,
         author_instructions=_native_startup_raw_instructions_from_spec(agent_spec),
     )
-    # Fork with history: clone the source Hermes session's state.db into the
-    # new session's HERMES_HOME so the TUI loads the prior conversation context
-    # under a fresh session id (true fork, not a shared --resume).
-    if launch_config.fork_carry_history and launch_config.fork_source_external_id:
-        from omnigent.harnesses.hermes_native.bridge import (
-            clone_hermes_session,
-            mint_hermes_session_id,
-        )
-
-        # Resolve the source session's state.db from its bridge dir.
-        _source_bridge = (
-            bridge_dir_for_session_id(launch_config.fork_source_id)
-            if launch_config.fork_source_id
-            else None
-        )
-        _source_hermes_home = read_hermes_home(_source_bridge) if _source_bridge else None
-        _source_db = _source_hermes_home / "state.db" if _source_hermes_home else None
-        if _source_db is not None and _source_db.is_file():
-            _target_session_id = mint_hermes_session_id()
-            _target_db = _hermes_home_path / "state.db" if _hermes_home_path else None
-            if _target_db is not None:
-                try:
-                    _clone_max_id = await asyncio.to_thread(
-                        clone_hermes_session,
-                        _source_db,
-                        _target_db,
-                        launch_config.fork_source_external_id,
-                        _target_session_id,
-                        workspace=workspace,
-                    )
-                    hermes_args.extend(["--resume", _target_session_id])
-                    # Pre-seed the forwarder cursor past cloned messages so
-                    # the forwarder only mirrors NEW messages (Omnigent already
-                    # has the cloned ones from the fork item copy).
-                    if _clone_max_id > 0:
-                        from omnigent.harnesses.hermes_native.forwarder import (
-                            _ForwardState,
-                            _write_state,
-                        )
-
-                        _write_state(
-                            bridge_dir,
-                            _ForwardState(
-                                hermes_session_id=_target_session_id,
-                                last_id=_clone_max_id,
-                                launch_epoch_s=launch_epoch_s,
-                            ),
-                        )
-                    _logger.info(
-                        "Cloned hermes session %s -> %s for fork; session=%s",
-                        launch_config.fork_source_external_id,
-                        _target_session_id,
-                        session_id,
-                        extra={"session_id": session_id},
-                    )
-                except Exception:
-                    _logger.warning(
-                        "Failed to clone hermes session for fork; launching fresh; session=%s",
-                        session_id,
-                        exc_info=True,
-                        extra={"session_id": session_id},
-                    )
-                    # Remove broken state.db so Hermes starts fresh.
-                    if _target_db.exists():
-                        _target_db.unlink()
+    await prepare_terminal_history(
+        "hermes-native",
+        server_client,
+        session_id,
+        bridge_dir,
+        identity=launch_config.external_session_id,
+        workspace=workspace,
+        model=launch_config.model_override,
+        args=launch_config.terminal_launch_args or (),
+    )
     # If a per-session HERMES_HOME was written (policy hook), pass it via env
     # so the TUI picks up the hook config alongside its own approval prompt.
     _hermes_terminal_env: dict[str, str] = {}
@@ -3919,6 +3720,16 @@ async def _auto_create_kiro_terminal(
         raise RuntimeError(f"Kiro workspace does not exist for session {session_id!r}.")
     workspace = str(workspace_path)
     bridge_dir = prepare_bridge_dir(session_id)
+    verified_id = await prepare_terminal_history(
+        "kiro-native",
+        server_client,
+        session_id,
+        bridge_dir,
+        identity=launch_config.external_session_id,
+        workspace=workspace,
+        model=launch_config.model_override,
+        args=launch_config.terminal_launch_args or (),
+    )
     # Declare the Omnigent MCP server in the workspace-scoped kiro config so
     # kiro-cli can call Omnigent tools. Only when the tool relay will actually
     # start (server_client + ensure_comment_relay present), else serve-mcp would
@@ -3927,7 +3738,7 @@ async def _auto_create_kiro_terminal(
         write_kiro_workspace_mcp_config(workspace_path, bridge_dir)
     kiro_launch = build_kiro_launch(
         launch_config.terminal_launch_args or [],
-        resume_id=launch_config.external_session_id,
+        resume_id=verified_id,
         model=launch_config.model_override,
     )
     from omnigent.harnesses.kiro_native.main import prepare_kiro_ui_contract_home
@@ -3980,7 +3791,7 @@ async def _auto_create_kiro_terminal(
                 bridge_dir,
                 socket_path=instance.socket_path,
                 tmux_target=instance.tmux_target,
-                requires_forwarder_ready=launch_config.external_session_id is not None,
+                requires_forwarder_ready=verified_id is not None,
             )
     publish_event(
         session_id,
@@ -4019,7 +3830,7 @@ async def _auto_create_kiro_terminal(
                 agent_name="kiro-native-ui",
                 workspace=workspace,
                 launch_epoch_ms=launch_epoch_ms,
-                expected_session_id=launch_config.external_session_id,
+                expected_session_id=verified_id,
                 auth=_runner_auth,
             ),
             supervise_kiro_permission_mirror(
@@ -4094,6 +3905,41 @@ async def _auto_create_devin_terminal(
     workspace = str(workspace_path)
     bridge_dir = prepare_bridge_dir(session_id)
 
+    from omnigent.harnesses.devin_native.bridge import clear_fork_preamble, wrap_fork_preamble
+    from omnigent.harnesses.devin_native.subagents import devin_sessions_db_path
+    from omnigent.harnesses.resume_policy import (
+        ResumeAction,
+        decide_resume,
+        fetch_history,
+        reject_resume_flags,
+    )
+    from omnigent.runner.native.text_resume import prior_history, verified_devin
+
+    reject_resume_flags(launch_config.terminal_launch_args or [])
+    env = build_devin_native_terminal_env(session_id)
+    resume_id = launch_config.external_session_id
+    prior = prior_history(
+        await fetch_history(server_client, session_id),
+        external_id=resume_id,
+        fork=launch_config.fork_carry_history,
+    )
+    verified = bool(
+        resume_id
+        and prior
+        and await asyncio.to_thread(verified_devin, devin_sessions_db_path(env), resume_id, prior)
+    )
+    action = decide_resume("devin-native", has_history=bool(prior), verified=verified)
+    if action is not ResumeAction.REUSE:
+        resume_id = None
+    if action is ResumeAction.REBUILD:
+        preamble = _cursor_fork_history_preamble(prior)
+        await asyncio.to_thread(
+            _checked_resume_text, wrap_fork_preamble(preamble, ""), launch_config.model_override
+        )
+        write_fork_preamble(bridge_dir, preamble)
+    else:
+        clear_fork_preamble(bridge_dir)
+
     # Deliver a custom agent's instructions as an always-on Windsurf rule (the
     # only channel Devin applies to every turn); a plain agent clears any stale
     # rule a prior custom-agent launch left in this workspace. Where that rule
@@ -4119,38 +3965,6 @@ async def _auto_create_devin_terminal(
     # Register Omnigent's MCP relay before the TUI starts — Devin reads its MCP
     # servers at launch, from a project-local file (its user config carries none).
     write_devin_mcp_config(workspace_path, bridge_dir)
-
-    # Replay prior turns as a preamble on the first injected message whenever
-    # there is history but no Devin session to reattach to: a forked clone, or a
-    # conversation whose `--resume` id is absent (an ACP-era row, or one predating
-    # the native wrap). Devin's own store is read-only to us, so text replay is the
-    # only carry-over available. Costs one items GET on a launch without a resume
-    # id; the assistant-turn check keeps a brand-new session from replaying its own
-    # pending prompt. Best-effort — a failure just starts without the context.
-    if server_client is not None and (
-        launch_config.fork_carry_history or not launch_config.external_session_id
-    ):
-        try:
-            from omnigent.harnesses.claude_native.main import (
-                _fetch_all_session_items_for_claude_resume,
-            )
-
-            carried_items = await _fetch_all_session_items_for_claude_resume(
-                server_client, session_id
-            )
-            if launch_config.fork_carry_history or _devin_has_replayable_history(carried_items):
-                preamble = _cursor_fork_history_preamble(carried_items)
-                write_fork_preamble(
-                    bridge_dir, _checked_resume_text(preamble, launch_config.model_override)
-                )
-        except ReplayBudgetExceeded:
-            raise
-        except Exception:  # context carry-over is best-effort
-            _logger.warning(
-                "devin-native: could not carry prior history for %s",
-                session_id,
-                exc_info=True,
-            )
 
     from omnigent.runner._entry import _make_auth_token_factory, _RunnerDatabricksAuth
 
@@ -4184,7 +3998,7 @@ async def _auto_create_devin_terminal(
         config_path=session_config_path(bridge_dir),
         export_file=export_path(bridge_dir),
         model=launch_model,
-        resume_id=launch_config.external_session_id,
+        resume_id=resume_id,
     )
     # Inherit the agent's os_env so its declared sandbox (e.g. ``type: none``),
     # egress_rules and env_passthrough are honoured. Without ``sandbox`` here
@@ -4205,7 +4019,7 @@ async def _auto_create_devin_terminal(
             ),
             command=devin_launch.executable,
             args=devin_launch.argv[1:],
-            env=build_devin_native_terminal_env(session_id),
+            env=env,
             env_unset=list(DEVIN_NATIVE_ENV_UNSET),
             inherit_env=False,
             scrollback=100_000,
@@ -4221,7 +4035,7 @@ async def _auto_create_devin_terminal(
                 bridge_dir,
                 socket_path=instance.socket_path,
                 tmux_target=instance.tmux_target,
-                requires_forwarder_ready=launch_config.external_session_id is not None,
+                requires_forwarder_ready=resume_id is not None,
             )
     publish_event(
         session_id,
@@ -4252,7 +4066,7 @@ async def _auto_create_devin_terminal(
             auth=_runner_auth,
             # A cold resume replays the prior hook log; skip to its end so
             # history is not re-published as new conversation items.
-            start_at_end=launch_config.external_session_id is not None,
+            start_at_end=resume_id is not None,
         ),
         name=f"devin-forwarder-{session_id}",
     )
@@ -4314,78 +4128,15 @@ async def _build_qwen_fork_recording(
     session_id: str,
     workspace: str,
 ) -> str | None:
-    """Synthesize a qwen chat recording for a forked clone from its Omnigent items.
+    """Check a fork against its own committed snapshot before resuming Qwen."""
+    from omnigent.harnesses.qwen_native.bridge import qwen_session_id_for_conversation
+    from omnigent.harnesses.qwen_native.resume import ensure_local_qwen_resume_session
 
-    A forked clone has its OWN copied Omnigent items but no qwen recording yet
-    (``external_session_id`` is NULL on a fork). We rebuild a recording from those
-    items under the clone's deterministic session id so the TUI resumes with the
-    prior conversation. The rebuild reads harness-neutral items (not the source's
-    vendor transcript), so it works cross-harness (claude/pi/codex → qwen).
-
-    If a recording for the clone's id already exists, return the id WITHOUT
-    rebuilding — the rebuild is idempotent. Otherwise a relaunch after a failed
-    ``external_session_id`` persist (best-effort; qwen has no re-capture path)
-    would re-enter here and overwrite qwen's live, full-fidelity recording with
-    a text-only rebuild.
-
-    :param server_client: Runner Omnigent server client.
-    :param session_id: The forked clone's Omnigent conversation id.
-    :param workspace: Realpath'd cwd qwen will resume in.
-    :returns: The qwen session id to ``--resume``, or ``None`` when there's
-        nothing carryable or the build fails (caller then launches fresh).
-    """
-    from omnigent.harnesses.pi_native.resume import fetch_all_session_items_for_pi_resume
-    from omnigent.harnesses.qwen_native.bridge import (
-        qwen_session_id_for_conversation,
-        qwen_session_recording_exists,
-        qwen_session_records_from_session_items,
-        write_qwen_session_recording,
+    identity = qwen_session_id_for_conversation(session_id)
+    path = await ensure_local_qwen_resume_session(
+        server_client, session_id=session_id, external_session_id=identity, workspace=workspace
     )
-
-    qwen_session_id = qwen_session_id_for_conversation(session_id)
-    # Already built (e.g. a relaunch after the external_session_id persist failed):
-    # resume the live recording, never clobber it with a fresh text-only rebuild.
-    if qwen_session_recording_exists(qwen_session_id, workspace):
-        _logger.info(
-            "qwen fork-rebuild: recording already present for clone %s; resuming it",
-            session_id,
-        )
-        return qwen_session_id
-    try:
-        items = await fetch_all_session_items_for_pi_resume(server_client, session_id)
-        records = qwen_session_records_from_session_items(
-            items,
-            qwen_session_id=qwen_session_id,
-            cwd=workspace,
-        )
-        if not records:
-            _logger.info(
-                "qwen fork-rebuild: no carryable items for clone %s; launching fresh",
-                session_id,
-            )
-            return None
-        budget_text(json.dumps(records, ensure_ascii=False))
-        recording = await asyncio.to_thread(
-            write_qwen_session_recording, qwen_session_id, workspace, records
-        )
-    except ReplayBudgetExceeded:
-        raise
-    except Exception:  # best-effort; launch fresh on failure
-        _logger.warning(
-            "Could not build qwen recording from items for forked clone %s; launching fresh",
-            session_id,
-            exc_info=True,
-        )
-        return None
-    _logger.info(
-        "qwen fork-rebuild: session=%s qwen_session_id=%s recording=%s records=%d",
-        session_id,
-        qwen_session_id,
-        recording,
-        len(records),
-        extra={"session_id": session_id},
-    )
-    return qwen_session_id
+    return identity if path else None
 
 
 async def _auto_create_qwen_terminal(
@@ -4429,7 +4180,6 @@ async def _auto_create_qwen_terminal(
         input_file_path,
         prepare_bridge_files,
         qwen_session_id_for_conversation,
-        qwen_session_recording_exists,
         write_mcp_config,
         write_tmux_target,
     )
@@ -4451,62 +4201,26 @@ async def _auto_create_qwen_terminal(
         server_client=server_client,
     )
     workspace = os.path.realpath(str(launch_config.workspace))
+    reject_resume_flags(launch_config.terminal_launch_args or [])
     qwen_command = resolve_qwen_executable()
-    # Resume the qwen TUI's own history on re-launch (resume / runner restart) so
-    # the embedded pane shows the prior conversation, not a blank prompt. Uses the
-    # same ``external_session_id`` convention as claude-/codex-/pi-native: the id
-    # is persisted on the Omnigent session and read back from the snapshot
-    # (``launch_config.external_session_id``), which also lets a fork carry history
-    # (``omnigent.fork.source_external_session_id``). qwen is cleaner than
-    # claude/codex here — it lets us *assign* the id via ``--session-id``, so we
-    # mint a deterministic per-conversation one up front instead of capturing a
-    # vendor-generated id off the event stream (and a failed persist self-heals,
-    # since the id is recomputable).
-    #
-    # ``--resume`` on an id qwen never recorded shows its blocking "No saved
-    # session found" screen, so the actual resume guard is the on-disk recording
-    # check (also covers the never-messaged edge and pre-convention sessions →
-    # clean fresh launch). qwen restores history into the TUI from its own
-    # checkpoint and emits only NEW events to ``--json-file`` on resume (verified),
-    # so the forwarder never re-mirrors the prior transcript — no duplicate bubbles.
-    # Forked clone carrying history into qwen: rebuild a recording from the
-    # clone's copied Omnigent items and force ``--resume``. Gated on a NULL
-    # ``external_session_id`` so it normally runs only on the FIRST launch;
-    # ``_build_qwen_fork_recording`` is also idempotent (resumes an existing
-    # recording, never clobbers it). Mirrors pi-native's fork rebuild
-    # (``_resolve_pi_external_session_id`` case 2).
-    forked_qwen_session_id: str | None = None
-    if (
-        launch_config.fork_carry_history
-        and not launch_config.external_session_id
-        and server_client is not None
-    ):
-        forked_qwen_session_id = await _build_qwen_fork_recording(
-            server_client,
-            session_id=session_id,
-            workspace=workspace,
-        )
+    from omnigent.harnesses.qwen_native.resume import ensure_local_qwen_resume_session
+    from omnigent.harnesses.resume_policy import ResumeUnavailable
 
-    if forked_qwen_session_id is not None:
-        qwen_session_id = forked_qwen_session_id
-        resume_args = ["--resume", qwen_session_id]
-        # Record the id so the clone reflects its own qwen session and later
-        # relaunches resume it via the normal path instead of rebuilding.
+    if server_client is None:
+        raise ResumeUnavailable("Cannot verify Qwen history without a session server.")
+    qwen_session_id = launch_config.external_session_id or qwen_session_id_for_conversation(
+        session_id
+    )
+    path = await ensure_local_qwen_resume_session(
+        server_client,
+        session_id=session_id,
+        external_session_id=qwen_session_id,
+        workspace=workspace,
+        model=launch_config.model_override or "",
+    )
+    resume_args = ["--resume" if path else "--session-id", qwen_session_id]
+    if not launch_config.external_session_id:
         await _persist_qwen_external_session_id(server_client, session_id, qwen_session_id)
-    else:
-        existing_session_id = launch_config.external_session_id
-        qwen_session_id = existing_session_id or qwen_session_id_for_conversation(session_id)
-        # Scope the recording check to THIS workspace's qwen project slug: qwen
-        # resolves ``--resume`` per-project (cwd), so a recording made under another
-        # workspace must not pick ``--resume`` here (→ blocking "No saved session").
-        if qwen_session_recording_exists(qwen_session_id, workspace):
-            resume_args = ["--resume", qwen_session_id]
-        else:
-            resume_args = ["--session-id", qwen_session_id]
-        if existing_session_id != qwen_session_id:
-            # First launch (or a prior persist that didn't land): record the id so the
-            # next resume reads it from the snapshot and forks can carry history.
-            await _persist_qwen_external_session_id(server_client, session_id, qwen_session_id)
 
     # Expose Omnigent's builtin tools (sys_*, load_skill, web_fetch, …) to qwen
     # via the shared MCP relay, passed through qwen's ``--mcp-config`` flag (the
@@ -4765,6 +4479,16 @@ async def _auto_create_kimi_terminal(
     # No subcommand: bare ``kimi`` launches the interactive TUI. Pass-through
     # launch args (``omnigent kimi -- <args>``) are persisted on the session
     # snapshot and threaded here.
+    await prepare_terminal_history(
+        "kimi-native",
+        server_client,
+        session_id,
+        bridge_dir,
+        identity=launch_config.external_session_id,
+        workspace=workspace,
+        model=launch_config.model_override,
+        args=launch_config.terminal_launch_args or (),
+    )
     kimi_args = list(launch_config.terminal_launch_args or [])
 
     # Wire the Omnigent tool-policy hooks: kimi reads a single
@@ -5305,6 +5029,7 @@ async def _auto_create_codex_terminal(
     # machine-level config, parity with the in-process harness (#2744).
     _launch_spec = agent_spec.spec if isinstance(agent_spec, ResolvedSpec) else agent_spec
     _codex_terminal_args = launch_config.terminal_launch_args or ()
+    reject_resume_flags(_codex_terminal_args)
     from omnigent.inference_config import binding_for_harness, load_runtime_inference_config
 
     codex_binding = binding_for_harness(load_runtime_inference_config(), "codex-native")
@@ -5502,107 +5227,14 @@ async def _auto_create_codex_terminal(
             ),
         )
 
-    # Forked clone with no native thread of its own yet: clone the SOURCE's
-    # local Codex rollout into the clone's OWN CODEX_HOME under a thread id
-    # we mint (rewriting session_meta.id + the structural cwd fields), then
-    # flip launch_config so the normal resume path below launches
-    # ``codex resume <our_thread_id>``. The app-server boots from this
-    # CODEX_HOME just below, so the rollout must be written first. Only
-    # viable when the source rollout exists on THIS host (same-host fork —
-    # CUJ 1 same-user); otherwise the item-history fallback below runs. This
-    # mirrors the claude-native fork-resume branch in
-    # _auto_create_claude_terminal. See designs/FORK_SESSION_UX.md.
-    if (
-        launch_config.external_session_id is None
-        and not committed_resume
-        and launch_config.fork_source_external_id is not None
-        and launch_config.fork_source_id is not None
-    ):
-        from omnigent.harnesses.codex_native.main import (
-            _clone_codex_rollout,
-            _CodexForkModelMismatchError,
-            _mint_codex_thread_id,
-        )
-
-        target_thread_id = _mint_codex_thread_id()
-        clone_workspace = Path(workspace).resolve()
-        try:
-            cloned_rollout = _clone_codex_rollout(
-                source_session_id=launch_config.fork_source_id,
-                source_thread_id=launch_config.fork_source_external_id,
-                target_thread_id=target_thread_id,
-                clone_codex_home=codex_home,
-                clone_workspace=clone_workspace,
-                # A clone on another model would first compact on the source's model;
-                # decline it only when the item rebuild below can carry the history.
-                clone_model=(
-                    _codex_launch.model
-                    if launch_config.fork_carry_history and server_client is not None
-                    else None
-                ),
-            )
-        except _CodexForkModelMismatchError as error:
-            cloned_rollout = None
-            _logger.info(
-                "Not cloning for forked codex clone %s (%s); rebuilding from items",
-                session_id,
-                error,
-            )
-        except Exception:  # best-effort; fall back to stored items
-            cloned_rollout = None
-            _logger.warning(
-                "Could not clone source rollout for forked codex clone %s; "
-                "trying item-history fallback",
-                session_id,
-                exc_info=True,
-            )
-        _logger.info(
-            "Codex terminal fork-resume decision: session=%s source_id=%s source_ext=%s "
-            "our_thread=%s clone_workspace=%s cloned_rollout=%s",
-            session_id,
-            launch_config.fork_source_id,
-            launch_config.fork_source_external_id,
-            target_thread_id,
-            clone_workspace,
-            str(cloned_rollout) if cloned_rollout is not None else None,
-            extra={"session_id": session_id},
-        )
-        if cloned_rollout is not None:
-            # Resume our OWN clone via the existing resume path below.
-            launch_config = dataclasses.replace(
-                launch_config, external_session_id=target_thread_id
-            )
-            # Record the assigned thread id now so Omnigent reflects the clone's
-            # own Codex thread immediately and a later relaunch resumes it.
-            # Best-effort, like the claude-native fork branch.
-            if server_client is not None:
-                try:
-                    await server_client.patch(
-                        f"/v1/sessions/{urllib.parse.quote(session_id, safe='')}",
-                        json={"external_session_id": target_thread_id},
-                        params={"include_usage": "false"},
-                        timeout=10.0,
-                    )
-                except httpx.HTTPError:
-                    # The clone resumes via the known-thread forwarder (no
-                    # discovery), so nothing re-captures the id later: it stays
-                    # unset on the Omnigent session and a future relaunch of this
-                    # clone will start fresh rather than resume the cloned
-                    # rollout. The cloned rollout itself is already on disk, so
-                    # the current launch still resumes with history.
-                    _logger.warning(
-                        "Could not pre-set external_session_id for forked codex clone %s; "
-                        "it will remain unset and a future relaunch will start fresh",
-                        session_id,
-                        exc_info=True,
-                    )
-    rebuild_codex_history = launch_config.fork_carry_history
+    # A fork must carry the captured prefix, even if a newer parent file exists.
+    if server_client is None:
+        raise ResumeUnavailable("Cannot verify Codex history without a session server.")
+    rebuild_codex_history = False
     committed_codex_items = None
     if committed_resume:
         from omnigent.harnesses.codex_native.main import _fetch_all_session_items_for_codex_resume
 
-        if server_client is None:
-            raise RuntimeError("Cannot verify Codex history without a session server")
         committed_codex_items = await _fetch_all_session_items_for_codex_resume(
             server_client, session_id
         )
@@ -5618,11 +5250,13 @@ async def _auto_create_codex_terminal(
         )
         if not rebuild_codex_history:
             launch_config = dataclasses.replace(launch_config, external_session_id=None)
-    if (
-        launch_config.external_session_id is None
-        and rebuild_codex_history
-        and server_client is not None
-    ):
+    elif launch_config.external_session_id is None:
+        rebuild_codex_history = (
+            launch_config.fork_carry_history
+            or launch_config.fork_source_external_id is not None
+            or has_context(await fetch_history(server_client, session_id))
+        )
+    if launch_config.external_session_id is None and rebuild_codex_history:
         # Forked clone bound to a codex-native target with no source rollout
         # available: build the clone's rollout from its own copied Omnigent
         # items under a thread id we mint, then flip launch_config so the
@@ -5690,8 +5324,6 @@ async def _auto_create_codex_terminal(
     if launch_config.external_session_id is not None and original_external_session_id is not None:
         from omnigent.harnesses.codex_native.main import _ensure_local_codex_resume_rollout
 
-        if server_client is None:
-            raise RuntimeError("server_client is required for Codex cold resume.")
         try:
             await _ensure_local_codex_resume_rollout(
                 server_client,
@@ -6964,8 +6596,6 @@ async def _auto_create_antigravity_terminal(
         not isinstance(external_session_id, str) or not external_session_id
     ):
         raise RuntimeError(f"Invalid external_session_id for Antigravity session {session_id!r}.")
-    resume = bool(external_session_id)
-
     # agy model label from the session's model_override (None lets agy default).
     _model_override = snapshot.get("model_override")
     model = _model_override if isinstance(_model_override, str) and _model_override else None
@@ -6989,6 +6619,18 @@ async def _auto_create_antigravity_terminal(
     # Clear stale turn/conversation state so the reader binds this run's real agy
     # conversation id (the cold-start mints it below) instead of a prior run's.
     clear_bridge_state(bridge_dir)
+
+    external_session_id = await prepare_terminal_history(
+        "antigravity-native",
+        server_client,
+        session_id,
+        bridge_dir,
+        identity=external_session_id,
+        workspace=str(workspace),
+        model=model,
+        args=terminal_launch_args or (),
+    )
+    resume = bool(external_session_id)
 
     # agy's first-run onboarding wizard would hang a host-spawned terminal (no TTY
     # to answer it, blank web UI). Its completion marker is pre-accepted below by
@@ -7815,10 +7457,6 @@ def _cursor_message_item_text(content: object) -> str:
     return "".join(parts).strip()
 
 
-#: Transcript role labels for the fork preamble. cursor's TUI can't reconstruct
-#: native user/assistant bubbles (its conversation is server-backed), so the
-#: replayed history reads as close to that as a single text block allows:
-#: capitalized speaker labels, blank-line-separated turns.
 _CURSOR_FORK_ROLE_LABELS = {"user": "You", "assistant": "Assistant"}
 
 
@@ -7843,34 +7481,14 @@ def _devin_has_replayable_history(items: list[_JsonObject]) -> bool:
 
 
 def _cursor_fork_history_preamble(items: list[_JsonObject]) -> str:
-    """Render copied fork items as a readable conversation transcript.
+    """Format the conversation for a single framed first prompt."""
+    from omnigent.harnesses.resume_policy import ResumeUnavailable
+    from omnigent.harnesses.resume_text import render_history
 
-    cursor's conversation is server-backed, so a fork can't seed a local store
-    for ``--resume`` to load; instead the prior turns are replayed as a text
-    prefix on the fork's first message (text-prefix replay). Only user/assistant
-    message text is replayed — cursor's TUI has no surface to import tool-call
-    history or reconstruct native bubbles, so this formats the turns as a clean
-    speaker-labelled transcript (the closest single-block analog), mirroring the
-    antigravity executor's documented text-prefix fallback. The human framing +
-    strip sentinel are added by
-    :func:`omnigent.harnesses.cursor_native.bridge.wrap_fork_preamble`.
-
-    :param items: Committed Omnigent items (``GET /v1/sessions/{id}/items``),
-        chronological.
-    :returns: A blank-line-separated transcript like ``"You: …\\n\\nAssistant:
-        …"``, or ``""`` when no replayable user/assistant text exists.
-    """
-    turns: list[str] = []
-    for item in items:
-        if item.get("type") != "message":
-            continue
-        role = item.get("role")
-        if role not in _CURSOR_FORK_ROLE_LABELS:
-            continue
-        text = _cursor_message_item_text(item.get("content"))
-        if text:
-            turns.append(f"{_CURSOR_FORK_ROLE_LABELS[role]}: {text}")
-    return "\n\n".join(turns)
+    preamble = render_history(items, user_label=_CURSOR_FORK_ROLE_LABELS["user"])
+    if items and not preamble:
+        raise ResumeUnavailable("No complete messages remain to restore in a new terminal.")
+    return preamble
 
 
 def _agent_os_env_from_spec(
@@ -9156,6 +8774,7 @@ async def _auto_create_claude_terminal(
     _runner_auth = _RunnerDatabricksAuth(_auth_factory)
 
     from omnigent.harnesses.claude_native.main import (
+        _fetch_all_session_items_for_claude_resume,
         build_native_claude_terminal_env,
         claude_config_with_launch_model_pinned,
         claude_config_with_routed_arms_pinned,
@@ -9172,6 +8791,7 @@ async def _auto_create_claude_terminal(
     session_effort = launch_metadata.reasoning_effort
     session_model_override = launch_metadata.model_override
     session_launch_args = launch_metadata.terminal_launch_args
+    reject_resume_flags(session_launch_args or ())
     session_external_id = launch_metadata.external_session_id
     fork_source_external_id = launch_metadata.fork_source_external_id
     fork_carry_history = launch_metadata.fork_carry_history
@@ -9220,14 +8840,9 @@ async def _auto_create_claude_terminal(
             extra={"session_id": session_id},
         )
 
-    # Cold resume: when this session wraps a prior Claude session,
-    # synthesize the local ``~/.claude/projects/<workspace>/<sid>.jsonl``
-    # transcript that Claude's ``--resume`` reads, then pass ``--resume``.
-    # The CLI does this client-side via ``_resolve_cold_resume_args``;
-    # doing it here lets a daemon / web-UI launch resume too. Best-effort:
-    # on any failure we launch fresh rather than point ``--resume`` at a
-    # transcript that doesn't exist. See
-    # designs/NATIVE_RUNNER_SERVER_LAUNCH.md.
+    # A failed verification must not turn a conversation into a blank launch.
+    if server_client is None:
+        raise ResumeUnavailable("Cannot verify Claude history without a session server.")
     resume_external_session_id: str | None = None
     # Byte length of the resume transcript this launch synthesized, measured
     # BEFORE Claude starts. The forwarder seeds its cursor from this rather than
@@ -9235,130 +8850,39 @@ async def _auto_create_claude_terminal(
     # hook, and the executor's prompt inject waits on the same boot, so a
     # ``stat`` taken later routinely skips the freshly-injected message.
     resume_prefix_bytes: int | None = None
-    if server_client is not None and session_external_id is not None:
+    if session_external_id is not None:
         from omnigent.harnesses.claude_native.main import (
             _claude_resume_session_id,
             _ensure_local_claude_resume_transcript,
         )
 
-        try:
-            # If a background Claude job still holds this session, resume a copy under a fresh id.
-            resume_session_id = _claude_resume_session_id(
-                session_external_id, session_id=session_id
-            )
-            if committed_resume and resume_session_id != session_external_id:
-                raise RuntimeError("Wait for the previous Claude process to release the session")
-            _transcript = await _ensure_local_claude_resume_transcript(
-                server_client,
-                session_id=session_id,
-                external_session_id=resume_session_id,
-                workspace=Path(workspace).resolve(),
-                bridge_dir=bridge_dir,
-                resume_copy=resume_session_id != session_external_id,
-                **({"require_committed_history": True} if committed_resume else {}),
-            )
-            if _transcript is not None:
-                resume_external_session_id = resume_session_id
-                resume_prefix_bytes = _measured_prefix_bytes(_transcript)
-        except ReplayBudgetExceeded:
-            raise
-        except Exception as exc:  # Legacy cold resume remains best effort.
-            if committed_resume:
-                raise RuntimeError(
-                    "Could not rebuild committed history for the Claude login"
-                ) from exc
-            _logger.warning(
-                "Could not synthesize Claude resume transcript for %s; launching without --resume",
-                session_id,
-                exc_info=True,
-            )
+        # A regular resume can use a copy when a background job still holds the session.
+        resume_session_id = _claude_resume_session_id(session_external_id, session_id=session_id)
+        if committed_resume and resume_session_id != session_external_id:
+            raise RuntimeError("Wait for the previous Claude process to release the session")
+        _transcript = await _ensure_local_claude_resume_transcript(
+            server_client,
+            session_id=session_id,
+            external_session_id=resume_session_id,
+            workspace=Path(workspace).resolve(),
+            bridge_dir=bridge_dir,
+            resume_copy=resume_session_id != session_external_id,
+            **({"require_committed_history": True} if committed_resume else {}),
+        )
+        if _transcript is not None:
+            resume_external_session_id = resume_session_id
+            resume_prefix_bytes = _measured_prefix_bytes(_transcript)
     elif (
-        not committed_resume
-        and session_external_id is None
-        and fork_source_external_id is not None
-    ):
-        # Forked clone with no native session yet: clone the SOURCE's
-        # local Claude transcript into the clone's OWN project dir under a
-        # uuid we assign — rewriting per-record sessionId/cwd — then launch
-        # plain ``--resume <our_uuid>``. Writing the file ourselves before
-        # launch means the forwarder's ``start_at_end`` seeks past the
-        # copied prefix (no double-render), and placing it in the clone's
-        # own project dir means cwd-scoped ``--resume`` finds it in any
-        # dir/worktree. Only viable when the source transcript exists on
-        # THIS host; otherwise the stored-item fallback below rebuilds it.
-        # See designs/FORK_SESSION_UX.md.
-        from omnigent.harnesses.claude_native.main import _clone_claude_transcript
-
-        our_uuid = str(uuid.uuid4())
-        _clone_workspace = Path(workspace).resolve()
-        try:
-            _cloned = _clone_claude_transcript(
-                source_external_session_id=fork_source_external_id,
-                target_external_session_id=our_uuid,
-                clone_workspace=_clone_workspace,
-            )
-        except Exception:  # best-effort; fall back to stored items
-            _cloned = None
-            _logger.warning(
-                "Could not clone source transcript for forked clone %s; "
-                "trying item-history fallback",
-                session_id,
-                exc_info=True,
-            )
-        _logger.info(
-            "Claude terminal fork-resume decision: session=%s source_ext=%s "
-            "our_uuid=%s clone_workspace=%s cloned_transcript=%s",
-            session_id,
-            fork_source_external_id,
-            our_uuid,
-            _clone_workspace,
-            str(_cloned) if _cloned is not None else None,
-            extra={"session_id": session_id},
-        )
-        if _cloned is not None:
-            # Resume our OWN clone (plain --resume, no --fork-session).
-            resume_external_session_id = our_uuid
-            resume_prefix_bytes = _measured_prefix_bytes(_cloned)
-            # Record the assigned id now so Omnigent reflects the clone's own
-            # Claude session immediately, and a later relaunch resumes it
-            # via the normal cold-resume path (this branch is gated on
-            # external_session_id being unset). Best-effort.
-            if server_client is not None:
-                try:
-                    await server_client.patch(
-                        f"/v1/sessions/{urllib.parse.quote(session_id, safe='')}",
-                        json={"external_session_id": our_uuid},
-                        params={"include_usage": "false"},
-                        timeout=10.0,
-                    )
-                except httpx.HTTPError:
-                    _logger.warning(
-                        "Could not pre-set external_session_id for forked clone %s; "
-                        "relying on hook capture",
-                        session_id,
-                        exc_info=True,
-                    )
-    rebuild_claude_history = fork_carry_history
-    if committed_resume and session_external_id is None:
-        from omnigent.harnesses.claude_native.main import (
-            _fetch_all_session_items_for_claude_resume,
-        )
-
-        if server_client is None:
-            raise RuntimeError("Cannot verify Claude history without a session server")
-        rebuild_claude_history = (
-            rebuild_claude_history
-            or fork_source_external_id is not None
-            or account_history_has_context(
+        fork_carry_history
+        or fork_source_external_id
+        or (
+            account_history_has_context(
                 await _fetch_all_session_items_for_claude_resume(server_client, session_id),
                 forwarding_prompt=session_init is not None and session_init.suppress_recovery_turn,
             )
+            if committed_resume
+            else has_context(await fetch_history(server_client, session_id))
         )
-    if (
-        server_client is not None
-        and rebuild_claude_history
-        and session_external_id is None
-        and resume_external_session_id is None
     ):
         # A missing local transcript or cross-family source needs the fork's
         # copied Omnigent items rebuilt into a resumable Claude transcript.
@@ -9367,27 +8891,14 @@ async def _auto_create_claude_terminal(
 
         our_uuid = str(uuid.uuid4())
         _clone_workspace = Path(workspace).resolve()
-        try:
-            _built = await _ensure_local_claude_resume_transcript(
-                server_client,
-                session_id=session_id,
-                external_session_id=our_uuid,
-                workspace=_clone_workspace,
-                bridge_dir=bridge_dir,
-                **({"require_committed_history": True} if committed_resume else {}),
-            )
-        except ReplayBudgetExceeded:
-            raise
-        except Exception:  # best-effort; launch fresh on failure
-            if committed_resume:
-                raise
-            _built = None
-            _logger.warning(
-                "Could not build native transcript from items for forked clone %s; "
-                "launching fresh",
-                session_id,
-                exc_info=True,
-            )
+        _built = await _ensure_local_claude_resume_transcript(
+            server_client,
+            session_id=session_id,
+            external_session_id=our_uuid,
+            workspace=_clone_workspace,
+            bridge_dir=bridge_dir,
+            **({"require_committed_history": True} if committed_resume else {}),
+        )
         _logger.info(
             "Claude terminal fork-rebuild decision: session=%s our_uuid=%s "
             "clone_workspace=%s built_transcript=%s",

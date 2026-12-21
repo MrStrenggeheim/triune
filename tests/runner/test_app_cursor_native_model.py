@@ -7,6 +7,8 @@ A gateway-routed id is dropped so cursor-agent keeps its configured
 default instead of erroring on an id it does not recognise.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import logging
@@ -14,6 +16,7 @@ import os
 
 import pytest
 
+from omnigent.harnesses.resume_policy import ResumeUnavailable
 from omnigent.runner.app import (
     _cursor_fork_history_preamble,
     _cursor_message_item_text,
@@ -132,9 +135,10 @@ class TestCursorForkHistoryPreamble:
         ]
         assert _cursor_fork_history_preamble(items) == "You: real"
 
-    def test_no_replayable_text_yields_empty(self) -> None:
+    def test_distinguishes_empty_from_unrenderable_history(self) -> None:
         assert _cursor_fork_history_preamble([]) == ""
-        assert _cursor_fork_history_preamble([{"type": "function_call"}]) == ""
+        with pytest.raises(ResumeUnavailable, match="no text"):
+            _cursor_fork_history_preamble([{"type": "function_call"}])
 
 
 class TestDevinReplayableHistory:

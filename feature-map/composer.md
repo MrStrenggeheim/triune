@@ -226,11 +226,11 @@ and steers messages while the agent is busy.
 - `attachments`: attach button, paste, and drop onto the transcript; chips can
   be removed. State: unsupported file type rejected without losing the message.
   A Codex echo with a matching submission ID keeps the sender’s attribution, original files and caption live and after reload.
-- `dictation`: the microphone button beside the message box dictates speech
-  into the composer at the caret; ⌘/Ctrl+Alt+V toggles it unless focus is in a
-  terminal or code editor. While listening, Enter keeps the dictated text and
-  Escape discards it. The button is absent when neither the browser nor the
-  server can transcribe.
+- `dictation` inserts speech at the caret in new chats, existing chats and side chat.
+  Every browser and the desktop app use streaming server transcription when advertised.
+  The microphone button and ⌘/Ctrl+Alt+V toggle recording.
+  The shortcut leaves terminal and code editor input alone.
+  While listening, Enter keeps the dictated text and Escape discards it.
 - `send-shortcut`: Enter or Mod+Enter, chosen in settings; only one gesture sends.
   Shift+Enter and Alt/Option+Enter insert a newline in both composers.
 - `blocked-start`: hovering or focusing disabled Start explains the missing
@@ -726,14 +726,11 @@ Other connection providers alone do not enable the managed MCP picker.
   server's fake transcription engine, which only the test's own server enables;
   run it with plain `uv run pytest`. It covers the button, the hotkey, Enter
   keeping the text, Escape discarding it, and insertion at the caret.
-- **`dictation`, both composers and side chat (own environment):**
-  `tests/e2e_ui/chat/test_dictation.py::test_speech_service_denial_falls_back_to_client_audio`
-  covers a browser speech service refusing access while the client microphone
-  remains available, through the buttons on both composers and in side chat.
-  It streams client audio through the fake server
-  engine and keeps the transcript on Enter.
-  Manually on the landing page: dictate with ⌘/Ctrl+Alt+V, then press Escape
-  to restore the previous draft.
+- **`dictation`, engine selection**
+  `web/src/components/ComposerMicButton.test.tsx` checks server streaming with Web Speech present, failed probes, permission denial, interrupted takes and browser-only deployments.
+  `tests/e2e_ui/chat/test_dictation.py::test_server_dictation_bypasses_browser_recognition` checks new chats, existing chats and side chat with standard and prefixed browser APIs.
+  Each must receive the server transcript without starting browser recognition.
+  On the landing page, start with ⌘/Ctrl+Alt+V and press Escape to restore the previous draft.
 - **`send-shortcut`:**
   `tests/e2e_ui/chat/test_composer_submit_shortcut.py::test_submit_with_mod_enter_persists_and_is_the_only_send_gesture`,
   `tests/e2e_ui/chat/test_composer_submit_shortcut.py::test_alt_enter_inserts_newline_in_both_composers`
@@ -898,11 +895,8 @@ Local/native waiter resolution remains separate; missing receiver evidence keeps
   connections. Bearer-token accounts must be connected in settings first.
 - Managed MCP browser tests stub launch and authentication. They prove composer
   wiring; the HTTP integration test proves the real provider boundary.
-- Dictation normally uses browser speech recognition, with server fallback
-  when unavailable or the browser speech service fails. Audio still comes from
-  the client device; choosing a remote host does not change the microphone.
-  Denying microphone permission must not start a fallback recording.
-  The desktop app prefers the
-  server when available. A verification instance without a transcription engine
-  depends on browser support; a missing microphone there does not prove that
-  dictation is unavailable on a configured server.
+- Dictation always captures the client device's microphone, regardless of the selected host.
+  A successful `/v1/info` response without server dictation enables Web Speech where supported.
+  The microphone and shortcut stay unavailable during a pending or failed probe or when neither engine exists.
+  Permission denial and server errors never trigger another recognition service.
+  Retry uses the same advertised mode.

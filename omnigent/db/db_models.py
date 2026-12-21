@@ -825,6 +825,7 @@ class SqlConversation(ConversationBase):
         created.
     :param updated_at: Unix epoch seconds when the conversation was
         last updated (item append, title change, etc.).
+    :param sidebar_updated_at: Persisted sidebar order timestamp in Unix seconds.
     :param title: Human-readable title; empty string when untitled.
     :param parent_conversation_id: For Phase 4 named sub-agents,
         points at the parent conversation. ``None`` for top-level
@@ -854,6 +855,11 @@ class SqlConversation(ConversationBase):
     id: Mapped[str] = mapped_column(Uuid16(), primary_key=True)
     created_at: Mapped[int] = mapped_column(Integer)
     updated_at: Mapped[int] = mapped_column(Integer)
+    sidebar_updated_at: Mapped[int] = mapped_column(
+        Integer,
+        default=lambda context: context.get_current_parameters()["created_at"],
+        server_default="0",
+    )
     title: Mapped[str] = mapped_column(String(768), nullable=False, server_default="")
     parent_conversation_id: Mapped[str | None] = mapped_column(
         Uuid16(),
@@ -890,6 +896,13 @@ class SqlConversation(ConversationBase):
         # permission probes. The default sidebar (archived=false, updated_at
         # DESC) is served by the archived_updated index below.
         Index("ix_conversations_archived_updated", "workspace_id", "archived", "updated_at", "id"),
+        Index(
+            "ix_conversations_archived_sidebar_updated",
+            "workspace_id",
+            "archived",
+            "sidebar_updated_at",
+            "id",
+        ),
         Index(
             "ix_conversations_root_conversation_id",
             "workspace_id",

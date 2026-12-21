@@ -8,7 +8,12 @@ import { branchParent } from "@/lib/conversationBranches";
 import { useResourceViewState } from "@/lib/panelFolder";
 import { resourceViewStorageScope } from "@/lib/resourceViewStorage";
 import { sessionRoutingHostId, setSessionHost, setSessionParent } from "@/lib/sessionHost";
-import { sessionRowsPage } from "@/lib/sidebarData";
+import {
+  retainSidebarPageRecency,
+  retainSidebarUpdatedAt,
+  sessionRowsPage,
+} from "@/lib/sidebarData";
+import type { ConversationsInfiniteData } from "@/lib/sessionListCache";
 import { useRestartOnStaleCursor } from "@/lib/staleCursor";
 import {
   applySessionTombstones,
@@ -31,6 +36,7 @@ export interface SidebarBranchState {
   openIds: readonly string[];
 }
 export const SidebarBranchContext = createContext<SidebarBranchState | null>(null);
+const EMPTY_OPEN_IDS: readonly string[] = [];
 
 async function fetchBranchPage(path: string, signal: AbortSignal): Promise<ConversationsPage> {
   const response = await authenticatedFetch(path, { signal });
@@ -50,6 +56,7 @@ export function useSidebarBranchChildren(
   sortBy: SessionSortBy,
   enabled: boolean,
 ) {
+  const client = useQueryClient();
   const queryKey = ["conversation-branches", resourceViewStorageScope(), id, filter, sortBy];
   const refetchInterval = usePollingInterval({
     active: enabled,
@@ -63,12 +70,16 @@ export function useSidebarBranchChildren(
     staleTime: 15_000,
     refetchInterval,
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam, signal }) => {
+    queryFn: async ({ pageParam, signal }) => {
       const params = new URLSearchParams({ visibility: filter, sort_by: sortBy, limit: "20" });
       if (pageParam) params.set("after", pageParam);
-      return fetchBranchPage(
+      const page = await fetchBranchPage(
         `/v1/sessions/${encodeURIComponent(id)}/branch-children?${params}`,
         signal,
+      );
+      return retainSidebarPageRecency(
+        page,
+        client.getQueryData<ConversationsInfiniteData>(queryKey)?.pages,
       );
     },
     getNextPageParam: (page, _pages, _cursor, cursors) =>
@@ -87,7 +98,7 @@ export function useConversationBranches({
   activeId,
   filter,
   sortBy,
-  openIds = [],
+  openIds = EMPTY_OPEN_IDS,
 }: {
   enabled: boolean;
   visible?: boolean;
@@ -159,10 +170,12 @@ export function useConversationBranches({
   });
   const branchRows = useMemo(() => {
     const result = new Map<string, Conversation>();
-    for (const row of lineage.data?.pages[0]?.data ?? []) result.set(row.id, row);
-    for (const children of loaded.values()) for (const row of children) result.set(row.id, row);
+    const addRow = (row: Conversation) =>
+      result.set(row.id, retainSidebarUpdatedAt(row, result.get(row.id)?.sidebar_updated_at));
+    for (const row of lineage.data?.pages[0]?.data ?? []) addRow(row);
+    for (const children of loaded.values()) for (const row of children) addRow(row);
     // Existing root/folder/pin rows carry optimistic rename, archive and project updates.
-    for (const row of rows) result.set(row.id, row);
+    for (const row of rows) addRow(row);
     return [...result.values()];
   }, [lineage.data, loaded, rows]);
   const toggle = useCallback(
@@ -175,15 +188,18 @@ export function useConversationBranches({
       }),
     [setExpanded],
   );
-  return {
-    rows: branchRows,
-    visible,
-    expanded,
-    toggle,
-    registerChildren,
-    filter,
-    sortBy,
-    activeId,
-    openIds,
-  };
+  return useMemo(
+    () => ({
+      rows: branchRows,
+      visible,
+      expanded,
+      toggle,
+      registerChildren,
+      filter,
+      sortBy,
+      activeId,
+      openIds,
+    }),
+    [branchRows, visible, expanded, toggle, registerChildren, filter, sortBy, activeId, openIds],
+  );
 }

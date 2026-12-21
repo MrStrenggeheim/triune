@@ -238,7 +238,20 @@ columns name one journey test per harness; "—" means none exists yet.
 
 ## Verify history restoration
 
-1. Ask a Codex or Claude session to remember a phrase and wait for the answer.
+| Native harness | Evidence for reuse | Fallback |
+| --- | --- | --- |
+| Codex, Claude | Verified transcript and committed context | Regenerate the local transcript |
+| Pi, Qwen | Matching checkpoint or complete local message chain | Rebuild a session recording |
+| Cursor, Devin, OpenCode | Provider history compared with committed turns | Import dialogue as text |
+| Kiro, Antigravity | Matching workspace recording or provider trajectory | Include dialogue with the next web message |
+| Goose, Hermes, Kimi | No independent confirmation on cold start | Include dialogue with the next web message |
+
+A text import carries dialogue and reference markers for supported attachments.
+It cannot recover internal reasoning or native tool state.
+For terminals with a queued import, continue in chat first.
+Typing directly in a newly opened terminal bypasses the web message carrying that import.
+
+1. Ask a session to remember a phrase and wait for the answer.
 2. Let the runner stop, then reopen the same chat and ask for the phrase.
    Expect one answer, retained context and no duplicated history.
 3. Check that the local transcript remains byte-for-byte intact through the checkpoint when the server adds only a resource event.
@@ -247,7 +260,11 @@ columns name one journey test per harness; "—" means none exists yet.
 5. Exercise a fork with many large tool arguments and a tool finishing after compaction.
    Expect matched calls and results, with explicit omission notices if the history exceeds its budget.
 
-The revision is a digest of committed context, paired with a separate native file digest.
+The headless CLI and SDK adapters use the same decision with their live session state or supplied history.
+The SDKs that track a position also check the corresponding prefix where available.
+A manual continuation flag must not silently select a different conversation.
+
+File checkpoints pair a digest of committed context with a separate native file digest.
 Triune still fetches server history to verify it.
 No database migration is required.
 The replay budget reserves a quarter of the window and uses a 128,000-token fallback when the harness lacks model metadata.

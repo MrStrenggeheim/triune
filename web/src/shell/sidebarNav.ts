@@ -3,6 +3,7 @@ import type { Conversation, SessionSortBy } from "@/hooks/useConversations";
 import { nativeCodingAgentForWrapper, WRAPPER_LABEL_KEY } from "@/lib/nativeCodingAgents";
 import { getOptimisticTitle } from "@/lib/optimisticTitles";
 import { PROJECT_LABEL_KEY, PINNED_LABEL_KEY } from "@/lib/sessionListCache";
+import { retainSidebarUpdatedAt, sidebarUpdatedAt } from "@/lib/sidebarData";
 
 export const PINNED_CONVERSATION_IDS_STORAGE_KEY = "omnigent:pinned-conversation-ids";
 
@@ -217,16 +218,27 @@ export function filterConversations(
 // Newest first; equal timestamps fall back to id, so arrival order never shows.
 // Freeze update timestamps for the active chat and hovered list; creation
 // timestamps stay immutable, including when the selected order changes.
+export function sidebarSortTime(
+  conversation: Conversation,
+  activeOverride: ActiveChatOverride | null,
+  frozenKeys?: Map<string, number> | null,
+): number {
+  const { id } = conversation;
+  const live =
+    activeOverride?.id === id ? activeOverride.updatedAt : sidebarUpdatedAt(conversation);
+  const updatedAt = frozenKeys?.get(id) ?? live;
+  frozenKeys?.set(id, updatedAt);
+  return updatedAt;
+}
+
 export function sortConversations(
-  conversations: Conversation[],
+  conversations: readonly Conversation[],
   activeOverride: ActiveChatOverride | null,
   frozenKeys?: Map<string, number> | null,
   sortBy: SessionSortBy = "updated_at",
 ): Conversation[] {
   const effective = (c: Conversation): number => {
-    const live = activeOverride?.id === c.id ? activeOverride.updatedAt : c.updated_at;
-    const updatedAt = frozenKeys?.get(c.id) ?? live;
-    frozenKeys?.set(c.id, updatedAt);
+    const updatedAt = sidebarSortTime(c, activeOverride, frozenKeys);
     return sortBy === "created_at" ? c.created_at : updatedAt;
   };
   return [...conversations].sort((a, b) => effective(b) - effective(a) || b.id.localeCompare(a.id));
@@ -308,7 +320,7 @@ export function computeNextActiveOverride(
   // yet. Drop any prior override (we've left that chat) and wait — the
   // effect will re-run once the list arrives.
   if (!active) return null;
-  return { id: activeId, updatedAt: active.updated_at };
+  return { id: activeId, updatedAt: sidebarUpdatedAt(active) };
 }
 
 // A bare 32-char lowercase-hex conversation id — the shape the API returns now
@@ -346,14 +358,15 @@ export function migratePinnedConversationIds(ids: readonly string[]): string[] {
 // The server pinned list and the paginated list overlap (a pinned session is
 // usually in both); merging them would otherwise render the row twice.
 export function dedupeConversationsById(conversations: readonly Conversation[]): Conversation[] {
-  const seen = new Set<string>();
-  const deduped: Conversation[] = [];
+  const rows = new Map<string, Conversation>();
   for (const conversation of conversations) {
-    if (seen.has(conversation.id)) continue;
-    seen.add(conversation.id);
-    deduped.push(conversation);
+    const first = rows.get(conversation.id);
+    rows.set(
+      conversation.id,
+      first ? retainSidebarUpdatedAt(first, conversation.sidebar_updated_at) : conversation,
+    );
   }
-  return deduped;
+  return [...rows.values()];
 }
 
 // Order pinned conversations by when they were pinned, not by `updated_at` —

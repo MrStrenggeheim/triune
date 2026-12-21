@@ -31,10 +31,11 @@ claude-/codex-/opencode-native use to mark a sub-agent turn terminal and wake it
 parent's inbox.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import errno
 import hashlib
 import json
@@ -253,8 +254,7 @@ def clear_cursor_bridge_state(bridge_dir: Path) -> None:
     prior terminal can't make the new forwarder resume the wrong chat or carry a
     stale high-water rowid.
     """
-    with contextlib.suppress(OSError):
-        (bridge_dir / _STATE_FILE).unlink()
+    (bridge_dir / _STATE_FILE).unlink(missing_ok=True)
 
 
 def _chat_claimed_by_other(bridge_dir: Path, store_path: Path, my_launch_ms: int) -> bool:
@@ -336,6 +336,8 @@ def preseed_resume_state(
     workspace: str,
     chat_id: str,
     launch_epoch_ms: int,
+    *,
+    expected_history: list[dict[str, object]] | None = None,
 ) -> bool:
     """Pre-seed the bridge state for a cold resume of a cursor-native session.
 
@@ -361,14 +363,28 @@ def preseed_resume_state(
     :param chat_id: The cursor chat id (``external_session_id``).
     :param launch_epoch_ms: Wall-clock ms of this terminal launch (used for the
         claim-ownership heartbeat).
+    :param expected_history: Check the exact rows covered by the saved cursor.
     :returns: ``True`` when the store was found and state was written; ``False``
         when the store doesn't exist yet (unlikely on resume, but safe to handle).
     """
     store_path = _cursor_chats_root() / _workspace_hash(workspace) / chat_id / "store.db"
     if not store_path.exists():
         return False
-    last_rowid = _get_current_rowid(store_path)
-    _write_state(
+    if expected_history is None:
+        last_rowid = _get_current_rowid(store_path)
+    else:
+        from omnigent.harnesses.resume_text import matches_history
+
+        rows = _read_new_items(store_path, 0, "cursor-native-ui")
+        observed = [
+            {"type": row.item_type, "response_id": row.response_id, **row.item_data}
+            for row in rows
+            if row.item_type
+        ]
+        if not rows or not matches_history(expected_history, observed):
+            return False
+        last_rowid = rows[-1].rowid
+    return _write_state(
         bridge_dir,
         _ForwardState(
             store_path=str(store_path),
@@ -376,7 +392,6 @@ def preseed_resume_state(
             launch_epoch_ms=launch_epoch_ms,
         ),
     )
-    return True
 
 
 def _cursor_chats_root() -> Path:

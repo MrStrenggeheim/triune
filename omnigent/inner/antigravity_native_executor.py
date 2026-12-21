@@ -53,6 +53,8 @@ absolute path (``[Attached: <path>]``) so agy can open it with its Read tool —
 mirroring cursor-native. Any prose the user typed is sent alongside the marker.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import asyncio
@@ -73,6 +75,7 @@ from omnigent.harnesses.antigravity_native.rpc import (
     cancel_cascade_steps,
     resolve_language_server_port,
 )
+from omnigent.harnesses.terminal_history import deliver
 from omnigent.inner.executor import (
     EnqueuedContent,
     Executor,
@@ -288,6 +291,7 @@ class AntigravityNativeExecutor(Executor):
                 return "Antigravity native session is no longer active"
             try:
                 await asyncio.to_thread(
+                    deliver,
                     inject_user_message_via_tui,
                     self._bridge_dir,
                     content=text,

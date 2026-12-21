@@ -5626,30 +5626,7 @@ async def _ensure_local_claude_resume_transcript(
     target_dir = _claude_project_dir_for_cwd(current)
     target = target_dir / f"{external_session_id}.jsonl"
 
-    try:
-        items = await _fetch_all_session_items_for_claude_resume(client, session_id)
-    except _ResumeHistoryUnavailableError:
-        if require_committed_history:
-            raise
-        # Server history is unreachable (5xx / dropped connections at every
-        # page size, or throttling that outlasts the 429 retries), but an
-        # intact local transcript from a previous run on this machine can
-        # still resume the conversation — far better than silently starting
-        # blank. It may be somewhat stale relative to the server, which the
-        # resumed session tolerates. Other 4xx contract errors (plain
-        # ClickException) still propagate: the server explicitly rejected
-        # the conversation, so reviving local history is unsafe.
-        if _is_resumable_claude_transcript(target):
-            if resume_copy:
-                target.with_suffix(RESUME_COPY_MARKER_SUFFIX).touch(mode=0o600)
-            _logger.warning(
-                "Could not fetch server history for %r; resuming from the "
-                "existing local transcript %s",
-                session_id,
-                target,
-            )
-            return target
-        raise
+    items = await _fetch_all_session_items_for_claude_resume(client, session_id)
     from omnigent.harnesses.replay_budget import budget_history
     from omnigent.harnesses.resume_checkpoint import save_checkpoint
     from omnigent.inner.native_attachments import (
@@ -5678,14 +5655,18 @@ async def _ensure_local_claude_resume_transcript(
             for block in content
         )
     )
-    if checkpointable and await asyncio.to_thread(
+    from omnigent.harnesses.resume_policy import ResumeAction, decide_resume, has_context
+
+    verified = checkpointable and await asyncio.to_thread(
         _claude_resume_matches,
         target,
         session_id=session_id,
         items=items,
         scope=scope,
         bridge_dir=bridge_dir,
-    ):
+    )
+    action = decide_resume("claude-native", has_history=has_context(items), verified=verified)
+    if action is ResumeAction.REUSE:
         return target
     raw_items = items
     items = await asyncio.to_thread(
@@ -5754,45 +5735,11 @@ async def _ensure_local_claude_resume_transcript(
     return target
 
 
-def _is_resumable_claude_transcript(path: Path) -> bool:
-    """
-    Whether *path* holds a transcript ``claude --resume`` can start from.
-
-    ``--resume`` against an empty or non-JSONL file exits fatally instead of
-    starting, which for claude-native (terminal == agent) kills the session.
-    A transcript qualifies when at least one line parses as a JSON object —
-    the minimum Claude Code accepts as a conversation record.
-
-    :param path: Candidate ``<sid>.jsonl`` transcript path.
-    :returns: ``True`` when the file exists and holds a JSON-object line.
-    """
-    try:
-        with path.open("r", encoding="utf-8") as handle:
-            for line in handle:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    record = json.loads(line)
-                except ValueError:
-                    return False
-                return isinstance(record, dict)
-    except (OSError, UnicodeDecodeError):
-        # A binary/non-UTF-8 file raises mid-iteration, outside the per-line
-        # JSON guard — it is just as unresumable as non-JSONL content.
-        return False
-    return False
-
-
 class _ResumeHistoryUnavailableError(click.ClickException):
-    """Server history stayed unreachable after every page-size or 429 retry.
+    """Server history stayed unreachable after the page-size and throttling retries."""
 
-    Distinct from a plain :class:`click.ClickException` so callers can tell
-    "the backend cannot serve the rows right now" (a local-transcript
-    fallback is safe) apart from 4xx contract errors (the server explicitly
-    rejected the conversation — resuming local history could revive the
-    wrong session).
-    """
+    def __init__(self, message: str) -> None:
+        super().__init__(f"{message}. Retry when the session server is available.")
 
 
 async def _fetch_all_session_items_for_claude_resume(
@@ -5828,9 +5775,7 @@ async def _fetch_all_session_items_for_claude_resume(
         except httpx.TransportError as exc:
             # A backend choking on one oversized page can also drop the
             # connection mid-response instead of returning a clean 5xx;
-            # treat it the same way and retry the page smaller. Broad on
-            # purpose: total connectivity loss also degrades to the floor,
-            # then the local-transcript fallback rescues the resume.
+            # treat it the same way and retry the page smaller.
             if limit > _CLAUDE_RESUME_ITEMS_PAGE_LIMIT_FLOOR:
                 limit = max(limit // 2, _CLAUDE_RESUME_ITEMS_PAGE_LIMIT_FLOOR)
                 _logger.warning(
@@ -5846,10 +5791,7 @@ async def _fetch_all_session_items_for_claude_resume(
         if resp.status_code >= 500 and limit > _CLAUDE_RESUME_ITEMS_PAGE_LIMIT_FLOOR:
             # A deployed backend can fail reading one LARGE page of a big
             # conversation while serving the same rows fine at smaller page
-            # sizes. The history is recoverable, so retry this page smaller
-            # instead of abandoning the resume (which silently launches a
-            # blank session). 4xx responses are contract errors and still
-            # raise immediately below.
+            # sizes. Retry this page smaller before reporting a failure.
             limit = max(limit // 2, _CLAUDE_RESUME_ITEMS_PAGE_LIMIT_FLOOR)
             _logger.warning(
                 "History page fetch for %r failed (%s); retrying at smaller limit=%d",
@@ -5859,8 +5801,6 @@ async def _fetch_all_session_items_for_claude_resume(
             )
             continue
         if resp.status_code >= 500 or resp.status_code == 429:
-            # Throttling that outlasts the retries is the server being busy,
-            # not a rejection, so the local-transcript fallback still applies.
             raise _ResumeHistoryUnavailableError(
                 f"Failed to fetch history for {session_id!r} "
                 f"({resp.status_code}): {error_text(resp)}"

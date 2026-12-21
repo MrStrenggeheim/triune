@@ -1,0 +1,18 @@
+{
+  "id": "render-sidebar-recent-order",
+  "type": "scenario",
+  "title": "Check sidebar order during interleaved work and after a final answer",
+  "body": "On desktop and phone, interleave update events for two working chats. Check that the timestamps and running badges update while the rows and pins keep their order through tools, text deltas and cancellation. Deliver a final-answer sidebar_updated_at update and check that its row moves once. A late older update keeps that order. Select Created and check the original creation order.",
+  "files": [
+    "web/src/hooks/useConversations.ts",
+    "web/src/lib/sidebarData.ts",
+    "web/src/shell/Sidebar.tsx",
+    "web/src/shell/sidebarNav.ts",
+    "tests/browser_ui/chat/test_sidebar_recent_order.py"
+  ],
+  "command": [
+    "heavy-job", "--", ".venv/bin/python", "-m", "pytest", "-q",
+    "tests/browser_ui/chat/test_sidebar_recent_order.py", "--browser-ui-skip-build"
+  ],
+  "links": ["sidebar-recent-order"]
+}

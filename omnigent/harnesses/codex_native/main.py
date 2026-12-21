@@ -1941,10 +1941,7 @@ async def _ensure_local_codex_resume_rollout(
     bytes against the last verified checkpoint. Rebuild on any divergence.
     Before fetching that transcript, we best-effort replay any
     proven-undelivered dead letters so successful recovery is reflected in the
-    same snapshot. If server history is temporarily unavailable, a valid local
-    rollout remains a best-effort fallback. A successful server fetch wins even
-    when its committed history is empty or shorter than the local file;
-    local-only records are intentionally discarded.
+    same snapshot. A failed fetch leaves the recording untouched for a retry.
 
     :param client: HTTP client pointed at the Omnigent server.
     :param session_id: Omnigent conversation id, e.g. ``"conv_abc123"``.
@@ -1970,10 +1967,9 @@ async def _ensure_local_codex_resume_rollout(
     :param model: Target model for synthesized turn contexts and replay budgeting.
     :param require_committed_history: Rebuild from server items and skip local dead letters.
     :param committed_items: Server history already fetched for this account launch.
-    :returns: Path to the refreshed rollout, or to a valid local fallback when
-        server history is temporarily unavailable.
-    :raises click.ClickException: If Omnigent history cannot be fetched and no
-        valid local fallback exists, if the rollout cannot be written, or if
+    :returns: Path to the verified or refreshed rollout.
+    :raises click.ClickException: If Omnigent history cannot be fetched,
+        if the rollout cannot be written, or if
         the persisted Codex thread id is unsafe for use in a rollout filename.
     """
     if not _CODEX_THREAD_ID_RE.fullmatch(external_session_id):
@@ -1983,27 +1979,11 @@ async def _ensure_local_codex_resume_rollout(
         )
     if not require_committed_history:
         await _replay_dead_letters_before_resume(client, codex_home.parent)
-    try:
-        items = (
-            committed_items
-            if committed_items is not None
-            else await _fetch_all_session_items_for_codex_resume(client, session_id)
-        )
-    except _CodexResumeHistoryUnavailableError:
-        if require_committed_history:
-            raise
-        existing = _find_codex_rollout(codex_home, external_session_id)
-        if existing is not None and _is_resumable_codex_rollout(
-            existing, external_session_id=external_session_id
-        ):
-            _logger.warning(
-                "Could not fetch server history for %r; resuming from the "
-                "existing local Codex rollout %s",
-                session_id,
-                existing,
-            )
-            return existing
-        raise
+    items = (
+        committed_items
+        if committed_items is not None
+        else await _fetch_all_session_items_for_codex_resume(client, session_id)
+    )
     from omnigent.harnesses.codex_native.resume import (
         budget_codex_history,
         replay_settings,
@@ -2025,13 +2005,17 @@ async def _ensure_local_codex_resume_rollout(
     # rebuilt thread can open local cached copies, as on a live turn.
     items = await resolve_session_item_file_references(client, session_id=session_id, items=items)
     items = _codex_items_with_attachment_references(items, bridge_dir=codex_home.parent)
-    if (
+    from omnigent.harnesses.resume_policy import ResumeAction, decide_resume, has_context
+
+    verified = (
         not require_committed_history
         and target.is_file()
         and await asyncio.to_thread(
             can_reuse, target, session_id=session_id, items=raw_items, scope=scope
         )
-    ):
+    )
+    action = decide_resume("codex-native", has_history=has_context(raw_items), verified=verified)
+    if action is ResumeAction.REUSE:
         _logger.info(
             "Reusing verified Codex rollout: session=%s thread=%s", session_id, external_session_id
         )
@@ -2124,39 +2108,11 @@ def _codex_resume_rollout_path(codex_home: Path, external_session_id: str) -> Pa
     return partition / f"rollout-{stamp}-{external_session_id}.jsonl"
 
 
-def _is_resumable_codex_rollout(path: Path, *, external_session_id: str) -> bool:
-    """
-    Return whether *path* starts with matching Codex session metadata.
-
-    Codex rejects empty, binary, malformed, or mismatched rollouts on
-    ``resume``. Validate the local fallback before preferring it over a
-    temporarily unavailable server transcript.
-
-    :param path: Candidate ``rollout-*.jsonl`` path.
-    :param external_session_id: Expected Codex thread id.
-    :returns: ``True`` when the first non-empty record is matching
-        ``session_meta``.
-    """
-    try:
-        with path.open("r", encoding="utf-8") as handle:
-            for line in handle:
-                if not line.strip():
-                    continue
-                try:
-                    record = json.loads(line)
-                except ValueError:
-                    return False
-                if not isinstance(record, dict) or record.get("type") != "session_meta":
-                    return False
-                payload = record.get("payload")
-                return isinstance(payload, dict) and payload.get("id") == external_session_id
-    except (OSError, UnicodeDecodeError):
-        return False
-    return False
-
-
 class _CodexResumeHistoryUnavailableError(click.ClickException):
     """Server history is temporarily unavailable for Codex cold resume."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(f"{message}. Retry when the session server is available.")
 
 
 _CODEX_HISTORY_FETCH_ATTEMPTS = 3

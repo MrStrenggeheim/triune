@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any, TypeAlias, cast
 import pydantic
 
 from omnigent.harnesses.replay_budget import budget_history
+from omnigent.inner.resume import HistoryPrefix, needs_replay
 from omnigent.llms.adapters._content import redact_inline_data_uris
 from omnigent.llms.context_window import get_model_context_window
 from omnigent.models import model_catalog
@@ -505,17 +506,21 @@ class OpenResponsesExecutor(Executor):
 
         def replay() -> list[ResponsesItem]:
             items = _convert_messages_to_responses(messages)
-            if len(items) <= 1:
+            if not needs_replay("open-responses", prior=len(items) > 1, live=False):
                 return items
             return budget_history(
                 items, context_window=get_model_context_window(model) if model else None
             )
 
-        if not state.previous_response_id:
+        if not state.previous_response_id and not state.conversation_items:
             return replay()
 
         split = split_transient_tail(messages)
-        if len(split.persisted) < state.history_cursor:
+        if (
+            len(split.persisted) < state.history_cursor
+            or (state.prefix is None and not state.pending_function_calls)
+            or (state.prefix is not None and not state.prefix.matches(split.persisted))
+        ):
             state.reset()
             return replay()
 
@@ -899,8 +904,9 @@ class OpenResponsesExecutor(Executor):
                 return
 
         # ── State mutations (safe — policy already approved) ─────
-        if response.id:
-            state.previous_response_id = response.id
+        # A provider may omit the id. Its local items still cover the cursor,
+        # but an earlier response id no longer identifies that same prefix.
+        state.previous_response_id = response.id or None
 
         if delta_input_items:
             state.conversation_items.extend(deepcopy(delta_input_items))
@@ -925,7 +931,8 @@ class OpenResponsesExecutor(Executor):
                         "name": item.name,
                     }
                 )
-            state.history_cursor = len(split_transient_tail(messages).persisted)
+            state.prefix = HistoryPrefix.capture(split_transient_tail(messages).persisted)
+            state.history_cursor = state.prefix.length
             return
 
         if not response_text:
@@ -939,7 +946,13 @@ class OpenResponsesExecutor(Executor):
             yield ExecutorError(message=f"OpenAI response incomplete: {reason}")
             return
 
-        state.history_cursor = len(split_transient_tail(messages).persisted) + 1
+        state.prefix = HistoryPrefix.capture(
+            [
+                *split_transient_tail(messages).persisted,
+                {"role": "assistant", "content": response_text},
+            ]
+        )
+        state.history_cursor = state.prefix.length
         yield TurnComplete(response=response_text)
 
 
@@ -947,6 +960,7 @@ class OpenResponsesExecutor(Executor):
 class _ResponsesSessionState:
     previous_response_id: str | None = None
     history_cursor: int = 0
+    prefix: HistoryPrefix | None = None
     pending_function_calls: deque[dict[str, str]] = field(default_factory=deque)
     conversation_items: list[ResponsesItem] = field(default_factory=list)
     active_stream: Stream[ResponseStreamEvent] | None = None
@@ -955,6 +969,7 @@ class _ResponsesSessionState:
     def reset(self) -> None:
         self.previous_response_id = None
         self.history_cursor = 0
+        self.prefix = None
         self.pending_function_calls.clear()
         self.conversation_items = []
         self.active_stream = None

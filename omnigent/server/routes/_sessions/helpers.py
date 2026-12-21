@@ -11760,6 +11760,7 @@ def _child_session_summary_from_conversation(
         session_name=session_name,
         created_at=conv.created_at,
         updated_at=conv.updated_at,
+        sidebar_updated_at=conv.sidebar_updated_at,
         # Project identity and dispatch independently of task-derived display labels.
         agent_id=conv.agent_id,
         agent_name=metadata["agent_name"],

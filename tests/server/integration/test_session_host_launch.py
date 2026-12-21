@@ -3812,7 +3812,7 @@ async def test_retry_session_single_flight_evicts_after_only_waiter_cancelled(
         return second_result
 
     monkeypatch.setattr(routes_events, "_recover_retry_session", _recover)
-    flight = (session_id, None)
+    flight: routes_events._RetryFlight = (session_id, None, False)
     routes_events._retry_recovery_tasks.pop(flight, None)
 
     waiter = asyncio.create_task(
@@ -3827,6 +3827,7 @@ async def test_retry_session_single_flight_evicts_after_only_waiter_cancelled(
         )
     )
     await first_started.wait()
+    assert flight in routes_events._retry_recovery_tasks
     waiter.cancel()
     with pytest.raises(asyncio.CancelledError):
         await waiter

@@ -10,6 +10,8 @@ HermesExecutor's ``run_turn`` method is tested with a patched
 patterns and error handling.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import asyncio
@@ -623,6 +625,38 @@ async def test_run_turn_resume_does_not_reprefix(
 
     call_args, _ = mock_create.call_args
     assert _sent_message(call_args) == "Follow up"
+
+
+@pytest.mark.asyncio
+async def test_hermes_only_resumes_a_matching_history(executor: HermesExecutor) -> None:
+    process = MagicMock(returncode=0)
+    process.communicate = AsyncMock(return_value=(b"session_id: 20260620_existing_sid\nDone", b""))
+    messages = [
+        {"role": "assistant", "content": "Earlier answer", "session_id": "key"},
+        {"role": "user", "content": "Check"},
+    ]
+    with patch.object(
+        asyncio, "create_subprocess_exec", new=AsyncMock(return_value=process)
+    ) as run:
+
+        async def send() -> tuple:
+            _ = [event async for event in executor.run_turn(messages, [], "Instructions")]
+            return run.call_args.args
+
+        cold = await send()
+        assert "--resume" not in cold
+        assert _sent_message(cold).count("Earlier answer") == 1
+        assert _sent_message(cold).count("Check") == 1
+        messages.extend(
+            [{"role": "assistant", "content": "Done"}, {"role": "user", "content": "Next"}]
+        )
+        warm = await send()
+        assert "--resume" in warm
+        assert _sent_message(warm) == "Next"
+        messages[0]["content"] = "Edited answer"
+        edited = await send()
+        assert "--resume" not in edited
+        assert "Edited answer" in _sent_message(edited)
 
 
 @pytest.mark.asyncio

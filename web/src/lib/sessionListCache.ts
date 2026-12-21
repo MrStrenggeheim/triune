@@ -13,7 +13,7 @@
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import type { Conversation, ConversationsPage } from "@/hooks/useConversations";
 import type { Session } from "@/lib/types";
-import { compareSessionRows } from "./sidebarData";
+import { compareSessionRows, retainSidebarUpdatedAt, sidebarUpdatedAt } from "./sidebarData";
 
 /** Cache value shape for a `useConversations` infinite query. */
 export type ConversationsInfiniteData = InfiniteData<ConversationsPage, string | undefined>;
@@ -71,6 +71,7 @@ export interface ConversationListFilters {
    */
   visibility?: "mine" | "shared" | "archived";
   sortBy?: "created_at";
+  sidebar?: "roots" | "children";
 }
 
 /**
@@ -198,6 +199,12 @@ export function filtersFromConversationQueryKey(
     project: project ?? undefined,
     visibility: visibility as ConversationListFilters["visibility"],
     ...(key[5] === "created_at" ? { sortBy: "created_at" as const } : {}),
+    ...(!searchQuery &&
+      !includeArchived &&
+      project == null &&
+      queryKey.at(-1) !== "flat" &&
+      (visibility === "mine" || visibility === "shared") &&
+      key[5] !== "created_at" && { sidebar: "roots" as const }),
   };
 }
 
@@ -256,10 +263,17 @@ function changedFieldsAffectMembership(changed: Set<string>): boolean {
   ].some((field) => changed.has(field));
 }
 
-/** Reorder known roots while preserving the active chat and delegated child slots. */
-function patchNewestFirst(rows: Conversation[], activeId: string | undefined): Conversation[] {
-  const isFixed = (row: Conversation) => row.id === activeId || isSubAgentRow(row);
-  const ordered = rows.filter((row) => !isFixed(row)).sort((a, b) => compareSessionRows(a, b));
+/** Preserve the active chat and leave delegated children fixed in root lists. */
+function patchNewestFirst(
+  rows: Conversation[],
+  activeId: string | undefined,
+  sidebar?: ConversationListFilters["sidebar"],
+): Conversation[] {
+  const isFixed = (row: Conversation) =>
+    row.id === activeId || (sidebar !== "children" && isSubAgentRow(row));
+  const ordered = rows
+    .filter((row) => !isFixed(row))
+    .sort((a, b) => compareSessionRows(a, b, "updated_at", !!sidebar));
   let next = 0;
   return rows.map((row) => (isFixed(row) ? row : ordered[next++]));
 }
@@ -303,16 +317,18 @@ export function mergeItemsIntoPages(
   let anyPageChanged = false;
   let needsRefetch = false;
   let needsMembershipRefetch = false;
+  const orderTime = filters.sidebar ? sidebarUpdatedAt : (row: Conversation) => row.updated_at;
   const pages = data.pages.map((page, index) => {
     let rowChanged = false;
     const nextData: Conversation[] = [];
     const sortChanges: { previous: Conversation; next: Conversation }[] = [];
     for (const conv of page.data) {
-      const wire = itemsById.get(conv.id);
-      if (!wire) {
+      const item = itemsById.get(conv.id);
+      if (!item) {
         nextData.push(conv);
         continue;
       }
+      const wire = retainSidebarUpdatedAt(item, conv.sidebar_updated_at);
       found.add(conv.id);
       const changed = changedWireFields(conv, wire);
       const membershipChanged = changedFieldsAffectMembership(changed);
@@ -327,8 +343,14 @@ export function mergeItemsIntoPages(
         needsRefetch = true;
         continue;
       }
-      needsRefetch ||= membershipChanged;
-      if (changed.has("updated_at") && conv.id !== activeId && !isSubAgentRow(nextConv)) {
+      needsRefetch ||= membershipChanged && filters.sidebar !== "children";
+      if (
+        orderTime(conv) !== orderTime(nextConv) &&
+        conv.id !== activeId &&
+        (filters.sidebar === "children"
+          ? nextConv.sidebar_updated_at != null
+          : !isSubAgentRow(nextConv))
+      ) {
         if (filters.searchQuery) needsRefetch = true;
         else if (!filters.sortBy) sortChanges.push({ previous: conv, next: nextConv });
       }
@@ -344,15 +366,15 @@ export function mergeItemsIntoPages(
       // Keep all continuation tokens untouched when the change could alter a boundary.
       const canReorder = sortChanges.every(
         ({ previous, next }) =>
-          Number.isFinite(next.updated_at) &&
+          Number.isFinite(orderTime(next)) &&
           (index === 0
             ? data.pageParams[0] == null
-            : previousTail && next.updated_at < previousTail.updated_at) &&
+            : previousTail && orderTime(next) < orderTime(previousTail)) &&
           (!page.has_more ||
-            (tail && previous.updated_at > tail.updated_at && next.updated_at > tail.updated_at)),
+            (tail && orderTime(previous) > orderTime(tail) && orderTime(next) > orderTime(tail))),
       );
       if (canReorder) {
-        const ordered = patchNewestFirst(nextData, activeId);
+        const ordered = patchNewestFirst(nextData, activeId, filters.sidebar);
         return {
           ...page,
           data: ordered,

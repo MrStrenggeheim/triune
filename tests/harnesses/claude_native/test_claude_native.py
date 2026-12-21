@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the native Claude Code terminal wrapper helpers."""
 
 from __future__ import annotations
@@ -3479,20 +3480,13 @@ async def test_fetch_resume_items_raises_when_5xx_persists_at_floor() -> None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status_code", [500, 429])
 @pytest.mark.parametrize("resume_copy", [False, True])
-async def test_resume_transcript_falls_back_to_local_file_when_history_unfetchable(
+async def test_resume_transcript_requests_retry_when_history_unfetchable(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     status_code: int,
     resume_copy: bool,
 ) -> None:
-    """
-    Server history unreachable + intact local transcript → resume from it.
-
-    When every page size fails, or throttling outlasts the 429 retries, a
-    previous run's local ``~/.claude/projects/<ws>/<sid>.jsonl`` still holds
-    the conversation; resuming from it beats silently launching a blank
-    session.
-    """
+    """Never use an unchecked local transcript after exhausting retries."""
     projects = tmp_path / "projects"
     monkeypatch.setattr(claude_native, "_CLAUDE_PROJECTS_DIR", projects)
     workspace = Path("/work/some-repo")
@@ -3512,18 +3506,16 @@ async def test_resume_transcript_falls_back_to_local_file_when_history_unfetchab
 
     transport = httpx.MockTransport(handler)
     async with httpx.AsyncClient(transport=transport, base_url="https://example.com") as client:
-        written = await claude_native._ensure_local_claude_resume_transcript(
-            client,
-            session_id="conv_abc",
-            external_session_id="sid123",
-            workspace=workspace,
-            resume_copy=resume_copy,
-        )
+        with pytest.raises(claude_native._ResumeHistoryUnavailableError, match="Retry"):
+            await claude_native._ensure_local_claude_resume_transcript(
+                client,
+                session_id="conv_abc",
+                external_session_id="sid123",
+                workspace=workspace,
+                resume_copy=resume_copy,
+            )
 
-    assert written == local
-    assert local.with_suffix(".omnigent-resume-copy").exists() == resume_copy
-    # The untouched local transcript is used as-is, never overwritten with
-    # partial server state.
+    assert not local.with_suffix(".omnigent-resume-copy").exists()
     assert local.read_text(encoding="utf-8") == '{"type":"user"}\n'
 
 

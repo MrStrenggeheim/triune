@@ -140,6 +140,9 @@ the header menu), and each place is a separate entry point.
   live updates even before it appears in the loaded sidebar pages.
 - `session-section-actions`: Sessions More provides a per-device Updated or Created order, Collapse all, and selection scoped to the session list.
   Verify the menu with mouse and keyboard in `tests/browser_ui/chat/test_session_section_actions.py`.
+- [Sidebar Updated order](../.holz/records/sidebar-recent-order.json) uses chat creation or its last completed visible final assistant answer and carries forward the existing order on migration.
+  Tool calls and streamed deltas keep rows steady within their group while status, badges and the selected grouping stay live.
+  The existing active-chat, rename, hover and drag holds still defer movement, and Created ordering, pins, manual order, the tree and search keep their behavior.
 - `view-options`: the session filter menu on the Sessions header, with Grouping
   (Default / Status / Harness / Created / Updated), Display (All / My / Shared / Archived), Ordering
   (Updated / Created) and Show (Updated / Environment / Repo / Branch) submenus,
@@ -769,6 +772,7 @@ plain `uv run pytest`, which starts a private server for the test.
   `tests/e2e_ui/sessions/test_canvas_creation.py::test_stale_canvas_creation_url_returns_to_its_board`;
   ordinary sessions still return to the new-session page in
   `tests/e2e_ui/sessions/test_canvas_creation.py::test_stale_regular_creation_url_returns_to_new_session`.
+- **Sidebar Updated order:** the [browser scenario](../.holz/records/render-sidebar-recent-order.json) checks live badges and stable row order during interleaved work, movement after a final-answer update, and continued Created ordering.
 - **`view-options`:**
   `tests/e2e_ui/sessions/test_sidebar_view_options.py::test_harness_grouping_persists_across_reload`
   (desktop and narrow-browser navigation),

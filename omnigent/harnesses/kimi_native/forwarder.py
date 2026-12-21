@@ -49,6 +49,8 @@ line count that keys stable response ids) is persisted in
 and each poll reads only the log's new tail.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import asyncio
@@ -61,6 +63,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from omnigent.harnesses.terminal_history import strip_history
 
 if TYPE_CHECKING:
     from omnigent.llms.context_window import ModelPricing
@@ -733,7 +737,7 @@ def _row_to_item(line_no: int, row: dict[str, object]) -> KimiWireItem | None:
         origin = row.get("origin")
         if isinstance(origin, dict) and origin.get("kind") != "user":
             return None
-        text = _input_text(row.get("input"))
+        text = strip_history(_input_text(row.get("input")))
         if not text:
             return None
         return KimiWireItem(

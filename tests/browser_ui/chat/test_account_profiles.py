@@ -189,6 +189,10 @@ def test_settings_manage_profiles_on_the_selected_personal_host(
     expect(sign_in).to_have_count(0)
     expect(accounts.get_by_text(RESEARCH["name"], exact=True)).to_be_visible()
     assert created == [{"name": RESEARCH["name"]}]
+    rows = accounts.get_by_role("listitem")
+    expect(rows).to_have_count(3)
+    heights = rows.evaluate_all("rows => rows.map(row => row.getBoundingClientRect().height)")
+    assert heights == pytest.approx([heights[0]] * len(heights), abs=1), heights
     accounts.scroll_into_view_if_needed()
     _capture(page, output_path, "settings-accounts")
 
@@ -241,12 +245,14 @@ def _open_usage(page: Page, touch: bool) -> Locator:
 
 
 def _dismiss_account_picker(page: Page, touch: bool, choice: Locator) -> None:
+    picker = page.get_by_test_id("new-chat-landing-agent-select")
     if not touch:
         choice.press("ArrowLeft")
-    page.keyboard.press("Escape")
-    expect(page.get_by_test_id("new-chat-landing-agent-select")).to_have_attribute(
-        "aria-expanded", "false"
-    )
+    for _ in range(2):
+        if picker.get_attribute("aria-expanded") != "true":
+            break
+        page.keyboard.press("Escape")
+    expect(picker).to_have_attribute("aria-expanded", "false")
     expect(page.get_by_test_id("new-chat-landing-accounts")).to_have_count(0)
 
 
@@ -312,6 +318,7 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
             _account_path(host_id, target_harness),
             {"accounts": inventories[host_id, target_harness]},
         )
+    contract.json(_account_path(other_host, other_harness), {"accounts": []})
     for host_id in (first.host_id, other_host):
         filesystem = f"/v1/hosts/{host_id}/filesystem"
         for path in (filesystem, f"{filesystem}/workspace"):
@@ -518,6 +525,7 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
     expect(review_star).to_have_attribute("aria-pressed", "true")
 
     page.goto(first.url)
+    expect(page.get_by_text("Answer from Chat A", exact=True)).to_be_visible()
     usage = _open_usage(page, touch)
     account = usage.get_by_role("combobox", name="Account", exact=True)
     expect(account).to_have_text(RESEARCH["name"])
@@ -537,12 +545,16 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
     _capture(page, output_path, "usage-default")
 
     page.goto(second.url)
+    expect(page.get_by_text("Answer from Chat B", exact=True)).to_be_visible()
     usage = _open_usage(page, touch)
     expect(usage.get_by_role("combobox", name="Account", exact=True)).to_have_text(override_name)
     expect(usage.get_by_text(f"{percentages[override_id]}% used", exact=True)).to_be_visible()
     page.goto(first.url)
     usage = _open_usage(page, touch)
     expect(usage.get_by_role("combobox", name="Account", exact=True)).to_have_text("Default")
+    expect(page.get_by_text("Answer from Chat A", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", name="Conversation not found", exact=True)).to_have_count(0)
+    _capture(page, output_path, "usage-resumed-chat")
     assert len(launches) == 2
     assert switches == [
         (first.session_id, {"harness_account_id": REVIEW["id"]}),
