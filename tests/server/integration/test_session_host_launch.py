@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Integration tests for the inline host-launch path of ``POST /v1/sessions``.
 
 This is the path the Web UI's New Chat wizard actually hits: the
@@ -519,6 +520,7 @@ async def test_inline_launch_stamps_terminal_view_label_for_custom_native_harnes
     harness: str,
 ) -> None:
     """Custom native agents expose their terminal at creation and after reload."""
+    roots = ["/tmp/shared", "/tmp/assets"] if harness in ("claude-native", "codex-native") else []
     comm = await _connect_host(app)
     agent = await create_test_agent(
         client,
@@ -533,6 +535,7 @@ async def test_inline_launch_stamps_terminal_view_label_for_custom_native_harnes
             "agent_id": agent["id"],
             "host_id": _HOST_ID,
             "workspace": _WORKSPACE,
+            "additional_workspace_roots": roots,
             "labels": {"env": "test"},
         },
     )
@@ -546,6 +549,8 @@ async def test_inline_launch_stamps_terminal_view_label_for_custom_native_harnes
     conv = store.get_conversation(body["id"])
     assert conv is not None
     assert conv.labels == expected_labels
+    if roots:
+        assert conv.terminal_launch_args[-4:] == ["--add-dir", roots[0], "--add-dir", roots[1]]
 
     listed = await client.get("/v1/sessions")
     assert listed.status_code == 200

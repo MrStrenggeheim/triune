@@ -1,3 +1,4 @@
+# Modified for Triune.
 """The scheduled-task fire path — the real ``on_fire`` the scheduler invokes.
 
 When :class:`~omnigent.server.scheduled.scheduler.ScheduledTaskScheduler` decides
@@ -55,13 +56,13 @@ import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from enum import Enum
-from typing import Any
+from typing import Any, Literal
 
 from starlette.datastructures import Headers
 
 from omnigent.db.account_authority import account_authority_scope
 from omnigent.db.db_models import workspace_scope
-from omnigent.entities import Conversation, ScheduledTask
+from omnigent.entities import Conversation, ScheduledTask, ScheduledTaskRun
 from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.mcp_selection import mcp_selection_revision
 from omnigent.release_admission import start_admitted_task
@@ -69,11 +70,14 @@ from omnigent.server.auth import LEVEL_OWNER, LEVEL_READ, RESERVED_USER_LOCAL, R
 from omnigent.server.bundles import agent_for_user
 from omnigent.server.host_registry import host_owner_scope
 from omnigent.server.routes._session_create_validation import (
+    validate_additional_workspace_roots,
     validate_existing_host_workspace,
     validate_session_agent,
     validate_session_model_metadata,
     validate_session_permission_mode,
+    workspace_launch_args,
 )
+from omnigent.server.scheduled.dispatch_scheduler import ScheduledTaskDispatchHooks, StartupLease
 from omnigent.server.schemas import SessionEventInput
 from omnigent.stores.conversation_store import SCHEDULED_TASK_ORIGIN_LABEL_KEY
 
@@ -163,6 +167,8 @@ class FireDeps:
     # ``app.state``, read per fire for the default-public-sessions policy.
     # ``None`` (tests, embedders) leaves every fired session private.
     app_state: Any | None = None
+    project_store: Any | None = None
+    lease: StartupLease | None = None
 
 
 @dataclass
@@ -189,6 +195,50 @@ def _prompt_event(prompt: str) -> SessionEventInput:
         type="message",
         data={"role": "user", "content": [{"type": "input_text", "text": prompt}]},
     )
+
+
+def build_dispatch_hooks(deps: FireDeps, poll_seconds: float) -> ScheduledTaskDispatchHooks:
+    """Share authorization and session creation with timers, then hand off durably."""
+
+    async def on_fire(task: ScheduledTask, lease: StartupLease) -> None:
+        run = lease.run
+        if run.trigger_key and run.trigger_key.startswith("schedule:"):
+            grace = max(poll_seconds * 2, task.catch_up_seconds or 0)
+            if (run.fired_at or 0) - run.scheduled_at > grace:
+                await lease.finish("skipped", error_code="missed_window")
+                return
+        claimed = replace(deps, lease=lease)
+        dispatch = _FireDispatch(
+            connected=_make_managed_sandbox_dispatch(claimed),
+            connected_preflight=_make_connected_host_preflight(claimed),
+            managed=_make_managed_sandbox_dispatch(claimed),
+        )
+        with (
+            account_authority_scope(task.user_id, task.account_generation),
+            host_owner_scope(task.user_id, task.account_generation),
+        ):
+            await _run_fire_for_task(claimed, task, dispatch, run.scheduled_at)
+
+    async def recover(run: ScheduledTaskRun) -> Literal["running", "failed"] | None:
+        from omnigent.server.startup_inputs import initial_input_id
+
+        if not run.conversation_id:
+            return "failed"
+        store = deps.conversation_store
+        session_id = run.conversation_id
+        conv = await asyncio.to_thread(store.get_conversation, session_id)
+        if conv is None:
+            return "failed"
+        item = await asyncio.to_thread(store.get_item, session_id, initial_input_id(session_id))
+        if item is None or item.status == "failed":
+            return "failed"
+        if not conv.host_id:
+            return None
+        # A committed prompt and host binding are sufficient for the host worker.
+        # Recovery never enqueues again, even when a native receipt is pending.
+        return "running"
+
+    return ScheduledTaskDispatchHooks(on_fire=on_fire, on_expired=recover)
 
 
 def build_on_fire(
@@ -411,13 +461,12 @@ async def _run_fire_for_task(
                 task.id,
                 task.execution_target,
             )
-            await asyncio.to_thread(
-                _record_run_sync,
+            await _record_run(
                 deps,
                 task,
                 None,
                 scheduled_at,
-                "skipped",
+                status="skipped",
                 error=f"execution_target {task.execution_target!r} not supported yet",
                 error_code="unsupported_target",
             )
@@ -496,6 +545,8 @@ async def _run_fire_for_task(
 
         try:
             effective = await _own_task_agent(deps, effective)
+            if deps.lease:
+                await deps.lease.check()
             conv = await _create_session(deps, effective)
         except Exception:
             _logger.exception("scheduled fire: failed to create session for task %s", task.id)
@@ -510,7 +561,16 @@ async def _run_fire_for_task(
             )
             return
 
-        await _attach_cost_budget(deps, task, conv.id)
+        if deps.lease:
+            await deps.lease.attach_session(conv.id)
+        try:
+            await _attach_cost_budget(deps, task, conv.id)
+        except Exception:
+            _logger.exception("Could not enforce the budget for run %s", conv.id)
+            await _record_run(
+                deps, task, conv.id, scheduled_at, status="failed", error_code="budget_unavailable"
+            )
+            return
 
         try:
             await _grant_owner(deps, effective, conv.id)
@@ -545,8 +605,15 @@ async def _run_fire_for_task(
             )
 
         try:
+            if deps.lease:
+                if managed:
+                    await _bind_claimed_sandbox(deps, conv, effective, deps.lease)
+                await deps.lease.check()
             await dispatch(conv, effective)
         except Exception:
+            if deps.lease:
+                # The input may already be durable. Recovery checks its receipt.
+                raise
             # The session + grant are already persisted and owner-visible, so a
             # launch/dispatch failure still records a run — just a failed one.
             _logger.exception(
@@ -584,6 +651,8 @@ async def _run_fire_for_task(
                 return
         _logger.info("scheduled fire: task %s fired session %s", task.id, conv.id)
     except Exception:
+        if deps.lease:
+            raise
         _logger.exception("scheduled fire: task %s failed", task.id)
 
 
@@ -890,7 +959,10 @@ async def _create_session(deps: FireDeps, task: ScheduledTask) -> Conversation:
         title=task.name,
         host_id=task.host_id,
         workspace=task.workspace,
-        terminal_launch_args=await _permission_mode_launch_args(deps, task),
+        terminal_launch_args=workspace_launch_args(
+            await _permission_mode_launch_args(deps, task), list(task.additional_workspace_roots)
+        ),
+        project_id=task.project_id,
         labels={SCHEDULED_TASK_ORIGIN_LABEL_KEY: task.id},
     )
     reasoning_effort = task.reasoning_effort
@@ -924,10 +996,14 @@ _COST_BUDGET_POLICY_NAME = "__scheduled_task_cost_budget"
 async def _attach_cost_budget(deps: FireDeps, task: ScheduledTask, conversation_id: str) -> None:
     """Attach a cost_budget policy to a session spawned by a scheduled task.
 
-    Non-fatal: a failure logs a warning but does not fail the fire — an
-    uncapped session is better than a dead run.
+    A claimed task never starts without its requested budget.
+    Legacy timers retain their warning-only behavior.
     """
-    if task.max_cost_usd is None or deps.policy_store is None:
+    if task.max_cost_usd is None:
+        return
+    if deps.policy_store is None:
+        if deps.lease:
+            raise RuntimeError("The scheduled budget requires a policy store")
         return
     try:
         await asyncio.to_thread(
@@ -941,6 +1017,8 @@ async def _attach_cost_budget(deps: FireDeps, task: ScheduledTask, conversation_
             enabled=True,
         )
     except Exception:
+        if deps.lease:
+            raise
         _logger.warning(
             "scheduled fire: failed to attach cost budget for task %s (session %s)",
             task.id,
@@ -1002,6 +1080,11 @@ async def _record_run(
     error_code: str | None = None,
 ) -> None:
     """Stamp last_run_* on the task and write a scheduled_task_runs row."""
+    if deps.lease:
+        await deps.lease.finish(
+            status, conversation_id=conversation_id, error=error, error_code=error_code
+        )
+        return
     await asyncio.to_thread(
         _record_run_sync,
         deps,
@@ -1073,7 +1156,7 @@ async def _validate_fire_session_inputs(
                     "scheduled tasks connected-host execution requires host_id and workspace",
                     "missing_execution_input",
                 )
-            await validate_existing_host_workspace(
+            canonical = await validate_existing_host_workspace(
                 user_id=owner,
                 host_id=task.host_id,
                 workspace=task.workspace,
@@ -1082,6 +1165,38 @@ async def _validate_fire_session_inputs(
                 host_store=deps.host_store,
                 host_registry=deps.host_registry,
             )
+            if deps.lease and canonical != task.workspace:
+                return (
+                    "Workspace path changed since this automation was saved",
+                    "workspace_changed",
+                )
+        if task.project_id:
+            project = (
+                await asyncio.to_thread(deps.project_store.get, task.project_id, user_id=owner)
+                if deps.project_store
+                else None
+            )
+            if project is None or project.archived:
+                return "Project is unavailable", "project_unavailable"
+        if task.additional_workspace_roots:
+            from omnigent.server.routes._sessions.orchestration import _create_resolved_harness
+
+            harness = await asyncio.to_thread(
+                _create_resolved_harness, agent, None, deps.agent_cache
+            )
+            roots = await validate_additional_workspace_roots(
+                list(task.additional_workspace_roots),
+                user_id=owner,
+                host_id=task.host_id,
+                workspace=task.workspace,
+                agent=agent,
+                agent_cache=deps.agent_cache,
+                host_store=deps.host_store,
+                host_registry=deps.host_registry,
+                harness=harness,
+            )
+            if tuple(roots) != task.additional_workspace_roots:
+                return "An additional workspace directory changed", "workspace_changed"
     except OmnigentError as exc:
         return exc.message, exc.code
     except Exception:
@@ -1248,6 +1363,44 @@ def _make_connected_host_dispatch(deps: FireDeps) -> LaunchDispatch:
     return _dispatch
 
 
+async def _bind_claimed_sandbox(
+    deps: FireDeps,
+    conv: Conversation,
+    task: ScheduledTask,
+    lease: StartupLease,
+) -> None:
+    """Provision under the lease. A partial launch must never queue an unbound prompt."""
+    from omnigent.server.routes.sessions import _run_managed_launch
+
+    if deps.managed_launches is None or deps.sandbox_config is None or deps.host_store is None:
+        raise RuntimeError("Managed sandboxes are not configured")
+    await lease.check()
+    deps.managed_launches.begin(conv.id)
+    await _run_managed_launch(
+        session_id=conv.id,
+        owner=task.user_id or RESERVED_USER_LOCAL,
+        sandbox_config=deps.sandbox_config,
+        repos=(),
+        tracker=deps.managed_launches,
+        conversation_store=deps.conversation_store,
+        host_store=deps.host_store,
+        host_registry=deps.host_registry,
+        tunnel_registry=deps.tunnel_registry,
+        agent_store=deps.agent_store,
+        agent_id=task.agent_id,
+        host_id=lease.run.host_id,
+    )
+    launch = deps.managed_launches.get(conv.id)
+    bound = await asyncio.to_thread(deps.conversation_store.get_conversation, conv.id)
+    if (
+        (launch and launch.error)
+        or not bound
+        or not bound.host_id
+        or bound.host_id != lease.run.host_id
+    ):
+        raise RuntimeError("Managed host binding failed")
+
+
 def _make_managed_sandbox_dispatch(deps: FireDeps) -> LaunchDispatch:
     """Build the managed-sandbox seam that saves the task's prompt in the session.
 
@@ -1269,6 +1422,11 @@ def _make_managed_sandbox_dispatch(deps: FireDeps) -> LaunchDispatch:
             user_id=task.user_id or RESERVED_USER_LOCAL,
             headers=Headers({BACKGROUND_SESSION_TITLES_HEADER: "on"}),
         )
+        if deps.lease:
+            from omnigent.server.startup_inputs import wake_startup_worker
+
+            if host_id := conv.host_id or deps.lease.run.host_id:
+                wake_startup_worker(host_id)
 
     return _dispatch
 

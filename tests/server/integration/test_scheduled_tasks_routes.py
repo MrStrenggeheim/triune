@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Integration tests for the scheduled-tasks CRUD routes.
 
 Uses a real ``SqlAlchemyScheduledTaskStore`` + ``SqlAlchemyPermissionStore`` so
@@ -88,7 +89,7 @@ def auth_app(
         server_config={"scheduled_task_scheduler": {"startup_retry_seconds": 0.01}},
         scheduled_task_dispatch=(
             ScheduledTaskDispatchHooks(AsyncMock(), AsyncMock(return_value=None))
-            if persistent
+            if persistent is True
             else None
         ),
     )
@@ -229,6 +230,56 @@ async def test_create_lists_and_gets(auth_client: httpx.AsyncClient, db_uri: str
     got = await auth_client.get(f"/v1/scheduled-tasks/{task_id}", headers=_headers())
     assert got.status_code == 200
     assert got.json()["id"] == task_id
+
+
+@pytest.mark.parametrize("auth_app", ["builtin"], indirect=True)
+async def test_durable_manual_handoff_and_recovery(auth_client, auth_app, db_uri, monkeypatch):
+    import asyncio
+
+    from omnigent.server.routes import _session_create_validation as validation
+    from omnigent.server.scheduled import fire
+    from omnigent.server.startup_inputs import initial_input_id
+
+    monkeypatch.setattr(
+        fire,
+        "validate_existing_host_workspace",
+        scheduled_tasks_routes.validate_existing_host_workspace,
+    )
+    monkeypatch.setattr(
+        validation,
+        "validate_existing_host_workspace",
+        scheduled_tasks_routes.validate_existing_host_workspace,
+    )
+    monkeypatch.setattr(auth_app.state.host_registry, "get", lambda host_id: object())
+    scheduler = auth_app.state.scheduled_task_scheduler
+    store = SqlAlchemyScheduledTaskStore(db_uri)
+    conversations = SqlAlchemyConversationStore(db_uri)
+    created = await auth_client.post(
+        "/v1/scheduled-tasks",
+        headers=_headers(),
+        json=_create_body(catch_up_seconds=3600, additional_workspace_roots=["/shared"]),
+    )
+    assert created.status_code == 200, created.text
+    task = store.get(created.json()["id"])
+    url = f"/v1/scheduled-tasks/{task.id}/run"
+    headers = {**_headers(), "Idempotency-Key": "once"}
+    assert (await auth_client.post(url, headers=headers)).status_code == 202
+    await asyncio.gather(*list(scheduler._startups.values()))
+    assert (await auth_client.post(url, headers=headers)).status_code == 202
+    assert (await auth_client.post(url, headers=_headers())).status_code == 409
+    [run], _ = store.list_runs(task.id)
+    assert run.status == "running", run
+    assert store.get(task.id).next_run_at == task.next_run_at
+    assert task.catch_up_seconds == 3600
+    conv = conversations.get_conversation(run.conversation_id)
+    assert conv.host_id == task.host_id
+    assert conv.terminal_launch_args[-2:] == ["--add-dir", "/shared"]
+    assert [item.id for item in conversations.list_pending_inputs(conv.id)] == [
+        initial_input_id(conv.id)
+    ]
+    assert await scheduler._on_expired(run) == "running"
+    assert await scheduler._on_expired(run) == "running"
+    assert len(conversations.list_pending_inputs(conv.id)) == 1
 
 
 async def test_create_no_workspace_task_persists_null_host_and_workspace(

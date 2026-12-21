@@ -1582,6 +1582,8 @@ class SqlScheduledTask(OmnigentBase):
     """
 
     __tablename__ = "scheduled_tasks"
+    additional_workspace_roots: Mapped[str | None] = mapped_column(Text, nullable=True)
+    catch_up_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
     account_generation: Mapped[str | None] = mapped_column(String(32), nullable=True)
     next_run_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     project_id: Mapped[str | None] = mapped_column(Uuid16, nullable=True)

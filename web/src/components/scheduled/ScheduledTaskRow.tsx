@@ -102,6 +102,7 @@ export function ScheduledTaskRow({
           data-testid="task-schedule-line"
         >
           {scheduleSummary}
+          {task.lastRunStatus && <span> · Last run {task.lastRunStatus}</span>}
           {nextRun && (
             <>
               {" · "}

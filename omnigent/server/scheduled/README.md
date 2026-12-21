@@ -38,10 +38,33 @@ flowchart TD
     N --> O["Record outcome, or check again on a later sweep"]
 ```
 
-After downtime, an overdue task runs once and then moves to its next future time.
-For example, an hourly task due at 9 AM runs once when the server returns at
-12:30 PM, then again at 1 PM. Missed hours are not replayed. A task with no saved
-`next_run_at` starts with its next future occurrence instead.
+## Triune execution
+
+The built-in executor handles both manual and recurring requests through one claim and lease path.
+Existing tasks keep their saved agents, schedules and workspace settings.
+The editor uses project preferences or the global agent default to suggest a new binding.
+Saving pins that choice.
+At each start the executor checks account generation, project membership, host ownership and workspace boundaries.
+The agent receives its prompt through the same durable startup queue as an interactive session.
+
+- A manual request accepts an optional `Idempotency-Key` scoped to the task.
+  Retry with the same key to reuse a claim without advancing the schedule.
+- A new scheduled occurrence during an active run is recorded as skipped with code `overlap`.
+  A competing manual request receives a conflict.
+- Without a saved cursor, the scheduler starts at the next future occurrence.
+  With an overdue cursor, the executor skips stale work by default after two poll intervals.
+  The editor can allow one catch-up within an hour or a day.
+  The API accepts `catch_up_seconds` from 60 through 604800, or null to reset the choice.
+  A stale occurrence records `missed_window` and advances to the next future time.
+- For a connected Codex or Claude Code session, the API can specify up to nine distinct additional directories through `additional_workspace_roots`.
+  The host validates each canonical path against the agent boundary before it becomes a native `--add-dir` option.
+  These options add working directories and do not impose an operating-system sandbox.
+
+Recovery checks the attached conversation, stable first-input receipt and persisted host binding.
+An interrupted startup without an input fails.
+An uncertain delivery stays with the host worker and is never resubmitted by the scheduler.
+An early terminal event can complete an attached startup before its lease finishes.
+An external side effect still requires idempotence in the destination service.
 
 Creating a task or editing its schedule, time zone, or state updates `next_run_at`.
 Editing its prompt does not. Recurrence intervals keep their creation-date
@@ -173,14 +196,11 @@ Invalid settings fail startup when the flag is on. With the flag off, only
 ## Switching schedulers
 
 Set `OMNIGENT_FEATURES=automations_v2` and restart all scheduler replicas together.
-The application requires a compatible store and execution/recovery callbacks.
-Built-in entrypoints, including the CLI and Docker server, do not yet supply these
-callbacks, so enabling the flag there fails startup. A deployment wrapper must
-pass them to `create_app()` before enabling the flag.
-The legacy Run now path still uses a local overlap guard, so it must join the
-claimed-run path before rollout. The executor integration must also handle a
-session that finishes while its run still says `starting`; the current recovery
-callback can only return `running`, `failed`, or an uncertain outcome.
+Apply migration `ab5b6c7d8e9f` first and drain legacy timers before switching.
+The CLI uses built-in dispatch hooks with the scheduled task store.
+Wrappers can supply their own callbacks through `create_app()`.
+Keep the schema when reverting the flag.
+Schema downgrade refuses outstanding leases or saved catch-up and directory preferences.
 
 To switch back, stop new startups and let existing ones finish or recover. Then
 set `OMNIGENT_FEATURES=-automations_v2` and restart all replicas. Legacy startup

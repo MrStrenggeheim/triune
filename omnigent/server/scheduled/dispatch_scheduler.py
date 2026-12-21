@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Database polling, startup leases, and recovery; see README.md for callback contracts."""
 
 from __future__ import annotations
@@ -325,6 +326,7 @@ class PersistentTaskScheduler:
         batch_size: int = DEFAULT_SCHEDULER_CONFIG.batch_size,
         max_startups: int = DEFAULT_SCHEDULER_CONFIG.max_startups,
         recovery_seconds: float = DEFAULT_SCHEDULER_CONFIG.recovery_seconds,
+        skip_overlap: bool = False,
     ) -> None:
         config = ScheduledTaskSchedulerConfig(
             poll_seconds=poll_seconds,
@@ -347,6 +349,7 @@ class PersistentTaskScheduler:
         self._batch_size = config.batch_size
         self._max_startups = config.max_startups
         self._recovery_seconds = config.recovery_seconds
+        self._skip_overlap = skip_overlap
         self._loop: asyncio.Task[None] | None = None
         self._recovery: asyncio.Task[None] | None = None
         self._startups: dict[tuple[int, str], asyncio.Task[None]] = {}
@@ -579,6 +582,39 @@ class PersistentTaskScheduler:
             lambda done: _log_safely(lambda: _log_late_recovery_failure(run, done))
         )
 
+    def _start_claim(self, task: ScheduledTask, run: ScheduledTaskRun) -> None:
+        if self._stopped:
+            return
+        key = (run.workspace_id, run.id)
+        startup = asyncio.create_task(self._execute(task, run))
+        self._startups[key] = startup
+        startup.add_done_callback(lambda _: self._startups.pop(key, None))
+
+    @defer_during_update(False)
+    async def run_now(self, task: ScheduledTask, request_id: str) -> bool:
+        """Claim a manual request once, even on a paused or completed schedule."""
+        key = f"manual:{request_id}"
+        host_id = occurrence_host_id(task, key)
+        async with self._poll_lock:
+            if self._stopped or len(self._startups) >= self._max_startups:
+                return False
+            if not await self._owns_host(task.workspace_id, host_id):
+                return False
+            claim = await asyncio.to_thread(
+                self._store.claim_manual_run,
+                task,
+                trigger_key=key,
+                now=int(self._now()),
+                host_id=host_id,
+                lease_seconds=self._lease_seconds,
+            )
+            if claim is None:
+                return False
+            run, start = claim
+            if start:
+                self._start_claim(task, run)
+            return True
+
     async def _claim_due(self) -> None:
         cutoff = int(self._now())
         cursor: DispatchCursor | None = None
@@ -611,6 +647,7 @@ class PersistentTaskScheduler:
                             next_run_at=next_run,
                             host_id=host_id,
                             lease_seconds=self._lease_seconds,
+                            skip_overlap=self._skip_overlap,
                         )
                     if run is None:
                         _log_event(
@@ -629,13 +666,7 @@ class PersistentTaskScheduler:
                         )
                     else:
                         # Start first so a failing claim log cannot keep the run from starting.
-                        if not self._stopped:
-                            key = (run.workspace_id, run.id)
-                            startup = asyncio.create_task(self._execute(task, run))
-                            self._startups[key] = startup
-                            startup.add_done_callback(
-                                lambda _, key=key: self._startups.pop(key, None)
-                            )
+                        self._start_claim(task, run)
                         _log_event(
                             _logger.info,
                             "Claimed scheduled run %s for task %s",

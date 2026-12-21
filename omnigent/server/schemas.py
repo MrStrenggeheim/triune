@@ -1739,6 +1739,7 @@ class _SessionCreateRequestBase(BaseModel):
     sandbox_provider: str | None = None
     workspace: str | None = None
     workspaces: list[str] | None = None
+    additional_workspace_roots: list[str] = Field(default_factory=list, max_length=9)
     git: SessionGitOptions | None = None
     terminal_launch_args: list[str] | None = None
     model_override: str | None = None

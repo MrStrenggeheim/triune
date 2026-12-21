@@ -66,6 +66,68 @@ def automations_contract(
 
 
 @pytest.mark.parametrize("width", [1440, 390])
+def test_automation_project_and_missed_run_choices(
+    page: Page,
+    automations_contract: WorkspaceJourney,
+    browser_contract: BrowserContract,
+    output_path: str,
+    browser_errors: list[str],
+    width: int,
+) -> None:
+    page.set_viewport_size({"width": width, "height": 900})
+    chat = automations_contract.chats[0]
+    browser_contract.json(
+        "/v1/info",
+        {
+            "features": {"automations_v2": True},
+            "single_user": True,
+            "accounts_enabled": False,
+            "needs_setup": False,
+            "sharing_mode": "off",
+            "sandbox_providers": [],
+            "enabled_connections": [],
+        },
+    )
+    browser_contract.json(
+        "/v1/projects",
+        list_payload(
+            [
+                {
+                    "id": name,
+                    "name": name,
+                    "config": {
+                        "agent_id": chat.agent_id,
+                        "host_id": chat.host_id,
+                        "workspace": f"/{name}",
+                    },
+                }
+                for name in ("Research", "Writing")
+            ]
+        ),
+    )
+    page.goto(f"{browser_contract.base_url}/tasks")
+    page.get_by_test_id("new-task-button").click()
+    dialog = page.get_by_test_id("create-scheduled-task-dialog")
+    project = dialog.locator("#task-project")
+    missed = dialog.locator("#task-missed")
+    expect(missed).to_contain_text("Skip missed runs")
+    for name in ("Research", "Writing"):
+        project.click()
+        page.get_by_role("option", name=name, exact=True).click()
+        expect(dialog.get_by_test_id("task-workspace-browse")).to_contain_text(f"/{name}")
+    page.screenshot(path=str(Path(output_path) / f"project-{width}.png"))
+    missed.click()
+    page.screenshot(path=str(Path(output_path) / f"window-{width}.png"))
+    page.get_by_role("option", name="Run once if less than an hour late").click()
+    expect(missed).to_contain_text("an hour")
+    project.click()
+    page.get_by_role("option", name="No project", exact=True).click()
+    expect(dialog.get_by_test_id("task-workspace-browse")).to_have_count(0)
+    assert dialog.evaluate("node => node.scrollWidth <= node.clientWidth")
+    assert browser_errors == []
+
+
+@pytest.mark.parametrize("width", [1440, 390])
 @pytest.mark.parametrize("entry", ["dock", "route"])
 def test_automations_load_only_on_first_use(
     page: Page,
