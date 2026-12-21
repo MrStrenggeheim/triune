@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -14,10 +15,10 @@ function renderTabs(props: { componentId?: string; onValueChange?: (v: string) =
     <Tabs defaultValue="local" {...props}>
       <TabsList>
         <TabsTrigger value="local">Local</TabsTrigger>
-        <TabsTrigger value="lakebox">Lakebox</TabsTrigger>
+        <TabsTrigger value="modal">Modal</TabsTrigger>
       </TabsList>
       <TabsContent value="local">local</TabsContent>
-      <TabsContent value="lakebox">lakebox</TabsContent>
+      <TabsContent value="modal">modal</TabsContent>
     </Tabs>,
   );
 }
@@ -28,20 +29,20 @@ describe("Tabs analytics (componentId)", () => {
     const analytics = vi.fn();
     setOmnigentHostConfig({ analytics });
     const onValueChange = vi.fn();
-    renderTabs({ componentId: "new_chat.host_tabs", onValueChange });
+    renderTabs({ componentId: "test.tabs", onValueChange });
     // Radix Tabs (automatic activation) selects on focus; jsdom's synthetic
     // click doesn't move focus, so drive both.
-    const tab = screen.getByRole("tab", { name: "Lakebox" });
+    const tab = screen.getByRole("tab", { name: "Modal" });
     fireEvent.focus(tab);
     fireEvent.click(tab);
     // Tab values are a bounded set, so the value is forwarded.
     expect(analytics).toHaveBeenCalledExactlyOnceWith({
       type: "value_change",
-      componentId: "new_chat.host_tabs",
+      componentId: "test.tabs",
       componentKind: "tabs",
-      value: "lakebox",
+      value: "modal",
     });
-    expect(onValueChange).toHaveBeenCalledExactlyOnceWith("lakebox");
+    expect(onValueChange).toHaveBeenCalledExactlyOnceWith("modal");
   });
 
   // TRIUNE-FULL-AUDIT-e2bcb53976943f
@@ -49,7 +50,7 @@ describe("Tabs analytics (componentId)", () => {
     const analytics = vi.fn();
     setOmnigentHostConfig({ analytics });
     renderTabs({});
-    const tab = screen.getByRole("tab", { name: "Lakebox" });
+    const tab = screen.getByRole("tab", { name: "Modal" });
     fireEvent.focus(tab);
     fireEvent.click(tab);
     expect(analytics).not.toHaveBeenCalled();

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Sandbox model previews use the configured provider before a host exists."""
 
 from __future__ import annotations
@@ -155,7 +156,6 @@ async def _drive(
             info = json.loads(_managed_info_body())
             info.update(
                 sandbox_provider="agent_sandbox",
-                databricks_features=needs_connection,
                 sandbox_provider_capabilities={"agent_sandbox": {"inference_models": True}},
             )
             await page.route("**/v1/info", lambda route: route.fulfill(json=info))

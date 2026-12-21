@@ -1,25 +1,25 @@
 # Release feature flags
 
-Omnigent release features are deployment-wide, temporary rollout switches. They
-are not authorization controls or user preferences.
+Triune uses temporary, deployment-wide switches for feature rollouts.
+Authorization and user preferences apply separately.
 
 ## Configuration
 
-Set the comma-separated `OMNIGENT_FEATURES` environment variable and restart or
-redeploy the server:
+Set the comma-separated `OMNIGENT_FEATURES` environment variable and restart or redeploy the server.
+This example enables harness installation and disables automatic import review.
 
 ```bash
-OMNIGENT_FEATURES=usage_page,harness_install
+OMNIGENT_FEATURES=harness_install,-import_review
 ```
 
-Unset or empty uses the defaults below. A name enables a feature; `-name`
-disables it. Explicit disables win regardless of order, so appending
-`-claude_osc_status` is a kill switch even if `claude_osc_status` is also present.
+Preview and production use the same source defaults for every omitted feature.
+A name enables a feature and `-name` disables it.
+Explicit disables win regardless of order.
 Unknown names, including unknown negative overrides, fail startup.
-The former `OMNIGENT_HARNESS_INSTALL_ENABLED` switch is rejected with a
-migration hint; use `OMNIGENT_FEATURES=harness_install` instead. The server resolves the set once at startup and publishes frontend-visible
-values in `GET /v1/info` under `features`. Users must reload the web app after a
-flag change because server capabilities are cached at page boot.
+Remove retired keys from server and host overrides before upgrading.
+Replace the former `OMNIGENT_HARNESS_INSTALL_ENABLED` switch with `OMNIGENT_FEATURES=harness_install` to enable installation.
+The server resolves the set once at startup and publishes frontend-visible values in `GET /v1/info` under `features`.
+Reload the web app after a flag change because it caches server capabilities at page boot.
 
 `omnigent/server/feature_flags.py` is the source of truth for known keys and
 lifecycle metadata.
@@ -29,11 +29,15 @@ lifecycle metadata.
 | Key | Default | Owner | Review by | Purpose |
 | --- | --- | --- | --- | --- |
 | `automations_v2` | Off | Server | 0.20.0 | Shared backend/UI rollout for automation improvements: scheduling, run management, execution targets and UI. Currently selects the DB scheduler instead of per-task timers and is exposed to the frontend. Requires claimed-run fire/recovery hooks and a transactional store; coordinated restart and startup draining are required when switching schedulers. See the [scheduler integration contract](../omnigent/server/scheduled/README.md). |
-| `usage_page` | Off | Web | 0.11.0 | Exposes the web Usage route, sidebar navigation, timeline, and cost breakdown details. The existing `GET /v1/usage` CLI API remains available while off. |
+| `usage_page` | On | Web | 0.11.0 | Shows the Usage dashboard and sidebar link while leaving `GET /v1/usage` available independently. |
 | `harness_install` | Off | Onboarding | 0.11.0 | Allows the web UI to install or configure supported harnesses on a connected host. |
-| `canvas` | Off | Web | 0.15.0 | Exposes the web Canvas route (`/canvas`) and its sidebar navigation: top-level sessions as draggable cards, one canvas per project. |
-| `custom_agents_settings_ui` | Off | Web | 0.18.0 | Exposes Custom agents settings when the server also advertises `agent_install`. |
-| `sidebar_grouping_ui` | Off | Web | 0.19.0 | Adds Grouping, Ordering and Show options to the sidebar filter menu, moves that menu to the Projects header, splits Shared sessions into their own section, lets a Status or Updated grouping replace the Projects, Shared and Sessions sections, and expands the session tooltip with Repo, PR and Created by. |
+| `canvas` | On | Web | 0.15.0 | Shows the Canvas sidebar link and `/canvas` routes for draggable session cards. |
+| `custom_agents_settings_ui` | On | Web | 0.18.0 | Shows Custom agents in the sidebar and Settings when the server also advertises `agent_install`. |
+| `sidebar_grouping_ui` | On | Web | 0.19.0 | Adds Grouping, Ordering and Show options, a Shared section and expanded session details. |
+| `splittable_terminal_view_ui` | On | Web | 0.22.0 | Enables shell panes in the main agent terminal for desktop session owners. |
+| `import_review` | On | Onboarding | 0.18.0 | Allows requested reviews and opens review automatically for an online host with nonempty inventory that this device has yet to review. |
+| `workspace_content_search` | On | Web | 0.20.0 | Enables workspace content search and replacement through the runner or host. |
+| `session_orchestration` | On | Server | 0.22.0 | Enables private owner messaging and independent workers without exposing the flag in `/v1/info`. |
 | `claude_osc_status` | On | Runner | 0.20.0 | Uses Claude OSC 7501 reports for working status, with legacy file/pane fallback. Set on the host/runner; applies to newly launched Claude-native terminals after restart. Not exposed in `/v1/info`. |
 
 At the review release, each flag must be removed by making the feature

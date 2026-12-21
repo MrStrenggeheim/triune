@@ -3,9 +3,7 @@
 ``triune sandbox …`` bootstraps a Triune host inside a sandbox
 from one of the registered providers (``--provider``) so that sessions
 on it are reachable from the server-hosted UI, TUI, and ``omnigent
-resume``. Provider availability is build-dependent — the Databricks
-Lakebox launcher ships only internally — so cli.py registers this group
-only when at least one provider is available.
+resume``. The CLI registers this group when at least one provider is available.
 
 The provider-agnostic step implementations live in
 :mod:`omnigent.onboarding.sandboxes`.
@@ -204,9 +202,6 @@ def sandbox() -> None:
     "--sandbox-id",
     "sandbox_id",
     default=None,
-    # Lakebox-flow option (re-ship code into a long-lived sandbox, dodging
-    # its slow provisioning + per-sandbox OAuth dance) — hidden from --help
-    # pending removal. Disposable-sandbox providers just create a new one.
     hidden=True,
     help="Attach to an existing sandbox by id (skip provisioning).",
 )
@@ -220,13 +215,7 @@ def sandbox() -> None:
     "--server",
     "server_url",
     required=True,
-    help=(
-        "Server URL the sandbox will register with. Determines the "
-        "Databricks workspace the sandbox is created in (same "
-        f"inference as `{cli_invocation()} login`), and the bootstrap finishes "
-        f"by logging the sandbox in to it (`{cli_invocation()} login` inside the "
-        "sandbox — one browser step)."
-    ),
+    help="Server URL the sandbox will register with.",
 )
 @click.option(
     "--repo-root",
@@ -258,15 +247,9 @@ def sandbox_create(
     """
     Provision a sandbox and ship Triune into it.
 
-    The server's workspace is derived from ``--server`` (the same
-    unauthenticated probe ``triune login`` uses), and for lakebox
-    the sandbox is created IN that workspace — so the sandbox always
-    lives where the server lives, regardless of the local default
-    profile. Builds the Triune wheels from your local checkout,
-    installs them into the fresh sandbox, and finishes by logging the
-    sandbox in to the server (``triune login`` runs inside the
-    sandbox; the browser step is driven from this machine). Sandboxes
-    are disposable — when your code changes, just create a new one.
+    Builds wheels from your local checkout and installs them in the sandbox.
+    Providers with local port forwarding also run ``triune login`` inside
+    the sandbox, with the browser step on this machine.
 
     After this finishes, run ``triune sandbox connect`` to register
     the sandbox as a host with your server.
@@ -278,14 +261,7 @@ def sandbox_create(
     )
 
     app_url = _normalize_server_url(server_url)
-    workspace = derive_workspace(app_url)
-    launcher = _require_cli_bootstrap(
-        get_launcher(
-            provider,
-            workspace_host=workspace.host if workspace is not None else None,
-            server_url=app_url,
-        )
-    )
+    launcher = _require_cli_bootstrap(get_launcher(provider, server_url=app_url))
     # The in-sandbox login only exists for providers that can forward
     # the browser's callback port — others skip it automatically, no
     # --no-auth acknowledgement required.
@@ -296,15 +272,13 @@ def sandbox_create(
         sandbox_id=sandbox_id,
         sandbox_name=sandbox_name or DEFAULT_SANDBOX_NAME,
         server_url=app_url,
-        workspace=workspace,
+        workspace=derive_workspace(app_url) if not skip_auth else None,
         repo_root=_resolve_repo_root(repo_root),
         skip_auth=skip_auth,
     )
     _print_ready_banner(provider, sandbox_id, app_url)
 
 
-# The auth flow is Databricks-specific (in-sandbox server login) —
-# hidden from --help pending removal; still invocable for lakebox users.
 @sandbox.command("auth", hidden=True)
 @click.option(
     "--provider",
@@ -342,13 +316,7 @@ def sandbox_auth(
 
     app_url = _normalize_server_url(server_url)
     workspace = derive_workspace(app_url)
-    launcher = _require_cli_bootstrap(
-        get_launcher(
-            provider,
-            workspace_host=workspace.host if workspace is not None else None,
-            server_url=app_url,
-        )
-    )
+    launcher = _require_cli_bootstrap(get_launcher(provider, server_url=app_url))
     login_app_oauth_in_sandbox(
         launcher,
         sandbox_id,
@@ -395,8 +363,7 @@ def sandbox_connect(
 
     Runs ``triune host --server <url>`` inside the sandbox — the
     host resolves its own credentials (a stored ``triune login``
-    token, or the sandbox's ambient Databricks credentials such as the
-    Lakebox image's baked workspace PAT). The remote command holds a
+    token or ambient Databricks credentials). The remote command holds a
     WebSocket open until interrupted — Ctrl-C tears down the
     foreground transport and the remote process.
 
@@ -404,54 +371,13 @@ def sandbox_connect(
     sandboxes that share a hostname collide on the server's
     (owner, name) primary key.
     """
-    from omnigent.onboarding.sandboxes import connect_sandbox_host, derive_workspace
+    from omnigent.onboarding.sandboxes import connect_sandbox_host
 
     app_url = _normalize_server_url(server_url)
-    # The sandbox lives in the server's workspace (create pinned it
-    # there) — the local `lakebox ssh` transport must resolve through
-    # the same workspace to find it.
-    workspace = derive_workspace(app_url)
-    launcher = _require_cli_bootstrap(
-        get_launcher(
-            provider,
-            workspace_host=workspace.host if workspace is not None else None,
-            server_url=app_url,
-        )
-    )
+    launcher = _require_cli_bootstrap(get_launcher(provider, server_url=app_url))
     connect_sandbox_host(
         launcher,
         sandbox_id,
         server_url=app_url,
         host_name=host_name,
     )
-
-
-# Internal lakebox alias — hidden from the top-level --help pending
-# removal; still fully invocable.
-@click.group("lakebox", hidden=True)
-@click.pass_context
-def lakebox(ctx: click.Context) -> None:
-    """
-    Alias for ``triune sandbox … --provider lakebox``.
-
-    Kept so existing muscle memory and scripts keep working. The
-    subcommands (``create`` / ``auth`` / ``connect``) are the exact
-    ``triune sandbox`` commands with ``--provider lakebox``
-    pre-filled.
-    """
-    # Pre-fill --provider for the shared sandbox subcommands so
-    # `omnigent lakebox <sub>` ≡ `omnigent sandbox <sub> --provider
-    # lakebox`. default_map values satisfy the (required) --provider
-    # option without redeclaring it on these aliased commands.
-    ctx.default_map = {
-        "create": {"provider": "lakebox"},
-        "auth": {"provider": "lakebox"},
-        "connect": {"provider": "lakebox"},
-    }
-
-
-# Reuse the same command objects (Click allows a command to live in more
-# than one group); the default_map above fixes their provider to lakebox.
-lakebox.add_command(sandbox_create, "create")
-lakebox.add_command(sandbox_auth, "auth")
-lakebox.add_command(sandbox_connect, "connect")

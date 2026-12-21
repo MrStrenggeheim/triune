@@ -57,6 +57,18 @@ def release(manager, request):
     return path
 
 
+def test_packaged_workspace_defaults(manager) -> None:
+    from omnigent.server.feature_flags import resolve_feature_flags
+
+    flags = resolve_feature_flags({}).frontend_dict()
+    manager.verify_workspace_defaults({"features": flags, "agent_install": True})
+    with pytest.raises(RuntimeError, match="agent_install"):
+        manager.verify_workspace_defaults({"features": flags})
+    flags["canvas"] = False
+    with pytest.raises(RuntimeError, match="canvas"):
+        manager.verify_workspace_defaults({"features": flags, "agent_install": True})
+
+
 def test_release_rejects_a_changed_wheel(manager, release: Path) -> None:
     wheel = next((release / "wheels").iterdir())
     wheel.write_bytes(b"changed after verification")

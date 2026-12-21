@@ -1,3 +1,4 @@
+// Modified for Triune.
 "use strict";
 
 /** Public macOS Managed Preferences key in the ai.omnigent.desktop domain. */
@@ -7,8 +8,7 @@ const SERVER_URLS_KEY = "serverUrls";
 const SERVER_NAME_PARAM = "omnigentServerName";
 
 /**
- * Managed Preferences key gating Databricks-internal features (e.g. the Arca
- * host option). Boolean; anything but an explicit true reads as disabled.
+ * Only an explicit true enables Databricks-internal features.
  */
 const DATABRICKS_INTERNAL_FEATURES_KEY = "databricksInternalFeaturesEnabled";
 

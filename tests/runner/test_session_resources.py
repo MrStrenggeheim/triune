@@ -1,3 +1,5 @@
+# Modified for Triune.
+
 """Tests for runner-side session resource endpoints (Phase 1a + 1b)."""
 
 from __future__ import annotations
@@ -1616,12 +1618,12 @@ def test_environment_safety_metadata_reflects_sandbox(
 )
 def test_environment_safety_metadata_preserves_non_caller_process_type() -> None:
     spec = OSEnvSpec(
-        type="lakebox",
+        type="modal",
         cwd="/workspace",
         sandbox=OSEnvSandboxSpec(type="none"),
     )
     meta = environment_safety_metadata(spec)
-    assert meta["environment_type"] == "lakebox"
+    assert meta["environment_type"] == "modal"
     assert meta["sandbox_type"] == "none"
     assert meta["sandbox_active"] is False
 

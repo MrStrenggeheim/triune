@@ -67,6 +67,23 @@ def read_release(path: Path) -> dict:
     return manifest
 
 
+def verify_workspace_defaults(info: dict) -> None:
+    """Reject packages that lost the promoted workspace defaults."""
+    required = {
+        "canvas",
+        "custom_agents_settings_ui",
+        "import_review",
+        "sidebar_grouping_ui",
+        "splittable_terminal_view_ui",
+        "usage_page",
+    }
+    missing = sorted(key for key in required if info.get("features", {}).get(key) is not True)
+    if info.get("agent_install") is not True:
+        missing.append("agent_install")
+    if missing:
+        raise RuntimeError(f"Packaged server lacks workspace defaults: {', '.join(missing)}")
+
+
 def preview(
     release: Path, expected_version: str, expected_commit: str, *, require_drain: bool = False
 ) -> None:
@@ -140,6 +157,8 @@ def preview(
                         raise RuntimeError("Candidate does not honor the published release drain")
                     if identity["version"] != expected_version:
                         raise RuntimeError("preview version differs from the build")
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/v1/info", timeout=5) as r:
+                    verify_workspace_defaults(json.load(r))
                 with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5) as r:
                     html = r.read().decode()
                 css_paths = re.findall(r'href="([^"]+\.css)"', html)

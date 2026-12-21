@@ -1,3 +1,4 @@
+// Modified for Triune.
 /**
  * Per-conversation WebContentsView registry.
  *
@@ -82,7 +83,6 @@ function createBrowserViewRegistry({
   copyTextToClipboard = () => {}, // (text) => clipboard.writeText(text)
   showContextMenu = () => {}, // (items) => Menu.buildFromTemplate(items).popup(...)
   onSuppressionChange = () => {}, // dismiss shell-owned UI when an overlay hides the pane
-  isArcaAgentContext = () => false,
   // (hostname, partition) => Promise<string[]> for the agent DNS check, and
   // (url, partition) => Promise<string> ("DIRECT" or a PAC-style proxy list).
   resolveHost = lookupHostAddresses,
@@ -148,15 +148,9 @@ function createBrowserViewRegistry({
       // Last URL we EXPLICITLY requested (not getURL(), which drifts as the page
       // navigates) — lets openOrNavigate skip reissuing loadURL on a re-mount.
       lastRequestedUrl: "",
-      // Whether the CURRENT navigation was agent-initiated. Set on every
-      // openOrNavigate from opts.agent; read by the will-navigate/will-redirect
-      // guard so the allowlist is enforced on the agent's whole nav chain
-      // (initial load + every redirect / meta-refresh / location.href) but NOT
-      // on user-typed URL-bar browsing, which stays permissive. SECURITY: without
-      // this, the allowlist only guards the first hop and a redirect to an
-      // internal host slips through (SSRF via screenshot).
+      // IPC sets opts.agent for all renderer requests, including the URL bar.
+      // Keep enforcing the policy through redirects and page-driven navigation.
       agentNavLocked: false,
-      agentContext: null,
       // Design-mode listeners + webContents, set by browserIpc's enable handler
       // and cleared on disable/close (console-message forwarder + native-gesture
       // tracker). Null until design mode is enabled for this entry.
@@ -218,9 +212,7 @@ function createBrowserViewRegistry({
         return { action: "deny" };
       }
       if (entry.agentNavLocked) {
-        const verdict = isAgentNavigationAllowed(url, {
-          allowLocalhost: isArcaAgentContext(entry.agentContext),
-        });
+        const verdict = isAgentNavigationAllowed(url);
         if (!verdict.ok) {
           sendToRenderer("browser-nav-blocked", {
             conversationId: entry.conversationId,
@@ -276,18 +268,13 @@ function createBrowserViewRegistry({
   // redirect the view to an internal host (metadata / loopback / RFC-1918) with
   // no re-check, and browser_screenshot could read it back. `will-navigate` and
   // `will-redirect` (plus subframes via `will-frame-navigate`) are the blocking
-  // hooks — did-navigate is report-only and fires too late. Enforced ONLY while
-  // `entry.agentNavLocked` (set per-navigation from opts.agent), so user-typed
-  // URL-bar browsing — including legitimate auth-redirect chains to internal
-  // hosts — stays permissive.
+  // hooks. The guard follows the policy set by the most recent navigation.
   function attachAgentNavGuard(conversationId, entry) {
     const wc = entry.view && entry.view.webContents;
     if (!wc || typeof wc.on !== "function") return;
     const guard = (event, targetUrl) => {
       if (!entry.agentNavLocked) return; // user-driven nav: permissive
-      const verdict = isAgentNavigationAllowed(targetUrl, {
-        allowLocalhost: isArcaAgentContext(entry.agentContext),
-      });
+      const verdict = isAgentNavigationAllowed(targetUrl);
       if (!verdict.ok) {
         try {
           event.preventDefault();
@@ -390,10 +377,9 @@ function createBrowserViewRegistry({
   // DNS-aware check for an agent's first hop. openOrNavigate stays synchronous
   // (literal checks only), so browserIpc awaits this before it: a name that
   // resolves internally fails with an error instead of creating a blank view.
-  function checkAgentNavigationFor(conversationId, url, agentContext) {
+  function checkAgentNavigationFor(conversationId, url) {
     const partition = agentPartition(partitionScope, conversationId);
     return checkAgentNavigation(url, {
-      allowLocalhost: isArcaAgentContext(agentContext),
       resolveHost: (hostname) => resolveHost(hostname, partition),
     });
   }
@@ -419,7 +405,7 @@ function createBrowserViewRegistry({
   async function shouldCancelAgentRequest({ webContentsId, url }) {
     const entry = agentLockedEntryFor(webContentsId);
     if (!entry) return false; // user-driven or unattributed: permissive
-    const verdict = await checkAgentNavigationFor(entry.conversationId, url, entry.agentContext);
+    const verdict = await checkAgentNavigationFor(entry.conversationId, url);
     if (verdict.ok) return false;
     sendToRenderer("browser-nav-blocked", {
       conversationId: entry.conversationId,
@@ -458,9 +444,7 @@ function createBrowserViewRegistry({
   async function shouldCancelAgentResponse({ webContentsId, url, ip }) {
     const entry = agentLockedEntryFor(webContentsId);
     if (!entry) return false;
-    const verdict = isAgentConnectionAllowed(url, ip, {
-      allowLocalhost: isArcaAgentContext(entry.agentContext),
-    });
+    const verdict = isAgentConnectionAllowed(url, ip);
     if (verdict.ok) return false;
     // Through a proxy `ip` is the proxy's address; accept it only if it is one
     // (same-IP limit documented on isProxyAddress).
@@ -481,15 +465,9 @@ function createBrowserViewRegistry({
 
   function openOrNavigate(conversationId, url, bounds, opts) {
     const force = !!(opts && opts.force);
-    // Agent-driven nav (opts.agent) is gated by an allowlist (see
-    // browserUrlPolicy) so the model can't point the view at file:// /
-    // metadata / loopback / private hosts and exfiltrate via screenshot. URL-bar
-    // (user-typed) nav stays permissive. Checked before getOrCreate so a
-    // rejected nav creates no blank view.
+    // Check before getOrCreate so blocked URLs never leave a blank view.
     if (opts && opts.agent && url) {
-      const verdict = isAgentNavigationAllowed(url, {
-        allowLocalhost: isArcaAgentContext(opts.agentContext),
-      });
+      const verdict = isAgentNavigationAllowed(url);
       if (!verdict.ok) {
         return { ok: false, error: verdict.error };
       }
@@ -497,12 +475,9 @@ function createBrowserViewRegistry({
     const result = getOrCreate(conversationId);
     if (!result.ok) return result;
     const { entry, created } = result;
-    // Latch who drives THIS navigation so the will-navigate/will-redirect guard
-    // enforces the allowlist on an agent nav's whole redirect chain, and leaves
-    // user-typed URL-bar nav permissive. Set only when a url is actually issued.
+    // Preserve the current policy when reattaching a view without a new URL.
     if (url) {
       entry.agentNavLocked = !!(opts && opts.agent);
-      entry.agentContext = entry.agentNavLocked ? (opts.agentContext ?? null) : null;
     }
     if (bounds) entry.boundsController.setRendererBounds(bounds);
     // Only attach immediately when this is the active conversation; otherwise

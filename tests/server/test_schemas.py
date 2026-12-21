@@ -1,3 +1,5 @@
+# Modified for Triune.
+
 """Tests for the typed SSE event payloads.
 
 Each event model wraps a wire shape that the legacy raw-dict emit
@@ -1202,8 +1204,8 @@ def test_session_metadata_managed_accepts_sandbox_provider() -> None:
     """
     from omnigent.server.schemas import SessionCreateMetadata
 
-    meta = SessionCreateMetadata(host_type="managed", sandbox_provider="lakebox")
-    assert meta.sandbox_provider == "lakebox"
+    meta = SessionCreateMetadata(host_type="managed", sandbox_provider="modal")
+    assert meta.sandbox_provider == "modal"
 
 
 @pytest.mark.skipif(
@@ -1217,7 +1219,7 @@ def test_session_metadata_external_rejects_sandbox_provider() -> None:
     from omnigent.server.schemas import SessionCreateMetadata
 
     with pytest.raises(ValidationError, match="sandbox_provider only applies"):
-        SessionCreateMetadata(sandbox_provider="lakebox")
+        SessionCreateMetadata(sandbox_provider="modal")
 
 
 @pytest.mark.skipif(

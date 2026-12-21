@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { toast } from "@/lib/notifications";
 import { Toaster } from "@/components/ui/sonner";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -106,7 +107,7 @@ describe("McpStartupIndicator lifecycle", () => {
 });
 
 describe("SandboxActionBanner", () => {
-  const DETAILS = "Refresh your dbcert on your laptop.";
+  const DETAILS = "Sign in again on your laptop.";
 
   /** Put *id* on screen, seeded with *sandboxStatus* when given. */
   function showSession(id: string, sandboxStatus?: SandboxStatus | null) {

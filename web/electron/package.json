@@ -67,7 +67,6 @@
       "browser-permission/**/*",
       "workspace-picker/**/*",
       "setup/**/*",
-      "arca-connect/**/*",
       "server-selector-v2/**/*",
       "find/**/*",
       "return-banner/**/*",

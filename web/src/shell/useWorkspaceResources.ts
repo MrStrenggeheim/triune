@@ -11,7 +11,7 @@ import { useWorkspaceEnvironment } from "@/hooks/useWorkspaceChangedFiles";
 import { isEditorLevel } from "@/lib/permissionsApi";
 import { getExplorerGitScope, subscribeExplorerGitScopes } from "@/lib/explorerGitScope";
 import { useWorkspaceComparisonChanges } from "@/hooks/useWorkspaceComparisons";
-/** Shared discovery for the full-session shell and grid workspaces. */
+/** Discover files, changes and terminals for the session workspace. */
 export function useWorkspaceResources({
   sessionId,
   permissionLevel,

@@ -1,7 +1,5 @@
 // Modified for Triune.
 import { testAgent } from "@/test/agentFixtures";
-import { Toaster } from "@/components/ui/sonner";
-import { toast } from "@/lib/notifications";
 import type * as SandboxModelOptionsModule from "@/hooks/useSandboxModelOptions";
 
 vi.mock("@/hooks/useSandboxModelOptions", async (importOriginal) => ({
@@ -72,7 +70,6 @@ import { authenticatedFetch, getCurrentUserId, resolveIdentity } from "@/lib/ide
 import { BACKGROUND_SESSION_TITLES_STORAGE_KEY } from "@/lib/backgroundSessionTitlesPreferences";
 import {
   useHostModelOptions,
-  fetchHosts,
   useHosts,
   useInstallHarness,
   useInstallingHarnesses,
@@ -93,9 +90,7 @@ import type { Conversation } from "@/hooks/useConversations";
 import { setOmnigentHostConfig } from "@/lib/host";
 import { COMPOSER_SEND_SHORTCUT_STORAGE_KEY } from "@/lib/composerSendShortcutPreferences";
 import {
-  connectArcaHost,
   controlHost,
-  getDesktopFeatures,
   getHostIdentity,
   isElectronShell,
   onHostStatusChanged,
@@ -198,14 +193,11 @@ vi.mock("@/lib/nativeBridge", async (importOriginal) => ({
   getHostIdentity: vi.fn(async () => null),
   onHostStatusChanged: vi.fn(() => () => {}),
   controlHost: vi.fn(async () => ({ ok: false })),
-  getDesktopFeatures: vi.fn(async () => null),
-  connectArcaHost: vi.fn(async () => ({ ok: false })),
 }));
 vi.mock("@/hooks/useHosts", () => ({
   useHosts: vi.fn(),
   useHostModelOptions: vi.fn(),
   useRefreshHarnesses: vi.fn(() => ({ mutate: vi.fn(), isPending: false })),
-  fetchHosts: vi.fn(async () => []),
   // The setup dialog mounts these; default to inert so tests that don't
   // exercise install / credential-write don't need to wire them up.
   useInstallHarness: vi.fn(() => ({ mutate: vi.fn(), isPending: false })),
@@ -1391,7 +1383,6 @@ function renderLanding(
     single_user: false,
     login_url: null,
     needs_setup: false,
-    databricks_features: false,
     managed_sandboxes_enabled: false,
     sandbox_provider: null,
     enabled_connections: [],
@@ -3213,622 +3204,6 @@ describe("Run on this machine (desktop host enrollment)", () => {
     vi.mocked(controlHost).mockClear();
     fireEvent.click(screen.getByTestId("new-chat-landing-connect-error-retry"));
     await waitFor(() => expect(vi.mocked(controlHost)).toHaveBeenCalledWith("start"));
-  });
-});
-
-describe("desktop Arclet credential preflight", () => {
-  const checkDbcert = vi.fn<() => Promise<NativeBridgeModule.DbcertStatusResult>>();
-  const refreshDbcert = vi.fn<() => Promise<NativeBridgeModule.DbcertRefreshResult>>();
-  const arcletInfo = { managed_sandboxes_enabled: true, sandbox_provider: "arclet" };
-
-  beforeEach(() => {
-    setupLandingMocks();
-    toast.dismiss();
-    render(<Toaster />);
-    vi.mocked(isElectronShell).mockReturnValue(true);
-    vi.mocked(getDesktopFeatures).mockResolvedValue({
-      databricksInternalFeatures: true,
-      canRefreshDbcert: true,
-    });
-    Object.defineProperty(window, "omnigentDesktop", {
-      configurable: true,
-      value: { kind: "electron", checkDbcert, refreshDbcert },
-    });
-    checkDbcert.mockReset().mockResolvedValue({ ok: true, valid: true });
-    refreshDbcert.mockReset().mockResolvedValue({ ok: true });
-    authenticatedFetchMock.mockResolvedValue({
-      ok: true,
-      json: async () => ({ id: "conv_new" }),
-    } as Response);
-  });
-
-  afterEach(() => {
-    cleanup();
-    Reflect.deleteProperty(window, "omnigentDesktop");
-    vi.mocked(isElectronShell).mockReturnValue(false);
-    vi.mocked(getDesktopFeatures).mockResolvedValue(null);
-  });
-
-  async function start() {
-    fireEvent.change(screen.getByTestId("new-chat-landing-input"), {
-      target: { value: "Keep this task while I sign in" },
-    });
-    await waitFor(() => expect(screen.getByTestId("new-chat-landing-submit")).toBeEnabled());
-    fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
-  }
-
-  it("checks valid credentials before creating exactly one Arclet without sign-in", async () => {
-    let finish!: (result: { ok: true; valid: boolean }) => void;
-    checkDbcert.mockReturnValue(
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-    );
-    renderLanding(arcletInfo);
-    await start();
-    await waitFor(() => expect(checkDbcert).toHaveBeenCalledOnce());
-    expect(authenticatedFetchMock).not.toHaveBeenCalled();
-    expect(checkDbcert).toHaveBeenCalledOnce();
-    expect(screen.getByTestId("new-chat-landing-dbcert-status")).toHaveTextContent(
-      "Checking laptop credentials",
-    );
-    expect(screen.getByRole("button", { name: "Skip" })).toBeEnabled();
-    expect(screen.getByTestId("new-chat-landing-input")).toBeDisabled();
-    expect(screen.getByTestId("new-chat-landing-host-chip")).toBeDisabled();
-    expect(screen.getByTestId("new-chat-landing-repo-chip")).toBeDisabled();
-    expect(screen.getByTestId("new-chat-landing-agent-select")).toBeDisabled();
-    fireEvent.drop(screen.getByTestId("new-chat-landing"), {
-      dataTransfer: fileDrag([new File(["notes"], "late-attachment.txt", { type: "text/plain" })]),
-    });
-    expect(screen.queryByText("late-attachment.txt")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Cancel launch" })).toBeNull();
-    expect(screen.getByTestId("new-chat-landing-submit")).toBeDisabled();
-    expect(authenticatedFetchMock).not.toHaveBeenCalled();
-    fireEvent.keyDown(screen.getByTestId("new-chat-landing-input"), { key: "Enter" });
-    await act(async () => finish({ ok: true, valid: true }));
-    const { body } = await readCreateBody();
-    expect(body).toMatchObject({ host_type: "managed", sandbox_provider: "arclet" });
-    expect(setPendingInitialPrompt).toHaveBeenCalledWith(
-      "conv_new",
-      expect.objectContaining({ text: "Keep this task while I sign in" }),
-    );
-    expect(
-      authenticatedFetchMock.mock.calls.filter(([url]) => url === "/v1/sessions"),
-    ).toHaveLength(1);
-    expect(refreshDbcert).not.toHaveBeenCalled();
-  });
-
-  it("blocks invalid credentials with a refresh banner, then waits for an explicit launch", async () => {
-    const analytics = vi.fn();
-    setOmnigentHostConfig({ analytics });
-    const startEvent = {
-      type: "click",
-      componentId: "new_chat.start_session",
-      componentKind: "button",
-    };
-    checkDbcert.mockResolvedValueOnce({ ok: true, valid: false });
-    let finishRefresh!: (result: { ok: true }) => void;
-    refreshDbcert.mockReturnValueOnce(
-      new Promise((resolve) => {
-        finishRefresh = resolve;
-      }),
-    );
-    renderLanding(arcletInfo);
-    await start();
-    const refresh = await screen.findByRole("button", { name: "Refresh dbcert" });
-    expect(screen.getByText(/Your laptop's dbcert is missing or expired/)).toBeTruthy();
-    expect(authenticatedFetchMock).not.toHaveBeenCalled();
-    expect(refreshDbcert).not.toHaveBeenCalled();
-    expect(analytics).not.toHaveBeenCalledWith(startEvent);
-    expect(screen.getByTestId("new-chat-landing-input")).toHaveValue(
-      "Keep this task while I sign in",
-    );
-    fireEvent.click(refresh);
-    expect(refreshDbcert).toHaveBeenCalledOnce();
-    expect(refreshDbcert).toHaveBeenCalledWith({ skipArcaSync: true });
-    expect(screen.getByText("Refreshing certificate")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Refresh dbcert" })).toBeNull();
-    expect(authenticatedFetchMock).not.toHaveBeenCalled();
-    expect(screen.getByTestId("new-chat-landing-input")).toBeEnabled();
-    fireEvent.change(screen.getByTestId("new-chat-landing-input"), {
-      target: { value: "Use the task edited during sign-in" },
-    });
-    await act(async () => finishRefresh({ ok: true }));
-    expect(checkDbcert).toHaveBeenCalledTimes(2);
-    expect(screen.queryByText(/Your laptop's dbcert is missing or expired/)).toBeNull();
-    expect(authenticatedFetchMock).not.toHaveBeenCalled();
-    expect(analytics).not.toHaveBeenCalledWith(startEvent);
-    fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
-    const { body } = await readCreateBody();
-    expect(body).toMatchObject({ host_type: "managed", sandbox_provider: "arclet" });
-    expect(checkDbcert).toHaveBeenCalledTimes(3);
-    expect(refreshDbcert).toHaveBeenCalledOnce();
-    expect(setPendingInitialPrompt).toHaveBeenCalledWith(
-      "conv_new",
-      expect.objectContaining({ text: "Use the task edited during sign-in" }),
-    );
-    expect(
-      analytics.mock.calls.filter(([event]) => event.componentId === startEvent.componentId),
-    ).toEqual([[startEvent]]);
-  });
-
-  it.each([false, true])(
-    "locks the draft while checking capabilities and supports Skip (skip=%s)",
-    async (skip) => {
-      let finishFeatures!: (features: Awaited<ReturnType<typeof getDesktopFeatures>>) => void;
-      const pendingFeatures = new Promise<Awaited<ReturnType<typeof getDesktopFeatures>>>(
-        (resolve) => {
-          finishFeatures = resolve;
-        },
-      );
-      renderLanding(arcletInfo);
-      fireEvent.change(screen.getByTestId("new-chat-landing-input"), {
-        target: { value: "Keep this task during the capability check" },
-      });
-      await waitFor(() => expect(screen.getByTestId("new-chat-landing-submit")).toBeEnabled());
-      vi.mocked(getDesktopFeatures).mockReturnValueOnce(pendingFeatures);
-      fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
-      expect(screen.getByTestId("new-chat-landing-input")).toBeDisabled();
-      expect(screen.getByRole("button", { name: "Skip" })).toBeEnabled();
-      expect(checkDbcert).not.toHaveBeenCalled();
-      expect(authenticatedFetchMock).not.toHaveBeenCalled();
-      if (skip) {
-        fireEvent.click(screen.getByRole("button", { name: "Skip" }));
-        await readCreateBody();
-      }
-      await act(async () =>
-        finishFeatures({ databricksInternalFeatures: true, canRefreshDbcert: true }),
-      );
-      await readCreateBody();
-      expect(checkDbcert).toHaveBeenCalledTimes(skip ? 0 : 1);
-      expect(refreshDbcert).not.toHaveBeenCalled();
-      expect(setPendingInitialPrompt).toHaveBeenCalledWith(
-        "conv_new",
-        expect.objectContaining({ text: "Keep this task during the capability check" }),
-      );
-    },
-  );
-
-  it("clears the previous refresh warning while a new check is pending", async () => {
-    let finishCheck!: (result: { ok: true; valid: boolean }) => void;
-    checkDbcert.mockResolvedValueOnce({ ok: true, valid: false }).mockReturnValueOnce(
-      new Promise((resolve) => {
-        finishCheck = resolve;
-      }),
-    );
-    renderLanding(arcletInfo);
-    await start();
-    await screen.findByRole("button", { name: "Refresh dbcert" });
-    fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
-    await waitFor(() => expect(checkDbcert).toHaveBeenCalledTimes(2));
-    expect(screen.getByTestId("new-chat-landing-dbcert-status")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Refresh dbcert" })).toBeNull();
-    await act(async () => finishCheck({ ok: true, valid: false }));
-    await screen.findByRole("button", { name: "Refresh dbcert" });
-    expect(authenticatedFetchMock).not.toHaveBeenCalled();
-    expect(refreshDbcert).not.toHaveBeenCalled();
-  });
-
-  it("does not bypass the credential check when the banner is dismissed", async () => {
-    checkDbcert.mockResolvedValue({ ok: true, valid: false });
-    renderLanding(arcletInfo);
-    await start();
-    await screen.findByRole("button", { name: "Refresh dbcert" });
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss warning" }));
-    expect(screen.queryByRole("button", { name: "Refresh dbcert" })).toBeNull();
-    fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
-    await screen.findByRole("button", { name: "Refresh dbcert" });
-    expect(checkDbcert).toHaveBeenCalledTimes(2);
-    expect(authenticatedFetchMock).not.toHaveBeenCalled();
-    expect(refreshDbcert).not.toHaveBeenCalled();
-  });
-
-  it("keeps the draft and shows a credential error without provisioning, then allows retry", async () => {
-    checkDbcert.mockResolvedValueOnce({
-      ok: false,
-      error: "dbcert is not installed on this laptop. Install dbcert, then try again.",
-    });
-    renderLanding(arcletInfo);
-    await start();
-    expect(await screen.findByTestId("new-chat-landing-error")).toHaveTextContent("Install dbcert");
-    expect(authenticatedFetchMock).not.toHaveBeenCalled();
-    expect(screen.getByTestId("new-chat-landing-input")).toHaveValue(
-      "Keep this task while I sign in",
-    );
-    fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
-    await readCreateBody();
-    expect(checkDbcert).toHaveBeenCalledTimes(2);
-    expect(refreshDbcert).not.toHaveBeenCalled();
-  });
-
-  it.each<NativeBridgeModule.DbcertStatusResult>([
-    { ok: true, valid: true },
-    { ok: true, valid: false },
-    { ok: false, error: "Couldn't check credentials" },
-  ])(
-    "skips a pending check and launches once, ignoring its late result (%j)",
-    async (lateResult) => {
-      let finish!: (result: NativeBridgeModule.DbcertStatusResult) => void;
-      checkDbcert.mockReturnValueOnce(
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-      );
-      renderLanding(arcletInfo);
-      await start();
-      const skip = await screen.findByRole("button", { name: "Skip" });
-      expect(authenticatedFetchMock).not.toHaveBeenCalled();
-      fireEvent.click(skip);
-      fireEvent.click(skip);
-      fireEvent.keyDown(screen.getByTestId("new-chat-landing-input"), { key: "Enter" });
-      const { body } = await readCreateBody();
-      expect(body).toMatchObject({ host_type: "managed", sandbox_provider: "arclet" });
-      expect(setPendingInitialPrompt).toHaveBeenCalledWith(
-        "conv_new",
-        expect.objectContaining({ text: "Keep this task while I sign in" }),
-      );
-      expect(screen.queryByTestId("new-chat-landing-dbcert-status")).toBeNull();
-      await act(async () => finish(lateResult));
-      expect(
-        authenticatedFetchMock.mock.calls.filter(([url]) => url === "/v1/sessions"),
-      ).toHaveLength(1);
-      expect(checkDbcert).toHaveBeenCalledOnce();
-      expect(refreshDbcert).not.toHaveBeenCalled();
-      expect(screen.queryByRole("button", { name: "Refresh dbcert" })).toBeNull();
-      expect(screen.queryByTestId("new-chat-landing-error")).toBeNull();
-    },
-  );
-
-  it("checks credentials again after a skipped launch fails", async () => {
-    let finish!: (result: { ok: true; valid: boolean }) => void;
-    checkDbcert.mockReturnValueOnce(
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-    );
-    authenticatedFetchMock.mockResolvedValueOnce({
-      ok: false,
-      status: 400,
-      json: async () => ({ detail: "Temporary launch failure" }),
-      text: async () => "Temporary launch failure",
-    } as Response);
-    renderLanding(arcletInfo);
-    await start();
-    fireEvent.click(await screen.findByRole("button", { name: "Skip" }));
-    expect(await screen.findByTestId("new-chat-landing-error")).toHaveTextContent(
-      "Temporary launch failure",
-    );
-    checkDbcert.mockResolvedValueOnce({ ok: true, valid: false });
-    fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
-    await screen.findByRole("button", { name: "Refresh dbcert" });
-    await act(async () => finish({ ok: true, valid: true }));
-    expect(checkDbcert).toHaveBeenCalledTimes(2);
-    expect(
-      authenticatedFetchMock.mock.calls.filter(([url]) => url === "/v1/sessions"),
-    ).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "Refresh dbcert" })).toBeEnabled();
-    expect(refreshDbcert).not.toHaveBeenCalled();
-    expect(screen.getByTestId("new-chat-landing-input")).toHaveValue(
-      "Keep this task while I sign in",
-    );
-  });
-
-  it.each([false, true])(
-    "does not provision after leaving the form during a check (skip=%s)",
-    async (skip) => {
-      let finish!: (result: { ok: true; valid: boolean }) => void;
-      checkDbcert.mockReturnValue(
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-      );
-      const mounted = renderLanding(arcletInfo);
-      await start();
-      await waitFor(() => expect(checkDbcert).toHaveBeenCalledOnce());
-      if (skip) fireEvent.click(screen.getByRole("button", { name: "Skip" }));
-      mounted.unmount();
-      await act(async () => finish({ ok: true, valid: true }));
-      expect(authenticatedFetchMock).not.toHaveBeenCalled();
-      renderLanding(arcletInfo);
-      expect(screen.getByTestId("new-chat-landing-input")).toHaveValue(
-        "Keep this task while I sign in",
-      );
-    },
-  );
-
-  it.each([
-    "browser",
-    "older shell",
-    "legacy renewal shell",
-    "partial shell",
-    "disabled feature",
-    "missing feature flag",
-    "other provider",
-    "connected host",
-  ])("does not invoke laptop credential checks or renewal for %s", async (kind) => {
-    if (kind === "browser" || kind === "older shell") {
-      Object.defineProperty(window, "omnigentDesktop", {
-        configurable: true,
-        value: kind === "older shell" ? { kind: "electron" } : undefined,
-      });
-    }
-    if (kind === "legacy renewal shell" || kind === "partial shell") {
-      Object.defineProperty(window, "omnigentDesktop", {
-        configurable: true,
-        value:
-          kind === "legacy renewal shell"
-            ? { kind: "electron", ensureDbcert: refreshDbcert, refreshDbcert }
-            : { kind: "electron", checkDbcert },
-      });
-    }
-    if (kind === "disabled feature") vi.mocked(getDesktopFeatures).mockResolvedValue(null);
-    if (kind === "missing feature flag")
-      vi.mocked(getDesktopFeatures).mockResolvedValue({ databricksInternalFeatures: true });
-    if (kind === "connected host") localStorage.setItem("omnigent:last-host-choice", "host_1");
-    renderLanding({
-      ...arcletInfo,
-      sandbox_provider: kind === "other provider" ? "modal" : "arclet",
-    });
-    await start();
-    await readCreateBody();
-    expect(checkDbcert).not.toHaveBeenCalled();
-    expect(refreshDbcert).not.toHaveBeenCalled();
-    expect(screen.queryByTestId("new-chat-landing-dbcert-status")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Refresh dbcert" })).toBeNull();
-  });
-});
-
-describe("Run on Arca (Databricks-internal, MDM-gated)", () => {
-  beforeEach(() => {
-    setupLandingMocks();
-    mockHosts([]);
-    vi.mocked(isElectronShell).mockReturnValue(true);
-    vi.mocked(getHostIdentity).mockResolvedValue({ cliInstalled: false, hostId: null });
-    vi.mocked(onHostStatusChanged).mockReturnValue(() => {});
-    vi.mocked(getDesktopFeatures).mockResolvedValue({
-      databricksInternalFeatures: true,
-      arcaPreviewRecovery: true,
-    });
-    vi.mocked(connectArcaHost).mockClear();
-    vi.mocked(fetchHosts).mockClear();
-  });
-  afterEach(() => {
-    cleanup();
-    localStorage.clear();
-    // Restore the browser defaults so these overrides don't leak into the
-    // other describe blocks (which assume no desktop shell / no MDM flag).
-    vi.mocked(isElectronShell).mockReturnValue(false);
-    vi.mocked(getDesktopFeatures).mockResolvedValue(null);
-  });
-
-  async function openHostMenu() {
-    fireEvent.click(screen.getByTestId("new-chat-landing-workspace-chip"));
-    const chip = await screen.findByTestId("new-chat-landing-host-chip");
-    fireEvent.pointerDown(chip, { button: 0 });
-    fireEvent.click(chip);
-  }
-
-  // TRIUNE-FULL-AUDIT-64a77023ef2afc
-  it.skip("offers the Arca option only when the desktop shell reports the MDM flag", async () => {
-    renderLanding();
-    await openHostMenu();
-    expect(await screen.findByTestId("new-chat-landing-run-on-arca")).toBeTruthy();
-  });
-
-  // TRIUNE-FULL-AUDIT-d97d0ed0bdd075
-  it.skip("hides the Arca option when the flag is off or unknown (old shell)", async () => {
-    vi.mocked(getDesktopFeatures).mockResolvedValue(null);
-    renderLanding();
-    await openHostMenu();
-    await screen.findByTestId("new-chat-landing-host-menu");
-    expect(screen.queryByTestId("new-chat-landing-run-on-arca")).toBeNull();
-  });
-
-  it("lists the remembered online host under My machines and hides Run on Arca", async () => {
-    // The row is recognized by the host id remembered at connect time — a
-    // host's name (machine hostname) is deliberately not matched against
-    // anything from `arca status`.
-    localStorage.setItem("omnigent:arca-host-id", "arca-1");
-    mockHosts([{ host_id: "arca-1", name: "ip-10-0-0-7", owner: "me", status: "online" }]);
-    renderLanding();
-    await openHostMenu();
-
-    const row = await screen.findByTestId("new-chat-landing-host-arca-1");
-    expect(row.textContent).toContain("Arca instance");
-    // As in the browser picker: a My machines row with a status dot, not a
-    // Cloud row with the cloud icon.
-    expect(
-      screen.getByText("My machines").compareDocumentPosition(row) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(screen.queryByText("Cloud")).toBeNull();
-    expect(row.querySelector(".bg-success")).not.toBeNull();
-    expect(row.querySelector("svg")).toBeNull();
-    expect(screen.queryByTestId("new-chat-landing-run-on-arca")).toBeNull();
-    fireEvent.click(row);
-    await waitFor(() => expect(localStorage.getItem("omnigent:last-host-choice")).toBe("arca-1"));
-  });
-
-  // TRIUNE-FULL-AUDIT-af8ba403fee910
-  it.skip("keeps Run on Arca visible in an older shell without preview recovery", async () => {
-    vi.mocked(getDesktopFeatures).mockResolvedValue({ databricksInternalFeatures: true });
-    localStorage.setItem("omnigent:arca-host-id", "arca-1");
-    mockHosts([{ host_id: "arca-1", name: "remote-box", owner: "me", status: "online" }]);
-    renderLanding();
-    await openHostMenu();
-
-    expect(await screen.findByTestId("new-chat-landing-run-on-arca")).toHaveTextContent(
-      /^Run on Arca$/,
-    );
-    // The host row itself still lists under My machines.
-    const row = await screen.findByTestId("new-chat-landing-host-arca-1");
-    expect(
-      screen.getByText("My machines").compareDocumentPosition(row) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-  });
-
-  it("recaptures an already-running host through the same reconnect action", async () => {
-    localStorage.setItem("omnigent:arca-host-id", "actual-arca");
-    mockHosts([{ host_id: "actual-arca", name: "remote-box", owner: "me", status: "offline" }]);
-    vi.mocked(connectArcaHost).mockResolvedValue({
-      ok: true,
-      alreadyRunning: true,
-      identity: { serverUrl: "https://server.databricks.com/omnigent", hostId: "actual-arca" },
-    });
-    renderLanding();
-    await openHostMenu();
-    fireEvent.click(await screen.findByText("Run on Arca"));
-    await waitFor(() =>
-      expect(localStorage.getItem("omnigent:last-host-choice")).toBe("actual-arca"),
-    );
-    expect(connectArcaHost).toHaveBeenCalledTimes(1);
-    expect(fetchHosts).not.toHaveBeenCalled();
-  });
-
-  it("keeps reconnect usable after a console failure without changing host selection", async () => {
-    localStorage.setItem("omnigent:arca-host-id", "arca-1");
-    localStorage.setItem("omnigent:last-host-choice", "arca-1");
-    mockHosts([{ host_id: "arca-1", name: "remote-box", owner: "me", status: "offline" }]);
-    vi.mocked(connectArcaHost).mockResolvedValue({
-      ok: false,
-      shownInConsole: true,
-      error: "Couldn't reach the Arca instance.",
-    });
-    renderLanding();
-    await openHostMenu();
-    fireEvent.click(await screen.findByText("Run on Arca"));
-    await waitFor(() => expect(connectArcaHost).toHaveBeenCalledTimes(1));
-    await openHostMenu();
-    fireEvent.click(await screen.findByText("Run on Arca"));
-    await waitFor(() => expect(connectArcaHost).toHaveBeenCalledTimes(2));
-    expect(localStorage.getItem("omnigent:last-host-choice")).toBe("arca-1");
-  });
-
-  // TRIUNE-FULL-AUDIT-c05281dfe37166
-  it.skip.each(["missing", "offline"] as const)(
-    "shows Run on Arca when the remembered host is %s",
-    async (status) => {
-      localStorage.setItem("omnigent:arca-host-id", "arca-1");
-      mockHosts(
-        status === "missing"
-          ? []
-          : [{ host_id: "arca-1", name: "remote-box", owner: "me", status }],
-      );
-      renderLanding();
-      await openHostMenu();
-
-      expect(await screen.findByTestId("new-chat-landing-run-on-arca")).toHaveTextContent(
-        /^Run on Arca$/,
-      );
-      // A stopped instance is reached through Run on Arca, not a dead Cloud row.
-      expect(screen.queryByTestId("new-chat-landing-host-arca-1")).toBeNull();
-    },
-  );
-
-  // TRIUNE-FULL-AUDIT-2876ce8dc641bf
-  it.skip("shows a plain Run on Arca item (no status line) while not connected", async () => {
-    renderLanding();
-    await openHostMenu();
-
-    const item = await screen.findByTestId("new-chat-landing-run-on-arca");
-    expect(item).toHaveTextContent(/^Run on Arca$/);
-    expect(screen.queryByTestId("new-chat-landing-arca-subtitle")).toBeNull();
-  });
-
-  // Silent-outcome cases: a deliberate dismissal, and a failure the connect
-  // console already displayed — neither may echo into the composer strip.
-  async function expectNoArcaError(result: Awaited<ReturnType<typeof connectArcaHost>>) {
-    vi.mocked(connectArcaHost).mockResolvedValue(result);
-    renderLanding();
-    await openHostMenu();
-    fireEvent.click(await screen.findByTestId("new-chat-landing-run-on-arca"));
-    await waitFor(() => expect(vi.mocked(connectArcaHost)).toHaveBeenCalled());
-    expect(screen.queryByTestId("new-chat-landing-arca-error")).toBeNull();
-  }
-
-  it("stays silent when the user dismissed the console", async () => {
-    await expectNoArcaError({
-      ok: false,
-      canceled: true,
-      error: "Connecting Arca wasn't approved.",
-    });
-  });
-
-  it("stays silent for a failure the console already displayed", async () => {
-    await expectNoArcaError({
-      ok: false,
-      shownInConsole: true,
-      error: "Couldn't reach the Arca instance.",
-    });
-  });
-
-  it("surfaces a gate failure (no console shown) with a retry", async () => {
-    vi.mocked(connectArcaHost).mockResolvedValue({
-      ok: false,
-      error: "Couldn't reach the Arca instance.",
-    });
-    renderLanding();
-    await openHostMenu();
-    fireEvent.click(await screen.findByTestId("new-chat-landing-run-on-arca"));
-
-    const err = await screen.findByTestId("new-chat-landing-arca-error");
-    expect(err.textContent).toContain("Couldn't reach the Arca instance.");
-    expect(vi.mocked(connectArcaHost)).toHaveBeenCalledTimes(1);
-
-    // Retry re-invokes the connect.
-    vi.mocked(connectArcaHost).mockClear();
-    fireEvent.click(screen.getByTestId("new-chat-landing-arca-error-retry"));
-    await waitFor(() => expect(vi.mocked(connectArcaHost)).toHaveBeenCalledTimes(1));
-  });
-
-  it("skips the new-host wait when the daemon was already connected", async () => {
-    vi.mocked(connectArcaHost).mockResolvedValue({ ok: true, alreadyRunning: true });
-    renderLanding();
-    await openHostMenu();
-    fireEvent.click(await screen.findByTestId("new-chat-landing-run-on-arca"));
-
-    // No 30s poll, no error — an explanatory toast instead.
-    await waitFor(() =>
-      expect(showToastMock).toHaveBeenCalledWith(
-        "Arca is already connected to this server — pick its host from the list.",
-      ),
-    );
-    expect(vi.mocked(fetchHosts)).not.toHaveBeenCalled();
-    expect(screen.queryByTestId("new-chat-landing-arca-error")).toBeNull();
-  });
-
-  it("selects the exact captured Arca host rather than racing newly online hosts", async () => {
-    vi.mocked(connectArcaHost).mockResolvedValue({
-      ok: true,
-      alreadyRunning: true,
-      identity: { serverUrl: "https://server.databricks.com/omnigent", hostId: "actual-arca" },
-    });
-    vi.mocked(fetchHosts).mockResolvedValue([
-      { host_id: "unrelated", name: "new-host", owner: "me", status: "online" },
-    ]);
-    renderLanding();
-    await openHostMenu();
-    fireEvent.click(await screen.findByTestId("new-chat-landing-run-on-arca"));
-    await waitFor(() =>
-      expect(localStorage.getItem("omnigent:last-host-choice")).toBe("actual-arca"),
-    );
-    expect(localStorage.getItem("omnigent:arca-host-id")).toBe("actual-arca");
-  });
-
-  it("selects the host that newly came online after a successful connect", async () => {
-    vi.mocked(connectArcaHost).mockResolvedValue({ ok: true });
-    // First post-connect poll already sees the freshly-registered Arca host.
-    vi.mocked(fetchHosts).mockResolvedValue([
-      { host_id: "arca-1", name: "arca-box", owner: "me", status: "online" },
-    ]);
-    renderLanding();
-    await openHostMenu();
-    fireEvent.click(await screen.findByTestId("new-chat-landing-run-on-arca"));
-
-    // selectHost persists the pick — the observable effect of auto-selection.
-    await waitFor(() => expect(localStorage.getItem("omnigent:last-host-choice")).toBe("arca-1"));
-    expect(vi.mocked(connectArcaHost)).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -6510,22 +5885,15 @@ describe("NewChatLandingScreen", () => {
   });
 
   // TRIUNE-FULL-AUDIT-019056234169ff
-  it.skip("quotes server URLs in host and Lakebox connect commands", () => {
+  it.skip("quotes server URLs in host connect commands", () => {
     setOmnigentHostConfig({ cliServerUrlSuffix: "/api?profile=dev&glob=*" });
-    renderLanding({ databricks_features: true });
+    renderLanding();
     fireEvent.click(screen.getByTestId("new-chat-landing-workspace-chip"));
     fireEvent.click(screen.getByRole("button", { name: "Add host…" }));
 
     expect(screen.getByTestId("connect-host-dialog")).toBeTruthy();
     expect(screen.getByTestId("connect-host-command")).toHaveTextContent(
       `triune host --server '${window.location.origin}/api?profile=dev&glob=*'`,
-    );
-
-    const lakeboxTab = screen.getByRole("tab", { name: "Databricks Lakebox" });
-    fireEvent.mouseDown(lakeboxTab);
-    fireEvent.click(lakeboxTab);
-    expect(screen.getByTestId("connect-lakebox-connect-command")).toHaveTextContent(
-      `triune sandbox connect --provider lakebox --sandbox-id <id> --server '${window.location.origin}/api?profile=dev&glob=*'`,
     );
   });
 
@@ -7920,10 +7288,11 @@ describe("NewChatLandingScreen", () => {
     // Sandbox is the default; switch to the host first so the test
     // exercises both directions of the toggle.
     await waitFor(() =>
-      expect(screen.getByTestId("new-chat-landing-host-chip").getAttribute("aria-label")).toContain(
-        "New Sandbox",
-      ),
+      expect(
+        screen.getByTestId("new-chat-landing-workspace-chip").getAttribute("aria-label"),
+      ).toContain("New Sandbox"),
     );
+    openWorkspacePicker();
     fireEvent.pointerDown(screen.getByTestId("new-chat-landing-host-chip"), { button: 0 });
     // The sandbox option is pinned FIRST in the menu, above the host list —
     // DOCUMENT_POSITION_FOLLOWING means the host item comes after it.
@@ -7937,7 +7306,7 @@ describe("NewChatLandingScreen", () => {
     fireEvent.click(hostItem);
     await waitFor(() =>
       expect(
-        screen.getByTestId("new-chat-landing-host-chip").getAttribute("aria-label"),
+        screen.getByTestId("new-chat-landing-workspace-chip").getAttribute("aria-label"),
       ).not.toContain("Sandbox"),
     );
     expect(screen.getByTestId("new-chat-landing-workspace-chip")).toBeTruthy();
@@ -7945,14 +7314,15 @@ describe("NewChatLandingScreen", () => {
     expect(screen.queryByTestId("new-chat-landing-repo-chip")).toBeNull();
     // And back: selecting the sandbox clears the host pick and swaps the
     // chips again. The auto-select effect must not override this either.
+    openWorkspacePicker();
     fireEvent.pointerDown(screen.getByTestId("new-chat-landing-host-chip"), { button: 0 });
     fireEvent.click(screen.getByTestId("new-chat-landing-sandbox-option"));
     await waitFor(() =>
-      expect(screen.getByTestId("new-chat-landing-host-chip").getAttribute("aria-label")).toContain(
-        "New Sandbox",
-      ),
+      expect(
+        screen.getByTestId("new-chat-landing-workspace-chip").getAttribute("aria-label"),
+      ).toContain("New Sandbox"),
     );
-    expect(screen.queryByTestId("new-chat-landing-workspace-chip")).toBeNull();
+    expect(screen.getByTestId("new-chat-landing-repo-chip")).toBeVisible();
     expect(screen.queryByTestId("new-chat-landing-branch-chip")).toBeNull();
   });
 
@@ -7991,9 +7361,9 @@ describe("NewChatLandingScreen", () => {
 
     renderLanding({ managed_sandboxes_enabled: true, enabled_connections: ["github"] });
     await waitFor(() =>
-      expect(screen.getByTestId("new-chat-landing-host-chip").getAttribute("aria-label")).toContain(
-        "New Sandbox",
-      ),
+      expect(
+        screen.getByTestId("new-chat-landing-workspace-chip").getAttribute("aria-label"),
+      ).toContain("New Sandbox"),
     );
 
     fireEvent.click(screen.getByTestId("new-chat-landing-repo-chip"));
@@ -8021,9 +7391,9 @@ describe("NewChatLandingScreen", () => {
   it.skip("hides the GitHub repo picker when the GitHub App is disabled", async () => {
     renderLanding({ managed_sandboxes_enabled: true, enabled_connections: [] });
     await waitFor(() =>
-      expect(screen.getByTestId("new-chat-landing-host-chip").getAttribute("aria-label")).toContain(
-        "New Sandbox",
-      ),
+      expect(
+        screen.getByTestId("new-chat-landing-workspace-chip").getAttribute("aria-label"),
+      ).toContain("New Sandbox"),
     );
     fireEvent.click(screen.getByTestId("new-chat-landing-repo-chip"));
     // The free-text URL input is present; the connected-account picker is not.
@@ -8041,6 +7411,7 @@ describe("NewChatLandingScreen", () => {
       }),
     );
     renderLanding({ managed_sandboxes_enabled: true });
+    openWorkspacePicker();
     fireEvent.pointerDown(screen.getByTestId("new-chat-landing-host-chip"), { button: 0 });
     fireEvent.click(screen.getByTestId("new-chat-landing-sandbox-option"));
     fireEvent.change(screen.getByTestId("new-chat-landing-input"), {
@@ -8274,6 +7645,7 @@ describe("NewChatLandingScreen", () => {
       json: async () => body,
     } as unknown as Response);
     renderLanding({ managed_sandboxes_enabled: true });
+    openWorkspacePicker();
     fireEvent.pointerDown(screen.getByTestId("new-chat-landing-host-chip"), { button: 0 });
     fireEvent.click(screen.getByTestId("new-chat-landing-sandbox-option"));
     fireEvent.change(screen.getByTestId("new-chat-landing-input"), {
@@ -8330,10 +7702,10 @@ describe("NewChatLandingScreen", () => {
       sandbox_provider: "agent_sandbox",
       sandbox_provider_capabilities: { agent_sandbox: { multi_repo: true } },
     });
+    openWorkspacePicker();
     fireEvent.pointerDown(screen.getByTestId("new-chat-landing-host-chip"), { button: 0 });
     fireEvent.click(screen.getByTestId("new-chat-landing-sandbox-option"));
-    // The repository chip replaces the file-browser workspace chip in
-    // sandbox mode.
+    // Sandbox repositories are configured alongside the workspace selector.
     fireEvent.click(screen.getByTestId("new-chat-landing-repo-chip"));
     // Paste two URLs and add each — they become sibling rows the server clones
     // in parallel; the chip shows the count.
@@ -8370,6 +7742,7 @@ describe("NewChatLandingScreen", () => {
       sandbox_provider: "modal",
       sandbox_provider_capabilities: { modal: { multi_repo: false } },
     });
+    openWorkspacePicker();
     fireEvent.pointerDown(screen.getByTestId("new-chat-landing-host-chip"), { button: 0 });
     fireEvent.click(screen.getByTestId("new-chat-landing-sandbox-option"));
     fireEvent.click(screen.getByTestId("new-chat-landing-repo-chip"));
@@ -8400,6 +7773,7 @@ describe("NewChatLandingScreen", () => {
       sandbox_provider: "modal",
       sandbox_provider_capabilities: { modal: { multi_repo: false } },
     });
+    openWorkspacePicker();
     fireEvent.pointerDown(screen.getByTestId("new-chat-landing-host-chip"), { button: 0 });
     fireEvent.click(screen.getByTestId("new-chat-landing-sandbox-option"));
     fireEvent.change(screen.getByTestId("new-chat-landing-input"), { target: { value: "go" } });
@@ -8418,6 +7792,7 @@ describe("NewChatLandingScreen", () => {
     // Project Alpha's composer: stage a sandbox repo, then navigate away
     // (unmount parks the selections in the module-scoped landing draft).
     renderLanding({ managed_sandboxes_enabled: true }, "/?project=Alpha");
+    openWorkspacePicker();
     fireEvent.pointerDown(screen.getByTestId("new-chat-landing-host-chip"), { button: 0 });
     fireEvent.click(screen.getByTestId("new-chat-landing-sandbox-option"));
     fireEvent.click(screen.getByTestId("new-chat-landing-repo-chip"));
@@ -8440,9 +7815,7 @@ describe("NewChatLandingScreen", () => {
       target: { value: "start fresh" },
     });
     fireEvent.submit(screen.getByTestId("new-chat-landing-composer"));
-    await waitFor(() => expect(authenticatedFetchMock).toHaveBeenCalledTimes(1));
-    const [, init] = authenticatedFetchMock.mock.calls[0];
-    const body = JSON.parse((init as RequestInit).body as string) as Record<string, unknown>;
+    const { body } = await readCreateBody();
     expect(body.host_type).toBe("managed");
     // No selections carried over → an empty workspaces list (empty server-created
     // workspace), not Alpha's repo.
@@ -8462,6 +7835,7 @@ describe("NewChatLandingScreen", () => {
       sandbox_provider: "modal",
       sandbox_providers: ["modal", "e2b"],
     });
+    openWorkspacePicker();
     fireEvent.pointerDown(screen.getByTestId("new-chat-landing-host-chip"), { button: 0 });
     fireEvent.click(screen.getByTestId("new-chat-landing-sandbox-option-e2b"));
     fireEvent.change(screen.getByTestId("new-chat-landing-input"), {
@@ -8485,12 +7859,13 @@ describe("NewChatLandingScreen", () => {
       sandbox_provider: "modal",
       sandbox_providers: ["modal", "e2b"],
     });
+    openWorkspacePicker();
     fireEvent.pointerDown(screen.getByTestId("new-chat-landing-host-chip"), { button: 0 });
     fireEvent.click(screen.getByTestId("new-chat-landing-sandbox-option-e2b"));
     await waitFor(() =>
-      expect(screen.getByTestId("new-chat-landing-host-chip").getAttribute("aria-label")).toContain(
-        "E2B Sandbox",
-      ),
+      expect(
+        screen.getByTestId("new-chat-landing-workspace-chip").getAttribute("aria-label"),
+      ).toContain("E2B Sandbox"),
     );
     first.unmount();
     resetLandingDraft();
@@ -8502,10 +7877,11 @@ describe("NewChatLandingScreen", () => {
     });
     // The chip reflects the sticky provider, not the default.
     await waitFor(() =>
-      expect(screen.getByTestId("new-chat-landing-host-chip").getAttribute("aria-label")).toContain(
-        "E2B Sandbox",
-      ),
+      expect(
+        screen.getByTestId("new-chat-landing-workspace-chip").getAttribute("aria-label"),
+      ).toContain("E2B Sandbox"),
     );
+    openWorkspacePicker();
     fireEvent.pointerDown(screen.getByTestId("new-chat-landing-host-chip"), { button: 0 });
     // The e2b row carries the active highlight; modal does not.
     expect(
@@ -8522,9 +7898,9 @@ describe("NewChatLandingScreen", () => {
     });
     renderLanding({ managed_sandboxes_enabled: true });
     await waitFor(() =>
-      expect(screen.getByTestId("new-chat-landing-host-chip").getAttribute("aria-label")).toContain(
-        "New Sandbox",
-      ),
+      expect(
+        screen.getByTestId("new-chat-landing-workspace-chip").getAttribute("aria-label"),
+      ).toContain("New Sandbox"),
     );
     fireEvent.click(screen.getByTestId("new-chat-landing-repo-chip"));
     const helpButton = screen.getByLabelText("How to set up Databricks git credentials");
@@ -11894,7 +11270,7 @@ describe("managed sandbox inference models", () => {
     });
   }
 
-  it.each(["lakebox", "kubernetes", "agent_sandbox", "modal"])(
+  it.each(["kubernetes", "agent_sandbox", "modal"])(
     "keeps %s without bindings independent of the preview service",
     async (provider) => {
       preview(catalog, new Error("Gateway unavailable"));

@@ -1,0 +1,13 @@
+{
+  "id": "sidebar-custom-agents-dec21",
+  "type": "decision",
+  "status": "active",
+  "action": "adopt",
+  "title": "Open Custom agents from the sidebar and use native splits for parallel chats",
+  "scope": "Triune sidebar, workspace navigation and Custom agents",
+  "body": "Give Custom agents a sidebar entry alongside the existing Settings entry. Keep capability checks consistent across both. Use native workbench splits for simultaneous conversations. Keep Canvas available.",
+  "source": "Owner request on 2026-12-21 following the 0.1.5 optional feature gallery for 6b4efa34275a",
+  "createdAt": "2026-12-21",
+  "links": ["external-custom-agent-settings"],
+  "files": ["web/src/shell/Sidebar.tsx", "feature-map/custom-agents.md"]
+}

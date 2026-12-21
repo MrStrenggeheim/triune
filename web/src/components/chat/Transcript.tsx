@@ -73,9 +73,6 @@ import { type Bubble, buildBubbles, liveCandidateAssistantIndex } from "@/lib/re
 import { TranscriptScrollbar } from "@/pages/TranscriptScrollbar";
 import { TurnRail, type Turn } from "@/pages/TurnRail";
 import { StreamBudgetBanner } from "@/components/StreamBudgetBanner";
-import { DbcertBanner } from "@/components/DbcertBanner";
-import { ArcaShutdownBanner } from "@/components/ArcaShutdownBanner";
-import { useArcaShutdownBanner } from "@/hooks/useArcaShutdownBanner";
 import { useNavigate } from "@/lib/routing";
 import { useConversationNavigation } from "@/workbench/ConversationNavigation";
 import { MESSAGE_QUERY_PARAM } from "@/lib/messageDeepLink";
@@ -126,7 +123,6 @@ export interface TranscriptProps {
   branch?: ConversationBranch | null;
   /** Opt in only for quote-created subchats; explicit forks retain their normal view. */
   hideInheritedHistory?: boolean;
-  hostId: string | null | undefined;
   /** Ref callback for the conversation wrapper element (SelectionPopup scope +
    *  JumpToTopButton hover ancestor). Owned by the parent, forwarded here. */
   setConversationEl: (el: HTMLDivElement | null) => void;
@@ -174,7 +170,6 @@ function TranscriptImpl({
   recoveryDisabled,
   branch,
   hideInheritedHistory = false,
-  hostId,
   setConversationEl,
   containerEl,
   scroller,
@@ -638,8 +633,6 @@ function TranscriptImpl({
     !parentActivity?.ready &&
     shouldShowWorkingIndicator(display.showsWorking, display.bubbles);
   const readyLabel = parentActivity?.ready ? parentActivity.label : null;
-  const arcaWarning = useArcaShutdownBanner();
-  const showArcaBanner = arcaWarning.showForHost(hostId);
   const returnToLatest = (event?: MouseEvent<HTMLButtonElement>) => {
     if (conversationId && viewId) closeTranscriptHistoryWindow(conversationId, viewId);
     if (messageId) {
@@ -663,7 +656,6 @@ function TranscriptImpl({
   };
   return (
     <ChatSearchRevealContext.Provider value={revealState}>
-      {showArcaBanner && <ArcaShutdownBanner warning={arcaWarning} hasTasks={false} />}
       {/* Wrapper div gives us a ref to scope the SelectionPopup to the
       conversation area without requiring Conversation to forward refs. */}
       <div
@@ -687,7 +679,6 @@ function TranscriptImpl({
                 readyLabel ||
                 display.mcpStartupActive) &&
                 (historyWindow ? "min-h-full" : "min-h-full justify-end"),
-              showArcaBanner && "chat-content-under-arca-banner",
               CHAT_COLUMN_WIDTH,
             )}
           >
@@ -809,9 +800,7 @@ function TranscriptImpl({
           scroller={scroller}
           hasMoreHistory={display.hasMoreHistory}
         />
-        {/* Too-many-tabs, dbcert, and sandbox-launch warnings, siblings of Conversation. */}
         <StreamBudgetBanner />
-        <DbcertBanner conversationId={conversationId} hostId={hostId} />
         <SandboxActionBanner />
         {/* Left-edge minimap: one tick per turn. Desktop-only. */}
         {!isMobileViewport && (

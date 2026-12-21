@@ -134,7 +134,7 @@ describe("ImportReviewGate", () => {
 describe("ImportReviewGate with a requested host", () => {
   it("waits for an offline target without showing another host's imports", async () => {
     serve([host("target", { status: "offline" }), host("other")], { target: ["t"], other: ["o"] });
-    requestImportReview({ hostId: "target", runner: "remote" });
+    requestImportReview({ hostId: "target" });
     renderWithClient(<ImportReviewGate />);
 
     // A listed host is named rather than described by its runner.
@@ -147,11 +147,10 @@ describe("ImportReviewGate with a requested host", () => {
   });
 
   it("shows the target's imports once it connects", async () => {
-    // Not registered yet (Arca's tunnel lags its daemon), then online.
     serve([host("other")], { target: ["t"], other: ["o"] });
-    requestImportReview({ hostId: "target", runner: "remote" });
+    requestImportReview({ hostId: "target" });
     const { client } = renderWithClient(<ImportReviewGate />);
-    expect(await screen.findByText("Connecting to Arca…")).toBeTruthy();
+    expect(await screen.findByText("Connecting…")).toBeTruthy();
 
     serve([host("other"), host("target")], { target: ["t"], other: ["o"] });
     await client.invalidateQueries({ queryKey: ["hosts"] });

@@ -214,7 +214,6 @@ class ServerInfoResponse(BaseModel):
     single_user: bool
     login_url: str | None
     needs_setup: bool
-    databricks_features: bool
     managed_sandboxes_enabled: bool
     durable_initial_input: bool = False
     durable_host_initial_input: bool = False
@@ -3286,12 +3285,10 @@ def create_app(
         so the SPA can probe it before holding a session cookie.
         It exposes no sensitive state — only the active auth
         source, the login URL, whether first-run admin setup is
-        still pending (``needs_setup``), coarse capability
-        booleans (``databricks_features``,
-        ``managed_sandboxes_enabled``, ``dictation_available``,
-        ``single_user``), the short sandbox provider name
-        (``sandbox_provider``) the web UI labels the new-session
-        sandbox option with, and the installed
+        still pending (``needs_setup``), coarse capability booleans
+        (``managed_sandboxes_enabled``, ``dictation_available``,
+        ``single_user``), the provider name used to label the sandbox
+        option (``sandbox_provider``), and the installed
         ``server_version`` (already public via ``/api/version``).
         """
         from omnigent.server.auth import local_single_user_enabled
@@ -3316,21 +3313,7 @@ def create_app(
         needs_setup = False
         if accounts_enabled and account_store is not None:
             needs_setup = not any(u.has_password for u in account_store.list_users())
-        # databricks_features gates the Databricks-deployment-only UI hints
-        # (the "Databricks Lakebox" connect tab). True only when the internal
-        # lakebox launcher module is present — it is excluded from the OSS
-        # export, so an OSS build reports False and the SPA shows the clean,
-        # provider-agnostic hints. find_spec is side-effect-free (no import).
-        import importlib.util
-
-        databricks_features = (
-            importlib.util.find_spec("omnigent.onboarding.sandboxes.lakebox") is not None
-        )
-        # managed_sandboxes_enabled gates the web UI's sandbox
-        # option on the new-session screen: true only when a `sandbox:`
-        # config is wired AND its provider can actually serve a managed
-        # launch (staged providers parse but reject at launch — they
-        # must not advertise the option).
+        # Only advertise sandbox creation when a configured provider can launch.
         # sandbox_provider names the backing provider (e.g. "modal",
         # "islo") so the web UI can label the option per provider
         # ("Modal Sandbox" / "Islo Sandbox") instead of the
@@ -3422,7 +3405,6 @@ def create_app(
                 "single_user": single_user,
                 "login_url": login_url,
                 "needs_setup": needs_setup,
-                "databricks_features": databricks_features,
                 "managed_sandboxes_enabled": managed_sandboxes_enabled,
                 "durable_initial_input": bool(
                     sandbox_config is not None and sandbox_config.managed_launch_supported

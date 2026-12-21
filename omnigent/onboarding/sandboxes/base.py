@@ -1,7 +1,9 @@
+# Modified for Triune.
+
 """
 Provider-agnostic interface for running Omnigent hosts in remote sandboxes.
 
-A *sandbox launcher* wraps one sandbox provider (Databricks Lakebox, Modal,
+A *sandbox launcher* wraps one sandbox provider (Modal,
 Daytona, …) behind the small set of transport / lifecycle primitives that the
 generic bootstrap flow in :mod:`omnigent.onboarding.sandboxes.bootstrap`
 composes: provision a sandbox, run commands in it, ship files into it, stream
@@ -486,13 +488,12 @@ class SandboxLifecycle(ABC):
     """
 
     # Short provider name used in CLI ``--provider`` choices and error
-    # messages, e.g. ``"lakebox"``.
+    # messages, e.g. ``"modal"``.
     provider: ClassVar[str]
 
     # Package index URL exported as ``UV_INDEX_URL`` for the local wheel
     # build, or ``None`` to use ambient uv configuration. Providers tied
-    # to networks where public PyPI is unreachable (Lakebox on the
-    # Databricks corp network) override this.
+    # to networks where public PyPI is unreachable override this.
     wheel_build_index_url: ClassVar[str | None] = None
 
     # Legacy class vars — kept for backward compat while providers migrate
@@ -645,7 +646,7 @@ class SandboxLifecycle(ABC):
 
         Optional capability: the default implementation raises
         :class:`SandboxCapabilityError`. Providers with an inbound
-        forwarding path (Lakebox over SSH) override it AND set
+        forwarding path override it and set
         :attr:`supports_local_port_forward` to ``True``.
 
         :param sandbox_id: Target sandbox.
@@ -901,8 +902,7 @@ class SandboxExecTransport(SandboxLifecycle):
         tarball and pip-installs the wheels.
 
         Provider-specific because the right pip flags depend on the
-        sandbox image (e.g. the Lakebox image bakes omnigent and its
-        deps, requiring ``--force-reinstall --no-deps``).
+        sandbox image and its preinstalled dependencies.
         CLI-bootstrap capability — managed-only launchers run from
         pre-baked images and need not override the raising default.
 

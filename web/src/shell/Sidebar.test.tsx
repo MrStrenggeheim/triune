@@ -15,9 +15,6 @@ import { sidebarConfig, type SidebarConfig } from "@/lib/sidebarConfig";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect } from "react";
-import { GridSessionsProvider } from "@/grid/GridSessionsContext";
-import * as readStateHooks from "@/hooks/useUnseenConversations";
-import { getOmnigentServerIdentity } from "@/lib/host";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { newSessionAriaShortcut, newSessionShortcutKeys } from "@/components/KeyboardShortcut";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -1046,6 +1043,55 @@ describe("Sidebar session list", () => {
     expect(usage).toHaveClass("bg-[var(--sidebar-active)]");
   });
 
+  it.each([false, true])("opens Custom agents from the sidebar (mobile %s)", (mobile) => {
+    mockConversations(THREE_TYPE_CONVERSATIONS);
+    const matchMedia = window.matchMedia.bind(window);
+    const media = vi.spyOn(window, "matchMedia").mockImplementation((query) => {
+      const result = matchMedia(query);
+      if (query === "(min-width: 768px)")
+        Object.defineProperty(result, "matches", { value: !mobile });
+      return result;
+    });
+    try {
+      const onClose = vi.fn();
+      renderSidebar(
+        true,
+        "/",
+        undefined,
+        {
+          ...FALLBACK_SERVER_INFO,
+          agent_install: true,
+          features: { custom_agents_settings_ui: true },
+        },
+        [],
+        onClose,
+      );
+      const link = screen.getByRole("link", { name: "Custom agents" });
+      expect(link).toHaveAttribute("href", "/settings/custom-agents");
+      fireEvent.click(link);
+      expect(link).toHaveAttribute("aria-current", "page");
+      expect(onClose).toHaveBeenCalledTimes(mobile ? 1 : 0);
+    } finally {
+      media.mockRestore();
+    }
+  });
+
+  it.each([
+    [false, true],
+    [true, false],
+  ])(
+    "hides Custom agents without both the feature and install support (%s, %s)",
+    (enabled, install) => {
+      mockConversations(THREE_TYPE_CONVERSATIONS);
+      renderSidebar(true, "/", undefined, {
+        ...FALLBACK_SERVER_INFO,
+        agent_install: install,
+        features: { custom_agents_settings_ui: enabled },
+      });
+      expect(screen.queryByRole("link", { name: "Custom agents" })).toBeNull();
+    },
+  );
+
   // TRIUNE-FULL-AUDIT-2ef65390906267
   it.skip("hides Canvas navigation while the release feature is off", () => {
     mockConversations(THREE_TYPE_CONVERSATIONS);
@@ -1409,19 +1455,10 @@ describe("Sidebar session list", () => {
 });
 
 describe("Sidebar failed session indicator", () => {
-  function renderSessionSidebar(initialEntry = "/", gridEnabled = false) {
+  function renderSessionSidebar(initialEntry = "/") {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const tree = () => {
-      const content = <Sidebar open onClose={vi.fn()} />;
-      const sidebar = gridEnabled ? (
-        <CapabilitiesProvider
-          info={{ ...FALLBACK_SERVER_INFO, features: { grid_sessions_display_ui: true } }}
-        >
-          <GridSessionsProvider>{content}</GridSessionsProvider>
-        </CapabilitiesProvider>
-      ) : (
-        content
-      );
+      const sidebar = <Sidebar open onClose={vi.fn()} />;
       return (
         <QueryClientProvider client={qc}>
           <SidebarDataProvider>
@@ -1429,7 +1466,6 @@ describe("Sidebar failed session indicator", () => {
               <MemoryRouter initialEntries={[initialEntry]}>
                 <Routes>
                   <Route path="/c/:conversationId" element={sidebar} />
-                  <Route path="/grid/:gridId" element={sidebar} />
                   <Route path="*" element={sidebar} />
                 </Routes>
               </MemoryRouter>
@@ -1441,55 +1477,6 @@ describe("Sidebar failed session indicator", () => {
     const result = render(tree());
     return { ...result, refresh: () => result.rerender(tree()) };
   }
-
-  it("keeps rows memoized across grid renames and updates changed members", async () => {
-    projectRowsRef.current = [];
-    mockConversations([conv("conv_a", "Codex"), conv("conv_b", "Codex"), conv("conv_c", "Codex")]);
-    const viewer = vi.spyOn(identity, "getCurrentUserId").mockReturnValue("local");
-    const resolve = vi.spyOn(identity, "resolveIdentity").mockResolvedValue("local");
-    const readState = vi.spyOn(readStateHooks, "useConversationReadState");
-    const key = `omnigent:session-grids:${getOmnigentServerIdentity() ?? "default"}:local`;
-    const grid = {
-      id: "saved",
-      name: "Original",
-      layout: { axis: "columns", children: ["conv_a", "conv_b"] },
-    };
-    localStorage.setItem(key, JSON.stringify([grid]));
-    try {
-      await act(async () => {
-        renderSessionSidebar("/grid/saved", true);
-      });
-      expect(screen.getByRole("link", { name: "Original" })).toBeVisible();
-      fireEvent.doubleClick(screen.getByRole("link", { name: "Original" }));
-      const input = screen.getByRole("textbox", { name: "Rename grid" });
-      fireEvent.change(input, { target: { value: "Renamed" } });
-      readState.mockClear();
-      fireEvent.keyDown(input, { key: "Enter" });
-      expect(screen.getByRole("link", { name: "Renamed" })).toBeVisible();
-      expect(readState).not.toHaveBeenCalled();
-      localStorage.setItem(
-        key,
-        JSON.stringify([{ ...grid, layout: { axis: "columns", children: ["conv_a", "conv_c"] } }]),
-      );
-      await act(async () => {
-        window.dispatchEvent(new StorageEvent("storage", { key, storageArea: localStorage }));
-      });
-      expect(screen.getByRole("link", { name: "conv_b" }).closest("li")).not.toHaveClass(
-        "bg-[var(--sidebar-active)]/50",
-      );
-      expect(screen.getByRole("link", { name: "conv_c" }).closest("li")).toHaveClass(
-        "bg-[var(--sidebar-active)]/50",
-      );
-      expect(screen.getByRole("link", { name: "conv_c" }).closest("li")).not.toHaveClass("ring-1");
-      // The focused pane (first by default) also gets a ring.
-      expect(screen.getByRole("link", { name: "conv_a" }).closest("li")).toHaveClass("ring-1");
-      expect(readState.mock.calls.some(([id]) => id === "conv_a")).toBe(false);
-    } finally {
-      viewer.mockRestore();
-      resolve.mockRestore();
-      readState.mockRestore();
-    }
-  });
 
   it("retains the error alongside unread state and keeps it after marking read", () => {
     const session = conv("conv_error", "Codex", {

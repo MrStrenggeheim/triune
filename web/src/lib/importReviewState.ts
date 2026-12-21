@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Which hosts' harness imports this device has already reviewed, so the
 // import modal opens on its own only the first time a host shows up.
 
@@ -28,7 +29,7 @@ export function markImportsReviewed(hostId: string): void {
 export interface ImportReviewTarget {
   hostId: string;
   /** Where the host runs; words the loading copy until the host is listed. */
-  runner?: "remote" | "local";
+  runner?: "local";
 }
 
 // While set, the gate shows only this host, waiting for it to connect.

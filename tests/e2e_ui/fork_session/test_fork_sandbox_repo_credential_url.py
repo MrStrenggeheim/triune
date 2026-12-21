@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Browser e2e: the Clone dialog's repository field must refuse credential URLs.
 
 The fork/clone dialog gates its sandbox repository input with the same
@@ -46,7 +47,6 @@ def _managed_info_body() -> str:
             "accounts_enabled": False,
             "login_url": None,
             "needs_setup": False,
-            "databricks_features": False,
             "managed_sandboxes_enabled": True,
             "sandbox_provider": "modal",
             "sandbox_providers": ["modal"],

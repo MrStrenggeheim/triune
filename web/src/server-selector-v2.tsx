@@ -28,7 +28,7 @@ interface OmnigentSetup {
   getServerNames?: () => Promise<Record<string, string>>;
   getRecentServers: () => Promise<string[]>;
   forgetRecentServer?: (url: string) => Promise<string[]>;
-  getRunnerOptions?: (url: string) => Promise<{ remote?: boolean; bundledCli?: boolean } | null>;
+  getRunnerOptions?: (url: string) => Promise<{ bundledCli?: boolean } | null>;
   connectRunner?: (url: string, runner: Runner) => Promise<{ ok?: boolean; error?: string }>;
   onRunnerConnectLog?: (cb: (line: string) => void) => () => void;
   checkServer?: (url: string) => Promise<{ status: "ok" | "reachable" | "unreachable" }>;
@@ -279,7 +279,7 @@ export function BridgeSetupApp() {
     getRunnerOptions: setupBridge()?.getRunnerOptions
       ? async (url) => {
           const options = await setupBridge()?.getRunnerOptions?.(url);
-          return { remote: options?.remote === true, bundledCli: options?.bundledCli === true };
+          return { bundledCli: options?.bundledCli === true };
         }
       : undefined,
     onConnectRunner: setupBridge()?.connectRunner

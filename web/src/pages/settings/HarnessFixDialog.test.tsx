@@ -39,10 +39,8 @@ vi.mock("@/components/blocks/TerminalView", () => ({
     </>
   ),
 }));
-let databricksFeatures = true;
 vi.mock("@/lib/CapabilitiesContext", () => ({
   useServerInfo: () => ({
-    databricks_features: databricksFeatures,
     features: { harness_install: true },
     installable_harnesses: [
       "claude-native",
@@ -179,7 +177,6 @@ function renderDialog(overrides: Partial<HarnessFixDialogProps> = {}) {
 }
 
 beforeEach(() => {
-  databricksFeatures = true;
   vi.clearAllMocks();
   vi.mocked(authenticatedFetch).mockImplementation(async (input) => {
     if (String(input) === "/v1/harnesses") return json(catalog);
@@ -1030,18 +1027,14 @@ describe("HarnessFixDialog", () => {
     ["claude-native", "Claude Code"],
     ["codex-native", "Codex"],
     ["pi-native", "Pi"],
-  ])(
-    "offers Isaac as an alternative for %s when databricks_features is false",
-    (harness, harnessLabel) => {
-      databricksFeatures = false;
-      renderDialog({ harness, harnessLabel });
+  ])("offers Isaac as an alternative for %s", (harness, harnessLabel) => {
+    renderDialog({ harness, harnessLabel });
 
-      expect(screen.getByRole("button", { name: /Use Isaac/ })).toBeVisible();
-      if (harness === "pi-native") {
-        expect(screen.queryByText("Sign in with your subscription")).toBeNull();
-      }
-    },
-  );
+    expect(screen.getByRole("button", { name: /Use Isaac/ })).toBeVisible();
+    if (harness === "pi-native") {
+      expect(screen.queryByText("Sign in with your subscription")).toBeNull();
+    }
+  });
 
   // TRIUNE-FULL-AUDIT-2f3adcf95e078d
   it.skip("does not offer credential forms before installing a harness", () => {

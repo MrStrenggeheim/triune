@@ -480,7 +480,7 @@ describe("MainTerminalView — native wrapper sessions", () => {
     expect(view.getAttribute("data-instance")).not.toBe(first);
   });
 
-  it("re-attaches the agent terminal when a host switch resets the terminals cache", () => {
+  it("re-attaches the agent terminal when a host switch resets the terminals cache", async () => {
     // SwitchHostDialog resets the terminals cache after a successful switch:
     // a synchronous clear to [] followed by an invalidate/refetch
     // (web/src/shell/SwitchHostDialog.tsx). The agent terminal keeps the
@@ -507,7 +507,7 @@ describe("MainTerminalView — native wrapper sessions", () => {
       isNativeWrapper: true,
       conversationId: "conv_switch",
     });
-    const first = screen.getByTestId("terminal-view").getAttribute("data-instance");
+    const first = (await screen.findByTestId("terminal-view")).getAttribute("data-instance");
 
     // The dialog's setQueryData(…, []) lands synchronously: the old host's
     // pane must unmount (dropping its WebSocket), not linger.

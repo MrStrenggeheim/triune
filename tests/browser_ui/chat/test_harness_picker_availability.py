@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Harness picker grouping and availability require only a browser.
 
 The new-session landing picker leads with the fully supported harnesses and
@@ -229,7 +230,6 @@ def test_missing_harness_is_disabled_with_repair_tooltip(
             "single_user": True,
             "login_url": None,
             "needs_setup": False,
-            "databricks_features": False,
             "managed_sandboxes_enabled": False,
             "sandbox_provider": None,
             "sharing_mode": "on",

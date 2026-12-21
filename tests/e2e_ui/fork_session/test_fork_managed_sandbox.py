@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Browser e2e: cloning a session onto a server-provisioned sandbox.
 
 Before this flow existed, the Clone dialog could only ever target a host the
@@ -71,7 +72,6 @@ def _managed_info_body() -> str:
             "accounts_enabled": False,
             "login_url": None,
             "needs_setup": False,
-            "databricks_features": False,
             "managed_sandboxes_enabled": True,
             "sandbox_provider": "modal",
             "sandbox_providers": ["modal"],

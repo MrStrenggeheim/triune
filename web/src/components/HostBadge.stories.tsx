@@ -1,3 +1,4 @@
+// Modified for Triune.
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import type { Host } from "@/hooks/useHosts";
 import type { Session } from "@/lib/types";
@@ -68,7 +69,7 @@ export const ManagedSandbox: Story = {
         name: "managed-runtime",
         owner: "system",
         status: "online",
-        sandbox_provider: "lakebox",
+        sandbox_provider: "databricks",
       },
       true,
     ),

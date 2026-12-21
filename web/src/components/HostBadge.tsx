@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { TooltipButton } from "@/components/ui/tooltip";
 import { useEffect, useRef, useState } from "react";
 
@@ -37,7 +38,7 @@ export interface HostBadgeInfo {
  * Compute the host badge's label + status from a session's host binding.
  *
  * - Not host-bound (`hostId` null/absent) → `null` (render nothing).
- * - Sandbox-backed host → the provider label ("Databricks Sandbox").
+ * - Sandbox-backed host → the provider label ("Modal Sandbox").
  * - Connected host → its friendly `name`.
  * - Host-bound but record unresolved (shared session / not yet loaded)
  *   → the raw `hostId`, so the badge always answers "which host".

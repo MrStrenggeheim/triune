@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { readPanelFolder } from "@/lib/panelFolder";
 import type { ExplorerContentSearchRequest } from "./FileViewerContext";
@@ -164,7 +165,6 @@ function renderWorkspace(
   initialOverrides: {
     conversationId?: string;
     width?: number;
-    contained?: boolean;
     rightRailTab?: RightRailTab | null;
     openPanels?: DefaultWorkspaceTab[];
     selectedFilePath?: string | null;
@@ -199,7 +199,6 @@ function renderWorkspace(
     <TooltipProvider delayDuration={0}>
       <WorkspacePanel
         conversationId={overrides.conversationId ?? "conv_ws"}
-        contained={overrides.contained}
         width={overrides.width ?? 360}
         open={overrides.open}
         animateVisibility={overrides.animateVisibility}
@@ -221,7 +220,6 @@ function renderWorkspace(
         showGithubTab={overrides.showGithubTab ?? false}
         showBrowserTab={overrides.showBrowserTab ?? false}
         onReveal={onReveal}
-        changedCount={0}
         subagentsWorking={0}
         agentCount={1}
         rootSessionId={null}
@@ -727,7 +725,6 @@ describe("WorkspacePanel content area", () => {
     (rightRailTab) => {
       const { openFileViewer, rerender } = renderWorkspace({
         width: 900,
-        contained: true,
         rightRailTab,
         selectedFilePath: "src/current.ts",
         openFiles: ["src/current.ts"],
@@ -1642,16 +1639,4 @@ describe("WorkspacePanel panel picker", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Side chat 1" }));
     expect(onRightRailTabChange).toHaveBeenCalledWith("sidechat");
   });
-});
-
-// TRIUNE-FULL-AUDIT-d1b6a296e2df82
-it.skip("keeps a contained workspace inline on narrow viewports and scopes its file browser", () => {
-  isMobileMock.mockReturnValue(true);
-  renderWorkspace({ contained: true, maximized: true });
-  expect(screen.getByRole("complementary", { name: "Workspace" })).toHaveClass(
-    "absolute",
-    "inset-0",
-    "flex",
-  );
-  expect(screen.getByTestId("files-panel-stub")).toHaveAttribute("data-session", "conv_ws");
 });

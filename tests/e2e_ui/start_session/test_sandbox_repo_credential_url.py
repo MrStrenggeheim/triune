@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Browser e2e: the sandbox repository field must refuse credential URLs.
 
 ``isValidSandboxRepoUrl`` gates the Add button (and the paste-then-Enter
@@ -42,7 +43,6 @@ def _managed_info_body() -> str:
             "accounts_enabled": False,
             "login_url": None,
             "needs_setup": False,
-            "databricks_features": False,
             "managed_sandboxes_enabled": True,
             "sandbox_provider": "modal",
             "sandbox_providers": ["modal"],

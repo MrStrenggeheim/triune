@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unsupported sandbox actions stay discoverable without reaching write APIs.
 
 The local server and transcript are real; only the managed source metadata is
@@ -50,7 +51,7 @@ def _patch_sandbox(page: Page, session_id: str, provider: str) -> None:
                 "hosts": [
                     {
                         "host_id": "host_sandbox",
-                        "name": "Databricks Sandbox" if provider == "lakebox" else "Arclet",
+                        "name": "Arclet",
                         "owner": "local",
                         "status": "online",
                         "sandbox_provider": provider,
@@ -104,9 +105,6 @@ def _close_menu(page: Page) -> None:
     expect(page.get_by_role("menu")).to_have_count(0)
 
 
-@pytest.mark.parametrize(
-    "sandbox_provider", ["arclet", "lakebox"], ids=["arclet", "databricks-sandbox"]
-)
 @pytest.mark.parametrize("viewport_width", [1280, 390], ids=["desktop", "mobile"])
 def test_sandbox_fork_and_switch_host_disabled(
     page: Page,
@@ -114,7 +112,6 @@ def test_sandbox_fork_and_switch_host_disabled(
     mock_llm_server_url: str,
     tmp_path: Path,
     viewport_width: int,
-    sandbox_provider: str,
 ) -> None:
     """Hover and keyboard explanations work across the real menu surfaces."""
     del mock_llm_server_url
@@ -127,6 +124,7 @@ def test_sandbox_fork_and_switch_host_disabled(
     assistant = page.locator('[data-testid="message-bubble"][data-role="assistant"]')
     expect(assistant).to_have_count(1, timeout=60_000)
 
+    sandbox_provider = "arclet"
     _patch_sandbox(page, session_id, sandbox_provider)
     writes: list[str] = []
     page.on(

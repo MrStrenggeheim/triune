@@ -144,14 +144,6 @@ function loadNavigationHarness({
   normalizeServer = (url) => url,
   expandWorkspace = async (url) => url,
   realBrowserRegistry = false,
-  arcaPath = null,
-  arcaResult = { ok: true, alreadyRunning: false },
-  arcaExtendResult = { ok: true, shutdownAt: null },
-  dbcertRefreshResult = { ok: true },
-  dbcertSyncResult = { ok: true },
-  dbcertPreflightResult = { ok: true, valid: true },
-  arcaLoginResult = { ok: true },
-  arcaConsentResult,
   loadServer = async () => {},
   loadURL = null,
   managedServers = [],
@@ -183,16 +175,8 @@ function loadNavigationHarness({
     progress: [],
     loading: [],
     reloads: 0,
-    arcaConnects: [],
-    arcaExtends: [],
-    dbcertRefreshes: 0,
-    dbcertSyncs: 0,
-    dbcertPreflights: 0,
-    arcaConsentRuns: [],
     cookiesSet: [],
     oidc: { refresh: 0, signIn: 0, signOut: 0 },
-    arcaLogins: [],
-    arcaLoginCancels: 0,
   };
   const pickers = [];
   const findBars = [];
@@ -246,8 +230,6 @@ function loadNavigationHarness({
   // The reconnect overlay's behavior is unit-tested in reconnect_overlay.test.js.
   const overlay = { hint: null, shows: [], hides: 0, raises: 0, cancel: null };
   const browserRegistryCalls = { setActive: [], closeAll: [] };
-  let browserRegistryDeps;
-  let browserIpcDeps;
   const permissionPromptCalls = { show: [], dismiss: [] };
   let currentUrl = serverUrl;
   const appEvents = new Map();
@@ -437,7 +419,6 @@ function loadNavigationHarness({
       createUpdateOverlay: () => ({ ensureOverlay: () => {}, registerIpc: () => {} }),
     },
     "./localhost_cors": {
-      isLocalhostUrl: require("../src/localhost_cors").isLocalhostUrl,
       registerLocalhostCors: () => {},
     },
     "./browserPermissionPrompt": {
@@ -471,49 +452,6 @@ function loadNavigationHarness({
       chooseDeepLinkStrategy: () => null,
     },
     "./workspace-chrome": { registerWorkspaceChromeHide: () => {} },
-    // Never probe for or spawn a real arca from tests.
-    "./arca": {
-      ...require("../src/arca"),
-      resolveArcaPath: () => arcaPath,
-      resolveArcaPathAsync: async () => arcaPath,
-      runArcaExtend: async (mode) => {
-        calls.arcaExtends.push(mode);
-        return typeof arcaExtendResult === "function" ? arcaExtendResult(mode) : arcaExtendResult;
-      },
-      runDbcertRefresh: async (options) => {
-        calls.dbcertRefreshes += 1;
-        return typeof dbcertRefreshResult === "function"
-          ? dbcertRefreshResult(options)
-          : dbcertRefreshResult;
-      },
-      runDbcertArcaSync: async () => {
-        calls.dbcertSyncs += 1;
-        return typeof dbcertSyncResult === "function" ? dbcertSyncResult() : dbcertSyncResult;
-      },
-      checkDbcert: async () => {
-        calls.dbcertPreflights += 1;
-        return typeof dbcertPreflightResult === "function"
-          ? dbcertPreflightResult()
-          : dbcertPreflightResult;
-      },
-      isExecutableFile: (p) => p === arcaPath,
-      startArcaConnect: (url) => {
-        calls.arcaConnects.push(url);
-        const result = typeof arcaResult === "function" ? arcaResult(url) : arcaResult;
-        return { command: "arca ssh", promise: Promise.resolve(result), cancel: () => {} };
-      },
-      startArcaLogin: (url) => {
-        calls.arcaLogins.push(url);
-        const result =
-          typeof arcaLoginResult === "function" ? arcaLoginResult(url) : arcaLoginResult;
-        return {
-          promise: Promise.resolve(result),
-          cancel: () => {
-            calls.arcaLoginCancels += 1;
-          },
-        };
-      },
-    },
     "./databricks-session": {
       ensureDatabricksSession: (...args) => {
         calls.auth.push(args);
@@ -594,24 +532,17 @@ function loadNavigationHarness({
     "./browserViewRegistry": realBrowserRegistry
       ? require("../src/browserViewRegistry")
       : {
-          createBrowserViewRegistry: (deps) => {
-            browserRegistryDeps = deps;
-            return {
-              closeAll: (reason) => browserRegistryCalls.closeAll.push(reason),
-              setActive: (conversationId) => browserRegistryCalls.setActive.push(conversationId),
-            };
-          },
+          createBrowserViewRegistry: () => ({
+            closeAll: (reason) => browserRegistryCalls.closeAll.push(reason),
+            setActive: (conversationId) => browserRegistryCalls.setActive.push(conversationId),
+          }),
         },
     "./browserViewBounds": realBrowserRegistry
       ? require("../src/browserViewBounds")
       : {
           createBrowserViewBoundsController: () => ({ attach: () => {}, detach: () => {} }),
         },
-    "./browserIpc": {
-      registerBrowserIpc: (deps) => {
-        browserIpcDeps = deps;
-      },
-    },
+    "./browserIpc": { registerBrowserIpc: () => {} },
     "./session-expiry": require("../src/session-expiry"),
     "./popupPolicy": {
       decideWindowOpen: () => ({ kind: "ignore" }),
@@ -637,28 +568,11 @@ function loadNavigationHarness({
     },
   };
 
-  if (arcaConsentResult !== undefined) {
-    localRequires["./arca_connect_window"] = {
-      createArcaConnectFlow: (deps) => ({
-        run: async (_parentWin, consentServerUrl, options) => {
-          calls.arcaConsentRuns.push({ serverUrl: consentServerUrl, options });
-          const consent =
-            typeof arcaConsentResult === "function"
-              ? await arcaConsentResult(consentServerUrl, options)
-              : arcaConsentResult;
-          if (consent?.ok !== true) return consent;
-          const connect = deps.startConnect(consentServerUrl, () => {});
-          return { ...(await connect.promise), shownInConsole: true };
-        },
-      }),
-    };
-  }
-
   const mainPath = path.join(__dirname, "../src/main.js");
   const mainRequire = createRequire(mainPath);
   const source =
     fs.readFileSync(mainPath, "utf8") +
-    "\nmodule.exports.testApi = { buildMenu, openFindBar, signOutOfServer, createWindow, createBrowserRegistryForWindow, loadServerUrl, loadSetupPage, pinWindow, setWindowServerUrl, startArcaHostConnect, pickWorkspaceForBridge, registerIpc, registerPermissions, registerSessionExpiryAccess, registerNavigationFallbacks, windows, SETUP_PAGE, SERVER_SELECTOR_V2_PAGE, disposeAuth: () => { databricksAuth?.dispose(); oidcAuth?.dispose(); for (const watch of awayWatches.values()) watch.dispose(); }, setAwayBannerDelayMs: (ms) => { awayBannerDelayMs = ms; }, setReconnectDelaysMs: (delays) => { reconnectDelaysMs = delays; }, reconnectDelaysMs: () => reconnectDelaysMs, setReconnectSlowDelayMs: (ms) => { reconnectSlowDelayMs = ms; }, reconnectSlowDelayMs: () => reconnectSlowDelayMs, cancelReconnect };";
+    "\nmodule.exports.testApi = { buildMenu, openFindBar, signOutOfServer, createWindow, createBrowserRegistryForWindow, loadServerUrl, loadSetupPage, pinWindow, setWindowServerUrl, pickWorkspaceForBridge, registerIpc, registerPermissions, registerSessionExpiryAccess, registerNavigationFallbacks, windows, SETUP_PAGE, SERVER_SELECTOR_V2_PAGE, disposeAuth: () => { databricksAuth?.dispose(); oidcAuth?.dispose(); for (const watch of awayWatches.values()) watch.dispose(); }, setAwayBannerDelayMs: (ms) => { awayBannerDelayMs = ms; }, setReconnectDelaysMs: (delays) => { reconnectDelaysMs = delays; }, reconnectDelaysMs: () => reconnectDelaysMs, setReconnectSlowDelayMs: (ms) => { reconnectSlowDelayMs = ms; }, reconnectSlowDelayMs: () => reconnectSlowDelayMs, cancelReconnect };";
   const module = { exports: {} };
   const sandbox = {
     __dirname: path.dirname(mainPath),
@@ -704,8 +618,6 @@ function loadNavigationHarness({
     overlay,
     bannerCalls,
     browserRegistryCalls,
-    browserRegistryDeps: () => browserRegistryDeps,
-    browserIpcDeps: () => browserIpcDeps,
     permissionPromptCalls,
     electron,
     powerMonitor,
@@ -735,684 +647,26 @@ function loadNavigationHarness({
   };
 }
 
-describe("Arca extend IPC", () => {
-  it("rejects a second extension until the first finishes", async (t) => {
-    let finish;
-    const pending = new Promise((resolve) => {
-      finish = resolve;
-    });
-    const serverUrl = "https://workspace.cloud.databricks.com/omnigent";
-    const h = loadNavigationHarness({
-      serverUrl,
-      internalFeatures: true,
-      arcaExtendResult: () => pending,
-    });
-    t.after(h.cleanup);
-    h.api.registerIpc();
-    const extend = h.ipc.get("omnigent:arca-extend");
-    const event = { sender: h.webContents, senderFrame: { url: serverUrl } };
-    const first = extend(event, "overnight");
-    assert.match((await extend(event, "workweek")).error, /already in progress/);
-    assert.deepEqual(h.calls.arcaExtends, ["overnight"]);
-    finish({ ok: true, shutdownAt: null });
-    assert.equal((await first).ok, true);
-    assert.equal((await extend(event, "workweek")).ok, true);
-    assert.deepEqual(h.calls.arcaExtends, ["overnight", "workweek"]);
-  });
-  it("accepts only the connected page's pinned origin and managed server", async (t) => {
-    const serverUrl = "https://workspace.cloud.databricks.com/omnigent";
-    const h = loadNavigationHarness({ serverUrl, internalFeatures: true });
-    t.after(h.cleanup);
-    h.api.registerIpc();
-    const extend = h.ipc.get("omnigent:arca-extend");
-    const features = h.ipc.get("omnigent:get-desktop-features");
-    const event = { sender: h.webContents, senderFrame: { url: serverUrl } };
-    assert.deepEqual(
-      { ...features(event) },
-      {
-        databricksInternalFeatures: true,
-        canExtendArca: true,
-        canRefreshDbcert: true,
-        arcaPreviewRecovery: true,
-        // Internal-feature fixtures simulate macOS on every test host.
-        chromeCookieImport: true,
-      },
-    );
-    assert.deepEqual(await extend(event, "overnight"), { ok: true, shutdownAt: null });
-    assert.deepEqual(h.calls.arcaExtends, ["overnight"]);
-    assert.equal((await extend(event, "default")).ok, false);
-    assert.equal((await extend(event, ["overnight"])).ok, false);
-    await assert.rejects(
-      extend({ ...event, senderFrame: { url: "https://evil.example" } }, "workweek"),
-      /connected server page/,
-    );
-    assert.equal(features({ ...event, senderFrame: { url: "https://evil.example" } }), null);
-    h.setUrl("https://evil.example");
-    await assert.rejects(extend(event, "workweek"), /connected server page/);
-    assert.deepEqual(h.calls.arcaExtends, ["overnight"]);
-  });
-
-  // TRIUNE-AUDIT-20261203-012
-  it.skip("rejects Arca extension when the desktop feature is disabled", async (t) => {
-    const h = loadNavigationHarness({
-      serverUrl: "https://workspace.cloud.databricks.com/omnigent",
-    });
-    t.after(h.cleanup);
-    h.api.registerIpc();
-    const event = { sender: h.webContents, senderFrame: { url: h.webContents.getURL() } };
-    assert.equal(h.ipc.get("omnigent:get-desktop-features")(event).canExtendArca, false);
-    const result = await h.ipc.get("omnigent:arca-extend")(event, "overnight");
-    assert.equal(result.ok, false);
-    assert.deepEqual(h.calls.arcaExtends, []);
-  });
-
-  it("rejects Arca extension on a local server even with internal features", async (t) => {
-    const h = loadNavigationHarness({ serverUrl: "http://localhost:6767", internalFeatures: true });
-    t.after(h.cleanup);
-    h.api.registerIpc();
-    const event = { sender: h.webContents, senderFrame: { url: h.webContents.getURL() } };
-    assert.equal(h.ipc.get("omnigent:get-desktop-features")(event).canExtendArca, false);
-    assert.equal((await h.ipc.get("omnigent:arca-extend")(event, "overnight")).ok, false);
-    assert.deepEqual(h.calls.arcaExtends, []);
-  });
-});
-
-describe("dbcert refresh IPC", () => {
-  const serverUrl = "https://workspace.cloud.databricks.com/omnigent";
-
-  it("shares one sign-in between concurrent clicks", async (t) => {
-    let finish;
-    const refreshOptions = [];
-    const pending = new Promise((resolve) => {
-      finish = resolve;
-    });
-    const h = loadNavigationHarness({
-      serverUrl,
-      internalFeatures: true,
-      dbcertRefreshResult: (options) => {
-        refreshOptions.push({ ...options });
-        return pending;
-      },
-    });
-    t.after(h.cleanup);
-    h.api.registerIpc();
-    const refresh = h.ipc.get("omnigent:dbcert-refresh");
-    const event = { sender: h.webContents, senderFrame: { url: serverUrl } };
-    const first = refresh(event, { skipArcaSync: true });
-    const second = refresh(event, { skipArcaSync: true });
-    finish({ ok: true });
-    assert.deepEqual(await Promise.all([first, second]), [{ ok: true }, { ok: true }]);
-    assert.equal(h.calls.dbcertRefreshes, 1);
-    assert.deepEqual(await refresh(event), { ok: true });
-    assert.equal(h.calls.dbcertRefreshes, 2);
-    assert.deepEqual(refreshOptions, [{ skipArcaSync: true }, { skipArcaSync: true }]);
-    assert.equal(h.calls.dbcertSyncs, 1);
-  });
-
-  for (const localFirst of [false, true]) {
-    it(`shares renewal but preserves host sync (local-first=${localFirst})`, async (context) => {
-      let finishRenewal;
-      let finishSync;
-      const pendingRenewal = new Promise((resolve) => {
-        finishRenewal = resolve;
-      });
-      const pendingSync = new Promise((resolve) => {
-        finishSync = resolve;
-      });
-      const harness = loadNavigationHarness({
-        serverUrl,
-        internalFeatures: true,
-        dbcertRefreshResult: () => pendingRenewal,
-        dbcertSyncResult: () => pendingSync,
-      });
-      context.after(harness.cleanup);
-      harness.api.registerIpc();
-      const refresh = harness.ipc.get("omnigent:dbcert-refresh");
-      const event = { sender: harness.webContents, senderFrame: { url: serverUrl } };
-      const first = refresh(event, { skipArcaSync: localFirst });
-      const second = refresh(event, { skipArcaSync: !localFirst });
-      const anotherHost = refresh(event);
-      let hostDone = false;
-      anotherHost.then(() => {
-        hostDone = true;
-      });
-      assert.equal(harness.calls.dbcertRefreshes, 1);
-      assert.equal(harness.calls.dbcertSyncs, 0);
-      finishRenewal({ ok: true });
-      assert.deepEqual(await (localFirst ? first : second), { ok: true });
-      assert.equal(harness.calls.dbcertSyncs, 1);
-      assert.equal(hostDone, false);
-      let lateLocalResult;
-      const lateLocal = refresh(event, { skipArcaSync: true }).then((result) => {
-        lateLocalResult = result;
-        return result;
-      });
-      await new Promise((resolve) => {
-        setImmediate(resolve);
-      });
-      assert.deepEqual(lateLocalResult, { ok: true });
-      assert.equal(hostDone, false);
-      finishSync({ ok: true });
-      assert.deepEqual(await Promise.all([first, second, anotherHost, lateLocal]), [
-        { ok: true },
-        { ok: true },
-        { ok: true },
-        { ok: true },
-      ]);
-      assert.equal(harness.calls.dbcertRefreshes, 1);
-      assert.deepEqual(await refresh(event), { ok: true });
-      assert.equal(harness.calls.dbcertRefreshes, 2);
-    });
-  }
-
-  for (const renewalFails of [false, true]) {
-    it(`surfaces a joined refresh failure without another sign-in (renewal=${renewalFails})`, async (context) => {
-      let finish;
-      const failure = { ok: false, error: renewalFails ? "Sign-in canceled" : "Sync failed" };
-      const pending = new Promise((resolve) => {
-        finish = resolve;
-      });
-      const harness = loadNavigationHarness({
-        serverUrl,
-        internalFeatures: true,
-        dbcertRefreshResult: () => pending,
-        dbcertSyncResult: failure,
-      });
-      context.after(harness.cleanup);
-      harness.api.registerIpc();
-      const refresh = harness.ipc.get("omnigent:dbcert-refresh");
-      const event = { sender: harness.webContents, senderFrame: { url: serverUrl } };
-      const local = refresh(event, { skipArcaSync: true });
-      const host = refresh(event);
-      finish(renewalFails ? failure : { ok: true });
-      assert.deepEqual(await local, renewalFails ? failure : { ok: true });
-      assert.deepEqual(await host, failure);
-      assert.equal(harness.calls.dbcertRefreshes, 1);
-      assert.equal(harness.calls.dbcertSyncs, renewalFails ? 0 : 1);
-    });
-  }
-
-  it("refuses pages other than the connected server's", async (t) => {
-    const h = loadNavigationHarness({ serverUrl, internalFeatures: true });
-    t.after(h.cleanup);
-    h.api.registerIpc();
-    await assert.rejects(
-      h.ipc.get("omnigent:dbcert-refresh")({
-        sender: h.webContents,
-        senderFrame: { url: "https://evil.example" },
-      }),
-      /connected server page/,
-    );
-    assert.equal(h.calls.dbcertRefreshes, 0);
-    await assert.rejects(
-      h.ipc.get("omnigent:dbcert-check")({
-        sender: h.webContents,
-        senderFrame: { url: "https://evil.example" },
-      }),
-      /connected server page/,
-    );
-    assert.equal(h.calls.dbcertPreflights, 0);
-  });
-
-  it("shares status checks without starting sign-in", async (t) => {
-    let finish;
-    const pending = new Promise((resolve) => {
-      finish = resolve;
-    });
-    const h = loadNavigationHarness({
-      serverUrl,
-      internalFeatures: true,
-      dbcertPreflightResult: () => pending,
-    });
-    t.after(h.cleanup);
-    h.api.registerIpc();
-    const event = { sender: h.webContents, senderFrame: { url: serverUrl } };
-    const check = h.ipc.get("omnigent:dbcert-check");
-    const first = check(event);
-    const second = check(event);
-    assert.equal(h.calls.dbcertRefreshes, 0);
-    assert.equal(h.calls.dbcertPreflights, 1);
-    finish({ ok: true, valid: false });
-    assert.deepEqual(await Promise.all([first, second]), [
-      { ok: true, valid: false },
-      { ok: true, valid: false },
-    ]);
-    assert.deepEqual(await check(event), { ok: true, valid: false });
-    assert.equal(h.calls.dbcertPreflights, 2);
-    assert.equal(h.calls.dbcertRefreshes, 0);
-  });
-
-  it("rechecks pending status after renewal without clearing fresh verification", async (context) => {
-    let finishStaleCheck;
-    let finishFreshCheck;
-    const pendingChecks = [
-      new Promise((resolve) => {
-        finishStaleCheck = resolve;
-      }),
-      new Promise((resolve) => {
-        finishFreshCheck = resolve;
-      }),
-    ];
-    const harness = loadNavigationHarness({
-      serverUrl,
-      internalFeatures: true,
-      dbcertPreflightResult: () => pendingChecks.shift(),
-    });
-    context.after(harness.cleanup);
-    harness.api.registerIpc();
-    const event = { sender: harness.webContents, senderFrame: { url: serverUrl } };
-    const check = harness.ipc.get("omnigent:dbcert-check");
-    let staleResult;
-    const stale = check(event).then((result) => {
-      staleResult = result;
-      return result;
-    });
-    assert.deepEqual(
-      await harness.ipc.get("omnigent:dbcert-refresh")(event, { skipArcaSync: true }),
-      { ok: true },
-    );
-    const fresh = check(event);
-    assert.equal(harness.calls.dbcertPreflights, 2);
-    finishStaleCheck({ ok: true, valid: false });
-    await new Promise((resolve) => {
-      setImmediate(resolve);
-    });
-    assert.equal(staleResult, undefined);
-    const joined = check(event);
-    assert.equal(harness.calls.dbcertPreflights, 2);
-    finishFreshCheck({ ok: true, valid: true });
-    assert.deepEqual(await Promise.all([stale, fresh, joined]), [
-      { ok: true, valid: true },
-      { ok: true, valid: true },
-      { ok: true, valid: true },
-    ]);
-  });
-
-  for (const [what, options] of [
-    ["a local server", { serverUrl: "http://localhost:6767", internalFeatures: true }],
-    ["a machine without Databricks-internal features", { serverUrl }],
+describe("desktop capabilities", () => {
+  for (const [serverUrl, managed] of [
+    ["https://workspace.cloud.databricks.com/omnigent", true],
+    ["http://localhost:6767", false],
   ]) {
-    it(`refuses ${what}`, async (t) => {
-      const h = loadNavigationHarness(options);
+    it(`scopes internal features to the connected server at ${serverUrl}`, (t) => {
+      const h = loadNavigationHarness({ serverUrl, internalFeatures: true });
       t.after(h.cleanup);
       h.api.registerIpc();
-      const event = { sender: h.webContents, senderFrame: { url: h.webContents.getURL() } };
-      assert.equal(h.ipc.get("omnigent:get-desktop-features")(event).canRefreshDbcert, false);
-      assert.equal((await h.ipc.get("omnigent:dbcert-refresh")(event)).ok, false);
-      assert.equal(h.calls.dbcertRefreshes, 0);
-      assert.equal((await h.ipc.get("omnigent:dbcert-check")(event)).ok, false);
-      assert.equal(h.calls.dbcertPreflights, 0);
+      const event = { sender: h.webContents, senderFrame: { url: serverUrl } };
+      const features = h.ipc.get("omnigent:get-desktop-features");
+      assert.deepEqual(
+        { ...features(event) },
+        {
+          databricksInternalFeatures: managed,
+          chromeCookieImport: true,
+        },
+      );
     });
   }
-});
-
-describe("Arca auto-connect wiring", () => {
-  const workspace = "https://workspace.cloud.databricks.com/omnigent";
-  const arcaPath = "/usr/local/bin/arca";
-  const tick = () =>
-    new Promise((resolve) => {
-      setImmediate(resolve);
-    });
-  const enableFeature = (h) =>
-    fs.writeFileSync(h.settingsPath, JSON.stringify({ arca_auto_connect: true }));
-
-  it("connects Arca once per launch after loading a managed server", async (t) => {
-    const h = loadNavigationHarness({ serverUrl: workspace, databricksMode: "browser", arcaPath });
-    t.after(h.cleanup);
-    enableFeature(h);
-    await h.api.loadServerUrl(h.win, workspace);
-    await tick();
-    await h.api.loadServerUrl(h.win, workspace);
-    await tick();
-    assert.deepEqual(h.calls.arcaConnects, [workspace]);
-  });
-
-  it("keeps one Arca host for a pick whose sign-in moves to the workspace host", async (t) => {
-    const picked = "https://accounts.cloud.databricks.com/omnigent?o=123";
-    const workspaceOrigin = new URL(workspace).origin;
-    const options = {
-      databricksMode: "browser",
-      arcaPath: "/usr/local/bin/arca",
-      internalFeatures: true,
-      ensureSession: async () => workspaceOrigin,
-    };
-    const h = loadNavigationHarness({ ...options, serverUrl: picked });
-    t.after(h.cleanup);
-    h.api.registerIpc();
-    const setupEvent = {
-      sender: h.webContents,
-      senderFrame: { url: `file://${h.api.SETUP_PAGE}` },
-    };
-    // Onboarding connects Arca to the pick, then opens it; sign-in lands on the workspace host.
-    const setupPage = { send() {}, once() {}, removeListener() {}, isDestroyed: () => false };
-    const connected = await h.ipc.get("omnigent:connect-runner")(
-      { sender: setupPage, senderFrame: setupEvent.senderFrame },
-      picked,
-      "remote",
-    );
-    assert.equal(connected.ok, true);
-    assert.equal(JSON.parse(fs.readFileSync(h.settingsPath, "utf8")).arca_auto_connect, true);
-    await h.ipc.get("omnigent:set-server-url")(setupEvent, picked);
-    await tick();
-    assert.deepEqual(h.calls.arcaConnects, [picked]);
-    // The onboarding runner follows the window to the workspace host.
-    const take = h.ipc.get("omnigent:take-onboarding-runner");
-    assert.equal(take({ sender: h.webContents, senderFrame: { url: workspace } }), "remote");
-
-    // Next launch opens the saved workspace host, and Arca still targets the pick.
-    const relaunched = loadNavigationHarness({ ...options, serverUrl: workspace });
-    t.after(relaunched.cleanup);
-    fs.copyFileSync(h.settingsPath, relaunched.settingsPath);
-    await relaunched.api.loadServerUrl(relaunched.win, workspace);
-    await tick();
-    assert.deepEqual(relaunched.calls.arcaConnects, [picked]);
-
-    // Connecting to the workspace host itself targets the host that was typed.
-    await h.ipc.get("omnigent:set-server-url")(setupEvent, workspace);
-    await tick();
-    assert.deepEqual(h.calls.arcaConnects, [picked, workspace]);
-  });
-
-  describe("onboarding connect", () => {
-    const setupFrame = (h) => ({ url: `file://${h.api.SETUP_PAGE}` });
-    // A setup page that closes after `openChecks` isDestroyed() checks.
-    const setupPage = (openChecks = Infinity) => {
-      let checks = 0;
-      return {
-        send() {},
-        once() {},
-        removeListener() {},
-        isDestroyed: () => ++checks > openChecks,
-      };
-    };
-    const saved = (h) =>
-      fs.existsSync(h.settingsPath) ? JSON.parse(fs.readFileSync(h.settingsPath, "utf8")) : {};
-    function harness(t, options = {}) {
-      const h = loadNavigationHarness({
-        serverUrl: workspace,
-        arcaPath,
-        internalFeatures: true,
-        ...options,
-      });
-      t.after(h.cleanup);
-      h.api.registerIpc();
-      return h;
-    }
-    const connect = (h, url = workspace, page = setupPage()) =>
-      h.ipc.get("omnigent:connect-runner")(
-        { sender: page, senderFrame: setupFrame(h) },
-        url,
-        "remote",
-      );
-    const failed = { ok: false, errorKind: "timeout", error: "timed out" };
-
-    it("prepares the remote grant after an auth failure and retries the same SPOG workspace", async (t) => {
-      const spog = "https://account.databricks.com/omnigent?o=123";
-      let attempts = 0;
-      const h = harness(t, {
-        arcaResult: () =>
-          ++attempts === 1 ? { ok: false, errorKind: "omni-auth", authError: true } : { ok: true },
-      });
-      assert.equal((await connect(h, spog)).ok, true);
-      assert.deepEqual(h.calls.arcaLogins, [spog]);
-      assert.deepEqual(h.calls.arcaConnects, [spog, spog]);
-      assert.equal(saved(h).arca_auto_connect, true);
-    });
-
-    it("never prompts from passive auto-connect and never loops after rejected login", async (t) => {
-      const h = harness(t, {
-        arcaResult: { ok: false, errorKind: "omni-auth", authError: true },
-        arcaLoginResult: { ok: false, authError: true, error: "Sign-in canceled" },
-      });
-      enableFeature(h);
-      await h.api.loadServerUrl(h.win, workspace);
-      await tick();
-      assert.deepEqual(h.calls.arcaLogins, []);
-      assert.equal((await connect(h)).error, "Sign-in canceled");
-      assert.deepEqual(h.calls.arcaLogins, [workspace]);
-      assert.equal(h.calls.arcaConnects.length, 2);
-    });
-
-    it("cancels onboarding login when setup closes and does not retry", async (t) => {
-      let finishLogin;
-      let loginStarted;
-      const started = new Promise((resolve) => {
-        loginStarted = resolve;
-      });
-      const h = harness(t, {
-        arcaResult: { ok: false, errorKind: "omni-auth" },
-        arcaLoginResult: () =>
-          new Promise((resolve) => {
-            finishLogin = resolve;
-            loginStarted();
-          }),
-      });
-      let closed = false;
-      const page = Object.assign(new EventEmitter(), { send() {}, isDestroyed: () => closed });
-      const result = connect(h, workspace, page);
-      await started;
-      assert.ok(finishLogin);
-      closed = true;
-      page.emit("destroyed");
-      assert.equal((await result).canceled, true);
-      assert.equal(h.calls.arcaLoginCancels, 1);
-      finishLogin({ ok: true });
-      assert.equal(h.calls.arcaConnects.length, 1);
-      assert.equal(saved(h).arca_auto_connect, undefined);
-    });
-
-    it("shares sign-in across setup windows without letting one closure cancel the other", async (t) => {
-      let finishLogin;
-      let attempts = 0;
-      const h = harness(t, {
-        arcaResult: () => (++attempts === 1 ? { ok: false, errorKind: "omni-auth" } : { ok: true }),
-        arcaLoginResult: () =>
-          new Promise((resolve) => {
-            finishLogin = resolve;
-          }),
-      });
-      let closed = false;
-      const page = Object.assign(new EventEmitter(), { send() {}, isDestroyed: () => closed });
-      const first = connect(h, workspace, page);
-      const second = connect(h);
-      await tick();
-      assert.deepEqual(h.calls.arcaLogins, [workspace]);
-      closed = true;
-      page.emit("destroyed");
-      assert.equal((await first).canceled, true);
-      assert.equal(h.calls.arcaLoginCancels, 0);
-      finishLogin({ ok: true });
-      assert.equal((await second).ok, true);
-      assert.deepEqual(h.calls.arcaConnects, [workspace, workspace]);
-      assert.equal(h.calls.arcaLoginCancels, 0);
-      assert.equal(page.listenerCount("destroyed"), 0);
-      assert.equal(saved(h).arca_auto_connect, true);
-    });
-
-    it("does not share sign-in or host success across SPOG workspace selectors", async (t) => {
-      const firstTarget = "https://account.databricks.com/omnigent?o=123";
-      const secondTarget = "https://account.databricks.com/omnigent?o=456";
-      const authenticated = new Set();
-      const finishLogin = new Map();
-      const h = harness(t, {
-        arcaResult: (url) =>
-          authenticated.has(url) ? { ok: true } : { ok: false, errorKind: "omni-auth" },
-        arcaLoginResult: (url) =>
-          new Promise((resolve) => {
-            finishLogin.set(url, resolve);
-          }),
-      });
-      const first = connect(h, firstTarget);
-      const second = connect(h, secondTarget);
-      await tick();
-      assert.deepEqual(h.calls.arcaLogins, [firstTarget, secondTarget]);
-      authenticated.add(firstTarget);
-      finishLogin.get(firstTarget)({ ok: true });
-      assert.equal((await first).ok, true);
-      finishLogin.get(secondTarget)({ ok: false, errorKind: "omni-auth", error: "Canceled" });
-      assert.equal((await second).ok, false);
-      assert.deepEqual(h.calls.arcaConnects, [firstTarget, secondTarget, firstTarget]);
-    });
-
-    it("keeps the auto-connect opt-in only when the connect succeeds", async (t) => {
-      const ok = harness(t);
-      assert.equal((await connect(ok)).ok, true);
-      assert.equal(saved(ok).arca_auto_connect, true);
-      for (const previous of [undefined, false, true]) {
-        const h = harness(t, { arcaResult: failed });
-        if (previous !== undefined) {
-          fs.writeFileSync(h.settingsPath, JSON.stringify({ arca_auto_connect: previous }));
-        }
-        // oxlint-disable-next-line no-await-in-loop -- Each case is its own app.
-        assert.equal((await connect(h)).ok, false);
-        assert.equal(saved(h).arca_auto_connect, previous);
-      }
-    });
-
-    it("retries a failed run on the next attempt", async (t) => {
-      let attempts = 0;
-      const h = harness(t, { arcaResult: () => (++attempts === 1 ? failed : { ok: true }) });
-      assert.equal((await connect(h)).ok, false);
-      assert.equal((await connect(h)).ok, true);
-      assert.equal(h.calls.arcaConnects.length, 2);
-    });
-
-    it("starts nothing when setup closes while arca is being looked up", async (t) => {
-      const h = harness(t);
-      // Open at the check after URL resolution, closed at the one after the lookup.
-      const result = await connect(h, workspace, setupPage(1));
-      assert.equal(result.canceled, true);
-      assert.deepEqual(h.calls.arcaConnects, []);
-      assert.equal(saved(h).arca_auto_connect, undefined);
-    });
-
-    it("never undoes another window's successful opt-in", async (t) => {
-      const other = "https://other.cloud.databricks.com/omnigent";
-      const finish = new Map();
-      const h = harness(t, {
-        arcaResult: (url) =>
-          new Promise((resolve) => {
-            finish.set(url, resolve);
-          }),
-      });
-      const failing = connect(h, workspace);
-      const succeeding = connect(h, other);
-      for (let i = 0; i < 100 && finish.size < 2; i++) {
-        // oxlint-disable-next-line no-await-in-loop -- Wait for both runs to start.
-        await tick();
-      }
-      finish.get(other)({ ok: true });
-      assert.equal((await succeeding).ok, true);
-      finish.get(workspace)(failed);
-      assert.equal((await failing).ok, false);
-      assert.equal(saved(h).arca_auto_connect, true);
-    });
-
-    it("restores the preference when overlapping attempts all fail", async (t) => {
-      let finishRun;
-      const h = harness(t, {
-        arcaResult: () =>
-          new Promise((resolve) => {
-            finishRun = resolve;
-          }),
-      });
-      // Two setup windows connect the same server; they share one run.
-      const first = connect(h);
-      const second = connect(h);
-      for (let i = 0; i < 20; i++) {
-        // oxlint-disable-next-line no-await-in-loop -- Let both attempts join the run.
-        await tick();
-      }
-      finishRun(failed);
-      assert.equal((await first).ok, false);
-      assert.equal((await second).ok, false);
-      assert.equal(h.calls.arcaConnects.length, 1);
-      assert.equal(saved(h).arca_auto_connect, undefined);
-    });
-
-    it("lets a started run finish, and keep the opt-in, after setup closes", async (t) => {
-      let finishRun;
-      const h = harness(t, {
-        arcaResult: () =>
-          new Promise((resolve) => {
-            finishRun = resolve;
-          }),
-      });
-      let closed = false;
-      const page = { send() {}, once() {}, removeListener() {}, isDestroyed: () => closed };
-      const attempt = connect(h, workspace, page);
-      for (let i = 0; i < 100 && h.calls.arcaConnects.length === 0; i++) {
-        // oxlint-disable-next-line no-await-in-loop -- Wait for the run to start.
-        await tick();
-      }
-      closed = true;
-      finishRun({ ok: true });
-      const result = await attempt;
-      assert.equal(result.ok, true);
-      assert.equal(result.canceled, undefined);
-      assert.equal(saved(h).arca_auto_connect, true);
-    });
-
-    it("keeps the manual connect on Databricks servers, even through a hand-edited label", async (t) => {
-      const h = harness(t);
-      fs.writeFileSync(
-        h.settingsPath,
-        JSON.stringify({
-          arca_auto_connect: true,
-          server_labels: { [new URL(workspace).origin]: "https://evil.example/" },
-        }),
-      );
-      await h.api.loadServerUrl(h.win, workspace);
-      await tick();
-      const result = await h.ipc.get("omnigent:arca-connect")({
-        sender: h.webContents,
-        senderFrame: { url: workspace },
-      });
-      assert.match(result.error, /Databricks-managed servers/);
-      assert.deepEqual(h.calls.arcaConnects, []);
-    });
-  });
-
-  it("stays off without the feature flag, even with arca installed", async (t) => {
-    const h = loadNavigationHarness({ serverUrl: workspace, databricksMode: "browser", arcaPath });
-    t.after(h.cleanup);
-    await h.api.loadServerUrl(h.win, workspace);
-    await tick();
-    assert.deepEqual(h.calls.arcaConnects, []);
-  });
-
-  it("turns on with OMNIGENT_ARCA_AUTO_CONNECT=1", async (t) => {
-    process.env.OMNIGENT_ARCA_AUTO_CONNECT = "1";
-    let h;
-    try {
-      h = loadNavigationHarness({ serverUrl: workspace, databricksMode: "browser", arcaPath });
-    } finally {
-      delete process.env.OMNIGENT_ARCA_AUTO_CONNECT;
-    }
-    t.after(h.cleanup);
-    await h.api.loadServerUrl(h.win, workspace);
-    await tick();
-    assert.deepEqual(h.calls.arcaConnects, [workspace]);
-  });
-
-  it("doesn't try without an installed arca CLI", async (t) => {
-    const h = loadNavigationHarness({ serverUrl: workspace, databricksMode: "browser" });
-    t.after(h.cleanup);
-    enableFeature(h);
-    await h.api.loadServerUrl(h.win, workspace);
-    await tick();
-    assert.deepEqual(h.calls.arcaConnects, []);
-  });
-
-  it("skips servers that aren't Databricks-managed", async (t) => {
-    const local = "http://localhost:6767";
-    const h = loadNavigationHarness({ serverUrl: local, arcaPath });
-    t.after(h.cleanup);
-    enableFeature(h);
-    await h.api.loadServerUrl(h.win, local);
-    await tick();
-    assert.deepEqual(h.calls.arcaConnects, []);
-  });
 });
 
 describe("Databricks auth mode wiring", () => {
@@ -2627,14 +1881,10 @@ describe("managed server preference wiring", () => {
     );
   });
 
-  it("offers the onboarding remote environment only behind the host picker's gate plus arca", () => {
+  it("exposes the onboarding launcher options to the setup page", () => {
     assert.match(
       preloadSource,
       /getRunnerOptions:\s*\(url\)\s*=>\s*ipcRenderer\.invoke\("omnigent:get-runner-options",\s*url\)/,
-    );
-    assert.match(
-      liveCode,
-      /ipcMain\.handle\("omnigent:get-runner-options"[\s\S]{0,120}!isSetupPageSender\(event\)[\s\S]{0,200}typeof url === "string" &&\s*databricksInternalFeaturesEnabled\(\) &&\s*isDatabricksManagedServerUrl\(url\);\s*return \{ remote: internal && arca\.resolveArcaPath\(\) !== null, bundledCli: internal \}/,
     );
   });
 
@@ -2643,8 +1893,6 @@ describe("managed server preference wiring", () => {
       preloadSource,
       /connectRunner:\s*\(url, runner\)\s*=>\s*ipcRenderer\.invoke\("omnigent:connect-runner",\s*url,\s*runner\)/,
     );
-    // The harness's host stubs can't observe this order; the remote path's
-    // gates, opt-in and cancellation are exercised through the harness.
     const start = liveCode.indexOf('ipcMain.handle("omnigent:connect-runner"');
     const end = liveCode.indexOf('ipcMain.handle("omnigent:copy-setup-text"');
     assert.ok(start >= 0 && end > start, "connect-runner handler not found before copy-setup-text");
@@ -4150,398 +3398,15 @@ describe("VPN drop and reconnect against faked workspace responses (src/main.js)
 // detach, so pinWindow must close the window's browser registry when the origin
 // changes — else the native WebContentsView dangles over the setup/welcome page.
 describe("browser-view teardown on server change (src/main.js)", () => {
-  it("advertises Arca preview recovery to version-skewed server UI", async (t) => {
+  it("closes views on a workspace switch within the same origin", (t) => {
     const serverUrl = "https://account.databricks.com/omnigent?o=123";
-    const h = loadNavigationHarness({ serverUrl, internalFeatures: true });
+    const h = loadNavigationHarness({ serverUrl });
     t.after(h.cleanup);
-    h.api.registerIpc();
-
-    assert.deepEqual(
-      JSON.parse(
-        JSON.stringify(
-          await h.ipc.get("omnigent:get-desktop-features")({
-            sender: h.webContents,
-            senderFrame: { url: serverUrl },
-          }),
-        ),
-      ),
-      {
-        databricksInternalFeatures: true,
-        canExtendArca: true,
-        canRefreshDbcert: true,
-        arcaPreviewRecovery: true,
-        // Internal-feature fixtures simulate macOS on every test host.
-        chromeCookieImport: true,
-      },
-    );
-  });
-
-  it("points old renderers at their visible Run on Arca action", async (t) => {
-    for (const [serverUrl, internalFeatures, expected] of [
-      ["https://account.databricks.com/omnigent?o=123", true, true],
-      ["https://account.databricks.com/omnigent?o=123", false, false],
-      ["https://public.example", true, false],
-    ]) {
-      const h = loadNavigationHarness({ serverUrl, internalFeatures });
-      t.after(h.cleanup);
-      h.api.registerIpc();
-      const hint = h.browserIpcDeps().getAgentNavigationHintForEvent;
-      const event = { sender: h.webContents, senderFrame: { url: serverUrl } };
-      for (const url of ["http://localhost:5173", "https://127.0.0.1", "http://[::1]"]) {
-        if (expected) {
-          assert.match(hint(event, url), /New session > Host > Run on Arca/);
-        } else {
-          assert.equal(hint(event, url), null);
-        }
-      }
-      for (const url of ["https://example.com", "http://10.0.0.1", "file://localhost/x", "bad"]) {
-        assert.equal(hint(event, url), null);
-      }
-    }
-  });
-
-  it("uses captured Arca identity for the sender's workspace and revokes a changed context", async (t) => {
-    const { arcaTarget } = require("../src/arcaIdentity");
-    const serverUrl = "https://account.databricks.com/omnigent?o=123";
-    const hostId = "a".repeat(32);
-    const h = loadNavigationHarness({
-      serverUrl,
-      internalFeatures: true,
-      arcaResult: {
-        ok: true,
-        alreadyRunning: true,
-        identity: { serverUrl: arcaTarget(serverUrl), hostId },
-      },
-    });
-    t.after(h.cleanup);
-    h.api.registerIpc();
-    const registry = h.api.createBrowserRegistryForWindow(h.win);
-    h.api.windows.get(h.win).browserRegistry = registry;
-    const context = h.browserIpcDeps().getAgentContextForEvent({ sender: h.webContents }, hostId);
-    const eligible = h.browserRegistryDeps().isArcaAgentContext;
-    const hint = h.browserIpcDeps().getAgentNavigationHintForEvent;
-    assert.equal(eligible(context), false);
-    const event = { sender: h.webContents, senderFrame: { url: serverUrl } };
-    assert.match(hint(event, "http://localhost"), /New session > Host > Run on Arca/);
-    await h.api.startArcaHostConnect(serverUrl).promise;
-    assert.equal(eligible(context), true);
-    assert.equal(hint(event, "http://localhost"), null);
-    assert.equal(eligible({ ...context, sourceHostId: "b".repeat(32) }), false);
+    h.api.windows.get(h.win).browserRegistry = h.api.createBrowserRegistryForWindow(h.win);
+    h.api.setWindowServerUrl(h.win, serverUrl);
+    assert.deepEqual(h.browserRegistryCalls.closeAll, []);
     h.api.setWindowServerUrl(h.win, serverUrl.replace("123", "456"));
     assert.deepEqual(h.browserRegistryCalls.closeAll, ["server-changed"]);
-    assert.equal(eligible(context), false);
-    assert.equal(
-      eligible(h.browserIpcDeps().getAgentContextForEvent({ sender: h.webContents }, hostId)),
-      false,
-    );
-  });
-
-  it("uses consent to recapture a source host that differs from the remembered host", async (t) => {
-    const { arcaTarget } = require("../src/arcaIdentity");
-    const serverUrl = "https://account.databricks.com/omnigent?o=123";
-    const hostId = "a".repeat(32);
-    const h = loadNavigationHarness({
-      serverUrl,
-      internalFeatures: true,
-      arcaPath: "/usr/local/bin/arca",
-      arcaConsentResult: { ok: true },
-      arcaResult: {
-        ok: true,
-        alreadyRunning: true,
-        identity: { serverUrl: arcaTarget(serverUrl), hostId: "b".repeat(32) },
-      },
-    });
-    t.after(h.cleanup);
-    h.api.registerIpc();
-    const deps = h.browserIpcDeps();
-    const event = { sender: h.webContents, senderFrame: { url: serverUrl } };
-
-    fs.writeFileSync(h.settingsPath, JSON.stringify({ arca_auto_connect: true }));
-    assert.equal(
-      await deps.recoverAgentNavigationForEvent(
-        event,
-        "http://localhost:5173",
-        "b".repeat(32),
-        hostId,
-        true,
-      ),
-      false,
-    );
-    assert.equal(h.calls.arcaConsentRuns.length, 1);
-    await until(() => h.calls.arcaConnects.length === 1, "consented identity recapture");
-    await until(
-      () =>
-        deps.getAgentNavigationHintForEvent(
-          event,
-          "http://localhost:5173",
-          "b".repeat(32),
-          hostId,
-          true,
-        ) === null,
-      "captured source identity",
-    );
-  });
-
-  for (const [name, sourceIsArcaHost] of [
-    ["a sandbox source", false],
-    ["an older renderer without the flag", undefined],
-  ]) {
-    it(`does not offer mismatch recovery for ${name}`, async (t) => {
-      const serverUrl = "https://account.databricks.com/omnigent?o=123";
-      const rememberedHostId = "a".repeat(32);
-      const sourceHostId = "b".repeat(32);
-      const h = loadNavigationHarness({
-        serverUrl,
-        internalFeatures: true,
-        arcaPath: "/usr/local/bin/arca",
-        arcaConsentResult: { ok: true },
-      });
-      t.after(h.cleanup);
-      h.api.registerIpc();
-      const deps = h.browserIpcDeps();
-      const event = { sender: h.webContents, senderFrame: { url: serverUrl } };
-
-      assert.equal(
-        await deps.recoverAgentNavigationForEvent(
-          event,
-          "http://localhost:5173",
-          sourceHostId,
-          rememberedHostId,
-          sourceIsArcaHost,
-        ),
-        false,
-      );
-      assert.deepEqual(h.calls.arcaConsentRuns, []);
-      assert.deepEqual(h.calls.arcaConnects, []);
-      assert.match(
-        deps.getAgentNavigationHintForEvent(
-          event,
-          "http://localhost:5173",
-          sourceHostId,
-          rememberedHostId,
-          sourceIsArcaHost,
-        ),
-        /can't be verified as Arca/,
-      );
-    });
-  }
-
-  it("does not run recovery without a source-session host", async (t) => {
-    const serverUrl = "https://account.databricks.com/omnigent?o=123";
-    const hostId = "a".repeat(32);
-    const h = loadNavigationHarness({
-      serverUrl,
-      internalFeatures: true,
-      arcaPath: "/usr/local/bin/arca",
-      arcaConsentResult: { ok: true },
-    });
-    t.after(h.cleanup);
-    h.api.registerIpc();
-    const deps = h.browserIpcDeps();
-    const event = { sender: h.webContents, senderFrame: { url: serverUrl } };
-
-    assert.equal(
-      await deps.recoverAgentNavigationForEvent(event, "http://localhost:5173", null, hostId),
-      false,
-    );
-    assert.deepEqual(h.calls.arcaConsentRuns, []);
-    assert.match(
-      deps.getAgentNavigationHintForEvent(event, "http://localhost:5173", null, hostId),
-      /can't be verified as Arca/,
-    );
-  });
-
-  it("returns immediately and shares one consent prompt across agent retries", async (t) => {
-    const serverUrl = "https://account.databricks.com/omnigent?o=123";
-    const hostId = "a".repeat(32);
-    let settleConsent;
-    const consent = new Promise((resolve) => {
-      settleConsent = resolve;
-    });
-    const h = loadNavigationHarness({
-      serverUrl,
-      internalFeatures: true,
-      arcaPath: "/usr/local/bin/arca",
-      arcaConsentResult: () => consent,
-    });
-    t.after(h.cleanup);
-    h.api.registerIpc();
-    const deps = h.browserIpcDeps();
-    const recover = deps.recoverAgentNavigationForEvent;
-    const hint = deps.getAgentNavigationHintForEvent;
-    const event = { sender: h.webContents, senderFrame: { url: serverUrl } };
-
-    assert.equal(await recover(event, "http://localhost:5173", hostId, hostId), false);
-    assert.equal(h.calls.arcaConsentRuns.length, 1);
-    assert.equal(h.calls.arcaConsentRuns[0].serverUrl, serverUrl);
-    assert.equal(h.calls.arcaConsentRuns[0].options.reason, "preview-reconnect");
-    assert.deepEqual(h.calls.arcaConnects, []);
-    assert.match(hint(event, "http://localhost:5173", hostId, hostId), /Finish the Arca reconnect/);
-    assert.equal(await recover(event, "http://localhost:5173", hostId, hostId), false);
-    assert.equal(h.calls.arcaConsentRuns.length, 1);
-    settleConsent({ ok: false, canceled: true });
-    await until(
-      () => /declined/.test(hint(event, "http://localhost:5173", hostId, hostId)),
-      "decline cooldown hint",
-    );
-    assert.equal(await recover(event, "http://localhost:5173", hostId, hostId), false);
-    assert.equal(h.calls.arcaConsentRuns.length, 1);
-  });
-
-  it("keeps opted-in preview recovery silent", async (t) => {
-    const { arcaTarget } = require("../src/arcaIdentity");
-    const serverUrl = "https://account.databricks.com/omnigent?o=123";
-    const hostId = "a".repeat(32);
-    const h = loadNavigationHarness({
-      serverUrl,
-      internalFeatures: true,
-      arcaPath: "/usr/local/bin/arca",
-      arcaConsentResult: { ok: false, canceled: true },
-      arcaResult: {
-        ok: true,
-        alreadyRunning: true,
-        identity: { serverUrl: arcaTarget(serverUrl), hostId },
-      },
-    });
-    t.after(h.cleanup);
-    fs.writeFileSync(h.settingsPath, JSON.stringify({ arca_auto_connect: true }));
-    h.api.registerIpc();
-    const event = { sender: h.webContents, senderFrame: { url: serverUrl } };
-
-    assert.equal(
-      await h
-        .browserIpcDeps()
-        .recoverAgentNavigationForEvent(event, "http://localhost:5173", hostId, hostId),
-      true,
-    );
-    assert.deepEqual(h.calls.arcaConsentRuns, []);
-    assert.deepEqual(h.calls.arcaConnects, [serverUrl]);
-  });
-
-  it("retries a failed launch-time connect during opted-in preview recovery", async (t) => {
-    const { arcaTarget } = require("../src/arcaIdentity");
-    const serverUrl = "https://account.databricks.com/omnigent?o=123";
-    const hostId = "a".repeat(32);
-    let attempts = 0;
-    const h = loadNavigationHarness({
-      serverUrl,
-      databricksMode: "browser",
-      internalFeatures: true,
-      arcaPath: "/usr/local/bin/arca",
-      arcaResult: () =>
-        ++attempts === 1
-          ? { ok: false, error: "temporary failure" }
-          : { ok: true, identity: { serverUrl: arcaTarget(serverUrl), hostId } },
-    });
-    t.after(h.cleanup);
-    fs.writeFileSync(h.settingsPath, JSON.stringify({ arca_auto_connect: true }));
-    await h.api.loadServerUrl(h.win, serverUrl);
-    await until(() => h.calls.arcaConnects.length === 1, "failed launch-time connect");
-    h.api.registerIpc();
-    const event = { sender: h.webContents, senderFrame: { url: serverUrl } };
-
-    assert.equal(
-      await h
-        .browserIpcDeps()
-        .recoverAgentNavigationForEvent(event, "http://localhost:5173", hostId, hostId),
-      true,
-    );
-    assert.deepEqual(h.calls.arcaConnects, [serverUrl, serverUrl]);
-  });
-
-  it("denies opted-in recovery when the captured identity is for another host", async (t) => {
-    const { arcaTarget } = require("../src/arcaIdentity");
-    const serverUrl = "https://account.databricks.com/omnigent?o=123";
-    const hostId = "a".repeat(32);
-    const h = loadNavigationHarness({
-      serverUrl,
-      internalFeatures: true,
-      arcaPath: "/usr/local/bin/arca",
-      arcaResult: {
-        ok: true,
-        identity: { serverUrl: arcaTarget(serverUrl), hostId: "b".repeat(32) },
-      },
-    });
-    t.after(h.cleanup);
-    fs.writeFileSync(h.settingsPath, JSON.stringify({ arca_auto_connect: true }));
-    h.api.registerIpc();
-    const event = { sender: h.webContents, senderFrame: { url: serverUrl } };
-
-    assert.equal(
-      await h
-        .browserIpcDeps()
-        .recoverAgentNavigationForEvent(event, "http://localhost:5173", hostId, hostId),
-      false,
-    );
-    assert.deepEqual(h.calls.arcaConsentRuns, []);
-    assert.deepEqual(h.calls.arcaConnects, [serverUrl]);
-  });
-
-  it("captures consented recovery in the background for the agent's next retry", async (t) => {
-    const { arcaTarget } = require("../src/arcaIdentity");
-    const serverUrl = "https://account.databricks.com/omnigent?o=123";
-    const hostId = "a".repeat(32);
-    const h = loadNavigationHarness({
-      serverUrl,
-      internalFeatures: true,
-      arcaPath: "/usr/local/bin/arca",
-      arcaConsentResult: { ok: true },
-      arcaResult: {
-        ok: true,
-        identity: { serverUrl: arcaTarget(serverUrl), hostId },
-      },
-    });
-    t.after(h.cleanup);
-    h.api.registerIpc();
-    const event = { sender: h.webContents, senderFrame: { url: serverUrl } };
-
-    const deps = h.browserIpcDeps();
-    assert.equal(
-      await deps.recoverAgentNavigationForEvent(event, "http://localhost:5173", hostId, hostId),
-      false,
-    );
-    assert.equal(h.calls.arcaConsentRuns.length, 1);
-    assert.equal(h.calls.arcaConsentRuns[0].serverUrl, serverUrl);
-    assert.equal(h.calls.arcaConsentRuns[0].options.reason, "preview-reconnect");
-    await until(() => h.calls.arcaConnects.length === 1, "consented recovery run");
-    await until(
-      () =>
-        deps.getAgentNavigationHintForEvent(event, "http://localhost:5173", hostId, hostId) ===
-        null,
-      "captured Arca identity",
-    );
-  });
-
-  it("allows another consent attempt after a failed run", async (t) => {
-    const serverUrl = "https://account.databricks.com/omnigent?o=123";
-    const hostId = "a".repeat(32);
-    let attempts = 0;
-    const h = loadNavigationHarness({
-      serverUrl,
-      internalFeatures: true,
-      arcaPath: "/usr/local/bin/arca",
-      arcaConsentResult: { ok: true },
-      arcaResult: () => ({ ok: false, error: `failed ${++attempts}` }),
-    });
-    t.after(h.cleanup);
-    h.api.registerIpc();
-    const deps = h.browserIpcDeps();
-    const event = { sender: h.webContents, senderFrame: { url: serverUrl } };
-    const recover = () =>
-      deps.recoverAgentNavigationForEvent(event, "http://localhost:5173", hostId, hostId);
-
-    assert.equal(await recover(), false);
-    await until(() => h.calls.arcaConnects.length === 1, "first failed recovery");
-    await until(
-      () =>
-        !/Finish the Arca reconnect/.test(
-          deps.getAgentNavigationHintForEvent(event, "http://localhost:5173", hostId, hostId),
-        ),
-      "first recovery settlement",
-    );
-    assert.equal(await recover(), false);
-    await until(() => h.calls.arcaConnects.length === 2, "second failed recovery");
-    assert.equal(h.calls.arcaConsentRuns.length, 2);
   });
 
   it("closes the window's browserRegistry when pinWindow changes origin", () => {
@@ -4617,16 +3482,15 @@ describe("onboarding runner IPC", () => {
     );
   });
 
-  it("offers no remote environment without the internal flag, and refuses to connect one", async (t) => {
-    const h = harness(t);
-    const event = { sender: setupSender(), senderFrame: setupFrame(h) };
-    assert.deepEqual(plain(h.ipc.get("omnigent:get-runner-options")(event, server)), {
-      remote: false,
-      bundledCli: false,
-    });
-    const result = await h.ipc.get("omnigent:connect-runner")(event, server, "remote");
-    assert.equal(result.ok, false);
-    assert.match(result.error, /isn't available/);
+  it("skips CLI installation only for managed servers with internal features enabled", (t) => {
+    const managed = "https://workspace.cloud.databricks.com/omnigent";
+    for (const internalFeatures of [true, false]) {
+      const h = harness(t, { internalFeatures });
+      const event = { sender: setupSender(), senderFrame: setupFrame(h) };
+      const options = h.ipc.get("omnigent:get-runner-options");
+      assert.deepEqual(plain(options(event, server)), { bundledCli: false });
+      assert.deepEqual(plain(options(event, managed)), { bundledCli: internalFeatures });
+    }
   });
 
   it("names the missing launcher when this laptop has no host CLI", async (t) => {
@@ -4637,62 +3501,42 @@ describe("onboarding runner IPC", () => {
     assert.match(result.error, /omnigent CLI was not found/);
   });
 
-  // Remote runs on a managed server behind the internal flag; local uses a laptop CLI.
-  const managedServer = "https://workspace.cloud.databricks.com/omnigent";
-  const connectCases = [
-    [
-      "remote",
-      managedServer,
-      { internalFeatures: true, arcaPath: "/usr/local/bin/arca" },
-      (ok) => ({ arcaResult: { ok } }),
-    ],
-    [
-      "local",
-      server,
-      { cliPath: "/usr/local/bin/omnigent" },
-      (ok) => ({ hostConnectResult: { ok } }),
-    ],
-  ];
-  for (const [runner, url, options, result] of connectCases) {
-    it(`records a ${runner} runner only after its connect succeeds`, async (t) => {
-      const recorded = (h) => JSON.parse(fs.readFileSync(h.settingsPath, "utf8")).onboarding_runner;
-      const failed = harness(t, { ...options, ...result(false) });
-      const event = (h) => ({ sender: setupSender(), senderFrame: setupFrame(h) });
-      assert.equal(
-        (await failed.ipc.get("omnigent:connect-runner")(event(failed), url, runner)).ok,
-        false,
-      );
-      assert.equal(fs.existsSync(failed.settingsPath) ? recorded(failed) : undefined, undefined);
-      const connected = harness(t, { ...options, ...result(true) });
-      assert.equal(
-        (await connected.ipc.get("omnigent:connect-runner")(event(connected), url, runner)).ok,
-        true,
-      );
-      assert.equal(recorded(connected).runner, runner);
-      assert.equal(recorded(connected).origin, new URL(url).origin);
-    });
-  }
-
-  for (const runner of ["local", "remote"]) {
-    it(`starts nothing for a ${runner} runner once setup closes during URL resolution`, async (t) => {
-      let resolveTarget;
-      const h = harness(t, {
-        expandWorkspace: () =>
-          new Promise((resolve) => {
-            resolveTarget = resolve;
-          }),
-      });
-      const sender = setupSender();
-      const pending = h.ipc.get("omnigent:connect-runner")(
-        { sender, senderFrame: setupFrame(h) },
+  it("records a local runner only after its connect succeeds", async (t) => {
+    const recorded = (h) => JSON.parse(fs.readFileSync(h.settingsPath, "utf8")).onboarding_runner;
+    const options = { cliPath: "/usr/local/bin/omnigent" };
+    const connect = (h) =>
+      h.ipc.get("omnigent:connect-runner")(
+        { sender: setupSender(), senderFrame: setupFrame(h) },
         server,
-        runner,
+        "local",
       );
-      sender.destroy();
-      resolveTarget(server);
-      assert.deepEqual(plain(await pending), { ok: false, canceled: true });
+    const failed = harness(t, { ...options, hostConnectResult: { ok: false } });
+    assert.equal((await connect(failed)).ok, false);
+    assert.equal(fs.existsSync(failed.settingsPath) ? recorded(failed) : undefined, undefined);
+    const connected = harness(t, { ...options, hostConnectResult: { ok: true } });
+    assert.equal((await connect(connected)).ok, true);
+    assert.equal(recorded(connected).runner, "local");
+    assert.equal(recorded(connected).origin, new URL(server).origin);
+  });
+
+  it("starts nothing if setup closes during URL resolution", async (t) => {
+    let resolveTarget;
+    const h = harness(t, {
+      expandWorkspace: () =>
+        new Promise((resolve) => {
+          resolveTarget = resolve;
+        }),
     });
-  }
+    const sender = setupSender();
+    const pending = h.ipc.get("omnigent:connect-runner")(
+      { sender, senderFrame: setupFrame(h) },
+      server,
+      "local",
+    );
+    sender.destroy();
+    resolveTarget(server);
+    assert.deepEqual(plain(await pending), { ok: false, canceled: true });
+  });
 
   describe("handing the runner to the server page", () => {
     const pageEvent = (h) => ({ sender: h.webContents, senderFrame: { url: server } });
@@ -4702,9 +3546,9 @@ describe("onboarding runner IPC", () => {
 
     it("hands a fresh choice to its own server once", (t) => {
       const h = harness(t);
-      record(h, { origin: new URL(server).origin, runner: "remote", at: Date.now() });
+      record(h, { origin: new URL(server).origin, runner: "local", at: Date.now() });
       const take = h.ipc.get("omnigent:take-onboarding-runner");
-      assert.equal(take(pageEvent(h)), "remote");
+      assert.equal(take(pageEvent(h)), "local");
       assert.equal(settings(h).onboarding_runner, undefined);
       assert.equal(take(pageEvent(h)), null);
     });

@@ -1,3 +1,4 @@
+# Modified for Triune: verify the current server capability defaults.
 """Integration tests for utility endpoints.
 
 Covers ``GET /health``, ``GET /api/version``, ``GET /v1/info``,
@@ -89,20 +90,17 @@ async def test_info_returns_expected_fields(client: httpx.AsyncClient) -> None:
     assert data["accounts_enabled"] is False
     assert data["login_url"] is None
     assert data["needs_setup"] is False
-    assert isinstance(data["databricks_features"], bool)
     assert isinstance(data["managed_sandboxes_enabled"], bool)
     assert data["features"] == {
-        "usage_page": False,
+        "usage_page": True,
         "harness_install": False,
-        "canvas": False,
-        "arca_shutdown_warnings": False,
-        "import_review": False,
-        "custom_agents_settings_ui": False,
-        "sidebar_grouping_ui": False,
+        "canvas": True,
+        "import_review": True,
+        "custom_agents_settings_ui": True,
+        "sidebar_grouping_ui": True,
         "workspace_content_search": True,
-        "grid_sessions_display_ui": False,
         "automations_v2": False,
-        "splittable_terminal_view_ui": False,
+        "splittable_terminal_view_ui": True,
     }
     # Compatibility field for frontend builds predating the nested map.
     assert data["harness_install_enabled"] is False
@@ -116,6 +114,7 @@ async def test_info_returns_expected_fields(client: httpx.AsyncClient) -> None:
     assert data["session_search_scope"] is True
     assert data["agent_detail"] is True
     assert data["agent_config_edit"] is True
+    assert data["agent_install"] is True
     # single_user reflects OMNIGENT_LOCAL_SINGLE_USER, which the suite's
     # conftest sets to "1" (the default local-dev posture), so it's true here.
     # The multi-user (marker-off) case is covered below.

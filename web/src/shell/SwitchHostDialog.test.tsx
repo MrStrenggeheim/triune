@@ -1,3 +1,4 @@
+// Modified for Triune.
 import type { ReactNode } from "react";
 import type * as WorkspacePickerModule from "./WorkspacePicker";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -181,7 +182,6 @@ describe("SwitchHostDialog", () => {
   it.each([
     ["managed snapshot", null],
     ["Arclet host", "arclet"],
-    ["Databricks Sandbox host", "lakebox"],
   ])("blocks a directly opened %s dialog before releasing its runner", async (source, provider) => {
     vi.mocked(useSession).mockReturnValue({
       session: {

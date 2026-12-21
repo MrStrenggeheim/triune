@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: the home composer prefills from a project's stored ``config``.
 
 Visiting ``/?project=<name>`` seeds the new-session composer from that project's
@@ -212,9 +213,8 @@ def _managed_info_body() -> str:
             "accounts_enabled": False,
             "login_url": None,
             "needs_setup": False,
-            "databricks_features": True,
             "managed_sandboxes_enabled": True,
-            "sandbox_provider": "lakebox",
+            "sandbox_provider": "modal",
             "server_version": "0.0.0-e2e",
             "smart_routing_enabled": False,
         }
@@ -334,9 +334,8 @@ async def _drive_sandbox_prefill(base_url: str, session_id: str) -> None:
                 state="visible", timeout=30_000
             )
 
-            # The host chip shows the sandbox — proof the stored sandbox default
-            # was honored rather than dropped for a connected host.
-            await expect(page.get_by_test_id("new-chat-landing-host-chip")).to_have_attribute(
+            # The workspace selector reflects the project sandbox default.
+            await expect(page.get_by_test_id("new-chat-landing-workspace-chip")).to_have_attribute(
                 "aria-label", re.compile(re.escape("Sandbox")), timeout=15_000
             )
 

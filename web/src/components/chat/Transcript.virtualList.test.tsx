@@ -90,7 +90,6 @@ it.each(["wait_agent", "functions.wait_agent"])(
         <QueryClientProvider client={client}>
           <MemoryRouter>
             <Transcript
-              hostId={null}
               setConversationEl={() => {}}
               containerEl={null}
               scroller={null}
@@ -174,7 +173,6 @@ it.skip("shows Terminal only for a marked empty side chat and keeps the ordinary
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <Transcript
-          hostId={null}
           setConversationEl={() => {}}
           containerEl={null}
           scroller={null}
@@ -285,7 +283,6 @@ it.skip.each([false, true])(
         <QueryClientProvider client={client}>
           <MemoryRouter>
             <Transcript
-              hostId={null}
               setConversationEl={() => {}}
               containerEl={null}
               scroller={null}
@@ -374,7 +371,6 @@ it.skip.each(["completed", "working", "pending"] as const)(
         <MemoryRouter>
           <Transcript
             key={key}
-            hostId={null}
             setConversationEl={() => {}}
             containerEl={null}
             scroller={null}
@@ -436,7 +432,6 @@ it.skip.each([false, true])(
         <QueryClientProvider client={client}>
           <MemoryRouter>
             <Transcript
-              hostId={null}
               setConversationEl={() => {}}
               containerEl={null}
               scroller={null}
@@ -519,7 +514,6 @@ it.skip("folds only opted-in subchat history and preserves child messages across
         <Transcript
           branch={branch}
           hideInheritedHistory={hideInheritedHistory}
-          hostId={null}
           setConversationEl={() => {}}
           containerEl={null}
           scroller={null}
@@ -1198,7 +1192,6 @@ it.skip("keeps unchanged transcript lists resident across focus changes and scop
   const transcripts = ids.map((id) => (
     <Transcript
       key={id}
-      hostId={null}
       setConversationEl={() => {}}
       containerEl={null}
       scroller={null}
@@ -1374,7 +1367,6 @@ it.skip("restores search original-source choices when canonical text arrives aft
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <Transcript
-          hostId={null}
           setConversationEl={() => {}}
           containerEl={null}
           scroller={null}

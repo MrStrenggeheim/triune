@@ -1,3 +1,5 @@
+# Modified for Triune.
+
 """Tests for host CLI commands and auto-launch."""
 
 from __future__ import annotations
@@ -1933,9 +1935,6 @@ def test_host_status_selects_daemon_on_another_url_for_the_workspace(
 ) -> None:
     """
     ``host status --server`` reports the workspace's daemon and names the request.
-
-    The desktop app's Arca connect reads this JSON and needs to know the
-    daemon serves the URL it asked for.
     """
     monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
     monkeypatch.setattr("omnigent.cli._HOST_PID_PATH", tmp_path / "host.pid")

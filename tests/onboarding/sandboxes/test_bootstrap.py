@@ -1,3 +1,5 @@
+# Modified for Triune.
+
 """Tests for :mod:`omnigent.onboarding.sandboxes.bootstrap`."""
 
 from __future__ import annotations
@@ -879,11 +881,8 @@ def test_bootstrap_runs_steps_in_order_and_returns_provisioned_id(
     # Provisioned sandbox id is threaded through to downstream steps.
     assert sid == "sb-new"
     # Auth happens INSIDE the sandbox, after the wheels are shipped.
-    # build's pypi_proxy must come from the launcher (None for the
-    # fake) — a hardcoded proxy here would leak the lakebox-only index
-    # into every provider. The login entry carries the CLI-derived
-    # workspace host — a missing/None segment there means the
-    # orchestrator dropped the workspace pin on its way to the login.
+    # Use the launcher's package index (None for the fake) and pass
+    # the CLI-derived workspace to the login step.
     assert launcher.log == [
         "prepare",
         f"provision:{DEFAULT_SANDBOX_NAME}",

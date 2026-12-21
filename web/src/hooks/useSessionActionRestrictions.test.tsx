@@ -1,3 +1,4 @@
+// Modified for Triune.
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
@@ -88,7 +89,7 @@ describe("useSessionActionRestrictions", () => {
   });
 
   // TRIUNE-FULL-AUDIT-1401c0a9ce2972
-  it.skip.each(["arclet", "lakebox"])(
+  it.skip.each(["arclet"])(
     "uses the fetched %s provider without a managed label",
     async (provider) => {
       fetchMock.mockImplementation(async () => hostsResponse(provider));

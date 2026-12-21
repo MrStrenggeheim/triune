@@ -217,21 +217,18 @@ def build_ucode_configure_command_for_profile(
     *,
     profile: str,
     agents: Sequence[str] = _UCODE_AGENT_NAMES,
-    use_pat: bool = False,
 ) -> list[str]:
     """Build a non-interactive ``ucode configure`` against an injected profile.
 
     The sandbox counterpart to :func:`build_ucode_configure_command`: that one
     takes ``--workspaces`` and drives an interactive OAuth login, which a headless
     managed sandbox can't do. Here the workspace is already present as a
-    ``~/.databrickscfg`` profile, so ucode authenticates from it: ``use_pat``
-    reads the profile's PAT (the lakebox control plane injects one), otherwise the
-    caller exports ``DATABRICKS_BEARER_COMMAND`` so the credential broker mints per
-    request (the OSS connect flow, nothing on disk). ``--skip-validate`` /
+    ``~/.databrickscfg`` profile. The caller exports ``DATABRICKS_BEARER_COMMAND``
+    so the credential broker mints a token per request. ``--skip-validate`` /
     ``--skip-upgrade`` keep host bring-up fast (no gateway round-trip or
     self-update mid-launch).
     """
-    argv = [
+    return [
         *ucode_command,
         "configure",
         "--profiles",
@@ -242,16 +239,12 @@ def build_ucode_configure_command_for_profile(
         "--skip-upgrade",
         "--skip-unavailable",
     ]
-    if use_pat:
-        argv.append("--use-pat")
-    return argv
 
 
 def configure_ucode_for_sandbox(
     profile: str,
     *,
     agents: Sequence[str] = _UCODE_AGENT_NAMES,
-    use_pat: bool = False,
     extra_env: dict[str, str] | None = None,
 ) -> None:
     """Populate ``~/.ucode/state.json`` at managed-sandbox host boot, in the background.
@@ -266,9 +259,7 @@ def configure_ucode_for_sandbox(
     is safe. Best-effort: when ucode isn't available (a non-managed image) it
     no-ops rather than raising.
 
-    Shared by both managed-sandbox callers: the OSS connect flow (this runs it
-    from ``omnigent host`` boot with the broker command in ``extra_env``) and the
-    lakebox launcher (``use_pat=True`` against its injected PAT).
+    The host passes the broker command in ``extra_env``.
 
     Fire-and-forget per boot (no resume-skip): configure is idempotent and cheap
     to repeat, and concurrent runs are serialized by :func:`ucode_configure_lock`.
@@ -277,9 +268,7 @@ def configure_ucode_for_sandbox(
         ucode_command = find_ucode_command()
     except click.ClickException:
         return  # neither uvx nor ucode present → not a managed-sandbox image
-    argv = build_ucode_configure_command_for_profile(
-        ucode_command, profile=profile, agents=agents, use_pat=use_pat
-    )
+    argv = build_ucode_configure_command_for_profile(ucode_command, profile=profile, agents=agents)
     env = {**os.environ, **(extra_env or {})}
     # ucode has no use for the host's launch token; don't hand it to the external
     # tool (it mints via DATABRICKS_BEARER_COMMAND, passed in extra_env).

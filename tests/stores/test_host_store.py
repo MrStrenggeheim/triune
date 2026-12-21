@@ -1,3 +1,5 @@
+# Modified for Triune.
+
 """Tests for the host store (persistent host registration)."""
 
 from __future__ import annotations
@@ -52,7 +54,7 @@ def _set_updated_at(db_uri: str, host_id: str, value: int) -> None:
         session.commit()
 
 
-@pytest.mark.parametrize("provider", [None, "kubernetes", "agent_sandbox", "modal", "lakebox"])
+@pytest.mark.parametrize("provider", [None, "kubernetes", "agent_sandbox", "modal", "databricks"])
 @pytest.mark.parametrize("saved_profile", [False, True])
 @pytest.mark.parametrize("binding", ["unbound", "same-host", "transfer"])
 def test_launch_admission_keeps_saved_profiles_on_managed_hosts(
@@ -739,7 +741,7 @@ def test_list_hosts_filters_by_owner(
         "af2aefbe4a416df7641bf8ca520f838f", "bob-laptop", "bob@example.com"
     )
     host_store.upsert_on_connect(
-        "58d8ac102d1d1b3db3f5056a7c8e196b", "alice-arca", "alice@example.com"
+        "58d8ac102d1d1b3db3f5056a7c8e196b", "alice-desktop", "alice@example.com"
     )
 
     alice_hosts = host_store.list_hosts("alice@example.com")
@@ -823,14 +825,14 @@ def test_upsert_conflict_preserves_created_at(
     """
     original = host_store.upsert_on_connect(
         "4a7dab2e281a9dc8db539e9f59919109",
-        "arca",
+        "desktop",
         "frank@example.com",
     )
     original_created = original.created_at
 
     host_store.upsert_on_connect(
         "a9dac0e66482a6e9ab8a4aae5135f59b",
-        "arca",
+        "desktop",
         "frank@example.com",
     )
 

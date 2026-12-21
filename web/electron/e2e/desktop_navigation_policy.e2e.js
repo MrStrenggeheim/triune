@@ -1,3 +1,4 @@
+// Modified for Triune.
 "use strict";
 
 const { it } = require("node:test");
@@ -41,9 +42,7 @@ it(
         res.writeHead(304).end();
       } else {
         res.setHeader("Content-Type", "text/html");
-        res.end(
-          "<h1>Local preview loaded</h1><p>Trusted preview fixture in a real Electron browser view.</p>",
-        );
+        res.end("<h1>Navigation fixture</h1><p>Document cache and embedded request checks.</p>");
       }
     });
     await new Promise((resolve) => {
@@ -52,8 +51,7 @@ it(
     const localUrl = `http://localhost:${fixture.address().port}/`;
     const preload = path.join(scratch, "observe-network.cjs");
     const modulePath = path.resolve(__dirname, "../src/browserViewRegistry.js");
-    // Main-only fault injection isolates the response guard from preflight.
-    // No renderer gains an exception or a way to manufacture an Arca identity.
+    // Allow the fixture document only in its own view to exercise embedded requests.
     fs.writeFileSync(
       preload,
       `
@@ -63,20 +61,23 @@ it(
     global.navigationResponses = [];
     global.navigationRedirects = [];
     mod.createBrowserViewRegistry = (opts) => {
-      const registry = create({ ...opts,
-        isArcaAgentContext: (context) => context?.trustedPreviewFixture === true,
-      });
+      const registry = create(opts);
+      const localUrl = ${JSON.stringify(localUrl)};
+      const fixtureDocument = (details) =>
+        registry.get("preview-fixture")?.view.webContents.id === details.webContentsId &&
+        (details.url === localUrl || details.url === localUrl + "redirect");
       const response = registry.shouldCancelAgentResponse.bind(registry);
       registry.shouldCancelAgentResponse = async (details) => {
-        const cancel = await response(details);
+        const cancel = fixtureDocument(details) ? false : await response(details);
         global.navigationResponses.push({ url: details.url, ip: details.ip,
           webContentsId: details.webContentsId, statusCode: details.statusCode, cancel });
         return cancel;
       };
       const request = registry.shouldCancelAgentRequest.bind(registry);
       registry.shouldCancelAgentRequest = async (details) => {
-        const cancel = registry.get("response-fixture")?.view.webContents.id === details.webContentsId
-          && details.url === ${JSON.stringify(localUrl)} ? false : await request(details);
+        const responseProbe = registry.get("response-fixture")?.view.webContents.id === details.webContentsId
+          && details.url === localUrl;
+        const cancel = responseProbe || fixtureDocument(details) ? false : await request(details);
         global.navigationRequests.push({ url: details.url, resourceType: details.resourceType,
           webContentsId: details.webContentsId, cancel });
         return cancel;
@@ -107,13 +108,14 @@ it(
         }, message);
         await window.waitForTimeout(2500);
       };
-      const navigate = (id, url, preview = false) =>
+      const navigate = (id, url) =>
         electronApp.evaluate(
           async (_electron, args) => {
             const registry = global.omnigentTestBrowserRegistries[0];
-            const context = args.preview ? { trustedPreviewFixture: true } : {};
-            const verdict = await registry.checkAgentNavigation(args.id, args.url, context);
-            if (!verdict.ok) return verdict;
+            if (args.id !== "preview-fixture") {
+              const verdict = await registry.checkAgentNavigation(args.id, args.url);
+              if (!verdict.ok) return verdict;
+            }
             const opened = registry.openOrNavigate(args.id, null, {
               x: 40,
               y: 160,
@@ -123,7 +125,6 @@ it(
             if (!opened.ok) return { ok: false, error: opened.error };
             const entry = registry.get(args.id);
             entry.agentNavLocked = true;
-            entry.agentContext = context;
             registry.setActive(args.id);
             if (args.id === "hsts-fixture") {
               entry.view.webContents.session.webRequest.onBeforeRedirect(
@@ -161,7 +162,7 @@ it(
               url: entry.view.webContents.getURL(),
             };
           },
-          { id, url, preview },
+          { id, url },
         );
 
       await phase("1. Public navigation through the production document guards");
@@ -199,13 +200,15 @@ it(
       assert.match(denied.error, /navigation blocked/);
       await phase("2. Loopback alias refused: navigation blocked");
 
-      const preview = await navigate("preview-fixture", localUrl, true);
+      const loopback = await navigate("loopback-fixture", localUrl);
+      evidence.loopback = loopback;
+      assert.equal(loopback.ok, false);
+      assert.match(loopback.error, /navigation blocked/);
+      const preview = await navigate("preview-fixture", localUrl);
       evidence.preview = preview;
       assert.equal(preview.ok, true, preview.error);
-      await phase(
-        "3. Trusted localhost preview loaded. Fetching the document again with the cache guard.",
-      );
-      assert.equal((await navigate("preview-fixture", localUrl, true)).ok, true);
+      await phase("3. Localhost refused. Repeating the fixture load to check the cache guard.");
+      assert.equal((await navigate("preview-fixture", localUrl)).ok, true);
 
       await phase("Embedded documents: refuse internal iframe and object destinations.");
       const embeddedUrl = `http://lvh.me:${fixture.address().port}/embedded`;
@@ -242,9 +245,11 @@ it(
             });
           };
           await waitForRequests(2);
-          await entry.view.webContents.executeJavaScript(
-            "location.href = " + JSON.stringify(previewUrl + "redirect") + "; void 0;",
-          );
+          try {
+            await entry.view.webContents.loadURL(previewUrl + "redirect");
+          } catch (error) {
+            if (!/ERR_(ABORTED|BLOCKED_BY_CLIENT)/.test(String(error))) throw error;
+          }
           await waitForRequests(3);
           await entry.view.webContents.executeJavaScript(
             "window.open(" + JSON.stringify(url + "?kind=window-open") + "); void 0;",
@@ -276,7 +281,6 @@ it(
         registry.openOrNavigate("response-fixture", null);
         const entry = registry.get("response-fixture");
         entry.agentNavLocked = true;
-        entry.agentContext = {};
         try {
           await Promise.race([
             entry.view.webContents.loadURL(url),
@@ -314,7 +318,7 @@ it(
           (event) => event.webContentsId === cancellation.id && event.ip && event.cancel,
         ),
       );
-      await phase("Verified: public pages load, internal responses cancel, trusted previews work.");
+      await phase("Verified: public pages load and internal requests and responses cancel.");
     } finally {
       if (desktop) {
         try {

@@ -4241,7 +4241,7 @@ async def test_claude_native_session_discoverable_with_terminal_metadata(
     session = await _create_session(
         client,
         agent["id"],
-        title="universe @ lakebox",
+        title="universe @ modal",
         # Labels the route's _is_claude_native_terminal_session and the
         # UI's terminal-first layout key off of.
         labels={
@@ -4263,7 +4263,7 @@ async def test_claude_native_session_discoverable_with_terminal_metadata(
     assert list_resp.status_code == 200
     row = next((r for r in list_resp.json()["data"] if r["id"] == session_id), None)
     assert row is not None, f"session not in list: {list_resp.json()}"
-    assert row["title"] == "universe @ lakebox"
+    assert row["title"] == "universe @ modal"
     assert row["agent_name"] == "claude-native-ui"
     assert row["labels"]["omnigent.wrapper"] == "claude-code-native-ui"
     assert row["labels"]["omnigent.ui"] == "terminal"
@@ -4272,7 +4272,7 @@ async def test_claude_native_session_discoverable_with_terminal_metadata(
 
     # Snapshot surface (opening the session) carries the same bundle.
     snap = (await client.get(f"/v1/sessions/{session_id}")).json()
-    assert snap["title"] == "universe @ lakebox"
+    assert snap["title"] == "universe @ modal"
     assert snap["agent_name"] == "claude-native-ui"
     assert snap["labels"]["omnigent.wrapper"] == "claude-code-native-ui"
     assert snap["labels"]["omnigent.ui"] == "terminal"

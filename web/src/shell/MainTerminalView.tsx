@@ -65,8 +65,6 @@ interface MainTerminalViewProps {
    * unmount-on-close behavior. Default true.
    */
   visible?: boolean;
-  /** A visible grid cell may be inactive and must not claim keyboard focus. */
-  active?: boolean;
   className?: string;
   /**
    * When true, attach every terminal (agent TUI and user shells)
@@ -94,7 +92,7 @@ interface MainTerminalViewProps {
    * server switcher only while this surface is actually frontmost.
    */
   onSurfaceElement?: (element: HTMLElement | null) => void;
-  /** Render the session's saved split panes (the main view only, not grid cells). */
+  /** Render the session's saved split panes. */
   splittable?: boolean;
 }
 
@@ -102,7 +100,6 @@ export function MainTerminalView({
   conversationId,
   initialTerminalKey,
   visible = true,
-  active = visible,
   className,
   readOnly = false,
   runnerOnline,
@@ -408,7 +405,7 @@ export function MainTerminalView({
                           sessionId={conversationId}
                           terminalId={terminal.id}
                           readOnly={readOnly}
-                          active={visible && active && focused}
+                          active={visible && focused}
                           directAttachUrl={terminal.directAttachUrl}
                           workspaceId={terminal.workspaceId}
                           onResume={runnerOffline && onResume ? handleResume : undefined}

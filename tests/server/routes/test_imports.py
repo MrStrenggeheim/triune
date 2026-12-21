@@ -1,3 +1,5 @@
+# Modified for Triune.
+
 """Tests for importing normalized local harness sessions."""
 
 from __future__ import annotations
@@ -1131,8 +1133,7 @@ async def test_import_local_live_host_off_replica_is_wrong_replica(
 async def test_import_local_live_host_single_replica_is_conflict(db_uri: str) -> None:
     """On a single-replica deployment a live-but-absent host is a 409, not a
     WRONG_REPLICA the client can never satisfy (no other replica to re-address
-    to). Auto-detection reports single-replica when no lakebox module is present,
-    which is the default in the test stack."""
+    to). The test stack runs a single replica."""
     host_id = "host_0123456789abcdef0123456789abcded"
     HostStore(db_uri).upsert_on_connect(host_id, "laptop", "alice@example.com")
     async with _host_import_client(db_uri, HostRegistry()) as client:

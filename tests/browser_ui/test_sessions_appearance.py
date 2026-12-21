@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Browser contracts for client-owned Sessions appearance preferences."""
 
 from __future__ import annotations
@@ -30,7 +31,6 @@ def appearance_url(browser_contract: BrowserContract) -> Iterator[str]:
             "single_user": True,
             "login_url": None,
             "needs_setup": False,
-            "databricks_features": False,
             "managed_sandboxes_enabled": False,
             "sandbox_provider": None,
             "sandbox_providers": [],

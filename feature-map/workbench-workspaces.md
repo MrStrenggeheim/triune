@@ -56,7 +56,7 @@ Open the same conversation in two panes and move it across a layout boundary.
 Both panes show the same ordered output and keep their own reading positions.
 Closing the first pane leaves the other live; closing the last visible pane releases its membership.
 A subchat uses its stored fork boundary when filtering inherited history.
-Exercise direct, dock, grid and subchat entry points, including a transient disconnect and a pending mid-turn send.
+Exercise direct, dock and subchat entry points, including a transient disconnect and a pending mid-turn send.
 
 ## Gotchas
 

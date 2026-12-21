@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { testAgent } from "@/test/agentFixtures";
 import type * as ReactRouterDomModule from "react-router-dom";
 import type * as WorkspacePickerModule from "./WorkspacePicker";
@@ -235,7 +236,6 @@ describe("ForkSessionDialog", () => {
   it.each([
     ["managed snapshot", null],
     ["Arclet host", "arclet"],
-    ["Databricks Sandbox host", "lakebox"],
   ])("blocks the whole form for an unsupported source detected by %s", async (source, provider) => {
     useSessionMock.mockReturnValue({
       session: {

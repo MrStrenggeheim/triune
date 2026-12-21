@@ -33,8 +33,6 @@ import {
 import { useShallowStable } from "@/hooks/useShallowStable";
 import { useStableCallback } from "@/hooks/useStableCallback";
 import { filterSessionScope } from "@/lib/sessionVisibility";
-import { useGridSessions } from "@/grid/GridSessionsContext";
-import { GridSidebar } from "@/grid/GridWorkspace";
 import { DragSourceOverlay } from "@/components/DragSourceOverlay";
 import { SidebarChatPaneFace } from "./SidebarChatPaneFace";
 import { SidebarDragFace } from "./SidebarDragFace";
@@ -48,8 +46,6 @@ import {
 import { SidebarDropOutline } from "./SidebarDropOutline";
 import { DropTargetSurface } from "@/components/DropTargetSurface";
 import { useDragSession } from "@/hooks/useDragSession";
-import { GridDropTargets, SPLIT_EDGES, type GridDropTarget } from "@/grid/GridDropTargets";
-import { gridSessionIds, splitGrid } from "@/grid/gridLayout";
 import { getCurrentUserId } from "@/lib/identity";
 import { useShowSubchatCounts } from "@/lib/subchatCountPreference";
 import { PinCapacityContext, SidebarConfigContext } from "@/lib/sidebarConfig";
@@ -101,6 +97,7 @@ import {
   ListChecksIcon,
   ListFilterIcon,
   LaptopIcon,
+  BotIcon,
   LayoutDashboardIcon,
   Loader2Icon,
   MailIcon,
@@ -232,7 +229,12 @@ import {
 import { useHosts, type Host } from "@/hooks/useHosts";
 import { TooltipButton, Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useServerInfo } from "@/lib/CapabilitiesContext";
-import { isFeatureEnabled, isSingleUserMode, sandboxOptionLabel } from "@/lib/capabilities";
+import {
+  customAgentsSettingsEnabled,
+  isFeatureEnabled,
+  isSingleUserMode,
+  sandboxOptionLabel,
+} from "@/lib/capabilities";
 import { useBranding } from "@/lib/branding";
 import { relativeTime } from "@/lib/relativeTime";
 import { showToast } from "@/components/ui/toast";
@@ -350,8 +352,6 @@ import {
   SIDEBAR_HEADING,
   SIDEBAR_HOVER_HIGHLIGHT,
   SIDEBAR_ACTIVE_HIGHLIGHT,
-  SIDEBAR_GRID_MEMBER_HIGHLIGHT,
-  SIDEBAR_GRID_SELECTED_RING,
   SIDEBAR_TREE_INDENT,
   SIDEBAR_TREE_GUIDE,
 } from "./sidebarStyles";
@@ -594,12 +594,10 @@ function useActiveNavItem(): {
   activeExtensionPageId: string | null;
   newSessionProjectName: string | null;
 } {
-  const { conversationId: activeConversationId, gridId } = useParams<{
+  const { conversationId: activeConversationId } = useParams<{
     conversationId: string;
-    gridId: string;
   }>();
   const location = useLocation();
-  const serverInfo = useServerInfo();
   const rebasePath = useRebasePath();
   const extensions = useExtensions();
   const leaf = location.pathname.split("/").filter(Boolean).at(-1);
@@ -613,7 +611,6 @@ function useActiveNavItem(): {
     resolveExtensionPageFromPath(extensions, location.pathname)?.page.id ?? null;
   const isNewSessionRoute =
     activeConversationId == null &&
-    (gridId == null || !isFeatureEnabled(serverInfo, "grid_sessions_display_ui")) &&
     !isInboxPage &&
     !isCanvasPage &&
     !isTasksPage &&
@@ -941,9 +938,9 @@ function SidebarImpl({
     newSessionProjectName,
   } = useActiveNavItem();
   // A workbench chat can occupy the root route; it is then the current page, not New chat.
-  const isNewChatPage = isNewChatRoute && !focusedConversationId;
-
   const { inSettings, section } = useSettingsRoute();
+  const isNewChatPage = isNewChatRoute && !focusedConversationId && !inSettings;
+
   const [settingsPath, setSettingsPath] = useState("/settings");
   useEffect(() => {
     if (inSettings) setSettingsPath(`/settings/${section}`);
@@ -1466,6 +1463,17 @@ function SidebarImpl({
                 </Link>
               </SidebarNavAction>
             )}
+            {customAgentsSettingsEnabled(serverInfo) && (
+              <PrimaryNavLink
+                to="/settings/custom-agents"
+                label="Custom agents"
+                icon={BotIcon}
+                active={inSettings && section === "custom-agents"}
+                onClick={onNavClick}
+                componentId="sidebar.custom_agents"
+                testId="custom-agents-nav"
+              />
+            )}
           </SidebarActionGroup>
 
           {/* Keep the list scrollable above the persistent footer. */}
@@ -1488,7 +1496,6 @@ function SidebarImpl({
                 ref={scrollContent}
                 className="flex min-h-full flex-col pb-3 has-[[data-sidebar-sessions-section]]:pb-0"
               >
-                <GridSidebar onNavigate={onNavClick} />
                 {sidebarData.identityReady ? (
                   <ConversationList
                     conversationsQuery={displayQuery}
@@ -1896,7 +1903,6 @@ function ConversationList({
   getVisibleIdsRef,
 }: ConversationListProps) {
   const navigate = useNavigate();
-  const grids = useGridSessions();
   const workbenchState = useWorkbench();
   const workbench = workbenchState !== null;
   const { conversationId: routeActiveId } = useParams<{ conversationId: string }>();
@@ -2894,11 +2900,6 @@ function ConversationList({
       clear();
       setKeyboardPlacementTarget(null);
       if (!dragged || dockDrop) return;
-      const gridTarget = event.over?.data.current as GridDropTarget | undefined;
-      if (gridTarget?.type === "session-grid") {
-        grids?.split(gridTarget.targetId, dragged.id, gridTarget.edge);
-        return;
-      }
       applySessionDrop(
         dragged,
         (event.over?.data.current as SessionDropTarget | undefined) ?? null,
@@ -2907,7 +2908,7 @@ function ConversationList({
           : undefined,
       );
     },
-    [activeDrag, grids, projects, saveOrder, applySessionDrop, clear, owns, dockBridge],
+    [activeDrag, projects, saveOrder, applySessionDrop, clear, owns, dockBridge],
   );
 
   const expandAllProjects = useCallback((allNames: string[]) => {
@@ -3327,12 +3328,7 @@ function ConversationList({
             ...defaultAnnouncements,
             onDragOver(event) {
               const target = event.over?.data.current;
-              if (
-                activeDrag &&
-                target &&
-                target.type !== "session-grid" &&
-                acceptsTarget(activeDrag, target as SessionDropTarget)
-              )
+              if (activeDrag && target && acceptsTarget(activeDrag, target as SessionDropTarget))
                 return describeDestination(target as NonNullable<SessionDropTarget>);
               return defaultAnnouncements.onDragOver(event);
             },
@@ -3358,15 +3354,8 @@ function ConversationList({
                 })
                 .map(({ id }) => ({ id }));
             }
-            const collisions = pointerWithin({
-              ...args,
-              droppableContainers:
-                args.active.data.current?.canManage === false
-                  ? droppableContainers.filter(
-                      (container) => container.data.current?.type === "session-grid",
-                    )
-                  : droppableContainers,
-            });
+            if (args.active.data.current?.canManage === false) return [];
+            const collisions = pointerWithin({ ...args, droppableContainers });
             const pinEdge = collisions.find(({ id }) => String(id).startsWith("pin-edge:"));
             if (pinEdge) return [pinEdge];
             const placement =
@@ -3436,8 +3425,7 @@ function ConversationList({
               over?.type === "project-order" ? { type: "project-order", name: over.name } : null,
             );
           } else if (activeDrag) {
-            const target =
-              over?.type === "session-grid" ? null : ((over as SessionDropTarget) ?? null);
+            const target = (over as SessionDropTarget) ?? null;
             preview(acceptsTarget(activeDrag, target) ? target : null);
           }
         }}
@@ -3447,7 +3435,6 @@ function ConversationList({
           setKeyboardPlacementTarget(null);
         }}
       >
-        {activeDrag && <GridDropTargets sessionId={activeDrag.id} />}
         <SidebarDragContext.Provider value={sidebarDrag}>
           <RowEditHoldContext.Provider value={reportRowEditing}>
             <PinSavingContext.Provider value={pinWriting}>
@@ -4183,7 +4170,7 @@ function FilterMenuSub({
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger data-testid={testId}>
-        <span className="flex-1 flex justify-between">
+        <span className="flex-1 flex justify-between gap-3">
           {label}
           {value && <span className="ml-auto text-muted-foreground">{value}</span>}
         </span>
@@ -4686,8 +4673,6 @@ function ConversationSection({
   const branchSections = useContext(SidebarBranchSectionsContext);
   const roots = branches ? branchRoots(conversations, branchSections) : conversations;
   const openConversation = useWorkbenchActions()?.openConversation;
-  const grids = useGridSessions();
-  const gridMembers = new Set(grids?.activeGrid ? gridSessionIds(grids.activeGrid.layout) : []);
   // An untitled section is always open — there's no header to collapse it.
   const isCollapsed = title != null && collapsed;
   const HeaderSurface = sessionsHeader ? SessionsDropHeader : "div";
@@ -4808,9 +4793,6 @@ function ConversationSection({
                   conversation={conv}
                   activeConversationId={activeConversationId}
                   openConversation={openConversation}
-                  inActiveGrid={gridMembers.has(conv.id)}
-                  gridSelected={conv.id === grids?.selectedSessionId}
-                  gridsEnabled={grids?.enabled ?? false}
                   isPinned={pinnedConversationIds.includes(conv.id)}
                   onClick={onRowClick}
                   onTogglePinned={onTogglePinned}
@@ -4949,21 +4931,6 @@ function ConversationMenuItems({
   const atPinCap = useContext(PinCapacityContext);
   const pinSaving = useContext(PinSavingContext);
   const rebasePath = useRebasePath();
-  const grids = useGridSessions();
-  const gridLayout = grids?.enabled
-    ? (grids.activeGrid?.layout ?? grids.conversationId)
-    : undefined;
-  const gridOptions = gridLayout
-    ? gridSessionIds(gridLayout).flatMap((targetId, index) =>
-        SPLIT_EDGES.filter(
-          (edge) => splitGrid(gridLayout, targetId, conversation.id, edge) !== null,
-        ).map((edge) => ({
-          targetId,
-          edge,
-          label: `${typeof gridLayout === "string" ? "Session" : `Pane ${index + 1}`} · split ${edge}`,
-        })),
-      )
-    : [];
   const { forkDisabledReason } = useSessionActionRestrictions(conversation.id, conversation);
   // Mobile lacks the horizontal room for a side-opening submenu, so the
   // project picker replaces the menu body in place instead of flying out
@@ -5030,21 +4997,6 @@ function ConversationMenuItems({
         </C.Item>
       )}
 
-      {!isArchived && gridOptions.length > 0 && (
-        <C.Sub>
-          <C.SubTrigger>Open in grid</C.SubTrigger>
-          <C.SubContent>
-            {gridOptions.map(({ targetId, edge, label }) => (
-              <C.Item
-                key={`${targetId}:${edge}`}
-                onSelect={() => grids?.split(targetId, conversation.id, edge)}
-              >
-                {label}
-              </C.Item>
-            ))}
-          </C.SubContent>
-        </C.Sub>
-      )}
       {!isArchived && (
         <C.Item
           data-testid="pin-conversation"
@@ -5460,7 +5412,6 @@ function ConversationBranchRow({
   const branchSections = useContext(SidebarBranchSectionsContext);
   const showSubchatCounts = useContext(ShowSubchatCountsContext);
   const viewerId = useContext(ViewerIdContext);
-  const grids = useGridSessions();
   const groupId = useId();
   const filter = sidebarChildVisibility(
     props.conversation,
@@ -5488,7 +5439,6 @@ function ConversationBranchRow({
     (projected === undefined
       ? children.length > 0 || props.conversation.has_sidebar_children === true
       : projected.length > 0);
-  const gridMembers = new Set(grids?.activeGrid ? gridSessionIds(grids.activeGrid.layout) : []);
   const label = props.conversation.title ?? id;
   const branchRows = branches?.rows;
   const childrenExpanded = expanded && hasChildren;
@@ -5601,8 +5551,6 @@ function ConversationBranchRow({
                 activeConversationId={activeConversationId}
                 isSelected={selectedIds.has(child.id)}
                 isPinned={pinnedIds.includes(child.id)}
-                inActiveGrid={gridMembers.has(child.id)}
-                gridSelected={child.id === grids?.selectedSessionId}
               />
             ))}
             {branches.visible && (
@@ -5638,9 +5586,6 @@ interface ConversationRowProps {
   // sub-agent view keeps its owning row highlighted). A prop, not a per-row
   // read, so only the two rows whose value flips re-render on a switch.
   isActive: boolean;
-  inActiveGrid: boolean;
-  gridSelected: boolean;
-  gridsEnabled: boolean;
   isPinned: boolean;
   onClick: (e: MouseEvent<HTMLAnchorElement>) => void;
   openConversation?: WorkbenchActions["openConversation"];
@@ -5662,7 +5607,6 @@ function useConversationRowInteraction({
   conversation,
   isPinned,
   selectionMode,
-  gridsEnabled,
   openConversation,
   subchatPlacementParent,
 }: ConversationRowProps) {
@@ -5716,7 +5660,7 @@ function useConversationRowInteraction({
       placementParent: subchatParent,
     },
     disabled:
-      (!isOwner && !gridsEnabled && !(dockBridge && openConversation)) ||
+      (!isOwner && !(dockBridge && openConversation)) ||
       selectionMode ||
       conversation.archived === true ||
       isEditing ||
@@ -5810,8 +5754,6 @@ const ConversationRowContent = memo(function ConversationRowContent({
   openElsewhere = false,
   conversation,
   isActive,
-  inActiveGrid,
-  gridSelected,
   isPinned,
   onClick,
   openConversation,
@@ -6351,17 +6293,13 @@ const ConversationRowContent = memo(function ConversationRowContent({
       <SidebarListEntry
         as="div"
         active={selectionMode ? isSelected : isActive}
-        highlightOnHover={selectionMode ? !isSelected : !isActive && !inActiveGrid}
-        highlightMenu={!selectionMode && !isActive && !inActiveGrid}
+        highlightOnHover={selectionMode ? !isSelected : !isActive}
+        highlightMenu={!selectionMode && !isActive}
         data-menu-open={menuOpen || contextMenuOpen || undefined}
         data-sidebar-reorder-face=""
         data-lifted={lifted || undefined}
         style={offset ? { transform: `translateY(${offset}px)` } : undefined}
-        className={cn(
-          "group/conversation",
-          !selectionMode && !isActive && inActiveGrid && SIDEBAR_GRID_MEMBER_HIGHLIGHT,
-          !selectionMode && gridSelected && SIDEBAR_GRID_SELECTED_RING,
-        )}
+        className="group/conversation"
       >
         {selectionMode ? (
           <label
@@ -6764,9 +6702,6 @@ const ConversationRow = memo(ConversationRowImpl, (prev, next) => {
     prev.subchatPlacementParent === next.subchatPlacementParent &&
     prev.openElsewhere === next.openElsewhere &&
     prev.isActive === next.isActive &&
-    prev.inActiveGrid === next.inActiveGrid &&
-    prev.gridSelected === next.gridSelected &&
-    prev.gridsEnabled === next.gridsEnabled &&
     prev.isPinned === next.isPinned &&
     prev.selectionMode === next.selectionMode &&
     prev.isSelected === next.isSelected &&

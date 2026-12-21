@@ -125,8 +125,7 @@ contextBridge.exposeInMainWorld("omnigentDesktop", {
     ipcRenderer.on("omnigent:open-path", listener);
     return () => ipcRenderer.removeListener("omnigent:open-path", listener);
   },
-  /** The runner picked during onboarding for this server ("local" |
-   *  "remote"), returned once, else null. */
+  /** Return the local onboarding runner once for this server, else null. */
   takeOnboardingRunner: () => ipcRenderer.invoke("omnigent:take-onboarding-runner"),
   /**
    * Server picker data: the current origin plus organization-provided and
@@ -165,22 +164,6 @@ contextBridge.exposeInMainWorld("omnigentDesktop", {
    * Resolves null off a connected server.
    */
   getDesktopFeatures: () => ipcRenderer.invoke("omnigent:get-desktop-features"),
-  /**
-   * Connect the user's Arca instance (Databricks-internal) to the window's
-   * server as a host, via `arca ssh`. Native consent is asked in the main
-   * process. Resolves a `{ ok, error?, authError? }` result.
-   */
-  connectArcaHost: () => ipcRenderer.invoke("omnigent:arca-connect"),
-  /** Extend the local Arca instance with one of the main process's approved modes. */
-  extendArca: (mode) => ipcRenderer.invoke("omnigent:arca-extend", mode),
-  /**
-   * Renew this machine's dbcert (Databricks-internal); Arca Companion copies
-   * it to the user's Arcas and Arclets. Resolves a `{ ok, error? }` result.
-   */
-  refreshDbcert: (options) => ipcRenderer.invoke("omnigent:dbcert-refresh", options),
-  /** Check the laptop's dbcert without starting sign-in. */
-  checkDbcert: () => ipcRenderer.invoke("omnigent:dbcert-check"),
-
   /**
    * Subscribe to host status-change pings. Fired only on real events (a host
    * child connecting/exiting, or a control action) — never on a timer — so the
@@ -256,13 +239,12 @@ contextBridge.exposeInMainWorld("omnigentDesktop", {
   // `browserPerformAction` accepts fixed actions only (see README).
 
   /**
-   * Open (create-if-absent) or navigate a conversation's view. `opts.force`
-   * reloads on same URL; `opts.agent` marks model-issued nav, which the main
-   * process gates behind a scheme/host allowlist (URL-bar nav omits it).
+   * Open or navigate a conversation view under the renderer URL policy.
+   * `opts.force` reloads the same URL.
    * @param {string} conversationId
    * @param {string} url
    * @param {{x:number,y:number,width:number,height:number,devicePixelRatio?:number}} [bounds]
-   * @param {{force?: boolean, agent?: boolean, sourceHostId?: string, rememberedArcaHostId?: string}} [opts]
+   * @param {{force?: boolean, agent?: boolean}} [opts]
    */
   browserOpenOrNavigate: (conversationId, url, bounds, opts) =>
     ipcRenderer.invoke("omnigent:browser-open-or-navigate", { conversationId, url, bounds, opts }),
@@ -548,12 +530,12 @@ contextBridge.exposeInMainWorld("omnigentSetup", {
   /** Wizard capabilities, e.g. `{v2Forced}` — v2Forced disables "Switch to
    *  legacy" because the env var pins the selector on. */
   getSetupCapabilities: () => ipcRenderer.invoke("omnigent:get-setup-capabilities"),
-  /** Runners the onboarding runner step offers for `url`: `{remote, bundledCli}`.
+  /** Whether the local launcher bundles the CLI for this server.
    *  @param {string} url */
   getRunnerOptions: (url) => ipcRenderer.invoke("omnigent:get-runner-options", url),
-  /** Connect the onboarding runner ("local" | "remote") to `url`. Resolves
+  /** Connect the onboarding runner on this machine to `url`. Resolves
    *  `{ok, error?}`; output streams via onRunnerConnectLog.
-   *  @param {string} url @param {"local"|"remote"} runner */
+   *  @param {string} url @param {"local"} runner */
   connectRunner: (url, runner) => ipcRenderer.invoke("omnigent:connect-runner", url, runner),
   /** Subscribe to connectRunner output. Returns an unsubscribe function.
    *  @param {(line: string) => void} callback */

@@ -77,8 +77,6 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Spinner } from "@/components/ui/spinner";
-import { LaptopDbcertBanner } from "@/components/DbcertBanner";
 import { iconForAgent } from "@/components/AgentCard";
 import claudeCodeLogo from "@/assets/claude-code-logo.svg";
 import { showToast } from "@/components/ui/toast";
@@ -259,7 +257,7 @@ import {
   DEVIN_NATIVE_DEFAULT_PERMISSION_MODE,
   DEVIN_NATIVE_PERMISSION_MODES,
 } from "@/lib/nativeHarnessModes";
-import { fetchHosts, useHostModelOptions, useHosts, type Host } from "@/hooks/useHosts";
+import { useHostModelOptions, useHosts, type Host } from "@/hooks/useHosts";
 import {
   previewIsUnsupported,
   sandboxModelOptionsKey,
@@ -268,14 +266,9 @@ import {
 } from "@/hooks/useSandboxModelOptions";
 import { useSkills } from "@/hooks/useSkills";
 import { useOnboardingRunnerHost } from "@/hooks/useOnboardingRunnerHost";
-import { readArcaHostId, writeArcaHostId } from "@/lib/arcaHost";
 import {
-  connectArcaHost,
   controlHost,
-  checkDbcert,
-  getDesktopFeatures,
   getHostIdentity,
-  hasDbcertPreflightBridge,
   isElectronShell,
   onHostStatusChanged,
   type HostIdentity,
@@ -432,13 +425,11 @@ export function resolveThisMachineHostId(
 function HostOption({
   host,
   displayName = host.name,
-  subtitle,
   action,
   cloud = false,
 }: {
   host: Host;
   displayName?: string;
-  subtitle?: string;
   action?: ReactNode;
   cloud?: boolean;
 }) {
@@ -463,7 +454,6 @@ function HostOption({
         {displayName !== host.name && (
           <span className="text-xs text-muted-foreground"> • {host.name}</span>
         )}
-        {subtitle && <span className="text-xs text-muted-foreground"> • {subtitle}</span>}
       </span>
       {action}
       <span className="sr-only">{host.status}</span>
@@ -2418,7 +2408,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       { replace: true, state: location.state },
     );
   }, [linkedPrompt, searchParams, location.hash, location.state, navigate]);
-  const [checkingDbcert, setCheckingDbcert] = useState(false);
   const [mcpAuthorizing, setMcpAuthorizing] = useState(false);
   // Composer text captured when voice dictation starts, so Esc can revert to it.
   const voiceSnapshotRef = useRef("");
@@ -2456,7 +2445,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   // Drag-and-drop — as in the in-session composer, a file dropped anywhere on
   // the landing surface attaches here. Declared after ``landingSurface``.
   const isDragActive = useFileDropTarget(landingSurface, (droppedFiles) => {
-    if (!checkingDbcert) addFiles(droppedFiles);
+    addFiles(droppedFiles);
   });
 
   // Gates the sandbox host option: only servers whose sandbox
@@ -2575,14 +2564,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   // consumed in the menu's onOpenChange) — connecting while the menu is open
   // looks janky. A ref so the close handler sees it synchronously.
   const pendingConnectRef = useRef(false);
-  // Arca (Databricks-internal): the desktop shell reports the MDM flag; when
-  // set, the picker offers connecting the user's Arca dev instance as a host.
-  const [arcaEnabled, setArcaEnabled] = useState(false);
-  const [arcaPreviewRecovery, setArcaPreviewRecovery] = useState(false);
-  const [connectingArca, setConnectingArca] = useState(false);
-  const [arcaError, setArcaError] = useState<string | null>(null);
-  // Mirrors pendingConnectRef for the Arca row: connect after the menu closes.
-  const pendingArcaConnectRef = useRef(false);
   // Sandbox repository inputs — composed into the managed create's
   // `workspace` string (`<url>[#<branch>]`); both blank = empty
   // server-created workspace.
@@ -2767,9 +2748,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     undefined,
   );
   const [creating, setCreating] = useState(false);
-  const [dbcertRequired, setDbcertRequired] = useState(false);
   const createAttemptRef = useRef<symbol | null>(null);
-  const skipDbcertCheckRef = useRef<(() => void) | null>(null);
   const [createError, setCreateError] = useState<string | null>(
     restoredDraft?.startupError ?? null,
   );
@@ -2937,23 +2916,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     return () => {
       cancelled = true;
       unsubscribe();
-    };
-  }, []);
-
-  // Desktop feature gates (MDM-managed). Read once per mount — the shell
-  // re-reads macOS preferences on every call, so reopening the composer is
-  // enough to pick up a profile change.
-  useEffect(() => {
-    if (!isElectronShell()) return;
-    let cancelled = false;
-    void getDesktopFeatures().then((features) => {
-      if (!cancelled) {
-        setArcaEnabled(features?.databricksInternalFeatures === true);
-        setArcaPreviewRecovery(features?.arcaPreviewRecovery === true);
-      }
-    });
-    return () => {
-      cancelled = true;
     };
   }, []);
 
@@ -5295,19 +5257,11 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   const selectedHostDisplayName = selectedHost
     ? displayNameForHost(selectedHost, thisMachineHostId, navigator.userAgent)
     : null;
-  // The Arca row is remembered by host ID, never inferred from its machine hostname.
-  // A recovery-capable desktop restores preview identity on demand. Older
-  // shells keep Run on Arca visible because reconnecting is their only recovery.
-  const arcaHostId = arcaEnabled ? readArcaHostId() : null;
-  const arcaHostOnline = arcaHostId !== null && onlineHosts.some((h) => h.host_id === arcaHostId);
-  const showArcaOption = arcaEnabled && (!arcaPreviewRecovery || !arcaHostOnline);
   const hostLabel = connectingThisMachine
     ? "Connecting…"
-    : connectingArca
-      ? "Connecting to Arca…"
-      : sandboxSelected
-        ? selectedSandboxLabel
-        : (selectedHostDisplayName ?? "No host selected");
+    : sandboxSelected
+      ? selectedSandboxLabel
+      : (selectedHostDisplayName ?? "No host selected");
   const showGithubRepoPicker = githubReposEnabled && sandboxRepoPickerConnected;
   // The connected-GitHub repo (if any) a selection URL names, so its row can
   // offer that repo's branch list. Repos not in the picker (pasted URLs, or a
@@ -5485,76 +5439,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     }
   }
 
-  // Connect the user's Arca dev instance (Databricks-internal sandbox) as a
-  // host, then select it. The bridge runs `arca ssh … isaac omni host
-  // --background` and resolves once the remote daemon started; the daemon then
-  // registers over its own tunnel moments later, so we poll the host list
-  // briefly to pick the host that newly came online.
-  async function connectArca() {
-    if (connectingArca) return;
-    setConnectingArca(true);
-    setArcaError(null);
-    const onlineBefore = new Set(
-      allHosts.filter((h) => h.status === "online").map((h) => h.host_id),
-    );
-    try {
-      const res = await connectArcaHost();
-      if (!res.ok) {
-        // Deliberate dismissals are not failures, and failures the connect
-        // console already displayed must not be echoed as a second error —
-        // this strip is only for gate failures with no other surface (e.g.
-        // the feature being unavailable to this window).
-        if (!res.canceled && !res.shownInConsole) {
-          setArcaError(res.error ?? "Couldn't connect to Arca.");
-        }
-        return;
-      }
-      if (res.identity) {
-        writeArcaHostId(res.identity.hostId);
-        await queryClient.invalidateQueries({ queryKey: ["hosts"] });
-        selectHost(res.identity.hostId);
-        return;
-      }
-      // The box's daemon was already connected — its host has been in the
-      // list all along (just not recognized as Arca, e.g. enrolled before
-      // this app remembered ids), so waiting for a NEW online host would
-      // hang out the full grace window and then mislead.
-      if (res.alreadyRunning) {
-        await queryClient.invalidateQueries({ queryKey: ["hosts"] });
-        showToast("Arca is already connected to this server — pick its host from the list.");
-        return;
-      }
-      // Sequential by design: each poll must see the previous one's result.
-      /* oxlint-disable no-await-in-loop */
-      const deadline = Date.now() + 30_000;
-      while (Date.now() < deadline) {
-        const hostList = await queryClient.fetchQuery({
-          queryKey: ["hosts", { includeSandbox: false }],
-          queryFn: () => fetchHosts(false),
-          staleTime: 0,
-        });
-        const fresh = hostList.find((h) => h.status === "online" && !onlineBefore.has(h.host_id));
-        if (fresh) {
-          // Remember which host is the Arca box so the picker can tag it.
-          writeArcaHostId(fresh.host_id);
-          selectHost(fresh.host_id);
-          return;
-        }
-        await new Promise((resolve) => {
-          setTimeout(resolve, 1500);
-        });
-      }
-      /* oxlint-enable no-await-in-loop */
-      // The daemon started but its registration hasn't landed — soft-fail so
-      // the user knows to look at the host list rather than re-running.
-      setArcaError(
-        "Arca started, but the host hasn't appeared yet — it should show up in the host list shortly.",
-      );
-    } finally {
-      setConnectingArca(false);
-    }
-  }
-
   // No session was created after all, so the draft is the user's again —
   // including when they navigated away and the unmount cleanup already
   // dropped it on the strength of the submit.
@@ -5633,44 +5517,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       }
     };
     try {
-      if (sandboxSelected && effectiveSandboxProvider === "arclet" && hasDbcertPreflightBridge()) {
-        const skipCheck = new Promise<null>((resolve) => {
-          skipDbcertCheckRef.current = () => resolve(null);
-        });
-        setCheckingDbcert(true);
-        setDbcertRequired(false);
-        const credentials = await Promise.race([
-          getDesktopFeatures().then((features) =>
-            createAttemptRef.current === createAttempt &&
-            skipDbcertCheckRef.current !== null &&
-            onScreenRef.current &&
-            window.location.href === createLocation &&
-            (!embeddedRef.current || embeddedRef.current.isCurrent()) &&
-            features?.databricksInternalFeatures === true &&
-            features.canRefreshDbcert === true
-              ? checkDbcert()
-              : null,
-          ),
-          skipCheck,
-        ]);
-        skipDbcertCheckRef.current = null;
-        if (
-          createAttemptRef.current !== createAttempt ||
-          !onScreenRef.current ||
-          window.location.href !== createLocation ||
-          (embeddedRef.current && !embeddedRef.current.isCurrent())
-        )
-          return;
-        setCheckingDbcert(false);
-        if (credentials !== null && !credentials.ok) {
-          setCreateError(credentials.error);
-          return;
-        }
-        const needsDbcert = credentials !== null && !credentials.valid;
-        setDbcertRequired(needsDbcert);
-        if (needsDbcert) return;
-      }
-      // Spend the draft only once provisioning starts, after the laptop credential check.
       const previous = submittedDraftRef.current;
       const createToken =
         previous?.createToken && landingDraftKey(previous) === landingDraftKey(draftRef.current)
@@ -6230,8 +6076,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     } finally {
       if (createAttemptRef.current === createAttempt) {
         createAttemptRef.current = null;
-        skipDbcertCheckRef.current = null;
-        setCheckingDbcert(false);
         setCreating(false);
       }
     }
@@ -6264,10 +6108,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     myMachinesEmptyText = "No hosts online.";
   }
   const hasCloudOptions =
-    managedSandboxesEnabled ||
-    showDisabledSandboxWithDocs ||
-    cloudHosts.length > 0 ||
-    showArcaOption;
+    managedSandboxesEnabled || showDisabledSandboxWithDocs || cloudHosts.length > 0;
   const renderHostMenuItem = (host: Host) => {
     const reconnect = isReconnectRow(host);
     return (
@@ -6294,7 +6135,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
           host={host}
           cloud={isCloudHostEntry(host)}
           displayName={displayNameForHost(host, thisMachineHostId, navigator.userAgent)}
-          subtitle={host.host_id === arcaHostId ? "Arca instance" : undefined}
           action={
             reconnect ? (
               <span
@@ -6331,10 +6171,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
         if (!open && pendingConnectRef.current) {
           pendingConnectRef.current = false;
           void connectThisMachine();
-        }
-        if (!open && pendingArcaConnectRef.current) {
-          pendingArcaConnectRef.current = false;
-          void connectArca();
         }
       }}
     >
@@ -6419,26 +6255,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
             </DropdownMenuItem>
           ))}
         {cloudHosts.map(renderHostMenuItem)}
-        {showArcaOption && (
-          <DropdownMenuItem
-            onSelect={() => {
-              pendingArcaConnectRef.current = true;
-            }}
-            disabled={connectingArca}
-            data-testid="new-chat-landing-run-on-arca"
-          >
-            <span className="flex size-4 shrink-0 items-center justify-center">
-              <MonitorCloudIcon className="size-3.5 text-muted-foreground" />
-            </span>
-            <span>
-              {connectingArca ? (
-                <OperationStatus>Connecting to Arca…</OperationStatus>
-              ) : (
-                "Run on Arca"
-              )}
-            </span>
-          </DropdownMenuItem>
-        )}
         {hasCloudOptions && <DropdownMenuSeparator />}
         <div className="px-2 py-1 text-xs leading-[18px] text-muted-foreground/75">My machines</div>
         {localHosts.length === 0 && !showConnectThisMachine && myMachinesEmptyText && (
@@ -6558,7 +6374,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
         {/* Drop cue, spanning the landing surface. */}
         <FileDropOverlay active={isDragActive} container={landingSurface} />
         <fieldset
-          disabled={checkingDbcert}
           className={cn(
             "relative flex min-w-0 flex-col gap-0 max-md:w-[calc(100%-1rem)]",
             COMPOSER_COLUMN_WIDTH,
@@ -6748,9 +6563,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
                       menuOpen={workspacePickerTrigger !== null}
                       composer
                       hostStatus={
-                        sandboxSelected || connectingThisMachine || connectingArca
-                          ? undefined
-                          : selectedHost?.status
+                        sandboxSelected || connectingThisMachine ? undefined : selectedHost?.status
                       }
                       path={sandboxSelected ? "Managed workspace" : visibleWorkspace}
                       disabled={creating || workspaceLoading}
@@ -7337,31 +7150,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
             </p>
           )}
 
-          {checkingDbcert && (
-            <div
-              className="flex items-center gap-2 text-sm text-muted-foreground"
-              data-testid="new-chat-landing-dbcert-status"
-            >
-              <Spinner className="size-4 shrink-0" />
-              <p role="status">Checking laptop credentials…</p>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => skipDbcertCheckRef.current?.()}
-              >
-                Skip
-              </Button>
-            </div>
-          )}
-
-          {dbcertRequired && sandboxSelected && effectiveSandboxProvider === "arclet" && (
-            <LaptopDbcertBanner
-              onReady={() => setDbcertRequired(false)}
-              onDismiss={() => setDbcertRequired(false)}
-            />
-          )}
-
           {connectError && (
             <p
               className="flex flex-wrap items-center gap-x-1.5 text-sm text-destructive select-text"
@@ -7374,24 +7162,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
                 onClick={() => void connectThisMachine()}
                 disabled={connectingThisMachine}
                 data-testid="new-chat-landing-connect-error-retry"
-              >
-                Try again
-              </TooltipButton>
-            </p>
-          )}
-
-          {arcaError && (
-            <p
-              className="flex flex-wrap items-center gap-x-1.5 text-sm text-destructive"
-              data-testid="new-chat-landing-arca-error"
-            >
-              <span>{arcaError}</span>
-              <TooltipButton
-                type="button"
-                className="underline underline-offset-2 hover:no-underline disabled:opacity-60"
-                onClick={() => void connectArca()}
-                disabled={connectingArca}
-                data-testid="new-chat-landing-arca-error-retry"
               >
                 Try again
               </TooltipButton>

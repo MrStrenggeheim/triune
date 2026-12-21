@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { describe, expect, it } from "vitest";
 
 import {
@@ -16,7 +17,7 @@ describe("session action restrictions", () => {
     });
   });
 
-  it.each(["arclet", "lakebox"])(
+  it.each(["arclet"])(
     "recognizes the %s provider when the session has no synthetic label",
     (provider) => {
       expect(sessionActionRestrictions({ labels: {} }, { sandbox_provider: provider })).toEqual({

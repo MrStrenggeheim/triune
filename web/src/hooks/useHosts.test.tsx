@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { startTransition, Suspense, useState, type ReactNode } from "react";
@@ -131,7 +132,7 @@ describe("useHosts", () => {
 
   it("retains sandbox hosts when includeSandbox is set", async () => {
     // The chat-header HostBadge needs sandbox-backed hosts so it can
-    // label them ("Databricks Sandbox"); the default filtered call must
+    // label them ("Modal Sandbox"); the default filtered call must
     // stay sandbox-free for the pickers.
     fetchMock.mockResolvedValueOnce(
       mockResponse({
@@ -141,7 +142,7 @@ describe("useHosts", () => {
             name: "managed-abc123",
             owner: "alice",
             status: "online",
-            sandbox_provider: "lakebox",
+            sandbox_provider: "modal",
           },
           {
             host_id: "host_laptop",
@@ -175,7 +176,7 @@ describe("useHosts", () => {
             name: "managed-abc123",
             owner: "alice",
             status: "online",
-            sandbox_provider: "lakebox",
+            sandbox_provider: "modal",
           },
           {
             host_id: "host_laptop",

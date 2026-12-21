@@ -1,3 +1,4 @@
+// Modified for Triune.
 import type * as UseTerminalsModule from "@/hooks/useTerminals";
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -101,6 +102,23 @@ it.each([
   renderCase();
   expect(screen.queryByRole("button", { name: "Split right" })).toBeNull();
 });
+
+it.each(["Split right", "Split down"])(
+  "keeps the %s tooltip off the shell picker",
+  async (label) => {
+    renderControls("conv_split_tooltip", { permissionLevel: 4 });
+    const trigger = screen.getByRole("button", { name: label });
+    fireEvent.focus(trigger);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(label);
+
+    fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" });
+    const bash = await screen.findByRole("menuitem", { name: /^bash/ });
+    fireEvent.focus(trigger);
+    expect(screen.queryByRole("tooltip", { hidden: true })).toBeNull();
+    fireEvent.click(bash);
+    expect(fixture.createTerminal).toHaveBeenCalledWith("bash", expect.anything());
+  },
+);
 
 // TRIUNE-FULL-AUDIT-4fa12f31f0f658
 it.skip("splits the agent pane with the picked shell and focuses the new pane", async () => {

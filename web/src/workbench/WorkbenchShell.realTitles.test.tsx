@@ -2,6 +2,8 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { WorkbenchBindingsProps } from "./WorkbenchBindings";
 import type { ResourceViewProps } from "./ResourceView";
 import { useContext, type ContextType, type ReactNode } from "react";
 import { AttachmentPreviewContext } from "@/components/ChatAttachment";
@@ -28,6 +30,7 @@ import type * as DockPersistenceModule from "./dockPersistence";
 import type * as HostModule from "@/lib/host";
 
 const observed = vi.hoisted(() => ({
+  commands: undefined as WorkbenchBindingsProps["commands"],
   dock: null as ReturnType<typeof DockHookModule.useDockLayout> | null,
   workbench: null as ReturnType<typeof useWorkbench>,
   references: null as ContextType<typeof ContextReferenceNavigationContext>,
@@ -69,7 +72,8 @@ vi.mock("@/hooks/useContextSearchController", () => ({
   useContextSearchController: () => observed.search,
 }));
 vi.mock("./WorkbenchBindings", () => ({
-  WorkbenchBindings: () => {
+  WorkbenchBindings: ({ commands }: WorkbenchBindingsProps) => {
+    observed.commands = commands;
     observed.workbench = useWorkbench();
     observed.references = useContext(ContextReferenceNavigationContext);
     observed.openAttachment = useContext(AttachmentPreviewContext).openAttachment;
@@ -77,6 +81,11 @@ vi.mock("./WorkbenchBindings", () => ({
   },
 }));
 vi.mock("./WorkbenchAppBar", () => ({ WorkbenchAppBar: () => null }));
+vi.mock("@/components/blocks/TerminalView", () => ({
+  TerminalView: ({ terminalId, readOnly }: { terminalId: string; readOnly: boolean }) => (
+    <input aria-label={terminalId} readOnly={readOnly} />
+  ),
+}));
 vi.mock("@/shell/CommandPalette", () => ({ CommandPalette: () => null }));
 vi.mock("./OpenLocationDialog", () => ({ OpenLocationDialog: () => null }));
 vi.mock("@/components/onboarding/HostImportReview", () => ({ ImportReviewGate: () => null }));
@@ -358,6 +367,46 @@ function mountWorkbench() {
   );
   return router;
 }
+
+it("splits a new workspace shell beside Agent CLI without replacing either terminal", async () => {
+  const user = userEvent.setup();
+  const fallback = fetchMock.getMockImplementation()!;
+  const shell = {
+    id: "shell-a",
+    metadata: { terminal_name: "bash", session_key: "manual", running: true },
+    state: "running",
+    connectivity: "connected",
+  };
+  fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(String(input), "http://test.local").pathname;
+    if (path === "/v1/sessions/workspace-a/resources/terminals")
+      return Promise.resolve(json({ data: [{ id: "terminal_codex_main" }] }));
+    if (path === "/v1/workbench-workspaces/resolve")
+      return Promise.resolve(json(saved.chats[0]!.layout.views[2]!.resource.workspace));
+    if (path === "/v1/workbench-workspaces/workspace-files/terminals" && init?.method === "POST")
+      return Promise.resolve(json(shell));
+    if (path === "/v1/workbench-workspaces/workspace-files/terminals/shell-a")
+      return Promise.resolve(json(shell));
+    return fallback(input, init);
+  });
+  mountWorkbench();
+  await user.click(await screen.findByRole("tab", { name: "Chat A" }));
+  act(() => observed.commands!.find((command) => command.id === "open-agent-terminal")!.run());
+  const agent = await screen.findByLabelText("terminal_codex_main");
+  const pane = screen.getByRole("tab", { name: "Agent CLI" }).closest("section")!;
+  await user.click(within(pane).getByRole("button", { name: "Add view to pane" }));
+  await user.click(screen.getByRole("menuitem", { name: "Terminal" }));
+  const manual = await screen.findByLabelText("shell-a");
+  expect(manual).not.toHaveAttribute("readonly");
+  expect(agent).not.toBeVisible();
+  const paneCount = screen.getAllByRole("tablist").length;
+  fireEvent.contextMenu(within(pane).getByRole("tab", { name: /bash/ }));
+  await user.click(screen.getByRole("menuitem", { name: "Split right" }));
+  expect(agent).toBeVisible();
+  expect(manual).toBeVisible();
+  expect(screen.getAllByRole("tablist")).toHaveLength(paneCount + 1);
+  expect(within(pane).getByRole("tab", { selected: true })).toHaveAccessibleName("Agent CLI");
+});
 
 it("focuses a reordered chat in place from tab, agent and message links, while drops still move it", async () => {
   const router = mountWorkbench();

@@ -33,6 +33,20 @@ See [contributor setup](../CONTRIBUTING.md#development-setup) when changing code
 
 ## Configuration and updates
 
+### Workspace features
+
+Sidebar grouping, Usage, Canvas, Custom agents, desktop terminal splits and automatic import review are release defaults.
+The [feature inventory](../omnigent/server/feature_flags.py) applies to both preview and packaged installs.
+An explicit negative entry in `OMNIGENT_FEATURES` still disables the corresponding feature.
+
+Open [Custom agents](../feature-map/custom-agents.md) from the sidebar or Settings on a server that supports installing agents.
+Use [docked views](../feature-map/unified-workspace.md) to compare conversations side by side.
+Earlier four-chat layouts were local to each browser.
+Their conversations remain in the session list.
+
+Smart Routing requires a routing backend and managed sandboxes require a configured launcher.
+Check `smart_routing_enabled`, `smart_routing_sources`, `managed_sandboxes_enabled` and `sandbox_providers` in the running server's `/v1/info` for availability.
+
 ### December 3 workspace and delegation changes
 
 Finder shares one search field across Find files, Changes and Search content.
@@ -346,7 +360,8 @@ An explicit binding/attempt synchronization owner accepts only validated replay 
 Ancillary resource snapshots no longer hold the live tail; canonical replay still preserves its captured high-water boundary and rejects incomplete recovery.
 Content-free convergence diagnostics correlate received, accepted and displayed identities across reloads, with bounded retention and authenticated viewer scope.
 Chat and subchat project pending inputs and settled work in the same chronological order, with inherited rows filtered by the saved fork boundary.
-Established rail and grid sessions reuse the full scoped conversation surface and composer; the first question in a pending rail tab creates its fork.
+Established rail sessions reuse the full scoped conversation surface and composer.
+The first question in a pending rail tab creates its fork.
 Interrupt confirmation belongs to the runner and the observed turn; a failed or uncertain request keeps the conversation readable and offers a scoped status check before another attempt.
 Displayed samples come from committed visible DOM rows; they do not equate store publication with screen presentation or claim physical display timing.
 Fallback history reads cancel on focus return, hiding or disposal and have a fifteen-second deadline, so pending snapshots cannot prevent live observation from resuming.

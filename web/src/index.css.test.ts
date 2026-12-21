@@ -1,3 +1,4 @@
+// Modified for Triune.
 /// <reference types="node" />
 // Node types via explicit reference: the app tsconfig is browser-only, and
 // importing index.css?raw instead yields "" under vitest's CSS stubbing.
@@ -548,7 +549,6 @@ describe("index.css native safe-area layout on the rendered WorkspacePanel", () 
           showFilesPanel: true,
           showGithubTab: false,
           showBrowserTab: false,
-          changedCount: 0,
           subagentsWorking: 0,
           agentCount: 1,
           rootSessionId: null,

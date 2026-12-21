@@ -5519,8 +5519,7 @@ def _generate_ucode_configs() -> None:
     do we drive ucode, passing the broker command in the configure env so ucode
     mints per request and nothing lands on disk. The reusable run lives in
     :func:`omnigent.onboarding.ucode_setup.configure_ucode_for_sandbox` (a
-    background, best-effort populate of ``~/.ucode/state.json``), which the
-    managed lakebox launcher shares with ``use_pat=True`` against its injected PAT.
+    background, best-effort populate of ``~/.ucode/state.json``).
 
     Configures opencode too (alongside claude/codex/pi), overlapping host boot, so
     the runner never has to fall back to a synchronous on-demand ``ucode
@@ -5576,9 +5575,6 @@ def _generate_ucode_configs() -> None:
                 break
     if not agents:
         return
-    # opencode is included here (unlike lakebox's claude/codex/pi ``--use-pat``
-    # wrappers) so its config is ready at first launch instead of forcing a
-    # synchronous on-demand ``ucode configure`` on the runner.
     configure_ucode_for_sandbox(
         HOST_DATABRICKS_PROFILE,
         agents=tuple(agents),
