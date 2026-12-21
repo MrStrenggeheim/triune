@@ -259,6 +259,7 @@ export function ComposerPermissionPicker({
             <DropdownMenuRadioItem
               key={option.value}
               value={option.value}
+              disabled={disabled || (loading && !interactiveWhileLoading)}
               data-testid={`${testIdPrefix}-permission-option-${option.value}`}
               data-permission-concept={permissionModeConcept(harness, option.value)}
               className="whitespace-normal break-words"

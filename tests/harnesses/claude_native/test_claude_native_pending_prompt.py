@@ -147,6 +147,69 @@ def test_question_appearing_during_readiness_does_not_become_a_terminal_timeout(
         )
 
 
+def test_permission_mode_waits_for_an_answered_prompt_to_repaint(
+    native_bridge: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    marker = _park_hook(native_bridge)
+    sent: list[str] = []
+    frames = iter([_PERMISSION, _PERMISSION])
+
+    def capture(*_: str) -> str:
+        frame = next(frames, None)
+        if frame is not None:
+            marker.unlink(missing_ok=True)
+            return frame
+        footer = "auto mode on" if sent else "manual mode on"
+        return f"{_COMPOSER}{footer}\n"
+
+    monkeypatch.setattr(bridge, "_capture_pane", capture)
+    monkeypatch.setattr(bridge, "_run_tmux", lambda *args: sent.append(args[-1]))
+    assert bridge.set_permission_mode(native_bridge, mode="auto", timeout_s=0.5) == "auto"
+    assert sent == ["BTab"]
+
+
+@pytest.mark.parametrize("hook_wait", [False, True])
+def test_permission_mode_does_not_touch_a_pending_choice_and_can_retry(
+    native_bridge: Path, monkeypatch: pytest.MonkeyPatch, hook_wait: bool
+) -> None:
+    marker = _park_hook(native_bridge) if hook_wait else None
+    pending = True
+    sent: list[str] = []
+
+    def capture(*_: str) -> str:
+        if pending and not hook_wait:
+            return _PERMISSION
+        footer = "auto mode on" if sent else "manual mode on"
+        return f"{_COMPOSER}{footer}\n"
+
+    monkeypatch.setattr(bridge, "_capture_pane", capture)
+    monkeypatch.setattr(bridge, "_run_tmux", lambda *args: sent.append(args[-1]))
+    with pytest.raises(bridge.ClaudeUserPromptPending):
+        bridge.set_permission_mode(native_bridge, mode="auto", timeout_s=0.01)
+    assert sent == []
+
+    pending = False
+    if marker is not None:
+        marker.unlink()
+    assert bridge.set_permission_mode(native_bridge, mode="auto", timeout_s=0.5) == "auto"
+    assert sent == ["BTab"]
+
+
+def test_permission_mode_stops_cycling_when_a_choice_appears(
+    native_bridge: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sent: list[str] = []
+    monkeypatch.setattr(
+        bridge,
+        "_capture_pane",
+        lambda *_: _QUESTION if sent else f"{_COMPOSER}manual mode on\n",
+    )
+    monkeypatch.setattr(bridge, "_run_tmux", lambda *args: sent.append(args[-1]))
+    with pytest.raises(bridge.ClaudeUserPromptPending):
+        bridge.set_permission_mode(native_bridge, mode="auto", timeout_s=0.5)
+    assert sent == ["BTab"]
+
+
 def test_explicit_interrupt_can_cancel_a_pending_question(
     native_bridge: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

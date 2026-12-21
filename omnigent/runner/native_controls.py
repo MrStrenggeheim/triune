@@ -127,6 +127,29 @@ def _claude_waits_on_person(exc: BaseException) -> bool:
     return isinstance(exc, ClaudeSignInPending | ClaudeTerminalDialog | ClaudeUserPromptPending)
 
 
+def _claude_permission_mode_failure_response(exc: RuntimeError | ValueError) -> JSONResponse:
+    if _claude_waits_on_person(exc):
+        return JSONResponse(
+            status_code=409,
+            content={
+                "error": "claude_native_permission_mode_blocked",
+                "detail": (
+                    "Claude is waiting for an answer. Answer the prompt, then try changing "
+                    "permission mode again."
+                ),
+            },
+        )
+    return JSONResponse(
+        status_code=503,
+        content={
+            "error": "claude_native_permission_mode_failed",
+            "detail": _client_safe_error_detail(
+                exc, context="claude-native permission mode change"
+            ),
+        },
+    )
+
+
 def _claude_model_change_blocked_detail(exc: BaseException) -> str | None:
     """
     Return a model-switch next step when the terminal is waiting on the person, else ``None``.
@@ -1182,15 +1205,7 @@ def build_native_controls(
                 timeout_s=1.0,
             )
         except (RuntimeError, ValueError) as exc:
-            return JSONResponse(
-                status_code=503,
-                content={
-                    "error": "claude_native_permission_mode_failed",
-                    "detail": _client_safe_error_detail(
-                        exc, context="claude-native permission mode change"
-                    ),
-                },
-            )
+            return _claude_permission_mode_failure_response(exc)
         return JSONResponse(status_code=200, content={"permission_mode": settled})
 
     async def _handle_claude_native_btw_dismiss(conv_id: str) -> Response:

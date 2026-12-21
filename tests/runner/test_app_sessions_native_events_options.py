@@ -265,6 +265,20 @@ async def test_events_effort_change_on_non_native_session_is_204_noop(
     )
 
 
+def test_permission_mode_prompt_returns_a_safe_retryable_conflict() -> None:
+    response = native_controls._claude_permission_mode_failure_response(
+        claude_native_bridge.ClaudeUserPromptPending("Private terminal output")
+    )
+    assert response.status_code == 409
+    assert json.loads(response.body) == {
+        "error": "claude_native_permission_mode_blocked",
+        "detail": (
+            "Claude is waiting for an answer. Answer the prompt, then try changing "
+            "permission mode again."
+        ),
+    }
+
+
 @pytest.mark.asyncio
 async def test_events_permission_mode_change_on_native_session_switches_and_echoes_mode(
     monkeypatch: pytest.MonkeyPatch,

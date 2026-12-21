@@ -12284,11 +12284,20 @@ async def test_patch_permission_mode_replaces_standalone_bypass_flag(
 
 
 @pytest.mark.parametrize(
-    "runner_status", [None, 503, 504], ids=["no_runner", "runner_rejects", "unknown_outcome"]
+    ("runner_status", "runner_error"),
+    [
+        pytest.param(None, None, id="no_runner"),
+        pytest.param(503, "claude_native_permission_mode_failed", id="runner_rejects"),
+        pytest.param(504, "claude_native_permission_mode_failed", id="unknown_outcome"),
+        pytest.param(409, "claude_native_permission_mode_blocked", id="pending_prompt"),
+        pytest.param(409, "unrelated_conflict", id="unrelated_conflict"),
+    ],
 )
 async def test_patch_permission_mode_requires_live_runner_before_persisting(
     client: httpx.AsyncClient,
     runner_status: int | None,
+    runner_error: str | None,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """
     A permission-mode switch must not persist unless the pane really moved.
@@ -12300,18 +12309,22 @@ async def test_patch_permission_mode_requires_live_runner_before_persisting(
     """
     from omnigent.runtime import set_runner_client
 
+    diagnostic = "Raw terminal details: /private/runner.log"
+    forwarded: list[dict[str, Any]] = []
     fake_runner: httpx.AsyncClient | None = None
     if runner_status is not None:
 
         def _handler(request: httpx.Request) -> httpx.Response:
-            """Reject the switch the way an unreachable mode does."""
-            del request
+            """Record permission requests and return a runner-only diagnostic."""
+            if request.method != "POST" or not request.url.path.endswith("/events"):
+                return httpx.Response(204)
+            body = json.loads(request.content)
+            if body.get("type") != "permission_mode_change":
+                return httpx.Response(204)
+            forwarded.append(body)
             return httpx.Response(
                 runner_status,
-                json={
-                    "error": "claude_native_permission_mode_failed",
-                    "detail": "The mode is not available in this session's cycle.",
-                },
+                json={"error": runner_error, "detail": diagnostic},
             )
 
         fake_runner = httpx.AsyncClient(
@@ -12340,8 +12353,24 @@ async def test_patch_permission_mode_requires_live_runner_before_persisting(
             await fake_runner.aclose()
         set_runner_client(None)
 
-    assert resp.status_code == 503, resp.text
-    assert "Could not switch to auto mode" in resp.text
+    if runner_error == "claude_native_permission_mode_blocked":
+        assert resp.status_code == 409, resp.text
+        assert resp.json()["error"] == {
+            "code": "conflict",
+            "message": (
+                "Claude is waiting for an answer. Answer the prompt, then try changing "
+                "permission mode again."
+            ),
+        }
+    else:
+        assert resp.status_code == 503, resp.text
+        assert resp.json()["error"]["code"] == "runner_unavailable"
+        assert "Could not confirm the switch to auto mode" in resp.json()["error"]["message"]
+    assert session["id"] not in resp.text
+    assert "/private/runner.log" not in resp.text
+    if runner_status is not None:
+        assert forwarded == [{"type": "permission_mode_change", "permission_mode": "auto"}]
+        assert diagnostic in caplog.text
     assert "omnigent.claude_native.permission_mode" not in snapshot["labels"]
     assert snapshot["terminal_launch_args"] is None
 
