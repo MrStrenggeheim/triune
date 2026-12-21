@@ -71,8 +71,11 @@ async def test_cold_replay_limits_split_arguments_and_preserves_real_calls(tmp_p
     assert tools[2]["arguments"] == items[4]["arguments"]
 
 
+@pytest.mark.parametrize("typed_events", [False, True])
 @pytest.mark.parametrize("problem", [None, "failed", "different", "missing", "stale"])
-def test_native_checkpoint_requires_committed_turn(tmp_path: Path, problem: str | None) -> None:
+def test_native_checkpoint_requires_committed_turn(
+    tmp_path: Path, problem: str | None, typed_events: bool
+) -> None:
     from omnigent.harnesses.codex_native.resume import checkpoint_turn, rollout_scope
     from omnigent.harnesses.resume_checkpoint import can_reuse
 
@@ -103,6 +106,21 @@ def test_native_checkpoint_requires_committed_turn(tmp_path: Path, problem: str 
             },
         },
     ]
+    if typed_events:
+        for record in records:
+            payload = record["payload"]
+            if payload.get("type") in ("user_message", "agent_message"):
+                user = payload["type"] == "user_message"
+                record["payload"] = {
+                    "type": "item_completed",
+                    "turn_id": "a",
+                    "item": {
+                        "type": "UserMessage" if user else "AgentMessage",
+                        "content": [
+                            {"type": "text" if user else "Text", "text": payload["message"]}
+                        ],
+                    },
+                }
     if problem == "stale":
         records.insert(
             1, {"type": "response_item", "payload": {"type": "message", "role": "user"}}

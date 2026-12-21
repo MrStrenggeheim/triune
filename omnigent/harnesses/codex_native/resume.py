@@ -78,6 +78,16 @@ def budget_codex_history(items: list[JsonObject], window: int | None) -> list[Js
     )
 
 
+def _message_text(content: object) -> str:
+    if not isinstance(content, list):
+        return ""
+    return "".join(
+        block["text"]
+        for block in content
+        if isinstance(block, dict) and isinstance(block.get("text"), str)
+    )
+
+
 def _matches_turn(path: Path, offset: int, turn_id: str, items: list[JsonObject]) -> bool:
     """Accept exactly one complete native turn after the trusted prefix."""
     messages = []
@@ -92,9 +102,7 @@ def _matches_turn(path: Path, offset: int, turn_id: str, items: list[JsonObject]
         content = item.get("content")
         if kind != "message" or not isinstance(content, list):
             return False
-        text = "".join(
-            b["text"] for b in content if isinstance(b, dict) and isinstance(b.get("text"), str)
-        )
+        text = _message_text(content)
         if not text:
             return False
         messages.append((item.get("role"), text))
@@ -136,22 +144,24 @@ def _matches_turn(path: Path, offset: int, turn_id: str, items: list[JsonObject]
                     blocks = payload.get("content")
                     if not isinstance(blocks, list):
                         return False
-                    body = "".join(
-                        block["text"]
-                        for block in blocks
-                        if isinstance(block, dict) and isinstance(block.get("text"), str)
-                    )
-                    model_messages.append((role, body))
+                    model_messages.append((role, _message_text(blocks)))
             if kind == "event_msg":
                 if event in ("error", "turn_aborted", "thread_rolled_back"):
                     return False
+                # Fresh threads can use typed completed items instead of
+                # the user_message / agent_message records used on resume.
+                if event == "item_completed":
+                    item = payload.get("item")
+                    if not isinstance(item, dict) or payload.get("turn_id") != turn_id:
+                        return False
+                    if item.get("type") in ("UserMessage", "AgentMessage"):
+                        role = "user" if item["type"] == "UserMessage" else "assistant"
+                        native.append((role, _message_text(item.get("content"))))
                 if event in ("user_message", "agent_message"):
-                    native.append(
-                        (
-                            "user" if event == "user_message" else "assistant",
-                            payload.get("message"),
-                        )
-                    )
+                    message = payload.get("message")
+                    if not isinstance(message, str):
+                        return False
+                    native.append(("user" if event == "user_message" else "assistant", message))
                 if event == "task_complete":
                     completed = payload.get("turn_id") == turn_id and not payload.get("error")
                     if not completed:
