@@ -1,11 +1,13 @@
+// Modified for Triune.
 "use client";
 
 import { ComposerActionButton } from "@/components/composer/ComposerActionButton";
 import { showToast } from "@/components/ui/toast";
 import { useVoiceDictationHotkey } from "@/hooks/useVoiceDictationHotkey";
+import { SERVER_INFO_OFFLINE_FALLBACK } from "@/lib/bootCapabilities";
+import { FALLBACK_SERVER_INFO } from "@/lib/capabilities";
 import { useServerInfo } from "@/lib/CapabilitiesContext";
 import { DictationBusyError, DictationSession } from "@/lib/dictation";
-import { isElectronShell } from "@/lib/nativeBridge";
 import { cn } from "@/lib/utils";
 import { Loader2Icon, MicIcon, SquareIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -107,21 +109,16 @@ export const ComposerMicButton = ({
   onVoiceStart,
   onVoiceDiscard,
 }: ComposerMicButtonProps) => {
-  // Web Speech is primary whenever the browser has the constructor
-  // (Chrome/Safari, unchanged behavior); with no constructor at all
-  // (Firefox) takes use server dictation when GET /v1/info advertises it.
-  // A constructor is no guarantee of a backend — Electron and plain
-  // Chromium error at runtime with "network" — so a failed Web Speech
-  // take falls back to the server per take (see handleError). Per-take,
-  // not sticky: a transient blip in real Chrome must not permanently
-  // downgrade the page to the local model.
-  const [Ctor] = useState(getRecognitionCtor);
   const serverInfo = useServerInfo();
   const serverAvailable = serverInfo !== "loading" && serverInfo.dictation_available;
-  // Mirrored into a ref so the mount-time recognition handlers (closed
-  // over [Ctor, lang]) see the current probe result.
-  const serverAvailableRef = useRef(serverAvailable);
-  serverAvailableRef.current = serverAvailable;
+  // Both probe failure and the boot timeout supply synthetic "off" values.
+  // Only a successful probe can authorize sending speech to a browser service.
+  const browserAllowed =
+    serverInfo !== "loading" &&
+    serverInfo !== SERVER_INFO_OFFLINE_FALLBACK &&
+    serverInfo !== FALLBACK_SERVER_INFO &&
+    !serverAvailable;
+  const Ctor = browserAllowed ? getRecognitionCtor() : null;
   const [isListening, setIsListening] = useState(false);
   // Server-path only: the take has started but audio isn't flowing yet (the
   // first take cold-loads the model, up to ~40s). Shows a spinner so the click
@@ -140,25 +137,17 @@ export const ComposerMicButton = ({
   onVoiceStartRef.current = onVoiceStart;
   const onVoiceDiscardRef = useRef(onVoiceDiscard);
   onVoiceDiscardRef.current = onVoiceDiscard;
-  // Set by the Esc handler so late results after a discard don't repopulate the
-  // composer the parent just reverted. Cleared on the next start.
+  // Ignore trailing Web Speech results after Escape until the next start.
   const discardingRef = useRef(false);
   // Synced prop ref so the recognition result handler (closure over the
   // mount-time effect) can drop late events when the composer goes
   // disabled mid-utterance.
   const disabledRef = useRef(disabled);
   disabledRef.current = disabled;
-  // Click guard: true between toggle() and the matching start/end event.
-  // Prevents rapid double-clicks from calling recognition.start() twice,
-  // which throws InvalidStateError in Chrome.
+  // Block repeat toggles during either engine's start or stop.
   const transitionRef = useRef(false);
-  // Server-take guard, deliberately separate from transitionRef: a failed
-  // Web Speech attempt fires a late "end" event that resets transitionRef,
-  // which must not unlock a second server take mid-handshake.
-  const serverBusyRef = useRef(false);
-  // Lets the mount-time Web Speech error handler start the fallback take
-  // without closing over toggleServer's identity.
-  const toggleServerRef = useRef<() => Promise<void>>(async () => {});
+  // Invalidate pending handshakes and late frames on cancel or unmount.
+  const serverTakeRef = useRef(0);
   // Latest server partial for the current take, so a crash can preserve what
   // was spoken instead of blanking it. Set on each partial, cleared on final,
   // and reset when a take starts so a stale partial can't resurrect.
@@ -184,13 +173,7 @@ export const ComposerMicButton = ({
     recognition.interimResults = false;
     recognition.lang = lang;
 
-    // A dead recognizer keeps firing start/end/error after the take has
-    // fallen back to the server; those stale events must not clobber the
-    // server session's isListening/transition state.
-    const serverTakeOwnsState = () => sessionRef.current !== null || serverBusyRef.current;
-
     const handleStart = () => {
-      if (serverTakeOwnsState()) return;
       transitionRef.current = false;
       discardingRef.current = false;
       setError(null);
@@ -199,25 +182,12 @@ export const ComposerMicButton = ({
       onVoiceStartRef.current?.();
     };
     const handleEnd = () => {
-      if (serverTakeOwnsState()) return;
       transitionRef.current = false;
       setIsListening(false);
     };
     const handleError = (event: Event) => {
-      if (serverTakeOwnsState()) return;
       transitionRef.current = false;
       const err = (event as SpeechRecognitionErrorEventLike).error;
-      // An unavailable or blocked speech service can still use client mic
-      // capture with server transcription. getUserMedia checks mic permission.
-      if (
-        (err === "network" || err === "service-not-allowed") &&
-        serverAvailableRef.current &&
-        !disabledRef.current
-      ) {
-        setIsListening(false);
-        void toggleServerRef.current();
-        return;
-      }
       // "no-speech" / "aborted" are routine (silence timeout, user stop).
       if (err === "not-allowed") {
         reportError("Microphone access denied. Allow access and try again.");
@@ -255,6 +225,8 @@ export const ComposerMicButton = ({
       recognition.removeEventListener("result", handleResult);
       recognition.stop();
       recognitionRef.current = null;
+      transitionRef.current = false;
+      setIsListening(false);
     };
   }, [Ctor, lang, reportError]);
 
@@ -264,10 +236,13 @@ export const ComposerMicButton = ({
   // cancelled outright (no tail flush) — the take is moot once the
   // composer can't accept text.
   useEffect(() => {
-    if (!(disabled && isListening)) return;
-    if (sessionRef.current) {
-      sessionRef.current.cancel();
+    if (!disabled || (!isListening && !connecting)) return;
+    if (sessionRef.current || connecting) {
+      serverTakeRef.current++;
+      transitionRef.current = false;
+      sessionRef.current?.cancel();
       sessionRef.current = null;
+      setConnecting(false);
       setIsListening(false);
       onInterimRef.current?.("");
       return;
@@ -278,12 +253,13 @@ export const ComposerMicButton = ({
       // .stop() on an already-stopped recognizer can throw in some
       // browsers; safe to ignore — the end event will reconcile state.
     }
-  }, [disabled, isListening]);
+  }, [disabled, isListening, connecting]);
 
   // Release the mic if the component unmounts mid-take (e.g. the
   // new-chat dialog closes while dictating).
   useEffect(
     () => () => {
+      serverTakeRef.current++;
       sessionRef.current?.cancel();
       sessionRef.current = null;
     },
@@ -361,12 +337,21 @@ export const ComposerMicButton = ({
   // Server-dictation toggle. Start resolves only once the mic + socket
   // handshake are up, so isListening flips exactly when audio flows.
   const toggleServer = useCallback(async () => {
-    if (serverBusyRef.current) return;
-    serverBusyRef.current = true;
+    transitionRef.current = true;
     const session = sessionRef.current;
     if (session) {
+      let tail: string;
+      try {
+        tail = (await session.stop()).trim();
+      } catch {
+        if (sessionRef.current !== session) return;
+        session.cancel();
+        reportError("Voice input failed. Please try again.");
+        tail = interimRef.current.trim();
+      }
+      if (sessionRef.current !== session) return;
       sessionRef.current = null;
-      const tail = (await session.stop()).trim();
+      serverTakeRef.current++;
       if (!disabledRef.current) {
         // A non-empty tail supersedes the pending interim via
         // onTranscript; an empty one just clears the interim region.
@@ -374,39 +359,43 @@ export const ComposerMicButton = ({
         else onInterimRef.current?.("");
       }
       setIsListening(false);
-      serverBusyRef.current = false;
+      transitionRef.current = false;
       return;
     }
+    const take = ++serverTakeRef.current;
     try {
       // Snapshot point: let the parent record the text so Esc can revert to it.
-      discardingRef.current = false;
       interimRef.current = "";
+      setError(null);
       setConnecting(true);
       onVoiceStartRef.current?.();
       const next = await DictationSession.start({
         onPartial: (text) => {
-          // Drop late partials after an Esc discard — they'd repopulate the
-          // composer the parent just reverted.
-          if (!disabledRef.current && !discardingRef.current) {
+          if (take === serverTakeRef.current && !disabledRef.current) {
             interimRef.current = text;
             onInterimRef.current?.(text);
           }
         },
         onFinal: (text) => {
+          if (take !== serverTakeRef.current) return;
           interimRef.current = "";
           const trimmed = text.trim();
-          if (trimmed && !disabledRef.current && !discardingRef.current) {
+          if (trimmed && !disabledRef.current) {
             onTranscriptRef.current(trimmed);
           }
         },
         onError: () => {
+          if (take !== serverTakeRef.current) return;
+          serverTakeRef.current++;
+          transitionRef.current = false;
+          setConnecting(false);
           sessionRef.current = null;
           // Preserve anything spoken but not yet finalized: pin the pending
           // partial as a final rather than blanking it, so a crash mid-take
           // doesn't discard the user's words.
           const pending = interimRef.current.trim();
           interimRef.current = "";
-          if (pending && !disabledRef.current && !discardingRef.current) {
+          if (pending && !disabledRef.current) {
             onTranscriptRef.current(pending);
           } else {
             onInterimRef.current?.("");
@@ -415,10 +404,15 @@ export const ComposerMicButton = ({
           setIsListening(false);
         },
       });
+      if (take !== serverTakeRef.current) {
+        next.cancel();
+        return;
+      }
       sessionRef.current = next;
-      setError(null);
       setIsListening(true);
     } catch (startError) {
+      if (take !== serverTakeRef.current) return;
+      serverTakeRef.current++;
       reportError(
         startError instanceof DictationBusyError
           ? "Voice input is busy. Please try again shortly."
@@ -431,28 +425,15 @@ export const ComposerMicButton = ({
     // Reached only by the start path (the stop branch returns earlier), so this
     // clears the handshake spinner on both success and failure.
     setConnecting(false);
-    serverBusyRef.current = false;
+    transitionRef.current = false;
   }, [reportError]);
-  toggleServerRef.current = toggleServer;
 
   const toggle = useCallback(() => {
-    // An active (or starting) server take is owned by the server path,
-    // whichever mode started it.
-    if (sessionRef.current || serverBusyRef.current) {
+    if (transitionRef.current) return;
+    if (serverAvailable || sessionRef.current) {
       void toggleServer();
       return;
     }
-    // In Electron the SpeechRecognition constructor exists but has no backend,
-    // so a Web Speech take always fails with "network" and only THEN falls back
-    // to the server — a visible ~1s "fail then recover" on every first take.
-    // When the server can serve, go straight to it and skip the doomed attempt.
-    // (Real browsers keep Web Speech primary; it genuinely works there.)
-    if (!Ctor || (serverAvailable && isElectronShell())) {
-      if (serverAvailable) void toggleServer();
-      return;
-    }
-    // Guard against rapid clicks landing before start/end event fires.
-    if (transitionRef.current) return;
     const recognition = recognitionRef.current;
     if (!recognition) return;
     transitionRef.current = true;
@@ -464,7 +445,7 @@ export const ComposerMicButton = ({
       // user can try again, and let the next event reconcile state.
       transitionRef.current = false;
     }
-  }, [isListening, Ctor, serverAvailable, toggleServer]);
+  }, [isListening, serverAvailable, toggleServer]);
 
   // ⌘⌥V toggles dictation from anywhere — same as clicking the button. Enabled
   // whenever dictation could run (Web Speech OR the server path) and the
@@ -496,7 +477,8 @@ export const ComposerMicButton = ({
         const session = sessionRef.current;
         if (session) {
           sessionRef.current = null;
-          serverBusyRef.current = false;
+          serverTakeRef.current++;
+          transitionRef.current = false;
           session.cancel();
           setIsListening(false);
         } else {

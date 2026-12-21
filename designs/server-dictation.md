@@ -1,37 +1,20 @@
 # Server-side streaming dictation
 
-## Problem
+## Routing and goals
 
-The composer mic button (`web/src/components/ComposerMicButton.tsx`) relies on
-the browser Web Speech API. That API is only backed by a real recognizer in
-official Chrome/Safari builds (Google/Apple cloud speech); it is unavailable
-in Electron, Firefox, Chromium, and most self-hosted contexts. Today the
-button renders nothing (or "Dictation unavailable") in those environments —
-`web/electron/README.md` documents the gap and prescribes the fix: capture
-audio in the client and transcribe it on the Omnigent server.
+Triune uses the server's streaming speech recognizer across browsers and desktop clients whenever `GET /v1/info` advertises `dictation_available: true`.
+The same model then handles each composer's audio regardless of browser speech support.
+The client captures microphone audio with permission and sends it to the Triune server.
+The operator can run a local [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) model or relay audio to a configured worker.
 
-This design adds that path: a streaming speech-to-text WebSocket on the
-server, backed by a local [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)
-model (CPU, no cloud, no per-request cost), with the mic button falling back
-to it whenever Web Speech is unavailable.
-
-## Goals
-
-- Dictation works in Electron, Firefox/Chromium, and the iOS/Android wrappers
-  (mic permissions are already wired in all three).
-- Audio never leaves the operator's infrastructure.
-- Live partial transcripts stream into the composer while the user speaks
-  (the Web Speech path today only inserts final utterances).
-- Zero new required dependencies: the STT engine ships as an optional extra
-  (`omnigent[dictation]`), imported lazily, mirroring the `s3`/`modal`/
-  `daytona` extras' posture. Servers without the extra (or without models)
-  report `available: false` and the web UI silently keeps its current
-  behavior.
+- Show revisable text while the user speaks.
+- Keep server transcription optional and load the engine lazily.
+- Preserve Web Speech for deployments without an advertised engine.
+  That path can use the browser vendor's recognition service.
 
 ## Non-goals
 
-- Voice *conversations* (TTS replies, wake words, hands-free turn taking).
-- Replacing the Web Speech path where it works today.
+- Voice conversations, spoken replies and wake words.
 - Terminal REPL dictation (possible follow-up; shares the engine).
 - Speaker diarization, translation, non-English models beyond whatever
   sherpa-onnx model the operator installs.
@@ -225,25 +208,23 @@ Availability comes from the existing `/v1/info` capability context
 
 ### Mic button — `ComposerMicButton.tsx`
 
-Mode selection: **Web Speech when the browser has a working one, server
-dictation otherwise** — no behavior change for Chrome/Safari users;
-Electron, Firefox, and Chromium gain a working button. "Working" cannot be
-detected statically: Electron and plain Chromium expose the
-`SpeechRecognition` constructor but its cloud backend rejects them at
-runtime with a `network` error. So Web Speech stays primary whenever the
-constructor exists, and a take that dies with `network` falls back to the
-server **for that take** (retried immediately, so the user's click still
-lands); the next take tries Web Speech again, so a transient blip in real
-Chrome never permanently downgrades the page. With no constructor at all
-(Firefox), takes go to the server directly.
+The new-chat, session and side-chat composers share one routing rule for the microphone and the shortcut.
 
-New optional prop `onInterim?: (text: string) => void`. In server mode the
-button emits `onInterim` for partial frames and the existing
-`onTranscript` for finals. Both composers (`ChatPage`, `NewChatDialog`)
-share a small hook, `useDictationInsert(setValue)`, that appends finals and
-maintains a replaceable trailing interim region in the textarea value, so
-text forms live while speaking. When `onInterim` is absent (Web Speech
-mode), behavior is exactly today's.
+| Boot probe result | Action |
+| --- | --- |
+| Server advertises dictation | Start `DictationSession` directly, even with a Web Speech constructor present. |
+| Successful response without dictation | Use `SpeechRecognition` or `webkitSpeechRecognition` if present, otherwise hide the mic. |
+| Loading, timeout placeholder or failed probe | Hide the mic and leave the shortcut inactive until a successful response. |
+
+Server startup, capacity, microphone permission and streaming errors surface through the existing tooltip and toast.
+No error starts another recognizer.
+A retry uses the same advertised capability.
+
+The button forwards partials to `onInterim` and finals to `onTranscript`.
+`useDictationInsert` revises the pending span at the caret, and `useReplyDictation` tracks edits across reply fields.
+Enter flushes the server tail and Escape discards the take.
+A stream failure preserves the latest partial as final text.
+Web Speech supplies finals only.
 
 ## Testing
 
@@ -267,9 +248,5 @@ mode), behavior is exactly today's.
 ## Rollout / compatibility
 
 - No schema changes, no migrations, no new required deps.
-- Servers without the extra: `/v1/info` reports `dictation_available: false`;
-  the web UI behaves exactly as today.
-- Old web clients against new servers: unaffected (new route + one new
-  `/v1/info` field only).
-- New web clients against old servers: `/v1/info` lacks the field → treated
-  as unavailable → today's behavior.
+- A successful response from an older server without `dictation_available` is treated like an explicit false value.
+- A failed capability probe leaves dictation unavailable until a successful probe, normally on reload.

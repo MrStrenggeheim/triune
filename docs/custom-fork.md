@@ -40,6 +40,18 @@ The [resume checks](../feature-map/native-harnesses.md#verify-history-restoratio
 
 ## Configuration and updates
 
+### Server access and speech
+
+Administrators can inspect the [server access mode](../feature-map/preferences.md#server-access) and initial setup state under Settings → General.
+Authentication mode is configured by the server operator.
+The first-run screen remains restricted to an accounts installation without an administrator.
+
+All composers use [server dictation](../designs/server-dictation.md) when the server advertises it.
+The local release runtime includes the speech dependencies.
+Install model files separately with `scripts/fetch-dictation-models.sh` as the service user, or point the engine at configured model directories.
+The default download recognizes English.
+Verify both `dictation_available` and an actual spoken phrase before relying on the installation.
+
 ### Workspace features
 
 Sidebar grouping, Usage, Canvas, Custom agents, desktop terminal splits and automatic import review are release defaults.
