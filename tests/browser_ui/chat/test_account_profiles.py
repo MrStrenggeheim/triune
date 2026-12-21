@@ -69,12 +69,12 @@ def _host(host_id: str, name: str, *harnesses: str, supports_accounts: bool) -> 
     }
 
 
-def _settings_routes(contract: BrowserContract, host_id: str, harness: str, model: dict) -> None:
+def _settings_routes(contract: BrowserContract, host_id: str, harness: str, *models: dict) -> None:
     host_api = f"/v1/hosts/{host_id}"
     harness_api = f"{host_api}/harnesses/{harness}"
     slug = harness.removesuffix("-native")
     contract.json(f"{harness_api}/version", {"version": "2.0.0"})
-    contract.json(f"{harness_api}/model-options", {"models": [model], "routable_models": []})
+    contract.json(f"{harness_api}/model-options", {"models": list(models), "routable_models": []})
     contract.json(
         f"{harness_api}/startup",
         {
@@ -282,6 +282,35 @@ def _return_from_account_choices(account_menu: Locator, choice: Locator, touch: 
     expect(choice).to_be_hidden()
 
 
+def _flyout_offset(menu: Locator, trigger: Locator) -> float:
+    menu_bounds = box(menu)
+    trigger_bounds = box(trigger)
+    if menu.get_attribute("data-side") == "left":
+        return trigger_bounds["x"] - (menu_bounds["x"] + menu_bounds["width"])
+    expect(menu).to_have_attribute("data-side", "right")
+    return menu_bounds["x"] - (trigger_bounds["x"] + trigger_bounds["width"])
+
+
+def _row_paint(row: Locator) -> dict[str, str]:
+    return row.evaluate(
+        """async row => {
+            await Promise.allSettled(row.getAnimations().map(animation => animation.finished));
+            const style = getComputedStyle(row);
+            return {background: style.backgroundColor, foreground: style.color};
+        }"""
+    )
+
+
+def _measure_flyout_row(menu: Locator, trigger: Locator, row: Locator) -> dict:
+    expect(row).to_have_attribute("aria-checked", "false")
+    idle = _row_paint(row)
+    row.hover()
+    assert row.evaluate("row => row.matches(':hover')")
+    hovered = _row_paint(row)
+    expect(row).to_have_attribute("aria-checked", "false")
+    return {"offset": _flyout_offset(menu, trigger), "idle": idle, "hovered": hovered}
+
+
 def _assert_models_after_account_selection(
     page: Page, trigger: Locator, models: Locator, choice: Locator, name: str, touch: bool
 ) -> None:
@@ -329,6 +358,7 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
     workspace_journey: WorkspaceJourney,
     preview_appearance: bool,
     output_path: str,
+    record_property,
     override_name: str,
 ) -> None:
     first, second = workspace_journey.chats
@@ -340,9 +370,12 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
     agent_id = "ag_codex_native_browser"
     other_agent_id = "ag_claude_native_browser"
     model = model_option("fixture-model", display_name="Fixture model", is_default=True)
+    alternate_model = model_option("alternate-model", display_name="Alternate model")
     for chat in (first, second):
         chat.agent_id = agent_id
-        chat.set_catalog(harness=harness, models=[model], selected_model=model["id"])
+        chat.set_catalog(
+            harness=harness, models=[model, alternate_model], selected_model=model["id"]
+        )
 
     contract.json("/v1/info", {"single_user": True, "durable_host_initial_input": True})
     contract.json(
@@ -380,7 +413,7 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
         (host_id, target_harness): [RESEARCH, REVIEW] for host_id, target_harness, _ in preferences
     }
     for host_id, target_harness, _ in preferences:
-        _settings_routes(contract, host_id, target_harness, model)
+        _settings_routes(contract, host_id, target_harness, model, alternate_model)
         contract.json(
             _account_path(host_id, target_harness),
             {"accounts": inventories[host_id, target_harness]},
@@ -509,10 +542,27 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
     select_host(first.host_id)
     trigger, models = _launch_account_picker(page, touch, agent_id)
     _assert_account_summary(trigger, models, RESEARCH["name"])
+    compare_flyouts = not touch and override_name == "Review"
+    flyout_measurements: dict[str, tuple[dict, dict]] = {}
+    if compare_flyouts:
+        model_menu = models.locator("xpath=ancestor::*[@role='menu'][1]")
+        new_model_measurement = _measure_flyout_row(
+            model_menu,
+            page.get_by_test_id(f"new-chat-landing-agent-{agent_id}"),
+            models.get_by_test_id("new-chat-landing-agent-model-alternate-model"),
+        )
     research_choice = launch_choice(RESEARCH["id"])
-    account_menu = _open_account_choices(trigger, models, research_choice, touch)
+    account_menu = _open_account_choices(
+        trigger, models, research_choice, touch, mouse=compare_flyouts
+    )
     expect(research_choice).to_have_attribute("aria-checked", "true")
     _capture(page, output_path, "new-flyout")
+    if compare_flyouts:
+        flyout_measurements["new"] = (
+            new_model_measurement,
+            _measure_flyout_row(account_menu, trigger, launch_choice(None)),
+        )
+        _capture(page, output_path, "new-hover")
     _return_from_account_choices(account_menu, research_choice, touch)
     _assert_account_summary(trigger, models, RESEARCH["name"])
     select_launch_account(
@@ -618,21 +668,38 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
 
     _activate(page.get_by_role("button", name="Usage", exact=True), touch)
     expect(usage).to_be_hidden()
-    _activate_account_row(page.get_by_test_id("composer-config-gear"), touch)
+    gear = page.get_by_test_id("composer-config-gear")
+    if compare_flyouts:
+        gear.click()
+    else:
+        _activate_account_row(gear, touch)
     edit = page.get_by_test_id("composer-agent-edit")
     if touch:
         edit.tap()
+    elif compare_flyouts:
+        edit.hover()
     else:
         edit.press("ArrowRight")
     trigger = page.get_by_test_id("chat-accounts-trigger")
     models = page.get_by_test_id("composer-agent-models")
     _assert_account_summary(trigger, models, REVIEW["name"])
     default = page.get_by_test_id("chat-account-default")
-    account_menu = _open_account_choices(trigger, models, default, touch)
+    if compare_flyouts:
+        model_menu = models.locator("xpath=ancestor::*[@role='menu'][1]")
+        chat_model_measurement = _measure_flyout_row(
+            model_menu, edit, models.get_by_test_id("composer-agent-model-alternate-model")
+        )
+    account_menu = _open_account_choices(trigger, models, default, touch, mouse=compare_flyouts)
     expect(page.get_by_test_id(f"chat-account-{REVIEW['id']}")).to_have_attribute(
         "aria-checked", "true"
     )
     _capture(page, output_path, "chat-flyout")
+    if compare_flyouts:
+        flyout_measurements["chat"] = (
+            chat_model_measurement,
+            _measure_flyout_row(account_menu, trigger, default),
+        )
+        _capture(page, output_path, "chat-hover")
     if touch:
         _return_from_account_choices(account_menu, default, touch)
         _assert_account_summary(trigger, models, REVIEW["name"])
@@ -665,6 +732,16 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
         (first.session_id, {"harness_account_id": REVIEW["id"]}),
         (first.session_id, {"harness_account_id": None}),
     ]
+    for surface, (model_flyout, account_flyout) in flyout_measurements.items():
+        record_property(
+            f"{surface}_flyouts", json.dumps({"model": model_flyout, "account": account_flyout})
+        )
+        assert model_flyout["hovered"]["background"] != model_flyout["idle"]["background"], surface
+        assert account_flyout["offset"] == pytest.approx(model_flyout["offset"], abs=TOLERANCE), (
+            surface
+        )
+        assert account_flyout["idle"] == model_flyout["idle"], surface
+        assert account_flyout["hovered"] == model_flyout["hovered"], surface
 
 
 def test_legacy_host_keeps_model_picker_launch_and_usage(

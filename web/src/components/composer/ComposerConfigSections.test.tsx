@@ -76,7 +76,7 @@ const accountSection = (onSelect = vi.fn()): ComposerConfigSection => ({
 });
 
 describe("ComposerConfigSections", () => {
-  it("opens a separate submenu by keyboard and returns focus after reselecting the account", async () => {
+  it("opens a keyboard submenu outside HarnessPicker and restores focus after selection", async () => {
     const selectCurrent = vi.fn();
     renderSections({
       account: accountSection(selectCurrent),
@@ -92,6 +92,7 @@ describe("ComposerConfigSections", () => {
     fireEvent.keyDown(trigger, { key: "Enter" });
     expect(trigger).toHaveAttribute("aria-expanded", "true");
     const flyout = screen.getByTestId("accounts-menu");
+    expect(flyout).not.toHaveAttribute("data-input-method");
     const model = screen.getByTestId("models-opus");
     expect(flyout).not.toContainElement(model);
     expect(trigger.closest('[role="menu"]')).not.toContainElement(flyout);

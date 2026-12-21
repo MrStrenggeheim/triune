@@ -2,14 +2,10 @@
 import { useMenuInputIntent } from "@/hooks/useMenuInputIntent";
 import {
   type ComponentProps,
-  type KeyboardEvent,
   type ReactElement,
   type ReactNode,
-  type SyntheticEvent,
-  createContext,
   useContext,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -28,7 +24,6 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuSub,
-  DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -39,43 +34,20 @@ import {
   NestedConfigPageContext,
   type ComposerConfigSection,
 } from "./ComposerConfigSections";
+import {
+  HarnessPickerSubContent,
+  PickerInteractionContext,
+  useMenuInteractionProps,
+} from "./HarnessPickerSubContent";
+
+export { HarnessPickerSubContent } from "./HarnessPickerSubContent";
 
 type TriggerProps = ComponentProps<typeof ComposerHarnessTrigger> & { "data-testid"?: string };
-const PickerInteractionContext = createContext<{
-  pointerInteraction: boolean;
-  showInitialSelection: boolean;
-  onPointerInteraction: () => void;
-  onKeyboardInteraction: () => void;
-  closeMenu: () => void;
-} | null>(null);
 
 function usePickerInteraction() {
   const context = useContext(PickerInteractionContext);
   if (!context) throw new Error("Harness picker menus require a HarnessPicker");
   return context;
-}
-
-function useMenuInteractionProps(configOpen = false) {
-  const interaction = usePickerInteraction();
-  return {
-    "data-input-method": interaction.pointerInteraction ? "pointer" : "keyboard",
-    "data-initial-selection": interaction.showInitialSelection || undefined,
-    onPointerEnter: interaction.onPointerInteraction,
-    onPointerLeave: interaction.onPointerInteraction,
-    onPointerDownCapture: interaction.onPointerInteraction,
-    onPointerMoveCapture: (event: SyntheticEvent<HTMLElement>) => {
-      interaction.onPointerInteraction();
-      if (configOpen && event.currentTarget.contains(event.target as Node)) event.preventDefault();
-    },
-    onKeyDownCapture: (event: KeyboardEvent<HTMLElement>) => {
-      interaction.onKeyboardInteraction();
-      if (event.key === "Escape" && !event.defaultPrevented) {
-        event.preventDefault();
-        event.stopPropagation();
-        interaction.closeMenu();
-      }
-    },
-  };
 }
 
 function HarnessPickerContent({
@@ -124,37 +96,6 @@ function HarnessPickerContent({
       }}
     />
   );
-}
-
-function focusSelectedMenuItem(content: HTMLElement): void {
-  const items = Array.from(
-    content.querySelectorAll<HTMLElement>(
-      '[role="menuitemcheckbox"]:not([data-disabled]), [role="menuitem"]:not([data-disabled]):not([aria-disabled="true"])',
-    ),
-  ).filter((item) => item.closest('[role="menu"]') === content);
-  const selected =
-    items.find(
-      (item) => item.getAttribute("aria-checked") === "true" || item.dataset.active === "true",
-    ) ?? items[0];
-  selected?.focus();
-}
-
-export function HarnessPickerSubContent({
-  focusSelected = false,
-  onSelectedFocus,
-  ...props
-}: ComponentProps<typeof DropdownMenuSubContent> & {
-  focusSelected?: boolean;
-  onSelectedFocus?: () => void;
-}) {
-  const interactionProps = useMenuInteractionProps();
-  const [content, setContent] = useState<HTMLDivElement | null>(null);
-  useLayoutEffect(() => {
-    if (!focusSelected || !content) return;
-    focusSelectedMenuItem(content);
-    if (content.contains(content.ownerDocument.activeElement)) onSelectedFocus?.();
-  }, [content, focusSelected, onSelectedFocus]);
-  return <DropdownMenuSubContent {...props} {...interactionProps} ref={setContent} />;
 }
 
 function CyclePreview({ section, hint }: { section: ComposerConfigSection; hint?: string }) {
@@ -512,8 +453,6 @@ export function HarnessPickerEntry({
           <HarnessPickerSubContent
             focusSelected={focusConfig}
             onSelectedFocus={onConfigFocused}
-            className="composer-agent-menu composer-agent-config-menu max-h-[min(clamp(20rem,40vh,36rem),var(--radix-dropdown-menu-content-available-height))] w-[13.75rem] max-w-[calc(100vw-2rem)] overflow-y-auto p-2"
-            sideOffset={-4}
             data-testid={configTestId}
             onFocusOutside={(event) => {
               if (event.target instanceof Element && event.target.getAttribute("role") === "menu")
@@ -630,8 +569,6 @@ export function HarnessPickerConfigRow({
         {content}
       </DropdownMenuSubTrigger>
       <HarnessPickerSubContent
-        className="composer-agent-menu composer-agent-config-menu max-h-[min(clamp(20rem,40vh,36rem),var(--radix-dropdown-menu-content-available-height))] w-[13.75rem] max-w-[calc(100vw-2rem)] overflow-y-auto p-2"
-        sideOffset={-4}
         data-testid={configTestId}
         onFocusOutside={(event) => {
           if (event.target instanceof Element && event.target.getAttribute("role") === "menu")
