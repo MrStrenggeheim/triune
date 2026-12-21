@@ -15,6 +15,7 @@ import {
   TerminalIcon,
   UserCogIcon,
   UsersIcon,
+  VaultIcon,
   VectorSquareIcon,
 } from "lucide-react";
 import { Link, useLocation } from "@/lib/routing";
@@ -36,6 +37,7 @@ export type SettingsSectionId =
   | "git"
   | "integrations"
   | "connectors"
+  | "vault"
   | "shortcuts"
   | "import"
   | "account"
@@ -55,6 +57,7 @@ const SECTION_IDS: readonly SettingsSectionId[] = [
   "git",
   "integrations",
   "connectors",
+  "vault",
   "shortcuts",
   "import",
   "account",
@@ -97,6 +100,7 @@ export function settingsNavGroups(
     { id: "hosts", label: "Hosts", icon: MonitorIcon },
     { id: "harnesses", label: "Harnesses", icon: VectorSquareIcon },
     { id: "connectors", label: "Connectors", icon: PlugIcon },
+    { id: "vault", label: "Vault", icon: VaultIcon },
   ];
   if (customAgentsEnabled) {
     customize.push({ id: "custom-agents", label: "Custom agents", icon: BotIcon });

@@ -4967,19 +4967,15 @@ def server(
             databricks_store = DatabricksConnectionStore(db_uri, dbx_cipher)
 
     from omnigent.server.mcp_registry import McpRegistry, McpRegistryConfig
+    from omnigent.stores.credential_store import build_secret_cipher
+    from omnigent.stores.credential_store.sqlalchemy_store import CredentialStore
 
-    mcp_registry = McpRegistry(McpRegistryConfig(services=[]), None, presets=preset_store)
-    registry_config = McpRegistryConfig.from_env()
-    if registry_config is not None:
-        from omnigent.stores.credential_store import build_secret_cipher
-        from omnigent.stores.credential_store.sqlalchemy_store import CredentialStore
-
-        registry_cipher = build_secret_cipher()
-        mcp_registry = McpRegistry(
-            registry_config,
-            CredentialStore(db_uri, registry_cipher) if registry_cipher else None,
-            presets=preset_store,
-        )
+    registry_cipher = build_secret_cipher()
+    mcp_registry = McpRegistry(
+        McpRegistryConfig.from_env() or McpRegistryConfig(services=[]),
+        CredentialStore(db_uri, registry_cipher) if registry_cipher else None,
+        presets=preset_store,
+    )
 
     # Accounts mode ergonomics: when accounts mode is selected
     # (OMNIGENT_AUTH_ENABLED=1 without OIDC config, or an explicit
@@ -5043,6 +5039,7 @@ def server(
         project_store=project_store,
         preference_store=preference_store,
         mcp_preset_store=preset_store,
+        vault_store=preset_store,
         orchestration_preference_store=orchestration_preference_store,
         auth_provider=auth_provider,
         host_store=host_store,

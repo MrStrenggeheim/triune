@@ -25,6 +25,39 @@ def store(db_uri):
     return SqlAlchemyPreferenceStore(db_uri, authority_id="test-authority")
 
 
+def test_vault_keeps_content_but_rejects_stale_session_after_password_change(db_uri, store):
+    import base64
+
+    from omnigent.db.account_authority import account_authority_scope
+    from omnigent.server.accounts_store import SqlAlchemyAccountStore
+    from omnigent.vault import VaultEnvelope, VaultWrite
+
+    accounts = SqlAlchemyAccountStore(db_uri)
+    alice = accounts.create_user_with_password("alice", "synthetic-hash")
+    with account_authority_scope("alice", alice.account_generation):
+        initial = store.read_vault(user_id="alice")
+        envelope = VaultEnvelope(
+            version=1,
+            salt=base64.b64encode(os.urandom(16)).decode(),
+            iv=base64.b64encode(os.urandom(12)).decode(),
+            ciphertext=base64.b64encode(os.urandom(48)).decode(),
+        )
+        write = VaultWrite(
+            scope=initial.scope, binding=initial.binding, expected_revision=0, envelope=envelope
+        )
+        assert store.write_vault(write, user_id="alice") == 1
+        new = accounts.update_password("alice", "replacement", revoke_sessions=True)
+        with pytest.raises(OmnigentError):
+            store.read_vault(user_id="alice")
+    with account_authority_scope("alice", new):
+        current = store.read_vault(user_id="alice")
+        assert current.scope == initial.scope and current.envelope == envelope
+        assert current.binding != initial.binding
+        with pytest.raises(OmnigentError) as denied:
+            store.write_vault(write.model_copy(update={"expected_revision": 1}), user_id="alice")
+        assert denied.value.code == ErrorCode.FORBIDDEN
+
+
 def mutation(store, *, user="alice", key=None, value="model-a", version=0, resolves=()):
     return PreferenceMutation(
         protocol_version=1,

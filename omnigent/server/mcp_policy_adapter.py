@@ -96,7 +96,8 @@ class McpPolicyAdapter:
             context.credential_user,
             context.conversation,
         )
-        tools = await backend.list_tools(context.service, context.credential_user)
+        service = access.bind(context.service) if access else context.service
+        tools = await backend.list_tools(service, context.credential_user)
         return [
             t.model_dump(by_alias=True, exclude_none=True)
             for t in tools

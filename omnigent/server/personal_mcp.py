@@ -1,9 +1,8 @@
-"""Use saved HTTPS endpoints without forwarding operator or account credentials."""
+"""Pin personal HTTPS connections and isolate explicitly configured account tokens."""
 
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import ipaddress
 import re
 import socket
@@ -21,6 +20,11 @@ class PersonalMcpService(McpService):
     """Only explicit chat attachment authorizes discovery on the personal endpoint."""
 
     tools: list[str] = Field(default_factory=list)
+    preset_name: str
+
+    @property
+    def provider(self) -> str:
+        return f"personal:{self.service_id}"
 
     def permits_tool(self, name: str) -> bool:
         return bool(re.fullmatch(r"[a-zA-Z0-9_.-]{1,128}", name)) and "__" not in name
@@ -30,13 +34,9 @@ class PersonalMcpService(McpService):
         cls, preset: McpPreset, user: str, generation: str | None
     ) -> PersonalMcpService:
         # Existing presets keep their original IDs until removal or a URL edit.
-        identity = "\0".join((user, preset.name, preset.url))
-        if generation:
-            identity += "\0" + generation
-        digest = hashlib.sha256(identity.encode()).hexdigest()[:16]
-        slug = re.sub("[^a-z0-9]+", "-", preset.name.lower())[:12].strip("-")
         return cls(
-            id=f"p-{slug or 'mcp'}-{digest}",
+            id=preset.service_id(user, generation),
+            preset_name=preset.name,
             title=preset.title,
             description=httpx.URL(preset.url).host,
             auth="none",
@@ -64,13 +64,22 @@ async def public_address(url: httpx.URL) -> str:
 class PublicEndpointTransport(httpx.AsyncHTTPTransport):
     """Connect to the vetted IP while retaining Host and TLS name verification."""
 
+    _authorization: tuple[httpx.URL, str] | None = None
+
+    def authorize(self, url: str, token: str) -> None:
+        self._authorization = (httpx.URL(url), token)
+
     def __init__(self) -> None:
         super().__init__(trust_env=False)
         self._address: str | None = None
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        if self._authorization and request.url != self._authorization[0]:
+            raise ConnectionError("MCP account is restricted to the confirmed endpoint")
         if self._address is None:
             self._address = await public_address(request.url)
+        if self._authorization:
+            request.headers["Authorization"] = f"Bearer {self._authorization[1]}"
         request.extensions["sni_hostname"] = request.url.raw_host.decode("ascii")
         request.url = request.url.copy_with(host=self._address)
         return await super().handle_async_request(request)

@@ -77,6 +77,7 @@ from omnigent.server.routes._session_create_validation import (
     validate_session_permission_mode,
     workspace_launch_args,
 )
+from omnigent.server.scheduled.accounts import account_labels, decode_accounts
 from omnigent.server.scheduled.dispatch_scheduler import ScheduledTaskDispatchHooks, StartupLease
 from omnigent.server.schemas import SessionEventInput
 from omnigent.stores.conversation_store import SCHEDULED_TASK_ORIGIN_LABEL_KEY
@@ -547,7 +548,44 @@ async def _run_fire_for_task(
             effective = await _own_task_agent(deps, effective)
             if deps.lease:
                 await deps.lease.check()
-            conv = await _create_session(deps, effective)
+            grants = decode_accounts(effective.delegation_ref)
+            if grants is None:
+                await _record_run(
+                    deps,
+                    task,
+                    None,
+                    scheduled_at,
+                    status="failed",
+                    error_code="unsupported_delegation",
+                )
+                return
+            labels: dict[str, str] = {}
+            if grants:
+                agent = await asyncio.to_thread(deps.agent_store.get, effective.agent_id)
+                try:
+                    labels = await account_labels(
+                        grants,
+                        state=deps.app_state,
+                        owner=effective.user_id or RESERVED_USER_LOCAL,
+                        agent=agent,
+                        agent_cache=deps.agent_cache,
+                        host_id=effective.host_id,
+                        launch=True,
+                    )
+                except OmnigentError:
+                    await _record_run(
+                        deps,
+                        task,
+                        None,
+                        scheduled_at,
+                        status="failed",
+                        error="Review the automation's managed account access in Vault.",
+                        error_code="connector_access_unavailable",
+                    )
+                    return
+                if deps.lease:
+                    await deps.lease.check()
+            conv = await _create_session(deps, effective, labels)
         except Exception:
             _logger.exception("scheduled fire: failed to create session for task %s", task.id)
             await _record_run(
@@ -595,7 +633,8 @@ async def _run_fire_for_task(
         # grant, so a failure here must not cancel an otherwise-ready run — the
         # session simply stays private.
         try:
-            await _grant_default_public(deps, effective, conv.id)
+            if not effective.delegation_ref:
+                await _grant_default_public(deps, effective, conv.id)
         except Exception:
             _logger.exception(
                 "scheduled fire: default-public grant failed for task %s (session %s); "
@@ -951,7 +990,9 @@ async def _agent_revision(deps: FireDeps, conv: Conversation) -> str | None:
     )
 
 
-async def _create_session(deps: FireDeps, task: ScheduledTask) -> Conversation:
+async def _create_session(
+    deps: FireDeps, task: ScheduledTask, account_labels: dict[str, str]
+) -> Conversation:
     """Create a conversation bound to the task's agent, carrying the stored spec."""
     conv: Conversation = await asyncio.to_thread(
         deps.conversation_store.create_conversation,
@@ -963,7 +1004,7 @@ async def _create_session(deps: FireDeps, task: ScheduledTask) -> Conversation:
             await _permission_mode_launch_args(deps, task), list(task.additional_workspace_roots)
         ),
         project_id=task.project_id,
-        labels={SCHEDULED_TASK_ORIGIN_LABEL_KEY: task.id},
+        labels={SCHEDULED_TASK_ORIGIN_LABEL_KEY: task.id, **account_labels},
     )
     reasoning_effort = task.reasoning_effort
     if reasoning_effort is None:

@@ -21,12 +21,12 @@ import httpx
 import yaml
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from omnigent.entities import ProviderConnection
 from omnigent.server.routes.connections_base import ConnectionError, ConnectStart
 from omnigent.stores.credential_store.secret_cipher import SecretTooLargeError
-from omnigent.stores.credential_store.sqlalchemy_store import CredentialStore
+from omnigent.stores.credential_store.sqlalchemy_store import CredentialStore, GrantConflictError
 from omnigent.stores.preference_store import McpPresetStore
 
 _logger = logging.getLogger(__name__)
@@ -110,6 +110,35 @@ class McpService(BaseModel):
     allow_http: bool = False
     timeout: int = Field(default=60, ge=1, le=300)
     resource_scope: ResourceScope | None = None
+    _parent_id: str | None = PrivateAttr(default=None)
+    _grant_id: str | None = PrivateAttr(default=None)
+
+    def for_grant(self, grant_id: str) -> McpService:
+        selected = self.model_copy()
+        selected._grant_id = grant_id
+        return selected
+
+    @property
+    def grant_id(self) -> str | None:
+        return self._grant_id
+
+    @property
+    def service_id(self) -> str:
+        """Configured upstream, shared by all its account slots."""
+        return self._parent_id or self.id
+
+    @property
+    def account_id(self) -> str:
+        return self.id if self._parent_id else ""
+
+    @property
+    def provider(self) -> str:
+        return f"mcp:{self.service_id}"
+
+    def named_account(self, account_id: str, label: str) -> McpService:
+        entry = self.model_copy(update={"id": account_id, "title": f"{self.title} · {label}"})
+        entry._parent_id = self.id
+        return entry
 
     @model_validator(mode="after")
     def validate_service(self) -> McpService:
@@ -210,7 +239,7 @@ class McpRegistry:
             WeakValueDictionary()
         )
         if any(s.auth in {"oauth", "bearer"} for s in config.services) and store is None:
-            raise ValueError("MCP account connections require the existing KMS or Vault cipher")
+            raise ValueError("MCP account connections require configured credential encryption")
         self.state_secret = os.environ.get("OMNIGENT_MCP_OAUTH_STATE_SECRET", "")
         if any(s.oauth for s in config.services) and len(self.state_secret) < 32:
             raise ValueError(
@@ -236,8 +265,34 @@ class McpRegistry:
         )
         return {s.id: s for s in services if s.id not in self.services}
 
+    def named_services(self, user_id: str, account_id: str | None = None) -> dict[str, McpService]:
+        if self.store is None:
+            return {}
+        named = {}
+        personal = None
+        for provider, key, label, tools in self.store.named_mcp_accounts(user_id, account_id):
+            if provider.startswith("personal:"):
+                if personal is None:
+                    personal = self.personal_services(user_id)
+                entry = personal.get(provider.removeprefix("personal:"))
+                if entry:
+                    entry = entry.model_copy(update={"auth": "bearer", "tools": tools})
+            else:
+                entry = self.services.get(provider.removeprefix("mcp:"))
+            if (
+                entry
+                and entry.permits(user_id)
+                and entry.auth in {"oauth", "bearer"}
+                and key.startswith("a-")
+                and key not in self.services
+            ):
+                named[key] = entry.named_account(key, label)
+        return named
+
     def service(self, service_id: str, user_id: str) -> McpService:
         service = self.services.get(service_id)
+        if service is None and service_id.startswith("a-"):
+            service = self.named_services(user_id, service_id).get(service_id)
         if service is None and service_id.startswith("p-"):
             service = self.personal_services(user_id).get(service_id)
         if service is None or not service.permits(user_id):
@@ -266,15 +321,21 @@ class McpRegistry:
         lock = self._locks.setdefault(key, asyncio.Lock())
         async with lock:
             conn = await asyncio.to_thread(
-                self.store.get, user_id, f"mcp:{service.id}", with_secret=True
+                self.store.get,
+                user_id,
+                service.provider,
+                account_id=service.account_id,
+                with_secret=True,
             )
             if conn is None or not conn.secret or not conn.secret.get("access_token"):
-                raise ConnectionError("Connect this MCP account in Settings > MCP")
+                raise ConnectionError("Connect this account in Settings > Vault")
+            if service.grant_id and service.grant_id != conn.metadata.get("grant_id"):
+                raise ConnectionError("Account changed. Review access in Settings > Vault.")
             expiry = conn.metadata.get("expires_at")
             if service.oauth and expiry is not None and float(expiry) <= time.time() + 30:
                 refresh = conn.secret.get("refresh_token")
                 if not refresh:
-                    raise ConnectionError("Reconnect this MCP account in Settings > MCP")
+                    raise ConnectionError("Reconnect this account in Settings > Vault")
                 tokens = await self.exchange(
                     service, {"grant_type": "refresh_token", "refresh_token": refresh}
                 )
@@ -284,7 +345,8 @@ class McpRegistry:
                     updated = await asyncio.to_thread(
                         self.store.update_secret,
                         user_id,
-                        f"mcp:{service.id}",
+                        service.provider,
+                        account_id=service.account_id,
                         secret=tokens,
                         metadata=self.metadata(tokens),
                         expected_grant=conn.metadata.get("grant_id"),
@@ -363,25 +425,53 @@ class McpRegistry:
         *,
         tool: str | None = None,
         arguments: dict[str, Any] | None = None,
+        grant_id: str | None = None,
+    ) -> Any:
+        service = await asyncio.to_thread(self.service, service_id, user_id)
+        if grant_id:
+            service = service.for_grant(grant_id)
+        if tool is not None and (
+            not service.permits_tool(tool)
+            or (service.auth == "bearer" and tool not in service.tools)
+        ):
+            raise ConnectionError("Tool is not allowed by the MCP registry")
+        token = await self.token(service, user_id, app_state)
+        return await self._request(service, token, tool, arguments)
+
+    async def discover_personal(self, service: McpService, token: str) -> list[str]:
+        from omnigent.server.personal_mcp import PersonalMcpService
+
+        if not isinstance(service, PersonalMcpService) or not service.account_id:
+            raise ConnectionError("Choose a saved connector account")
+        tools = await self._request(service, token, None, None)
+        names = sorted({t.name for t in tools if token not in t.name})
+        if not names or len(names) > 500:
+            raise ConnectionError("Choose an endpoint with 1 to 500 eligible tools.")
+        return names
+
+    async def _request(
+        self,
+        service: McpService,
+        token: str | None,
+        tool: str | None,
+        arguments: dict[str, Any] | None,
     ) -> Any:
         from omnigent.server.personal_mcp import PersonalMcpService, PublicEndpointTransport
 
-        service = await asyncio.to_thread(self.service, service_id, user_id)
-        personal = isinstance(service, PersonalMcpService)
-        if tool is not None and not service.permits_tool(tool):
-            raise ConnectionError("Tool is not allowed by the MCP registry")
-        token = await self.token(service, user_id, app_state)
+        transport = PublicEndpointTransport() if isinstance(service, PersonalMcpService) else None
+        if transport and token:
+            transport.authorize(service.url, token)
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         try:
             async with asyncio.timeout(service.timeout):
                 client = (
                     httpx.AsyncClient(
                         trust_env=False,
-                        transport=PublicEndpointTransport(),
+                        transport=transport,
                         follow_redirects=False,
                         timeout=service.timeout,
                     )
-                    if personal
+                    if transport
                     else httpx.AsyncClient(
                         headers=headers, follow_redirects=False, timeout=service.timeout
                     )
@@ -445,6 +535,15 @@ class McpOAuthHooks:
 
         user_id = require_user(request, request.app.state.mcp_registry_auth) or RESERVED_USER_LOCAL
         self.registry.service(self.service.id, user_id)
+        selected_id = request.query_params.get("account") or self.service.id
+        selected = self.registry.service(selected_id, user_id)
+        if selected.service_id != self.service.id:
+            raise ConnectionError("This account belongs to another connector")
+        account = (
+            self.registry.store.get(user_id, selected.provider, account_id=selected.account_id)
+            if self.registry.store
+            else None
+        )
         verifier = secrets.token_urlsafe(48)
         nonce = secrets.token_urlsafe(32)
         assert self.registry.store is not None
@@ -452,8 +551,14 @@ class McpOAuthHooks:
             self.registry.store.upsert(
                 user_id,
                 f"mcp-pending:{self.service.id}",
-                secret={"verifier": verifier, "nonce": nonce},
-                metadata={},
+                account_id=selected.account_id,
+                secret={
+                    "verifier": verifier,
+                    "nonce": nonce,
+                    "account_id": selected.account_id,
+                    "previous": account.metadata.get("grant_id") if account else None,
+                },
+                metadata={"grant_id": nonce},
             )
         except SecretTooLargeError as exc:
             raise ConnectionError(str(exc)) from None
@@ -462,7 +567,9 @@ class McpOAuthHooks:
             "response_type": "code",
             "redirect_uri": self.redirect_uri(),
             "scope": " ".join(oauth.scopes),
-            "state": build_state({"nonce": nonce, "service": self.service.id}),
+            "state": build_state(
+                {"nonce": nonce, "service": self.service.id, "account_id": selected.account_id}
+            ),
             "code_challenge": base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest())
             .rstrip(b"=")
             .decode(),
@@ -484,19 +591,32 @@ class McpOAuthHooks:
         self.registry.service(self.service.id, user_id)
         store = self.registry.store
         assert store is not None
+        account_id = claims.get("account_id", "")
         pending = await asyncio.to_thread(
-            store.get, user_id, f"mcp-pending:{self.service.id}", with_secret=True
+            store.get,
+            user_id,
+            f"mcp-pending:{self.service.id}",
+            account_id=account_id,
+            with_secret=True,
         )
         if (
             not pending
             or not pending.secret
             or claims.get("service") != self.service.id
+            or account_id != pending.secret.get("account_id", "")
             or not secrets.compare_digest(
                 str(pending.secret.get("nonce", "")), str(claims.get("nonce", ""))
             )
         ):
             raise ConnectionError("MCP authorization expired; try connecting again")
-        await asyncio.to_thread(store.delete, user_id, f"mcp-pending:{self.service.id}")
+        if not await asyncio.to_thread(
+            store.delete,
+            user_id,
+            f"mcp-pending:{self.service.id}",
+            account_id=account_id,
+            expected_grant=pending.metadata.get("grant_id"),
+        ):
+            raise ConnectionError("MCP authorization expired; try connecting again")
         tokens = await self.registry.exchange(
             self.service,
             {
@@ -507,16 +627,58 @@ class McpOAuthHooks:
             },
         )
         try:
-            await asyncio.to_thread(
-                store.upsert,
+            await save_mcp_credential(
+                store,
                 user_id,
-                f"mcp:{self.service.id}",
-                secret=tokens,
-                metadata={
-                    **self.registry.metadata(tokens),
-                    "grant_id": secrets.token_hex(16),
-                    "renewable": bool(tokens.get("refresh_token")),
-                },
+                self.service.provider,
+                pending.secret.get("account_id", ""),
+                tokens,
+                pending.secret.get("previous"),
             )
         except SecretTooLargeError as exc:
             raise ConnectionError(str(exc)) from None
+
+
+async def save_mcp_credential(
+    store: CredentialStore,
+    user_id: str,
+    provider: str,
+    account_id: str,
+    tokens: dict[str, Any],
+    previous: str | None,
+    inventory: list[str] | None = None,
+) -> None:
+    """A replacement requires fresh tool grants and cannot revive a deleted slot."""
+    metadata = {
+        **McpRegistry.metadata(tokens),
+        "grant_id": secrets.token_hex(16),
+        "renewable": bool(tokens.get("refresh_token")),
+        "connected": True,
+        "access": None,
+        "usage": [],
+        "connected_at": int(time.time()),
+        "inventory": inventory or [],
+    }
+    if account_id or previous:
+        if not previous or not await asyncio.to_thread(
+            store.update_secret,
+            user_id,
+            provider,
+            account_id=account_id,
+            secret=tokens,
+            metadata=metadata,
+            expected_grant=previous,
+        ):
+            raise ConnectionError("Account changed during sign-in. Please try again.")
+    else:
+        try:
+            await asyncio.to_thread(
+                store.upsert,
+                user_id,
+                provider,
+                secret=tokens,
+                metadata=metadata,
+                require_unclaimed=True,
+            )
+        except GrantConflictError as exc:
+            raise ConnectionError("Account changed during sign-in. Please try again.") from exc

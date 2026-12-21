@@ -15,3 +15,15 @@ Enable [persistent scheduling](../omnigent/server/scheduled/README.md#switching-
 6. Pause the automation and choose Run now on a harmless prompt.
    Check for one new session and a paused schedule.
    A competing run should report a conflict while the first is active.
+
+## Managed connector accounts
+
+1. Connect a test account in Vault and allow one tool without limiting it to a specific chat.
+2. Choose a matching host and agent in New automation.
+   The eligible account should be off initially.
+3. Select the account and save.
+   The server can use its approved tools while the browser is closed.
+   Private login and key items never appear here.
+4. Change the tool permissions or reconnect the account.
+   Run now should record a failed start without sending the prompt.
+   Edit the automation, remove the unavailable selection and review its replacement before saving.

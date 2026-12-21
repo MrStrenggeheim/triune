@@ -95,6 +95,7 @@ import { SettingsGroup } from "@/components/SettingsGroup";
 import { ServerUpdateSettings } from "./settings/ServerUpdates";
 import { SettingsLabel } from "@/components/SettingsLabel";
 import { SettingsConnectorsSection } from "./settings/SettingsConnectorsSection";
+import { SettingsVaultSection } from "./settings/SettingsVaultSection";
 import { ThemeColorPicker } from "@/components/theme/ThemeColorPicker";
 import { CardRadioGroup } from "@/components/theme/CardRadioGroup";
 import { IconSegmentedControl } from "@/components/theme/IconSegmentedControl";
@@ -320,7 +321,12 @@ export function SettingsPage() {
   useOmnigentPageView(`settings.${section}`);
 
   const pageWrapperSettings = useMemo(() => {
-    if (section === "harnesses" || section === "custom-agents" || section === "connectors") {
+    if (
+      section === "harnesses" ||
+      section === "custom-agents" ||
+      section === "connectors" ||
+      section === "vault"
+    ) {
       return {
         maxWidthClassName: "max-w-4xl",
         contentClassName: "px-4 md:px-8",
@@ -364,6 +370,7 @@ export function SettingsPage() {
         {section === "git" && <GitSection />}
         {section === "integrations" && <IntegrationsSection />}
         {section === "connectors" && <SettingsConnectorsSection />}
+        {section === "vault" && <SettingsVaultSection />}
         {section === "shortcuts" && <ShortcutsSection />}
         {section === "import" && <ImportSection />}
         {section === "account" && hasAuthSession && <AccountSection />}

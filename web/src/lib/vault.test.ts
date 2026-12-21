@@ -1,0 +1,142 @@
+// Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
+import { webcrypto } from "node:crypto";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import {
+  createVault,
+  unlockVault,
+  hasVault,
+  restoreVault,
+  VaultError,
+  type VaultDraft,
+} from "./vault";
+
+const fetchVault = vi.hoisted(() => vi.fn());
+
+it("replaces only after authenticating the current vault and backup, keeping the current password", async () => {
+  const vault = await createVault(pass);
+  await vault.save(item);
+  const backup = vault.backup();
+  await vault.changePassword(pass, next);
+  await vault.remove(vault.entries()[0].id);
+  const before = vault.backup();
+  await expect(vault.replaceFromBackup(backup, pass, pass)).rejects.toMatchObject({
+    code: "invalid",
+  });
+  await expect(vault.replaceFromBackup(backup, next, next)).rejects.toMatchObject({
+    code: "invalid",
+  });
+  expect(vault.backup()).toBe(before);
+  await vault.replaceFromBackup(backup, pass, next);
+  expect((await unlockVault(next)).entries()[0]).toMatchObject(item);
+  await expect(unlockVault(pass)).rejects.toMatchObject({ code: "invalid" });
+}, 15000);
+vi.mock("./identity", () => ({ authenticatedFetch: fetchVault }));
+const pass = "synthetic 🧪 map orchard";
+const next = "other 🪴 testing vault";
+const item: VaultDraft = {
+  kind: "login",
+  name: "Private title",
+  username: "synthetic person",
+  url: "https://example.test",
+  notes: "synthetic notes",
+  secret: "synthetic credential",
+};
+const empty = (scope = "a") => ({
+  scope: scope.repeat(64),
+  binding: "b".repeat(64),
+  revision: 0,
+  envelope: null as unknown,
+});
+let server = empty();
+beforeEach(() => {
+  vi.stubGlobal("crypto", webcrypto);
+  server = empty();
+  fetchVault.mockReset().mockImplementation(async (url: string, init: RequestInit) => {
+    expect(url).toBe("/v1/vault");
+    expect(init.cache).toBe("no-store");
+    if (init.method === "PUT") {
+      const body = JSON.parse(String(init.body));
+      if (
+        body.expected_revision !== server.revision ||
+        body.scope !== server.scope ||
+        body.binding !== server.binding
+      ) {
+        return new Response("sensitive diagnostic", { status: 409 });
+      }
+      server = { ...server, revision: server.revision + 1, envelope: body.envelope };
+      return Response.json({ revision: server.revision });
+    }
+    return Response.json(server);
+  });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+it("keeps all private fields local, stores only usage metadata, and locks access", async () => {
+  expect(await hasVault()).toBe(false);
+  const vault = await createVault(pass);
+  await vault.save(item);
+  const [original] = vault.entries();
+  await vault.save({ ...item, secret: "replacement synthetic" }, original.id);
+  await vault.recordUse(original.id, "copy");
+  await vault.recordUse(original.id, "reveal");
+  const backup = vault.backup();
+  const writes = fetchVault.mock.calls
+    .filter(([, init]) => init.method === "PUT")
+    .map(([, init]) => init.body);
+  expect(new Set(writes.map((raw) => JSON.parse(raw).envelope.iv)).size).toBe(writes.length);
+  for (const text of [pass, ...Object.values(item), "replacement synthetic", "reveal"]) {
+    expect([backup, ...writes].join("")).not.toContain(text);
+  }
+  vault.lock();
+  expect(() => vault.entries()).toThrow(VaultError);
+  expect(() => vault.backup()).toThrow(VaultError);
+  await expect(vault.save(item)).rejects.toMatchObject({ code: "locked" });
+  const unlocked = await unlockVault(pass);
+  const [restored] = unlocked.entries();
+  expect(restored.secret).toBe("replacement synthetic");
+  expect(restored.usage.map((use) => use.action)).toEqual(["reveal", "copy", "edit"]);
+  expect(JSON.stringify(restored)).not.toContain(item.secret);
+  await unlocked.remove(restored.id);
+  expect((await unlockVault(pass)).entries()).toEqual([]);
+});
+
+it("requires the password, detects tampering, rotates keys and restores only to a new vault", async () => {
+  await expect(createVault("1234567890123🌍")).rejects.toMatchObject({ code: "invalid" });
+  const vault = await createVault(pass);
+  await vault.save({ ...item, kind: "apiKey" });
+  const backup = vault.backup();
+  await expect(vault.verify(next)).rejects.toMatchObject({ code: "invalid" });
+  await vault.changePassword(pass, next);
+  await expect(unlockVault(pass)).rejects.toMatchObject({ code: "invalid" });
+  expect((await unlockVault(next)).entries()[0].secret).toBe(item.secret);
+  await expect(restoreVault(backup, pass)).rejects.toMatchObject({ code: "conflict" });
+  server = empty("f");
+  const corrupted = JSON.parse(backup);
+  corrupted.revision++;
+  await expect(restoreVault(JSON.stringify(corrupted), pass)).rejects.toMatchObject({
+    code: "invalid",
+  });
+  await expect(restoreVault(" ".repeat(6 * 1024 * 1024 + 1), pass)).rejects.toMatchObject({
+    code: "invalid",
+  });
+  expect(server.envelope).toBeNull();
+  const imported = await restoreVault(backup, pass);
+  expect(imported.entries()[0]).toMatchObject({ ...item, kind: "apiKey" });
+  expect(JSON.parse(imported.backup()).envelope.salt).not.toEqual(JSON.parse(backup).envelope.salt);
+}, 15000);
+
+it("rejects stale edits and never repopulates a vault locked during encryption", async () => {
+  const first = await createVault(pass);
+  const stale = await unlockVault(pass);
+  await first.save(item);
+  await expect(stale.save({ ...item, name: "other" })).rejects.toMatchObject({ code: "conflict" });
+  expect(stale.locked).toBe(true);
+  const saving = first.save(item);
+  first.lock();
+  await expect(saving).rejects.toMatchObject({ code: "locked" });
+  const current = await unlockVault(pass);
+  expect(current.entries()).toHaveLength(1);
+  server.binding = "c".repeat(64);
+  await expect(current.verify(pass)).rejects.toMatchObject({ code: "conflict" });
+  expect(current.locked).toBe(true);
+});

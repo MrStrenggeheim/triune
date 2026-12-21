@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Session-independent execution contract for managed MCP gateways."""
 
 from __future__ import annotations
@@ -29,11 +30,22 @@ class RegistryMcpBackend:
         self.app_state = app_state
 
     async def list_tools(self, service: McpService, user_id: str) -> list[Tool]:
-        return await self.registry.execute(service.id, user_id, self.app_state)
+        return await self.registry.execute(
+            service.id, user_id, self.app_state, grant_id=service.grant_id
+        )
 
     async def call_tool(
         self, service: McpService, user_id: str, tool: str, arguments: dict[str, Any]
     ) -> CallToolResult:
+        if service.grant_id:
+            return await self.registry.execute(
+                service.id,
+                user_id,
+                self.app_state,
+                tool=tool,
+                arguments=arguments,
+                grant_id=service.grant_id,
+            )
         return await self.registry.execute(
             service.id, user_id, self.app_state, tool=tool, arguments=arguments
         )

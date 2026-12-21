@@ -11005,8 +11005,9 @@ def _reject_server_reserved_label_seed(labels: dict[str, str] | None) -> None:
             code=ErrorCode.INVALID_INPUT,
         )
     from omnigent.mcp_selection import MCP_SELECTION_PREFIX
+    from omnigent.server.mcp_access import SCHEDULED_GRANT_PREFIX
 
-    if any(key.startswith(MCP_SELECTION_PREFIX) for key in labels):
+    if any(key.startswith((MCP_SELECTION_PREFIX, SCHEDULED_GRANT_PREFIX)) for key in labels):
         raise OmnigentError(
             "MCP selection must be changed through the session MCP endpoint",
             code=ErrorCode.INVALID_INPUT,

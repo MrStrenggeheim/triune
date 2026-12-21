@@ -370,6 +370,7 @@ describe("useSettingsRoute", () => {
         "/settings/hosts",
         "/settings/harnesses",
         "/settings/connectors",
+        "/settings/vault",
         ...(customAgentsEnabled ? ["/settings/custom-agents"] : []),
       ]);
       expect(hostsLink).toHaveAttribute("aria-current", "page");
@@ -556,7 +557,7 @@ describe("custom agent settings availability", () => {
     ]);
     expect(
       groups.find((group) => group.title === "Customize")?.items.map((item) => item.id),
-    ).toEqual(["hosts", "harnesses", "connectors", "custom-agents"]);
+    ).toEqual(["hosts", "harnesses", "connectors", "vault", "custom-agents"]);
     expect(
       groups.flatMap((group) => group.items).filter((item) => item.id === "harnesses"),
     ).toHaveLength(1);

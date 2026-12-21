@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useMcpRegistryCatalog, useRegistrySignIn } from "@/hooks/useMcpRegistry";
 import { withBasePath } from "@/lib/basePath";
-import { registryRequest, type RegistryService } from "@/lib/mcpRegistry";
+import { connectorSignInUrl, registryRequest, type RegistryService } from "@/lib/mcpRegistry";
 import { cn } from "@/lib/utils";
 
 export function McpRegistryConnections({
@@ -55,7 +55,7 @@ export function McpRegistryConnections({
   );
 }
 
-function ServiceConnection({
+export function ServiceConnection({
   service,
   onChanged,
 }: {
@@ -65,6 +65,20 @@ function ServiceConnection({
   const [token, setToken] = useState("");
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const managed = service.auth === "bearer" || service.auth === "oauth";
+  const expired =
+    service.expires_at != null && !service.renewable && service.expires_at * 1000 <= Date.now();
+  const status =
+    service.auth === "none"
+      ? "No sign-in required"
+      : !service.connected
+        ? "Not connected"
+        : expired
+          ? "Reconnect required"
+          : "Connected";
   async function run(action: () => Promise<void>) {
     setBusy(true);
     try {
@@ -80,19 +94,13 @@ function ServiceConnection({
     <div className="space-y-2 rounded-md border border-border p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-[1_1_15rem] items-center gap-2 wrap-anywhere">
-          <ConnectorIcon serviceId={service.id} className="shrink-0" />
+          <ConnectorIcon serviceId={service.parent_id ?? service.id} className="shrink-0" />
           <div className="min-w-0">
             <p className="text-sm font-medium">{service.title}</p>
             <p className="text-sm text-muted-foreground">{service.description}</p>
           </div>
         </div>
-        <span className="text-xs text-muted-foreground">
-          {service.auth === "none"
-            ? "No sign-in required"
-            : service.connected
-              ? "Connected"
-              : "Not connected"}
-        </span>
+        <span className="text-xs text-muted-foreground">{status}</span>
       </div>
       {!service.access && (
         <p className="text-xs wrap-anywhere text-muted-foreground">
@@ -107,7 +115,18 @@ function ServiceConnection({
       )}
       <div className="flex flex-wrap gap-2">
         {service.auth === "bearer" && (
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => setEditing(!editing)}>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => {
+              setToken("");
+              setEditing(!editing);
+              setConfirmed(false);
+              setAdding(false);
+              setRemoving(false);
+            }}
+          >
             {service.connected ? "Update token" : "Connect"}
           </Button>
         )}
@@ -117,9 +136,7 @@ function ServiceConnection({
             variant="outline"
             disabled={busy}
             onClick={() => {
-              window.location.href = withBasePath(
-                `/v1/connections/${service.connect_provider}/connect?return_to=${encodeURIComponent(window.location.pathname)}`,
-              );
+              window.location.href = connectorSignInUrl(service, window.location.pathname);
             }}
           >
             {service.connected ? "Reconnect" : "Connect"}
@@ -153,35 +170,86 @@ function ServiceConnection({
             Test connection
           </Button>
         )}
-        {service.connected && (service.auth === "bearer" || service.auth === "oauth") && (
+        {managed && !service.parent_id && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => {
+              setAdding(!adding);
+              setRemoving(false);
+              setEditing(false);
+              setToken("");
+            }}
+          >
+            Add account
+          </Button>
+        )}
+        {managed && (service.connected || service.parent_id) && (
           <Button
             size="sm"
             variant="ghost"
             disabled={busy}
             loading={busy}
-            onClick={() =>
-              void run(async () => {
-                await registryRequest(`/${service.id}/connection`, { method: "DELETE" });
-                setToken("");
-                setEditing(false);
-                await onChanged();
-              })
-            }
+            onClick={() => {
+              setRemoving(true);
+              setAdding(false);
+              setEditing(false);
+              setToken("");
+            }}
           >
-            Disconnect
+            {service.connected ? "Disconnect" : "Remove"}
           </Button>
         )}
       </div>
+      {adding && (
+        <AccountNameForm service={service} onCancel={() => setAdding(false)} onSaved={onChanged} />
+      )}
+      {removing && (
+        <div className="space-y-2 text-ui">
+          <p>
+            Remove {service.title} from Triune? This clears its tool permissions and activity for
+            all chats. Revoke the original credential with the provider separately.
+          </p>
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              variant="destructive"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  const grant = service.grant_id
+                    ? `?grant_id=${encodeURIComponent(service.grant_id)}`
+                    : "";
+                  await registryRequest(`/${service.id}/connection${grant}`, { method: "DELETE" });
+                  setRemoving(false);
+                  await onChanged();
+                })
+              }
+            >
+              Remove account
+            </Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setRemoving(false)}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      )}
       {editing && (
         <form
-          className="flex gap-2"
+          className="flex flex-wrap gap-2"
           onSubmit={(e) => {
             e.preventDefault();
+            if (service.account_url && !confirmed) return;
             void run(async () => {
               await registryRequest(`/${service.id}/connection`, {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ token }),
+                body: JSON.stringify({
+                  token,
+                  grant_id: service.grant_id,
+                  confirmed_url: service.account_url,
+                }),
               });
               setToken("");
               setEditing(false);
@@ -189,28 +257,192 @@ function ServiceConnection({
             });
           }}
         >
+          {service.account_url && (
+            <label className="flex w-full min-w-0 items-start gap-2 text-ui">
+              <input
+                type="checkbox"
+                className="mt-1"
+                required
+                checked={confirmed}
+                onChange={(event) => setConfirmed(event.target.checked)}
+              />
+              <span className="wrap-anywhere">
+                Send this token to <strong>{service.account_url}</strong> to list tools and run only
+                the tools I allow.
+              </span>
+            </label>
+          )}
+          {service.connected && (
+            <p className="w-full text-xs text-muted-foreground">
+              Replacing a token clears access and activity. Review tool access again before using
+              this account.
+            </p>
+          )}
           <Input
+            className="min-w-0 flex-[1_1_10rem]"
             type="password"
             aria-label={`Token for ${service.title}`}
             autoComplete="off"
             value={token}
             onChange={(e) => setToken(e.target.value)}
-            placeholder="Personal access token"
+            placeholder="API key or bearer token"
           />
-          <Button size="sm" disabled={busy || !token.trim()} loading={busy} type="submit">
-            Save token
+          <Button
+            size="sm"
+            disabled={busy || !token.trim() || (!!service.account_url && !confirmed)}
+            loading={busy}
+            type="submit"
+          >
+            {service.account_url ? "Connect and list tools" : "Save token"}
           </Button>
         </form>
       )}
       {service.connected && service.access && (
-        <ConnectorAccessEditor
-          key={service.grant_id}
-          service={service}
-          access={service.access}
-          onChanged={onChanged}
-        />
+        <>
+          <details
+            key={service.grant_id}
+            open={!service.access.tools.length}
+            className="space-y-3 text-ui"
+          >
+            <summary className="cursor-pointer">
+              Access · {service.access.tools.length} of {service.tools.length} tools
+            </summary>
+            <ConnectorAccessEditor
+              service={service}
+              access={service.access}
+              onChanged={onChanged}
+            />
+          </details>
+          <AccountHistory key={`usage-${service.grant_id}`} service={service} />
+        </>
       )}
     </div>
+  );
+}
+
+export function AccountNameForm({
+  service,
+  onCancel,
+  onSaved,
+}: {
+  service: RegistryService;
+  onCancel: () => void;
+  onSaved: () => Promise<unknown>;
+}) {
+  const [label, setLabel] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function save() {
+    setBusy(true);
+    setError("");
+    try {
+      await registryRequest(`/${service.id}/accounts`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ label: label.trim() }),
+      });
+      await onSaved();
+      onCancel();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not create account.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form
+      className="flex w-full flex-wrap gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+    >
+      <Input
+        className="min-w-0 flex-[1_1_10rem]"
+        aria-label="Account name"
+        maxLength={48}
+        autoComplete="off"
+        placeholder="Account name"
+        disabled={busy}
+        value={label}
+        onChange={(e) => setLabel(e.target.value)}
+      />
+      <Button size="sm" type="submit" disabled={busy || !label.trim()}>
+        Save name
+      </Button>
+      <Button size="sm" type="button" variant="ghost" disabled={busy} onClick={onCancel}>
+        Cancel
+      </Button>
+      {error && (
+        <p role="alert" className="w-full text-ui text-destructive">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
+interface CallSummary {
+  sequence: number;
+  at: number;
+  tool: string;
+  succeeded: boolean;
+}
+
+function AccountHistory({ service }: { service: RegistryService }) {
+  const [calls, setCalls] = useState<CallSummary[]>();
+  const [error, setError] = useState(false);
+  async function load() {
+    setError(false);
+    setCalls(undefined);
+    try {
+      setCalls(await registryRequest<CallSummary[]>(`/${service.id}/usage`));
+    } catch {
+      setError(true);
+    }
+  }
+  return (
+    <details
+      className="space-y-2 text-ui"
+      onToggle={(event) => {
+        if (event.currentTarget.open) void load();
+      }}
+    >
+      <summary className="cursor-pointer">Recent activity</summary>
+      {service.connected_at && (
+        <p className="text-xs text-muted-foreground">
+          Connected {new Date(service.connected_at * 1000).toLocaleString()}
+        </p>
+      )}
+      {error ? (
+        <p role="alert">
+          Couldn’t load activity.{" "}
+          <Button size="sm" variant="link" onClick={() => void load()}>
+            Retry
+          </Button>
+        </p>
+      ) : !calls ? (
+        <ContentSkeleton label="Loading activity…" />
+      ) : !calls.length ? (
+        <p>No tool calls yet.</p>
+      ) : (
+        <ul className="divide-y divide-border">
+          {calls.map((call) => (
+            <li key={call.sequence} className="flex flex-wrap justify-between gap-2 py-1 text-xs">
+              <span className="wrap-anywhere">
+                {call.tool} · {call.succeeded ? "Succeeded" : "Failed"}
+              </span>
+              <time dateTime={new Date(call.at * 1000).toISOString()}>
+                {new Date(call.at * 1000).toLocaleString()}
+              </time>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="text-xs text-muted-foreground">
+        Up to 20 tool calls for this connection. Inputs and results stay out of this history.
+      </p>
+    </details>
   );
 }
 
@@ -284,7 +516,7 @@ export function McpRegistryPicker({
               <label className="flex items-center gap-3" title={service.description}>
                 <span className="flex min-w-0 flex-1 items-center gap-2">
                   <ConnectorIcon
-                    serviceId={service.id}
+                    serviceId={service.parent_id ?? service.id}
                     url={service.personal_url}
                     className="size-4 shrink-0"
                   />

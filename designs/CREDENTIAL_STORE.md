@@ -1,6 +1,34 @@
 # Per-user integration credential store
 
-## Motivation
+## Self-hosted operator option
+
+Managed connector credentials may use an explicitly selected local key on a trusted POSIX server.
+This keeps authorized connectors available while the browser is closed.
+It is separate from the personal Vault, which encrypts private items in the browser.
+
+The local backend protects a database copy when the key is stored separately.
+The API process holds this key in memory.
+An agent running as the same Unix user could read it.
+Use a dedicated API identity with separate, operator-controlled code and storage, or choose an external managed backend when agents need shell access.
+
+1. Provision exactly 32 random binary bytes through the operator’s secret manager.
+2. Deliver a read-only credential to the API service, for example with [systemd credentials](https://systemd.io/CREDENTIALS/).
+3. Configure the API process with `OMNIGENT_CREDENTIAL_CIPHER=local` and `OMNIGENT_CREDENTIAL_LOCAL_KEY_FILE` set to the absolute file path.
+4. Restart the API and test with a disposable connector account.
+
+Use an ordinary file owned by the API user, mode `0400` or `0600`, without symbolic or hard links.
+Exclude the key from application source, agent workspaces, database backups, command arguments, process environments and logs.
+Only the path belongs in configuration.
+Missing or insecure keys stop startup.
+Triune never generates a local key or selects this backend automatically.
+
+The backend uses [AES-GCM](https://cryptography.io/en/latest/hazmat/primitives/aead/) with a fresh nonce and authenticates the workspace, user, provider and account identity.
+Back up the key separately in protected storage and test recovery with the matching database snapshot.
+To rotate, pause scheduled work, disconnect affected accounts, replace the key on every API replica, restart, reconnect and review grants before resuming.
+Retain an old key only for its protected backups.
+Switching keys or backends without reconnecting makes existing encrypted rows unreadable.
+
+## Original managed-key design
 
 The GitHub App integration needs to persist a per-user OAuth token set and vend
 it to managed sandboxes on demand (see the credential broker below). That secret
@@ -211,20 +239,20 @@ depth on the storage, not the session boundary.
 
 ## Dependencies
 
-The credential store is backend-agnostic; each `SecretCipher` backend declares its
-own extra, both imported lazily:
+The credential store loads the selected backend lazily.
 
 - **AWS KMS** (`KmsSecretCipher`) needs boto3 — `omnigent[kms]`.
 - **HashiCorp Vault** (`VaultSecretCipher`, Transit) needs hvac — `omnigent[vault]`.
+- **Local file** (`LocalSecretCipher`) uses the base `cryptography` dependency.
 
 boto3 / hvac load only when the matching backend is selected
 (`OMNIGENT_CREDENTIAL_KMS_KEY_ID` / `OMNIGENT_CREDENTIAL_VAULT_KEY`), so a deployment
 that doesn't enable the credential store — or uses the other backend — needs neither.
 
-`OMNIGENT_CREDENTIAL_CIPHER` (`kms` | `vault`) selects the backend explicitly per
-server; the chosen backend's key env var is then required. Leave it unset to
-auto-detect the single configured backend — configuring more than one without the
-selector is an error (no silent precedence), and configuring none disables the store.
+`OMNIGENT_CREDENTIAL_CIPHER` selects `kms`, `vault` or `local` explicitly per server.
+Leaving it unset preserves automatic selection between KMS and Vault Transit only.
+Configuring both managed providers without a selector is an error.
+Configuring neither disables the store unless the local option is explicitly selected.
 
 ## MCP auth & roadmap
 

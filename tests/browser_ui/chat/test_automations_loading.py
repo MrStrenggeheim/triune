@@ -85,8 +85,32 @@ def test_automation_project_and_missed_run_choices(
             "needs_setup": False,
             "sharing_mode": "off",
             "sandbox_providers": [],
-            "enabled_connections": [],
+            "enabled_connections": ["mcp"],
         },
+    )
+    browser_contract.json(
+        "/v1/mcp-registry/services",
+        list_payload(
+            [
+                {
+                    "id": "tracker",
+                    "title": "Review account",
+                    "connected": True,
+                    "tools": ["read"],
+                    "access": {"tools": ["read"]},
+                    "automation_grant": "a" * 64,
+                    "auth": "bearer",
+                },
+                {
+                    "id": "unavailable",
+                    "title": "Unavailable account",
+                    "connected": True,
+                    "tools": ["read"],
+                    "access": {"tools": []},
+                    "auth": "bearer",
+                },
+            ]
+        ),
     )
     browser_contract.json(
         "/v1/projects",
@@ -123,6 +147,12 @@ def test_automation_project_and_missed_run_choices(
     project.click()
     page.get_by_role("option", name="No project", exact=True).click()
     expect(dialog.get_by_test_id("task-workspace-browse")).to_have_count(0)
+    account = dialog.get_by_role("switch", name="Review account")
+    expect(account).not_to_be_checked()
+    expect(dialog.get_by_text("Unavailable account")).to_have_count(0)
+    account.click()
+    expect(account).to_be_checked()
+    page.screenshot(path=str(Path(output_path) / f"account-{width}.png"), animations="disabled")
     assert dialog.evaluate("node => node.scrollWidth <= node.clientWidth")
     assert browser_errors == []
 

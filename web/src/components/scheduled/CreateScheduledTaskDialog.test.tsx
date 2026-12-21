@@ -279,6 +279,57 @@ describe("agent picker readiness (needs-setup badges)", () => {
   });
 });
 
+it("offers only eligible managed accounts and stores an explicit grant reference", async () => {
+  const registry = await import("@/lib/mcpRegistry");
+  const authorized = {
+    id: "tracker",
+    title: "Tracker account",
+    auth: "bearer",
+    connected: true,
+    automation_grant: "a".repeat(64),
+    access: { tools: ["read"] },
+    tools: ["read"],
+  };
+  const fetchCatalog = vi.spyOn(registry, "registryRequest").mockResolvedValue({
+    data: [
+      authorized,
+      { ...authorized, id: "blocked", title: "No access", access: { tools: [] } },
+      {
+        ...authorized,
+        id: "browser-only",
+        title: "Another session",
+        access: { tools: ["read"], session_id: "chat" },
+      },
+    ],
+  });
+  try {
+    render(
+      <CapabilitiesProvider
+        info={{ ...SERVER_INFO_OFFLINE_FALLBACK, enabled_connections: ["mcp"] }}
+      >
+        <CreateScheduledTaskDialog
+          open
+          onOpenChange={vi.fn()}
+          initialName="Build"
+          initialPrompt="Review"
+        />
+      </CapabilitiesProvider>,
+    );
+    const option = await screen.findByRole("switch", { name: "Tracker account" });
+    expect(option).not.toBeChecked();
+    expect(screen.queryByText("No access")).toBeNull();
+    expect(screen.queryByText("Another session")).toBeNull();
+    fireEvent.click(option);
+    fireEvent.click(screen.getByTestId("create-scheduled-task-submit"));
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+    expect(mutateAsync.mock.calls[0][0].mcpAccounts).toEqual({
+      tracker: authorized.automation_grant,
+    });
+  } finally {
+    fetchCatalog.mockRestore();
+  }
+});
+
 it("follows project defaults until a manual pick and saves one catch-up window", async () => {
   render(
     <QueryClientProvider client={new QueryClient()}>

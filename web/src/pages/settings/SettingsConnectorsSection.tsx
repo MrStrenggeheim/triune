@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ExternalLinkIcon, PlusIcon, SearchIcon } from "lucide-react";
 import { ConnectorIcon } from "@/components/ConnectorIcon";
-import { McpRegistryConnections } from "@/components/McpRegistry";
+import { AccountNameForm, McpRegistryConnections } from "@/components/McpRegistry";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { ContentSkeleton } from "@/components/ui/loading";
 import { useMcpRegistryCatalog } from "@/hooks/useMcpRegistry";
 import { useServerInfo } from "@/lib/CapabilitiesContext";
+import { Link } from "@/lib/routing";
 import { CONNECTOR_OPTIONS, CONNECTORS_KEY, useConnectors, type Connector } from "@/lib/connectors";
 import { deleteMcpPreset, saveMcpPreset } from "@/lib/mcpPresets";
 import { HarnessSetupHeader } from "./HarnessFixDialog";
@@ -24,6 +25,7 @@ export function SettingsConnectorsSection() {
   const info = useServerInfo();
   const managed = info !== "loading" && !!info.enabled_connections?.includes("mcp");
   const catalog = useMcpRegistryCatalog(managed);
+  const [adding, setAdding] = useState<string>();
   const { data = [], error, isLoading, refetch } = useConnectors();
   const reserved = new Set([
     ...data.map((item) => item.name),
@@ -37,15 +39,19 @@ export function SettingsConnectorsSection() {
         </h1>
         <ConnectorDialog
           reserved={reserved}
+          refresh={managed ? catalog.refresh : undefined}
           disabled={isLoading || !!error || (managed && catalog.loading)}
         />
+        <Link className="ml-auto text-ui underline" to="/settings/vault">
+          Vault
+        </Link>
       </div>
       {managed && <McpRegistryConnections catalog={catalog} />}
       <div className="space-y-2">
         <h2 className="text-sm font-medium">Saved connectors</h2>
         <p className="text-ui text-muted-foreground">
           {managed
-            ? "Choose trusted public servers from MCPs in a new chat or Agent info → Manage MCP servers. Personal connections send no credentials. Services requiring sign-in need a managed connection."
+            ? "Choose a saved address in MCPs to connect without credentials. If Add account is available, you can connect with a token and choose which tools to allow."
             : "Open Agent info → Manage MCP servers to use a saved address in an editable chat."}
         </p>
         {isLoading ? (
@@ -61,6 +67,9 @@ export function SettingsConnectorsSection() {
           <ul className="divide-y divide-border">
             {data.map((item) => {
               const option = CONNECTOR_OPTIONS.find((entry) => entry.url === item.url);
+              const eligible = catalog.services.find(
+                (s) => s.bearer_preset === item.name && s.personal_url === item.url,
+              );
               return (
                 <li
                   key={item.name}
@@ -78,7 +87,23 @@ export function SettingsConnectorsSection() {
                       )}
                     </div>
                   </div>
-                  <ConnectorDialog item={item} reserved={reserved} />
+                  {eligible && (
+                    <Button variant="outline" size="sm" onClick={() => setAdding(eligible.id)}>
+                      Add account
+                    </Button>
+                  )}
+                  <ConnectorDialog
+                    item={item}
+                    reserved={reserved}
+                    refresh={managed ? catalog.refresh : undefined}
+                  />
+                  {eligible && adding === eligible.id && (
+                    <AccountNameForm
+                      service={eligible}
+                      onCancel={() => setAdding(undefined)}
+                      onSaved={catalog.refresh}
+                    />
+                  )}
                 </li>
               );
             })}
@@ -99,10 +124,12 @@ function ConnectorDialog({
   item,
   reserved,
   disabled,
+  refresh,
 }: {
   item?: Connector;
   reserved: Set<string>;
   disabled?: boolean;
+  refresh?: () => Promise<unknown>;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -119,7 +146,16 @@ function ConnectorDialog({
           </Button>
         )}
       </DialogTrigger>
-      {open && <ConnectorEditor item={item} reserved={reserved} close={() => setOpen(false)} />}
+      {open && (
+        <ConnectorEditor
+          item={item}
+          reserved={reserved}
+          close={() => {
+            setOpen(false);
+            void refresh?.();
+          }}
+        />
+      )}
     </Dialog>
   );
 }
@@ -273,8 +309,8 @@ function ConnectorEditor({
             {confirmRemove && item ? (
               <>
                 <DialogDescription>
-                  Remove {item.title}? Chats using the personal connection will lose access. Copies
-                  saved as custom servers will keep their settings.
+                  Remove {item.title} and its linked accounts? This stops chats and automations
+                  using the saved connection. Manually copied settings remain separate.
                 </DialogDescription>
                 <div className="flex justify-end gap-2">
                   <Button
@@ -308,7 +344,7 @@ function ConnectorEditor({
               >
                 <DialogDescription>
                   {item
-                    ? "Changing the address ends access for chats using this personal connection."
+                    ? "Changing the address removes its linked accounts and stops existing saved connections."
                     : "Saving an address does not contact the server or sign you in."}
                 </DialogDescription>
                 <fieldset disabled={busy} className="min-w-0 space-y-3">

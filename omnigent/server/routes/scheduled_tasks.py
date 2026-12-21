@@ -40,6 +40,12 @@ from omnigent.server.routes._session_create_validation import (
     validate_session_model_metadata,
     validate_session_permission_mode,
 )
+from omnigent.server.scheduled.accounts import (
+    ScheduledAccounts,
+    account_labels,
+    decode_accounts,
+    encode_accounts,
+)
 from omnigent.server.scheduled.rrule import RRuleSearchError, RRuleValidationError, validate_rrule
 from omnigent.server.scheduled.run_reconciler import force_fail_stale_runs
 from omnigent.stores import AgentStore, ConversationStore, PermissionStore
@@ -67,6 +73,7 @@ class CreateScheduledTaskRequest(BaseModel):
     prompt: str
     rrule: str
     agent_id: str
+    mcp_accounts: ScheduledAccounts = Field(default_factory=dict)
     project_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     additional_workspace_roots: list[str] = Field(default_factory=list, max_length=9)
     catch_up_seconds: int | None = Field(default=None, ge=60, le=604800)
@@ -113,6 +120,7 @@ class UpdateScheduledTaskRequest(BaseModel):
     # per-agent settings below do not survive the switch — see the PATCH
     # handler, which clears any the caller does not resend.
     agent_id: str | None = Field(default=None, min_length=1)
+    mcp_accounts: ScheduledAccounts = Field(default_factory=dict)
     project_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     additional_workspace_roots: list[str] = Field(default_factory=list, max_length=9)
     catch_up_seconds: int | None = Field(default=None, ge=60, le=604800)
@@ -186,6 +194,7 @@ def _to_response(
         # attribute are now ``user_id``.
         "owner_user_id": task.user_id,
         "agent_id": task.agent_id,
+        "mcp_accounts": decode_accounts(task.delegation_ref),
         "project_id": task.project_id,
         "additional_workspace_roots": list(task.additional_workspace_roots),
         "catch_up_seconds": task.catch_up_seconds,
@@ -459,6 +468,15 @@ def create_scheduled_tasks_router(
         )
         bound = await _bind_agent(agent, owner_id)
         try:
+            await account_labels(
+                body.mcp_accounts,
+                state=request.app.state,
+                owner=owner,
+                agent=bound,
+                agent_cache=agent_cache,
+                host_id=body.host_id,
+                launch=False,
+            )
             task = store.create(
                 scheduled_task_id=uuid.uuid4().hex,
                 name=body.name,
@@ -466,6 +484,7 @@ def create_scheduled_tasks_router(
                 rrule=body.rrule,
                 user_id=owner_id,
                 agent_id=bound.id,
+                delegation_ref=encode_accounts(body.mcp_accounts),
                 project_id=body.project_id,
                 additional_workspace_roots=roots,
                 catch_up_seconds=body.catch_up_seconds,
@@ -660,6 +679,10 @@ def create_scheduled_tasks_router(
         if "project_id" in fields:
             await _validate_project(body.project_id, owner_id)
         target_agent_id = fields.get("agent_id") or existing.agent_id
+        if "mcp_accounts" in fields and decode_accounts(existing.delegation_ref) is None:
+            raise OmnigentError(
+                "This automation has an unsupported access binding.", code=ErrorCode.CONFLICT
+            )
         agent_changed = target_agent_id != existing.agent_id
         new_copy: Agent | None = None
         if agent_changed:
@@ -715,6 +738,7 @@ def create_scheduled_tasks_router(
             "host_id",
             "execution_target",
             "additional_workspace_roots",
+            "mcp_accounts",
         }.intersection(fields):
             # On a switch this runs the full create-time gauntlet against the NEW
             # agent: existence + bindability, and the pinned workspace re-checked
@@ -768,6 +792,22 @@ def create_scheduled_tasks_router(
                 fields["agent_id"] = bound.id
                 new_copy = bound if bound.id != agent.id else None
         try:
+            if "mcp_accounts" in fields:
+                accounts = fields.pop("mcp_accounts")
+                if accounts:
+                    launch_agent = await asyncio.to_thread(
+                        agent_store.get, fields.get("agent_id") or existing.agent_id
+                    )
+                    await account_labels(
+                        accounts,
+                        state=request.app.state,
+                        owner=owner,
+                        agent=launch_agent,
+                        agent_cache=agent_cache,
+                        host_id=fields.get("host_id", existing.host_id),
+                        launch=False,
+                    )
+                fields["delegation_ref"] = encode_accounts(accounts)
             updated = store.update(scheduled_task_id, **fields)
             if updated is None:
                 raise OmnigentError("Scheduled task not found", code=ErrorCode.NOT_FOUND)

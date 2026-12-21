@@ -66,6 +66,18 @@ An uncertain delivery stays with the host worker and is never resubmitted by the
 An early terminal event can complete an attached startup before its lease finishes.
 An external side effect still requires idempotence in the destination service.
 
+### Managed connector accounts
+
+The optional `mcp_accounts` map accepts up to eight catalog IDs and their corresponding `automation_grant` values.
+The [Automations editor](../../../feature-map/automations.md#managed-connector-accounts) starts with no account selected.
+The server saves the references in a versioned `delegation_ref` and leaves unrelated reference formats untouched.
+Each digest binds the owner, account, endpoint, credential grant and permitted operations.
+The scheduler rejects an unknown binding and rechecks the account before launching each session.
+The MCP gateway checks current permissions again before discovery and calls.
+Replacing a credential or changing permissions requires the owner to reselect that account.
+The browser can stay closed because the server's credential store handles token access and renewal.
+Personal Vault passwords and keys are unavailable to scheduled tasks.
+
 Creating a task or editing its schedule, time zone, or state updates `next_run_at`.
 Editing its prompt does not. Recurrence intervals keep their creation-date
 alignment, and `COUNT` counts occurrences strictly after creation. Invalid

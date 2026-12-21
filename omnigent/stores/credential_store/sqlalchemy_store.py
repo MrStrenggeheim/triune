@@ -36,6 +36,10 @@ from omnigent.stores.credential_store.secret_cipher import SecretCipher, SecretT
 _logger = logging.getLogger(__name__)
 
 
+class GrantConflictError(ValueError):
+    """A fresh connection would overwrite a newer authorized grant."""
+
+
 def _check_encrypted_size(secret_enc: str, dialect_name: str) -> None:
     """Keep the full cipher envelope within MySQL TEXT's byte capacity."""
     if dialect_name in {"mysql", "mariadb"} and len(secret_enc.encode("utf-8")) > 65_535:
@@ -135,6 +139,7 @@ class CredentialStore:
         secret: dict[str, Any],
         metadata: dict[str, Any],
         account_id: str = "",
+        require_unclaimed: bool = False,
     ) -> ProviderConnection:
         """Create or replace a user's connection for *provider*.
 
@@ -165,6 +170,8 @@ class CredentialStore:
                 )
                 session.add(row)
             else:
+                if require_unclaimed and (_safe_json_obj(row.metadata_json) or {}).get("grant_id"):
+                    raise GrantConflictError("This account already has an active grant.")
                 row.secret_enc = secret_enc
                 row.metadata_json = metadata_json
                 row.updated_at = now
@@ -172,7 +179,9 @@ class CredentialStore:
 
         def initial_write(session: Session) -> ProviderConnection:
             require_active_account(session, user_id)
-            row = _apply(session, session.get(SqlConnection, pk))
+            row = _apply(
+                session, session.get(SqlConnection, pk, with_for_update=require_unclaimed)
+            )
             session.flush()
             return self._build_entity(row, secret)
 
@@ -185,7 +194,9 @@ class CredentialStore:
 
         def conflict_write(session: Session) -> ProviderConnection:
             require_active_account(session, user_id)
-            row = _apply(session, session.get(SqlConnection, pk))
+            row = _apply(
+                session, session.get(SqlConnection, pk, with_for_update=require_unclaimed)
+            )
             session.flush()
             return self._build_entity(row, secret)
 
@@ -246,26 +257,96 @@ class CredentialStore:
         return updated
 
     def update_access(
-        self, user_id: str, provider: str, *, grant_id: str, access: dict[str, Any]
+        self,
+        user_id: str,
+        provider: str,
+        *,
+        grant_id: str,
+        access: dict[str, Any],
+        account_id: str = "",
     ) -> bool:
         """Change permissions without overwriting a refreshed or replaced account."""
+        return self._update_metadata(user_id, provider, account_id, grant_id, access=access)
+
+    def record_tool_usage(
+        self,
+        user_id: str,
+        provider: str,
+        *,
+        account_id: str,
+        grant_id: str,
+        tool: str,
+        succeeded: bool,
+    ) -> bool:
+        """Retain the last twenty dispatches for the grant that made the call."""
+        return self._update_metadata(
+            user_id,
+            provider,
+            account_id,
+            grant_id,
+            usage={"at": now_epoch(), "tool": tool, "succeeded": succeeded},
+        )
+
+    def _update_metadata(
+        self,
+        user_id: str,
+        provider: str,
+        account_id: str,
+        grant_id: str,
+        *,
+        access: dict[str, Any] | None = None,
+        usage: dict[str, Any] | None = None,
+    ) -> bool:
         workspace_id = current_workspace_id()
 
         def write(session: Session) -> bool:
             require_active_account(session, user_id)
             row = session.get(
-                SqlConnection, (workspace_id, user_id, provider, ""), with_for_update=True
+                SqlConnection, (workspace_id, user_id, provider, account_id), with_for_update=True
             )
             if row is None:
                 return False
             metadata = _safe_json_obj(row.metadata_json) or {}
             if metadata.get("grant_id") != grant_id:
                 return False
-            row.metadata_json = json.dumps({**metadata, "access": access})
+            if access is not None:
+                if not metadata.get("connected", True):
+                    return False
+                metadata["access"] = access
+            if usage is not None:
+                previous = metadata.get("usage", [])
+                usage["sequence"] = previous[0]["sequence"] + 1 if previous else 1
+                metadata["usage"] = [usage, *previous[:19]]
+            row.metadata_json = json.dumps(metadata)
             row.updated_at = now_epoch()
             return True
 
-        return run_write_transaction(self._session_immediate, "update_access", write)
+        operation = "update_access" if access is not None else "record_tool_usage"
+        return run_write_transaction(self._session_immediate, operation, write)
+
+    def named_mcp_accounts(
+        self, user_id: str, account_id: str | None = None
+    ) -> list[tuple[str, str, str, list[str]]]:
+        """Resolve per-user MCP account names without reading any ciphertext."""
+        with self._session("named_mcp_accounts") as session:
+            query = select(
+                SqlConnection.provider, SqlConnection.account_id, SqlConnection.metadata_json
+            ).where(
+                SqlConnection.workspace_id == current_workspace_id(),
+                SqlConnection.user_id == user_id,
+                SqlConnection.provider.startswith("mcp:")
+                | SqlConnection.provider.startswith("personal:"),
+                SqlConnection.account_id != "",
+            )
+            if account_id:
+                query = query.where(SqlConnection.account_id == account_id)
+            accounts = []
+            for provider, identity, raw in session.execute(query):
+                metadata = _safe_json_obj(raw) or {}
+                label = metadata.get("label")
+                if isinstance(label, str) and label:
+                    accounts.append((provider, identity, label, metadata.get("inventory", [])))
+            return accounts
 
     def get(
         self,
@@ -292,10 +373,28 @@ class CredentialStore:
             )
             return self._to_entity(row, with_secret=with_secret) if row is not None else None
 
-    def delete(self, user_id: str, provider: str, *, account_id: str = "") -> bool:
+    def delete(
+        self,
+        user_id: str,
+        provider: str,
+        *,
+        account_id: str = "",
+        expected_grant: str | None = None,
+    ) -> bool:
         """Remove a user's connection for *provider*. Returns ``True`` if a row went."""
 
         def write(session: Session) -> bool:
+            if expected_grant is not None:
+                row = session.get(
+                    SqlConnection,
+                    (current_workspace_id(), user_id, provider, account_id),
+                    with_for_update=True,
+                )
+                if (
+                    row is None
+                    or (_safe_json_obj(row.metadata_json) or {}).get("grant_id") != expected_grant
+                ):
+                    return False
             result = cast(
                 CursorResult[tuple[object]],
                 session.execute(

@@ -24,6 +24,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Label } from "@/components/scheduled/Label";
+import { McpRegistryPicker } from "@/components/McpRegistry";
+import { useMcpRegistryCatalog } from "@/hooks/useMcpRegistry";
 import { ScheduleFields } from "@/components/scheduled/ScheduleFields";
 import { ModelEffortFields } from "@/components/scheduled/ModelEffortFields";
 import { WorkspacePickerDialog } from "@/shell/WorkspacePickerDialog";
@@ -132,6 +134,9 @@ export function CreateScheduledTaskDialog({
   const [projectId, setProjectId] = useState<string | null>(null);
   const [projectAgent, setProjectAgent] = useState<string | null>(null);
   const [catchUpSeconds, setCatchUpSeconds] = useState<number | null>(null);
+  const [accounts, setAccounts] = useState<Record<string, string>>({});
+  const registryEnabled = info !== "loading" && !!info.enabled_connections?.includes("mcp");
+  const catalog = useMcpRegistryCatalog(open && registryEnabled);
   const [defaultAgent, setDefaultAgent] = useState<string | null>(null);
   // Gates the "new sandbox each run" option: only servers that can actually
   // serve a managed launch advertise it (same flag New Chat's sandbox option
@@ -284,6 +289,7 @@ export function CreateScheduledTaskDialog({
       setProjectAgent(null);
       setDefaultAgent(readDefaultAgentId() ?? readLastAgentId());
       setCatchUpSeconds(editingTask?.catchUpSeconds ?? null);
+      setAccounts(editingTask?.mcpAccounts ?? {});
       if (editingTask) {
         const parsedSchedule = parseRRuleToScheduleModel(editingTask.rrule);
         setName(editingTask.name);
@@ -339,12 +345,36 @@ export function CreateScheduledTaskDialog({
   // the form never posts an RRULE the server's validate_rrule would 400.
   const scheduleInvalid = scheduleUnsupported || validateSchedule(schedule) !== null;
   const mutationPending = createMutation.isPending || updateMutation.isPending;
+  const attached = Object.keys(accounts);
+  const managed = registryEnabled
+    ? catalog.services.filter((service) => {
+        const access = service.access;
+        return (
+          service.connected &&
+          service.automation_grant &&
+          access?.tools.length &&
+          (service.auth === "bearer" || service.auth === "oauth") &&
+          !access.session_id &&
+          (!access.agent_id || access.agent_id === effectiveAgentId) &&
+          (!access.host_id || access.host_id === hostId) &&
+          (!service.expires_at || service.renewable || service.expires_at * 1000 > Date.now()) &&
+          (!Object.hasOwn(accounts, service.id) ||
+            accounts[service.id] === service.automation_grant)
+        );
+      })
+    : [];
+  const invalidAccounts =
+    attached.length > 0 &&
+    (catalog.loading ||
+      catalog.error ||
+      attached.some((id) => !managed.some((service) => service.id === id)));
   const canSubmit =
     name.trim() !== "" &&
     prompt.trim() !== "" &&
     (selectedAgent !== undefined || (isEdit && !agentChanged)) &&
     !workspaceWithoutHost &&
     !scheduleInvalid &&
+    !invalidAccounts &&
     !mutationPending;
 
   function resetForm() {
@@ -383,6 +413,9 @@ export function CreateScheduledTaskDialog({
         : sandboxMode;
       const input = {
         name: name.trim(),
+        ...(attached.length || Object.keys(editingTask?.mcpAccounts ?? {}).length
+          ? { mcpAccounts: accounts }
+          : {}),
         ...(persistent && projectId !== (editingTask?.projectId ?? null) ? { projectId } : {}),
         ...(persistent && catchUpSeconds !== (editingTask?.catchUpSeconds ?? null)
           ? { catchUpSeconds }
@@ -742,6 +775,52 @@ export function CreateScheduledTaskDialog({
             </div>
           )}
 
+          {(registryEnabled || attached.length > 0) && (
+            <section aria-label="Connector accounts" className="flex flex-col gap-1.5">
+              <h3 className="text-ui font-medium">Connector accounts</h3>
+              <p className="text-sm text-muted-foreground">
+                Selected accounts can use their approved tools while your browser is closed. Review
+                access in Vault before scheduling.
+              </p>
+              {(managed.length > 0 || attached.length > 0 || catalog.error || catalog.loading) &&
+              registryEnabled ? (
+                <McpRegistryPicker
+                  attached={attached}
+                  busy={mutationPending}
+                  catalog={{ ...catalog, services: managed }}
+                  onToggle={(id, enabled) => {
+                    const grant = managed.find((service) => service.id === id)?.automation_grant;
+                    if (enabled && grant && attached.length >= 8) {
+                      setError("Choose up to eight connector accounts.");
+                      return;
+                    }
+                    setAccounts((current) => {
+                      if (enabled && grant) return { ...current, [id]: grant };
+                      return Object.fromEntries(
+                        Object.entries(current).filter(([key]) => key !== id),
+                      );
+                    });
+                    setError(null);
+                  }}
+                />
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  No eligible accounts for this agent and host.
+                </p>
+              )}
+              {invalidAccounts && !catalog.loading && (
+                <p role="alert" className="text-sm text-destructive">
+                  An account changed or became unavailable. Remove it and review access before
+                  saving.
+                </p>
+              )}
+              {!registryEnabled && attached.length > 0 && (
+                <Button type="button" variant="outline" onClick={() => setAccounts({})}>
+                  Remove unavailable accounts
+                </Button>
+              )}
+            </section>
+          )}
           {workspaceWithoutHost && (
             <p
               className="flex items-center gap-1.5 text-sm text-destructive"

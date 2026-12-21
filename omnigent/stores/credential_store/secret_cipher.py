@@ -1,4 +1,5 @@
-"""AWS KMS-backed encryption for integration secrets stored at rest.
+# Modified for Triune.
+"""Backend selection and AWS KMS encryption for integration secrets at rest.
 
 Integration credentials (GitHub App tokens today; MCP connector secrets later)
 are encrypted before they touch the database. Encryption is delegated to AWS
@@ -10,9 +11,8 @@ the KMS *encryption context*, so a ciphertext can only be decrypted by
 presenting the same identity. That is per-user encryption enforced by KMS, not
 by a key the server derives, and there is no global-key path.
 
-A deployment selects the key with ``OMNIGENT_CREDENTIAL_KMS_KEY_ID``; unset ⇒
-the credential store, and every integration built on it, is disabled. There is
-no non-KMS fallback. See ``designs/CREDENTIAL_STORE.md``.
+See ``designs/CREDENTIAL_STORE.md`` for Vault Transit and opt-in local files.
+Local keys are never detected automatically.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ SecretContext = Mapping[str, str]
 CREDENTIAL_KMS_KEY_ENV_VAR = "OMNIGENT_CREDENTIAL_KMS_KEY_ID"
 
 #: Optional explicit backend selector for the credential store's cipher
-#: (``kms`` | ``vault``). Set it to pick a backend per server; its key env var is
+#: (``kms`` | ``vault`` | ``local``). Set it to pick a backend per server; its key env var is
 #: then required. Unset ⇒ the single configured backend is auto-detected, and
 #: configuring more than one without this selector is an error.
 CREDENTIAL_CIPHER_ENV_VAR = "OMNIGENT_CREDENTIAL_CIPHER"
@@ -89,7 +89,8 @@ def build_secret_cipher() -> SecretCipher | None:
     """Construct the credential store's cipher from deployment config, or ``None``.
 
     The backend is configurable per server. Set ``OMNIGENT_CREDENTIAL_CIPHER`` to
-    choose one explicitly (``kms`` or ``vault``); its key env var
+    choose one explicitly. Local key files require an explicit ``local`` selector.
+    For either managed backend (``kms`` or ``vault``), its key env var
     (``OMNIGENT_CREDENTIAL_KMS_KEY_ID`` / ``OMNIGENT_CREDENTIAL_VAULT_KEY``) is then
     required, and a mismatch raises rather than silently disabling the store. When
     the selector is unset, the single configured backend is auto-detected as a
@@ -108,12 +109,16 @@ def build_secret_cipher() -> SecretCipher | None:
     }
 
     selected = os.environ.get(CREDENTIAL_CIPHER_ENV_VAR, "").strip().lower()
+    if selected == "local":
+        from omnigent.stores.credential_store.local_cipher import build_local_secret_cipher
+
+        return build_local_secret_cipher()
     if selected:
         builder = builders.get(selected)
         if builder is None:
             raise ValueError(
                 f"{CREDENTIAL_CIPHER_ENV_VAR}={selected!r} is not a known credential "
-                f"backend; expected one of {sorted(builders)}."
+                f"backend; expected one of {sorted([*builders, 'local'])}."
             )
         cipher = builder()
         if cipher is None:

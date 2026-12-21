@@ -60,6 +60,7 @@ class ScheduledTaskStore(ABC):
         additional_workspace_roots: tuple[str, ...] = (),
         catch_up_seconds: int | None = None,
         project_id: str | None = None,
+        delegation_ref: str | None = None,
     ) -> ScheduledTask:
         """
         Insert a new scheduled task.
@@ -155,6 +156,7 @@ class ScheduledTaskStore(ABC):
         additional_workspace_roots: tuple[str, ...] = _UNSET,
         catch_up_seconds: int | None = _UNSET,
         project_id: str | None = _UNSET,
+        delegation_ref: str | None = _UNSET,
     ) -> ScheduledTask | None:
         """
         Update mutable fields of a task.

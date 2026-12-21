@@ -11,7 +11,7 @@ from fastapi import Request
 
 from omnigent.entities import Conversation
 from omnigent.server.auth import RESERVED_USER_LOCAL, local_single_user_enabled
-from omnigent.server.mcp_access import account_access
+from omnigent.server.mcp_access import account_access, record_usage
 from omnigent.server.mcp_gateway import gateway_backend
 from omnigent.server.mcp_registry import McpRegistry, McpUpstreamError
 from omnigent.server.routes.connections_base import ConnectionError
@@ -44,6 +44,8 @@ async def registry_tools(
         try:
             service = await asyncio.to_thread(registry.service, config.name, user)
             access = await account_access(registry, service, user, conversation)
+            if access:
+                service = access.bind(service)
             definitions = await gateway_backend(registry, request.app.state).list_tools(
                 service, user
             )
@@ -90,9 +92,19 @@ async def execute_registry_tool(
             if tool not in access.tools:
                 raise ConnectionError("Tool is disabled in Settings > Connectors.")
             access.check_target(service, arguments)
-        result = await gateway_backend(registry, request.app.state).call_tool(
-            service, user, tool, arguments
-        )
+            service = access.bind(service)
+        succeeded = False
+        try:
+            result = await gateway_backend(registry, request.app.state).call_tool(
+                service, user, tool, arguments
+            )
+            succeeded = not result.isError
+        finally:
+            if access:
+                try:
+                    await record_usage(registry, service, user, access, tool, succeeded)
+                except Exception:  # noqa: BLE001 — history failure must not conceal a completed call
+                    _logger.warning("MCP usage history unavailable for %s", service.id)
         output = "\n".join(
             getattr(block, "text", None) or block.model_dump_json() for block in result.content
         )

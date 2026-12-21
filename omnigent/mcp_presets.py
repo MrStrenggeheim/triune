@@ -1,5 +1,7 @@
 """Personal endpoint templates. Saving one never contacts the upstream service."""
 
+import hashlib
+import re
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
@@ -29,6 +31,14 @@ class McpPresetInput(BaseModel):
 
 class McpPreset(McpPresetInput):
     name: str
+
+    def service_id(self, user: str, generation: str | None) -> str:
+        identity = "\0".join((user, self.name, self.url))
+        if generation:
+            identity += "\0" + generation
+        digest = hashlib.sha256(identity.encode()).hexdigest()[:16]
+        slug = re.sub("[^a-z0-9]+", "-", self.name.lower())[:12].strip("-")
+        return f"p-{slug or 'mcp'}-{digest}"
 
 
 class McpPresets(BaseModel):

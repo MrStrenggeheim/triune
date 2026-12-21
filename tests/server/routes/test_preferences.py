@@ -22,6 +22,74 @@ from omnigent.stores.orchestration_preference_store.sqlalchemy_store import (
 from omnigent.stores.preference_store.sqlalchemy_store import SqlAlchemyPreferenceStore
 
 
+async def test_vault_owner_workspace_scope_and_concurrent_writes(db_uri, tmp_path, monkeypatch):
+    import asyncio
+    import base64
+
+    from omnigent.db.db_models import workspace_scope
+
+    monkeypatch.setenv("OMNIGENT_LOCAL_SINGLE_USER", "0")
+    store = SqlAlchemyPreferenceStore(db_uri, authority_id="test-authority")
+    artifacts = LocalArtifactStore(str(tmp_path / "artifacts"))
+    app = create_app(
+        SqlAlchemyAgentStore(db_uri),
+        SqlAlchemyFileStore(db_uri),
+        SqlAlchemyConversationStore(db_uri),
+        artifacts,
+        AgentCache(artifact_store=artifacts, cache_dir=tmp_path / "cache"),
+        auth_provider=UnifiedAuthProvider(source="header"),
+        vault_store=store,
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        path = "/v1/vault"
+        alice = {"X-Forwarded-Email": "alice"}
+        bob = {"X-Forwarded-Email": "bob"}
+        assert (await client.get(path)).status_code == 401
+        initial = (await client.get(path, headers=alice)).json()
+        assert initial["revision"] == 0 and initial["envelope"] is None
+        envelope = {
+            "version": 1,
+            "salt": base64.b64encode(os.urandom(16)).decode(),
+            "iv": base64.b64encode(os.urandom(12)).decode(),
+            "ciphertext": base64.b64encode(os.urandom(32000)).decode(),
+        }
+        body = {
+            "scope": initial["scope"],
+            "binding": initial["binding"],
+            "expected_revision": 0,
+            "envelope": envelope,
+        }
+        assert (await client.put(path, json=body)).status_code == 401
+        assert (await client.put(path, json=body, headers=bob)).status_code == 403
+        with workspace_scope(17):
+            assert (await client.put(path, json=body, headers=alice)).status_code == 403
+        assert (
+            await client.put(path, json=body | {"binding": "0" * 64}, headers=alice)
+        ).status_code == 403
+        assert (
+            await client.put(path, json=body, headers=alice | {"Sec-Fetch-Site": "cross-site"})
+        ).status_code == 403
+        for invalid in [{"secret": "private-value"}, {"version": 2}, {"iv": "invalid"}]:
+            response = await client.put(
+                path, json=body | {"envelope": envelope | invalid}, headers=alice
+            )
+            assert response.status_code == 422
+            assert "private-value" not in response.text
+        results = await asyncio.gather(
+            *(client.put(path, json=body, headers=alice) for _ in range(2))
+        )
+        assert sorted(r.status_code for r in results) == [200, 409]
+        saved = await client.get(path, headers=alice)
+        assert "no-store" in saved.headers["cache-control"]
+        assert saved.json() == initial | {"envelope": envelope, "revision": 1}
+        assert (await client.get(path, headers=bob)).json()["envelope"] is None
+        with workspace_scope(17):
+            assert (await client.get(path, headers=alice)).json()["envelope"] is None
+        assert not store.read(user_id="alice").entries
+
+
 @pytest.mark.parametrize("auth_mode", ["keyword", "positional", "disabled"])
 async def test_authenticated_preference_operations(db_uri, tmp_path, monkeypatch, auth_mode):
     monkeypatch.setenv("OMNIGENT_LOCAL_SINGLE_USER", "0")

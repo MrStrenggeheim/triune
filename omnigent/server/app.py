@@ -139,6 +139,7 @@ from omnigent.server.routes.sessions import (
 from omnigent.server.routes.sharing import create_sharing_router
 from omnigent.server.routes.terminal_attach import create_terminal_attach_router
 from omnigent.server.routes.usage import create_usage_router
+from omnigent.server.routes.vault import create_vault_router
 from omnigent.server.runner_session_init import (
     TRANSIENT_REJECTION_STATUSES,
     RunnerSessionInitializer,
@@ -173,6 +174,7 @@ from omnigent.stores.project_store import ProjectStore
 from omnigent.stores.scheduled_task_store import ScheduledTaskStore
 from omnigent.stores.scheduled_task_store.dispatch import ScheduledTaskDispatchStore
 from omnigent.util.event_loop_watchdog import monitor_event_loop
+from omnigent.vault import VaultStore
 
 if TYPE_CHECKING:
     from omnigent.entities import Conversation
@@ -1403,6 +1405,7 @@ def create_app(
     default_agents_seeded: bool = False,
     preference_store: PreferenceStore | None = None,
     mcp_preset_store: McpPresetStore | None = None,
+    vault_store: VaultStore | None = None,
     orchestration_preference_store: OrchestrationPreferenceStore | None = None,
     preference_policy: PreferencePolicy = DEFAULT_PREFERENCE_POLICY,
     scheduled_task_dispatch: ScheduledTaskDispatchHooks | None = None,
@@ -1444,6 +1447,7 @@ def create_app(
         schedule. ``None`` disables the scheduler entirely.
     :param preference_store: Optional shared-preference API; no launcher adoption.
     :param mcp_preset_store: Personal endpoint templates for session MCP configuration.
+    :param vault_store: Owner-scoped, browser-encrypted personal records.
     :param orchestration_preference_store: Optional personal orchestration preference API
         and live admission control, independent of shared preferences.
     :param scheduled_task_dispatch: Claimed-run execution and recovery callbacks;
@@ -3773,6 +3777,11 @@ def create_app(
             create_orchestration_preferences_router(orchestration_preference_store, auth_provider),
             prefix="/v1",
             tags=["preferences"],
+        )
+
+    if vault_store is not None:
+        app.include_router(
+            create_vault_router(vault_store, auth_provider), prefix="/v1", tags=["vault"]
         )
 
     if mcp_preset_store is not None:

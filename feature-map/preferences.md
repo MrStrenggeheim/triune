@@ -336,14 +336,33 @@ observed results, any mocked services, and remaining entry-point gaps.
 ## Customize
 
 Open Settings on a phone and desktop.
-Verify Customize lists Hosts, Harnesses, Connectors and Custom agents in that order.
+Verify Customize lists Hosts, Harnesses, Connectors, Vault and Custom agents in that order.
 Fresh servers enable harness setup and custom agents by default.
 Installing a harness still requires confirmation and account access still requires authorization.
-With `OMNIGENT_FEATURES=-harness_install,-custom_agents_settings_ui`, verify the installer and Custom agents are unavailable while the three other pages remain accessible.
+With `OMNIGENT_FEATURES=-harness_install,-custom_agents_settings_ui`, verify the installer and Custom agents are unavailable while the other pages remain accessible.
+
+## Vault
+
+Open Settings → Customize → Vault on desktop and phone using an isolated test account.
+Use synthetic passwords and API keys only.
+Create a password of at least 15 characters and add a login and an API key.
+Confirm search finds names and usernames without matching secret values or notes.
+Check that a private item stays masked until revealed and hides again after 15 seconds.
+After a minute, revealing or copying requires the vault password again.
+Replace a password and check Recent activity for edits, reveals and copy requests without previous values.
+Lock manually, navigate away and return, then check the five-minute idle lock.
+Use Vault options to change the password and download an encrypted backup.
+Restore the backup with the password used to create it on an account without a vault.
+For an existing vault, verify that restore requires both passwords, explicitly replaces private items and keeps the current password.
+Confirm that the private backup excludes connector accounts.
+Delete an item and confirm its removal after unlocking again.
+Keep screenshots, analytics, traces and logs free of credentials.
 
 ## Connectors
 
 Open Settings → Connectors on desktop or mobile, even on a server without managed services.
+On servers with encrypted account storage, verify a custom HTTPS token is bound to the confirmed destination.
+Check that only approved chats and tools can use it and that revocation stops future calls.
 Open Add and search for an official provider or choose a custom HTTPS MCP server.
 Check that each official provider has its icon beside its name on light and dark backgrounds.
 An unrecognized custom address shows a plug.

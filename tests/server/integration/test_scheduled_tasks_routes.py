@@ -282,6 +282,102 @@ async def test_durable_manual_handoff_and_recovery(auth_client, auth_app, db_uri
     assert len(conversations.list_pending_inputs(conv.id)) == 1
 
 
+@pytest.mark.parametrize("auth_app", ["builtin"], indirect=True)
+async def test_automation_requires_current_owner_account_and_grant(
+    auth_client, auth_app, db_uri, monkeypatch
+):
+    import asyncio
+    from types import SimpleNamespace
+
+    from omnigent.host.frames import CAP_MCP_REGISTRY
+    from omnigent.mcp_selection import MCP_SELECTION_PREFIX
+    from omnigent.server.mcp_access import account_access, automation_grant
+    from omnigent.server.mcp_registry import McpRegistry, McpRegistryConfig
+    from omnigent.server.routes.connections_base import ConnectionError
+    from omnigent.server.scheduled import fire
+    from omnigent.stores.credential_store.sqlalchemy_store import CredentialStore
+    from tests.server.test_credential_store import _FakeCipher
+    from tests.server.test_mcp_registry import service
+
+    owner = "alice@example.com"
+    credentials = CredentialStore(db_uri, _FakeCipher())
+    entry = service()
+    registry = McpRegistry(McpRegistryConfig(services=[entry]), credentials)
+    auth_app.state.mcp_registry = registry
+    host = SimpleNamespace(hello=SimpleNamespace(capabilities=[CAP_MCP_REGISTRY]))
+    monkeypatch.setattr(auth_app.state.host_registry, "get", lambda host_id: host)
+    monkeypatch.setattr(
+        fire,
+        "validate_existing_host_workspace",
+        scheduled_tasks_routes.validate_existing_host_workspace,
+    )
+    metadata = {"grant_id": "1" * 32, "access": {"tools": ["read_ticket"]}}
+    credentials.upsert(
+        owner, entry.provider, secret={"access_token": "synthetic-private"}, metadata=metadata
+    )
+    selected = {entry.id: automation_grant(entry, owner, metadata)}
+    for wrong in ("0" * 64, automation_grant(entry, "someone-else", metadata)):
+        denied = await auth_client.post(
+            "/v1/scheduled-tasks",
+            headers=_headers(),
+            json=_create_body(mcp_accounts={entry.id: wrong}),
+        )
+        assert denied.status_code == 403
+    created = await auth_client.post(
+        "/v1/scheduled-tasks", headers=_headers(), json=_create_body(mcp_accounts=selected)
+    )
+    assert created.status_code == 200, created.text
+    assert created.json()["mcp_accounts"] == selected
+    task_id = created.json()["id"]
+    store = SqlAlchemyScheduledTaskStore(db_uri)
+    task = store.get(task_id)
+    assert "synthetic-private" not in task.delegation_ref
+    assert metadata["grant_id"] not in task.delegation_ref
+    scheduler = auth_app.state.scheduled_task_scheduler
+    path = f"/v1/scheduled-tasks/{task_id}"
+
+    async def launch():
+        assert (await auth_client.post(f"{path}/run", headers=_headers())).status_code == 202
+        await asyncio.gather(*list(scheduler._startups.values()))
+
+    await launch()
+    [run], _ = store.list_runs(task_id)
+    assert run.status == "running", run
+    conv = SqlAlchemyConversationStore(db_uri).get_conversation(run.conversation_id)
+    assert conv.labels[MCP_SELECTION_PREFIX + entry.id] == "1"
+    assert "synthetic-private" not in str(conv.labels)
+    from dataclasses import replace
+
+    from omnigent.server.mcp_access import SCHEDULED_GRANT_PREFIX
+
+    unbound = dict(conv.labels)
+    del unbound[SCHEDULED_GRANT_PREFIX + entry.id]
+    with pytest.raises(ConnectionError):
+        await account_access(registry, entry, owner, replace(conv, labels=unbound))
+    store.update_run(run.id, status="succeeded", finished_at=run.fired_at + 1)
+    credentials.upsert(
+        owner,
+        entry.provider,
+        secret={"access_token": "replacement"},
+        metadata=metadata | {"grant_id": "2" * 32},
+    )
+    with pytest.raises(ConnectionError):
+        await account_access(registry, entry, owner, conv)
+    await launch()
+    runs, _ = store.list_runs(task_id)
+    [rejected] = [row for row in runs if row.status == "failed"]
+    assert rejected.error_code == "connector_access_unavailable"
+    assert rejected.conversation_id is None
+    cleared = await auth_client.patch(path, headers=_headers(), json={"mcp_accounts": {}})
+    assert cleared.status_code == 200 and store.get(task_id).delegation_ref is None
+    store.update(task_id, delegation_ref="future:v2:unknown")
+    assert (
+        await auth_client.patch(path, headers=_headers(), json={"mcp_accounts": {}})
+    ).status_code == 409
+    await launch()
+    assert any(r.error_code == "unsupported_delegation" for r in store.list_runs(task_id)[0])
+
+
 async def test_create_no_workspace_task_persists_null_host_and_workspace(
     auth_client: httpx.AsyncClient, db_uri: str
 ) -> None:

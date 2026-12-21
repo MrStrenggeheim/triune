@@ -12,6 +12,10 @@ export interface ConnectorAccess {
 }
 
 export interface RegistryService {
+  parent_id?: string;
+  bearer_preset?: string;
+  account_url?: string;
+  connected_at?: number | null;
   personal_url?: string;
   id: string;
   title: string;
@@ -21,10 +25,19 @@ export interface RegistryService {
   tools: string[];
   connect_provider: string;
   grant_id?: string | null;
+  automation_grant?: string | null;
   access?: ConnectorAccess;
   resource_label?: string | null;
   renewable?: boolean;
   expires_at?: number | null;
+}
+
+export function connectorSignInUrl(service: RegistryService, returnTo: string) {
+  const search = new URLSearchParams({ return_to: returnTo });
+  if (service.parent_id) search.set("account", service.id);
+  return withBasePath(
+    `/v1/connections/${encodeURIComponent(service.connect_provider)}/connect?${search}`,
+  );
 }
 
 export async function registryRequest<T>(path = "", init?: RequestInit): Promise<T> {
@@ -48,9 +61,7 @@ export function authorizeRegistryService(
   const url =
     service.auth === "databricks"
       ? databricksConnectUrl(workspace!.trim(), returnTo)
-      : withBasePath(
-          `/v1/connections/${encodeURIComponent(service.connect_provider)}/connect?return_to=${encodeURIComponent(returnTo)}`,
-        );
+      : connectorSignInUrl(service, returnTo);
   const popup = window.open("about:blank", "_blank", "popup,width=600,height=720");
   if (!popup) return Promise.reject(new Error("Allow pop-ups to connect this account."));
   // The provider page must not be able to navigate the session window.

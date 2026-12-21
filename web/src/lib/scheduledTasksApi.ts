@@ -33,6 +33,7 @@ export type ScheduledTaskRunStatus =
  * the DB column is `user_id`; it's surfaced here as `ownerUserId`.
  */
 interface ExecutionOptions {
+  mcpAccounts?: Record<string, string>;
   projectId?: string | null;
   catchUpSeconds?: number | null;
   additionalWorkspaceRoots?: string[];
@@ -153,6 +154,7 @@ export interface UpdateScheduledTaskInput extends ExecutionOptions {
 
 /** Wire shape of a task row (snake_case), matching `_to_response`. */
 interface ScheduledTaskWire {
+  mcp_accounts?: Record<string, string> | null;
   project_id?: string | null;
   catch_up_seconds?: number | null;
   additional_workspace_roots?: string[];
@@ -232,6 +234,7 @@ async function readJsonOrThrow<T>(res: Response): Promise<T> {
 
 function executionOptions(input: ExecutionOptions) {
   return {
+    ...(input.mcpAccounts !== undefined ? { mcp_accounts: input.mcpAccounts } : {}),
     ...(input.projectId !== undefined ? { project_id: input.projectId } : {}),
     ...(input.catchUpSeconds !== undefined ? { catch_up_seconds: input.catchUpSeconds } : {}),
     ...(input.additionalWorkspaceRoots !== undefined
@@ -243,6 +246,7 @@ function executionOptions(input: ExecutionOptions) {
 function taskFromWire(wire: ScheduledTaskWire): ScheduledTask {
   return {
     id: wire.id,
+    mcpAccounts: wire.mcp_accounts ?? undefined,
     projectId: wire.project_id,
     catchUpSeconds: wire.catch_up_seconds,
     additionalWorkspaceRoots: wire.additional_workspace_roots,

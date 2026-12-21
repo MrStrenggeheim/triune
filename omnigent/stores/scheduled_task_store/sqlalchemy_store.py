@@ -212,6 +212,7 @@ class SqlAlchemyScheduledTaskStore(ScheduledTaskStore):
         additional_workspace_roots: tuple[str, ...] = (),
         catch_up_seconds: int | None = None,
         project_id: str | None = None,
+        delegation_ref: str | None = None,
     ) -> ScheduledTask:
         """Insert a new scheduled task with a required recurring ``rrule``."""
         created_at = now_epoch()
@@ -234,6 +235,7 @@ class SqlAlchemyScheduledTaskStore(ScheduledTaskStore):
                 workspace=workspace,
                 base_branch=None,
                 project_id=project_id,
+                delegation_ref=delegation_ref,
                 additional_workspace_roots=json.dumps(additional_workspace_roots)
                 if additional_workspace_roots
                 else None,
@@ -356,6 +358,7 @@ class SqlAlchemyScheduledTaskStore(ScheduledTaskStore):
         additional_workspace_roots: tuple[str, ...] = _UNSET,
         catch_up_seconds: int | None = _UNSET,
         project_id: str | None = _UNSET,
+        delegation_ref: str | None = _UNSET,
     ) -> ScheduledTask | None:
         """Update mutable fields.
 
@@ -386,6 +389,9 @@ class SqlAlchemyScheduledTaskStore(ScheduledTaskStore):
             changed = False
             if project_id is not _UNSET and row.project_id != project_id:
                 row.project_id = project_id
+                changed = True
+            if delegation_ref is not _UNSET and row.delegation_ref != delegation_ref:
+                row.delegation_ref = delegation_ref
                 changed = True
             if additional_workspace_roots is not _UNSET:
                 roots = (
