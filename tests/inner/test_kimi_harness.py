@@ -6,6 +6,8 @@ flows with the upstream ``kimi`` subprocess stubbed out (so the suite
 passes on machines without the binary).
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import asyncio
@@ -419,11 +421,12 @@ def test_build_argv_session_resume() -> None:
     assert argv[argv.index("-S") + 1] == "session_deadbeef-1234-5678-9abc-def012345678"
 
 
-def test_build_argv_continue_last_when_no_session_id() -> None:
+def test_build_argv_rejects_unverified_continue_last_when_no_session_id() -> None:
+    from omnigent.harnesses.resume_policy import ResumeUnavailable
+
     ex = KimiExecutor(binary_path="kimi", continue_last_session=True)
-    argv = ex._build_argv(prompt_text="next")
-    assert "-C" in argv
-    assert "-S" not in argv
+    with pytest.raises(ResumeUnavailable, match="HARNESS_KIMI_CONTINUE_LAST"):
+        ex._build_argv(prompt_text="next")
 
 
 def test_build_argv_explicit_session_id_wins_over_continue() -> None:
@@ -670,6 +673,48 @@ def test_run_turn_streams_text_and_emits_turn_complete(monkeypatch: pytest.Monke
         ex._session_home / "plugins" / "managed" / "triune-ui-contract" / "SYSTEM.md"
     ).read_text(encoding="utf-8")
     assert product_prompt.startswith("author startup instructions\n\nTriune UI contract")
+
+
+def test_kimi_cold_history_never_continues_an_unrelated_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: list[tuple[str, ...]] = []
+
+    async def spawn(*args: str, **_kwargs: Any) -> _FakeProcess:
+        sent.append(args)
+        return _FakeProcess(
+            [
+                json.dumps({"role": "assistant", "content": "Done"}),
+                json.dumps(
+                    {"role": "meta", "type": "session.resume_hint", "session_id": "session_a"}
+                ),
+            ],
+            b"",
+            returncode=0,
+        )
+
+    monkeypatch.setattr(kimi_executor, "_create_subprocess_exec", spawn)
+    monkeypatch.setattr(kimi_executor.shutil, "which", lambda _: "/usr/local/bin/kimi")
+    ex = KimiExecutor(binary_path="kimi", continue_last_session=True)
+    messages = [
+        {"role": "assistant", "content": "Inherited"},
+        {"role": "user", "content": "Check", "session_id": "a"},
+    ]
+    asyncio.run(_collect(ex, messages))
+    assert "-S" not in sent[0] and "-C" not in sent[0]
+    assert sent[0][-1].count("Inherited") == sent[0][-1].count("Check") == 1
+    messages.extend(
+        [
+            {"role": "assistant", "content": "Done"},
+            {"role": "user", "content": "Next", "session_id": "a"},
+        ]
+    )
+    asyncio.run(_collect(ex, messages))
+    assert "-S" in sent[1] and sent[1][-1] == "Next"
+    messages[-1]["session_id"] = "b"
+    asyncio.run(_collect(ex, messages))
+    assert "-S" not in sent[2] and "-C" not in sent[2]
+    assert "Inherited" in sent[2][-1]
 
 
 def test_run_turn_uses_session_resume_on_second_turn(monkeypatch: pytest.MonkeyPatch) -> None:

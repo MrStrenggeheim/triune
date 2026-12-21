@@ -14,7 +14,9 @@ Those previously Apache-licensed features retain their original permissions.
 
 ## Verified native resume — 2026-12-21
 
-- Pair saved Codex and Claude transcripts with committed context revisions before reusing them.
+- Apply one resume decision across native, CLI and SDK harnesses.
+- Verify native checkpoints, provider records and history cursors before reuse.
+- Keep fresh terminal imports at user privilege and remove their framing from mirrored messages.
 - Bound history reconstructed for native, CLI and SDK adapters while preserving the original transcript.
 - Exercise stale checkpoints, edited messages, native turns and oversized tool history.
 

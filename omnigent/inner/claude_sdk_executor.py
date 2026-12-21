@@ -57,6 +57,7 @@ from omnigent.harnesses.replay_budget import budget_messages
 from omnigent.inner import _proc
 from omnigent.inner.bundle_skills import ensure_bundle_plugin_manifest
 from omnigent.inner.hook_scripts import subagent_router
+from omnigent.inner.resume import needs_replay
 from omnigent.llms._usage_observer import notify_from_dict as _notify_usage_from_dict
 from omnigent.llms.adapters._content import parse_data_uri as _parse_replay_data_uri
 from omnigent.llms.context_window import get_model_context_window
@@ -3675,8 +3676,9 @@ class ClaudeSDKExecutor(Executor):
             # The live session already holds its tool items; only a fresh one replays them.
             return ClaudeSDKExecutor._extract_trailing_user_content(without_tool_history(messages))
 
-        user_messages = [msg for msg in messages if msg.get("role") == "user"]
-        if len(messages) <= 1 or len(user_messages) <= 1:
+        if not needs_replay("claude-sdk", prior=len(messages) > 1, live=resume_session) or not any(
+            msg.get("role") == "user" for msg in messages
+        ):
             return ClaudeSDKExecutor._extract_latest_user_content(messages)
 
         # Check if the latest user message is multimodal — if so,

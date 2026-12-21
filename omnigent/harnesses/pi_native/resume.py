@@ -33,6 +33,7 @@ it for free from Pi's event semantics.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import os
@@ -46,9 +47,9 @@ from typing import cast
 
 import httpx
 
+from omnigent.harnesses.jsonl_resume import restore_jsonl
 from omnigent.harnesses.replay_budget import budget_history, crossing_calls, latest_snapshot
-from omnigent.host.daemon_launch import error_text
-from omnigent.native.native_terminal import url_component
+from omnigent.harnesses.resume_policy import ResumeUnavailable, fetch_history
 from omnigent.util.json_types import JsonObject as _JsonObject
 
 # Pi session ids are UUIDv7 hex with dashes (e.g.
@@ -675,39 +676,7 @@ async def fetch_all_session_items_for_pi_resume(
     :returns: Flat API item dicts from ``GET /v1/sessions/{id}/items``.
     :raises RuntimeError: If an item page cannot be fetched or parsed.
     """
-    items: list[_JsonObject] = []
-    after: str | None = None
-    while True:
-        params: dict[str, str | int] = {"limit": 1000, "order": "asc"}
-        if after is not None:
-            params["after"] = after
-        resp = await client.get(
-            f"/v1/sessions/{url_component(session_id)}/items",
-            params=params,
-        )
-        if resp.status_code >= 400:
-            raise RuntimeError(
-                f"Failed to fetch history for {session_id!r} "
-                f"({resp.status_code}): {error_text(resp)}"
-            )
-        try:
-            payload = resp.json()
-        except ValueError as exc:
-            raise RuntimeError(
-                f"History fetch for {session_id!r} returned non-JSON body: {exc}"
-            ) from exc
-        data = payload.get("data") if isinstance(payload, dict) else None
-        if not isinstance(data, list):
-            raise RuntimeError(f"History fetch for {session_id!r} returned an invalid item list.")
-        for item in data:
-            if isinstance(item, dict):
-                items.append(item)
-        if not payload.get("has_more"):
-            return items
-        last_id = payload.get("last_id")
-        if not isinstance(last_id, str) or not last_id:
-            raise RuntimeError(f"History fetch for {session_id!r} set has_more without last_id.")
-        after = last_id
+    return await fetch_history(client, session_id)
 
 
 def write_pi_session_records(target: Path, records: list[_JsonObject]) -> None:
@@ -751,11 +720,8 @@ async def ensure_local_pi_resume_session(
     :func:`omnigent.harnesses.codex_native.main._ensure_local_codex_resume_rollout` and
     :func:`omnigent.harnesses.claude_native.main._ensure_local_claude_resume_transcript`.
 
-    An EXISTING local file for the id is left untouched (Pi treats it as
-    append-only runtime state). Returns ``None`` when the synthesized session
-    has no resumable messages (an empty session is pointless to resume — the
-    caller should launch fresh) or when *external_session_id* is unsafe for a
-    filename.
+    Reuse a verified recording, including matching native appends.
+    Never start empty after a failed history fetch or a failed rebuild.
 
     :param client: HTTP client pointed at the Omnigent server.
     :param session_id: Omnigent conversation id, e.g. ``"conv_abc123"``.
@@ -771,24 +737,33 @@ async def ensure_local_pi_resume_session(
         cannot be written.
     """
     if not is_safe_pi_session_id(external_session_id):
-        return None
-    existing = _find_pi_session_file(session_dir, external_session_id)
-    if existing is not None:
-        return existing
+        raise ResumeUnavailable("Invalid Pi session id. Cannot safely restore history.")
     items = await fetch_all_session_items_for_pi_resume(client, session_id)
-    records = pi_session_records_from_session_items(
+    target = pi_resume_session_path(session_dir, external_session_id)
+
+    def build() -> list[_JsonObject]:
+        records = pi_session_records_from_session_items(
+            items,
+            session_id=session_id,
+            external_session_id=external_session_id,
+            cwd=workspace,
+            provider=provider,
+            model=model,
+            context_window=context_window,
+        )
+        if len(records) <= 1:
+            raise ResumeUnavailable("Pi cannot restore any messages from the saved history.")
+        return records
+
+    return await asyncio.to_thread(
+        restore_jsonl,
+        "pi-native",
+        target,
         items,
         session_id=session_id,
         external_session_id=external_session_id,
-        cwd=workspace,
-        provider=provider,
-        model=model,
-        context_window=context_window,
+        workspace=workspace,
+        settings=(_PI_SESSION_VERSION, provider, model, context_window),
+        build=build,
+        write=lambda records: write_pi_session_records(target, records),
     )
-    # records[0] is always the header; a session with only the header has no
-    # turns to resume, so launch fresh instead of resuming an empty session.
-    if len(records) <= 1:
-        return None
-    target = pi_resume_session_path(session_dir, external_session_id)
-    write_pi_session_records(target, records)
-    return target

@@ -9,6 +9,8 @@ store discovery by ``md5(cwd)`` + launch recency, the POST shapes, and the
 cursor-agent path is exercised by the e2e gate, not here.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import asyncio
@@ -1032,6 +1034,40 @@ class TestPreseedResumeState:
         result = fwd.preseed_resume_state(bridge_dir, "/ws", _CHAT_ID_ABSENT, 1_000)
         assert result is False
         assert fwd._read_state(bridge_dir).store_path is None
+
+    @pytest.mark.parametrize("mismatch", [None, "edited", "missing", "extra", "id"])
+    def test_only_preseed_verified_history(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mismatch: str | None
+    ) -> None:
+        monkeypatch.setattr(fwd, "_cursor_chats_root", lambda: tmp_path / "chats")
+        self._seed_chat(tmp_path / "chats", "/ws", _CHAT_ID, rows=3)
+        bridge = tmp_path / "bridge"
+        bridge.mkdir()
+        history: list[dict[str, object]] = [
+            {
+                "type": "message",
+                "response_id": f"cursor:b{i}",
+                "role": "user",
+                "content": f"msg{i}",
+            }
+            for i in range(3)
+        ]
+        if mismatch == "edited":
+            history[1]["content"] = "changed"
+        if mismatch == "id":
+            history[1]["response_id"] = "cursor:other"
+        if mismatch == "missing":
+            history.pop()
+        if mismatch == "extra":
+            history.append(history[-1])
+        assert fwd.preseed_resume_state(
+            bridge,
+            "/ws",
+            _CHAT_ID,
+            1_000,
+            expected_history=history,
+        ) == (mismatch is None)
+        assert fwd._read_state(bridge).last_rowid == (3 if mismatch is None else 0)
 
     def test_writes_store_path_and_current_rowid(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

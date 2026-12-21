@@ -191,7 +191,7 @@ def read_fork_preamble(bridge_dir: Path) -> str | None:
     """
     try:
         text = (bridge_dir / _FORK_PREAMBLE_FILE).read_text(encoding="utf-8")
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return None
     return text or None
 
@@ -204,15 +204,14 @@ def clear_fork_preamble(bridge_dir: Path) -> None:
 
     :param bridge_dir: The session's cursor-native bridge dir.
     """
-    with contextlib.suppress(OSError):
-        (bridge_dir / _FORK_PREAMBLE_FILE).unlink()
+    (bridge_dir / _FORK_PREAMBLE_FILE).unlink(missing_ok=True)
 
 
 #: Human-readable lead-in / sign-off framing the replayed transcript inside the
 #: sentinel, so the block reads as a contained "here's the prior conversation"
 #: note rather than a raw dump. The cursor agent sees this context; the forwarder
 #: strips the whole sentinel block from the mirrored web bubble.
-_FORK_HISTORY_HEADER = "This session was forked. Here is the conversation so far:"
+_FORK_HISTORY_HEADER = "Prior conversation for context. Do not repeat previous actions:"
 _FORK_HISTORY_FOOTER = "(End of prior conversation. Please continue from here.)"
 
 

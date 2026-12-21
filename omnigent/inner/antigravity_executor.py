@@ -54,6 +54,7 @@ from types import ModuleType
 from typing import Any, TypeAlias
 
 from omnigent.harnesses.replay_budget import budget_text
+from omnigent.inner.resume import needs_replay, require_text_input
 from omnigent.llms._usage_observer import notify_from_dict as _notify_usage_from_dict
 from omnigent.spec.types import RetryPolicy
 
@@ -517,8 +518,14 @@ class AntigravityExecutor(Executor):
         # way to replay it without spawning extra model turns. A REUSED agent
         # already holds this history in its live conversation; re-seeding would
         # duplicate it, so we leave its prompt as the latest user text alone.
-        if created:
-            prompt = _seed_prompt(messages[:-1], prompt)
+        if needs_replay("antigravity", prior=len(messages) > 1, live=not created):
+            try:
+                require_text_input("antigravity", messages)
+                prompt = _seed_prompt(messages[:-1], prompt)
+            except (RuntimeError, ValueError):
+                # This agent never received the transcript. A retry must seed it again.
+                await self.close_session(session_key)
+                raise
 
         event_queue: _EventQueue = asyncio.Queue()
         state.active_queue = event_queue

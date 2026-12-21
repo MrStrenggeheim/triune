@@ -36,6 +36,8 @@ Env vars read at construction:
 - ``HARNESS_HERMES_AGENT_NAME`` — agent display name (reserved for future use).
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import asyncio
@@ -61,6 +63,7 @@ from omnigent.inner.executor import (
     ToolSpec,
     TurnComplete,
 )
+from omnigent.inner.resume import HistoryPrefix, check_prompt_argument, cli_prompt
 
 _logger = logging.getLogger(__name__)
 
@@ -267,6 +270,7 @@ class HermesExecutor(Executor):
         self._agent_name = agent_name
         # Per-session state: maps session_key -> hermes_session_id
         self._session_map: dict[str, str] = {}
+        self._prefixes: dict[str, HistoryPrefix] = {}
         # Per-session HERMES_HOME with policy hook config.
         self._hermes_home: Path | None = None
         # Active per-turn subprocess; promoted from a local so the Stop
@@ -357,8 +361,12 @@ class HermesExecutor(Executor):
             len(system_prompt),
         )
 
-        # Extract the latest user message
-        user_text = _extract_last_user_message(messages)
+        session_key = self._session_key(messages)
+        hermes_sid = self._hermes_session_id(session_key)
+        prefix = self._prefixes.get(session_key)
+        if len(messages) > 1 and (prefix is None or not prefix.matches(messages[:-1], exact=True)):
+            hermes_sid = None
+        user_text = cli_prompt("hermes", messages, live=hermes_sid is not None)
         if not user_text:
             # Nothing to respond to — short-circuit
             yield TurnComplete(response=None)
@@ -367,13 +375,10 @@ class HermesExecutor(Executor):
         # Resolve model from config override, then instance default
         model = (config.model if config else None) or self._model
 
-        # Determine session key for this conversation
-        session_key = self._session_key(messages)
-        hermes_sid = self._hermes_session_id(session_key)
-
         # Prefix instructions on the first turn only; --resume prevents re-prefixing.
         if hermes_sid is None and system_prompt:
             user_text = f"{system_prompt}\n\n{user_text}"
+        check_prompt_argument("hermes", user_text)
 
         # Build the command-line arguments
         args = _build_hermes_args(
@@ -386,7 +391,9 @@ class HermesExecutor(Executor):
 
         proc_env = self._build_spawn_env()
 
-        _logger.debug("Hermes subprocess: %s", " ".join(args))
+        # A failed or interrupted subprocess may have changed the provider's history.
+        self._session_map.pop(session_key, None)
+        self._prefixes.pop(session_key, None)
 
         proc: asyncio.subprocess.Process | None = None
         try:
@@ -459,13 +466,14 @@ class HermesExecutor(Executor):
             return
 
         # Store the session_id for subsequent turns
-        parsed_sid = _parse_session_id(stdout)
-        if parsed_sid and not hermes_sid:
-            _logger.debug("Captured Hermes session_id: %s", parsed_sid)
-            self._session_map[session_key] = parsed_sid
-
         # Strip metadata lines to get the clean response
         response_text = _strip_hermes_metadata(stdout)
+        parsed_sid = _parse_session_id(stdout) or hermes_sid
+        if parsed_sid:
+            self._session_map[session_key] = parsed_sid
+            self._prefixes[session_key] = HistoryPrefix.capture(
+                [*messages, {"role": "assistant", "content": response_text}]
+            )
 
         if response_text:
             yield TextChunk(text=response_text)
@@ -525,6 +533,7 @@ class HermesExecutor(Executor):
         via `hermes --resume` outside Omnigent.
         """
         self._session_map.pop(session_key, None)
+        self._prefixes.pop(session_key, None)
         await super().close_session(session_key)
 
     async def interrupt_session(self, session_key: str) -> bool:  # noqa: ARG002
@@ -548,6 +557,7 @@ class HermesExecutor(Executor):
     async def close(self) -> None:
         """Release executor-wide resources."""
         self._session_map.clear()
+        self._prefixes.clear()
         # Best-effort cleanup of the HERMES_HOME subdir only; the parent bridge
         # dir (tool_relay.json, bridge.json) belongs to the runner-hosted relay
         # and is cleaned up on session delete.

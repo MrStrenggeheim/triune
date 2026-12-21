@@ -17,7 +17,9 @@ See [contributor setup](../CONTRIBUTING.md#development-setup) when changing code
 
 ## Native history on restart
 
-Codex and Claude can reuse a saved transcript after Triune verifies its contents against committed history.
+All registered harnesses use the [shared resume decision](../omnigent/harnesses/resume_policy.py) when restoring prior context.
+Triune starts fresh for empty history, reuses verified state and otherwise imports the committed history within the target budget.
+An adapter that cannot recover required context must report why it stopped.
 Uploads and terminal registrations alone do not invalidate a checkpoint.
 An edited earlier message, changed native file or unknown history requires validation or a rebuild.
 The [resume checks](../feature-map/native-harnesses.md#verify-history-restoration) cover the fallback and its size limits.

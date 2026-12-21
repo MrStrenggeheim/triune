@@ -21,9 +21,8 @@ Env vars read at startup (full contract in
 - ``OMNIGENT_KIMI_PATH`` — path to the ``kimi`` binary. Default
   ``"kimi"``. (Legacy ``HARNESS_KIMI_PATH`` still honored, deprecated.)
 - ``HARNESS_KIMI_PLAN`` — truthy → ``--plan`` (read-only plan mode).
-- ``HARNESS_KIMI_CONTINUE_LAST`` — truthy → ``-C`` (continue the
-  previous session for the working directory). Mutually exclusive with
-  an active resume id; the explicit id wins.
+- ``HARNESS_KIMI_CONTINUE_LAST`` — legacy setting. The executor refuses
+  unverified working-directory continuation.
 - ``HARNESS_KIMI_SKILLS_DIRS`` — JSON array of paths, each forwarded
   as ``--skills-dir <path>``.
 - ``HARNESS_KIMI_OS_ENV`` — JSON-encoded :class:`OSEnvSpec`. ``None``
@@ -35,6 +34,8 @@ Provider routing for kimi happens via ``kimi provider add`` / its
 has no per-spawn ``--config-file`` or env-var provider override.
 Omnigent-side provider injection remains a deferred follow-up.
 """
+
+# Modified for Triune.
 
 from __future__ import annotations
 

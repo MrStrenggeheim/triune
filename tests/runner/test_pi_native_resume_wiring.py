@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for pi-native fork/resume wiring in ``omnigent/runner/app.py``.
 
 Covers reading the fork labels into ``_PiNativeLaunchConfig`` and the
@@ -15,6 +16,7 @@ from typing import Any
 import httpx
 import pytest
 
+from omnigent.harnesses.resume_policy import ResumeUnavailable
 from omnigent.runner.app import (
     _pi_native_launch_config,
     _PiNativeLaunchConfig,
@@ -130,16 +132,16 @@ def _items_only_client(items: list[dict[str, Any]]) -> httpx.AsyncClient:
 
 
 @pytest.mark.asyncio
-async def test_resolve_no_client_returns_captured_id(tmp_path: Path) -> None:
+async def test_resolve_no_client_cannot_verify_captured_id(tmp_path: Path) -> None:
     config = _config(workspace=tmp_path, external_session_id=_EXTERNAL_ID)
-    out = await _resolve_pi_resume_session(
-        session_id="conv_1",
-        launch_config=config,
-        session_dir=tmp_path,
-        workspace=tmp_path,
-        server_client=None,
-    )
-    assert out == _EXTERNAL_ID
+    with pytest.raises(ResumeUnavailable, match="server"):
+        await _resolve_pi_resume_session(
+            session_id="conv_1",
+            launch_config=config,
+            session_dir=tmp_path,
+            workspace=tmp_path,
+            server_client=None,
+        )
 
 
 @pytest.mark.asyncio
@@ -272,9 +274,9 @@ async def test_resolve_fork_rebuild_empty_history_returns_none(tmp_path: Path) -
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-34c0cade9637d2"
 )
-async def test_resolve_fresh_session_returns_none(tmp_path: Path) -> None:
+async def test_resolve_history_without_native_id_or_fork_marker(tmp_path: Path) -> None:
     config = _config(workspace=tmp_path)  # no captured id, no fork marker
-    async with _items_only_client([_user_item("ignored")]) as client:
+    async with _items_only_client([_user_item("restore this")]) as client:
         out = await _resolve_pi_resume_session(
             session_id="conv_1",
             launch_config=config,
@@ -282,5 +284,5 @@ async def test_resolve_fresh_session_returns_none(tmp_path: Path) -> None:
             workspace=tmp_path,
             server_client=client,
         )
-    assert out is None
-    assert not list(tmp_path.glob("*.jsonl"))
+    assert out is not None
+    assert "restore this" in next(tmp_path.glob(f"*_{out}.jsonl")).read_text()

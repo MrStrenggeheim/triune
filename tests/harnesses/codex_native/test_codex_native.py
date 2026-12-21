@@ -12365,11 +12365,11 @@ async def test_ensure_local_codex_resume_rollout_uses_unique_atomic_temp_files(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failure", ["server", "transport"])
-async def test_ensure_local_codex_resume_rollout_falls_back_when_server_unavailable(
+async def test_ensure_local_codex_resume_rollout_requests_retry_when_server_unavailable(
     tmp_path: Path,
     failure: str,
 ) -> None:
-    """A transient server failure falls back to a valid local rollout."""
+    """Keep the original rollout until server history can be verified."""
     thread_id = "019e96aa-0be2-7343-8d3b-6f914d60936b"
     codex_home = tmp_path / "codex-home"
     existing = _write_source_rollout(
@@ -12386,17 +12386,17 @@ async def test_ensure_local_codex_resume_rollout_falls_back_when_server_unavaila
 
     transport = httpx.MockTransport(handler)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        rollout = await codex_native._ensure_local_codex_resume_rollout(
-            client,
-            session_id="conv_codex",
-            external_session_id=thread_id,
-            codex_home=codex_home,
-            workspace=(tmp_path / "workspace").resolve(),
-            model_provider="omnigent_databricks",
-            codex_path=None,
-        )
+        with pytest.raises(codex_native._CodexResumeHistoryUnavailableError, match="Retry"):
+            await codex_native._ensure_local_codex_resume_rollout(
+                client,
+                session_id="conv_codex",
+                external_session_id=thread_id,
+                codex_home=codex_home,
+                workspace=(tmp_path / "workspace").resolve(),
+                model_provider="omnigent_databricks",
+                codex_path=None,
+            )
 
-    assert rollout == existing
     assert existing.read_bytes() == before
 
 

@@ -63,6 +63,7 @@ from typing import Any, Protocol, TypeAlias
 
 from omnigent.debug_logging import debug_event
 from omnigent.harnesses.replay_budget import budget_text
+from omnigent.harnesses.resume_policy import reject_resume_flags
 from omnigent.inner import _proc
 from omnigent.inner._acp_omnigent_mcp import OmnigentAcpMcp
 from omnigent.inner.acp_extension import NO_ACP_EXTENSION, AcpExtension
@@ -89,6 +90,7 @@ from omnigent.inner.executor import (
     describe_exception,
 )
 from omnigent.inner.os_env import OSEnvironment, create_os_environment
+from omnigent.inner.resume import needs_replay
 from omnigent.process_logging import current_process_log_path, display_log_path
 
 logger = logging.getLogger(__name__)
@@ -516,6 +518,7 @@ class AcpExecutor(Executor):
 
         # Parsed argv; the first token is the binary we resolve / sandbox.
         self._argv: list[str] = shlex.split(config.command)
+        reject_resume_flags(self._argv[1:])
         if not self._argv:
             raise ValueError("AcpAgentConfig.command is empty")
 
@@ -1899,7 +1902,9 @@ class AcpExecutor(Executor):
         # (after the agent process exits) or a session reset doesn't drop the
         # thread. A ``/model`` switch no longer respawns — it reconfigures the
         # live session (see ``_apply_model_override``) — so it never reaches here.
-        if fresh_session and latest_user_idx is not None and latest_user_idx > 0:
+        if latest_user_idx is not None and needs_replay(
+            "acp", prior=latest_user_idx > 0, live=not fresh_session
+        ):
             history_prefix = self._history_prefix(messages[:latest_user_idx])
             user_text = f"{history_prefix}\n\nuser: {user_text}" if user_text else history_prefix
 

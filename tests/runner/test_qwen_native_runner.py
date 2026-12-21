@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for qwen-native runner-side helpers."""
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ import httpx
 import pytest
 
 from omnigent.harnesses.qwen_native import bridge as qnb
+from omnigent.harnesses.resume_policy import ResumeUnavailable
 from omnigent.runner.app import _build_qwen_fork_recording, _persist_qwen_external_session_id
 
 
@@ -129,12 +131,10 @@ async def test_build_qwen_fork_recording_returns_none_when_no_items(
     )
 
 
-async def test_build_qwen_fork_recording_does_not_clobber_existing(
+async def test_build_qwen_fork_recording_replaces_stale_recording(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # B2: a relaunch (e.g. after a failed external_session_id persist) re-enters
-    # the fork path. If qwen has already built and since appended live, full-
-    # fidelity turns, the rebuild must NOT overwrite them — it resumes as-is.
+    # A local recording alone cannot prove continuity with the clone.
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
     workspace = tmp_path / "ws"
     workspace.mkdir()
@@ -153,13 +153,65 @@ async def test_build_qwen_fork_recording_does_not_clobber_existing(
                     "type": "message",
                     "role": "user",
                     "content": [{"type": "input_text", "text": "rebuilt"}],
-                }
+                },
+                {
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [{"type": "output_text", "text": "ok"}],
+                },
             ]
         ),  # type: ignore[arg-type]
         session_id="conv_fork",
         workspace=str(workspace),
     )
 
-    # Returns the id to resume, and the live recording is untouched.
     assert returned == qsid
-    assert recording.read_text() == sentinel
+    assert "rebuilt" in recording.read_text()
+    assert "LIVE" not in recording.read_text()
+
+
+async def test_qwen_verifies_appends_and_preserves_recording_on_failed_rebuild(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    session_id = "conv_qwen"
+    qsid = qnb.qwen_session_id_for_conversation(session_id)
+    recording = qnb.qwen_session_recording_path(qsid, tmp_path)
+    items = [
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hi"}]},
+        {
+            "type": "message",
+            "role": "assistant",
+            "content": [{"type": "output_text", "text": "hello"}],
+        },
+    ]
+
+    async def restore() -> None:
+        identity = await _build_qwen_fork_recording(
+            _ItemsClient(items),  # type: ignore[arg-type]
+            session_id=session_id,
+            workspace=str(tmp_path),
+        )
+        assert identity == qsid
+
+    await restore()
+    before = recording.stat().st_ino
+    await restore()
+    assert recording.stat().st_ino == before
+    items.extend(items.copy())
+    records = qnb.qwen_session_records_from_session_items(
+        items, qwen_session_id=qsid, cwd=tmp_path
+    )
+    with recording.open("a") as stream:
+        for row in records[2:]:
+            stream.write(json.dumps({**row, "native": True}) + "\n")
+    await restore()
+    assert recording.stat().st_ino == before
+    recording.write_text(recording.read_text().replace("hello", "stale", 1))
+    await restore()
+    assert "stale" not in recording.read_text()
+    original = recording.read_bytes()
+    items[:] = items[:1]
+    with pytest.raises(ResumeUnavailable):
+        await restore()
+    assert recording.read_bytes() == original

@@ -55,6 +55,7 @@ from pathlib import Path
 from typing import Protocol, TypeAlias, TypedDict
 
 from omnigent.harnesses.replay_budget import budget_text
+from omnigent.inner.resume import needs_replay, require_text_input
 from omnigent.llms._usage_observer import notify_from_dict as _notify_usage_from_dict
 from omnigent.util.json_types import JsonObject as _JsonObject
 
@@ -340,7 +341,8 @@ def _build_cursor_prompt(
     # ``pass_history=True`` sub-agent handed a single user message plus assistant
     # / tool context) — not only when multiple *user* messages are present, which
     # would drop that context.
-    if is_first_turn and len(messages) > 1:
+    if needs_replay("cursor", prior=len(messages) > 1, live=not is_first_turn):
+        require_text_input("cursor", messages)
         lines = ["Conversation so far:"]
         for msg in messages:
             role = str(msg.get("role") or "user").replace("_", " ")

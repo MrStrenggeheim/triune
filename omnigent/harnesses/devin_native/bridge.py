@@ -568,15 +568,14 @@ def read_fork_preamble(bridge_dir: Path) -> str | None:
     """
     try:
         text = (bridge_dir / _FORK_PREAMBLE_FILE).read_text(encoding="utf-8")
-    except OSError:
+    except FileNotFoundError:
         return None
     return text or None
 
 
 def clear_fork_preamble(bridge_dir: Path) -> None:
     """Drop the staged preamble once it has been delivered."""
-    with contextlib.suppress(OSError):
-        (bridge_dir / _FORK_PREAMBLE_FILE).unlink()
+    (bridge_dir / _FORK_PREAMBLE_FILE).unlink(missing_ok=True)
 
 
 def _neutralize_fork_sentinels(text: str) -> str:

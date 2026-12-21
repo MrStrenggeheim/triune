@@ -27,6 +27,7 @@ from omnigent.harnesses.pi_native.resume import (
     pi_session_records_from_session_items,
     write_pi_session_records,
 )
+from omnigent.harnesses.resume_policy import ResumeUnavailable
 
 _EXTERNAL_ID = "019efdb8-54c8-7c02-be27-875eb2620635"
 
@@ -722,22 +723,22 @@ async def test_ensure_local_pi_resume_session_empty_returns_none(tmp_path: Path)
 
 
 @pytest.mark.asyncio
-async def test_ensure_local_pi_resume_session_unsafe_id_returns_none(tmp_path: Path) -> None:
+async def test_ensure_local_pi_resume_session_rejects_unsafe_id(tmp_path: Path) -> None:
     async with httpx.AsyncClient(
         base_url="http://server", transport=httpx.MockTransport(_items_handler([_user_item("x")]))
     ) as client:
-        path = await ensure_local_pi_resume_session(
-            client,
-            session_id="conv_abc",
-            external_session_id="../evil",
-            session_dir=tmp_path,
-            workspace=Path("/repo"),
-        )
-    assert path is None
+        with pytest.raises(ResumeUnavailable, match="Invalid Pi"):
+            await ensure_local_pi_resume_session(
+                client,
+                session_id="conv_abc",
+                external_session_id="../evil",
+                session_dir=tmp_path,
+                workspace=Path("/repo"),
+            )
 
 
 @pytest.mark.asyncio
-async def test_ensure_local_pi_resume_session_reuses_existing(
+async def test_unavailable_server_leaves_native_file_untouched(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from omnigent.harnesses.pi_native import bridge
@@ -759,22 +760,92 @@ async def test_ensure_local_pi_resume_session_reuses_existing(
     monkeypatch.setattr("omnigent.inner.terminal._process_alive", lambda _pid: False)
     assert bridge.prune_orphaned_bridge_dirs() == 0
 
-    # The handler would raise if called; reuse must short-circuit the fetch.
-    def boom(_request: httpx.Request) -> httpx.Response:  # pragma: no cover - must not run
-        raise AssertionError("items endpoint must not be hit when a local file exists")
+    def boom(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503)
 
     async with httpx.AsyncClient(
         base_url="http://server", transport=httpx.MockTransport(boom)
     ) as client:
-        path = await ensure_local_pi_resume_session(
-            client,
-            session_id="conv_abc",
-            external_session_id=_EXTERNAL_ID,
-            session_dir=session_dir,
-            workspace=Path("/repo"),
-        )
-    assert path == existing
+        with pytest.raises(ResumeUnavailable, match="503"):
+            await ensure_local_pi_resume_session(
+                client,
+                session_id="conv_abc",
+                external_session_id=_EXTERNAL_ID,
+                session_dir=session_dir,
+                workspace=Path("/repo"),
+            )
     assert existing.read_text(encoding="utf-8") == native_history
+
+
+@pytest.mark.asyncio
+async def test_pi_reuses_verified_native_append_and_rebuilds_earlier_edit(tmp_path: Path) -> None:
+    items = [_user_item("question"), _assistant_item("answer")]
+
+    async def restore() -> Path:
+        async with httpx.AsyncClient(
+            base_url="http://server", transport=httpx.MockTransport(_items_handler(items))
+        ) as client:
+            path = await ensure_local_pi_resume_session(
+                client,
+                session_id="conv_abc",
+                external_session_id=_EXTERNAL_ID,
+                session_dir=tmp_path,
+                workspace=tmp_path,
+            )
+        assert path is not None
+        return path
+
+    path = await restore()
+    before = path.stat().st_ino
+    assert (await restore()).stat().st_ino == before
+    parent = json.loads(path.read_text().splitlines()[-1])["id"]
+    with path.open("a") as stream:
+        for role, text in [("user", "more"), ("assistant", "done")]:
+            entry = {
+                "type": "message",
+                "id": text,
+                "parentId": parent,
+                "message": {"role": role, "content": [{"type": "text", "text": text}]},
+            }
+            stream.write(json.dumps(entry) + "\n")
+            parent = text
+    items.extend([_user_item("more", item_id="u2"), _assistant_item("done", item_id="a2")])
+    assert (await restore()).stat().st_ino == before
+    items[0] = _user_item("corrected")
+    assert "corrected" in (await restore()).read_text()
+    assert "question" not in path.read_text()
+    original = path.read_bytes()
+    items.clear()
+    with pytest.raises(ResumeUnavailable):
+        await restore()
+    assert path.read_bytes() == original
+
+
+@pytest.mark.asyncio
+async def test_pi_retains_local_recording_when_replacement_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = pi_resume_session_path(tmp_path, _EXTERNAL_ID)
+    path.write_text("original\n")
+
+    def fail(_source: Path, _target: Path) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "replace", fail)
+    async with httpx.AsyncClient(
+        base_url="http://server",
+        transport=httpx.MockTransport(_items_handler([_user_item("new")])),
+    ) as client:
+        with pytest.raises(RuntimeError, match="disk full"):
+            await ensure_local_pi_resume_session(
+                client,
+                session_id="conv_abc",
+                external_session_id=_EXTERNAL_ID,
+                session_dir=tmp_path,
+                workspace=tmp_path,
+            )
+    assert path.read_text() == "original\n"
+    assert not list(tmp_path.glob("*.tmp"))
 
 
 @pytest.mark.asyncio

@@ -8,6 +8,8 @@ embeds the pane, in both surfaces). Output is terminal-originated; the embedded
 terminal renders it live and the forwarder mirrors the transcript.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import asyncio
@@ -17,6 +19,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 from omnigent.harnesses.goose_native.bridge import BRIDGE_DIR_ENV_VAR, inject_user_message
+from omnigent.harnesses.terminal_history import deliver
 from omnigent.inner.executor import (
     EnqueuedContent,
     Executor,
@@ -66,7 +69,9 @@ class GooseNativeExecutor(Executor):
             return False
         try:
             async with self._inject_lock:
-                await asyncio.to_thread(inject_user_message, self._bridge_dir, content=text)
+                await asyncio.to_thread(
+                    deliver, inject_user_message, self._bridge_dir, content=text
+                )
         except RuntimeError:
             return False
         return True
@@ -86,7 +91,9 @@ class GooseNativeExecutor(Executor):
             return
         try:
             async with self._inject_lock:
-                await asyncio.to_thread(inject_user_message, self._bridge_dir, content=text)
+                await asyncio.to_thread(
+                    deliver, inject_user_message, self._bridge_dir, content=text
+                )
         except RuntimeError as exc:
             yield ExecutorError(message=describe_exception(exc))
             return

@@ -8,6 +8,8 @@ the ``<subagent_completion_notification>`` bodies are the vendor's real wire
 shape, so the reconstruction is pinned against reality rather than a guess.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import json
@@ -193,6 +195,31 @@ class TestLoadMessageNodes:
 
     def test_missing_db_is_empty(self, tmp_path: Path) -> None:
         assert load_message_nodes(tmp_path / "absent.db", "s1") == []
+
+    def test_resume_requires_exact_unbranched_history(self, tmp_path: Path) -> None:
+        from omnigent.runner.native.text_resume import verified_devin
+
+        db = tmp_path / "sessions.db"
+        history: list[dict[str, object]] = [
+            {"type": "message", "role": "user", "content": "hi"},
+            {"type": "message", "role": "assistant", "content": "yes"},
+        ]
+        with sqlite3.connect(db) as con:
+            con.execute(
+                "CREATE TABLE message_nodes "
+                "(session_id TEXT, node_id INT, parent_node_id INT, chat_message TEXT)"
+            )
+            insert = "INSERT INTO message_nodes VALUES ('s1', ?, ?, ?)"
+            con.execute(insert, (0, None, json.dumps(history[0])))
+            con.execute(insert, (1, 0, json.dumps(history[1])))
+            con.commit()
+            assert verified_devin(db, "s1", history)
+            assert not verified_devin(db, "s2", history)
+            assert not verified_devin(db, "s1", history[:-1])
+            con.execute(insert, (2, 0, json.dumps(history[1])))
+            con.commit()
+            assert not verified_devin(db, "s1", history)
+        con.close()
 
 
 def _node(node_id: int, parent: int | None, role: str, content: str) -> dict[str, object]:

@@ -12,6 +12,8 @@ kimi_executor.KimiExecutor`, which shells ``kimi -p … --output-format
 stream-json`` per turn. This one types into a resident ``kimi`` TUI.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import asyncio
@@ -27,6 +29,7 @@ from omnigent.harnesses.kimi_native.bridge import (
     KimiApprovalPendingError,
     inject_user_message,
 )
+from omnigent.harnesses.terminal_history import deliver
 from omnigent.inner.executor import (
     EnqueuedContent,
     Executor,
@@ -125,6 +128,7 @@ class KimiNativeExecutor(Executor):
         async with self._inject_lock:
             injection = asyncio.create_task(
                 asyncio.to_thread(
+                    deliver,
                     inject_user_message,
                     self._bridge_dir,
                     content=text,

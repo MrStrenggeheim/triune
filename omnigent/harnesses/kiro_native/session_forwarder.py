@@ -6,6 +6,8 @@ into the TUI; this forwarder mirrors Kiro's persisted assistant messages back
 into the Omnigent conversation with ``external_conversation_item`` events.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import asyncio
@@ -21,6 +23,7 @@ from pathlib import Path
 import httpx
 
 from omnigent.harnesses.kiro_native.bridge import write_forwarder_ready
+from omnigent.harnesses.terminal_history import strip_history
 
 _logger = logging.getLogger(__name__)
 
@@ -273,6 +276,8 @@ def parse_kiro_jsonl_line(line: str) -> KiroConversationMessage | None:
     text = _kiro_content_text(data.get("content")).strip()
     if not text:
         return None
+    if role == "user":
+        text = strip_history(text)
     return KiroConversationMessage(message_id=message_id, role=role, text=text)
 
 

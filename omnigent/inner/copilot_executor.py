@@ -68,6 +68,7 @@ from pathlib import Path
 from typing import Any, Protocol, TypeAlias
 
 from omnigent.harnesses.replay_budget import budget_text
+from omnigent.inner.resume import needs_replay, require_text_input
 from omnigent.llms._usage_observer import notify_from_dict as _notify_usage_from_dict
 from omnigent.runtime.mcp_tool_result import decode_mcp_image_result
 from omnigent.util.reasoning_effort import COPILOT_EFFORTS, validate_effort
@@ -228,7 +229,8 @@ def _build_copilot_prompt(messages: list[Message], *, is_first_turn: bool) -> st
 
     :returns: The prompt string (empty when there is nothing to send).
     """
-    if is_first_turn and len(messages) > 1:
+    if needs_replay("copilot", prior=len(messages) > 1, live=not is_first_turn):
+        require_text_input("copilot", messages)
         lines = ["Conversation so far:"]
         for msg in messages:
             role = str(msg.get("role") or "user").replace("_", " ")

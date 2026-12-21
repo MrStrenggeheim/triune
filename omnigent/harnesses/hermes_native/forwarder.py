@@ -52,6 +52,8 @@ deduped against a persisted posted-count (:mod:`omnigent.harnesses.hermes_native
 a supervisor restart never re-wakes the parent for a turn it already reported.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import asyncio
@@ -69,6 +71,7 @@ from pathlib import Path
 import httpx
 
 from omnigent.harnesses.hermes_native import status as hermes_native_status
+from omnigent.harnesses.terminal_history import strip_history
 from omnigent.inner.native_attachments import ATTACHMENT_MARKER_STRIP_PATTERN
 
 _logger = logging.getLogger(__name__)
@@ -566,6 +569,7 @@ def _message_to_items(
     response_id = f"hermes:{msg_id}"
 
     if role == "user":
+        text = strip_history(text)
         if not text:
             return []
         # Hermes injects skill content as a user message — replace with

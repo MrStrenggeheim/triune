@@ -45,12 +45,16 @@ Key differences from the retired transcript-based ``step_to_events`` mapper:
 :func:`map_step_to_events` is the public API; all other symbols are private.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import json
 import logging
 from dataclasses import dataclass
 from typing import Literal, TypedDict
+
+from omnigent.harnesses.terminal_history import strip_history
 
 _logger = logging.getLogger(__name__)
 
@@ -1011,7 +1015,7 @@ def map_step_to_events(
         text = _user_input_text(step.get("userInput"))
         if not text:
             return []
-        return [_user_message_event(text=text)]
+        return [_user_message_event(text=strip_history(text))]
 
     status = step.get("status")
 

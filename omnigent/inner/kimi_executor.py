@@ -41,9 +41,8 @@ Env-var contract (read once at construction by
   ``"/Users/x/.kimi-code/bin/kimi"``. Defaults to ``"kimi"`` looked up
   on ``PATH``. (Legacy ``HARNESS_KIMI_PATH`` still honored, deprecated.)
 - ``HARNESS_KIMI_PLAN``: truthy → ``--plan`` (read-only plan mode).
-- ``HARNESS_KIMI_CONTINUE_LAST``: truthy → ``--continue`` (resume the
-  most recent session for the working directory). Mutually exclusive
-  with ``HARNESS_KIMI_SESSION_ID``; the explicit session id wins.
+- ``HARNESS_KIMI_CONTINUE_LAST``: legacy option. A working directory
+  does not identify a conversation, so an unverified continuation fails.
 - ``HARNESS_KIMI_SKILLS_DIRS``: JSON list of paths forwarded as one
   ``--skills-dir <path>`` per entry. Empty / unset = use kimi's
   default skill discovery (user + project dirs).
@@ -94,6 +93,7 @@ from omnigent.inner.executor import (
     ToolSpec,
     TurnComplete,
 )
+from omnigent.inner.resume import HistoryPrefix, check_prompt_argument, cli_prompt
 from omnigent.llms._usage_observer import notify_from_dict as _notify_usage_from_dict
 from omnigent.runtime.ui_contract import append_ui_contract
 
@@ -427,6 +427,8 @@ class KimiExecutor(Executor):
         # Per-session state: kimi session id captured from the prior turn's
         # ``role:"meta"`` event, fed to ``-S <id>`` on the next turn.
         self._session_id: str | None = None
+        self._session_key: object = None
+        self._prefix: HistoryPrefix | None = None
         # Byte-offset checkpoints into each kimi session's persisted wire log,
         # so a turn only sums the usage records new since the prior turn.
         self._wire_offsets: dict[str, int] = {}
@@ -530,14 +532,13 @@ class KimiExecutor(Executor):
             _logger.warning("Could not apply sandbox for kimi; running unsandboxed: %s", exc)
             return self._binary_path
 
-    def _build_argv(self, *, prompt_text: str) -> list[str]:
+    def _build_argv(self, *, prompt_text: str, rebuilding: bool = False) -> list[str]:
         """Assemble the kimi argv for one turn.
 
         Upstream ``-p <text>`` is the headless print mode (mutually
         exclusive with ``--yolo`` because ``-p`` already auto-approves).
         ``--output-format stream-json`` makes stdout a JSONL transcript.
-        ``-S`` resumes a session; ``-C`` continues the last session for
-        this cwd. The explicit session id wins when both are set.
+        ``-S`` resumes the verified session. Never use cwd-wide ``-C``.
         """
         argv: list[str] = [
             self._binary_path,
@@ -556,8 +557,13 @@ class KimiExecutor(Executor):
 
         if self._session_id:
             argv.extend(["-S", self._session_id])
-        elif self._continue_last_session:
-            argv.append("-C")
+        elif self._continue_last_session and not rebuilding:
+            from omnigent.harnesses.resume_policy import ResumeUnavailable
+
+            raise ResumeUnavailable(
+                "Kimi cannot verify the last session in this working directory. "
+                "Disable HARNESS_KIMI_CONTINUE_LAST and retry the same message."
+            )
 
         # ``-p`` must come last because it consumes a single argument; placing
         # other flags after it would be parsed as part of the prompt.
@@ -752,10 +758,19 @@ class KimiExecutor(Executor):
             )
             return
 
-        prompt_text = _latest_user_text(messages)
+        key = messages[-1].get("session_id") if messages else None
+        if (
+            self._session_key != key
+            or self._prefix is None
+            or (len(messages) > 1 and not self._prefix.matches(messages[:-1], exact=True))
+        ):
+            self._session_id = None
+        prompt_text = cli_prompt("kimi", messages, live=self._session_id is not None)
         if not prompt_text:
             yield TurnComplete(response=None)
             return
+        check_prompt_argument("kimi", prompt_text)
+        argv = self._build_argv(prompt_text=prompt_text, rebuilding=len(messages) > 1)
 
         product_guidance = append_ui_contract(system_prompt or None, "kimi")
         build_kimi_session_home(
@@ -765,7 +780,7 @@ class KimiExecutor(Executor):
             include_hooks=False,
             private_sessions=False,
         )
-        argv = self._build_argv(prompt_text=prompt_text)
+        self._prefix = None
         env = self._build_spawn_env()
         # Resolve argv[0]: the bare binary, or a sandbox launcher wrapping it
         # when the spec's os_env requests confinement (so kimi's in-process
@@ -880,8 +895,14 @@ class KimiExecutor(Executor):
             )
             return
 
+        response = "".join(final_text_parts) if any_text_emitted else None
+        if self._session_id:
+            self._session_key = key
+            self._prefix = HistoryPrefix.capture(
+                [*messages, {"role": "assistant", "content": response or ""}]
+            )
         yield TurnComplete(
-            response="".join(final_text_parts) if any_text_emitted else None,
+            response=response,
             usage=self._collect_turn_usage(turn_start_ms),
         )
 
@@ -894,6 +915,8 @@ class KimiExecutor(Executor):
         resource to release. We just forget the cached session id.
         """
         self._session_id = None
+        self._prefix = None
+        self._session_key = None
 
     async def interrupt_session(self, session_key: str) -> bool:  # noqa: ARG002 — best-effort process terminate
         """Terminate the active kimi process, if any.

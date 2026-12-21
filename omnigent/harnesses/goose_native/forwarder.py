@@ -33,6 +33,8 @@ running/idle badge (id-less); the id-bearing edges here drive only the
 streaming lifecycle of the individual tool-call bubbles.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import asyncio
@@ -48,6 +50,7 @@ from pathlib import Path
 
 import httpx
 
+from omnigent.harnesses.terminal_history import strip_history
 from omnigent.inner.native_attachments import ATTACHMENT_MARKER_STRIP_PATTERN
 from omnigent.native._native_post_delivery import post_external_session_status
 
@@ -348,7 +351,7 @@ def _message_to_items(
     per_msg_id = f"goose:{msg_id}"
 
     if role == "user":
-        text = _ATTACHMENT_MARKER_RE.sub("", _content_text(content_json)).strip()
+        text = _ATTACHMENT_MARKER_RE.sub("", strip_history(_content_text(content_json))).strip()
         if not text:
             return []
         return [
