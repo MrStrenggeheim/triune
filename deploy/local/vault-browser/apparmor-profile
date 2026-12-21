@@ -1,0 +1,7 @@
+abi <abi/4.0>,
+include <tunables/global>
+
+# Chromium uses its own user-namespace sandbox inside the restricted service.
+profile triune-vault-browser /opt/triune-vault-browser/chromium/chrome flags=(unconfined) {
+  userns,
+}

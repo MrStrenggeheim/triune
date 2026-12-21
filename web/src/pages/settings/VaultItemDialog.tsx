@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type MutableRefObject } from "react";
-import { CopyIcon, EyeIcon, EyeOffIcon, Trash2Icon } from "lucide-react";
+import { lazy, Suspense, useEffect, useRef, useState, type MutableRefObject } from "react";
+import { CopyIcon, EyeIcon, EyeOffIcon, LogInIcon, Trash2Icon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -13,8 +13,34 @@ import { Input } from "@/components/ui/input";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 import { Textarea } from "@/components/ui/textarea";
 import { VaultError, type Vault, type VaultEntry } from "@/lib/vault";
+import {
+  startVaultLogin,
+  vaultLoginAvailable,
+  VaultBrowserError,
+  type VaultBrowserSession,
+} from "@/lib/vaultLogin";
 
-type SecretRequest = "reveal" | "copy";
+import { vaultWebsite } from "@/lib/vaultWebsite";
+
+const VaultBrowser = lazy(() => import("./VaultBrowser"));
+type SecretRequest = "reveal" | "copy" | "signIn";
+const activityLabels = {
+  copy: "Copy requested",
+  reveal: "Reveal requested",
+  edit: "Edited",
+  signIn: "Sign-in requested",
+};
+const signInErrors: Record<VaultBrowserError["reason"], string> = {
+  unavailable: "The private browser is unavailable. You can still copy this login manually.",
+  wrong_origin: "The page changed address. Check the exact HTTPS sign-in page before trying again.",
+  unsafe_action: "This form sends the login somewhere unexpected. Sign in manually.",
+  ambiguous: "Vault couldn’t identify a single login form. Sign in manually.",
+  incomplete: "The website requires another step. Sign in manually.",
+  stale: "The page or account changed. Review the saved login before trying again.",
+  not_login: "This page doesn’t look like an existing-account sign-in. Check the saved address.",
+  manual: "Vault couldn’t safely fill this form. Sign in manually.",
+  uncertain: "The site may have received this sign-in. Check before trying again.",
+};
 const timestamp = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 export function VaultItemDialog({
@@ -30,7 +56,7 @@ export function VaultItemDialog({
   onClose: (changed?: boolean) => void;
   onLock: (message: string) => void;
 }) {
-  const [mode, setMode] = useState<"view" | "edit" | "delete">(item ? "view" : "edit");
+  const [mode, setMode] = useState<"view" | "edit" | "delete" | "signIn">(item ? "view" : "edit");
   const [kind, setKind] = useState(item?.kind ?? "login");
   const [pending, setPending] = useState<SecretRequest>();
   const [revealed, setRevealed] = useState(false);
@@ -39,10 +65,33 @@ export function VaultItemDialog({
   const [busy, setBusy] = useState(false);
   const active = useRef(true);
   const visibility = useRef(0);
+  const signIn = useRef<AbortController | null>(null);
+  const [browser, setBrowser] = useState<VaultBrowserSession>();
+  const currentBrowser = useRef<VaultBrowserSession | null>(null);
+  const [waiting, setWaiting] = useState(false);
+  const [available, setAvailable] = useState<boolean>();
+  const [probe, setProbe] = useState(0);
   const login = kind === "login";
   const label = login ? "Password" : "API key";
   const entry =
     item && !vault.locked ? vault.entries().find((row) => row.id === item.id) : undefined;
+  const website = entry?.kind === "login" && entry.username.trim() ? vaultWebsite(entry.url) : null;
+
+  useEffect(() => {
+    if (mode !== "signIn") return;
+    let checking = true;
+    void vaultLoginAvailable().then(
+      (ready) => {
+        if (checking) setAvailable(ready);
+      },
+      () => {
+        if (checking) setAvailable(false);
+      },
+    );
+    return () => {
+      checking = false;
+    };
+  }, [mode, probe]);
 
   useEffect(() => {
     active.current = true;
@@ -54,6 +103,8 @@ export function VaultItemDialog({
     document.addEventListener("visibilitychange", hide);
     return () => {
       active.current = false;
+      signIn.current?.abort();
+      currentBrowser.current?.close();
       window.removeEventListener("blur", hide);
       document.removeEventListener("visibilitychange", hide);
     };
@@ -66,6 +117,7 @@ export function VaultItemDialog({
   }, [revealed]);
 
   function changeMode(next: typeof mode) {
+    setAvailable(undefined);
     setRevealed(false);
     setPending(undefined);
     setNotice("");
@@ -96,6 +148,8 @@ export function VaultItemDialog({
 
   function requestSecret(request: SecretRequest, passphrase?: string) {
     if (!entry || vault.locked) return;
+    const websiteUse = request === "signIn";
+    if (websiteUse && (!website || mode !== "signIn" || !available)) return;
     setRevealed(false);
     if (!passphrase && Date.now() - verifiedAt.current >= 60_000) {
       setError("");
@@ -126,6 +180,41 @@ export function VaultItemDialog({
       }
       if (request === "reveal") {
         setRevealed(true);
+      }
+      if (websiteUse && website) {
+        const controller = new AbortController();
+        signIn.current = controller;
+        setWaiting(true);
+        try {
+          const result = await startVaultLogin(
+            {
+              url: website.href,
+              origin: website.origin,
+              ...vault.loginBinding(),
+              username: entry.username,
+              password: entry.secret,
+              submit: true,
+            },
+            controller.signal,
+          );
+          if (!active.current || vault.locked || controller.signal.aborted) {
+            result.close();
+            return;
+          }
+          currentBrowser.current = result;
+          setBrowser(result);
+        } catch (reason) {
+          if (active.current && !controller.signal.aborted) {
+            setError(
+              reason instanceof VaultBrowserError
+                ? signInErrors[reason.reason]
+                : signInErrors.uncertain,
+            );
+          }
+        } finally {
+          signIn.current = null;
+          setWaiting(false);
+        }
       }
     });
   }
@@ -211,15 +300,51 @@ export function VaultItemDialog({
     });
   }
 
-  const heading = pending
-    ? "Verify your password"
-    : mode === "delete"
-      ? "Delete item?"
-      : mode === "view"
-        ? entry?.name
-        : entry
-          ? "Edit item"
-          : "Add item";
+  if (browser && website) {
+    return (
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+      >
+        <DialogContent
+          showCloseButton={false}
+          className="flex h-[92dvh] w-[96vw] max-w-[96vw] flex-col gap-3 p-3 sm:max-w-6xl"
+        >
+          <DialogHeader className="flex-row items-center justify-between gap-2">
+            <div className="min-w-0">
+              <DialogTitle>Private browser</DialogTitle>
+              <DialogDescription>
+                Isolated on your VPS. Closing ends this session.
+              </DialogDescription>
+            </div>
+            <Button type="button" className="shrink-0" variant="outline" onClick={() => onClose()}>
+              Close browser
+            </Button>
+          </DialogHeader>
+          <Suspense fallback={<p role="status">Opening browser…</p>}>
+            <VaultBrowser session={browser} origin={website.origin} />
+          </Suspense>
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
+  const heading =
+    mode === "signIn"
+      ? available === false
+        ? "Website sign-in unavailable"
+        : "Sign in to this website?"
+      : pending
+        ? "Verify your password"
+        : mode === "delete"
+          ? "Delete item?"
+          : mode === "view"
+            ? entry?.name
+            : entry
+              ? "Edit item"
+              : "Add item";
   return (
     <Dialog
       open
@@ -237,15 +362,40 @@ export function VaultItemDialog({
         <DialogHeader>
           <DialogTitle className="pr-6 wrap-anywhere">{heading}</DialogTitle>
           <DialogDescription>
-            {pending
-              ? "Enter your vault password to continue."
-              : mode === "delete"
-                ? `Remove ${entry?.name} and its history from Vault? Existing backups will keep their copies.`
-                : mode === "view"
-                  ? `${login ? "Login" : "API key"} · Updated ${timestamp.format(entry?.updatedAt)}`
-                  : "Private items aren’t shared with agents."}
+            {mode === "signIn"
+              ? "If you approve, Triune sends this username and password to an isolated browser on your VPS for one sign-in. Chats and agents won’t receive access."
+              : pending
+                ? "Enter your vault password to continue."
+                : mode === "delete"
+                  ? `Remove ${entry?.name} and its history from Vault? Existing backups will keep their copies.`
+                  : mode === "view"
+                    ? `${login ? "Login" : "API key"} · Updated ${timestamp.format(entry?.updatedAt)}`
+                    : "Private items aren’t shared with agents."}
           </DialogDescription>
         </DialogHeader>
+        {mode === "signIn" && entry && website && (
+          <dl className="space-y-3">
+            <div>
+              <dt className="text-xs text-muted-foreground">Website</dt>
+              <dd dir="ltr" className="font-medium wrap-anywhere">
+                {website.origin}
+                <span className="font-normal text-muted-foreground">{website.pathname}</span>
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Account</dt>
+              <dd className="wrap-anywhere">
+                <bdi>{entry.username}</bdi>
+              </dd>
+            </div>
+          </dl>
+        )}
+        {mode === "signIn" && available && (
+          <p className="text-muted-foreground">
+            You can continue here after submission. The private browser closes after one minute of
+            inactivity or five minutes total.
+          </p>
+        )}
         {pending ? (
           <form
             className="space-y-4"
@@ -277,10 +427,68 @@ export function VaultItemDialog({
                 Cancel
               </Button>
               <Button type="submit" loading={busy}>
-                {pending === "copy" ? "Verify and copy" : "Verify and reveal"}
+                {pending === "signIn"
+                  ? "Verify and sign in"
+                  : pending === "copy"
+                    ? "Verify and copy"
+                    : "Verify and reveal"}
               </Button>
             </DialogFooter>
           </form>
+        ) : mode === "signIn" && available === false ? (
+          <>
+            <p className="text-muted-foreground">
+              The private browser is unavailable on this server. You can still copy this login
+              manually.
+            </p>
+            <DialogFooter>
+              <Button variant="outline" type="button" onClick={() => changeMode("view")}>
+                Cancel
+              </Button>
+
+              <Button
+                type="button"
+                onClick={() => {
+                  setAvailable(undefined);
+                  setProbe((current) => current + 1);
+                }}
+              >
+                Check again
+              </Button>
+            </DialogFooter>
+          </>
+        ) : mode === "signIn" && waiting ? (
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                signIn.current?.abort();
+                changeMode("view");
+              }}
+            >
+              Cancel request
+            </Button>
+          </DialogFooter>
+        ) : mode === "signIn" ? (
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => changeMode("view")}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={!website || !available}
+              loading={busy}
+              onClick={() => requestSecret("signIn")}
+            >
+              {available ? "Sign in once" : "Checking browser…"}
+            </Button>
+          </DialogFooter>
         ) : mode === "edit" ? (
           <form
             className="space-y-4"
@@ -326,7 +534,7 @@ export function VaultItemDialog({
                   type="url"
                   maxLength={2048}
                   defaultValue={entry?.url}
-                  placeholder="https://example.com"
+                  placeholder={login ? "https://example.com/login" : "https://example.com"}
                 />
               </label>
               {login && (
@@ -420,6 +628,11 @@ export function VaultItemDialog({
                   </div>
                 )}
                 {secretRow(entry.secret, label)}
+                {login && !website && (
+                  <p className="text-xs text-muted-foreground">
+                    To sign in here, add a username and an exact HTTPS page on port 443.
+                  </p>
+                )}
                 {entry.notes && (
                   <div>
                     <p className="text-xs text-muted-foreground">Notes</p>
@@ -429,17 +642,18 @@ export function VaultItemDialog({
                 <details className="border-t border-border pt-3">
                   <summary className="cursor-pointer">Recent activity</summary>
                   {entry.usage.length ? (
-                    entry.usage.map(({ action, at }) => (
+                    entry.usage.map(({ action, at, site }) => (
                       <p
                         key={`${at}-${action}`}
                         className="mt-2 flex flex-wrap justify-between gap-2 text-xs"
                       >
                         <span>
-                          {action === "edit"
-                            ? "Edited"
-                            : action === "copy"
-                              ? "Copy requested"
-                              : "Reveal requested"}
+                          {activityLabels[action]}
+                          {site && (
+                            <bdi dir="ltr" className="block text-muted-foreground wrap-anywhere">
+                              {site}
+                            </bdi>
+                          )}
                         </span>
                         <time className="text-muted-foreground">{timestamp.format(at)}</time>
                       </p>
@@ -449,13 +663,23 @@ export function VaultItemDialog({
                   )}
                 </details>
               </div>
-              <div className="flex justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button variant="ghost" disabled={busy} onClick={() => changeMode("delete")}>
                   <Trash2Icon aria-hidden /> Delete
                 </Button>
-                <Button variant="secondary" disabled={busy} onClick={() => changeMode("edit")}>
+                <Button
+                  className="ml-auto"
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() => changeMode("edit")}
+                >
                   Edit
                 </Button>
+                {website && (
+                  <Button disabled={busy} onClick={() => changeMode("signIn")}>
+                    <LogInIcon aria-hidden /> Sign in
+                  </Button>
+                )}
               </div>
             </>
           )

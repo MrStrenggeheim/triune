@@ -358,6 +358,22 @@ Confirm that the private backup excludes connector accounts.
 Delete an item and confirm its removal after unlocking again.
 Keep screenshots, analytics, traces and logs free of credentials.
 
+### Website sign-in
+
+Save a disposable login with the full HTTPS sign-in page, including its path on port 443.
+Open the login, choose Sign in and verify the account and destination before approving.
+Cancel once and verify that no credentials are sent.
+Check that a saved API key or a login without a valid website never offers sign-in.
+After a minute, verify again with the vault password.
+Only approve sending the login to the isolated VPS browser for the displayed account and page.
+Check the result in the private browser.
+Use manual sign-in for sites that require JavaScript, a one-time code field or another password form.
+A submission cannot establish whether a website accepted the login.
+Click Close browser to end the session.
+When the server cannot provide an isolated browser, confirm that manual copy stays available and no credentials leave Vault.
+Inspect Recent activity for the encrypted sign-in request and destination.
+Website sign-in grants no chat, agent or scheduled task access.
+
 ## Connectors
 
 Open Settings → Connectors on desktop or mobile, even on a server without managed services.

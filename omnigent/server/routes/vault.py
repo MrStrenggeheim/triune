@@ -11,11 +11,13 @@ from omnigent.server.preference_requests import read_preference_payload, run_pre
 from omnigent.server.routes._auth_helpers import require_user
 from omnigent.server.routes._content_type import require_json_content_type
 from omnigent.server.routes._origin import require_trusted_origin
+from omnigent.server.routes.vault_browser import create_vault_browser_router
 from omnigent.vault import MAX_VAULT_REQUEST, VaultSnapshot, VaultStore, VaultWrite
 
 
 def create_vault_router(store: VaultStore, auth_provider: AuthProvider | None) -> APIRouter:
     router = APIRouter(prefix="/vault")
+    router.include_router(create_vault_browser_router(store, auth_provider))
 
     def owner(request: Request, response: Response) -> str | None:
         if request.headers.get("sec-fetch-site") in {"cross-site", "same-site"}:

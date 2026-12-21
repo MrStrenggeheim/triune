@@ -1,6 +1,7 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import { z } from "zod";
 import { authenticatedFetch } from "./identity";
+import { vaultWebsite } from "./vaultWebsite";
 
 const errors = {
   unavailable: "Vault storage is unavailable. Check your connection and account.",
@@ -21,7 +22,7 @@ export class VaultError extends Error {
 }
 
 const secret = z.string().min(1).max(16_384);
-const usageAction = z.enum(["reveal", "copy", "edit"]);
+const usageAction = z.enum(["reveal", "copy", "edit", "signIn"]);
 const timestamp = z.int().nonnegative();
 const draft = z.strictObject({
   kind: z.enum(["login", "apiKey"]),
@@ -34,7 +35,11 @@ const draft = z.strictObject({
 const entry = draft.extend({
   id: z.uuid(),
   updatedAt: timestamp,
-  usage: z.array(z.strictObject({ action: usageAction, at: timestamp })).max(20),
+  usage: z
+    .array(
+      z.strictObject({ action: usageAction, at: timestamp, site: z.string().max(2048).optional() }),
+    )
+    .max(20),
 });
 const contents = z
   .array(entry)
@@ -247,6 +252,11 @@ export class Vault {
     return JSON.stringify(this.#record);
   }
 
+  loginBinding(): { binding: string; revision: number } {
+    this.#requireKey();
+    return { binding: this.#record.binding, revision: this.#record.revision };
+  }
+
   async verify(passphrase: string): Promise<void> {
     this.#requireKey();
     const record = this.#record;
@@ -341,11 +351,18 @@ export class Vault {
     await this.#commit(retained);
   }
 
-  async recordUse(id: string, action: "reveal" | "copy"): Promise<void> {
+  async recordUse(id: string, action: "reveal" | "copy" | "signIn"): Promise<void> {
     const rows = this.entries();
     const row = rows.find((item) => item.id === id);
     if (!row) throw new VaultError("rejected");
-    row.usage = [{ action, at: Date.now() }, ...row.usage].slice(0, 20);
+    const websiteUse = action === "signIn";
+    if (websiteUse && (row.kind !== "login" || !row.username.trim() || !vaultWebsite(row.url))) {
+      throw new VaultError("rejected");
+    }
+    row.usage = [
+      { action, at: Date.now(), ...(websiteUse ? { site: row.url } : {}) },
+      ...row.usage,
+    ].slice(0, 20);
     await this.#commit(rows);
   }
 }

@@ -1,0 +1,17 @@
+[Unit]
+Description=Triune preview private browser handoff
+Requires=triune-vault-browser-network.service
+After=triune-vault-browser-network.service
+
+[Socket]
+ListenStream=/run/triune-browser/preview.sock
+SocketUser=agent
+SocketMode=0600
+DirectoryMode=0755
+Accept=yes
+MaxConnections=1
+Backlog=1
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

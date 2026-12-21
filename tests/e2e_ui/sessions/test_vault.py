@@ -1,5 +1,6 @@
 """Use the real browser cipher against a disposable, encrypted-only test store."""
 
+import base64
 import json
 import os
 from pathlib import Path
@@ -20,11 +21,53 @@ def vault_server(tmp_path, built_spa):
 def test_vault_items(
     page: Page, vault_server: str, tmp_path: Path, width: int, scheme: str
 ) -> None:
-    live_server = vault_server
+    live_server = vault_server.replace("http://", "https://")
     password = "test vault password only"
     replacement = "replacement password only"
     synthetic = "test-secret-for-vault-ui"
     requests = []
+    operations: list[str] = []
+    # Only the disposable browser channel is simulated. The vault and its
+    # encrypted activity records go through the real API and SQLite store.
+    sample = page.context.new_page()
+    sample.set_viewport_size({"width": 1280, "height": 800})
+    sample.set_content(
+        "<main style='font:24px system-ui;margin:60px'><h1>Example workspace</h1>"
+        "<p>Disposable page for testing private browser controls.</p></main>"
+    )
+    pixels = base64.b64encode(sample.screenshot(type="jpeg")).decode()
+    sample.close()
+
+    def private_channel(socket):
+        def handle(raw):
+            message = json.loads(raw)
+            operation = message["op"]
+            operations.append(operation)
+            if operation == "start":
+                assert message["url"] == "https://example.test/work/sign-in"
+                assert message["origin"] == "https://example.test"
+                assert "username" not in message and "password" not in message
+                socket.send(json.dumps({"ok": True, "ready": True}))
+                return
+            if operation == "submit":
+                assert operations == ["start", "submit"]
+                assert message["username"] == "demo@example.test"
+                assert message["password"] == synthetic
+            if operation == "close":
+                return
+            socket.send(
+                json.dumps(
+                    {
+                        "ok": True,
+                        "origin": "https://example.test",
+                        "width": 1280,
+                        "height": 800,
+                        "image": "data:image/jpeg;base64," + pixels,
+                    }
+                )
+            )
+
+        socket.on_message(handle)
 
     def capture(name: str) -> None:
         if directory := os.environ.get("E2E_SCREENSHOT_DIR"):
@@ -34,6 +77,15 @@ def test_vault_items(
 
     page.set_viewport_size({"width": width, "height": 900})
     page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+    # Simulate the HTTPS ingress with this test's server as its only upstream.
+    page.route(
+        live_server + "/**",
+        lambda route: route.fulfill(
+            response=route.fetch(url=route.request.url.replace(live_server, vault_server, 1))
+        ),
+    )
+    page.route("**/v1/vault/browser", lambda route: route.fulfill(json={"available": True}))
+    page.route_web_socket("**/v1/vault/browser", private_channel)
     page.on("request", lambda req: requests.append((req.url, req.post_data_buffer or b"")))
     page.add_init_script(
         """Object.defineProperty(navigator, "clipboard", {
@@ -66,7 +118,7 @@ def test_vault_items(
         field("Name").fill(name)
         if kind == "Login":
             field("Username or email").fill("demo@example.test")
-            field("Website (optional)").fill("https://example.test")
+            field("Website (optional)").fill("https://example.test/work/sign-in")
         field("Password" if kind == "Login" else "API key").fill(synthetic)
         field("Notes (optional)").fill("test-note")
         button("Save item").click()
@@ -81,6 +133,35 @@ def test_vault_items(
     page.get_by_text("Demo workspace", exact=True).click()
     expect(page.get_by_text(synthetic, exact=True)).to_have_count(0)
     capture("detail")
+    button("Sign in").click()
+    approval = page.get_by_role("dialog")
+    expect(approval).to_contain_text("https://example.test/work/sign-in")
+    expect(approval).to_contain_text("demo@example.test")
+    expect(approval).to_contain_text("isolated browser on your VPS")
+    expect(approval).not_to_contain_text(synthetic)
+    expect(button("Sign in once")).to_be_enabled()
+    capture("sign-in")
+    button("Cancel").click()
+    expect(button("Sign in")).to_be_visible()
+    assert not operations
+    button("Sign in").click()
+    button("Sign in once").click()
+    expect(button("Private website")).to_be_visible()
+    capture("browser")
+    button("Private website").click(position={"x": 15, "y": 15})
+    button("Scroll down").click()
+    field("Text for selected field").fill("demo")
+    button("Type").click()
+    button("Enter").click()
+    expect(button("Private website")).to_be_enabled()
+    button("Close browser").click()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    page.get_by_text("Demo workspace", exact=True).click()
+    page.get_by_text("Recent activity", exact=True).click()
+    expect(page.get_by_text("Sign-in requested", exact=False)).to_contain_text(
+        "https://example.test/work/sign-in"
+    )
+    page.get_by_text("Recent activity", exact=True).click()
     button("Reveal Password").click()
     expect(page.get_by_text(synthetic, exact=True)).to_be_visible()
     page.evaluate("window.dispatchEvent(new Event('blur'))")
@@ -102,7 +183,7 @@ def test_vault_items(
     with page.expect_download() as downloaded:
         page.get_by_role("menuitem", name="Download encrypted backup").click()
     backup = downloaded.value.path().read_bytes()
-    assert json.loads(backup) == page.request.get(live_server + "/v1/vault").json()
+    assert json.loads(backup) == page.request.get(vault_server + "/v1/vault").json()
     button("Vault options").click()
     page.get_by_role("menuitem", name="Change vault password").click()
     field("Current password").fill(password)
@@ -113,6 +194,7 @@ def test_vault_items(
     field("Vault password").fill(replacement)
     button("Unlock").click()
     page.get_by_text("Example project", exact=True).click()
+    expect(button("Sign in")).to_have_count(0)
     button("Delete").click()
     button("Delete item").click()
     expect(page.get_by_role("dialog")).to_have_count(0)

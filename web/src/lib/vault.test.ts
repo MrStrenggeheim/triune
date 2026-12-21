@@ -79,22 +79,26 @@ it("keeps all private fields local, stores only usage metadata, and locks access
   await vault.save({ ...item, secret: "replacement synthetic" }, original.id);
   await vault.recordUse(original.id, "copy");
   await vault.recordUse(original.id, "reveal");
+  await vault.recordUse(original.id, "signIn");
+  expect(vault.loginBinding()).toEqual({ binding: server.binding, revision: server.revision });
   const backup = vault.backup();
   const writes = fetchVault.mock.calls
     .filter(([, init]) => init.method === "PUT")
     .map(([, init]) => init.body);
   expect(new Set(writes.map((raw) => JSON.parse(raw).envelope.iv)).size).toBe(writes.length);
-  for (const text of [pass, ...Object.values(item), "replacement synthetic", "reveal"]) {
+  for (const text of [pass, ...Object.values(item), "replacement synthetic", "reveal", "signIn"]) {
     expect([backup, ...writes].join("")).not.toContain(text);
   }
   vault.lock();
   expect(() => vault.entries()).toThrow(VaultError);
   expect(() => vault.backup()).toThrow(VaultError);
+  expect(() => vault.loginBinding()).toThrow(VaultError);
   await expect(vault.save(item)).rejects.toMatchObject({ code: "locked" });
   const unlocked = await unlockVault(pass);
   const [restored] = unlocked.entries();
   expect(restored.secret).toBe("replacement synthetic");
-  expect(restored.usage.map((use) => use.action)).toEqual(["reveal", "copy", "edit"]);
+  expect(restored.usage.map((use) => use.action)).toEqual(["signIn", "reveal", "copy", "edit"]);
+  expect(restored.usage[0].site).toBe(item.url);
   expect(JSON.stringify(restored)).not.toContain(item.secret);
   await unlocked.remove(restored.id);
   expect((await unlockVault(pass)).entries()).toEqual([]);
@@ -104,6 +108,9 @@ it("requires the password, detects tampering, rotates keys and restores only to 
   await expect(createVault("1234567890123🌍")).rejects.toMatchObject({ code: "invalid" });
   const vault = await createVault(pass);
   await vault.save({ ...item, kind: "apiKey" });
+  await expect(vault.recordUse(vault.entries()[0].id, "signIn")).rejects.toMatchObject({
+    code: "rejected",
+  });
   const backup = vault.backup();
   await expect(vault.verify(next)).rejects.toMatchObject({ code: "invalid" });
   await vault.changePassword(pass, next);

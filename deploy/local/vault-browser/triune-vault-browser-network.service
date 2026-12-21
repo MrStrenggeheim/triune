@@ -1,0 +1,9 @@
+[Unit]
+Description=Constrain outbound connections for the Triune preview browser
+After=nftables.service
+Before=triune-vault-browser.socket
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/nft -f /etc/triune-vault-browser.nft
+RemainAfterExit=yes
