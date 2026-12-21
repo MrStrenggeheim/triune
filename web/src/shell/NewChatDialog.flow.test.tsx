@@ -998,6 +998,7 @@ describe("NewChatLandingScreen create flow", () => {
         project,
         false,
         expect.any(Function),
+        undefined,
       ),
     );
   });
@@ -1107,6 +1108,7 @@ describe("NewChatLandingScreen create flow", () => {
         undefined,
         false,
         expect.any(Function),
+        undefined,
       ),
     );
     expect(resolveCreate).toBeTypeOf("function");
@@ -1155,6 +1157,7 @@ describe("NewChatLandingScreen create flow", () => {
         undefined,
         false,
         expect.any(Function),
+        undefined,
       ),
     );
   });
@@ -1367,6 +1370,7 @@ describe("NewChatLandingScreen create flow", () => {
         undefined,
         false,
         expect.any(Function),
+        undefined,
       ),
     );
 

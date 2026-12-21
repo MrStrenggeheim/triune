@@ -374,7 +374,8 @@ describe("ForkSessionDialog", () => {
 
     await waitFor(() => expect(submit).toHaveAttribute("aria-busy", "true"));
     expect(submit).toBeDisabled();
-    expect(screen.getByRole("status", { name: "Loading" })).toBeInTheDocument();
+    expect(submit.querySelector('svg[aria-hidden="true"]')).toBeVisible();
+    expect(submit).toHaveAccessibleName("Clone");
 
     settle({ id: "conv_fork" } as Fork);
     await waitFor(() => expect(navigateMock).toHaveBeenCalledWith("/c/conv_fork"));

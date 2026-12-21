@@ -2904,7 +2904,9 @@ describe("NewChatLandingScreen cached picker preview", () => {
     expect(screen.queryByText(/Sonnet 4.6/)).toBeNull();
     expect(screen.getByRole("status", { name: "Loading working directory" })).toBeVisible();
     expect(screen.getByRole("status", { name: "Loading permissions" })).toBeVisible();
-    expect(screen.queryByTestId("new-chat-landing-workspace-chip")).toBeNull();
+    const workspace = screen.getByTestId("new-chat-landing-workspace-chip");
+    expect(workspace).toBeDisabled();
+    expect(workspace).not.toHaveAccessibleName(/corey|repo/);
     expect(screen.queryByTestId("new-chat-landing-permission-chip")).toBeNull();
   });
 
@@ -3034,7 +3036,7 @@ describe("NewChatLandingScreen cached picker preview", () => {
       expect(screen.queryByRole("status", { name: "Loading working directory" })).toBeNull();
       expect(screen.getByTestId("new-chat-landing-workspace-chip")).toBeEnabled();
       expect(screen.getByTestId("new-chat-landing-workspace-chip")).toHaveAccessibleName(
-        "Working directory: Not selected",
+        "Select workspace: This machine:Choose path",
       );
       expect(screen.getByTestId("new-chat-landing-submit")).toBeDisabled();
       expect(readNewChatWorkspaceCache(getNewChatPickerCacheKey(""))).toBeNull();
@@ -3212,12 +3214,9 @@ describe("Run on this machine (desktop host enrollment)", () => {
     renderLanding();
     await clickRunOnThisMachine();
 
-    const chip = screen.getByTestId("new-chat-landing-host-chip");
-    await waitFor(() => expect(chip).toHaveAccessibleName("Host: Connecting…, Offline"));
-    expect(chip.className).toContain("after:animate-pulse");
-    expect(chip.className).toContain("after:content-['Connecting…']");
-
-    await openHostMenu();
+    const workspace = screen.getByTestId("new-chat-landing-workspace-chip");
+    await waitFor(() => expect(workspace).toHaveAccessibleName(/^Select workspace: Connecting…:/));
+    fireEvent.pointerDown(screen.getByTestId("new-chat-landing-host-chip"), { button: 0 });
     const item = await screen.findByTestId("new-chat-landing-run-on-this-machine");
     expect(item).toHaveAttribute("data-disabled");
     expect(screen.getByTestId("new-chat-landing-use-this-machine")).toHaveTextContent(
@@ -3336,12 +3335,12 @@ describe("NewChatLandingScreen", () => {
       mockHosts([host("online", 1), host("offline", 2), host("offline", 3)]);
       renderLanding({ managed_sandboxes_enabled: managedSandboxesEnabled });
 
-      const chip = screen.getByTestId("new-chat-landing-host-chip");
-      await waitFor(() => expect(chip).toHaveAccessibleName("Host: machine-2, Offline"));
+      const workspace = screen.getByTestId("new-chat-landing-workspace-chip");
+      await waitFor(() => expect(workspace).toHaveAccessibleName(/machine-2/));
       const input = screen.getByTestId("new-chat-landing-input");
       fireEvent.change(input, { target: { value: "Work on this repository" } });
       expect(screen.getByTestId("new-chat-landing-workspace-chip")).toHaveAccessibleName(
-        "Working directory: /work/repo",
+        "Select workspace: machine-2:/work/repo",
       );
       expect(screen.getByTestId("new-chat-landing-submit")).toBeDisabled();
       fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
@@ -3349,7 +3348,8 @@ describe("NewChatLandingScreen", () => {
       expect(authenticatedFetchMock).not.toHaveBeenCalled();
       expect(localStorage.getItem("omnigent:last-host-choice")).toBe("host_2");
 
-      fireEvent.pointerDown(chip, { button: 0 });
+      openWorkspacePicker();
+      fireEvent.pointerDown(screen.getByTestId("new-chat-landing-host-chip"), { button: 0 });
       expect(screen.getByTestId("new-chat-landing-host-host_2")).toHaveAttribute(
         "data-active",
         "true",
@@ -3378,8 +3378,8 @@ describe("NewChatLandingScreen", () => {
     ]);
     renderLanding();
 
+    openWorkspacePicker();
     const chip = screen.getByTestId("new-chat-landing-host-chip");
-    await waitFor(() => expect(chip).toHaveAccessibleName(/, Online$/));
     fireEvent.pointerDown(chip, { button: 0 });
     const toggle = screen.getByRole("menuitem", { name: "Offline hosts (12)" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
@@ -3412,7 +3412,8 @@ describe("NewChatLandingScreen", () => {
       within(screen.getByRole("group", { name: "Offline hosts" })).getAllByRole("menuitem"),
     ).toHaveLength(5);
     fireEvent.click(screen.getByTestId("new-chat-landing-host-host_1"));
-    fireEvent.pointerDown(chip, { button: 0 });
+    openWorkspacePicker();
+    fireEvent.pointerDown(screen.getByTestId("new-chat-landing-host-chip"), { button: 0 });
     expect(screen.getByRole("menuitem", { name: "Offline hosts (12)" })).toHaveAttribute(
       "aria-expanded",
       "false",
@@ -3496,8 +3497,8 @@ describe("NewChatLandingScreen", () => {
       mockHosts([host("online", 2), host("online", 1)]);
       fireEvent.change(input, { target: { value: "Continue on the same host" } });
       expect(submit).toBeEnabled();
-      expect(screen.getByTestId("new-chat-landing-host-chip")).toHaveAccessibleName(
-        "Host: machine-1, Online",
+      expect(screen.getByTestId("new-chat-landing-workspace-chip")).toHaveAccessibleName(
+        "Select workspace: machine-1:/Users/corey/repo",
       );
     },
   );
@@ -3652,109 +3653,40 @@ describe("NewChatLandingScreen", () => {
     );
     expect(landingContent?.firstElementChild).toHaveClass("flex-1", "md:flex-none");
     expect(composerSurface.firstElementChild).toBe(composer.closest("form"));
-    expect(workspaceControls).toContainElement(workspace);
+    expect(actions).toContainElement(workspace);
     expect(actions).toContainElement(workspaceControls);
     expect(composerSurface.querySelector(".composer-workspace-surface")).toBeNull();
     expect(composerSurface).toHaveClass("gap-0", "max-md:w-[calc(100%-1rem)]");
-    expect(workspace).toHaveClass("h-8", "md:h-7", "gap-1", "px-1", "text-xs", "leading-4");
+    expect(workspace).toHaveAccessibleName("Select workspace: This machine:/Users/corey/repo");
     expect(composer).not.toHaveClass("min-h-[105px]");
     expect(composer).toHaveClass("md:min-h-[105px]");
     expect(composer).toContainElement(actions);
-    expect(actions).toHaveClass("justify-between", "gap-2", "px-3", "pt-1", "pb-2");
-    expect(actions).not.toHaveClass("mt-2");
     const attach = screen.getByTestId("new-chat-landing-attach");
-    const hostChip = screen.getByTestId("new-chat-landing-host-chip");
+    expect(screen.queryByTestId("new-chat-landing-host-chip")).toBeNull();
     const permission = screen.getByTestId("new-chat-landing-permission-chip");
     const harness = screen.getByTestId("new-chat-landing-agent-select");
     const voice = screen.getByRole("button", { name: "Voice dictation" });
     const submit = screen.getByTestId("new-chat-landing-submit");
-    expect(attach).toHaveClass("size-8", "md:size-7");
-    expect(hostChip).toHaveClass(
-      "h-8",
-      "gap-0.5",
-      "rounded-lg",
-      "bg-transparent",
-      "w-11",
-      "pl-1",
-      "pr-2",
-      "md:h-7",
-    );
-    expect(hostChip).toHaveClass("justify-center");
-    expect(hostChip).toHaveAccessibleName("Host: This machine, Online");
-    expect(hostChip).not.toHaveAttribute("title");
-    expect(permission).toHaveClass(
-      "h-8",
-      "w-auto",
-      "justify-center",
-      "rounded-lg",
-      "bg-transparent",
-      "px-2",
-      "md:h-7",
-      "gap-1",
-    );
-    expect(permission.querySelectorAll("svg")[0]).toHaveClass("size-3");
-    expect(permission.querySelectorAll("svg")[1]).toHaveClass("size-4");
-    expect(permission.querySelector("span")).toHaveClass("truncate", "text-ui");
-    expect(permission.querySelector("span")).not.toHaveClass("hidden");
-    expect(screen.queryByTestId("new-chat-landing-branch-chip")).toBeNull();
-    expect(harness).toHaveClass(
-      "min-h-8",
-      "min-w-0",
-      "w-auto",
-      "max-w-full",
-      "gap-1",
-      "rounded-lg",
-      "px-2",
-      "py-0",
-      "text-[13px]",
-      "leading-5",
-      "md:min-h-7",
-    );
-    expect(harness).not.toHaveClass("pr-0");
-    expect(voice).toHaveClass("size-8", "md:size-7");
-    expect(submit).toHaveClass("size-8", "md:size-7");
+    expect(workspace).toHaveAttribute("aria-haspopup", "dialog");
     const leftControls = screen.getByTestId("new-chat-landing-left-controls");
     const rightControls = screen.getByTestId("new-chat-landing-right-controls");
     const card = screen.getByTestId("new-chat-landing-composer");
-    expect(screen.getByTestId("new-chat-landing-input").parentElement?.parentElement).toBe(card);
-    expect(actions.parentElement).toBe(card);
-    const [widthProbe, ...groups] = Array.from(actions.children);
-    expect(widthProbe).toHaveClass("h-0");
-    expect(groups).toEqual([leftControls, rightControls]);
-    expect(actions).toHaveClass("flex-nowrap");
-    expect(leftControls).toHaveClass("min-w-0", "flex-none", "gap-1", "overflow-visible");
-    expect(leftControls).not.toHaveClass("overflow-hidden", "shrink-0", "absolute");
-    expect(rightControls).toHaveClass("flex", "shrink-0", "items-center", "gap-1");
-    expect(rightControls).toHaveClass("ml-auto", "max-w-full");
-    expect(rightControls).not.toHaveClass("flex-1");
-    for (const control of [attach, hostChip, permission]) {
+    expect(card).toContainElement(screen.getByTestId("new-chat-landing-input"));
+    expect(actions).toContainElement(leftControls);
+    expect(actions).toContainElement(rightControls);
+    for (const control of [attach, voice, workspace, permission]) {
       expect(leftControls).toContainElement(control);
     }
-    for (const control of [harness, voice, submit]) {
+    for (const control of [harness, submit]) {
       expect(rightControls).toContainElement(control);
     }
-    const orderedControls = [attach, hostChip, workspace, permission, harness, voice, submit];
+    const orderedControls = [attach, voice, workspace, permission, harness, submit];
     for (const [index, control] of orderedControls.entries()) {
       const nextControl = orderedControls[index + 1];
       if (nextControl) {
         expect(control.compareDocumentPosition(nextControl)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
       }
     }
-    // The tooltip-trigger wrapper keeps the truncation chain flowing (flex +
-    // min-w-0); the rounded shell sits outside it.
-    const harnessTooltipWrapper = harness.parentElement;
-    expect(harness).toHaveClass("min-w-0", "w-auto");
-    expect(harnessTooltipWrapper).toHaveClass("flex", "min-w-0");
-    const harnessShell = harnessTooltipWrapper?.parentElement;
-    expect(harnessShell).toHaveClass("min-w-0", "items-center", "rounded-lg");
-    expect(harnessShell).not.toHaveClass("flex-1", "md:flex-none");
-    expect(screen.getByTestId("new-chat-landing-attach-icon")).toHaveClass("size-4");
-    expect(screen.getByTestId("new-chat-landing-attach-icon")).toHaveAttribute(
-      "data-icon-size",
-      "16",
-    );
-    expect(screen.getByTestId("new-chat-landing-host-status")).toHaveClass("size-2");
-    expect(screen.getByTestId("new-chat-landing-host-icon")).toHaveClass("size-4");
     expect(screen.queryByTestId("new-chat-landing-footer")).toBeNull();
     expect(composerSurface).toContainElement(composer);
     expect(composerSurface).not.toContainElement(notices);
@@ -4931,21 +4863,15 @@ describe("NewChatLandingScreen", () => {
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent);
     renderLanding();
 
-    const hostTrigger = screen.getByTestId("new-chat-landing-host-chip");
-    const workspaceTrigger = screen.getByTestId("new-chat-landing-workspace-chip");
-    expect(hostTrigger).toHaveAccessibleName(`Host: ${label}, Online`);
-    expect(workspaceTrigger).toHaveAccessibleName("Working directory: /Users/corey/repo");
-    expect(hostTrigger).not.toHaveAttribute("title");
-    expect(within(hostTrigger).getByTestId("new-chat-landing-host-status")).toHaveClass(
-      "bg-success",
-    );
-    expect(within(hostTrigger).getByTestId("new-chat-landing-host-icon")).toBeTruthy();
-    expect(within(workspaceTrigger).getByText("repo")).toHaveClass("truncate");
+    const workspace = screen.getByTestId("new-chat-landing-workspace-chip");
+    expect(workspace).toHaveAccessibleName(`Select workspace: ${label}:/Users/corey/repo`);
+    expect(workspace).not.toHaveAttribute("title");
+    expect(within(workspace).getByText("repo")).toHaveClass("truncate");
     expect(screen.queryByTestId("new-chat-landing-branch-chip")).toBeNull();
-    fireEvent.focus(hostTrigger);
-    expect(await screen.findByTestId("new-chat-landing-host-tooltip")).toHaveTextContent(
-      `Host: ${label}`,
-    );
+    fireEvent.focus(workspace);
+    const tooltip = await screen.findByRole("tooltip");
+    expect(tooltip).toHaveTextContent(`${label} · Connected`);
+    expect(tooltip).toHaveTextContent("/Users/corey/repo");
   });
 
   it("keeps placeholder worktrees from relabeling the selected directory", async () => {
@@ -5540,12 +5466,11 @@ describe("NewChatLandingScreen", () => {
       expect(screen.getByRole("tooltip")).toBeVisible();
       expect(authenticatedFetchMock).not.toHaveBeenCalled();
 
-      fireEvent.click(screen.getByTestId("new-chat-landing-workspace-chip"));
-      fireEvent.click(screen.getByTestId("new-chat-landing-workspace-open-folder"));
+      openWorkspacePicker();
       const pathInput = screen.getByTestId("workspace-picker-path-input");
       fireEvent.change(pathInput, { target: { value: "/work/repo" } });
       fireEvent.keyDown(pathInput, { key: "Enter" });
-      fireEvent.click(screen.getByTestId("workspace-picker-select"));
+      await applyWorkspacePicker();
       await waitFor(() => expect(submit).toBeEnabled());
       expect(screen.queryByText(reason)).not.toBeInTheDocument();
       expect(trigger).toHaveAttribute("tabindex", "-1");
