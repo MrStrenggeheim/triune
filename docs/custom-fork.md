@@ -138,9 +138,9 @@ An interrupted published stage requires operator review before another activatio
 For locally built releases, after health checks and session recovery succeed, the updater prints the owner question to its journal and atomically records a pending decision under `~/apps/omnigent/publication-decisions/<release-id>.json`.
 A replay for the same build preserves its recorded decision.
 For builds installed from GitHub, the same success hook writes a separate receipt under `~/apps/omnigent/published-activations/<release-id>.json` and reports the exact tag as already published in the journal and status command.
-Read the current question with `omni-custom status` or `omni-custom publication-status`.
-Ask the owner whether to publish that exact ID and commit to `MrStrenggeheim/triune`.
-Use the ID from the question even if another activation occurs before the owner answers.
+Leave decisions pending until the owner explicitly requests publication or decline.
+Do not prompt the owner when a release activates or a session starts.
+On request, use `omni-custom publication-status` to verify the exact release ID and commit for `MrStrenggeheim/triune`.
 
 | Owner decision | Maintainer command |
 | --- | --- |
