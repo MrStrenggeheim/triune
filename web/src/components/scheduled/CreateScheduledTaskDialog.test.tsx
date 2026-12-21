@@ -1,4 +1,6 @@
+// Modified for Triune.
 import { testAgent } from "@/test/agentFixtures";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 // Tests for the manual create dialog: submit stays disabled until the required
 // fields are filled, the workspace-without-host pairing rule surfaces inline,
 // and a valid submit calls the create mutation with the RRULE built from the
@@ -25,6 +27,16 @@ import { CapabilitiesProvider } from "@/lib/CapabilitiesContext";
 import { SERVER_INFO_OFFLINE_FALLBACK } from "@/lib/bootCapabilities";
 
 vi.mock("@/hooks/useAvailableAgents", () => ({ useAvailableAgents: vi.fn() }));
+vi.mock("@/lib/projectsApi", () => ({
+  listProjects: async () => [
+    {
+      id: "p1",
+      name: "One",
+      config: { agent_id: "ag_claude_native", host_id: "host_1", workspace: "/one" },
+    },
+    { id: "p2", name: "Two", config: { agent_id: "ag_1", host_id: "host_1", workspace: "/two" } },
+  ],
+}));
 // useHostModelOptions is consumed by the ModelEffortFields sub-form (model
 // dropdown source). Returning no data makes it fall back to the static Claude
 // alias list, which is what a no-host-pinned scheduled task uses anyway.
@@ -264,6 +276,52 @@ describe("agent picker readiness (needs-setup badges)", () => {
     const picker = screen.getByTestId("agent-picker-stub");
     expect(picker).toHaveAttribute("data-harness-entries", "claude-native-ui,jcode,grok");
     expect(picker).toHaveAttribute("data-agent-entries", "polly");
+  });
+});
+
+it("follows project defaults until a manual pick and saves one catch-up window", async () => {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <CapabilitiesProvider
+        info={{ ...SERVER_INFO_OFFLINE_FALLBACK, features: { automations_v2: true } }}
+      >
+        <CreateScheduledTaskDialog
+          open
+          onOpenChange={vi.fn()}
+          initialName="Build"
+          initialPrompt="Review"
+        />
+      </CapabilitiesProvider>
+    </QueryClientProvider>,
+  );
+  const project = await screen.findByLabelText("Project (optional)");
+  async function pick(trigger: HTMLElement, name: string) {
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    fireEvent.click(await screen.findByRole("option", { name }));
+  }
+  const missed = screen.getByLabelText("After downtime");
+  expect(missed).toHaveTextContent("Skip missed runs");
+  await pick(project, "One");
+  expect(screen.getByTestId("agent-picker-stub")).toHaveAttribute(
+    "data-effective",
+    "ag_claude_native",
+  );
+  expect(screen.getByTestId("task-workspace-browse")).toHaveTextContent("/one");
+  await pick(project, "Two");
+  expect(screen.getByTestId("task-workspace-browse")).toHaveTextContent("/two");
+  await pick(project, "No project");
+  expect(screen.queryByTestId("task-workspace-browse")).toBeNull();
+  fireEvent.click(screen.getByTestId("pick-agent-polly"));
+  await pick(project, "One");
+  await pick(missed, "Run once if less than an hour late");
+  fireEvent.click(screen.getByTestId("create-scheduled-task-submit"));
+  await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+  expect(mutateAsync.mock.calls[0][0]).toMatchObject({
+    agentId: "ag_1",
+    projectId: "p1",
+    hostId: "host_1",
+    workspace: "/one",
+    catchUpSeconds: 3600,
   });
 });
 

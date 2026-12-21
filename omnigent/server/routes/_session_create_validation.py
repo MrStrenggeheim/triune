@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Shared validation for creating session-like conversations.
 
 The interactive session route and scheduled tasks both persist values that
@@ -479,6 +480,72 @@ async def validate_existing_host_workspace(
         spec_cwd=spec_cwd,
         host_name=host_name,
     )
+
+
+async def validate_additional_workspace_roots(
+    roots: list[str],
+    *,
+    user_id: str | None,
+    host_id: str | None,
+    workspace: str | None,
+    agent: Any,
+    agent_cache: AgentCache | None,
+    host_store: Any | None,
+    host_registry: Any | None,
+    harness: str | None,
+) -> list[str]:
+    """Apply the primary workspace's host and agent checks to each explicit root."""
+    if not roots:
+        return []
+    if not host_id or not workspace or len(roots) > 9:
+        raise OmnigentError(
+            "Choose a connected host, primary workspace and up to nine additional directories.",
+            code=ErrorCode.INVALID_INPUT,
+        )
+    if harness not in {"claude-native", "codex-native"}:
+        raise OmnigentError(
+            "Additional workspace directories require native Claude Code or Codex.",
+            code=ErrorCode.INVALID_INPUT,
+        )
+    canonical: list[str] = []
+    for path in roots:
+        root = await validate_existing_host_workspace(
+            user_id=user_id,
+            host_id=host_id,
+            workspace=path,
+            agent=agent,
+            agent_cache=agent_cache,
+            host_store=host_store,
+            host_registry=host_registry,
+        )
+        if root == workspace or root in canonical:
+            raise OmnigentError(
+                "Workspace directories must be distinct.", code=ErrorCode.INVALID_INPUT
+            )
+        canonical.append(root)
+    return canonical
+
+
+def workspace_launch_args(args: list[str] | None, roots: list[str]) -> list[str] | None:
+    """Keep pass-through options independent of the validated directory list."""
+    if not roots:
+        return args
+    from omnigent.server.routes._sessions.helpers import _validate_terminal_launch_args
+
+    if any(
+        arg in {"--", "--add-dir", "--cd", "-C"} or arg.startswith(("--add-dir=", "--cd=", "-C"))
+        for arg in args or ()
+    ):
+        raise OmnigentError(
+            "Use the workspace fields instead of directory launch arguments.",
+            code=ErrorCode.INVALID_INPUT,
+        )
+    try:
+        return _validate_terminal_launch_args(
+            [*(args or []), *(arg for root in roots for arg in ("--add-dir", root))]
+        )
+    except ValueError as exc:
+        raise OmnigentError(str(exc), code=ErrorCode.INVALID_INPUT) from exc
 
 
 async def validate_uploaded_bundle_host_workspace(

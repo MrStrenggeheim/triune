@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Session creation refuses unavailable harnesses before persisting a child."""
 
 import json
@@ -10,6 +11,47 @@ from fastapi import FastAPI
 from tests.server.helpers import build_agent_bundle, create_test_agent
 
 pytestmark = pytest.mark.asyncio
+
+
+@pytest.mark.parametrize("harness", ["codex-native", "claude-native", "jcode"])
+async def test_connected_session_validates_extra_roots_before_persisting(
+    client, app, db_uri, monkeypatch, harness
+):
+    from unittest.mock import AsyncMock
+
+    from omnigent.server.routes import _session_create_validation as validation
+    from omnigent.server.routes._sessions import orchestration
+    from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+
+    agent = await create_test_agent(client)
+    host_id = "a" * 32
+    app.state.host_store = None
+    monkeypatch.setattr(
+        orchestration, "_validate_session_workspace", AsyncMock(return_value="/primary")
+    )
+    validate = AsyncMock(side_effect=["/canonical/extra", "/primary"])
+    monkeypatch.setattr(validation, "validate_existing_host_workspace", validate)
+    body = {
+        "agent_id": agent["id"],
+        "host_id": host_id,
+        "workspace": "/primary",
+        "harness_override": harness,
+        "additional_workspace_roots": ["/alias"],
+    }
+    response = await client.post("/v1/sessions", json=body)
+    if harness == "jcode":
+        assert response.status_code == 400, response.text
+        validate.assert_not_called()
+        return
+    assert response.status_code == 201, response.text
+    conv = SqlAlchemyConversationStore(db_uri).get_conversation(response.json()["id"])
+    assert conv.workspace == "/primary"
+    assert conv.terminal_launch_args[-2:] == ["--add-dir", "/canonical/extra"]
+    assert validate.await_args.kwargs["host_id"] == host_id
+    assert validate.await_args.kwargs["workspace"] == "/alias"
+    duplicate = await client.post("/v1/sessions", json=body)
+    assert duplicate.status_code == 400
+    assert "distinct" in duplicate.text
 
 
 @pytest.mark.parametrize("bundle", [False, True])

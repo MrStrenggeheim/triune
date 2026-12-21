@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Database scheduler contracts against the real store, without hosts or sandboxes."""
 
 from __future__ import annotations
@@ -58,6 +59,74 @@ async def _drain(scheduler: PersistentTaskScheduler) -> None:
     if scheduler._recovery is not None:
         await scheduler._recovery
     await asyncio.gather(*list(scheduler._startups.values()))
+
+
+@pytest.mark.parametrize("window,status", [(None, "skipped"), (3600, "failed")])
+async def test_missed_window_skips_stale_but_custom_window_attempts_once(store, window, status):
+    from omnigent.server.scheduled.fire import FireDeps, build_dispatch_hooks
+
+    task = _task(store, catch_up_seconds=window)
+    clock = FakeClock(task.next_run_at + 1800)
+    deps = FireDeps(store, None, None, None, None, None)
+    hooks = build_dispatch_hooks(deps, poll_seconds=30)
+    scheduler = PersistentTaskScheduler(store, hooks.on_fire, hooks.on_expired, now=clock.now)
+    await scheduler.poll_once()
+    await _drain(scheduler)
+    await scheduler.poll_once()
+    await _drain(scheduler)
+    [run], _ = store.list_runs(task.id)
+    assert run.status == status
+    assert (run.error_code == "missed_window") == (window is None)
+    assert store.get(task.id).next_run_at == task.next_run_at + 3600
+
+
+async def test_two_manual_replicas_and_scheduled_overlap(store, db_uri):
+    task = _task(store)
+    clock = FakeClock(task.next_run_at - 1)
+    fired = []
+
+    async def execute(task, lease):
+        fired.append(lease.run.id)
+        await lease.finish("running")
+
+    first, second = [
+        PersistentTaskScheduler(replica, execute, AsyncMock(), now=clock.now, skip_overlap=True)
+        for replica in (store, SqlAlchemyScheduledTaskStore(db_uri))
+    ]
+    assert all(await asyncio.gather(first.run_now(task, "one"), second.run_now(task, "one")))
+    await _drain(first)
+    await _drain(second)
+    assert len(fired) == 1
+    assert store.get(task.id).next_run_at == task.next_run_at
+    assert not await first.run_now(store.get(task.id), "different")
+    clock.advance(2)
+    await second.poll_once()
+    await _drain(second)
+    runs, _ = store.list_runs(task.id)
+    assert [(r.status, r.error_code) for r in runs] == [("skipped", "overlap"), ("running", None)]
+    assert store.get(task.id).next_run_at > clock.now()
+    store.update_run(fired[0], status="succeeded", finished_at=int(clock.now()))
+    assert await second.run_now(store.get(task.id), "one")
+    await _drain(second)
+    assert len(fired) == 1
+
+
+async def test_attached_completion_wins_over_startup_and_recovery(store):
+    task = _task(store)
+    now = task.next_run_at
+    run = store.claim_scheduled_run(
+        task, now=now, next_run_at=now + 3600, host_id=None, lease_seconds=60
+    )
+    conv_id = uuid.uuid4().hex
+    lease = StartupLease(store, run, now=lambda: now, lease_seconds=60)
+    await lease.attach_session(conv_id)
+    active = store.get_running_run_by_conversation(conv_id)
+    assert active.id == run.id and active.status == "starting"
+    store.update_run(active.id, status="succeeded", finished_at=now)
+    with pytest.raises(StartupLeaseLost):
+        await lease.finish("running")
+    assert store.list_expired_starting_runs(now + 100) == []
+    assert store.list_runs(task.id)[0][0].status == "succeeded"
 
 
 @pytest.mark.skipif(

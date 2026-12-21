@@ -1,7 +1,9 @@
+// Modified for Triune.
 // Dialog for creating or editing a scheduled task. Reuses the existing agent,
 // host, and workspace pickers where the backend can persist those fields.
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { FolderOpenIcon, TriangleAlertIcon } from "lucide-react";
 import {
   Dialog,
@@ -29,7 +31,10 @@ import { AgentHarnessPicker } from "@/shell/NewChatDialog";
 import { useAvailableAgents, type AvailableAgent } from "@/hooks/useAvailableAgents";
 import { useHosts } from "@/hooks/useHosts";
 import { useServerInfo } from "@/lib/CapabilitiesContext";
-import { sandboxOptionLabel } from "@/lib/capabilities";
+import { isFeatureEnabled, sandboxOptionLabel } from "@/lib/capabilities";
+import { readDefaultAgentId } from "@/lib/defaultAgentPreferences";
+import { readLastAgentId } from "@/lib/agentPreferences";
+import { listProjects, type Project } from "@/lib/projectsApi";
 import { useCreateScheduledTask, useUpdateScheduledTask } from "@/hooks/useScheduledTasks";
 import { isNativeCodingAgent, nativeAgentHasCapability } from "@/lib/nativeCodingAgents";
 import { isAcpHarnessAgent, selectableSessionAgents } from "@/lib/agentGrouping";
@@ -52,6 +57,59 @@ import {
 } from "@/lib/scheduledTasksApi";
 import { localTimezone } from "@/lib/timezones";
 
+function AutomationProject({
+  value,
+  onChange,
+  onOpenChange,
+}: {
+  value: string | null;
+  onChange: (project: Project | null) => void;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const {
+    data: projects = [],
+    isError,
+    isLoading,
+  } = useQuery({
+    queryKey: ["projects", "automation"],
+    queryFn: () => listProjects(),
+  });
+  if (!value && !projects.length && !isError) return null;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor="task-project">Project (optional)</Label>
+      <Select
+        value={value ?? "none"}
+        onOpenChange={onOpenChange}
+        onValueChange={(id) => onChange(projects.find((project) => project.id === id) ?? null)}
+      >
+        <SelectTrigger id="task-project" className="w-full">
+          <SelectValue placeholder={isLoading ? "Loading projects…" : "Unavailable project"} />
+        </SelectTrigger>
+        <SelectContent position="popper" align="start">
+          <SelectItem value="none">No project</SelectItem>
+          {projects.map((project) => (
+            <SelectItem key={project.id} value={project.id}>
+              {project.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {isError && (
+        <p role="alert" className="text-sm text-destructive">
+          Couldn’t load projects.
+        </p>
+      )}
+    </div>
+  );
+}
+
+const missedRunChoices = new Map([
+  [0, "Skip missed runs"],
+  [3600, "Run once if less than an hour late"],
+  [86400, "Run once if less than a day late"],
+]);
+
 export function CreateScheduledTaskDialog({
   open,
   onOpenChange,
@@ -70,6 +128,11 @@ export function CreateScheduledTaskDialog({
   const { data: agents } = useAvailableAgents({ enabled: open });
   const { data: hosts } = useHosts({ enabled: open });
   const info = useServerInfo();
+  const persistent = isFeatureEnabled(info, "automations_v2");
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const [projectAgent, setProjectAgent] = useState<string | null>(null);
+  const [catchUpSeconds, setCatchUpSeconds] = useState<number | null>(null);
+  const [defaultAgent, setDefaultAgent] = useState<string | null>(null);
   // Gates the "new sandbox each run" option: only servers that can actually
   // serve a managed launch advertise it (same flag New Chat's sandbox option
   // gates on). "loading" → treat as disabled until /v1/info resolves.
@@ -115,16 +178,8 @@ export function CreateScheduledTaskDialog({
     () => agentList.filter((a) => !isNativeCodingAgent(a) && !isAcpHarnessAgent(a)),
     [agentList],
   );
-  // Resolve the effective selection: the explicit pick if it's still in the
-  // list, else the edited task's own agent (which may be hidden from the picker
-  // — never silently retarget it), else the first agent (so a fresh picker
-  // always has a concrete value).
-  const effectiveAgentId =
-    (agentList.some((a) => a.id === pickedAgentId)
-      ? pickedAgentId
-      : isEdit
-        ? editingTask?.agentId
-        : agentList[0]?.id) ?? null;
+  const preferred = pickedAgentId ?? editingTask?.agentId ?? projectAgent ?? defaultAgent;
+  const effectiveAgentId = preferred ?? agentList[0]?.id ?? null;
   const selectedAgent = agentList.find((a) => a.id === effectiveAgentId);
   const agentLabel = selectedAgent
     ? selectedAgent.display_name
@@ -206,6 +261,7 @@ export function CreateScheduledTaskDialog({
   }
   // Optional pinned host/workspace. "" = unset (server resolves at fire time).
   const [hostId, setHostId] = useState<string>("");
+  const [workspacePicked, setWorkspacePicked] = useState(false);
   const [workspace, setWorkspace] = useState<string>("");
   // When on, each fire runs in a FRESH managed sandbox (execution_target =
   // "managed_sandbox") instead of a connected host; hides the host/workspace
@@ -223,6 +279,11 @@ export function CreateScheduledTaskDialog({
   const wasOpen = useRef(false);
   useEffect(() => {
     if (open && !wasOpen.current) {
+      setProjectId(editingTask?.projectId ?? null);
+      setWorkspacePicked(false);
+      setProjectAgent(null);
+      setDefaultAgent(readDefaultAgentId() ?? readLastAgentId());
+      setCatchUpSeconds(editingTask?.catchUpSeconds ?? null);
       if (editingTask) {
         const parsedSchedule = parseRRuleToScheduleModel(editingTask.rrule);
         setName(editingTask.name);
@@ -281,7 +342,7 @@ export function CreateScheduledTaskDialog({
   const canSubmit =
     name.trim() !== "" &&
     prompt.trim() !== "" &&
-    (isEdit || effectiveAgentId !== null) &&
+    (selectedAgent !== undefined || (isEdit && !agentChanged)) &&
     !workspaceWithoutHost &&
     !scheduleInvalid &&
     !mutationPending;
@@ -322,6 +383,10 @@ export function CreateScheduledTaskDialog({
         : sandboxMode;
       const input = {
         name: name.trim(),
+        ...(persistent && projectId !== (editingTask?.projectId ?? null) ? { projectId } : {}),
+        ...(persistent && catchUpSeconds !== (editingTask?.catchUpSeconds ?? null)
+          ? { catchUpSeconds }
+          : {}),
         prompt: prompt.trim(),
         rrule: buildRRule(schedule),
         timezone: editingTask?.timezone ?? localTimezone(),
@@ -435,6 +500,29 @@ export function CreateScheduledTaskDialog({
             />
           </div>
 
+          {persistent && open && (
+            <AutomationProject
+              value={projectId}
+              onOpenChange={handleSelectOpenChange}
+              onChange={(project) => {
+                setProjectId(project?.id ?? null);
+                if (isEdit) return;
+                const config = project?.config;
+                if (pickedAgentId === null) {
+                  setProjectAgent(config?.agent_id || null);
+                  setPickedModel("");
+                  setPickedEffort("");
+                  setPickedPermission("");
+                }
+                if (!workspacePicked) {
+                  const pin =
+                    config?.host_id && hostOptions.some((h) => h.host_id === config.host_id);
+                  setHostId(pin ? config.host_id! : "");
+                  setWorkspace(pin ? (config.workspace ?? "") : "");
+                }
+              }}
+            />
+          )}
           <div className="flex flex-col gap-1.5">
             {/* "Runs with" — the unified picker offers BOTH harnesses (Claude
                 Code / Codex / Pi …) and agents (Polly / Debby), so "Agent" would
@@ -484,6 +572,11 @@ export function CreateScheduledTaskDialog({
                 Future runs use {agentLabel}; past runs keep the agent they ran with
               </p>
             )}
+            {!selectedAgent && preferred && (!isEdit || agentChanged) && (
+              <p role="alert" className="text-sm text-destructive">
+                This agent is unavailable. Choose another agent.
+              </p>
+            )}
             {!showModelEffort && (
               <p className="text-sm text-muted-foreground">
                 Uses this agent&apos;s default model, effort, and permission settings
@@ -527,6 +620,35 @@ export function CreateScheduledTaskDialog({
               This schedule can&apos;t be edited in this form yet.
             </p>
           )}
+          {persistent && (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="task-missed">After downtime</Label>
+              <Select
+                value={String(catchUpSeconds ?? 0)}
+                onValueChange={(v) => setCatchUpSeconds(Number(v) || null)}
+                onOpenChange={handleSelectOpenChange}
+              >
+                <SelectTrigger id="task-missed" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent position="popper" align="start">
+                  {[...missedRunChoices].map(([seconds, label]) => (
+                    <SelectItem value={String(seconds)} key={seconds}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                  {catchUpSeconds && !missedRunChoices.has(catchUpSeconds) && (
+                    <SelectItem value={String(catchUpSeconds)}>
+                      Run once within {catchUpSeconds} seconds
+                    </SelectItem>
+                  )}
+                </SelectContent>
+              </Select>
+              <p className="text-sm text-muted-foreground">
+                If a previous run is still active, the next run is skipped.
+              </p>
+            </div>
+          )}
 
           {/* Timezone is inferred from the browser (localTimezone via Intl) and
               intentionally has no visible control. It is still sent in the create
@@ -543,6 +665,7 @@ export function CreateScheduledTaskDialog({
               value={sandboxMode ? SANDBOX_HOST : hostId === "" ? UNSET_HOST : hostId}
               componentId="tasks.scheduled.host"
               onValueChange={(v) => {
+                setWorkspacePicked(true);
                 if (v === SANDBOX_HOST) {
                   // A sandbox run is hostless; drop any pinned host/workspace.
                   setSandboxMode(true);
@@ -556,7 +679,7 @@ export function CreateScheduledTaskDialog({
                 const next = v === UNSET_HOST ? "" : v;
                 setHostId(next);
                 // Clearing the host invalidates any pinned workspace.
-                if (next === "") setWorkspace("");
+                if (next !== hostId) setWorkspace("");
                 setWorkspaceBrowserOpen(false);
               }}
               onOpenChange={handleSelectOpenChange}
@@ -608,7 +731,10 @@ export function CreateScheduledTaskDialog({
                 onOpenChange={setWorkspaceBrowserOpen}
                 hostId={hostId}
                 initialPath={workspace}
-                onConfirm={setWorkspace}
+                onConfirm={(path) => {
+                  setWorkspacePicked(true);
+                  setWorkspace(path);
+                }}
               />
               {workspace && (
                 <p className="truncate font-mono text-sm text-muted-foreground">{workspace}</p>

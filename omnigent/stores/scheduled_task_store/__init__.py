@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Scheduled-task store — persists scheduled tasks and their run history.
 
 A scheduled task is a saved instruction that fires an agent session on a
@@ -56,6 +57,9 @@ class ScheduledTaskStore(ABC):
         host_id: str | None = None,
         execution_target: str = "connected_host",
         state: str = "active",
+        additional_workspace_roots: tuple[str, ...] = (),
+        catch_up_seconds: int | None = None,
+        project_id: str | None = None,
     ) -> ScheduledTask:
         """
         Insert a new scheduled task.
@@ -148,6 +152,9 @@ class ScheduledTaskStore(ABC):
         state: str | None = None,
         last_run_at: int | None = None,
         last_run_conversation_id: str | None = _UNSET,
+        additional_workspace_roots: tuple[str, ...] = _UNSET,
+        catch_up_seconds: int | None = _UNSET,
+        project_id: str | None = _UNSET,
     ) -> ScheduledTask | None:
         """
         Update mutable fields of a task.
@@ -258,10 +265,9 @@ class ScheduledTaskStore(ABC):
         error_code: str | None = None,
     ) -> ScheduledTaskRun | None:
         """
-        Transition a still-``running`` run to a terminal status.
+        Transition a running run or an attached startup to a terminal status.
 
-        Idempotent and conditional: the update only applies to a run whose
-        current status is ``running`` (guarded by ``WHERE status = running``),
+        The conditional write applies only to active runs,
         so a run already advanced to a terminal state (a fire-time
         ``skipped``/``failed``, or a prior reconciliation) is never clobbered
         and two concurrent sweeps cannot double-transition it.
@@ -274,8 +280,8 @@ class ScheduledTaskStore(ABC):
         :param error: Optional failure detail (only for ``failed``).
         :param error_code: Optional short failure classification (only for
             ``failed``), e.g. ``"incomplete"``.
-        :returns: The updated :class:`ScheduledTaskRun` if a ``running`` run
-            was transitioned; ``None`` if no matching ``running`` run existed
+        :returns: The updated :class:`ScheduledTaskRun` if an active run
+            was transitioned; ``None`` if no matching active run existed
             (not found, or already terminal).
         """
         ...
@@ -283,7 +289,7 @@ class ScheduledTaskStore(ABC):
     @abstractmethod
     def get_running_run_by_conversation(self, conversation_id: str) -> ScheduledTaskRun | None:
         """
-        Return the ``running`` run for a conversation, or ``None``.
+        Return the running run or attached startup for a conversation, or ``None``.
 
         The event-driven completion hook (fired when a conversation's turn
         reaches a terminal state) uses this reverse lookup to find the

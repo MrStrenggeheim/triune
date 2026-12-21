@@ -1,8 +1,10 @@
+# Modified for Triune.
 """SQLAlchemy-backed scheduled-task store."""
 
 from __future__ import annotations
 
 import builtins
+import json
 import logging
 import uuid
 from collections.abc import Callable
@@ -122,6 +124,8 @@ def _to_entity(row: SqlScheduledTask) -> ScheduledTask:
         next_run_at=row.next_run_at,
         project_id=row.project_id,
         delegation_ref=row.delegation_ref,
+        additional_workspace_roots=tuple(json.loads(row.additional_workspace_roots or "[]")),
+        catch_up_seconds=row.catch_up_seconds,
     )
 
 
@@ -205,6 +209,9 @@ class SqlAlchemyScheduledTaskStore(ScheduledTaskStore):
         host_id: str | None = None,
         execution_target: str = "connected_host",
         state: str = "active",
+        additional_workspace_roots: tuple[str, ...] = (),
+        catch_up_seconds: int | None = None,
+        project_id: str | None = None,
     ) -> ScheduledTask:
         """Insert a new scheduled task with a required recurring ``rrule``."""
         created_at = now_epoch()
@@ -226,6 +233,11 @@ class SqlAlchemyScheduledTaskStore(ScheduledTaskStore):
                 max_cost_usd=max_cost_usd,
                 workspace=workspace,
                 base_branch=None,
+                project_id=project_id,
+                additional_workspace_roots=json.dumps(additional_workspace_roots)
+                if additional_workspace_roots
+                else None,
+                catch_up_seconds=catch_up_seconds,
                 execution_target=encode_scheduled_task_execution_target(execution_target),
                 host_id=host_id,
                 state=encode_scheduled_task_state(state),
@@ -341,6 +353,9 @@ class SqlAlchemyScheduledTaskStore(ScheduledTaskStore):
         state: str | None = None,
         last_run_at: int | None = None,
         last_run_conversation_id: str | None = _UNSET,
+        additional_workspace_roots: tuple[str, ...] = _UNSET,
+        catch_up_seconds: int | None = _UNSET,
+        project_id: str | None = _UNSET,
     ) -> ScheduledTask | None:
         """Update mutable fields.
 
@@ -369,6 +384,19 @@ class SqlAlchemyScheduledTaskStore(ScheduledTaskStore):
                 require_active_account(session, row.user_id, generation=row.account_generation)
             schedule_before = (row.rrule, row.timezone, row.state)
             changed = False
+            if project_id is not _UNSET and row.project_id != project_id:
+                row.project_id = project_id
+                changed = True
+            if additional_workspace_roots is not _UNSET:
+                roots = (
+                    json.dumps(additional_workspace_roots) if additional_workspace_roots else None
+                )
+                if row.additional_workspace_roots != roots:
+                    row.additional_workspace_roots = roots
+                    changed = True
+            if catch_up_seconds is not _UNSET and row.catch_up_seconds != catch_up_seconds:
+                row.catch_up_seconds = catch_up_seconds
+                changed = True
             if name is not None and row.name != name:
                 row.name = name
                 changed = True
@@ -666,13 +694,7 @@ class SqlAlchemyScheduledTaskStore(ScheduledTaskStore):
         error: str | None = None,
         error_code: str | None = None,
     ) -> ScheduledTaskRun | None:
-        """Transition a still-``running`` run to a terminal status.
-
-        Conditional on the current status being ``running`` so an
-        already-terminal run is never clobbered and concurrent sweeps cannot
-        double-transition (see the interface docstring).
-        """
-        running_code = encode_scheduled_task_run_status("running")
+        """Complete an active run, including a fast turn during startup."""
 
         def write(session: Session) -> ScheduledTaskRun | None:
             task_id = session.scalar(
@@ -690,8 +712,13 @@ class SqlAlchemyScheduledTaskStore(ScheduledTaskStore):
             row = session.get(
                 SqlScheduledTaskRun, (current_workspace_id(), run_id), with_for_update=True
             )
-            if row is None or row.status != running_code:
+            if row is None or row.status not in _UNFINISHED_CLAIM_STATUSES:
                 return None
+            if row.status == encode_scheduled_task_run_status("starting") and (
+                not row.conversation_id or not row.trigger_key
+            ):
+                return None
+            row.lease_expires_at = None
             row.status = encode_scheduled_task_run_status(status)
             row.finished_at = finished_at
             row.error = error
@@ -703,19 +730,18 @@ class SqlAlchemyScheduledTaskStore(ScheduledTaskStore):
         return run_write_transaction(self._session_immediate, "update_task_run", write)
 
     def get_running_run_by_conversation(self, conversation_id: str) -> ScheduledTaskRun | None:
-        """Return the ``running`` run for a conversation, or ``None``.
+        """Return the active run for a conversation, including an attached startup.
 
         Workspace-scoped reverse lookup for the event-driven completion hook;
         backed by ``ix_scheduled_task_runs_conversation_id``. A conversation has
         at most one ``running`` run, so ``.first()`` is exact rather than lossy.
         """
-        running_code = encode_scheduled_task_run_status("running")
         with self._session("select_running_run_by_conversation") as session:
             stmt = (
                 select(SqlScheduledTaskRun)
                 .where(SqlScheduledTaskRun.workspace_id == current_workspace_id())
                 .where(SqlScheduledTaskRun.conversation_id == conversation_id)
-                .where(SqlScheduledTaskRun.status == running_code)
+                .where(SqlScheduledTaskRun.status.in_(_UNFINISHED_CLAIM_STATUSES))
             )
             row = session.execute(stmt).scalars().first()
             return _run_to_entity(row) if row is not None else None
@@ -958,6 +984,7 @@ class SqlAlchemyScheduledTaskStore(ScheduledTaskStore):
         next_run_at: int | None,
         host_id: str | None,
         lease_seconds: int,
+        skip_overlap: bool = False,
     ) -> ScheduledTaskRun | None:
         """Lock/recheck the complete task snapshot, then advance and insert atomically.
 
@@ -996,21 +1023,92 @@ class SqlAlchemyScheduledTaskStore(ScheduledTaskStore):
             row.next_run_at = next_run_at
             if existing is not None:
                 return None
+            busy = skip_overlap and self._has_active_run(session, task)
             run = SqlScheduledTaskRun(
                 workspace_id=task.workspace_id,
                 id=run_id,
                 scheduled_task_id=task.id,
-                status=encode_scheduled_task_run_status("starting"),
+                status=encode_scheduled_task_run_status("skipped" if busy else "starting"),
                 scheduled_at=scheduled_at,
+                fired_at=now,
+                trigger_key=trigger_key,
+                host_id=host_id,
+                lease_expires_at=None if busy else now + lease_seconds,
+                finished_at=now if busy else None,
+                error_code="overlap" if busy else None,
+            )
+            session.add(run)
+            if busy:
+                return None
+            return _run_to_entity(run)
+
+        return run_write_transaction(self._session_immediate, "claim_occurrence", write)
+
+    @staticmethod
+    def _has_active_run(session: Session, task: ScheduledTask) -> bool:
+        # All claimers lock the task first, including across replicas.
+        return (
+            session.scalar(
+                select(SqlScheduledTaskRun.id)
+                .where(
+                    SqlScheduledTaskRun.workspace_id == task.workspace_id,
+                    SqlScheduledTaskRun.scheduled_task_id == task.id,
+                    SqlScheduledTaskRun.status.in_(_UNFINISHED_CLAIM_STATUSES),
+                )
+                .limit(1)
+                .with_for_update()
+            )
+            is not None
+        )
+
+    def claim_manual_run(
+        self,
+        task: ScheduledTask,
+        *,
+        trigger_key: str,
+        now: int,
+        host_id: str | None,
+        lease_seconds: int,
+    ) -> tuple[ScheduledTaskRun, bool] | None:
+        """Deduplicate a manual launch without changing the recurrence cursor."""
+        self.check_dispatch_support()
+        if not trigger_key.startswith("manual:") or lease_seconds <= 0:
+            raise ValueError("A manual trigger key and positive lease are required")
+        if task.workspace_id != current_workspace_id() or task.state == "deleted":
+            return None
+
+        def write(session: Session) -> tuple[ScheduledTaskRun, bool] | None:
+            row = session.get(SqlScheduledTask, (task.workspace_id, task.id), with_for_update=True)
+            if row is None or row.state == encode_scheduled_task_state("deleted"):
+                return None
+            existing = session.scalar(
+                select(SqlScheduledTaskRun)
+                .where(
+                    SqlScheduledTaskRun.workspace_id == task.workspace_id,
+                    SqlScheduledTaskRun.scheduled_task_id == task.id,
+                    SqlScheduledTaskRun.trigger_key == trigger_key,
+                )
+                .with_for_update()
+            )
+            if existing is not None:
+                return _run_to_entity(existing), False
+            if _to_entity(row) != task or self._has_active_run(session, task):
+                return None
+            run = SqlScheduledTaskRun(
+                workspace_id=task.workspace_id,
+                id=uuid.uuid4().hex,
+                scheduled_task_id=task.id,
+                status=encode_scheduled_task_run_status("starting"),
+                scheduled_at=now,
                 fired_at=now,
                 trigger_key=trigger_key,
                 host_id=host_id,
                 lease_expires_at=now + lease_seconds,
             )
             session.add(run)
-            return _run_to_entity(run)
+            return _run_to_entity(run), True
 
-        return run_write_transaction(self._session_immediate, "claim_occurrence", write)
+        return run_write_transaction(self._session_immediate, "claim_manual_run", write)
 
     def renew_starting_run(
         self, run_id: str, *, now: Callable[[], float], lease_seconds: int
@@ -1118,6 +1216,18 @@ class SqlAlchemyScheduledTaskStore(ScheduledTaskStore):
                 row.lease_expires_at = None
             if conversation_id is not None:
                 row.conversation_id = conversation_id
+            if task is not None and (task.last_run_at or 0) <= (row.fired_at or timestamp):
+                task.last_run_at = row.fired_at or timestamp
+                task.last_run_conversation_id = row.conversation_id
+                if row.host_id is None and row.conversation_id:
+                    from omnigent.db.db_models import SqlConversationMetadata
+
+                    row.host_id = session.scalar(
+                        select(SqlConversationMetadata.host_id).where(
+                            SqlConversationMetadata.workspace_id == row.workspace_id,
+                            SqlConversationMetadata.id == row.conversation_id,
+                        )
+                    )
             row.finished_at = timestamp if status in {"failed", "skipped"} else None
             row.error = error
             row.error_code = error_code

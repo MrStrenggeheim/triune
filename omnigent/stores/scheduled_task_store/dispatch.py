@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Persistence contract for the database scheduler and its fire executor."""
 
 from __future__ import annotations
@@ -60,12 +61,25 @@ class ScheduledTaskDispatchStore(Protocol):
         next_run_at: int | None,
         host_id: str | None,
         lease_seconds: int,
+        skip_overlap: bool = False,
     ) -> ScheduledTaskRun | None:
         """Advance an unchanged task and insert its unique starting run atomically.
 
         An already-recorded occurrence advances the cursor but returns None,
         as does a changed task. Neither case starts another run.
         """
+        ...
+
+    def claim_manual_run(
+        self,
+        task: ScheduledTask,
+        *,
+        trigger_key: str,
+        now: int,
+        host_id: str | None,
+        lease_seconds: int,
+    ) -> tuple[ScheduledTaskRun, bool] | None:
+        """Return the run and whether to start it, or None on conflict."""
         ...
 
     def renew_starting_run(

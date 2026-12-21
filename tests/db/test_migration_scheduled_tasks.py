@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for scheduled-task schemas and the dispatch-field migration.
 
 Verifies the migration creates both tables with the expected shape, that
@@ -113,7 +114,70 @@ def test_scheduled_tasks_columns(db_engine: Engine) -> None:
         "next_run_at",
         "project_id",
         "delegation_ref",
+        "additional_workspace_roots",
+        "catch_up_seconds",
     }
+
+
+def test_execution_preferences_upgrade_and_guarded_rollback(tmp_path: Path) -> None:
+    engine = sa.create_engine(f"sqlite:///{tmp_path / 'preferences.db'}")
+    config = _build_alembic_config(str(engine.url))
+    before, after = "ab4b5c6d7e8f", "ab5b6c7d8e9f"
+    command.upgrade(config, before)
+    tasks = sa.Table("scheduled_tasks", sa.MetaData(), autoload_with=engine)
+    runs = sa.Table("scheduled_task_runs", sa.MetaData(), autoload_with=engine)
+    with engine.begin() as conn:
+        conn.execute(
+            tasks.insert().values(
+                id=b"a" * 16,
+                name="daily",
+                prompt=b"p",
+                rrule="FREQ=DAILY",
+                agent_id=b"g" * 16,
+                timezone="UTC",
+                created_at=1,
+                next_run_at=43200,
+                workspace="/repo",
+            )
+        )
+        conn.execute(
+            runs.insert().values(
+                id=b"r" * 16,
+                scheduled_task_id=b"a" * 16,
+                scheduled_at=1,
+                status=3,
+            )
+        )
+        expected = conn.execute(tasks.select()).one()
+        history = conn.execute(runs.select()).one()
+
+    command.upgrade(config, after)
+    with engine.begin() as conn:
+        assert conn.execute(tasks.select()).one() == expected
+        assert conn.execute(
+            sa.text("SELECT additional_workspace_roots, catch_up_seconds FROM scheduled_tasks")
+        ).one() == (None, None)
+        conn.execute(sa.text("UPDATE scheduled_tasks SET catch_up_seconds=3600"))
+    with pytest.raises(RuntimeError, match="Clear saved"):
+        command.downgrade(config, before)
+    with engine.begin() as conn:
+        assert conn.scalar(sa.text("SELECT version_num FROM alembic_version")) == after
+        assert conn.scalar(sa.text("SELECT catch_up_seconds FROM scheduled_tasks")) == 3600
+        conn.execute(sa.text("UPDATE scheduled_tasks SET catch_up_seconds=NULL"))
+        conn.execute(runs.update().values(lease_expires_at=60))
+    with pytest.raises(RuntimeError, match="Drain"):
+        command.downgrade(config, before)
+    with engine.begin() as conn:
+        conn.execute(runs.update().values(lease_expires_at=None))
+    command.downgrade(config, before)
+    assert set(tasks.c.keys()) == {
+        c["name"] for c in sa.inspect(engine).get_columns("scheduled_tasks")
+    }
+    command.upgrade(config, after)
+    with engine.begin() as conn:
+        assert conn.execute(tasks.select()).one() == expected
+        assert conn.execute(runs.select()).one() == history
+    engine.dispose()
 
 
 @pytest.mark.parametrize("db_engine", _SCHEMA_PATHS, indirect=True)

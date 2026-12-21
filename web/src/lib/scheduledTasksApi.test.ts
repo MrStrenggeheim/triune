@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Unit tests for `scheduledTasksApi.ts` — happy-path requests with a mocked
 // `fetch`, snake↔camel conversion at the boundary, the optional-field omission
 // rules on create/update, and the typed error path.
@@ -13,6 +14,7 @@ import {
   getScheduledTask,
   listScheduledTaskRuns,
   listScheduledTasks,
+  runScheduledTaskNow,
   updateScheduledTask,
 } from "./scheduledTasksApi";
 
@@ -54,6 +56,27 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+it("keeps a manual retry on one key and saves the task's execution choices", async () => {
+  fetchMock.mockResolvedValue(
+    mockResponse({ ...TASK_WIRE, project_id: "p1", catch_up_seconds: 3600 }),
+  );
+  const task = await updateScheduledTask("st_1", { projectId: "p1", catchUpSeconds: 3600 });
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+    project_id: "p1",
+    catch_up_seconds: 3600,
+  });
+  expect(task).toMatchObject({ projectId: "p1", catchUpSeconds: 3600 });
+  await runScheduledTaskNow("st_1", "same");
+  await runScheduledTaskNow("st_1", "same");
+  await runScheduledTaskNow("st_1");
+  const keys = fetchMock.mock.calls
+    .slice(1)
+    .map(([, init]) => new Headers(init.headers).get("Idempotency-Key"));
+  expect(keys.slice(0, 2)).toEqual(["same", "same"]);
+  expect(keys[2]).toBeTruthy();
+  expect(keys[2]).not.toBe("same");
 });
 
 describe("listScheduledTasks", () => {

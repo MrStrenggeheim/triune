@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Hand-written client for the six `/v1/scheduled-tasks` endpoints, mirroring
 // `omnigent/server/routes/scheduled_tasks.py`. Follows the same conventions as
 // the sibling `sessionsApi.ts`: requests go through the Vite `/v1` proxy, the
@@ -10,6 +11,7 @@
 // at fire time; supply them only as a validated pair.
 
 import { authenticatedFetch } from "./identity";
+import { randomUUID } from "./randomUUID";
 
 /** Lifecycle state of a scheduled task. `paused` tasks don't fire. */
 export type ScheduledTaskState = "active" | "paused";
@@ -30,7 +32,13 @@ export type ScheduledTaskRunStatus =
  * server preserves the JSON key `owner_user_id` for the owning user even though
  * the DB column is `user_id`; it's surfaced here as `ownerUserId`.
  */
-export interface ScheduledTask {
+interface ExecutionOptions {
+  projectId?: string | null;
+  catchUpSeconds?: number | null;
+  additionalWorkspaceRoots?: string[];
+}
+
+export interface ScheduledTask extends ExecutionOptions {
   id: string;
   name: string;
   prompt: string;
@@ -91,7 +99,7 @@ export interface ScheduledTaskRun {
 }
 
 /** Body for `POST /v1/scheduled-tasks`. */
-export interface CreateScheduledTaskInput {
+export interface CreateScheduledTaskInput extends ExecutionOptions {
   name: string;
   prompt: string;
   rrule: string;
@@ -118,7 +126,7 @@ export interface CreateScheduledTaskInput {
  * fields present are changed. The server rejects nulling an already-set
  * `workspace` / `hostId` — send a new value or leave the field unset.
  */
-export interface UpdateScheduledTaskInput {
+export interface UpdateScheduledTaskInput extends ExecutionOptions {
   name?: string;
   prompt?: string;
   rrule?: string;
@@ -145,6 +153,9 @@ export interface UpdateScheduledTaskInput {
 
 /** Wire shape of a task row (snake_case), matching `_to_response`. */
 interface ScheduledTaskWire {
+  project_id?: string | null;
+  catch_up_seconds?: number | null;
+  additional_workspace_roots?: string[];
   id: string;
   name: string;
   prompt: string;
@@ -219,9 +230,22 @@ async function readJsonOrThrow<T>(res: Response): Promise<T> {
   return (await res.json()) as T;
 }
 
+function executionOptions(input: ExecutionOptions) {
+  return {
+    ...(input.projectId !== undefined ? { project_id: input.projectId } : {}),
+    ...(input.catchUpSeconds !== undefined ? { catch_up_seconds: input.catchUpSeconds } : {}),
+    ...(input.additionalWorkspaceRoots !== undefined
+      ? { additional_workspace_roots: input.additionalWorkspaceRoots }
+      : {}),
+  };
+}
+
 function taskFromWire(wire: ScheduledTaskWire): ScheduledTask {
   return {
     id: wire.id,
+    projectId: wire.project_id,
+    catchUpSeconds: wire.catch_up_seconds,
+    additionalWorkspaceRoots: wire.additional_workspace_roots,
     name: wire.name,
     prompt: wire.prompt,
     rrule: wire.rrule,
@@ -296,6 +320,7 @@ export async function createScheduledTask(input: CreateScheduledTaskInput): Prom
   if (input.permissionMode != null) body.permission_mode = input.permissionMode;
   if (input.workspace != null) body.workspace = input.workspace;
   if (input.hostId != null) body.host_id = input.hostId;
+  Object.assign(body, executionOptions(input));
   if (input.executionTarget !== undefined) body.execution_target = input.executionTarget;
   const res = await authenticatedFetch("/v1/scheduled-tasks", {
     method: "POST",
@@ -325,6 +350,7 @@ export async function updateScheduledTask(
   if (input.permissionMode !== undefined) body.permission_mode = input.permissionMode;
   if (input.workspace !== undefined) body.workspace = input.workspace;
   if (input.hostId !== undefined) body.host_id = input.hostId;
+  Object.assign(body, executionOptions(input));
   if (input.executionTarget !== undefined) body.execution_target = input.executionTarget;
   if (input.state !== undefined) body.state = input.state;
   const res = await authenticatedFetch(`/v1/scheduled-tasks/${encodeURIComponent(id)}`, {
@@ -350,9 +376,10 @@ export async function deleteScheduledTask(id: string): Promise<void> {
  * `void` — callers invalidate the list + runs queries to pick up the new run's
  * status. A `409` (already in flight) surfaces as a {@link ScheduledTaskApiError}.
  */
-export async function runScheduledTaskNow(id: string): Promise<void> {
+export async function runScheduledTaskNow(id: string, requestId = randomUUID()): Promise<void> {
   const res = await authenticatedFetch(`/v1/scheduled-tasks/${encodeURIComponent(id)}/run`, {
     method: "POST",
+    headers: { "Idempotency-Key": requestId },
   });
   if (!res.ok) throw await errorFromResponse(res);
 }

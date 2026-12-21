@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Scheduled-task run-completion stale backstop (lazy-on-read only).
 
 The fire path (:mod:`omnigent.server.scheduled.fire`) records a
@@ -12,7 +13,7 @@ the same long-lived SSE relay that already persists the conversation's
 ``live_status`` for a browserless scheduled fire, so it needs no live client
 and no periodic poll.
 
-This module is the **sole orphan backstop**: a pure age-based force-fail run
+Legacy timers use a pure age-based orphan backstop
 on the READ path. If a run is left ``running`` because its terminal event never
 fired (host died mid-turn, or a server restart while a fire was in flight), it
 stays ``running`` in the DB — harmless until someone looks — and the next read
@@ -42,6 +43,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from omnigent.entities import ScheduledTaskRun
+    from omnigent.stores.conversation_store import ConversationStore
     from omnigent.stores.scheduled_task_store import ScheduledTaskStore
 
 _logger = logging.getLogger(__name__)
@@ -62,11 +64,13 @@ def force_fail_stale_runs(
     runs: list[ScheduledTaskRun],
     *,
     now: int | None = None,
+    conversations: ConversationStore | None = None,
 ) -> list[ScheduledTaskRun]:
     """Force-fail ``running`` runs older than the max age; return the list.
 
     The lazy-on-read orphan backstop, shared by the scheduled-task list and
-    detail read endpoints. Pure age check — NO conversation I/O. The age is
+    detail read endpoints. For durable runs, preserve active sessions and
+    queued or submitted prompts even after the age threshold. The age is
     measured from ``fired_at`` (when dispatch actually began), falling back to
     ``scheduled_at`` when a run has no ``fired_at`` (never dispatched). Measuring
     from ``fired_at`` means a run that fired late doesn't get a shortened
@@ -96,6 +100,15 @@ def force_fail_stale_runs(
         # a run that somehow never recorded a fire time.
         age_from = run.fired_at if run.fired_at is not None else run.scheduled_at
         if run.status == "running" and (ts - age_from) >= STALE_RUN_MAX_AGE_SECONDS:
+            if conversations is not None and run.trigger_key and run.conversation_id:
+                conv = conversations.get_conversation(run.conversation_id)
+                if conv and (
+                    conv.live_status in {"running", "waiting"}
+                    or conv.pending_elicitation_count
+                    or conversations.list_pending_inputs(conv.id)
+                ):
+                    result.append(run)
+                    continue
             updated = store.update_run(
                 run.id,
                 status="failed",

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Scheduled-task entities — persisted in the ``scheduled_tasks`` and
 ``scheduled_task_runs`` tables.
 
@@ -99,6 +100,8 @@ class ScheduledTask:
     next_run_at: int | None = None
     project_id: str | None = None
     delegation_ref: str | None = None
+    additional_workspace_roots: tuple[str, ...] = ()
+    catch_up_seconds: int | None = None
 
 
 @dataclass

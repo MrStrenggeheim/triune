@@ -12262,6 +12262,8 @@ async def _create_session_from_existing_agent(
     """
     from omnigent.server.routes._session_create_validation import (
         resolve_project_session_create,
+        validate_additional_workspace_roots,
+        workspace_launch_args,
     )
 
     project_resolution = await resolve_project_session_create(
@@ -12654,6 +12656,24 @@ async def _create_session_from_existing_agent(
             _create_resolved_harness, agent, harness_override, agent_cache
         )
     )
+    if body.additional_workspace_roots and (body.parent_session_id or body.sub_agent_name):
+        raise OmnigentError(
+            "Additional directories must be selected on a top-level session.",
+            code=ErrorCode.INVALID_INPUT,
+        )
+    roots = await validate_additional_workspace_roots(
+        body.additional_workspace_roots,
+        user_id=user_id,
+        host_id=body.host_id,
+        workspace=canonical_workspace,
+        agent=agent,
+        agent_cache=agent_cache,
+        host_store=getattr(request.app.state, "host_store", None),
+        host_registry=getattr(request.app.state, "host_registry", None),
+        harness=selected_harness,
+    )
+    if roots:
+        workspace_launch_args(body.terminal_launch_args, roots)
     await validate_create_harness_readiness(
         harness=selected_harness,
         host_id=body.host_id,
@@ -12784,6 +12804,7 @@ async def _create_session_from_existing_agent(
                 code=ErrorCode.INVALID_INPUT,
             ) from exc
 
+    validated_launch_args = workspace_launch_args(validated_launch_args, roots)
     if reasoning_effort is None:
         effort_spec: AgentSpec | None = sub_spec if sub_spec is not None else own_spec
         spec_effort = effort_spec.executor.reasoning_effort if effort_spec is not None else None

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the recurring-task scheduler's FastAPI lifespan wiring.
 
 Verifies that :func:`omnigent.server.app.create_app`, when given a
@@ -338,7 +339,39 @@ async def test_automations_v2_flag_off_keeps_timers_even_with_hooks(
         recover.assert_not_awaited()
 
 
-@pytest.mark.parametrize("has_store,has_hooks", [(True, False), (False, True), (False, False)])
+async def test_builtin_dispatch_records_offline_host_and_deduplicates_manual(
+    runtime_init,
+    db_uri,
+    tmp_path,
+    monkeypatch,
+):
+    monkeypatch.setenv("OMNIGENT_FEATURES", "automations_v2")
+    store = SqlAlchemyScheduledTaskStore(db_uri)
+    app = _build_app(db_uri, tmp_path, scheduled_task_store=store)
+    async with app.router.lifespan_context(app):
+        scheduler = app.state.scheduled_task_scheduler
+        assert isinstance(scheduler, PersistentTaskScheduler)
+        task = store.create(
+            uuid.uuid4().hex,
+            "offline",
+            "review",
+            "FREQ=HOURLY",
+            None,
+            uuid.uuid4().hex,
+            "UTC",
+            state="paused",
+        )
+        assert await app.state.scheduled_task_run_now(task, "same")
+        await asyncio.gather(*list(scheduler._startups.values()))
+        assert await app.state.scheduled_task_run_now(task, "same")
+        runs, _ = store.list_runs(task.id)
+        assert len(runs) == 1
+        assert runs[0].status == "failed"
+        assert runs[0].error_code
+        assert store.get(task.id).state == "paused"
+
+
+@pytest.mark.parametrize("has_store,has_hooks", [(False, True), (False, False)])
 async def test_automations_v2_flag_requires_dispatch_dependencies(
     runtime_init: None,
     db_uri: str,

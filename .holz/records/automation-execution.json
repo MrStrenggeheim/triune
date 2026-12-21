@@ -1,0 +1,12 @@
+{
+  "id": "automation-execution",
+  "type": "decision",
+  "status": "active",
+  "action": "adopt",
+  "title": "Pin the selected automation agent and skip stale runs by default",
+  "scope": "Triune Automations create and edit dialog",
+  "body": "Prefill the agent from the selected project or the global default. Preserve explicit picks and the agent already saved on existing automations. Allow a per-automation missed-run policy with stale runs skipped by default.",
+  "source": "Owner specification on 2026-12-21 for Automations V3 on preview 17aa27da6.",
+  "createdAt": "2026-12-21",
+  "files": ["web/src/components/scheduled/CreateScheduledTaskDialog.tsx", "web/src/components/scheduled/CreateScheduledTaskDialog.test.tsx"]
+}

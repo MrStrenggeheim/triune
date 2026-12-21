@@ -1,3 +1,4 @@
+# Modified for Triune.
 """REST CRUD for scheduled tasks (``/v1/scheduled-tasks``).
 
 A scheduled task is a saved instruction that fires an agent session on a
@@ -14,6 +15,7 @@ below the minimum-interval floor) is a 400.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import uuid
 from datetime import UTC, datetime
@@ -31,6 +33,7 @@ from omnigent.server.bundles import agent_for_user
 from omnigent.server.routes._auth_helpers import require_user
 from omnigent.server.routes._host_launch import resolve_host_owner
 from omnigent.server.routes._session_create_validation import (
+    validate_additional_workspace_roots,
     validate_existing_host_workspace,
     validate_permission_mode_agent_support,
     validate_session_agent,
@@ -41,6 +44,7 @@ from omnigent.server.scheduled.rrule import RRuleSearchError, RRuleValidationErr
 from omnigent.server.scheduled.run_reconciler import force_fail_stale_runs
 from omnigent.stores import AgentStore, ConversationStore, PermissionStore
 from omnigent.stores.artifact_store import ArtifactStore
+from omnigent.stores.project_store import ProjectStore
 from omnigent.stores.scheduled_task_store import ScheduledTaskStore
 
 _logger = logging.getLogger(__name__)
@@ -63,6 +67,9 @@ class CreateScheduledTaskRequest(BaseModel):
     prompt: str
     rrule: str
     agent_id: str
+    project_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+    additional_workspace_roots: list[str] = Field(default_factory=list, max_length=9)
+    catch_up_seconds: int | None = Field(default=None, ge=60, le=604800)
     timezone: str = "UTC"
     model_override: str | None = None
     reasoning_effort: str | None = None
@@ -106,6 +113,9 @@ class UpdateScheduledTaskRequest(BaseModel):
     # per-agent settings below do not survive the switch — see the PATCH
     # handler, which clears any the caller does not resend.
     agent_id: str | None = Field(default=None, min_length=1)
+    project_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+    additional_workspace_roots: list[str] = Field(default_factory=list, max_length=9)
+    catch_up_seconds: int | None = Field(default=None, ge=60, le=604800)
     timezone: str | None = None
     model_override: str | None = None
     reasoning_effort: str | None = None
@@ -176,6 +186,9 @@ def _to_response(
         # attribute are now ``user_id``.
         "owner_user_id": task.user_id,
         "agent_id": task.agent_id,
+        "project_id": task.project_id,
+        "additional_workspace_roots": list(task.additional_workspace_roots),
+        "catch_up_seconds": task.catch_up_seconds,
         "timezone": task.timezone,
         "created_at": task.created_at,
         "model_override": task.model_override,
@@ -240,6 +253,7 @@ def create_scheduled_tasks_router(
     agent_cache: Any | None = None,
     auth_provider: AuthProvider | None = None,
     artifact_store: ArtifactStore | None = None,
+    project_store: ProjectStore | None = None,
 ) -> APIRouter:
     """Build the scheduled-tasks router.
 
@@ -262,6 +276,44 @@ def create_scheduled_tasks_router(
     def _scheduler(request: Request) -> Any | None:
         """The live scheduler off app state, or ``None`` if not running."""
         return getattr(request.app.state, "scheduled_task_scheduler", None)
+
+    async def _validate_project(project_id: str | None, owner: str | None) -> None:
+        if project_id is None:
+            return
+        project = (
+            await asyncio.to_thread(project_store.get, project_id, user_id=owner)
+            if project_store
+            else None
+        )
+        if not project or project.archived:
+            raise OmnigentError("Project not found", code=ErrorCode.NOT_FOUND)
+
+    async def _validate_roots(
+        request: Request,
+        agent: Agent,
+        owner_id: str | None,
+        host_id: str | None,
+        workspace: str | None,
+        roots: list[str],
+    ) -> tuple[str, ...]:
+        from omnigent.server.routes._sessions.orchestration import _create_resolved_harness
+
+        if not roots:
+            return ()
+        harness = await asyncio.to_thread(_create_resolved_harness, agent, None, agent_cache)
+        return tuple(
+            await validate_additional_workspace_roots(
+                roots,
+                user_id=owner_id,
+                host_id=host_id,
+                workspace=workspace,
+                agent=agent,
+                agent_cache=agent_cache,
+                host_store=getattr(request.app.state, "host_store", None),
+                host_registry=getattr(request.app.state, "host_registry", None),
+                harness=harness,
+            )
+        )
 
     async def _validate_launch_inputs(
         request: Request,
@@ -401,6 +453,10 @@ def create_scheduled_tasks_router(
             execution_target=body.execution_target,
         )
         owner_id = None if owner == RESERVED_USER_LOCAL else owner
+        await _validate_project(body.project_id, owner_id)
+        roots = await _validate_roots(
+            request, agent, owner_id, body.host_id, workspace, body.additional_workspace_roots
+        )
         bound = await _bind_agent(agent, owner_id)
         try:
             task = store.create(
@@ -410,6 +466,9 @@ def create_scheduled_tasks_router(
                 rrule=body.rrule,
                 user_id=owner_id,
                 agent_id=bound.id,
+                project_id=body.project_id,
+                additional_workspace_roots=roots,
+                catch_up_seconds=body.catch_up_seconds,
                 timezone=body.timezone,
                 model_override=model_override,
                 reasoning_effort=reasoning_effort,
@@ -461,7 +520,9 @@ def create_scheduled_tasks_router(
         running = store.list_running_runs_for_tasks(task_ids)
         # Force-fail stale orphans FIRST so the completion badge below reports a
         # dead run as ``failed`` rather than a stuck ``running``.
-        force_fail_stale_runs(store, running)
+        await asyncio.to_thread(
+            force_fail_stale_runs, store, running, conversations=conversation_store
+        )
         latest_status = store.list_latest_run_status_for_tasks(task_ids)
         return {
             "scheduled_tasks": [
@@ -484,7 +545,9 @@ def create_scheduled_tasks_router(
         owner_id = None if owner == RESERVED_USER_LOCAL else owner
         task = _require_owned(scheduled_task_id, owner_id)
         running = store.list_running_runs_for_tasks([task.id])
-        force_fail_stale_runs(store, running)
+        await asyncio.to_thread(
+            force_fail_stale_runs, store, running, conversations=conversation_store
+        )
         latest_status = store.list_latest_run_status_for_tasks([task.id])
         return _to_response(
             task,
@@ -516,15 +579,17 @@ def create_scheduled_tasks_router(
         itself is event-driven (the ``_publish_status`` hook); this only
         catches a genuine orphan — a run whose terminal event never fired (host
         died mid-turn) — so the "every run eventually terminal" invariant holds
-        without a background poll or startup sweep. Pure age check (no
-        conversation I/O); a young in-flight run is untouched, and the
+        without a background poll or startup sweep. Claimed runs with live
+        work, pending prompts or approvals are preserved. The
         conditional ``update_run`` never clobbers an already-terminal row.
         """
         owner = _owner(request)
         owner_id = None if owner == RESERVED_USER_LOCAL else owner
         _require_owned(scheduled_task_id, owner_id)
         runs, next_cursor = store.list_runs(scheduled_task_id, limit=limit, after_id=after)
-        runs = force_fail_stale_runs(store, runs)
+        runs = await asyncio.to_thread(
+            force_fail_stale_runs, store, runs, conversations=conversation_store
+        )
         return {
             "runs": [_run_to_response(r) for r in runs],
             "next_cursor": next_cursor,
@@ -540,8 +605,8 @@ def create_scheduled_tasks_router(
         A manual override that reuses the SHARED scheduled-fire path (the same
         ``on_fire`` machinery — session create, owner grant, runner launch,
         prompt dispatch, run recording) via ``app.state.scheduled_task_run_now``.
-        Legacy scheduled fires share its process-local overlap guard. Persistent
-        scheduled fires use database claims, which this manual path does not join.
+        Persistent dispatch deduplicates Idempotency-Key per task and claims
+        a manual occurrence without advancing the recurring schedule.
 
         Paused tasks ARE runnable here — run-now is an explicit manual override,
         so it does not require the ``active`` state the scheduler enforces.
@@ -563,12 +628,16 @@ def create_scheduled_tasks_router(
                 "scheduled task scheduler is not running",
                 code=ErrorCode.RUNNER_UNAVAILABLE,
             )
-        started = await run_now(task.workspace_id, task.id)
+        if getattr(request.app.state, "scheduled_task_dispatch_enabled", False):
+            key = request.headers.get("Idempotency-Key", uuid.uuid4().hex)
+            if not key.strip() or len(key) > 256:
+                raise OmnigentError("Invalid Idempotency-Key", code=ErrorCode.INVALID_INPUT)
+            started = await run_now(task, hashlib.sha256(key.encode()).hexdigest())
+        else:
+            started = await run_now(task.workspace_id, task.id)
         if not started:
-            # The row exists (we just loaded it) and paused is allowed, so the
-            # only skip reason is an already-in-flight fire for this task.
             raise OmnigentError(
-                "a run for this scheduled task is already in flight",
+                "The task is busy, changed, or cannot start on this server.",
                 code=ErrorCode.CONFLICT,
             )
         return {"triggered": True, "id": task.id}
@@ -588,6 +657,8 @@ def create_scheduled_tasks_router(
         if body.timezone is not None:
             _validate_timezone_or_400(body.timezone)
         fields = body.model_dump(exclude_unset=True)
+        if "project_id" in fields:
+            await _validate_project(body.project_id, owner_id)
         target_agent_id = fields.get("agent_id") or existing.agent_id
         agent_changed = target_agent_id != existing.agent_id
         new_copy: Agent | None = None
@@ -639,7 +710,12 @@ def create_scheduled_tasks_router(
                 _MANAGED_SANDBOX_WITH_HOST_MSG,
                 code=ErrorCode.INVALID_INPUT,
             )
-        if agent_changed or {"workspace", "host_id", "execution_target"}.intersection(fields):
+        if agent_changed or {
+            "workspace",
+            "host_id",
+            "execution_target",
+            "additional_workspace_roots",
+        }.intersection(fields):
             # On a switch this runs the full create-time gauntlet against the NEW
             # agent: existence + bindability, and the pinned workspace re-checked
             # against that agent's os_env boundary (the boundary is per-agent, so
@@ -668,6 +744,25 @@ def create_scheduled_tasks_router(
                 fields["workspace"] = None
             elif "workspace" in fields:
                 fields["workspace"] = workspace
+            if "additional_workspace_roots" in fields or existing.additional_workspace_roots:
+                if (
+                    "additional_workspace_roots" not in fields
+                    and fields.get("host_id", existing.host_id) != existing.host_id
+                ):
+                    raise OmnigentError(
+                        "Review additional directories when changing hosts.",
+                        code=ErrorCode.INVALID_INPUT,
+                    )
+                fields["additional_workspace_roots"] = await _validate_roots(
+                    request,
+                    agent,
+                    owner_id,
+                    fields.get("host_id", existing.host_id),
+                    workspace,
+                    fields.get(
+                        "additional_workspace_roots", list(existing.additional_workspace_roots)
+                    ),
+                )
             if agent_changed:
                 bound = await _bind_agent(agent, owner_id)
                 fields["agent_id"] = bound.id

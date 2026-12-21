@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Best-effort persistence of per-session live state to the conversations table.
 
 The sidebar's live fields — ``runner_online``, turn ``status``, and the
@@ -211,7 +212,7 @@ def persist_scheduled_run_completion(
     wherever a session reaches a durable terminal edge (``idle`` = the turn
     completed, ``failed`` = it errored/disconnected). Most conversations are
     not scheduled-task fires, so the reverse lookup returns ``None`` and this
-    is a cheap no-op; only a fired conversation with a still-``running`` run
+    is a cheap no-op; only a fired conversation with a still-active run
     gets transitioned.
 
     Runs on the SAME ordered single-worker executor as
@@ -224,7 +225,7 @@ def persist_scheduled_run_completion(
     no rows on a multi-tenant replica.
 
     Idempotent by construction: ``update_run`` is conditional on
-    ``WHERE status = running``, so a run already terminal (a fire-time
+    a running or attached starting run, so a run already terminal (a fire-time
     ``skipped``/``failed``, or the startup/lazy backstop) is never clobbered
     and a terminal edge seen twice transitions at most once. Best-effort like
     the other writes here — a failure logs and is dropped; the backstop
@@ -248,6 +249,14 @@ def persist_scheduled_run_completion(
             # Not a scheduled fire, or its run is already terminal — nothing to
             # do. This is the common case (interactive sessions).
             return
+        if getattr(run, "trigger_key", None) and run_status == "succeeded" and _store is not None:
+            from omnigent.server.startup_inputs import initial_input_id
+            from omnigent.stores.conversation_store import PENDING_INPUT_RESPONSE_ID
+
+            receipt = _store.get_item(conversation_id, initial_input_id(conversation_id))
+            if receipt is None or receipt.response_id == PENDING_INPUT_RESPONSE_ID:
+                # The runner can publish idle before accepting its first prompt.
+                return
         store.update_run(
             run.id,
             status=run_status,
