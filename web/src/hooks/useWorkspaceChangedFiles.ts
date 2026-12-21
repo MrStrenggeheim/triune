@@ -19,9 +19,6 @@ import { joinBrowseLocation } from "@/lib/workspacePaths";
 import { useCallback, useEffect, useRef } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionHostOnline, useSessionRunnerOnline } from "@/hooks/RunnerHealthProvider";
-import { useServerInfo } from "@/lib/CapabilitiesContext";
-import { isFeatureEnabled } from "@/lib/capabilities";
-import { useConversationEntryState } from "@/hooks/useConversationEntryState";
 import { useSession } from "@/hooks/useSession";
 import { livenessRowFromSession, useSessionLiveness } from "@/hooks/useSessionLiveness";
 import { authenticatedFetch } from "@/lib/identity";
@@ -37,15 +34,15 @@ import {
 import { FALLBACK_POLL_MS, usePollingInterval } from "./usePollingInterval";
 import { workspaceGitChangesQuery } from "./workspaceGitChangesQuery";
 
-/** True while this session’s agent loop is live, including visible grid panes. */
+/** Only the focused session drives workspace polling. */
 export function useSessionActive(conversationId: string | undefined): boolean {
   const focusedId = useChatStore((s) => s.conversationId);
   const sessionStatus = useChatStore((s) => s.sessionStatus);
-  const gridEnabled = isFeatureEnabled(useServerInfo(), "grid_sessions_display_ui");
-  const scoped = useConversationEntryState(gridEnabled ? (conversationId ?? null) : null);
-  const status =
-    conversationId === focusedId ? sessionStatus : gridEnabled ? scoped.sessionStatus : null;
-  return !!conversationId && (status === "running" || status === "waiting");
+  return (
+    !!conversationId &&
+    conversationId === focusedId &&
+    (sessionStatus === "running" || sessionStatus === "waiting")
+  );
 }
 
 /**

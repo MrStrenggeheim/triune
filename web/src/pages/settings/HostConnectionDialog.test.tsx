@@ -6,8 +6,6 @@ import { useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Host } from "@/hooks/useHosts";
-import { CapabilitiesProvider } from "@/lib/CapabilitiesContext";
-import { FALLBACK_SERVER_INFO } from "@/lib/capabilities";
 import { setOmnigentHostConfig } from "@/lib/host";
 import type * as Identity from "@/lib/identity";
 import { HostConnectionDialog } from "./HostConnectionDialog";
@@ -39,14 +37,12 @@ function Setup({ host }: { host?: Host }) {
   );
 }
 
-async function openSetup(host?: Host, databricks = false) {
+async function openSetup(host?: Host) {
   const user = userEvent.setup();
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <CapabilitiesProvider info={{ ...FALLBACK_SERVER_INFO, databricks_features: databricks }}>
-          <Setup host={host} />
-        </CapabilitiesProvider>
+        <Setup host={host} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -81,10 +77,10 @@ afterEach(() => {
   delete window.__OMNIGENT_BASE_PATH__;
 });
 
-it.each([false, true])("copies both deployment-specific commands (Databricks: %s)", async (db) => {
+it("copies host and install commands with the deployment URL", async () => {
   window.__OMNIGENT_BASE_PATH__ = "/private/preview";
   setOmnigentHostConfig({ cliServerUrlSuffix: "/api?o=42&label=it's" });
-  const user = await openSetup(undefined, db);
+  const user = await openSetup();
   const server = `'${window.location.origin}/private/preview/api?o=42&label=it'"'"'s'`;
   await user.click(await screen.findByTestId("connect-host-copy"));
   expect(await navigator.clipboard.readText()).toBe(`triune host --server ${server}`);
@@ -92,10 +88,9 @@ it.each([false, true])("copies both deployment-specific commands (Databricks: %s
   await user.click(screen.getByText("Install and connect"));
   await user.click(screen.getByTestId("install-host-copy"));
   const installCommand = await navigator.clipboard.readText();
-  const installer = db ? "install_oss.sh" : "install.sh";
   expect(installCommand).toContain("bin=$(uv tool dir --bin)");
   expect(installCommand).toMatch(/^bash -eo pipefail -c /);
-  expect(installCommand.endsWith(`/scripts/${installer} ${server}`)).toBe(true);
+  expect(installCommand.endsWith(`/scripts/install.sh ${server}`)).toBe(true);
 });
 
 it("uses a fresh baseline and detects only a confirmed new personal host", async () => {

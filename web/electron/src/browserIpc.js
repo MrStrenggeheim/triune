@@ -347,9 +347,6 @@ function registerBrowserIpc({
   ipcMain,
   isPinnedOriginSender,
   getRegistryForEvent,
-  getAgentContextForEvent = () => null,
-  recoverAgentNavigationForEvent = async () => false,
-  getAgentNavigationHintForEvent = () => null,
   // Injected so native dialogs can be parented to the sender's window.
   getWindowForEvent = () => null,
   chromeCookieStore = chromeCookieStoreModule,
@@ -395,47 +392,16 @@ function registerBrowserIpc({
     const isCurrentNavigation = g.registry.beginAgentNavigation(conversationId);
     const cancelled = { ok: false, created: false, error: "navigation superseded or closed" };
     const isCurrent = () => isCurrentNavigation() && isPinnedOriginSender(event);
-    const navigate = async (registry) => {
-      // The first-party renderer supplies the source-session host; main owns
-      // the target and eligibility. Caller exception flags never establish identity.
-      const agentContext = getAgentContextForEvent(event, opts?.sourceHostId);
-      if (url) {
-        const verdict = await registry.checkAgentNavigation(conversationId, url, agentContext);
-        if (!isCurrent()) return cancelled;
-        if (!verdict.ok) return verdict;
-      }
-      return registry.openOrNavigate(conversationId, url, bounds, {
-        force: !!opts?.force,
-        // Renderer flags do not establish user intent.
-        agent: true,
-        agentContext,
-      });
-    };
-    let r = await navigate(g.registry);
-    if (!isCurrent()) return cancelled;
-    let recovered = false;
-    if (!r.ok && opts?.agent) {
-      try {
-        recovered = await recoverAgentNavigationForEvent(
-          event,
-          url,
-          opts?.sourceHostId,
-          opts?.rememberedArcaHostId,
-          opts?.sourceIsArcaHost,
-        );
-      } catch {
-        recovered = false;
-      }
-    }
-    if (!isCurrent()) return cancelled;
-    if (recovered) {
-      // Recovery updates main-owned identity, so rebuild the context and ask
-      // the registry to evaluate the same navigation once more.
-      const refreshed = gateRegistry(event);
-      if (refreshed.error || refreshed.registry !== g.registry) return cancelled;
-      r = await navigate(refreshed.registry);
+    if (url) {
+      const verdict = await g.registry.checkAgentNavigation(conversationId, url);
       if (!isCurrent()) return cancelled;
+      if (!verdict.ok) return { ...verdict, created: false };
     }
+    // Renderer flags do not establish user intent.
+    const r = g.registry.openOrNavigate(conversationId, url, bounds, {
+      force: !!opts?.force,
+      agent: true,
+    });
     // On first creation, wire nav listeners here (not in the registry factory,
     // which stays Electron-free) so the URL bar can live-track the real url.
     if (r.ok && r.created && r.entry) {
@@ -446,21 +412,7 @@ function registerBrowserIpc({
       });
     }
     // Strip the non-serializable `entry` before it crosses the IPC boundary.
-    const hint =
-      !r.ok && opts?.agent
-        ? getAgentNavigationHintForEvent(
-            event,
-            url,
-            opts?.sourceHostId,
-            opts?.rememberedArcaHostId,
-            opts?.sourceIsArcaHost,
-          )
-        : null;
-    return {
-      ok: r.ok,
-      created: r.created ?? false,
-      error: hint ? `${r.error} ${hint}` : r.error,
-    };
+    return { ok: r.ok, created: r.created ?? false, error: r.error };
   });
 
   // Attach the named conversation's view to the host window (detaching the

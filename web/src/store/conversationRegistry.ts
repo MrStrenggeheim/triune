@@ -3,7 +3,6 @@
 // Conversation state outlives network observation in remembered layouts.
 // Detaching a stream preserves drafts, pending sends and the reader's window.
 
-import { getCachedServerInfo, isFeatureEnabled } from "@/lib/capabilities";
 import { getSessionDraft } from "@/lib/sessionDrafts";
 import { checkpointTranscriptBlocks } from "@/lib/transcriptReaderCheckpoint";
 import type { ConversationState } from "./chatStore";
@@ -70,12 +69,7 @@ function readNextHopProtocol(): string | null {
 export function maxLiveConversations(
   protocol: ConnectionProtocol = getConnectionProtocol(),
 ): number {
-  // Four grid panes leave two HTTP/1.1 connections available for ordinary requests.
-  return protocol === "multiplexed"
-    ? 30
-    : isFeatureEnabled(getCachedServerInfo() ?? "loading", "grid_sessions_display_ui")
-      ? 4
-      : 3;
+  return protocol === "multiplexed" ? 30 : 3;
 }
 
 /** Writes a patch into a conversation's state. Mirrors zustand's `setState`. */

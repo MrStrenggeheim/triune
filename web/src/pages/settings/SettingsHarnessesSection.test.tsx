@@ -177,10 +177,8 @@ vi.mock("@/hooks/useHarnessInventory", async (importActual) => ({
 // The "Set up" button is gated on the harness_install feature (like New Chat),
 // so drive that flag through the server-info mock.
 let harnessInstall = true;
-let databricksFeatures = true;
 vi.mock("@/lib/CapabilitiesContext", () => ({
   useServerInfo: () => ({
-    databricks_features: databricksFeatures,
     features: { harness_install: harnessInstall },
     installable_harnesses: [
       "cursor-native",
@@ -315,7 +313,6 @@ afterEach(() => {
   hosts = [];
   inventory = INVENTORY;
   harnessInstall = true;
-  databricksFeatures = true;
   fixDialogProps.mockReset();
   installHarness.mockReset();
   storeCredential.mockReset();
@@ -807,8 +804,7 @@ describe("Harness details", () => {
     expect(screen.getByText(/harness.claude-native in ~\/.omnigent\/config.yaml/)).toBeTruthy();
   });
 
-  it("keeps the Isaac label when databricks_features is false", () => {
-    databricksFeatures = false;
+  it("keeps the Isaac label", () => {
     hosts = [{ ...ONLINE, gateway_inference: { "claude-native": true } }];
     renderHarnesses();
 

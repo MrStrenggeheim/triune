@@ -43,7 +43,7 @@ const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { omnigentBuild } = require("../package.json");
 const { execFile } = require("node:child_process");
-const { isLocalhostUrl, registerLocalhostCors } = require("./localhost_cors");
+const { registerLocalhostCors } = require("./localhost_cors");
 const {
   registerBrowserPermissions,
   createBrowserPermissionStore,
@@ -76,7 +76,6 @@ const { createReconnectOverlay } = require("./reconnect_overlay");
 const { createBrowserViewRegistry } = require("./browserViewRegistry");
 const { createBrowserViewBoundsController } = require("./browserViewBounds");
 const { registerBrowserIpc } = require("./browserIpc");
-const { arcaTarget, createArcaIdentityStore, isArcaAgentContext } = require("./arcaIdentity");
 const { isDeveloperModeEnabled } = require("./developer_mode");
 const { DEV_DOMAIN, getDevUserDefault } = require("./dev_preferences");
 const {
@@ -85,11 +84,8 @@ const {
   getManagedServerNames,
   getManagedServerUrls,
 } = require("./managed_preferences");
-const arca = require("./arca");
 const cliInstall = require("./cli_install");
 const isaac = require("./isaac");
-const { createArcaConnectFlow } = require("./arca_connect_window");
-const { createArcaAutoConnect } = require("./arca_autoconnect");
 const { registerSessionExpiryReload } = require("./session-expiry");
 const { ensureDatabricksSession } = require("./databricks-session");
 const {
@@ -203,7 +199,6 @@ function serverSelectorV2DevUrl() {
  *   OMNIGENT_ONBOARDING_MOCK_MANAGED=url,url   MDM-preset servers
  *   OMNIGENT_ONBOARDING_MOCK_RECENTS=url,url   recent servers
  *   OMNIGENT_ONBOARDING_MOCK_INSTALLED=1       returning user
- *   OMNIGENT_ONBOARDING_MOCK_REMOTE_ENV=1      offer the remote environment
  *
  * @returns {string} A query string without the leading "?", or "".
  */
@@ -215,7 +210,6 @@ function onboardingMockSearch() {
   if (process.env.OMNIGENT_ONBOARDING_MOCK_RECENTS)
     p.set("recents", process.env.OMNIGENT_ONBOARDING_MOCK_RECENTS);
   if (process.env.OMNIGENT_ONBOARDING_MOCK_INSTALLED === "1") p.set("installed", "1");
-  if (process.env.OMNIGENT_ONBOARDING_MOCK_REMOTE_ENV === "1") p.set("remote", "1");
   return p.toString();
 }
 
@@ -324,239 +318,6 @@ function managedServerNames() {
  */
 function databricksInternalFeaturesEnabled() {
   return getDatabricksInternalFeaturesEnabled({ platform: process.platform, getUserDefault });
-}
-
-/**
- * The Arca connect console: a shell-owned modal that asks consent by showing
- * the exact command, then streams its live output (replaces the bare native
- * dialog — same trust model, full transparency). The flow also de-duplicates:
- * a repeat connect while one is in flight re-focuses the existing console and
- * shares its outcome, so a refreshed SPA can always get back to it.
- */
-const arcaIdentities = createArcaIdentityStore();
-
-function startArcaHostConnect(serverUrl, deps) {
-  const finish = arcaIdentities.begin(serverUrl);
-  const run = arca.startArcaConnect(serverUrl, {
-    ...deps,
-    onIdentityUnavailable: (reason) =>
-      console.log(`[omnigent] Arca daemon identity unavailable: ${reason}`),
-  });
-  return { ...run, promise: run.promise.then(finish) };
-}
-
-const arcaConnectFlow = createArcaConnectFlow({
-  BrowserWindow,
-  ipcMain,
-  pagePath: path.join(__dirname, "..", "arca-connect", "index.html"),
-  preloadPath: path.join(__dirname, "arca_connect_preload.js"),
-  startConnect: (serverUrl, onOutput) => startArcaHostConnect(serverUrl, { onOutput }),
-  startLogin: (serverUrl) => arca.startArcaLogin(serverUrl),
-  loginCommandLine: (serverUrl) => {
-    try {
-      return `arca ${arca.buildLoginArgs(serverUrl).join(" ")}`;
-    } catch {
-      return "arca ssh isaac omni login …";
-    }
-  },
-  commandLine: (serverUrl) => {
-    try {
-      return `arca ${arca.buildConnectArgs(serverUrl).join(" ")}`;
-    } catch {
-      return "arca ssh isaac omni host …"; // the run itself re-validates and fails loud
-    }
-  },
-  log: (message) => console.log(`[omnigent] ${message}`),
-});
-
-/** How long a negative arca-binary probe is trusted before re-checking PATH. */
-const ARCA_PATH_RETRY_MS = 60 * 1000;
-let cachedArcaPath = { path: null, checkedAt: 0 };
-let arcaProbe = null;
-
-/**
- * Refresh the cached arca binary in the background. A hit is kept for the
- * launch; a miss is re-probed at most once a minute, since the probe spawns a
- * shell. Concurrent callers share one probe.
- *
- * @returns {Promise<string | null>}
- */
-function refreshArcaBinary({ previewRecoveryRequested = false } = {}) {
-  // With auto-connect off, wait to probe until a preview explicitly requests
-  // recovery; that request is the demand signal, not consent to run anything.
-  if (!previewRecoveryRequested && !arcaAutoConnectFeatureEnabled()) return Promise.resolve(null);
-  if (cachedArcaPath.path && arca.isExecutableFile(cachedArcaPath.path)) {
-    return Promise.resolve(cachedArcaPath.path);
-  }
-  if (Date.now() - cachedArcaPath.checkedAt < ARCA_PATH_RETRY_MS) return Promise.resolve(null);
-  arcaProbe ??= arca.resolveArcaPathAsync().then((found) => {
-    cachedArcaPath = { path: found, checkedAt: Date.now() };
-    arcaProbe = null;
-    return found;
-  });
-  return arcaProbe;
-}
-
-/**
- * The cached arca binary, or null. Never blocks: a stale miss kicks off a
- * background re-probe that later calls pick up.
- *
- * @returns {string | null}
- */
-function cachedArcaBinary() {
-  if (cachedArcaPath.path && arca.isExecutableFile(cachedArcaPath.path)) return cachedArcaPath.path;
-  void refreshArcaBinary();
-  return null;
-}
-
-/**
- * Feature flag for Arca auto-connect, off by default: `OMNIGENT_ARCA_AUTO_CONNECT=1`
- * forces it on, otherwise settings.json `arca_auto_connect: true` enables it.
- * Owner: desktop. Review by 0.16.0: make it default-on and delete this flag,
- * or remove the feature.
- *
- * @returns {boolean}
- */
-function arcaAutoConnectFeatureEnabled() {
-  return (
-    process.env.OMNIGENT_ARCA_AUTO_CONNECT === "1" || loadSettings().arca_auto_connect === true
-  );
-}
-
-/** Launch-time Arca auto-connect, behind the feature flag above. */
-const arcaAutoConnect = createArcaAutoConnect({
-  // Auto-connect needs arca itself: the MDM flag alone keeps the manual item
-  // (which explains what's missing) but shouldn't fail on every launch.
-  isEligible: (serverUrl) =>
-    arcaAutoConnectFeatureEnabled() &&
-    isDatabricksManagedServerUrl(serverUrl) &&
-    cachedArcaBinary() !== null,
-  startConnect: (serverUrl, onOutput) =>
-    startArcaHostConnect(serverUrl, { onOutput, resolveArcaPath: cachedArcaBinary }),
-  commandLine: (serverUrl) => {
-    try {
-      return `arca ${arca.buildConnectArgs(serverUrl).join(" ")}`;
-    } catch {
-      return null;
-    }
-  },
-  log: (message) => console.log(`[omnigent] ${message}`),
-});
-/** Agent retry bursts after a deliberate decline should not reopen the prompt immediately. */
-const ARCA_PREVIEW_DECLINE_COOLDOWN_MS = 10 * 1000;
-const arcaPreviewRecoveries = new Set();
-const arcaPreviewDeclinedUntil = new Map();
-
-/**
- * The auto-connect opt-in shared by overlapping onboarding connects: how many
- * are running, the preference from before the first of them, and whether any
- * succeeded.
- */
-const onboardingArcaOptIn = { pending: 0, baseline: undefined, succeeded: false };
-const onboardingArcaLogins = new Map();
-
-/**
- * Onboarding's Arca connect, run through the auto-connect state machine so
- * the window's own launch-time connect joins it instead of racing a second
- * `arca ssh`. Picking Arca opts into auto-connect; overlapping attempts share
- * the opt-in, and the last to finish keeps it only if any of them succeeded.
- * Like any auto-connect, a started run finishes in the background even if
- * setup closes; nothing starts once it has.
- *
- * @param {string} serverUrl
- * @param {(line: string) => void} log
- * @param {Electron.WebContents} sender The shell-owned setup page.
- * @returns {Promise<{ ok: boolean, canceled?: boolean, alreadyRunning?: boolean, error?: string, authError?: boolean, errorKind?: import("./arca").ArcaErrorKind }>}
- */
-async function connectOnboardingArca(serverUrl, log, sender) {
-  const isClosed = () => sender.isDestroyed();
-  const optIn = onboardingArcaOptIn;
-  const settings = loadSettings();
-  if (optIn.pending === 0) {
-    optIn.baseline = settings.arca_auto_connect;
-    optIn.succeeded = false;
-  }
-  optIn.pending += 1;
-  settings.arca_auto_connect = true;
-  saveSettings(settings);
-  let result;
-  try {
-    await refreshArcaBinary();
-    if (isClosed()) {
-      result = { ok: false, canceled: true };
-    } else {
-      const current = arcaAutoConnect.getStatus(serverUrl);
-      // Joining a run already in flight streams nothing, so only a new run shows its command.
-      if (current.command && (current.state === "idle" || current.state === "failed")) {
-        log(`$ ${current.command}`);
-      }
-      let status =
-        current.state === "failed"
-          ? await arcaAutoConnect.retry(serverUrl, log)
-          : await arcaAutoConnect.ensure(serverUrl, log);
-      if (status.state === "failed" && status.errorKind === "omni-auth" && !isClosed()) {
-        // The setup page's Install click authorizes sign-in; passive auto-connect never does.
-        log(`$ arca ${arca.buildLoginArgs(serverUrl).join(" ")}`);
-        log("Signing in on Arca. If a browser window opens, finish signing in there.");
-        const target = omnigentCli.normalizeServerUrl(new URL(serverUrl).href);
-        let login = onboardingArcaLogins.get(target);
-        if (!login) {
-          login = { ...arca.startArcaLogin(serverUrl), waiters: 0 };
-          onboardingArcaLogins.set(target, login);
-          login.promise = login.promise.finally(() => {
-            if (onboardingArcaLogins.get(target) === login) onboardingArcaLogins.delete(target);
-          });
-        }
-        login.waiters += 1;
-        let onClosed;
-        const closed = new Promise((resolve) => {
-          onClosed = () => resolve({ ok: false, canceled: true });
-          sender.once("destroyed", onClosed);
-        });
-        let auth;
-        try {
-          auth = await Promise.race([login.promise, closed]);
-        } finally {
-          sender.removeListener("destroyed", onClosed);
-          login.waiters -= 1;
-          // A closed setup window must not cancel another window's sign-in.
-          if (login.waiters === 0 && onboardingArcaLogins.get(target) === login) {
-            onboardingArcaLogins.delete(target);
-            login.cancel();
-          }
-        }
-        if (isClosed()) {
-          result = { ok: false, canceled: true };
-        } else if (auth.ok) {
-          log("Signed in. Connecting Arca…");
-          status = await arcaAutoConnect.retry(serverUrl, log);
-        } else {
-          result = auth;
-        }
-      }
-      result ??=
-        status.state === "online"
-          ? { ok: true, alreadyRunning: status.alreadyRunning === true }
-          : {
-              ok: false,
-              error:
-                status.state === "unavailable"
-                  ? "The arca CLI was not found on this machine."
-                  : (status.error ?? "Couldn't connect Arca."),
-            };
-    }
-  } catch (error) {
-    result = { ok: false, error: error instanceof Error ? error.message : String(error) };
-  }
-  optIn.pending -= 1;
-  if (result.ok) optIn.succeeded = true;
-  if (optIn.pending === 0 && !optIn.succeeded) {
-    const latest = loadSettings();
-    if (optIn.baseline === undefined) delete latest.arca_auto_connect;
-    else latest.arca_auto_connect = optIn.baseline;
-    saveSettings(latest);
-  }
-  return result;
 }
 
 /**
@@ -1435,6 +1196,21 @@ function pinWindow(win, origin, attemptToKeep) {
   updateSignOutMenuItem();
 }
 
+/** Canonical selected target, preserving mount and workspace selector. */
+function browserServerTarget(raw) {
+  try {
+    const saved = normalizeSavedServerUrl(raw);
+    const url = new URL(databricksWorkspaceUiUrl(saved) ?? saved);
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return null;
+    url.hash = "";
+    url.pathname = url.pathname.replace(/\/+$/, "") || "/";
+    url.searchParams.sort();
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Record (or clear) the full server URL a window is connected to. The pinned
  * `origin` drops any path, but the host/server CLI commands need the exact URL
@@ -1447,24 +1223,15 @@ function pinWindow(win, origin, attemptToKeep) {
 function setWindowServerUrl(win, serverUrl) {
   const state = windows.get(win);
   if (state) {
-    if (state.serverUrl && arcaTarget(state.serverUrl) !== arcaTarget(serverUrl)) {
+    if (
+      state.serverUrl &&
+      browserServerTarget(state.serverUrl) !== browserServerTarget(serverUrl)
+    ) {
       // Same-origin workspace/mount switches bypass pinWindow's origin teardown.
       state.browserRegistry?.closeAll("server-changed");
     }
     state.serverUrl = serverUrl;
   }
-}
-
-/**
- * The URL a window's Arca host connects to: the one the user picked, even after
- * sign-in moved to another host, so one server keeps one Arca host.
- *
- * @param {Electron.BrowserWindow | null} win
- * @returns {string | null}
- */
-function windowArcaServerUrl(win) {
-  const state = win ? windows.get(win) : undefined;
-  return state?.arcaServerUrl ?? state?.serverUrl ?? null;
 }
 
 /**
@@ -1749,7 +1516,7 @@ function resolveConnectTarget(url, options) {
  * the server page to take once (omnigent:take-onboarding-runner).
  *
  * @param {string} serverUrl
- * @param {"local" | "remote"} runner
+ * @param {"local"} runner
  */
 function rememberOnboardingRunner(serverUrl, runner) {
   const origin = originOf(serverUrl);
@@ -1764,10 +1531,9 @@ const ONBOARDING_RUNNER_TTL_MS = 10 * 60 * 1000;
 
 /**
  * CLI command for desktop host enrollment on `serverUrl`. Databricks-internal
- * windows use `isaac omni` behind the same effective gate as Arca (MDM flag +
- * Databricks-managed HTTPS server); every other window keeps the configured /
- * auto-detected public Omnigent CLI. Returns null when the selected launcher
- * is unavailable.
+ * windows use `isaac omni` on managed HTTPS servers with the MDM flag enabled.
+ * Other windows use the configured or detected Omnigent CLI.
+ * Returns null when the selected launcher is unavailable.
  *
  * @param {string | null | undefined} serverUrl
  * @returns {string | {
@@ -2139,15 +1905,7 @@ async function loadServerUrl(
     pinWindow(win, originOf(serverUrl), attempt);
     setWindowServerUrl(win, serverUrl);
     const windowState = windows.get(win);
-    if (windowState) {
-      windowState.authKind = null;
-      // An explicit connect targets what was typed; a restore or switch lands on
-      // the workspace host and maps back to the URL picked for it.
-      windowState.arcaServerUrl =
-        (!interactive &&
-          serverLabel(parseServerLabels(loadSettings().server_labels), requestedServerUrl)) ||
-        requestedServerUrl;
-    }
+    if (windowState) windowState.authKind = null;
     let target = loadUrl ?? (routePath ? resolveServerPath(serverUrl, routePath) : serverUrl);
     let manifest = null;
     if (usesBrowserAuth(serverUrl)) {
@@ -2283,8 +2041,6 @@ async function loadServerUrl(
     if (manifest?.manifestVersion >= 1 && !windowState?.ephemeral) {
       rememberServerName(serverUrl, manifest.serverName);
     }
-    const arcaServerUrl = windowArcaServerUrl(win);
-    void refreshArcaBinary().then(() => arcaAutoConnect.ensure(arcaServerUrl));
     return serverUrl;
   } catch (error) {
     diagnostics.record("connection_result", {
@@ -3864,81 +3620,6 @@ function guardAgentPartitionRequests(partition, registry) {
 }
 
 /**
- * Main-owned recovery scope for a loopback preview request, excluding the
- * renderer-supplied host match that decides whether this session may ask.
- */
-function arcaPreviewRecoveryTargetForEvent(event, url) {
-  const win = BrowserWindow.fromWebContents(event.sender);
-  if (
-    !isLocalhostUrl(url) ||
-    !isPinnedOriginSender(event) ||
-    !win ||
-    win.isDestroyed() ||
-    !databricksInternalFeaturesEnabled()
-  ) {
-    return null;
-  }
-  const target = arcaTarget(windowArcaServerUrl(win));
-  if (
-    !isDatabricksManagedServerUrl(windows.get(win)?.serverUrl) ||
-    !isDatabricksManagedServerUrl(target) ||
-    arcaIdentities.get(target)
-  ) {
-    return null;
-  }
-  return { win, target };
-}
-
-/** A mismatched remembered host additionally requires renderer identification as Arca. */
-function arcaPreviewRecoveryContextForEvent(
-  event,
-  url,
-  sourceHostId,
-  rememberedArcaHostId,
-  sourceIsArcaHost,
-) {
-  const targetContext = arcaPreviewRecoveryTargetForEvent(event, url);
-  if (
-    !targetContext ||
-    typeof sourceHostId !== "string" ||
-    typeof rememberedArcaHostId !== "string" ||
-    (sourceHostId !== rememberedArcaHostId && sourceIsArcaHost !== true)
-  ) {
-    return null;
-  }
-  return {
-    ...targetContext,
-    sourceHostId,
-    rememberedMatchesSource: sourceHostId === rememberedArcaHostId,
-  };
-}
-
-/** Open one shared consent flow and let the requesting agent retry afterward. */
-function startArcaPreviewConsentRecovery({ win, target, sourceHostId }) {
-  if (arcaPreviewRecoveries.has(target)) return;
-  arcaPreviewRecoveries.add(target);
-  void arcaConnectFlow
-    .run(win, target, { reason: "preview-reconnect" })
-    .then((result) => {
-      if (result?.canceled) {
-        arcaPreviewDeclinedUntil.set(target, Date.now() + ARCA_PREVIEW_DECLINE_COOLDOWN_MS);
-      }
-      const captured = arcaIdentities.get(target);
-      if (result?.ok && captured?.hostId !== sourceHostId) {
-        console.warn("[omnigent] Arca preview recovery captured a different host identity");
-      }
-      return result;
-    })
-    .catch((error) => {
-      console.warn(`[omnigent] Arca preview recovery failed: ${String(error)}`);
-      return { ok: false, error: String(error) };
-    })
-    .finally(() => {
-      arcaPreviewRecoveries.delete(target);
-    });
-}
-
-/**
  * Build the per-conversation WebContentsView registry for a shell window
  * (positions child views in `win.contentView`, pings back via `win.webContents`).
  *
@@ -3972,16 +3653,6 @@ function createBrowserRegistryForWindow(win) {
     resolveProxy: (url, partition) => session.fromPartition(partition).resolveProxy(url),
     onSuppressionChange: (suppressed) => {
       if (suppressed) browserPermissionPrompt.dismiss(win);
-    },
-    isArcaAgentContext: (context) => {
-      const target = windowArcaServerUrl(win);
-      return isArcaAgentContext(arcaIdentities.get(target), context, {
-        enabled: !win.isDestroyed() && !!pinnedOrigin(win) && databricksInternalFeaturesEnabled(),
-        managed:
-          isDatabricksManagedServerUrl(windows.get(win)?.serverUrl) &&
-          isDatabricksManagedServerUrl(target),
-        serverTarget: target,
-      });
     },
     createBoundsController: createBrowserViewBoundsController,
     attachToHost: (view) => {
@@ -4352,9 +4023,7 @@ function registerIpc() {
     };
   });
 
-  // Setup page → runners the onboarding step offers for `url`: the remote
-  // environment behind the host picker's gate plus its CLI; `bundledCli` means
-  // the host CLI brings its own Omnigent, so onboarding skips the install.
+  // Onboarding skips installation when the local launcher bundles the CLI.
   ipcMain.handle("omnigent:get-runner-options", (event, url) => {
     if (!isSetupPageSender(event)) {
       throw new Error("get-runner-options is only available to the setup page");
@@ -4363,7 +4032,7 @@ function registerIpc() {
       typeof url === "string" &&
       databricksInternalFeaturesEnabled() &&
       isDatabricksManagedServerUrl(url);
-    return { remote: internal && arca.resolveArcaPath() !== null, bundledCli: internal };
+    return { bundledCli: internal };
   });
 
   // Setup page → connect the runner picked in onboarding to `url`, streaming
@@ -4373,7 +4042,7 @@ function registerIpc() {
     if (!isSetupPageSender(event)) {
       throw new Error("connect-runner is only available to the setup page");
     }
-    if (runner !== "local" && runner !== "remote") throw new TypeError("unknown runner");
+    if (runner !== "local") throw new TypeError("unknown runner");
     if (typeof url !== "string") throw new TypeError("connect-runner requires a URL string");
     const target = await resolveConnectTarget(url);
     // Resolving can probe the network; don't start anything for a closed window.
@@ -4385,14 +4054,6 @@ function registerIpc() {
         /* window torn down mid-connect */
       }
     };
-    if (runner === "remote") {
-      if (!databricksInternalFeaturesEnabled() || !isDatabricksManagedServerUrl(target)) {
-        return { ok: false, error: "A remote environment isn't available for this server." };
-      }
-      const result = await connectOnboardingArca(target, log, event.sender);
-      if (result.ok) rememberOnboardingRunner(target, runner);
-      return result;
-    }
     const cliCommand = hostCliCommand(target);
     if (!cliCommand) return { ok: false, error: missingHostCliError(target) };
     log(`$ ${omnigentCli.cliCommandParts(cliCommand).displayName} host --server ${target}`);
@@ -4816,7 +4477,7 @@ function registerIpc() {
     if (!(typeof pending.at === "number" && Date.now() - pending.at < ONBOARDING_RUNNER_TTL_MS)) {
       return null;
     }
-    return pending.runner === "local" || pending.runner === "remote" ? pending.runner : null;
+    return pending.runner === "local" ? pending.runner : null;
   });
 
   // SPA (in-app Settings → Local CLI) → is the CLI installed and runnable,
@@ -4949,167 +4610,20 @@ function registerIpc() {
     return result;
   });
 
-  // SPA → desktop feature gates the server can't know about, currently just
-  // the MDM-managed Databricks-internal flag (Arca). Scoped per window: the
-  // flag reads true only when the window's own server is Databricks-managed
-  // (a workspace mount or a Databricks App) — internal features must not
-  // light up against arbitrary self-hosted servers. Read fresh per call so
-  // applying/removing the profile takes effect without a restart.
-  const canExtendArca = (event) =>
-    databricksInternalFeaturesEnabled() && isDatabricksManagedServerUrl(senderServerUrl(event));
-
+  // Recheck the managed preference and the sender’s server on every request.
   ipcMain.handle("omnigent:get-desktop-features", (event) => {
     if (!isPinnedOriginSender(event)) {
       console.warn("[omnigent] get-desktop-features from untrusted sender dropped");
       return null;
     }
-    const enabled = canExtendArca(event);
+    const enabled =
+      databricksInternalFeaturesEnabled() && isDatabricksManagedServerUrl(senderServerUrl(event));
     return {
       databricksInternalFeatures: enabled,
-      canExtendArca: enabled,
-      canRefreshDbcert: enabled,
-      arcaPreviewRecovery: true,
       // Importing local Chrome cookies is wired for macOS only (Keychain-decrypted
       // v10 values); the SPA hides the toolbar button everywhere else.
       chromeCookieImport: process.platform === "darwin",
     };
-  });
-
-  // SPA → connect the user's Arca instance (Databricks-internal sandbox) to
-  // the window's server as a host, by running `isaac omni host --background`
-  // on the instance over `arca ssh`. Gated three ways: pinned-origin sender,
-  // the MDM flag re-checked HERE (the renderer is not trusted to have checked
-  // it), and user consent in the shell-owned connect console — which shows
-  // the exact command and streams its live output (arca_connect_window.js).
-  // A connect already in flight is re-surfaced (console focused, outcome
-  // shared), never refused; the runner itself enforces CONNECT_TIMEOUT_MS so
-  // a wedged command always settles. No local process outlives the connect:
-  // the enrolled host keeps its own outbound tunnel from the Arca box.
-  ipcMain.handle("omnigent:arca-connect", async (event) => {
-    if (!isPinnedOriginSender(event)) {
-      throw new Error("arca-connect is only available to a connected server page");
-    }
-    if (!databricksInternalFeaturesEnabled()) {
-      return { ok: false, error: "Arca support is not enabled on this machine." };
-    }
-    const serverUrl = senderServerUrl(event);
-    if (!serverUrl) return { ok: false, error: "this window is not connected to a server" };
-    // Same scope as get-desktop-features, re-checked here: an Arca box may
-    // only be enrolled against a Databricks-managed server.
-    if (!isDatabricksManagedServerUrl(serverUrl)) {
-      return { ok: false, error: "Arca hosts can only connect to Databricks-managed servers." };
-    }
-    const win = BrowserWindow.fromWebContents(event.sender);
-    const arcaServerUrl = windowArcaServerUrl(win);
-    // It can come from a settings label, so it passes the same gate.
-    if (!isDatabricksManagedServerUrl(arcaServerUrl)) {
-      return { ok: false, error: "Arca hosts can only connect to Databricks-managed servers." };
-    }
-    // An auto-connect already running shares its outcome instead of racing a
-    // second `arca ssh`.
-    const autoRun = arcaAutoConnect.inFlight(arcaServerUrl);
-    if (autoRun) {
-      const status = await autoRun;
-      if (
-        status.state === "failed" &&
-        status.errorKind === "omni-auth" &&
-        isPinnedOriginSender(event) &&
-        !win.isDestroyed()
-      ) {
-        return arcaConnectFlow.run(win, arcaServerUrl);
-      }
-      return status.state === "online"
-        ? { ok: true, alreadyRunning: status.alreadyRunning === true, identity: status.identity }
-        : {
-            ok: false,
-            error: status.error,
-            errorKind: status.errorKind,
-            authError: status.errorKind === "omni-auth",
-          };
-    }
-    return arcaConnectFlow.run(win, arcaServerUrl);
-  });
-
-  let arcaExtendInFlight = false;
-  ipcMain.handle("omnigent:arca-extend", async (event, mode) => {
-    if (!isPinnedOriginSender(event)) {
-      throw new Error("arca-extend is only available to a connected server page");
-    }
-    if (!canExtendArca(event)) {
-      return { ok: false, error: "Arca support is not enabled for this server." };
-    }
-    if (!arca.ARCA_EXTEND_MODES.includes(mode)) {
-      return { ok: false, error: "Unsupported arca extend mode." };
-    }
-    if (arcaExtendInFlight) return { ok: false, error: "Arca extension is already in progress." };
-    arcaExtendInFlight = true;
-    try {
-      return await arca.runArcaExtend(mode);
-    } finally {
-      arcaExtendInFlight = false;
-    }
-  });
-
-  // SPA → renew this machine's dbcert from the expired-dbcert banner; Arca
-  // Companion then copies it to the user's boxes. Same gates as arca-extend.
-  // Clicks from several windows share one sign-in.
-  let dbcertPreflight = null;
-  let dbcertGeneration = 0;
-  let dbcertRefresh = null;
-  ipcMain.handle("omnigent:dbcert-refresh", async (event, options) => {
-    if (!isPinnedOriginSender(event)) {
-      throw new Error("dbcert-refresh is only available to a connected server page");
-    }
-    if (!canExtendArca(event)) {
-      return { ok: false, error: "dbcert refresh is not enabled for this server." };
-    }
-    if (!dbcertRefresh) {
-      const refresh = {
-        renewal: arca.runDbcertRefresh({ skipArcaSync: true }).then((result) => {
-          if (result.ok) {
-            dbcertGeneration += 1;
-            dbcertPreflight = null;
-          }
-          return result;
-        }),
-        sync: null,
-      };
-      refresh.renewal = refresh.renewal.finally(() => {
-        if (!refresh.sync && dbcertRefresh === refresh) dbcertRefresh = null;
-      });
-      dbcertRefresh = refresh;
-    }
-    const refresh = dbcertRefresh;
-    if (options?.skipArcaSync === true) return refresh.renewal;
-    refresh.sync ??= refresh.renewal
-      .then((result) => (result.ok ? arca.runDbcertArcaSync() : result))
-      .finally(() => {
-        if (dbcertRefresh === refresh) dbcertRefresh = null;
-      });
-    return refresh.sync;
-  });
-
-  const checkCurrentDbcert = () => {
-    if (!dbcertPreflight) {
-      const generation = dbcertGeneration;
-      const pending = arca
-        .checkDbcert()
-        .then((result) => (generation === dbcertGeneration ? result : checkCurrentDbcert()))
-        .finally(() => {
-          if (dbcertPreflight === pending) dbcertPreflight = null;
-        });
-      dbcertPreflight = pending;
-    }
-    return dbcertPreflight;
-  };
-  ipcMain.handle("omnigent:dbcert-check", async (event) => {
-    if (!isPinnedOriginSender(event)) {
-      throw new Error("dbcert-check is only available to a connected server page");
-    }
-    if (!canExtendArca(event)) {
-      return { ok: false, error: "dbcert checks are not enabled for this server." };
-    }
-    return checkCurrentDbcert();
   });
 
   // Push a status ping when a host child connects or exits on its own (no
@@ -5124,79 +4638,6 @@ function registerIpc() {
     isPinnedOriginSender,
     getRegistryForEvent: browserRegistryForSender,
     getWindowForEvent: (event) => BrowserWindow.fromWebContents(event.sender),
-    getAgentContextForEvent: (event, sourceHostId) => ({
-      serverTarget: arcaTarget(windowArcaServerUrl(BrowserWindow.fromWebContents(event.sender))),
-      sourceHostId: typeof sourceHostId === "string" ? sourceHostId : null,
-    }),
-    recoverAgentNavigationForEvent: async (
-      event,
-      url,
-      sourceHostId,
-      rememberedArcaHostId,
-      sourceIsArcaHost,
-    ) => {
-      const context = arcaPreviewRecoveryContextForEvent(
-        event,
-        url,
-        sourceHostId,
-        rememberedArcaHostId,
-        sourceIsArcaHost,
-      );
-      if (!context) return false;
-      const { target } = context;
-      if (arcaPreviewRecoveries.has(target)) return false;
-      const declinedUntil = arcaPreviewDeclinedUntil.get(target) ?? 0;
-      if (declinedUntil > Date.now()) return false;
-      arcaPreviewDeclinedUntil.delete(target);
-      try {
-        if ((await refreshArcaBinary({ previewRecoveryRequested: true })) === null) return false;
-        if (context.win.isDestroyed()) return false;
-        if (!arcaAutoConnectFeatureEnabled() || !context.rememberedMatchesSource) {
-          startArcaPreviewConsentRecovery(context);
-          return false;
-        }
-        const current = arcaAutoConnect.getStatus(target);
-        const status =
-          current.state === "failed"
-            ? await arcaAutoConnect.retry(target)
-            : await arcaAutoConnect.ensure(target);
-        return status.state === "online" && arcaIdentities.get(target)?.hostId === sourceHostId;
-      } catch (error) {
-        console.warn(`[omnigent] Arca preview recovery failed: ${String(error)}`);
-        return false;
-      }
-    },
-    getAgentNavigationHintForEvent: (
-      event,
-      url,
-      sourceHostId,
-      rememberedArcaHostId,
-      sourceIsArcaHost,
-    ) => {
-      const targetContext = arcaPreviewRecoveryTargetForEvent(event, url);
-      if (!targetContext) return null;
-      if (typeof rememberedArcaHostId !== "string") {
-        return "Open New session > Host > Run on Arca to restore its connection details, then retry the preview.";
-      }
-      const context = arcaPreviewRecoveryContextForEvent(
-        event,
-        url,
-        sourceHostId,
-        rememberedArcaHostId,
-        sourceIsArcaHost,
-      );
-      if (!context) {
-        return "This session's host can't be verified as Arca, so its localhost preview remains unavailable.";
-      }
-      const { target } = context;
-      if ((arcaPreviewDeclinedUntil.get(target) ?? 0) > Date.now()) {
-        return "Reconnect was declined. Wait a moment, then retry the preview to show the prompt again.";
-      }
-      if (arcaPreviewRecoveries.has(target)) {
-        return "Finish the Arca reconnect in Triune, then retry the preview.";
-      }
-      return "Triune couldn't restore the Arca connection details. Retry the preview to reconnect.";
-    },
   });
 }
 

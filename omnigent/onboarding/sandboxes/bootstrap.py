@@ -20,9 +20,7 @@ in inside the sandbox makes it the sole token holder and sidesteps all
 three.
 
 Everything provider-specific (transport, image quirks, pip flags) lives
-behind the launcher; see
-:mod:`omnigent.onboarding.sandboxes.lakebox` for the reference
-implementation.
+behind the launcher.
 """
 
 # Modified for Triune.
@@ -65,7 +63,7 @@ DEFAULT_WHEELS_TGZ: str = "/tmp/oa-wheels.tgz"
 every bootstrap so the sandbox always gets exactly the current
 checkout's code."""
 
-DEFAULT_BUILD_LOG: str = "/tmp/lakebox-build.log"
+DEFAULT_BUILD_LOG: str = "/tmp/triune-sandbox-build.log"
 """Default ``uv build`` log location."""
 
 DEFAULT_SANDBOX_NAME: str = "omnigent-host"
@@ -349,11 +347,7 @@ class DerivedWorkspace:
     Databricks workspace coordinates derived from unauthenticated
     probes of an Omnigent server URL.
 
-    Consumed in two places: seeding the sandbox's ``~/.databrickscfg``
-    before the in-sandbox login, and pinning the LOCAL ``databricks
-    lakebox`` calls to the server's workspace (so the sandbox is
-    created where the server lives, regardless of the ambient default
-    profile).
+    Used to seed the sandbox's ``~/.databrickscfg`` before login.
 
     :param host: Workspace host fronting the server, e.g.
         ``"https://example.databricks.com"``.
@@ -391,12 +385,8 @@ def derive_workspace(server_url: str) -> DerivedWorkspace | None:
     """
     Return the Databricks workspace fronting *server_url*, if any.
 
-    Runs the same unauthenticated detection ``omnigent login``
-    performs — but from the LOCAL machine. Two consumers: the in-sandbox
-    login step seeds the sandbox's ``~/.databrickscfg`` with the result,
-    and the sandbox CLI commands pin their local ``databricks lakebox``
-    calls to the derived workspace (so the sandbox is created and
-    reached where the server lives).
+    Runs the same unauthenticated detection as ``omnigent login`` locally
+    to seed the sandbox's ``~/.databrickscfg``.
 
     :param server_url: The server URL, e.g.
         ``"https://myapp-123.aws.databricksapps.com"``.
@@ -431,10 +421,8 @@ def login_app_oauth_in_sandbox(
     **inside the sandbox**, driving the browser step from the local
     machine.
 
-    Databricks Apps front their HTTP/WS endpoints with an OAuth edge —
-    workspace PATs (including the Lakebox image's baked credential)
-    are rejected; only workspace OAuth tokens pass. ``omnigent
-    login`` owns the credential inference used everywhere else: it
+    Databricks Apps require workspace OAuth tokens for HTTP and WebSocket
+    connections and reject workspace PATs. ``omnigent login``
     probes *server_url*, discovers the fronting workspace
     from the probe response, mints a workspace OAuth grant (running
     ``databricks auth login --host <workspace>`` when no cached grant
@@ -483,12 +471,8 @@ def login_app_oauth_in_sandbox(
         ``"https://myapp-123.aws.databricksapps.com"``. Required
         unless *skip*.
     :param workspace: The workspace fronting *server_url*, from
-        :func:`derive_workspace` (the CLI derives once per command and
-        threads it down — to here for the cfg seed, and to the lakebox
-        launcher for its local workspace pin). ``None`` means the
-        server is not Databricks-fronted — the cfg seed is skipped and
-        the in-sandbox login runs the server's native (accounts /
-        OIDC) flow.
+        :func:`derive_workspace`. When ``None``, skip the cfg seed and use
+        the server's native login flow.
     :param skip: When ``True``, skip authentication entirely (the
         ``--no-auth`` escape hatch).
     :raises click.ClickException: If *server_url* is missing, the
@@ -586,7 +570,7 @@ def _complete_browser_login(
         click.echo("  → Opening the OAuth URL in your browser. If it doesn't open, visit:")
         click.echo(f"    {url}")
         click.echo(
-            "  → On a headless host (Arca)? Forward the callback port to your "
+            "  → On a headless host? Forward the callback port to your "
             f"laptop too: `ssh -L {port}:localhost:{port} -N <this-host>`."
         )
         webbrowser.open(url)
@@ -656,17 +640,13 @@ def connect_sandbox_host(
     <url>``: ``omnigent host`` no longer takes a ``--profile`` flag
     — it resolves credentials itself, via a stored
     ``omnigent login`` token or the sandbox's ambient Databricks
-    credentials (e.g. the Lakebox image's baked workspace PAT, which
-    authenticates to servers in the sandbox's own workspace).
+    credentials.
 
     When *host_name* is set, the sandbox's
     ``~/.omnigent/config.yaml`` is updated so the host registers
     with that name instead of the default ``socket.gethostname()``.
-    This matters for Lakebox sandboxes because all of them share the
-    hostname ``databricks``, and the server's ``hosts`` table is
-    primary-keyed on ``(owner, name)`` — collisions overwrite each
-    other and (with existing conversations) FK-violate. Pick a unique
-    name per sandbox to avoid the clash.
+    Choose a unique name for sandboxes sharing a hostname because the
+    server keys host registrations by ``(owner, name)``.
 
     :param launcher: The provider's launcher.
     :param sandbox_id: Target sandbox.

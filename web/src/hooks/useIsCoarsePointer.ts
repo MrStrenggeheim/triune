@@ -1,10 +1,11 @@
+// Modified for Triune.
 // Reactive "is the primary pointer coarse?" hook.
 //
 // `(pointer: coarse)` matches touch-primary devices (phones, tablets) and is
 // the standard signal for "there is no practical Shift+Enter": the on-screen
 // keyboard's Enter is the only newline key such devices have. Used to keep
 // Enter an inserting key (rather than a submitting one) in text inputs where
-// submission already has an explicit button, and to gate desktop-only grids.
+// submission already has an explicit button.
 
 import { useSyncExternalStore } from "react";
 

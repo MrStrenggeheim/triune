@@ -597,11 +597,6 @@
   );
 }
 
-/* Only the active grid pane keeps the glow. */
-[data-grid-session][data-active="false"] .side-chat-backdrop {
-  background: none;
-}
-
 [data-theme="custom"] .side-chat-backdrop {
   background: var(--workspace-content);
 }
@@ -1178,11 +1173,6 @@ html[data-electron-mac] .breadcrumb-folder {
     /* header band + 1.5rem breathing room + OS safe area, sourced from the
        shared inset vars (was a hardcoded 5rem). */
     padding-top: calc(var(--omnigent-header-height) + 1.5rem + var(--omnigent-inset-top));
-  }
-
-  :is([data-ios-native], [data-android-native])
-    .chat-conversation-content.chat-content-under-arca-banner {
-    padding-top: 1rem;
   }
 
   [data-ios-native] .main-terminal-view,

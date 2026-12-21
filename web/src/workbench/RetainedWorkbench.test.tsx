@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { useEffect, useState } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -21,7 +22,8 @@ vi.mock("@/hooks/useContextualFindHotkey", () => ({ useContextualFindHotkey: vi.
 vi.mock("@/hooks/useNewSessionHotkey", () => ({ useNewSessionHotkey: vi.fn() }));
 vi.mock("@/hooks/useSettingsHotkey", () => ({ useSettingsHotkey: vi.fn() }));
 vi.mock("@/hooks/useApproveHotkey", () => ({ useApproveHotkey: vi.fn() }));
-vi.mock("@/lib/nativeBridge", () => ({
+vi.mock(import("@/lib/nativeBridge"), async (importOriginal) => ({
+  ...(await importOriginal()),
   supportsBrowser: () => true,
   onNativeSidebarDrag: () => {
     state.native++;
@@ -57,7 +59,7 @@ function Editor() {
     />
   );
 }
-it("retains dirty content across Canvas/Grid while global handlers exist only for the active workbench", () => {
+it("retains dirty content across Canvas while global handlers exist only for the active workbench", () => {
   const palette = vi.fn();
   const view = (active: boolean) => (
     <>

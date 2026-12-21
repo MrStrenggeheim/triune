@@ -1,3 +1,5 @@
+# Modified for Triune.
+
 """Tests for the inner sandbox launcher."""
 
 from __future__ import annotations
@@ -524,7 +526,6 @@ def test_run_launcher_keeps_resolved_proc_bind_after_env_pruning(
     from omnigent.inner.bwrap_sandbox import BwrapSandboxBackend
     from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
 
-    monkeypatch.setattr("omnigent.inner.bwrap_sandbox._LAKEBOX_MARKER", tmp_path / "absent")
     monkeypatch.setenv(HOST_SANDBOX_BACKEND_ENV, "phoenix-kubernetes")
     monkeypatch.setattr(
         "omnigent.inner.bwrap_sandbox.shutil.which", lambda _name: "/usr/bin/bwrap"

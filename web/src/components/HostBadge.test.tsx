@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -51,10 +52,10 @@ describe("resolveHostBadge", () => {
     expect(
       resolveHostBadge({
         hostId: "host_sb",
-        host: host({ host_id: "host_sb", name: "managed-abc123", sandbox_provider: "lakebox" }),
+        host: host({ host_id: "host_sb", name: "managed-abc123", sandbox_provider: "modal" }),
         online: true,
       }),
-    ).toEqual({ label: "Databricks Sandbox", status: "online" });
+    ).toEqual({ label: "Modal Sandbox", status: "online" });
   });
 
   it("falls back to the raw host_id when the host record is unresolved", () => {
@@ -134,7 +135,6 @@ describe("HostBadge", () => {
   it.skip.each([
     ["managed snapshot", null],
     ["Arclet host", "arclet"],
-    ["Databricks Sandbox host", "lakebox"],
   ])(
     "explains disabled host switching for %s, including keyboard selection",
     async (source, provider) => {
@@ -187,7 +187,7 @@ describe("HostBadge", () => {
   });
 
   // TRIUNE-FULL-AUDIT-187f94a7b7528a
-  it.skip.each(["arclet", "lakebox"])(
+  it.skip.each(["arclet"])(
     "explains disabled switching on the default %s badge with a keyboard-focusable target",
     async (provider) => {
       useHostsMock.mockReturnValue({ data: [host({ sandbox_provider: provider })] });
@@ -287,7 +287,7 @@ describe("HostBadge", () => {
   );
 
   // TRIUNE-FULL-AUDIT-3239d13a968a40
-  it.skip.each(["ordinary", "arclet", "lakebox", "loading", "failed"])(
+  it.skip.each(["ordinary", "arclet", "loading", "failed"])(
     "hides switch host in read-only %s sessions",
     (state) => {
       useHostsMock.mockReturnValue(
@@ -384,12 +384,12 @@ describe("HostBadge", () => {
   // TRIUNE-FULL-AUDIT-1768341abb5568
   it.skip("keeps another sandbox's managed-* name out of the composer tooltip", async () => {
     useHostsMock.mockReturnValue({
-      data: [host({ name: "managed-abc123", sandbox_provider: "lakebox" })],
+      data: [host({ name: "managed-abc123", sandbox_provider: "modal" })],
     });
     render(<HostBadge sessionId="conv_1" appearance="composer" />);
     fireEvent.focus(screen.getByTestId("composer-host-select"));
     const tooltip = await screen.findByTestId("composer-host-tooltip");
-    expect(tooltip).toHaveTextContent("Host: Databricks Sandbox");
+    expect(tooltip).toHaveTextContent("Host: Modal Sandbox");
     expect(tooltip).not.toHaveTextContent("Name:");
     expect(tooltip).not.toHaveTextContent("managed-abc123");
   });
@@ -455,12 +455,12 @@ describe("HostBadge", () => {
           name: "managed-abc123",
           owner: "alice",
           status: "online",
-          sandbox_provider: "lakebox",
+          sandbox_provider: "modal",
         },
       ],
     });
     render(<HostBadge sessionId="conv_1" />);
-    expect(screen.getByTestId("host-badge").textContent).toContain("Databricks Sandbox");
+    expect(screen.getByTestId("host-badge").textContent).toContain("Modal Sandbox");
     // The badge must opt into sandbox hosts — the default filtered call
     // would drop this host and the label would regress to the raw id.
     expect(useHostsMock).toHaveBeenCalledWith(expect.objectContaining({ includeSandbox: true }));
@@ -641,7 +641,7 @@ describe("HostBadge", () => {
           name: "managed-abc123",
           owner: "alice",
           status: "online",
-          sandbox_provider: "lakebox",
+          sandbox_provider: "modal",
         },
       ],
     });

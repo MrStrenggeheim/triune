@@ -1,3 +1,4 @@
+// Modified for Triune.
 /** UI-only session capability gates, derived from the live session snapshot. */
 
 export const SANDBOX_FORK_UNSUPPORTED = "Forking this sandbox session is not supported yet.";
@@ -6,12 +7,6 @@ export const SANDBOX_SWITCH_HOST_UNSUPPORTED =
 export const SESSION_ACTIONS_LOADING = "Checking session capabilities…";
 export const SESSION_ACTIONS_UNAVAILABLE =
   "Unable to check session capabilities. Reload to try again.";
-
-/**
- * Fallback wire IDs for snapshots missing the deployment's managed marker.
- * Other sandbox providers remain forkable in the core server.
- */
-const UNSUPPORTED_FORK_PROVIDERS = new Set(["arclet", "lakebox"]);
 
 export interface SessionActionSource {
   labels?: Record<string, string | null> | null;
@@ -28,8 +23,7 @@ export function sessionActionRestrictions(
   // The embedded deployment derives this marker alongside its managed-fork ban,
   // regardless of provider. It is distinct from core `host_type: managed` launches.
   const unsupportedSource =
-    session?.labels?.["omnigent.host_type"] === "managed" ||
-    (host?.sandbox_provider != null && UNSUPPORTED_FORK_PROVIDERS.has(host.sandbox_provider));
+    session?.labels?.["omnigent.host_type"] === "managed" || host?.sandbox_provider === "arclet";
   return {
     forkDisabledReason: unsupportedSource ? SANDBOX_FORK_UNSUPPORTED : undefined,
     switchHostDisabledReason:

@@ -70,7 +70,7 @@ describe("ServerSelectorV2", () => {
     async (installed) => {
       const onConnect = vi.fn().mockResolvedValue({});
       const onInstallCli = vi.fn().mockResolvedValue({ ok: true });
-      const getRunnerOptions = vi.fn().mockResolvedValue({ remote: true });
+      const getRunnerOptions = vi.fn().mockResolvedValue({ bundledCli: true });
       render(
         <ServerSelectorV2
           setup={makeSetup({
@@ -285,7 +285,7 @@ describe("ServerSelectorV2", () => {
 
   // TRIUNE-FULL-AUDIT-e71883fc41bcd4
   it.skip("a new MDM user's typed URL goes through the runner step", async () => {
-    const getRunnerOptions = vi.fn().mockResolvedValue({ remote: false });
+    const getRunnerOptions = vi.fn().mockResolvedValue({ bundledCli: false });
     render(
       <ServerSelectorV2
         setup={makeSetup({ managedServers: ["https://team.example.com/"], getRunnerOptions })}
@@ -304,8 +304,8 @@ describe("ServerSelectorV2", () => {
   });
 
   // TRIUNE-FULL-AUDIT-8b8297009aa2c4
-  it.skip("picking a preset offers only this laptop when the shell reports no remote environment", async () => {
-    const getRunnerOptions = vi.fn().mockResolvedValue({ remote: false });
+  it.skip("picking a preset offers only this laptop for setup", async () => {
+    const getRunnerOptions = vi.fn().mockResolvedValue({ bundledCli: false });
     render(
       <ServerSelectorV2
         setup={makeSetup({ managedServers: ["https://team.example.com/"], getRunnerOptions })}
@@ -323,7 +323,7 @@ describe("ServerSelectorV2", () => {
 
   // TRIUNE-FULL-AUDIT-71b3de1fde8867
   it.skip("a slow runner lookup can't replace a newer pick", async () => {
-    let resolveFirst: (v: { remote: boolean }) => void = () => {};
+    let resolveFirst: (v: { bundledCli: boolean }) => void = () => {};
     const getRunnerOptions = vi
       .fn()
       .mockImplementationOnce(
@@ -332,7 +332,7 @@ describe("ServerSelectorV2", () => {
             resolveFirst = resolve;
           }),
       )
-      .mockResolvedValue({ remote: false });
+      .mockResolvedValue({ bundledCli: false });
     const onConnect = vi.fn().mockResolvedValue({});
     render(
       <ServerSelectorV2
@@ -352,10 +352,9 @@ describe("ServerSelectorV2", () => {
     fireEvent.keyDown(screen.getByLabelText("Server URL"), { key: "Enter" });
     fireEvent.click(screen.getByRole("button", { name: "Join your team (typed.example.com)" }));
     const laptop = await screen.findByRole("radio", { name: /my laptop/i });
-    resolveFirst({ remote: true });
+    resolveFirst({ bundledCli: true });
     await waitFor(() => expect(getRunnerOptions).toHaveBeenCalledTimes(2));
     expect(laptop).toBeChecked();
-    expect(screen.queryByRole("radio", { name: "Arca" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Open Triune" }));
     await waitFor(() =>
       expect(onConnect).toHaveBeenCalledWith("https://typed.example.com/", expect.any(Function)),
@@ -391,22 +390,6 @@ describe("ServerSelectorV2", () => {
     fireEvent.click(screen.getByRole("button", { name: /join your team \(team\)/i }));
     fireEvent.click(await screen.findByRole("button", { name: "Open Triune" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("unreachable");
-  });
-
-  // TRIUNE-FULL-AUDIT-f1011ab15bf53f
-  it.skip("defaults the runner to the remote environment when offered", async () => {
-    render(
-      <ServerSelectorV2
-        setup={makeSetup({
-          managedServers: ["https://team.example.com/"],
-          getRunnerOptions: vi.fn().mockResolvedValue({ remote: true }),
-        })}
-      />,
-    );
-    fireEvent.click(screen.getByRole("button", { name: /join your team \(team\)/i }));
-    expect(await screen.findByRole("radio", { name: "Arca" })).toBeChecked();
-    expect(screen.getByRole("radio", { name: /my laptop/i })).not.toBeChecked();
-    expect(screen.getAllByRole("radio")).toHaveLength(2);
   });
 
   // TRIUNE-FULL-AUDIT-9c8c677ac13e10
@@ -453,93 +436,6 @@ describe("ServerSelectorV2", () => {
     fireEvent.click(await screen.findByRole("button", { name: action }));
   }
 
-  // TRIUNE-FULL-AUDIT-a18cad698e2d3f
-  it.skip("a remote runner connects first, streaming its output, then opens the server, with no local install", async () => {
-    let finishRunner: (v: { ok: boolean }) => void = () => {};
-    let emit: (line: string) => void = () => {};
-    const onConnectRunner = vi.fn(
-      () =>
-        new Promise<{ ok: boolean }>((resolve) => {
-          finishRunner = resolve;
-        }),
-    );
-    const onInstallCli = vi.fn().mockResolvedValue({ ok: true });
-    const onConnect = vi.fn().mockResolvedValue({});
-    await installFromRunnerStep({
-      installed: false,
-      onInstallCli,
-      onConnectRunner,
-      onConnect,
-      onRunnerLog: (cb) => {
-        emit = cb;
-        return () => {};
-      },
-      getRunnerOptions: vi.fn().mockResolvedValue({ remote: true, bundledCli: true }),
-    });
-    expect(screen.getByText(/connecting your remote environment/i)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Continue anyway" })).not.toBeInTheDocument();
-    await waitFor(() =>
-      expect(onConnectRunner).toHaveBeenCalledWith("https://team.example.com/", "remote"),
-    );
-    act(() => emit("$ remote host --server https://team.example.com/"));
-    expect(
-      await screen.findByText("$ remote host --server https://team.example.com/"),
-    ).toBeInTheDocument();
-    expect(onConnect).not.toHaveBeenCalled();
-    finishRunner({ ok: true });
-    await waitFor(() =>
-      expect(onConnect).toHaveBeenCalledWith("https://team.example.com/", expect.any(Function)),
-    );
-    expect(onInstallCli).not.toHaveBeenCalled();
-  });
-
-  it("can retry Arca or Continue anyway after Arca startup fails", async () => {
-    const onConnectRunner = vi.fn().mockResolvedValue({ ok: false, error: "Arca failed" });
-    const onInstallCli = vi.fn();
-    let finishConnect: (result: { error?: string }) => void = () => {};
-    const onConnect = vi
-      .fn()
-      .mockImplementationOnce(
-        () =>
-          new Promise<{ error?: string }>((resolve) => {
-            finishConnect = resolve;
-          }),
-      )
-      .mockResolvedValue({});
-    await installFromRunnerStep({
-      installed: false,
-      onInstallCli,
-      onConnectRunner,
-      onConnect,
-      getRunnerOptions: vi.fn().mockResolvedValue({ remote: true, bundledCli: true }),
-    });
-    expect(await screen.findByText("Arca failed")).toBeInTheDocument();
-    expect(onConnect).not.toHaveBeenCalled();
-    const skip = screen.getByRole("button", { name: "Continue anyway" });
-    expect(skip.nextElementSibling).toBe(screen.getByRole("button", { name: "Retry" }));
-
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByText("Arca failed")).toBeInTheDocument();
-    expect(onConnectRunner).toHaveBeenCalledTimes(2);
-    fireEvent.click(screen.getByRole("button", { name: "Continue anyway" }));
-    await waitFor(() =>
-      expect(onConnect).toHaveBeenCalledWith("https://team.example.com/", expect.any(Function)),
-    );
-    expect(screen.queryByRole("button", { name: "Continue anyway" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
-    expect(screen.queryByText("Arca failed")).not.toBeInTheDocument();
-
-    act(() => finishConnect({ error: "Server unavailable" }));
-    expect(await screen.findByText("Server unavailable")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Continue anyway" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByText("Server ready")).toBeInTheDocument();
-    expect(onConnect).toHaveBeenCalledTimes(2);
-    expect(onConnectRunner).toHaveBeenCalledTimes(2);
-    expect(onInstallCli).not.toHaveBeenCalled();
-    expect(screen.queryByRole("button", { name: "Continue anyway" })).not.toBeInTheDocument();
-  });
-
   it.each(["install", "laptop", "server"])(
     "does not offer Continue anyway after a %s failure",
     async (failure) => {
@@ -548,7 +444,6 @@ describe("ServerSelectorV2", () => {
         onInstallCli: vi.fn().mockResolvedValue({ ok: failure !== "install", error: "failed" }),
         onConnectRunner: vi.fn().mockResolvedValue({ ok: failure !== "laptop", error: "failed" }),
         onConnect: vi.fn().mockResolvedValue({ error: "failed" }),
-        getRunnerOptions: vi.fn().mockResolvedValue({ remote: failure === "server" }),
       });
       expect(await screen.findByText("failed")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Continue anyway" })).not.toBeInTheDocument();
@@ -560,7 +455,7 @@ describe("ServerSelectorV2", () => {
       installed: true,
       onConnectRunner: vi.fn().mockResolvedValue({ ok: true }),
       onConnect: vi.fn().mockResolvedValue({ cancelled: true }),
-      getRunnerOptions: vi.fn().mockResolvedValue({ remote: true, bundledCli: true }),
+      getRunnerOptions: vi.fn().mockResolvedValue({ bundledCli: true }),
     });
     expect(await screen.findByText("Connection cancelled.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /retry/i })).toBeInTheDocument();
@@ -673,7 +568,7 @@ describe("ServerSelectorV2", () => {
       <ServerSelectorV2
         setup={makeSetup({
           managedServers: ["https://team.example.com/"],
-          getRunnerOptions: vi.fn().mockResolvedValue({ remote: true }),
+          getRunnerOptions: vi.fn().mockResolvedValue({ bundledCli: true }),
         })}
       />,
     );
@@ -694,7 +589,7 @@ describe("ServerSelectorV2", () => {
         onInstallCli,
         onConnectRunner,
         onConnect,
-        getRunnerOptions: vi.fn().mockResolvedValue({ remote: true, bundledCli: true }),
+        getRunnerOptions: vi.fn().mockResolvedValue({ bundledCli: true }),
       },
       /my laptop/i,
       // Nothing is installed, so the action only opens.
@@ -747,10 +642,10 @@ describe("ServerSelectorV2", () => {
     await installFromRunnerStep({
       installed: true,
       onConnect,
-      onConnectRunner: vi.fn().mockResolvedValue({ ok: false, error: "no remote host" }),
-      getRunnerOptions: vi.fn().mockResolvedValue({ remote: true }),
+      onConnectRunner: vi.fn().mockResolvedValue({ ok: false, error: "host unavailable" }),
+      getRunnerOptions: vi.fn().mockResolvedValue({ bundledCli: true }),
     });
-    expect(await screen.findByText(/no remote host/)).toBeInTheDocument();
+    expect(await screen.findByText(/host unavailable/)).toBeInTheDocument();
     expect(onConnect).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.getByRole("heading", { name: /where do you work today/i })).toBeInTheDocument();

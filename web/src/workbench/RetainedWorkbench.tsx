@@ -1,6 +1,7 @@
+// Modified for Triune.
 import { useEffect, useState, type ReactNode } from "react";
 
-/** Retain live buffers after the first visit while a legacy Canvas/Grid route is visible. */
+/** Retain live buffers after the first visit while Canvas is visible. */
 export function RetainedWorkbench({ active, children }: { active: boolean; children: ReactNode }) {
   const [visited, setVisited] = useState(active);
   useEffect(() => {

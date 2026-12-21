@@ -18,6 +18,7 @@ and deletes owned agents.
 
 ## How to get to it (user POV)
 
+- Open **Custom agents** directly from the main sidebar to see the same list as in Settings.
 - Desktop: open Settings, then Customize → Custom agents in the sidebar.
 - Mobile: open Settings, then Customize → Custom agents in the settings navigation.
 - From the list: Create opens the form; an owned row opens its configuration form,

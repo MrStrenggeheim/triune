@@ -35,10 +35,7 @@ import { MobileWorkspaceProvider, type MobileWorkspaceTab } from "./MobileWorksp
 import { useLoadedConversations } from "@/hooks/useSidebarData";
 import { randomUUID } from "@/lib/randomUUID";
 import { NotificationLayoutProvider } from "@/components/NotificationCenter";
-import { GridSessionsProvider, useGridSessions } from "@/grid/GridSessionsContext";
-import { GridWorkspace } from "@/grid/GridWorkspace";
 import {
-  type ComponentProps,
   type CSSProperties,
   type ReactNode,
   lazy,
@@ -61,7 +58,7 @@ import {
   useRebasePath,
   useSearchParams,
 } from "@/lib/routing";
-import { CANVAS_CONVERSATION_MIN_WIDTH } from "@/canvas/CanvasWorkspace";
+import { CANVAS_CONVERSATION_MIN_WIDTH, CanvasWorkspace } from "@/canvas/CanvasWorkspace";
 import { isCanvasPathname } from "@/canvas/canvasNavigation";
 import { useCanvasSidebar } from "@/canvas/useCanvasSidebar";
 import { PROJECT_LABEL_KEY, type Conversation, useProjects } from "@/hooks/useConversations";
@@ -76,7 +73,6 @@ import { useSettingsHotkey } from "@/hooks/useSettingsHotkey";
 import { useIsEmbedded } from "@/lib/embedded";
 import { AgentInfoContent, agentHasInfo } from "@/components/AgentInfo";
 import { useIdleNotifications } from "@/hooks/useIdleNotifications";
-import { ArcaShutdownToast } from "@/components/ArcaShutdownToast";
 import { useSeedReadState } from "@/hooks/useUnseenConversations";
 import { useIOSViewportLock } from "@/hooks/useIOSViewportLock";
 import { readFilesPanelPreferences, writeFilesPanelPreferences } from "@/lib/filesPanelPreferences";
@@ -287,29 +283,19 @@ export function AppShell() {
       settingsReturnLocation.current = location;
     }
   }, [inSettings, location, rebase]);
-  const legacyLayout =
-    location.pathname.startsWith(rebase("/canvas")) ||
-    location.pathname.startsWith(rebase("/grid/"));
+  const legacyLayout = location.pathname.startsWith(rebase("/canvas"));
   return (
-    <GridSessionsProvider>
-      <ServerUpdatesProvider>
-        <RetainedWorkbench active={!legacyLayout}>
-          <WorkbenchShell
-            active={!legacyLayout}
-            settingsReturnLocation={inSettings ? settingsReturnLocation.current : null}
-          />
-          {!legacyLayout && <KeyboardShortcutsDialog />}
-        </RetainedWorkbench>
-        {legacyLayout && <LegacyAppShell />}
-      </ServerUpdatesProvider>
-    </GridSessionsProvider>
+    <ServerUpdatesProvider>
+      <RetainedWorkbench active={!legacyLayout}>
+        <WorkbenchShell
+          active={!legacyLayout}
+          settingsReturnLocation={inSettings ? settingsReturnLocation.current : null}
+        />
+        {!legacyLayout && <KeyboardShortcutsDialog />}
+      </RetainedWorkbench>
+      {legacyLayout && <LegacyAppShell />}
+    </ServerUpdatesProvider>
   );
-}
-
-// Reads grid context here so pane focus changes don't re-render the whole shell.
-function GridSessionMain(props: ComponentProps<"main">) {
-  const grids = useGridSessions();
-  return <main {...props} data-grid-session={grids?.enabled ? grids.conversationId : undefined} />;
 }
 
 const TerminalView = lazy(() =>
@@ -793,7 +779,6 @@ export function LegacyAppShell() {
     openTerminals: sessionOpenTerminals,
     environmentQuery,
     showFilesPanel,
-    changedCount,
     isChangedPath,
   } = useWorkspaceResources({
     sessionId: serverConversationId,
@@ -3030,7 +3015,7 @@ export function LegacyAppShell() {
                   {/* Content region (everything right of the sidebar): a relative
           flex row holding the chat+workspace group and the push panels
           as siblings. */}
-                  <GridWorkspace
+                  <CanvasWorkspace
                     active={canvasMode}
                     conversationId={conversationId}
                     minConversationWidth={
@@ -3116,7 +3101,7 @@ export function LegacyAppShell() {
                         />
                       )}
                       <ContextSearchBar />
-                      <GridSessionMain
+                      <main
                         data-context-search-region="chat"
                         style={
                           contextSearch.open && serverConversationId
@@ -3128,7 +3113,7 @@ export function LegacyAppShell() {
                         data-session-id={conversationId}
                       >
                         <Outlet />
-                      </GridSessionMain>
+                      </main>
 
                       {/* Debug-mode execution-logs rail — desktop only, hidden when a
               push panel is open (the panel itself becomes the focus). Only
@@ -3177,7 +3162,6 @@ export function LegacyAppShell() {
                               showContentSearch={contentSearchEnabled}
                               showBrowserTab={railTabsAvailable.browser}
                               onReveal={revealRightPanel}
-                              changedCount={changedCount}
                               subagentsWorking={subagentsWorking}
                               agentCount={agentCount}
                               rootSessionId={rootSessionId}
@@ -3324,7 +3308,7 @@ export function LegacyAppShell() {
                       </MobilePanelDrawer>
                     )}
                     <div ref={setMobileFileTarget} className="md:hidden" />
-                  </GridWorkspace>
+                  </CanvasWorkspace>
                 </div>
                 <Dialog
                   open={activityTerminal !== null}
@@ -3429,8 +3413,6 @@ export function LegacyAppShell() {
                 <KeyboardShortcutsDialog />
                 {/* Opens the import modal once per newly connected host. */}
                 {!isEmbedded && <ImportReviewGate />}
-                {/* Keep this after Outlet so a visible chat banner wins before the toast effect runs. */}
-                {isFeatureEnabled(serverInfo, "arca_shutdown_warnings") && <ArcaShutdownToast />}
                 {/* Dev-only `?import-preview` for the post-setup import modal. */}
                 {ImportContextPreview && (
                   <Suspense fallback={<ContentSkeleton label="Loading preview…" rows={3} />}>

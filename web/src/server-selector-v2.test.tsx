@@ -84,17 +84,19 @@ it("tags a connect with a request ID, shows only its phases, and cancels it", as
 });
 
 it("a cancel from the shell (workspace picker closed) fails the terminal with Retry", async () => {
+  const connectRunner = vi.fn().mockResolvedValue({ ok: true });
   stubBridge({
     getManagedServers: async () => ["https://team.example.com/"],
     getRecentServers: async () => [],
-    getRunnerOptions: async () => ({ remote: false, bundledCli: true }),
-    connectRunner: async () => ({ ok: true }),
+    getRunnerOptions: async () => ({ bundledCli: true }),
+    connectRunner,
     setServerUrl: async () => ({ cancelled: true }),
   });
   render(<BridgeSetupApp />);
   fireEvent.click(await screen.findByRole("button", { name: /join your team/i }));
   fireEvent.click(await screen.findByRole("button", { name: /open triune/i }));
   expect(await screen.findByText("Connection cancelled.")).toBeInTheDocument();
+  expect(connectRunner).toHaveBeenCalledExactlyOnceWith("https://team.example.com/", "local");
   expect(screen.getByRole("button", { name: /retry/i })).toBeInTheDocument();
   expect(screen.queryByText(/server ready/i)).not.toBeInTheDocument();
 });

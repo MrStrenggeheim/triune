@@ -72,7 +72,6 @@ interface SideChatPaneProps {
   selectionParentId?: string;
   onStart?: (text: string) => Promise<void>;
   readOnly?: boolean;
-  fullSession?: boolean;
   visible?: boolean;
   focused?: boolean;
 }
@@ -82,7 +81,6 @@ export function SideChatPane({
   selectionParentId,
   onStart,
   readOnly = false,
-  fullSession = false,
   visible = true,
   focused = visible,
 }: SideChatPaneProps) {
@@ -92,15 +90,8 @@ export function SideChatPane({
   const sealed = session?.labels?.["omnigent.closed"] === "true";
   const durable = session?.labels?.[SUBCHAT_POLICY_LABEL] === childId;
   const reason =
-    sealed || (readOnly && !fullSession && !durable)
-      ? "This side chat has ended and can’t be continued."
-      : readOnly && fullSession
-        ? "You have read-only access to this session"
-        : null;
-  const presentation = useMemo(
-    () => ({ subchat: !fullSession, readOnlyReason: reason }),
-    [fullSession, reason],
-  );
+    sealed || (readOnly && !durable) ? "This side chat has ended and can’t be continued." : null;
+  const presentation = useMemo(() => ({ subchat: true, readOnlyReason: reason }), [reason]);
   useLayoutEffect(() => {
     if (!visible || !selectionParentId || reason || starting) return;
     const target = { childId, parentId: selectionParentId };
@@ -132,14 +123,10 @@ export function SideChatPane({
         <EmbeddedChatContext.Provider value={presentation}>
           <ComposerShelfVisibilityProvider>
             <ScopedConversationTerminal conversationId={childId} chatOnly>
-              {visible && !fullSession && !reason && session && session.permissionLevel !== 1 && (
+              {visible && !reason && session && session.permissionLevel !== 1 && (
                 <SeededSubchatSend conversationId={childId} />
               )}
-              <ScopedConversationSurface
-                conversationId={childId}
-                visible={visible}
-                preserveSeed={!fullSession}
-              />
+              <ScopedConversationSurface conversationId={childId} visible={visible} preserveSeed />
             </ScopedConversationTerminal>
           </ComposerShelfVisibilityProvider>
         </EmbeddedChatContext.Provider>

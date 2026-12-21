@@ -145,7 +145,7 @@ Expect visible focused controls and logical menu focus return without losing sel
 - Unknown delivery or process state is not successful consumption or a confirmed exit.
 - Legacy branches with missing provenance stay unknown; unsupported native recovery fails visibly without deleting readable history.
 - Browser contracts and scripted providers do not prove live-provider behavior or physical mobile-wrapper support.
-- Canvas and saved conversation grids retain their existing routes; they are not silently converted into new layouts.
+- Canvas retains its own route and layout.
 - Their legacy shell unit coverage remains in `web/src/shell/AppShell.test.tsx`; default docked routes use the browser journeys above.
 
 ### Approved iteration acceptance

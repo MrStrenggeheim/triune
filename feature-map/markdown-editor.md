@@ -44,7 +44,7 @@ and the recording protocol for comparing revisions.
   Markdown file, including one the agent just created; absolute paths open too.
 - `agent-api`: ask the agent to use `ui_open_file` with a workspace-relative
   Markdown path, or call the [file-opening endpoint](../docs/agent-ui-api.md).
-  Only current session viewers (the selected pane in grids) open the file;
+  Only current session viewers open the file;
   background requests are not replayed.
 - `document-link`: click a web or relative file link directly in the editor;
   Alt-click or move the caret with the keyboard to edit it and use its link popup.
@@ -178,8 +178,8 @@ This does not cover every Markdown shape or establish a safe 1 MiB limit.
 - `agent-api`, desktop and phone-sized browser:
   `tests/e2e_ui/files/test_right_panel.py::test_agent_opens_workspace_file`
   drives a scripted agent tool call through the runner, server and stream into
-  the real file viewer. Grid targeting and dirty-navigation guards are covered
-  by `web/src/grid/GridSessionPane.test.tsx`; native app/device runs remain manual.
+  the real file viewer.
+  Native app and device runs remain manual.
 - `document-link`:
   `tests/e2e_ui/files/test_markdown_editor_link_popup.py::test_editor_links_open_with_one_click`
   opens a table's web link and a relative file link with one desktop click or

@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Unit tests for the comments API helpers and TanStack Query hooks:
 // the URL/encoding/method contract of each request, the throw-on-non-2xx
 // guard, the cache-invalidation fan-out on mutation success, and the
@@ -7,8 +8,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CapabilitiesContext } from "@/lib/CapabilitiesContext";
-import { FALLBACK_SERVER_INFO } from "@/lib/capabilities";
 import { useChatStore } from "@/store/chatStore";
 import {
   commentsQueryKey,
@@ -52,15 +51,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function wrapperWith(queryClient: QueryClient, gridEnabled = false) {
+function wrapperWith(queryClient: QueryClient) {
   return ({ children }: { children: ReactNode }) =>
-    createElement(
-      CapabilitiesContext.Provider,
-      {
-        value: { ...FALLBACK_SERVER_INFO, features: { grid_sessions_display_ui: gridEnabled } },
-      },
-      createElement(QueryClientProvider, { client: queryClient }, children),
-    );
+    createElement(QueryClientProvider, { client: queryClient }, children);
 }
 
 function makeComment(overrides: Partial<Comment> & { id: string; path: string }): Comment {
@@ -273,9 +266,9 @@ describe("useUpdateComment", () => {
 });
 
 describe("useSendCommentsToAgent", () => {
-  function renderSend(queryClient: QueryClient, gridEnabled = false) {
+  function renderSend(queryClient: QueryClient) {
     return renderHook(() => useSendCommentsToAgent("conv_1", "ag_1"), {
-      wrapper: wrapperWith(queryClient, gridEnabled),
+      wrapper: wrapperWith(queryClient),
     });
   }
 
@@ -300,22 +293,19 @@ describe("useSendCommentsToAgent", () => {
   });
 
   // TRIUNE-FULL-AUDIT-81898be164396d
-  it.skip.each([false, true])(
-    "leaves delivery to the server with grid flag %s",
-    async (gridEnabled) => {
-      fetchMock.mockResolvedValueOnce(
-        mockResponse({ formatted_message: "please address these", sent_comment_ids: ["c1"] }),
-      );
-      const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
-      const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
-      const { result } = renderSend(queryClient, gridEnabled);
-      result.current.mutate({ comment_ids: ["c1"] });
-      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  it.skip("leaves delivery to the server", async () => {
+    fetchMock.mockResolvedValueOnce(
+      mockResponse({ formatted_message: "please address these", sent_comment_ids: ["c1"] }),
+    );
+    const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+    const { result } = renderSend(queryClient);
+    result.current.mutate({ comment_ids: ["c1"] });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-      expect(sendMock).not.toHaveBeenCalled();
-      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["comments", "conv_1"] });
-    },
-  );
+    expect(sendMock).not.toHaveBeenCalled();
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["comments", "conv_1"] });
+  });
 
   // TRIUNE-FULL-AUDIT-9ad9d559f754ca
   it.skip("rejects a null agent before fetching, including a retained imperative sender", async () => {
@@ -338,47 +328,42 @@ describe("useSendCommentsToAgent", () => {
   });
 
   // TRIUNE-FULL-AUDIT-d153364ac91c99
-  it.skip.each([false, true])(
-    "keeps the in-flight recipient pinned through rebinding with grid %s",
-    async (gridEnabled) => {
-      let resolveRequest!: (response: Response) => void;
-      fetchMock.mockReturnValueOnce(
-        new Promise<Response>((resolve) => {
-          resolveRequest = resolve;
-        }),
-      );
-      const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
-      const invalidate = vi.spyOn(queryClient, "invalidateQueries");
-      const { result, rerender } = renderHook(
-        ({ sessionId, agentId }) => useSendCommentsToAgent(sessionId, agentId),
-        {
-          initialProps: { sessionId: "conv_1", agentId: "ag_1" as string | null },
-          wrapper: wrapperWith(queryClient, gridEnabled),
-        },
-      );
-      act(() => result.current.mutate({ comment_ids: ["c1"] }));
-      // Rebind before mutationFn's first microtask, then again while fetching.
-      rerender({ sessionId: "conv_2", agentId: null });
-      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-      expect(fetchMock.mock.calls[0][0]).toBe("/v1/sessions/conv_1/comments/deliver");
-      rerender({ sessionId: "conv_3", agentId: "ag_3" });
-      await act(async () =>
-        resolveRequest(
-          mockResponse({ formatted_message: "old comments", sent_comment_ids: ["c1"] }),
-        ),
-      );
-      await waitFor(() => expect(invalidate).toHaveBeenCalled());
-      expect(invalidate).toHaveBeenCalledWith({ queryKey: ["comments", "conv_1"] });
-      expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["comments", "conv_3"] });
-      fetchMock.mockResolvedValueOnce(
-        mockResponse({ formatted_message: "new comments", sent_comment_ids: ["c3"] }),
-      );
-      act(() => result.current.mutate({ comment_ids: ["c3"] }));
-      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-      expect(fetchMock.mock.calls[1][0]).toBe("/v1/sessions/conv_3/comments/deliver");
-      expect(sendMock).not.toHaveBeenCalled();
-    },
-  );
+  it.skip("keeps the in-flight recipient pinned through rebinding", async () => {
+    let resolveRequest!: (response: Response) => void;
+    fetchMock.mockReturnValueOnce(
+      new Promise<Response>((resolve) => {
+        resolveRequest = resolve;
+      }),
+    );
+    const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    const { result, rerender } = renderHook(
+      ({ sessionId, agentId }) => useSendCommentsToAgent(sessionId, agentId),
+      {
+        initialProps: { sessionId: "conv_1", agentId: "ag_1" as string | null },
+        wrapper: wrapperWith(queryClient),
+      },
+    );
+    act(() => result.current.mutate({ comment_ids: ["c1"] }));
+    // Rebind before mutationFn's first microtask, then again while fetching.
+    rerender({ sessionId: "conv_2", agentId: null });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/sessions/conv_1/comments/deliver");
+    rerender({ sessionId: "conv_3", agentId: "ag_3" });
+    await act(async () =>
+      resolveRequest(mockResponse({ formatted_message: "old comments", sent_comment_ids: ["c1"] })),
+    );
+    await waitFor(() => expect(invalidate).toHaveBeenCalled());
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["comments", "conv_1"] });
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["comments", "conv_3"] });
+    fetchMock.mockResolvedValueOnce(
+      mockResponse({ formatted_message: "new comments", sent_comment_ids: ["c3"] }),
+    );
+    act(() => result.current.mutate({ comment_ids: ["c3"] }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(fetchMock.mock.calls[1][0]).toBe("/v1/sessions/conv_3/comments/deliver");
+    expect(sendMock).not.toHaveBeenCalled();
+  });
 
   // TRIUNE-FULL-AUDIT-202271aeb6edf3
   it.skip("throws on non-2xx and never dispatches to the agent", async () => {

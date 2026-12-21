@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Pin the wire envelopes for `session.*` SSE events.
 //
 // Each event in `omnigent/server/schemas.py` uses either a FLAT
@@ -1536,12 +1537,12 @@ describe("session.sandbox_status (FLAT envelope)", () => {
       stage: "action_required",
       error: null,
       provider: "arclet",
-      details: "Refresh your dbcert on your laptop.",
+      details: "Sign in again on your laptop.",
     });
     expect(out).toHaveLength(1);
     const ev = out[0] as SessionSandboxStatusEvent;
     expect(ev.stage).toBe("action_required");
-    expect(ev.details).toBe("Refresh your dbcert on your laptop.");
+    expect(ev.details).toBe("Sign in again on your laptop.");
   });
 
   // TRIUNE-FULL-AUDIT-9b23a8f12fa908

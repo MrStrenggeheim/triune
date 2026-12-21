@@ -8,7 +8,6 @@ import {
   getConnectionProtocol,
   maxLiveConversations,
 } from "./conversationRegistry";
-import * as capabilities from "@/lib/capabilities";
 import { readTranscriptReaderCheckpoint } from "@/lib/transcriptReaderCheckpoint";
 import { setSessionDraft } from "@/lib/sessionDrafts";
 import type { AnyBlock } from "@/lib/blocks";
@@ -25,19 +24,10 @@ function postedBubble(tempId = "pend_1"): PendingUserMessage {
 }
 
 describe("maxLiveConversations", () => {
-  // TRIUNE-FULL-AUDIT-27e75d8de3335a
-  it.skip.each([undefined, false, true])(
-    "keeps the serial limit at three unless grids are enabled (%s)",
-    (enabled) => {
-      const cached = vi.spyOn(capabilities, "getCachedServerInfo").mockReturnValue({
-        ...capabilities.FALLBACK_SERVER_INFO,
-        features: enabled === undefined ? {} : { grid_sessions_display_ui: enabled },
-      });
-      expect(maxLiveConversations("multiplexed")).toBe(30);
-      expect(maxLiveConversations("serial")).toBe(enabled ? 4 : 3);
-      cached.mockRestore();
-    },
-  );
+  it("limits simultaneous streams by connection protocol", () => {
+    expect(maxLiveConversations("multiplexed")).toBe(30);
+    expect(maxLiveConversations("serial")).toBe(3);
+  });
 });
 
 describe("getConnectionProtocol", () => {
@@ -145,24 +135,6 @@ describe("ConversationRegistry", () => {
   // TRIUNE-FULL-AUDIT-9d2099564460f9
   it.skip("returns null when there is nothing to evict", () => {
     expect(registry.evictLruEvictable()).toBeNull();
-  });
-
-  // TRIUNE-FULL-AUDIT-2582e12498ff8d
-  it.skip("keeps all four visible grid panes live until their final owner unmounts", () => {
-    const releases = ["a", "b", "c", "d"].map((id) => {
-      registry.acquire(id);
-      return registry.retain(id);
-    });
-    const releaseSecondOwner = registry.retain("a");
-    registry.acquire("background");
-    expect(registry.evictLruEvictable()).toBe("background");
-    expect(registry.evictLruEvictable()).toBeNull();
-    releases[0]();
-    expect(registry.evictLruEvictable()).toBeNull();
-    releaseSecondOwner();
-    expect(registry.evictLruEvictable()).toBe("a");
-    releases.slice(1).forEach((release) => release());
-    expect(registry.evictLruEvictable()).toBe("b");
   });
 
   it("detaches a hidden retained chat without losing its draft or transcript state", () => {

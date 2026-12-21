@@ -1,9 +1,10 @@
+// Modified for Triune.
 "use strict";
 
 /**
  * Locate Databricks' internal `isaac` launcher for desktop host enrollment.
- * GUI-launched Electron inherits a minimal PATH, so mirror the Omnigent/Arca
- * resolver pattern: PATH first, then well-known macOS install locations.
+ * GUI-launched Electron inherits a minimal PATH, so check PATH first and
+ * then well-known macOS install locations.
  */
 
 const { execFileSync } = require("node:child_process");

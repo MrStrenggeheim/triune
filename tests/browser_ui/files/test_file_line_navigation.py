@@ -1,3 +1,4 @@
+# Modified for Triune.
 """File-line navigation contracts in real Chromium with a sealed mock backend."""
 
 from __future__ import annotations
@@ -77,7 +78,6 @@ def seeded_session(browser_contract: BrowserContract) -> BrowserSession:
             "single_user": True,
             "login_url": None,
             "needs_setup": False,
-            "databricks_features": False,
             "managed_sandboxes_enabled": False,
             "sandbox_provider": None,
             "sandbox_providers": [],

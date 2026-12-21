@@ -204,7 +204,7 @@ describe("dock layout operations", () => {
   });
 
   // TRIUNE-FULL-AUDIT-12ea6d7f405d8a
-  it.skip("splits at all edges and does not limit repeated axes to the old four-cell grid", () => {
+  it.skip("splits at all edges and allows repeated axes", () => {
     for (const edge of ["left", "right", "top", "bottom"] as const) {
       const layout = addDockView(createDockLayout([view("a")]), view("b"), { edge });
       expect(terminalLayoutKeys(layout.tree!)).toEqual(

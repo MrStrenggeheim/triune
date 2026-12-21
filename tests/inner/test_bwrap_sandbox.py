@@ -1,3 +1,5 @@
+# Modified for Triune.
+
 """
 Tests for the Bubblewrap sandbox backend.
 
@@ -1078,70 +1080,39 @@ def test_wrap_launcher_argv_reexposes_interpreter_under_masked_dotdir(
 
 
 # ---------------------------------------------------------------------------
-# Nested-sandbox /proc handling (lakebox proc bind)
+# Nested-sandbox /proc handling
 # ---------------------------------------------------------------------------
-
-
-def _clear_host_backend_signals(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """
-    Neutralise every host-backend signal so detection returns ``None``.
-
-    Removes the declaration env var and repoints the lakebox marker at a
-    path that does not exist, isolating the test from the machine it runs
-    on — which must not be assumed to be (or not to be) a lakebox microVM.
-    """
-    monkeypatch.delenv(HOST_SANDBOX_BACKEND_ENV, raising=False)
-    monkeypatch.setattr(bwrap_sandbox, "_LAKEBOX_MARKER", tmp_path / "no-such-marker")
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-80e5c22d5de3f1"
 )
-def test_detect_host_backend_none_without_signals(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """
-    With no env declaration and no marker, no outer backend is detected,
-    so the proc bind stays off (fresh procfs is kept everywhere by
-    default).
-    """
-    _clear_host_backend_signals(monkeypatch, tmp_path)
+def test_detect_host_backend_none_without_declaration(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(HOST_SANDBOX_BACKEND_ENV, raising=False)
     assert _detect_host_sandbox_backend() is None
     assert _should_bind_host_proc() is False
 
 
-@pytest.mark.parametrize("declared", ["  LakeBox  ", "PHOENIX-KUBERNETES"])
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-adb8446f7f2b65"
 )
 def test_detect_host_backend_env_declaration_is_normalised_and_vetted(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, declared: str
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """
     ``OMNIGENT_HOST_SANDBOX_BACKEND`` is the explicit, authoritative
     signal; it is trimmed and lower-cased before checking the proc-bind
     allow-list.
     """
-    _clear_host_backend_signals(monkeypatch, tmp_path)
-    monkeypatch.setenv(HOST_SANDBOX_BACKEND_ENV, declared)
-    assert _detect_host_sandbox_backend() == declared.strip().lower()
+    monkeypatch.setenv(HOST_SANDBOX_BACKEND_ENV, "  PHOENIX-KUBERNETES  ")
+    assert _detect_host_sandbox_backend() == "phoenix-kubernetes"
     assert _should_bind_host_proc() is True
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5c907775f02f9f"
 )
-def test_detect_host_backend_env_non_lakebox_keeps_fresh_proc(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """
-    A declared backend that is NOT on :data:`_PROC_BIND_HOST_BACKENDS`
-    must not trigger the proc downgrade — even if the lakebox marker
-    happens to exist — because the explicit declaration is authoritative.
-    """
-    marker = tmp_path / "run-lakebox"
-    marker.mkdir()
-    monkeypatch.setattr(bwrap_sandbox, "_LAKEBOX_MARKER", marker)
+def test_unlisted_host_backend_keeps_fresh_proc(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(HOST_SANDBOX_BACKEND_ENV, "modal")
     assert _detect_host_sandbox_backend() == "modal"
     assert "modal" not in _PROC_BIND_HOST_BACKENDS
@@ -1151,18 +1122,10 @@ def test_detect_host_backend_env_non_lakebox_keeps_fresh_proc(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-88b5571140dc57"
 )
-def test_detect_host_backend_marker_autodetects_lakebox(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """
-    Without an env declaration, the ``/run/lakebox`` marker detects lakebox.
-    """
-    marker = tmp_path / "run-lakebox"
-    marker.mkdir()
-    monkeypatch.delenv(HOST_SANDBOX_BACKEND_ENV, raising=False)
-    monkeypatch.setattr(bwrap_sandbox, "_LAKEBOX_MARKER", marker)
-    assert _detect_host_sandbox_backend() == "lakebox"
-    assert _should_bind_host_proc() is True
+def test_blank_host_backend_keeps_fresh_proc(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(HOST_SANDBOX_BACKEND_ENV, "  ")
+    assert _detect_host_sandbox_backend() is None
+    assert _should_bind_host_proc() is False
 
 
 def test_wrap_launcher_argv_fresh_proc_by_default(
@@ -1172,7 +1135,7 @@ def test_wrap_launcher_argv_fresh_proc_by_default(
     On an ordinary host the wrap emits ``--proc /proc`` (a fresh procfs
     tied to the new PID namespace) and never binds the host ``/proc``.
     """
-    _clear_host_backend_signals(monkeypatch, tmp_path)
+    monkeypatch.delenv(HOST_SANDBOX_BACKEND_ENV, raising=False)
     backend = _make_backend()
     policy = _make_policy(tmp_path)
     argv = backend.wrap_launcher_argv([sys.executable, "-c", "pass"], policy, tmp_path)
@@ -1184,9 +1147,8 @@ def test_wrap_launcher_argv_fresh_proc_by_default(
     ("frozen", "declared", "expected_bind"),
     [
         (None, "phoenix-kubernetes", True),
-        (None, "lakebox", True),
+        (None, "modal", False),
         (False, "phoenix-kubernetes", False),
-        (False, "lakebox", False),
         (True, None, True),
     ],
 )
@@ -1198,7 +1160,7 @@ def test_wrap_launcher_argv_respects_proc_choice(
     expected_bind: bool,
 ) -> None:
     """A frozen choice wins over host detection, even without a host signal."""
-    _clear_host_backend_signals(monkeypatch, tmp_path)
+    monkeypatch.delenv(HOST_SANDBOX_BACKEND_ENV, raising=False)
     if declared is not None:
         monkeypatch.setenv(HOST_SANDBOX_BACKEND_ENV, declared)
     backend = _make_backend()

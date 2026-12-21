@@ -1,3 +1,5 @@
+# Modified for Triune.
+
 """Verified sandbox catalogs and saved profiles remain scoped to owner and provider."""
 
 from __future__ import annotations
@@ -83,7 +85,7 @@ def _transport(ids=("gateway/main", "gateway/fast", "gateway/noisy"), requests=N
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("provider", ["lakebox", "kubernetes", "agent_sandbox", "modal"])
+@pytest.mark.parametrize("provider", ["kubernetes", "agent_sandbox", "modal"])
 @pytest.mark.parametrize("inference", [None, {}, {"harnesses": {}}])
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0683702705186e"

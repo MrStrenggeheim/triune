@@ -1,4 +1,4 @@
-# Modified for Triune: orchestration is available by default.
+# Modified for Triune: release feature inventory and defaults.
 """Deployment-wide release feature management.
 
 Release feature defaults can be overridden by comma-separated names in
@@ -25,13 +25,11 @@ class Feature(StrEnum):
     USAGE_PAGE = "usage_page"
     HARNESS_INSTALL = "harness_install"
     CANVAS = "canvas"
-    ARCA_SHUTDOWN_WARNINGS = "arca_shutdown_warnings"
     IMPORT_REVIEW = "import_review"
     CUSTOM_AGENTS_SETTINGS_UI = "custom_agents_settings_ui"
     SIDEBAR_GROUPING_UI = "sidebar_grouping_ui"
     CLAUDE_OSC_STATUS = "claude_osc_status"
     WORKSPACE_CONTENT_SEARCH = "workspace_content_search"
-    GRID_SESSIONS_DISPLAY_UI = "grid_sessions_display_ui"
     AUTOMATIONS_V2 = "automations_v2"
     SPLITTABLE_TERMINAL_VIEW_UI = "splittable_terminal_view_ui"
 
@@ -66,22 +64,18 @@ FEATURE_DEFINITIONS: tuple[FeatureDefinition, ...] = (
         review_by_release="0.20.0",
     ),
     FeatureDefinition(
-        feature=Feature.GRID_SESSIONS_DISPLAY_UI,
-        description="Local session grids with up to four live conversations",
-        owner="web",
-        review_by_release="0.20.0",
-    ),
-    FeatureDefinition(
         feature=Feature.SPLITTABLE_TERMINAL_VIEW_UI,
         description="Split the main terminal view into several shell panes",
         owner="web",
         review_by_release="0.22.0",
+        default_enabled=True,
     ),
     FeatureDefinition(
         feature=Feature.USAGE_PAGE,
         description="Web Usage page with cost timeline and breakdowns",
         owner="web",
         review_by_release="0.11.0",
+        default_enabled=True,
     ),
     FeatureDefinition(
         feature=Feature.HARNESS_INSTALL,
@@ -94,31 +88,28 @@ FEATURE_DEFINITIONS: tuple[FeatureDefinition, ...] = (
         description="Web Canvas page: sessions as draggable cards grouped by project",
         owner="web",
         review_by_release="0.15.0",
-    ),
-    FeatureDefinition(
-        feature=Feature.ARCA_SHUTDOWN_WARNINGS,
-        description="Weekday Arca shutdown warning in the web UI",
-        owner="web",
-        review_by_release="0.20.0",
-        frontend_visible=True,
+        default_enabled=True,
     ),
     FeatureDefinition(
         feature=Feature.IMPORT_REVIEW,
         description="Auto-opening import review modal for a newly connected host's context",
         owner="onboarding",
         review_by_release="0.18.0",
+        default_enabled=True,
     ),
     FeatureDefinition(
         feature=Feature.CUSTOM_AGENTS_SETTINGS_UI,
         description="Manage reusable custom agents from Settings",
         owner="web",
         review_by_release="0.18.0",
+        default_enabled=True,
     ),
     FeatureDefinition(
         feature=Feature.SIDEBAR_GROUPING_UI,
         description="Sidebar grouping, ordering and row metadata options, Shared section",
         owner="web",
         review_by_release="0.19.0",
+        default_enabled=True,
     ),
     FeatureDefinition(
         feature=Feature.CLAUDE_OSC_STATUS,

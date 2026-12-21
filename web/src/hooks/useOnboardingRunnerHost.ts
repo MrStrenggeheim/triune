@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { useEffect, useRef, useState } from "react";
 import type { Host } from "@/hooks/useHosts";
 import { getHostIdentity, isElectronShell, takeOnboardingRunner } from "@/lib/nativeBridge";
@@ -6,8 +7,7 @@ import { getHostIdentity, isElectronShell, takeOnboardingRunner } from "@/lib/na
 export const ONBOARDING_RUNNER_GRACE_MS = 30_000;
 
 /**
- * The runner picked during desktop onboarding, resolved to an online host:
- * this machine's host for "local", the only other online host for "remote".
+ * Resolve the laptop selected during desktop onboarding to its online host.
  * `pending` holds the picker's own default while the runner is still coming
  * online; after the grace period it gives up and the normal default applies.
  */
@@ -16,7 +16,7 @@ export function useOnboardingRunnerHost(hosts: Host[] | undefined): {
   hostId: string | null;
 } {
   // undefined = not asked yet; the shell hands the choice over only once.
-  const [runner, setRunner] = useState<"local" | "remote" | null | undefined>(() =>
+  const [runner, setRunner] = useState<"local" | null | undefined>(() =>
     isElectronShell() ? undefined : null,
   );
   const asked = useRef(false);
@@ -26,34 +26,23 @@ export function useOnboardingRunnerHost(hosts: Host[] | undefined): {
     void takeOnboardingRunner().then(setRunner, () => setRunner(null));
   }, [runner]);
 
-  // This machine's host id, undefined until the shell answers. Nothing resolves
-  // before then, or "remote" could mistake this laptop for the other host.
-  const [localHostId, setLocalHostId] = useState<string | null | undefined>(undefined);
+  const [localHostId, setLocalHostId] = useState<string | null>(null);
   useEffect(() => {
     if (!runner) return;
     let cancelled = false;
     void getHostIdentity().then((identity) => {
       if (cancelled) return;
-      // A null hostId means this machine never hosted, so it can't be the remote
-      // host. Without the identity at all, or for "local" without an id, give up.
-      if (identity === null || (runner === "local" && !identity.hostId)) setRunner(null);
-      else setLocalHostId(identity.hostId ?? null);
+      if (!identity?.hostId) setRunner(null);
+      else setLocalHostId(identity.hostId);
     });
     return () => {
       cancelled = true;
     };
   }, [runner]);
-  const identityKnown = localHostId !== undefined;
-
-  const online = (hosts ?? []).filter((h) => h.status === "online");
-  // "remote" resolves only when exactly one other host is online; with several, the user picks.
-  const others = online.filter((h) => h.host_id !== localHostId);
-  let hostId: string | null = null;
-  if (runner === "local" && identityKnown) {
-    hostId = online.find((h) => h.host_id === localHostId)?.host_id ?? null;
-  } else if (runner === "remote" && identityKnown && others.length === 1) {
-    hostId = others[0].host_id;
-  }
+  const hostId =
+    runner === "local" && hosts?.some((h) => h.status === "online" && h.host_id === localHostId)
+      ? localHostId
+      : null;
 
   // Stop waiting after the grace period, unless the runner already resolved.
   useEffect(() => {
@@ -62,11 +51,6 @@ export function useOnboardingRunnerHost(hosts: Host[] | undefined): {
     return () => clearTimeout(timer);
   }, [runner, hostId]);
 
-  // Waits only while the runner may still appear; several candidates can't resolve.
-  const pending =
-    runner === undefined ||
-    (runner !== null && !identityKnown) ||
-    (runner === "local" && hostId === null) ||
-    (runner === "remote" && others.length === 0);
+  const pending = runner !== null && hostId === null;
   return { pending, hostId };
 }

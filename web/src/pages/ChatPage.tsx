@@ -1037,13 +1037,11 @@ const ChatPageContent = memo(function ChatPageContent({
   );
   const nativeCapabilities = nativeControls.data ?? activeSession?.nativeChildCapabilities;
   const reconnectHostId = activeSession?.hostId ?? activeConv?.host_id ?? null;
-  const { reconnect, dialogOpen, setDialogOpen, localReconnect, arcaReconnect } =
-    useSessionReconnect({
-      sessionId: urlConvId ?? null,
-      hostId: reconnectHostId,
-      hostName: hostRows?.find((row) => row.host_id === reconnectHostId)?.name,
-      isOwner: isOwnerLevel(permissionLevel),
-    });
+  const { reconnect, dialogOpen, setDialogOpen, localReconnect } = useSessionReconnect({
+    sessionId: urlConvId ?? null,
+    hostId: reconnectHostId,
+    isOwner: isOwnerLevel(permissionLevel),
+  });
 
   const onSend = useCallback(
     (text: string, files?: File[], replyDraft?: StoredReplyDraft): void | Promise<boolean> => {
@@ -1328,7 +1326,6 @@ const ChatPageContent = memo(function ChatPageContent({
         embedded?.subchat || shouldHideSubchatHistory(activeSession?.labels, activeSession?.branch)
       }
       conversationId={urlConvId ?? null}
-      hostId={activeSession?.hostId ?? activeConv?.host_id ?? null}
       terminalOnlySideChat={isTerminalOnlyCodexSideChat(
         activeSession?.labels ?? activeConv?.labels,
       )}
@@ -1394,7 +1391,6 @@ const ChatPageContent = memo(function ChatPageContent({
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         localReconnect={localReconnect}
-        arcaReconnect={arcaReconnect}
         conversationId={urlConvId}
         serverUrl={getCliServerUrl()}
         wrapper={activeConv?.labels?.["omnigent.wrapper"]}
@@ -1468,7 +1464,6 @@ interface MainAgentSurfaceProps {
    * session in terminal-first mode.
    */
   conversationId: string | null;
-  hostId: string | null | undefined;
   status: "idle" | "streaming";
   /** Local stream OR cross-client `session.status: running`. Gates the
    *  composer's Stop/Interrupt button — the parent's OWN turn only. */
@@ -1662,7 +1657,6 @@ const MainAgentSurface = memo(function MainAgentSurfaceImpl({
   branch,
   hideInheritedHistory,
   conversationId,
-  hostId,
   status,
   isWorking,
   showsWorking,
@@ -1918,7 +1912,6 @@ const MainAgentSurface = memo(function MainAgentSurfaceImpl({
               )}
               branch={branch}
               hideInheritedHistory={hideInheritedHistory}
-              hostId={hostId}
               setConversationEl={setConversationEl}
               containerEl={containerEl}
               scroller={scroller}

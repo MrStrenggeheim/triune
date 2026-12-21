@@ -14,10 +14,6 @@ the header menu), and each place is a separate entry point.
   Short titles stay still, and reduced motion exposes the full clipped name through the native title tooltip.
 - `project-archive`: archive/restore a project without changing its sessions or settings; Projects has an independent Show archived projects filter that persists across reloads.
 - `list-performance-candidate`: integration7 narrows child-sort refetches and omits execution-only decoding from lightweight list reads while retaining server ordering, membership and access rules.
-- `session-grid`: behind `grid_sessions_display_ui`, drag sidebar sessions into a
-  conversation to split left/right or top/bottom with a hover preview. Up to four
-  independent chats fit in two rows and two columns. Grids live at `/grid/<id>`
-  and are saved only in this browser, scoped to server and user.
 - `pin`: pinned sessions move to their own section and back.
 - `pin-undo`: unpinning shows an Undo notification that re-pins the session into its old Pinned slot and remains actionable in the [notification center](notifications.md) after the popup collapses.
   Dragging a pinned row into a folder unpins it without one.
@@ -96,14 +92,8 @@ the header menu), and each place is a separate entry point.
   host-switch controls stay visible but disabled, with hover and keyboard
   explanations. Their forms cannot submit.
 - `clone`: copy a session into a new workspace, including a typed `~` path.
-- `reconnect`: a stopped or stranded session shows a reconnect affordance and a
-  dialog with the command to run; the desktop app reconnects a local host
-  itself, and starts an Arca host recognized by its saved ID or CLI-seeded name
-  from the same action (the desktop's Arca console still asks before running).
-  A failed attempt opens the dialog for retry; so does an Arca connect after
-  which the server still lists the session's host offline (usually because Arca
-  came back as a different host), with **Switch host** to move the session.
-  States: reconnecting (spinner), reconnect failed (retry), host offline.
+- `reconnect`: the desktop app can reconnect a local host directly.
+  If that fails, the dialog shows the command to run.
 - `workspace-recovery`: a missing-workspace error offers **Continue in another
   directory…**. Choose an existing host directory, optionally with a new git
   worktree of it, to fork the conversation into a new session; the original
@@ -180,46 +170,7 @@ the header menu), and each place is a separate entry point.
 
 ## How to get to it (user POV)
 
-**Session grids (desktop only):** enable `OMNIGENT_FEATURES=grid_sessions_display_ui`, open a
-session, and drag another sidebar row over it. Hover **Split left/right/top/bottom**
-to preview, then drop. Split a remaining full-width or full-height pane again
-to reach three or four panes. Alternatively, use a row's menu or right-click
-menu → **Open in grid** and choose the pane and direction. Each pane has its own
-transcript and composer; terminal-capable sessions have a Chat/Terminal switch in
-each cell header. The shortcut ⌘/Ctrl+Alt+\ switches
-only the active cell. Choices survive reloads and follow the session into full
-screen; drafts and terminal connections survive view changes. Shared-session
-terminals are read-only for non-owners. One shared Workspace panel follows the active cell. Open the session full screen
-for additional controls; close a pane to expand its neighbor. Closing down to
-one pane returns to `/c/<id>`. Reopen saved grids in **Grids**, above Projects and Pinned, or use
-their `/grid/<id>` URL on the same desktop browser. All sessions in the open grid
-are highlighted in the sidebar. Mobile-width viewports, touch-primary devices, and
-the iOS/Android apps hide grid menus and saved entries; grid URLs show a desktop-only
-message without changing saved grids. Narrowing an open grid unmounts its cells
-and disconnects terminal views; widening it restores the saved layout and reconnects.
-The coarse-primary-pointer check also blocks tablets with attached keyboards;
-touch-capable desktops whose primary pointer is fine remain eligible.
-Double-click a grid title or use
-its Rename menu action to edit it inline.
-Enter or blur saves; Escape cancels. Grid names persist locally. Click anywhere
-in a cell (or focus its controls) to activate it: its outline and inverted header
-identify the session shown in Workspace. The grid header toggles the shared
-panel; it spans the full app height beside the grid header and cells. Its width
-is saved per grid and stays fixed when switching sessions; the header shrinks
-with the cells when the panel opens.
-Files, tabs, and unsaved edits remain session-specific. Maximizing Workspace
-fills the grid area, including its header. Drag a cell titlebar onto another cell
-to swap positions. With exactly two sessions side by side, drop a titlebar
-near the whole grid's top/bottom edge to stack them. When stacked, use the
-left/right edge to place them side by side, including along the dragged cell's
-side. Only edges that change orientation appear; their preview spans the grid.
-The center swaps positions and Escape cancels the preview.
-Alternatively, focus the title and press Space, choose a cell with the arrow keys, and
-press Space again. Escape cancels. The sidebar's Delete grid menu action forgets
-only the grid, leaving sessions untouched. Unknown local grids show a recovery link.
-Grids wait for account identity; if it is unavailable, use Reload to retry.
-Failed sends restore text and supported attachments unless the cell has a newer draft.
-Quoted replies recover as serialized text.
+**Custom agents:** open **Custom agents** in the desktop or mobile sidebar when the server enables Custom agents settings and supports agent installation.
 
 **Import:** open Settings → Import sessions, or choose **Import your recent
 sessions** on the empty landing. Choose a machine, harness, and recent count
@@ -310,13 +261,8 @@ status and live session updates, including when the app is embedded.
 **Reconnect:** in a session whose agent stopped, use the reconnect affordance
 in the chat; the dialog shows the command for this situation (for example
 `triune host` when the host is offline, or the harness's `--resume` command
-when a local session is stranded). In the desktop app, **Reconnect host** acts
-directly for this machine or a recognized Arca host; Arca's connect console
-asks for confirmation before running, and a failed attempt opens the dialog,
-whose **Reconnect Arca** action retries. Success is reported only once the
-server lists the session's own host online; otherwise the dialog says the host
-is still offline and points to **Switch host** in case Arca came back as a
-different host.
+when a local session is stranded).
+In the desktop app, **Reconnect host** acts directly for this machine and opens the dialog on failure.
 
 **Message recovery:** send the first prompt while a runner is starting, or send
 another message after its runner restarts. Also open a sub-agent's conversation
@@ -366,7 +312,7 @@ choose Stop session while a side chat or sub-agent is working. On mobile, open
 the sidebar drawer and long-press the row. The current-turn interrupt control is
 a separate action that leaves the session connected.
 
-Choose **New subchat** in the composer's add tray or the Canvas and Grid Workspace menu.
+Choose **New subchat** in the composer's add tray or the Canvas Workspace menu.
 Bare `/side` opens an empty Subchat and `/side <message>` sends the first message there after the child runner is bound.
 The Workbench opens the child beside the parent.
 On mobile, the legacy Workspace rail opens it in a drawer.
@@ -392,10 +338,8 @@ text and choose **Reply** to quote it in that chat's composer. Adding a quote
 keeps existing comments before that quote. Edit between quotes or after the last
 one, then send when ready. Paste an image into any reply text field after the
 side chat has started. The first question is text-only; an image paste there
-explains that the chat must be started first. Grid sessions use the same reply
-composer and support interleaved comments and pasted images too. A viewer whose
-composer is read-only (for example a Read grant) gets neither **Reply** nor
-**Ask in side chat** when selecting parent text.
+explains that the chat must be started first.
+A viewer with a read-only composer gets neither **Reply** nor **Ask in side chat** when selecting parent text.
 
 **Desktop browser:** choose **+ → Browser** in the Workspace panel or press
 ⌘/Ctrl+Alt+B. Agent browser requests and chat links with in-app opening enabled
@@ -421,7 +365,7 @@ fixture creates one). Run each test through the instance:
 - Collapsed branches show the parent’s own status and can mark descendant status unknown. Loaded children show their own live status.
 - A child with a `waiting` live status appears as running in its detail, list row and updates socket row, and as busy in the Agents list.
 - On disconnect, open branches and active lineage use the existing visible-page fallback cadence. Reconnect reconciles the observed branch pages and lineage.
-- Canvas and Grid keep the flat sidebar. Older servers without branch hints or endpoints still show the existing list rows. The sidebar uses already loaded branch rows for disclosure and skips unavailable branch data.
+- Canvas keeps the flat sidebar. Older servers without branch hints or endpoints still show the existing list rows. The sidebar uses already loaded branch rows for disclosure and skips unavailable branch data.
 - Local deployment/session recovery (plain pytest): `tests/deploy/test_local_release.py`, `tests/deploy/test_session_restart.py` and `tests/server/routes/test_side_chat_runner_recovery.py` cover active-session restart, rollback, owner-only continuation and preserved human gates.
 
 ```sh
@@ -432,21 +376,6 @@ verify-env run -- python -m pytest <test> --ui-skip-build --video=on \
 Tests that stop a runner, restart the server, or read the database cannot run
 through `verify-env run`. They are marked "own environment" below; run them with
 plain `uv run pytest`, which starts a private server for the test.
-
-- **`session-grid` (browser contract):**
-  `tests/browser_ui/chat/test_session_grid.py` drives sidebar drops, previews,
-  the four-pane limit, independent sends, rejected-send recovery and live updates, reloads, pane closure,
-  per-cell terminal input, switching without reattaching, active-cell shortcuts,
-  keyboard menu creation, inline rename/cancel/persistence, active-cell selection,
-  shared workspace contents and width persistence, grid-wide maximize, rejected
-  drops without navigation, sidebar
-  reopening/deletion, highlighting all grid members, titlebar rearrangement and cancellation,
-  mobile and tablet entry-point gating (including resize and reload), identity recovery, and missing/disabled grid routes. With the flag absent or false,
-  ordinary session routes retain native link dragging and expose no grid menus,
-  drop targets, or saved-grid sidebar entries. Run with `--browser-ui-skip-build --video=on` after building.
-  Layout combinations and malformed local storage have unit coverage in
-  `web/src/grid/gridLayout.test.ts`. For a real-server drive, enable
-  `grid_sessions_display_ui` on the isolated server. Also check a collapsed sidebar manually.
 
 - **`sidebar-open-scroll`:** `tests/browser_ui/chat/test_unified_workspace.py::test_opening_session_preserves_sidebar_scroll` opens rows near both edges of a scrolled desktop sidebar.
 - **Subchat count preference:** `tests/browser_ui/chat/test_workspace_cycle.py::test_subchat_count_appearance_preference` checks the default square expander, the live switch, and persistence on reload.
@@ -696,7 +625,7 @@ plain `uv run pytest`, which starts a private server for the test.
   `tests/e2e_ui/chat/test_side_chat_entrypoints.py::test_side_chat_opens_in_a_drawer_on_mobile`
   checks that Reply stays on screen and interleaved comments with a pasted image
   reach only the side chat. Component coverage in `web/src/components/chat/SideChatPane.test.tsx`
-  checks side-chat and grid composers, quote removal, preserved text/files, read-only chats, and starting-tab
+  checks the side-chat composer, quote removal, preserved text/files, read-only chats, and starting-tab
   eligibility; `web/src/pages/ChatPage.composer.test.tsx` checks target routing
   and parent isolation. In an embedded app, repeat text selection in both the
   parent and side chat and check the popup's theme and button styling.
@@ -711,13 +640,8 @@ plain `uv run pytest`, which starts a private server for the test.
   that stays usable after closing its side chat.
 - **`reconnect`, desktop app (own environment):**
   `tests/e2e_ui/sessions/test_reconnect_local_host_from_app.py::test_desktop_reconnect_performs_local_host_reconnect`,
-  `tests/e2e_ui/sessions/test_reconnect_local_host_from_app.py::test_desktop_reconnect_failure_offers_retry`,
-  `tests/e2e_ui/sessions/test_reconnect_arca_from_app.py::test_desktop_reconnects_arca_from_current_chat`,
-  `tests/e2e_ui/sessions/test_reconnect_arca_from_app.py::test_desktop_arca_reconnect_failure_offers_retry`
-  drive the real SPA and server with an injected desktop bridge and offline host
-  responses. The Arca journeys cover a remembered host and a CLI-seeded host
-  with no saved ID; they check one-action start, progress, failure and retry,
-  not live SSH or the desktop's consent console.
+  `tests/e2e_ui/sessions/test_reconnect_local_host_from_app.py::test_desktop_reconnect_failure_offers_retry`
+  drive the real SPA and server with an injected desktop bridge and offline host responses.
 - **`message-recovery`, native binding races (own environment):**
   `tests/e2e/test_native_runner_binding_races_e2e.py::test_native_send_rechecks_binding_after_runner_miss`
   drives real servers, runners, and Claude/Codex CLIs with a mock model. It

@@ -1,11 +1,7 @@
-import { GridSessionsProvider } from "@/grid/GridSessionsContext";
+// Modified for Triune.
 import { LegacyAppShell } from "@/shell/AppShell";
 
-/** Exercise the retained Canvas/Grid shell independently of the default docked route. */
+/** Exercise the Canvas shell independently of the default docked route. */
 export function LegacyAppShellHarness() {
-  return (
-    <GridSessionsProvider>
-      <LegacyAppShell />
-    </GridSessionsProvider>
-  );
+  return <LegacyAppShell />;
 }

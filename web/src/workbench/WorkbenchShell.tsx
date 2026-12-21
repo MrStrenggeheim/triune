@@ -30,7 +30,6 @@ import { conversationPlacement } from "./viewPlacement";
 import { joinBrowseLocation } from "@/lib/workspacePaths";
 import { ConversationSourcePicker } from "./ConversationSourcePicker";
 import { ImportReviewGate } from "@/components/onboarding/HostImportReview";
-import { ArcaShutdownToast } from "@/components/ArcaShutdownToast";
 import { useIsEmbedded } from "@/lib/embedded";
 import { legacyWorkspaceViews } from "./legacyLayout";
 import { dockStorageKey } from "./dockPersistence";
@@ -2458,9 +2457,6 @@ function WorkbenchShellBody({
                 />
               )}
               {active && !embedded && <ImportReviewGate />}
-              {active && isFeatureEnabled(serverInfo, "arca_shutdown_warnings") && (
-                <ArcaShutdownToast />
-              )}
               {active && <Toaster />}
               {active && <OverlayScrollbars />}
             </NotificationLayoutProvider>

@@ -1,6 +1,6 @@
+# Modified for Triune.
 """Personal project ordering through the sidebar and persisted API."""
 
-import json
 import re
 import uuid
 
@@ -146,37 +146,26 @@ def test_drag_project_order_persists_and_resets(
         httpx.put(f"{base_url}/v1/projects/order", json={"ordered_project_ids": None})
 
 
-def _open_drag_sidebar(
-    page: Page, base_url: str, session_id: str, other_id: str, peek: bool
-) -> None:
+def _open_drag_sidebar(page: Page, base_url: str, session_id: str, peek: bool) -> None:
     page.set_viewport_size({"width": 1280, "height": 1000})
     if not peek:
         page.goto(f"{base_url}/c/{session_id}")
         return
 
-    # The workbench has no hover-peek. Exercise the retained legacy grid shell.
-    grid = [
-        {"id": "drag-preview", "layout": {"axis": "columns", "children": [session_id, other_id]}}
-    ]
-    page.add_init_script(
-        "localStorage.setItem('omnigent:session-grids:'+location.origin+':local',"
-        + json.dumps(json.dumps(grid))
-        + ")"
-    )
-
-    def enable_grid(route: Route) -> None:
+    # Canvas retains the hover-peek sidebar and starts collapsed.
+    def enable_canvas(route: Route) -> None:
         response = fetch_with_retry(route)
         info = response.json()
-        info.setdefault("features", {})["grid_sessions_display_ui"] = True
+        info.setdefault("features", {})["canvas"] = True
         route.fulfill(response=response, json=info)
 
-    page.route("**/v1/info", enable_grid)
-    page.goto(f"{base_url}/grid/drag-preview")
-    expect(page.get_by_test_id("grid-workspace")).to_be_visible(timeout=30_000)
+    page.route("**/v1/info", enable_canvas)
+    page.goto(f"{base_url}/canvas")
+    expect(page.get_by_test_id("canvas-workspace")).to_be_visible(timeout=30_000)
+    page.get_by_role("button", name="Open sidebar", exact=True).click()
 
 
 def _peek_sidebar(page: Page) -> None:
-    # The legacy grid retains the toggle shortcut, but no close button.
     page.keyboard.press("Control+Alt+BracketLeft")
     aside = page.locator("aside.conversations-sidebar")
     expect(aside).to_have_attribute("data-collapsed", "true")
@@ -225,11 +214,11 @@ def _assert_preview_follows_in_neutral_space(
 @pytest.mark.parametrize("peek", [False, True])
 def test_project_drag_preview_keeps_grab_offset(
     page: Page,
-    seeded_session_pair: tuple[str, str, str],
+    seeded_session: tuple[str, str],
     peek: bool,
 ) -> None:
     """Dragging preserves open folders and anchors the preview at the grab point."""
-    base_url, session_id, other_id = seeded_session_pair
+    base_url, session_id = seeded_session
     prefix = f"Follow-{uuid.uuid4().hex[:6]}"
     names = [f"{prefix} {suffix}" for suffix in ("A", "B", "C", "Z")]
     ids = []
@@ -238,7 +227,7 @@ def test_project_drag_preview_keeps_grab_offset(
         response.raise_for_status()
         ids.append(response.json()["id"])
     try:
-        _open_drag_sidebar(page, base_url, session_id, other_id, peek)
+        _open_drag_sidebar(page, base_url, session_id, peek)
         group = page.get_by_role("button", name="Projects", exact=True)
         if group.get_attribute("aria-expanded") == "false":
             group.click()
@@ -312,11 +301,11 @@ def test_project_drag_preview_keeps_grab_offset(
 @pytest.mark.parametrize("peek", [False, True])
 def test_filed_session_drag_preview_keeps_grab_offset(
     page: Page,
-    seeded_session_pair: tuple[str, str, str],
+    seeded_session: tuple[str, str],
     peek: bool,
 ) -> None:
     """A session inside an expanded project follows the cursor and can be refiled."""
-    base_url, session_id, other_id = seeded_session_pair
+    base_url, session_id = seeded_session
     prefix = f"Session-follow-{uuid.uuid4().hex[:6]}"
     names = [f"{prefix} A", f"{prefix} Z"]
     title = f"{prefix} session"
@@ -330,7 +319,7 @@ def test_filed_session_drag_preview_keeps_grab_offset(
             f"{base_url}/v1/sessions/{session_id}",
             json={"title": title, "project_id": ids[-1]},
         ).raise_for_status()
-        _open_drag_sidebar(page, base_url, session_id, other_id, peek)
+        _open_drag_sidebar(page, base_url, session_id, peek)
         projects = page.get_by_role("button", name="Projects", exact=True)
         if projects.get_attribute("aria-expanded") == "false":
             projects.click()

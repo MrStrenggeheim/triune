@@ -63,12 +63,10 @@ export type FeatureKey =
   | "usage_page"
   | "harness_install"
   | "canvas"
-  | "arca_shutdown_warnings"
   | "import_review"
   | "custom_agents_settings_ui"
   | "sidebar_grouping_ui"
   | "workspace_content_search"
-  | "grid_sessions_display_ui"
   | "automations_v2"
   | "splittable_terminal_view_ui";
 
@@ -98,14 +96,6 @@ export interface ServerInfo {
    */
   needs_setup: boolean;
   /**
-   * True on Databricks/internal deployments (the server's internal lakebox
-   * CLI is present). Gates Databricks-only UI hints — the "Databricks Lakebox"
-   * connect tab in the CLI command snippets. False
-   * on the OSS build, where those modules are excluded from the export, so the
-   * SPA shows the clean, provider-agnostic hints.
-   */
-  databricks_features: boolean;
-  /**
    * True when the server can provision cloud-sandbox hosts for
    * ``host_type: "managed"`` session creates (a ``sandbox:`` config with a
    * launch-capable provider is wired). Gates the sandbox option in
@@ -120,7 +110,7 @@ export interface ServerInfo {
   durable_message_queue?: boolean;
   /**
    * Short name of the backing sandbox provider (e.g. ``"modal"``,
-   * ``"lakebox"``) used to label the new-session sandbox option per
+   * ``"databricks"``) used to label the new-session sandbox option per
    * provider ("Modal Sandbox" / "Databricks Sandbox"). ``null`` when
    * the server names no provider (e.g. an embedding deployment that
    * left it unset), in which case the UI shows the generic
@@ -310,7 +300,6 @@ export const FALLBACK_SERVER_INFO: ServerInfo = {
   single_user: false,
   login_url: null,
   needs_setup: false,
-  databricks_features: false,
   managed_sandboxes_enabled: false,
   sandbox_provider: null,
   sandbox_providers: [],
@@ -406,7 +395,6 @@ export async function resolveServerInfo(): Promise<ServerInfo> {
           single_user: data.single_user === true,
           login_url: typeof data.login_url === "string" ? data.login_url : null,
           needs_setup: data.needs_setup === true,
-          databricks_features: data.databricks_features === true,
           managed_sandboxes_enabled: data.managed_sandboxes_enabled === true,
           durable_initial_input: data.durable_initial_input === true,
           durable_host_initial_input: data.durable_host_initial_input === true,
@@ -498,7 +486,7 @@ export function isSingleUserMode(info: ServerInfo | "loading"): boolean {
  */
 const SANDBOX_PROVIDER_NAMES: Record<string, string> = {
   modal: "Modal",
-  lakebox: "Databricks",
+  databricks: "Databricks",
   daytona: "Daytona",
   e2b: "E2B",
 };

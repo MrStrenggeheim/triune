@@ -1,3 +1,5 @@
+# Modified for Triune.
+
 """Synthesize OpenCode provider config for the native-server harness.
 
 Unlike codex/claude/pi — which consume ``HARNESS_*_GATEWAY_*`` env vars that
@@ -824,9 +826,7 @@ def managed_connect_opencode_config(xdg_config_home: Path) -> dict[str, object] 
     ucode's config (to seed the session ``opencode.json``) after copying the auth
     plugin into the session plugin dir and pointing ``plugin`` at the copy.
 
-    Reuse over reinvention — the same ucode artifact serves OSS connect sandboxes
-    here, lakebox (via ``ucode opencode``), and ucode's own users; refresh comes
-    from ucode's plugin, not a static omnigent-minted token.
+    The same ucode plugin refreshes credentials for managed and local sessions.
 
     Returns ``None`` off a managed connect host (no broker sidecar) or when ucode
     did not generate an opencode config — so laptop and non-connect launches are

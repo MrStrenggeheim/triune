@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -124,14 +125,11 @@ describe("useSandboxUnsupportedAgents", () => {
 
   function render(enabled = true) {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const hook = renderHook(
-      () => useSandboxUnsupportedAgents("lakebox", entries, "alice", enabled),
-      {
-        wrapper: ({ children }: { children: ReactNode }) => (
-          <QueryClientProvider client={client}>{children}</QueryClientProvider>
-        ),
-      },
-    );
+    const hook = renderHook(() => useSandboxUnsupportedAgents("modal", entries, "alice", enabled), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
     return { client, ...hook };
   }
 
@@ -155,7 +153,7 @@ describe("useSandboxUnsupportedAgents", () => {
       expect([...result.current.unsupported]).toEqual([["ag_codex", "No models for Codex."]]),
     );
     expect(fetchMock).toHaveBeenCalledWith(
-      "/v1/sandbox-providers/lakebox/harnesses/codex-native/model-options?agent_id=ag_codex",
+      "/v1/sandbox-providers/modal/harnesses/codex-native/model-options?agent_id=ag_codex",
     );
   });
 
@@ -207,10 +205,10 @@ describe("useSandboxLaunchModelOptions", () => {
     ...FALLBACK_SERVER_INFO,
     managed_sandboxes_enabled: true,
     sandbox_provider: "agent_sandbox",
-    sandbox_providers: ["agent_sandbox", "lakebox"],
+    sandbox_providers: ["agent_sandbox", "modal"],
     sandbox_provider_capabilities: {
       agent_sandbox: { default_models: true },
-      lakebox: { default_models: true },
+      modal: { default_models: true },
     },
   };
   const provisioning: SandboxStatus = { stage: "provisioning", provider: "agent_sandbox" };
@@ -275,10 +273,10 @@ describe("useSandboxLaunchModelOptions", () => {
     "keeps the launch's provider through the %s stage",
     async (stage) => {
       serve();
-      const { result } = render({ launch: { stage, provider: "lakebox" } });
+      const { result } = render({ launch: { stage, provider: "modal" } });
       await waitFor(() => expect(result.current).toEqual(previewRows));
       expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
-        "/v1/sandbox-providers/lakebox/harnesses/claude-native/model-options?agent_id=ag_1",
+        "/v1/sandbox-providers/modal/harnesses/claude-native/model-options?agent_id=ag_1",
       );
     },
   );

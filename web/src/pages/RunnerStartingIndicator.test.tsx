@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RunnerStartingIndicator } from "./ChatIndicators";
@@ -133,7 +134,7 @@ describe("RunnerStartingIndicator", () => {
           stage: "action_required",
           error: null,
           provider: "arclet",
-          details: "Refresh your dbcert on your laptop.",
+          details: "Sign in again on your laptop.",
         },
       });
       renderWithContext(variant, makeCtx({ isTerminalFirst: false, terminalStartingUp: false }));

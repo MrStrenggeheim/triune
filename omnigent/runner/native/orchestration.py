@@ -1703,8 +1703,8 @@ async def _auto_create_opencode_terminal(
         config["model"] = model_override
     else:
         # Managed connect host (last resort): reuse ucode's generated opencode
-        # config (provider block + served model + refreshing auth plugin), the
-        # same artifact lakebox and ucode itself use. The plugin mints per request
+        # config (provider block, served model and refreshing auth plugin).
+        # The plugin mints per request
         # via ``ucode auth-token`` → the broker command forwarded into the opencode
         # env below, so no static omnigent-minted token. Offloaded to a thread: on
         # the first launch (before the host-boot configure has written opencode's

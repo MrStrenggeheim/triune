@@ -1,3 +1,5 @@
+# Modified for Triune.
+
 """
 Kubernetes sandbox launcher.
 
@@ -1255,10 +1257,7 @@ class KubernetesSandboxLauncher(SandboxHostLauncher):
             resume_stopped=True,
             programmatic_terminate=True,
             classifies_runner_by_agent=True,
-            # The init container clones repos in parallel. agent-sandbox
-            # inherits this; managed Databricks launchers (Lakebox, Arca, …)
-            # are on the exec-model branch and stay single-repo until they
-            # opt in themselves.
+            # The init container clones repos in parallel, including for agent-sandbox.
             multi_repo=True,
             git_clone_options=True,
         )

@@ -62,7 +62,6 @@ const InboxPage = withPageView(
 );
 // The shell owns the board so selecting a conversation never unmounts it.
 const CanvasLandingPage = withPageView("canvas", () => null);
-const GridPage = withPageView("grid", () => null);
 const TasksPage = withPageView(
   "tasks",
   lazy(() => import("@/pages/TasksPage").then((m) => ({ default: m.TasksPage }))),
@@ -182,14 +181,6 @@ function AppRoutes({ basename }: AppProps) {
           <Route path={`${prefix}/c/:conversationId/a/:attachmentId`} element={<ChatPage />} />
           <Route path={`${prefix}/c/:conversationId/m/:messageId`} element={<ChatPage />} />
           <Route path={`${prefix}/w/:workspaceId/f/*`} element={null} />
-          <Route
-            path={`${prefix}/grid/:gridId`}
-            element={
-              <FeatureGatedPage feature="grid_sessions_display_ui">
-                <GridPage />
-              </FeatureGatedPage>
-            }
-          />
           <Route path={`${prefix}/inbox`} element={<InboxPage />} />
           <Route
             path={`${prefix}/canvas`}

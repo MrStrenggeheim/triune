@@ -1,7 +1,6 @@
-// Allowlist for AGENT-driven browser navigation (the URL-bar path
-// stays permissive — it's a user gesture). An unguarded model-issued loadURL
-// could point the view at file:// / cloud-metadata / loopback / private hosts
-// and read the bytes back via screenshot (SSRF + local-file read + exfil).
+// Modified for Triune.
+// The main process checks every renderer navigation, including URL-bar input.
+// An unguarded loadURL could expose local files or internal services through screenshots.
 // Runs in the main process (gate holds regardless of caller); Electron-free,
 // with DNS injectable, so `node --test` can exercise it without Electron.
 
@@ -12,10 +11,6 @@ const dns = require("node:dns");
 // Schemes the agent may navigate to; everything else (file:, chrome:, data:,
 // javascript:, ...) is a privileged surface or code channel and is rejected.
 const ALLOWED_SCHEMES = new Set(["http:", "https:"]);
-
-// The exact loopback hosts an eligible Arca agent context may open. Other
-// loopback spellings and DNS names that resolve to loopback stay blocked.
-const ARCA_LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /**
  * Parse a dotted-quad IPv4 host into four octets, or null if not IPv4. The
@@ -171,14 +166,14 @@ function isBlockedHostname(hostname) {
 
 /**
  * Decide whether an AGENT-issued navigation to `url` is allowed: `{ ok: true }`
- * for an http(s) URL to a non-internal host (or eligible Arca loopback), else
+ * for an http(s) URL to a non-internal host, else
  * `{ ok: false, error }`. Never throws — an unparseable URL is a rejection.
  * Judges the URL alone; `checkAgentNavigation` adds DNS resolution.
  *
  * @param {string} url
  * @returns {{ ok: true } | { ok: false, error: string }}
  */
-function isAgentNavigationAllowed(url, { allowLocalhost = false } = {}) {
+function isAgentNavigationAllowed(url) {
   if (typeof url !== "string" || url.trim() === "") {
     return { ok: false, error: "navigation blocked: empty url" };
   }
@@ -195,9 +190,6 @@ function isAgentNavigationAllowed(url, { allowLocalhost = false } = {}) {
     };
   }
   const hostname = parsed.hostname;
-  if (allowLocalhost && ARCA_LOOPBACK_HOSTS.has(hostname)) {
-    return { ok: true };
-  }
   if (isBlockedHostname(hostname)) {
     return {
       ok: false,
@@ -224,19 +216,14 @@ async function lookupHostAddresses(hostname) {
  * address it resolves to must be public. Resolution failure blocks.
  *
  * @param {string} url
- * @param {{ allowLocalhost?: boolean, resolveHost?: (hostname: string) => Promise<string[]> }} [options]
+ * @param {{ resolveHost?: (hostname: string) => Promise<string[]> }} [options]
  * @returns {Promise<{ ok: true } | { ok: false, error: string }>}
  */
-async function checkAgentNavigation(
-  url,
-  { allowLocalhost = false, resolveHost = lookupHostAddresses } = {},
-) {
-  const verdict = isAgentNavigationAllowed(url, { allowLocalhost });
+async function checkAgentNavigation(url, { resolveHost = lookupHostAddresses } = {}) {
+  const verdict = isAgentNavigationAllowed(url);
   if (!verdict.ok) return verdict;
   const { hostname } = new URL(url);
-  if ((allowLocalhost && ARCA_LOOPBACK_HOSTS.has(hostname)) || isIpLiteral(hostname)) {
-    return verdict;
-  }
+  if (isIpLiteral(hostname)) return verdict;
   let addresses = [];
   try {
     addresses = await resolveHost(hostname);
@@ -261,17 +248,15 @@ async function checkAgentNavigation(
  *
  * @param {string} url
  * @param {string | undefined} ip
- * @param {{ allowLocalhost?: boolean }} [options]
  * @returns {{ ok: true } | { ok: false, error: string }}
  */
-function isAgentConnectionAllowed(url, ip, { allowLocalhost = false } = {}) {
+function isAgentConnectionAllowed(url, ip) {
   let hostname = "";
   try {
     hostname = new URL(url).hostname;
   } catch {
     // Judge the address alone.
   }
-  if (allowLocalhost && ARCA_LOOPBACK_HOSTS.has(hostname)) return { ok: true };
   if (!ip) {
     return {
       ok: false,

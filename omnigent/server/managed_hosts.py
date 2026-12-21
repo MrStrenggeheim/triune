@@ -1,3 +1,5 @@
+# Modified for Triune.
+
 """Server-launched sandbox hosts for ``host_type="managed"`` sessions.
 
 The external host flow has a human run ``omnigent host`` on their own
@@ -33,7 +35,7 @@ stores into ``create_app``):
    ``<data_dir>/config.yaml``)::
 
        sandbox:
-         # lakebox|databricks|modal|daytona|blaxel|boxlite|cwsandbox|islo|
+         # databricks|modal|daytona|blaxel|boxlite|cwsandbox|islo|
          # e2b|openshell|kubernetes|microsandbox|gensee
          provider: modal
          server_url: https://omnigent.example.com
@@ -153,9 +155,6 @@ stores into ``create_app``):
    Behind the Databricks Apps OAuth proxy set
    ``sandbox.databricks.proxy_bearer: true`` (see
    :mod:`omnigent.util.proxy_bearer`).
-   Every provider except
-   ``lakebox`` has managed-launch support; ``lakebox`` parses but
-   rejects at launch.
 
 2. **Direct construction** (embedding deployments): build
    :class:`ManagedSandboxConfig` with a custom
@@ -213,31 +212,8 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-# Providers the YAML `sandbox:` section accepts. Parsing accepts all
-# known providers so a deployment can stage config ahead of support
-# landing, but only PROVIDERS_WITH_MANAGED_LAUNCH can actually serve a
-# managed session today. (Deployments that construct
-# ManagedSandboxConfig directly are not constrained by either set —
-# their launcher factory IS the support.)
+# Built-in providers accepted by the YAML sandbox section.
 SUPPORTED_SANDBOX_PROVIDERS: frozenset[str] = frozenset(
-    {
-        "lakebox",
-        "databricks",
-        "modal",
-        "daytona",
-        "blaxel",
-        "boxlite",
-        "cwsandbox",
-        "islo",
-        "e2b",
-        "gensee",
-        "openshell",
-        "kubernetes",
-        "microsandbox",
-        "agent_sandbox",
-    }
-)
-PROVIDERS_WITH_MANAGED_LAUNCH: frozenset[str] = frozenset(
     {
         "databricks",
         "modal",
@@ -669,24 +645,19 @@ class ManagedSandboxConfig:
         each launch uses, e.g.
         ``lambda: ModalSandboxLauncher(image=…)``. Called per launch
         (launchers may cache provider handles internally). May raise
-        ``HTTPException`` to report an unusable backend — the YAML
-        path uses this for providers without managed support.
+        ``HTTPException`` to report an unusable backend.
     :param token_ttl_s: Launch-token lifetime in seconds, e.g.
         ``90000`` (25h) for Modal. Must comfortably exceed the
         provider's maximum sandbox lifetime so a live sandbox can
         always re-authenticate its tunnel across reconnects.
     :param managed_launch_supported: Whether ``launcher_factory`` can
-        actually serve a managed launch. The YAML path sets this from
-        :data:`PROVIDERS_WITH_MANAGED_LAUNCH` — staged providers
-        (``lakebox``) parse but get ``False``, since their factory
-        rejects at launch. Defaults to ``True`` for
-        directly-constructed configs (an embedding deployment's
-        custom factory IS the support). Drives the unauthenticated
+        actually serve a managed launch. Defaults to ``True``.
+        Drives the unauthenticated
         ``managed_sandboxes_enabled`` capability flag on
         ``GET /v1/info``, which gates the web UI's sandbox option.
     :param provider: Short provider name surfaced to the web UI so the
         new-session sandbox option can be labeled per provider (e.g.
-        ``"modal"`` → "Modal Sandbox", ``"lakebox"`` → "Databricks
+        ``"modal"`` → "Modal Sandbox", ``"databricks"`` → "Databricks
         Sandbox"). The YAML path sets it from the parsed
         ``sandbox.provider``. ``None`` for directly-constructed
         embedding configs that don't name a provider — the UI then
@@ -854,9 +825,9 @@ class ManagedSandboxDeployment:
 
         Prefers the first launch-capable provider, so the default
         launcher and the :attr:`managed_launch_supported` flag agree
-        even when a staged provider (e.g. ``lakebox``) is listed first.
+        even when the first provider has launch disabled.
         Falls back to the first entry when none supports launch, so a
-        deployment of only staged providers still resolves.
+        deployment can still resolve existing hosts.
 
         :returns: The default single-provider config.
         """
@@ -909,7 +880,7 @@ class ManagedSandboxDeployment:
         """
         Names of every offered provider that can actually serve a launch.
 
-        Excludes staged providers (parse-but-reject, e.g. ``lakebox``) and
+        Excludes providers with launch disabled and
         configs naming no provider, so this is exactly what a client may
         choose from.
 
@@ -1241,32 +1212,6 @@ def _registry_launcher_factory(
         return sandbox_registry.instantiate(provider, config=config)
 
     return _build
-
-
-def _unsupported_launcher_factory(provider: str) -> Callable[[], SandboxHostLauncher]:
-    """
-    Build a factory that rejects launch for a not-yet-supported provider.
-
-    Lets a deployment stage ``sandbox:`` config for a provider before
-    managed-launch support lands: parsing succeeds, and the clear 400
-    only surfaces if a managed session is actually requested.
-
-    :param provider: The configured provider name, e.g. ``"daytona"``.
-    :returns: A factory that raises ``HTTPException`` 400 when called.
-    """
-
-    def _reject() -> SandboxHostLauncher:
-        """Reject the launch with the provider named."""
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                f"managed hosts are not yet supported for the "
-                f"'{provider}' sandbox provider — only "
-                f"{', '.join(sorted(PROVIDERS_WITH_MANAGED_LAUNCH))} is implemented"
-            ),
-        )
-
-    return _reject
 
 
 _MAX_KEEP_WARM_S = 30 * 24 * 3600  # 30 days; a finite, sane ceiling on runner.idle_timeout_s
@@ -1625,8 +1570,6 @@ def _parse_single_provider_sandbox_config(raw: dict[str, object]) -> ManagedSand
             "server config 'sandbox.server_url' is required — the public URL "
             "of this server that sandboxed hosts connect back to"
         )
-    # Validated regardless of provider (like server_url): a malformed
-    # host_config should stop startup even for staged/unsupported providers.
     host_config = _parse_host_config(raw)
     model_discovery = raw.get("model_discovery", {})
     if not isinstance(model_discovery, dict):
@@ -1905,28 +1848,16 @@ def _parse_single_provider_sandbox_config(raw: dict[str, object]) -> ManagedSand
         # a built-in, launcher class under `omnigent.community.sandbox.*`) at
         # import time, so this only has to validate the config block and build
         # the factory.
-        #
-        # Deliberately below every built-in branch and gated on `community`,
-        # which excludes anything in SUPPORTED_SANDBOX_PROVIDERS. Built-ins
-        # that are listed but have no branch - `lakebox` today - must keep
-        # falling through to the staged rejection below rather than silently
-        # gaining a launcher.
         section = _parse_provider_section(raw, provider)
         _parse_registry_config(provider, section)
         launcher_factory = _registry_launcher_factory(provider, section)
         token_ttl_s = _registry_token_ttl_s(provider)
     else:
-        launcher_factory = _unsupported_launcher_factory(provider)
-        # Never consulted (the factory rejects before any token is
-        # minted); the conservative modal TTL keeps the field total.
-        token_ttl_s = MODAL_MANAGED_TOKEN_TTL_S
+        raise ValueError(f"No managed launcher configured for sandbox provider {provider!r}")
     return ManagedSandboxConfig(
         server_url=server_url.strip().rstrip("/"),
         launcher_factory=launcher_factory,
         token_ttl_s=token_ttl_s,
-        managed_launch_supported=(
-            provider in PROVIDERS_WITH_MANAGED_LAUNCH or provider in community
-        ),
         provider=provider,
         host_config=host_config,
         model_discovery=model_discovery,

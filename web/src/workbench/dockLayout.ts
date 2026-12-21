@@ -1,5 +1,4 @@
 // Modified for Triune.
-import type { SplitEdge } from "@/grid/gridLayout";
 import {
   MIN_SPLIT_RATIO,
   removeTerminalLayoutKey,
@@ -8,7 +7,7 @@ import {
   type TerminalLayout,
 } from "@/lib/terminalSplitLayout";
 
-export type { SplitEdge };
+export type SplitEdge = "left" | "right" | "top" | "bottom";
 export interface DockView {
   id: string;
   kind: string;

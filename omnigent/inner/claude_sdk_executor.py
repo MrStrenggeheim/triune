@@ -2019,7 +2019,7 @@ class ClaudeSDKExecutor(Executor):
                 # *omitting* CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS from
                 # ``options.env`` does not beat an INHERITED one — Databricks
                 # runners export it (devtools/ai/databricks_auth/gateway_env.py
-                # and the arca/isaac runners), and the merge puts os.environ
+                # and the Isaac runners), and the merge puts os.environ
                 # under options.env. Without this the child still strips
                 # interleaved-thinking and the gateway still answers 400. Scoped
                 # to launches that negotiate (CLAUDE_CODE_USE_GATEWAY): the

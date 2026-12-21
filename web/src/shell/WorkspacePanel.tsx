@@ -682,8 +682,6 @@ function RailTerminalView({
  * shell keeps single-source-of-truth over file/terminal/panel state.
  */
 interface WorkspacePanelProps {
-  /** Keep the panel and its viewers inside an independently scoped grid workspace. */
-  contained?: boolean;
   sessionHarness?: ReturnType<typeof useChatStore.getState>["sessionHarness"];
   agentId?: string | null;
 
@@ -732,8 +730,6 @@ interface WorkspacePanelProps {
   showBrowserTab: boolean;
   /** Reveal the workspace when a global shortcut opens a tab. */
   onReveal?: () => void;
-  /** Retained for compatibility with the grid rail caller. */
-  changedCount: number;
   /** How many child agents are actively working (Agents tab badge). */
   subagentsWorking: number;
   /**
@@ -833,7 +829,6 @@ function WorkspacePanelImpl({
   workspaceUnavailable,
   fileComparisonScope,
   onOpenActivityTerminal,
-  contained = false,
   sessionHarness,
   agentId,
   pending = false,
@@ -913,7 +908,7 @@ function WorkspacePanelImpl({
     onRightRailTabChange("browser");
     onReveal?.();
   };
-  useNewBrowserHotkey(addBrowser, showBrowserTab && !pending && !contained);
+  useNewBrowserHotkey(addBrowser, showBrowserTab && !pending);
 
   // ── Side chats: rail tabs backed by forked child conversations. ──────────
   const sideChats = useSideChats(conversationId);
@@ -969,10 +964,11 @@ function WorkspacePanelImpl({
   const activeAgentId = useChatStore((s) => s.boundAgentId);
   const parentAgentId = agentId === undefined ? activeAgentId : agentId;
   const composerFocus = useWorkbenchComposerFocus();
+  const isMobile = useIsMobileViewport();
   const onNewSideChat = supportsSideChat(sideChatHarness)
     ? () => {
         const blocks = conversationRegistry.peek(conversationId)?.getState().blocks ?? [];
-        const canFocus = !mobileViewport ? composerFocus?.capture?.() : undefined;
+        const canFocus = !isMobile ? composerFocus?.capture?.() : undefined;
         const request = openDurableSubchat({
           sourceId: conversationId,
           boundaryId: subchatBoundary(blocks),
@@ -1047,8 +1043,6 @@ function WorkspacePanelImpl({
   };
   // The selected side chat's pane, shown in the rail or the mobile drawer. A
   // `pending:` tab has no child yet; its first send creates the fork.
-  const mobileViewport = useIsMobileViewport();
-  const isMobile = mobileViewport && !contained;
   useEffect(() => {
     if (!showContentSearch || !showFilesPanel || pending || isMobile) return;
     const requestSearch = (replace = false) => {
@@ -1408,9 +1402,6 @@ function WorkspacePanelImpl({
       className={cn(
         "workspace-panel-motion @container/rail relative z-40 hidden md:flex md:min-h-0 md:flex-col md:overflow-hidden md:border-l md:border-border md:bg-card",
         maximized ? "md:absolute md:inset-0" : "md:shrink-0",
-        contained &&
-          "flex min-h-0 flex-col overflow-hidden border-l border-border bg-card shrink-0",
-        contained && maximized && "absolute inset-0",
       )}
       // Width is fixed by the resize handle normally; maximized ignores it and
       // stretches to the absolute inset instead. The width doubles as the
@@ -1774,7 +1765,6 @@ function WorkspacePanelImpl({
                 }
               >
                 <FileViewer
-                  syncUrl={!contained}
                   agentId={agentId}
                   recipientValid={
                     !workspace || (!!conversationId && workspace.chatSessionId === conversationId)

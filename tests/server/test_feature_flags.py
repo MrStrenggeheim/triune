@@ -1,4 +1,4 @@
-# Modified for Triune: cover the enabled orchestration default.
+# Modified for Triune: cover release defaults and administrator opt-outs.
 """Tests for deployment-wide release feature resolution."""
 
 from __future__ import annotations
@@ -16,6 +16,16 @@ from omnigent.server.feature_flags import (
     resolve_feature_flags,
 )
 
+DEFAULT_WEB_FEATURES = {
+    Feature.CANVAS,
+    Feature.CUSTOM_AGENTS_SETTINGS_UI,
+    Feature.IMPORT_REVIEW,
+    Feature.SIDEBAR_GROUPING_UI,
+    Feature.SPLITTABLE_TERMINAL_VIEW_UI,
+    Feature.USAGE_PAGE,
+    Feature.WORKSPACE_CONTENT_SEARCH,
+}
+
 
 @pytest.mark.parametrize("environ", [{}, {FEATURES_ENV_VAR: ""}, {FEATURES_ENV_VAR: " , , "}])
 @pytest.mark.skipif(
@@ -24,25 +34,20 @@ from omnigent.server.feature_flags import (
 def test_unset_or_empty_uses_feature_defaults(environ: dict[str, str]) -> None:
     flags = resolve_feature_flags(environ)
 
-    assert flags.enabled_features == frozenset(
-        {
-            Feature.CLAUDE_OSC_STATUS,
-            Feature.SESSION_ORCHESTRATION,
-            Feature.WORKSPACE_CONTENT_SEARCH,
-        }
-    )
+    assert flags.enabled_features == DEFAULT_WEB_FEATURES | {
+        Feature.CLAUDE_OSC_STATUS,
+        Feature.SESSION_ORCHESTRATION,
+    }
     assert flags.frontend_dict() == {
-        "usage_page": False,
+        "usage_page": True,
         "harness_install": False,
-        "canvas": False,
-        "arca_shutdown_warnings": False,
-        "import_review": False,
-        "custom_agents_settings_ui": False,
-        "sidebar_grouping_ui": False,
+        "canvas": True,
+        "import_review": True,
+        "custom_agents_settings_ui": True,
+        "sidebar_grouping_ui": True,
         "workspace_content_search": True,
-        "grid_sessions_display_ui": False,
         "automations_v2": False,
-        "splittable_terminal_view_ui": False,
+        "splittable_terminal_view_ui": True,
     }
 
 
@@ -55,9 +60,14 @@ def test_resolves_comma_separated_enabled_set() -> None:
     assert flags.enabled(Feature.USAGE_PAGE)
     assert flags.enabled(Feature.HARNESS_INSTALL)
     assert flags.enabled_names() == (
+        "canvas",
         "claude_osc_status",
+        "custom_agents_settings_ui",
         "harness_install",
+        "import_review",
         "session_orchestration",
+        "sidebar_grouping_ui",
+        "splittable_terminal_view_ui",
         "usage_page",
         "workspace_content_search",
     )
@@ -77,24 +87,16 @@ def test_resolves_comma_separated_enabled_set() -> None:
 def test_explicit_disable_wins_and_preserves_other_features(features: str) -> None:
     flags = resolve_feature_flags({FEATURES_ENV_VAR: f"usage_page,{features}"})
 
-    assert flags.enabled_names() == (
-        "session_orchestration",
-        "usage_page",
-        "workspace_content_search",
-    )
+    assert flags.enabled_features == DEFAULT_WEB_FEATURES | {Feature.SESSION_ORCHESTRATION}
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-84417c8be182c8"
 )
 def test_default_off_features_can_also_be_explicitly_disabled() -> None:
-    flags = resolve_feature_flags({FEATURES_ENV_VAR: "usage_page,-usage_page"})
+    flags = resolve_feature_flags({FEATURES_ENV_VAR: "harness_install,-harness_install"})
 
-    assert flags.enabled_names() == (
-        "claude_osc_status",
-        "session_orchestration",
-        "workspace_content_search",
-    )
+    assert flags == resolve_feature_flags({})
 
 
 @pytest.mark.skipif(
@@ -122,22 +124,23 @@ def test_canvas_is_a_frontend_visible_feature() -> None:
 
     assert flags.enabled(Feature.CANVAS)
     assert flags.frontend_dict()["canvas"] is True
-    assert flags.enabled_names() == (
-        "canvas",
-        "claude_osc_status",
-        "session_orchestration",
-        "workspace_content_search",
-    )
+    assert flags == resolve_feature_flags({})
 
 
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7ff78baf00500d"
-)
-def test_arca_shutdown_warnings_are_frontend_visible() -> None:
-    flags = resolve_feature_flags({FEATURES_ENV_VAR: "arca_shutdown_warnings"})
+@pytest.mark.parametrize("feature", sorted(DEFAULT_WEB_FEATURES))
+def test_web_opt_out_overrides_explicit_enable(feature: Feature) -> None:
+    defaults = resolve_feature_flags({})
+    flags = resolve_feature_flags({FEATURES_ENV_VAR: f"-{feature},{feature}"})
 
-    assert flags.enabled(Feature.ARCA_SHUTDOWN_WARNINGS)
-    assert flags.frontend_dict()["arca_shutdown_warnings"] is True
+    assert flags.enabled_features == defaults.enabled_features - {feature}
+    assert flags.frontend_dict()[feature.value] is False
+
+
+@pytest.mark.parametrize("name", ["arca_shutdown_warnings", "grid_sessions_display_ui"])
+def test_retired_names_are_unknown(name: str) -> None:
+    for override in (name, f"-{name}"):
+        with pytest.raises(ValueError, match="unknown feature"):
+            resolve_feature_flags({FEATURES_ENV_VAR: override})
 
 
 @pytest.mark.skipif(

@@ -1,3 +1,5 @@
+# Modified for Triune.
+
 """Tests for :mod:`omnigent.server.managed_hosts`."""
 
 from __future__ import annotations
@@ -334,8 +336,6 @@ def test_parse_valid_modal_config_builds_image_parameterized_factory(
     cfg = cfg.default
     assert cfg.server_url == "https://srv.example.com"
     assert cfg.token_ttl_s == MODAL_MANAGED_TOKEN_TTL_S
-    # modal is in PROVIDERS_WITH_MANAGED_LAUNCH, so the parsed config
-    # advertises managed launch (drives /v1/info's capability flag).
     assert cfg.managed_launch_supported is True
     # The parsed provider is carried through so /v1/info can label the
     # web UI's option ("Modal Sandbox").
@@ -377,25 +377,19 @@ def test_parse_modal_without_image_defaults_to_official(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-088156c94057b8"
 )
-def test_parse_non_modal_provider_yields_rejecting_factory() -> None:
-    """
-    lakebox configs parse (a deployment can stage config before
-    managed-launch support lands), but their factory rejects with a 400
-    naming the provider when a managed session is actually requested.
-    """
-    cfg = parse_sandbox_config({"provider": "lakebox", "server_url": "https://s.example.com"})
+def test_parse_databricks_provider_builds_managed_launcher() -> None:
+    from omnigent.onboarding.sandboxes.databricks_sandbox import DatabricksSandboxLauncher
+
+    cfg = parse_sandbox_config(
+        {
+            "provider": "databricks",
+            "server_url": "https://s.example.com",
+            "databricks": {"workspace_host": "https://example.cloud.databricks.com"},
+        }
+    )
     assert cfg is not None
-    cfg = cfg.default
-    # A staged provider must not advertise managed launch on /v1/info —
-    # the web UI would offer a sandbox option every create rejects.
-    assert cfg.managed_launch_supported is False
-    # The provider is still parsed onto the config; /v1/info gates on
-    # managed_launch_supported, so the name is not surfaced while staged.
-    assert cfg.provider == "lakebox"
-    with pytest.raises(HTTPException) as exc:
-        cfg.launcher_factory()
-    assert exc.value.status_code == 400
-    assert "lakebox" in exc.value.detail
+    assert cfg.launchable_providers() == ("databricks",)
+    assert isinstance(cfg.default.launcher_factory(), DatabricksSandboxLauncher)
 
 
 @pytest.mark.skipif(
@@ -2537,9 +2531,6 @@ async def test_lifespan_gates_one_deployment_wide_managed_sandbox_reaper(
         # No `sandbox:` section → a managed create would 400; the option
         # must not be advertised and no provider is named.
         (None, False, None),
-        # advertising it would offer a create path that always fails, so
-        # the option is hidden and the provider stays unnamed.
-        ({"provider": "lakebox", "server_url": "https://s.example.com"}, False, None),
         # Daytona has managed-launch support like modal → offered and
         # named so the UI can label it ("Daytona Sandbox").
         ({"provider": "daytona", "server_url": "https://s.example.com"}, True, "daytona"),
@@ -2566,9 +2557,7 @@ async def test_info_reports_managed_sandboxes_capability(
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["managed_sandboxes_enabled"] is expected
-    # The provider name is surfaced only when the option is offered; a
-    # staged/absent config leaks nothing (provider stays None), so the
-    # daytona/none cases never name a backend.
+    # Only advertise the provider name when sandbox creation is available.
     assert body["sandbox_provider"] == expected_provider
 
 
@@ -2945,20 +2934,18 @@ async def test_launch_with_injected_custom_launcher(db_uri: str) -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-89b9eef0244a50"
 )
-async def test_launch_unsupported_yaml_provider_rejects_before_provisioning(
-    db_uri: str,
-) -> None:
-    """
-    A staged-but-unimplemented YAML provider (lakebox) fails with a 400
-    naming the provider BEFORE any provisioning happens.
-    """
-    config = parse_sandbox_config({"provider": "lakebox", "server_url": "https://s.example.com"})
-    assert config is not None
+async def test_rejecting_launcher_factory_fails_before_provisioning(db_uri: str) -> None:
+    def reject() -> SandboxHostLauncher:
+        raise HTTPException(status_code=400, detail="Provider unavailable")
+
+    config = ManagedSandboxDeployment.single(
+        replace(_injected_config(FakeSandboxLauncher()).default, launcher_factory=reject)
+    )
     host_store = HostStore(db_uri)
     with pytest.raises(HTTPException) as exc:
         await launch_managed_host(config=config, owner=_OWNER, host_store=host_store)
     assert exc.value.status_code == 400
-    assert "lakebox" in exc.value.detail
+    assert exc.value.detail == "Provider unavailable"
     # No host row was pre-registered.
     assert host_store.list_hosts(_OWNER) == []
 
@@ -4670,64 +4657,36 @@ def test_parse_multi_provider_validates_provider_blocks() -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-99ebed29e6018e"
 )
-def test_parse_multi_provider_excludes_staged_providers_from_choices() -> None:
-    """
-    A staged provider (lakebox parses, then rejects at launch) stays
-    configurable but is never offered as a choice.
-    """
-    config = parse_sandbox_config(
-        {
-            "server_url": "https://s.example.com",
-            "providers": [{"provider": "modal"}, {"provider": "lakebox"}],
-        }
-    )
-    assert config is not None
-    assert config.launchable_providers() == ("modal",)
-    # Still resolvable by name, so a host launched on it can be torn down.
-    assert config.for_provider("lakebox") is not None
+def test_deployment_excludes_disabled_providers_from_choices() -> None:
+    active = replace(_injected_config(FakeSandboxLauncher()).default, provider="active")
+    disabled = replace(active, provider="disabled", managed_launch_supported=False)
+    config = ManagedSandboxDeployment(configs=(active, disabled))
+    assert config.launchable_providers() == ("active",)
+    assert config.for_provider("disabled") is disabled
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ec5c52bfa919ec"
 )
-def test_parse_multi_provider_default_skips_leading_staged_provider() -> None:
-    """
-    A staged provider (parse-but-reject) listed first is never the
-    default: the default is the first launch-capable entry, so the
-    default launcher and ``managed_launch_supported`` agree.
-    """
-    config = parse_sandbox_config(
-        {
-            "server_url": "https://s.example.com",
-            "providers": [{"provider": "lakebox"}, {"provider": "modal"}],
-        }
-    )
-    assert config is not None
+def test_deployment_default_skips_leading_disabled_provider() -> None:
+    active = replace(_injected_config(FakeSandboxLauncher()).default, provider="active")
+    disabled = replace(active, provider="disabled", managed_launch_supported=False)
+    config = ManagedSandboxDeployment(configs=(disabled, active))
     assert config.managed_launch_supported is True
-    # lakebox is first in configured order but cannot launch, so modal
-    # backs a provider-less request.
-    assert config.default.provider == "modal"
+    assert config.default is active
     assert config.for_provider(None) is config.default
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-411ba8c2ca5f4d"
 )
-def test_parse_multi_provider_default_falls_back_when_none_launchable() -> None:
-    """
-    A deployment of only staged providers still resolves a default (the
-    first entry), rather than raising — teardown of a host launched
-    before support was pulled must still find a config.
-    """
-    config = parse_sandbox_config(
-        {
-            "server_url": "https://s.example.com",
-            "providers": [{"provider": "lakebox"}],
-        }
+def test_deployment_default_falls_back_when_none_launchable() -> None:
+    disabled = replace(
+        _injected_config(FakeSandboxLauncher()).default, managed_launch_supported=False
     )
-    assert config is not None
+    config = ManagedSandboxDeployment.single(disabled)
     assert config.managed_launch_supported is False
-    assert config.default.provider == "lakebox"
+    assert config.default is disabled
 
 
 @pytest.mark.parametrize(
@@ -5012,7 +4971,7 @@ async def test_info_lists_every_offered_provider(db_uri: str, tmp_path: Path) ->
     config = parse_sandbox_config(
         {
             "server_url": "https://s.example.com",
-            "providers": [{"provider": "modal"}, {"provider": "e2b"}, {"provider": "lakebox"}],
+            "providers": [{"provider": "modal"}, {"provider": "e2b"}],
         }
     )
     app = _capability_probe_app(db_uri, tmp_path, config)
@@ -5022,7 +4981,6 @@ async def test_info_lists_every_offered_provider(db_uri: str, tmp_path: Path) ->
     body = resp.json()
     assert body["managed_sandboxes_enabled"] is True
     assert body["sandbox_provider"] == "modal"
-    # Staged lakebox is configurable but never offered as a choice.
     assert body["sandbox_providers"] == ["modal", "e2b"]
 
 
@@ -6036,19 +5994,11 @@ def test_unknown_provider_is_still_rejected(contributed_acme_provider: None) -> 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9f118ff5b9ef5a"
 )
-def test_builtin_without_a_branch_is_unaffected_by_the_registry(
+def test_registry_cannot_bypass_builtin_workspace_validation(
     contributed_acme_provider: None,
 ) -> None:
-    """
-    `lakebox` is registered in the registry AND listed as supported here, but
-    has no config branch, so it must keep falling through to the staged
-    rejection instead of gaining a launcher from the registry.
-    """
-    cfg = parse_sandbox_config({"provider": "lakebox", "server_url": "https://s.example.com"})
-    assert cfg is not None
-    assert cfg.default.managed_launch_supported is False
-    with pytest.raises(HTTPException):
-        cfg.default.launcher_factory()
+    with pytest.raises(ValueError, match=r"sandbox\.databricks\.workspace_host"):
+        parse_sandbox_config({"provider": "databricks", "server_url": "https://s.example.com"})
 
 
 def test_agent_sandbox_reuses_the_kubernetes_config_block() -> None:

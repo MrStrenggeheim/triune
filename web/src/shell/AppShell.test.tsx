@@ -505,7 +505,6 @@ function serverInfo(overrides: Partial<ServerInfo> = {}): ServerInfo {
     single_user: false,
     login_url: null,
     needs_setup: false,
-    databricks_features: false,
     managed_sandboxes_enabled: false,
     sandbox_provider: null,
     enabled_connections: [],
@@ -1836,7 +1835,7 @@ describe("Chat-mode terminal panel layout", () => {
     expect(chatGroup().className.split(" ")).not.toContain("md:hidden");
   });
 
-  it("confirms before closing a shell tab, then kills the terminal", () => {
+  it("confirms before closing a shell tab, then kills the terminal", async () => {
     // Closing a tab kills the underlying terminal (destructive), so the "x"
     // opens a confirm modal first; confirming issues the delete (which the SSE
     // `resource.deleted` + cache prune turn into the tab disappearing). Closing
@@ -1859,7 +1858,7 @@ describe("Chat-mode terminal panel layout", () => {
     renderShell("/c/conv_abc");
 
     // The shell tab (from the list) and its xterm are present.
-    expect(screen.getByTestId("terminal-view-stub")).toHaveTextContent("terminal_main");
+    expect(await screen.findByTestId("terminal-view-stub")).toHaveTextContent("terminal_main");
 
     // Clicking the tab's "x" does NOT kill immediately — it asks first.
     fireEvent.click(screen.getByRole("button", { name: "Close main · u-1" }));

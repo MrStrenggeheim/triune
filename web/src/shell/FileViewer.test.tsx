@@ -3469,21 +3469,6 @@ describe("large Markdown file routing", () => {
   );
 });
 
-// TRIUNE-FULL-AUDIT-18ad8e7a287917
-it.skip("keeps grid file viewers independent of shared URL parameters and copies a session link", () => {
-  const writeText = vi.fn().mockResolvedValue(undefined);
-  vi.stubGlobal("navigator", { clipboard: { writeText } });
-  useCommentsMock.mockReturnValue(makeCommentsQuery([]));
-  renderViewer({ open: true, syncUrl: false, initialSearch: "diff=1&comment=other-cell" });
-  expect(screen.queryByTestId("diff-viewer")).toBeNull();
-  expect(screen.getByTestId("url-params")).toHaveTextContent("diff=1&comment=other-cell");
-  fireEvent.pointerDown(screen.getByRole("button", { name: "View settings" }), { button: 0 });
-  fireEvent.click(screen.getByRole("menuitem", { name: "Copy link to file" }));
-  const copied = new URL(writeText.mock.calls[0][0]);
-  expect(copied.pathname).toBe("/c/conv_1");
-  expect(copied.searchParams.get("file")).toBe("file1.py");
-  expect(copied.searchParams.has("comment")).toBe(false);
-});
 import type * as NotificationsModule from "@/lib/notifications";
 
 it("copies a link to the clicked source line using the file's workspace", async () => {

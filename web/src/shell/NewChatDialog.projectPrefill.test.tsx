@@ -1,3 +1,4 @@
+// Modified for Triune.
 import type * as SandboxModelOptionsModule from "@/hooks/useSandboxModelOptions";
 
 vi.mock("@/hooks/useSandboxModelOptions", async (importOriginal) => ({
@@ -191,7 +192,6 @@ function renderLanding(): { rerender: (ui: ReactNode) => void; unmount: () => vo
     single_user: false,
     login_url: null,
     needs_setup: false,
-    databricks_features: false,
     enabled_connections: [],
     managed_sandboxes_enabled: false,
     sandbox_provider: null,
@@ -226,7 +226,6 @@ function renderSandboxLanding(): { rerender: (ui: ReactNode) => void } {
     single_user: false,
     login_url: null,
     needs_setup: false,
-    databricks_features: false,
     enabled_connections: [],
     managed_sandboxes_enabled: true,
     sandbox_provider: null,
@@ -261,7 +260,6 @@ function renderRoutingLanding(): { rerender: (ui: ReactNode) => void; unmount: (
     single_user: false,
     login_url: null,
     needs_setup: false,
-    databricks_features: false,
     managed_sandboxes_enabled: false,
     sandbox_provider: null,
     enabled_connections: [],

@@ -58,7 +58,6 @@ from omnigent.cli_config import (
 from omnigent.cli_diagnostics import printable as _printable
 from omnigent.cli_invocation import WRAPPER_COMMAND_ENV, cli_invocation
 from omnigent.cli_native import register_native_commands as _register_native_commands
-from omnigent.cli_sandbox import lakebox as _lakebox_alias_group
 from omnigent.cli_sandbox import sandbox as _sandbox_group
 from omnigent.config import (
     _ignored_project_harness_keys,
@@ -2151,7 +2150,6 @@ _CLICK_SUBCOMMANDS: frozenset[str] = frozenset(
         "_internal",
         "kimi",
         "kiro",
-        "lakebox",
         "login",
         "opencode",
         "pane-picker",
@@ -12102,18 +12100,8 @@ def setup(internal_beta: bool) -> None:
         # bootstrap so a fresh machine sees every gap at once.
         _warn_missing_harness_dependencies()
         from omnigent.onboarding.internal_beta import _INTERNAL_BETA_DEFAULT_SERVER
-        from omnigent.onboarding.sandboxes.lakebox import (  # type: ignore[import-not-found]
-            install_demo_databricks_cli,
-        )
         from omnigent.onboarding.setup import run_onboarding
 
-        # Install the demo `databricks` CLI (with the `lakebox`
-        # subcommand) BEFORE profile onboarding — `run_onboarding`
-        # shells out to `databricks auth login`, and a fresh machine
-        # might not have the binary on PATH at all. Idempotent: skips
-        # the installer when the demo CLI is already present, but
-        # still persists ~/.local/bin in the user's shell rc files.
-        install_demo_databricks_cli()
         with _isolated_databricks_cfg():
             if not run_onboarding():
                 raise click.ClickException("onboarding did not complete; see output above.")
@@ -12157,12 +12145,8 @@ def setup(internal_beta: bool) -> None:
 # The provider-agnostic sandbox CLI lives in omnigent/cli_sandbox.py.
 # Provider launcher modules are optional and may be absent from a given
 # distribution; hide the group when none are available.
-# `omnigent lakebox` is kept as an alias for `omnigent sandbox …
-# --provider lakebox`, registered only when the lakebox provider ships.
 if _sandbox_providers():
     cli.add_command(_sandbox_group)
-    if "lakebox" in _sandbox_providers():
-        cli.add_command(_lakebox_alias_group)
 
 # ─── debug group ──────────────────────────────────────────────────
 #

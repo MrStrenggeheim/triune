@@ -15,6 +15,7 @@ import { showToast } from "@/components/ui/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useSessionAgent } from "@/hooks/useAgents";
 import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
+import { useMenuGuardedTooltip } from "@/hooks/useMenuGuardedTooltip";
 import {
   findAgentTerminal,
   isAgentTerminalKey,
@@ -170,23 +171,32 @@ function SplitMenu({
   shells: string[];
   onPick: (shell: string) => void;
 }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const tooltip = useMenuGuardedTooltip(menuOpen);
   return (
-    <DropdownMenu>
-      <HeaderTooltip label={label}>
-        <DropdownMenuTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label={label}
-            disabled={disabled}
-            loading={disabled}
-            className="border-none text-muted-foreground hover:text-foreground"
-          >
-            {icon}
-          </Button>
-        </DropdownMenuTrigger>
-      </HeaderTooltip>
+    <DropdownMenu onOpenChange={setMenuOpen}>
+      <Tooltip disableHoverableContent open={tooltip.open} onOpenChange={tooltip.onOpenChange}>
+        <TooltipTrigger asChild>
+          <span className="inline-flex shrink-0" {...tooltip.triggerProps}>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label={label}
+                disabled={disabled}
+                loading={disabled}
+                className="border-none text-muted-foreground hover:text-foreground"
+              >
+                {icon}
+              </Button>
+            </DropdownMenuTrigger>
+          </span>
+        </TooltipTrigger>
+        <TooltipContent side="bottom" data-noninteractive-tooltip>
+          {label}
+        </TooltipContent>
+      </Tooltip>
       {/* Don't hand focus back to the trigger: the new pane claims it on connect,
           and typing into a refocused trigger would reopen the menu. */}
       <DropdownMenuContent align="end" onCloseAutoFocus={(event) => event.preventDefault()}>

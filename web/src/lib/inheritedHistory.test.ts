@@ -31,7 +31,7 @@ function text(itemId: string, fullText = "identical text"): AnyBlock {
 
 describe("inherited history boundary", () => {
   // TRIUNE-FULL-AUDIT-0fe5440ffd2cfe
-  it.skip("uses the same boundary for a legacy subchat opened by URL or in a grid", () => {
+  it.skip("uses the same boundary for a legacy subchat opened by URL", () => {
     const labels = { "omnigent.side_chat": "1", "omnigent.side_chat.source_id": "source" };
     expect(shouldHideSubchatHistory(labels, branch)).toBe(true);
     expect(shouldHideSubchatHistory(labels, { ...branch, source_conversation_id: "another" })).toBe(

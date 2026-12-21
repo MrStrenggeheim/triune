@@ -11,7 +11,6 @@ import {
 } from "@/components/ui/dialog";
 import { fetchHosts, type Host } from "@/hooks/useHosts";
 import { useViewerId } from "@/hooks/useViewerId";
-import { useServerInfo } from "@/lib/CapabilitiesContext";
 import { getCliServerUrl } from "@/lib/host";
 import { Link } from "@/lib/routing";
 import { quoteShellArgument } from "@/lib/shell";
@@ -44,7 +43,6 @@ function HostConnectionAttempt({
 }) {
   const attemptId = useId();
   const client = useQueryClient();
-  const info = useServerInfo();
   const baseline = useRef<Set<string> | null>(null);
   const seenOnline = useRef(new Set<string>());
   const previousCandidate = useRef<string | undefined>(undefined);
@@ -93,10 +91,8 @@ function HostConnectionAttempt({
     if (connectedId || ambiguous) void client.invalidateQueries({ queryKey: ["hosts"] });
   }, [ambiguous, client, connectedId]);
 
-  const installer =
-    info !== "loading" && info.databricks_features ? "install_oss.sh" : "install.sh";
   const serverUrl = getCliServerUrl();
-  const installCommand = `bash -eo pipefail -c ${quoteShellArgument(INSTALL_AND_CONNECT_SCRIPT)} bash ${INSTALLER_URL}/${installer} ${quoteShellArgument(serverUrl)}`;
+  const installCommand = `bash -eo pipefail -c ${quoteShellArgument(INSTALL_AND_CONNECT_SCRIPT)} bash ${INSTALLER_URL}/install.sh ${quoteShellArgument(serverUrl)}`;
   const status = discovery.isError
     ? "Couldn’t check hosts. Retrying…"
     : connected
