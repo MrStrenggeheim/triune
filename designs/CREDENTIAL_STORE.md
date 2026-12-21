@@ -294,72 +294,21 @@ stamp instead of the MCP proxy.
   (AIGW OAuth token / RFC 8693 token exchange / Databricks U2M/M2M grant) —
   drives the `provider=databricks` row shape and refresh cadence.
 
-## Vault command grants
+## Private Vault use in chat
 
-The [command executor](../omnigent/server/vault_commands/README.md) supports fixed operations and typed inputs declared by the owner.
-An owner explicitly copies a credential into encrypted server storage to authorize an operation.
-The server stores that copy under the `vault-command` provider.
-Private Vault backups exclude these grants.
-Changing or deleting a private item in the app revokes the associated copies in the same transaction as the encrypted Vault update.
+Vault settings and agent access have separate lifetimes.
+The browser keeps the personal Vault unlock in memory across navigation.
+Reload, sign-out, connection loss or manual lock discards it.
+The encrypted snapshot remains the source for viewing, editing and backup.
 
-Agent tools list eligible operation IDs, display names, operation kinds, typed parameter names and approval requirements.
-The runner supplies the current chat ID and tunnel binding.
-Agents can supply only the declared typed parameters.
-They cannot replace a fixed field or supply a program, destination, authentication setting or output projection.
-They expose no grant-management action.
-Set `tool_groups.vault_commands: false` on an agent to remove both tools.
+Saving an eligible item synchronizes an encrypted server copy for use through a one-time chat request.
+Older entries require an initial unlock to synchronize.
+The agent proposes the destination, operation and output fields.
+Only the owner can select a matching account and authorize the displayed use in chat.
+That decision works with Settings locked and never unlocks the personal Vault.
 
-One-use approvals expire after five minutes.
-The server waits briefly for a decision, then returns a link to Vault and a request ID.
-After approval, the agent can resume the same request in the same chat with the identical arguments and request ID.
-The server checks the actor, active grant, account, chat, runner and fully resolved operation again.
-Changing the destination or submitting a new instruction invalidates that approval.
-An exact Continue or Resume after approval can resume that one request.
-The store consumes approval under a lock before contacting the executor.
-An uncertain result requires a new approval.
-
-Reusable chat grants follow the exact chat, agent, host, project and workspace.
-Automation grants also require a matching active run and the execution settings captured at launch.
-The gateway keeps twenty outcomes per command with decision reasons.
-Pending requests include the inputs needed for review.
-Do not include secrets in those inputs.
-
-Use the owner-only HTTPS gateway and configure `PREVIEW_ORIGIN` to match its exact origin.
-The control endpoints require browser requests and matching Vault revision and account binding.
-These checks separate normal tool calls from grant changes.
-An administrator or process with the API's Unix privileges can still access local server keys.
-Use separate OS identities for untrusted workloads and keep operators and local shells inside the deployment's trust boundary.
-
-### Recognized owner requests
-
-Automatic mode uses deterministic whole-message matching.
-It does not send chat history or action details to a decision model.
-The server keeps an in-memory receipt for five minutes after the private owner's browser submits an input.
-The receipt identifies the saved message by its submission ID and content digest.
-Matching also requires an active chat turn and trusted human attribution.
-An import, delegated message, older turn, approval reply or agent tool argument cannot substitute for that receipt.
-After a server restart, missing proof requires confirmation.
-
-Examples for the corresponding saved actions include the following.
-
-| Owner message | Eligible action |
-| --- | --- |
-| `Run Weekly summary` | One unambiguous saved action named Weekly summary |
-| `Run Issue lookup with {"repository":"owner/repo","number":42}` | The named action with those exact typed inputs |
-| `Read issue 42 in owner/repo` | The matching installed GitHub issue read |
-| `Read pull request 42 in owner/repo` | The matching installed GitHub pull request read |
-| `Show GitHub repository summary for owner/repo` | The fixed repository summary |
-| `List GitHub branches for owner/repo` | The fixed repository branch list |
-
-JSON spacing and key order can vary.
-Values and types must match.
-Additional conditions, duplicate destinations or commands, missing owner evidence and unclassified HTTP requests require review.
-An existing explicit read-only HTTPS grant for one chat or automation remains scoped to it.
-Automatic mode never assumes an arbitrary GET is safe.
-
-Every payment requires confirmation.
-Generic HTTP changes and changes with variable inputs also require confirmation.
-The owner may separately opt into an exact fixed non-payment change declared by the administrator.
-That permission covers only the named chat with an explicit request, or the selected automation's active run.
-The server records each claim before execution.
-After an uncertain change, inspect the destination before attempting another action.
+The trusted API passes the selected credential to the [isolated executor](../omnigent/server/vault_commands/README.md).
+The credential stays out of agent tool inputs and results.
+The API and administrator remain trusted with the credential.
+There are no standing command grants for private items.
+Managed connector accounts retain their separate permission model.

@@ -5,23 +5,23 @@ import asyncio
 import base64
 import json
 
+import httpx
 import pytest
 
 from omnigent.runner.tool_dispatch import execute_tool
-from omnigent.server.vault_commands import cli_catalog, executor
+from omnigent.server.vault_commands import executor
 from omnigent.server.vault_commands.models import CommandRequest
 from omnigent.spec.types import AgentSpec
-from tests.server.integration.test_vault_command_routes import OWNER, PATH, RUNNER
+from tests.server.integration.test_vault_command_routes import RUNNER
 from tests.server.integration.test_vault_command_routes import env as env
-from tests.server.test_vault_actions import example_actions as example_actions
 from tests.server.test_vault_commands import _TOKEN, _URL
 from tests.server.test_vault_commands import isolated_commands as isolated_commands
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", ["https_get", "git_ls_remote", "http", "cli"])
+@pytest.mark.parametrize("kind", ["https_get", "git_ls_remote", "http"])
 async def test_native_approval_runs_once_without_returning_secrets(
-    env, isolated_commands, caplog, kind, example_actions
+    env, isolated_commands, caplog, kind
 ):
     # Replace only the systemd boundary. Revalidate exactly what the worker would receive.
     async def dispatch(operation, token, *, username=None):
@@ -32,97 +32,60 @@ async def test_native_approval_runs_once_without_returning_secrets(
 
     env.run.side_effect = dispatch
     encoded = base64.b64encode(f"fixture:{_TOKEN}".encode()).decode()
-    dynamic = {}
-    account = {}
-    if kind == "cli":
-        entry = next(item for item in cli_catalog() if item["id"] == "github-add-issue-label")
-        operation = {
-            "kind": kind,
-            "target": entry["id"],
-            "definition": entry["version"],
-            "arguments": {"repository": "team/project"},
-            "parameters": {"number": {"type": "integer"}, "label": {"type": "slug"}},
-        }
-        dynamic = {"number": 42, "label": "approved"}
-        expected = {"status": 200}
-        received = ("/repos/team/project/issues/42/labels", "Bearer " + _TOKEN)
-    elif kind == "http":
+    if kind == "http":
         operation = {
             "kind": kind,
             "method": "PATCH",
             "target": _URL,
             "fields": ["count"],
-            "body": {"fixed": True},
-            "parameters": {"number": {"type": "integer"}},
+            "body": {"fixed": True, "number": 42},
         }
-        dynamic = {"number": 42}
-        expected = {"status": 200, "fields": {"count": 5}}
-        received = ("/summary", "Bearer " + _TOKEN)
     elif kind == "https_get":
         operation = {"kind": kind, "auth": "bearer", "target": _URL, "fields": ["count"]}
-        expected = {"status": 200, "fields": {"count": 5}}
-        received = ("/summary", "Bearer " + _TOKEN)
-        account = {}
     else:
         operation = {
             "kind": kind,
             "auth": "basic",
             "target": "https://docs.example.test/owner/repo.git",
         }
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=env.app), base_url=env.http.base_url, headers=RUNNER
+    ) as runner:
+        task = asyncio.create_task(
+            execute_tool(
+                tool_name="sys_vault_request",
+                arguments=json.dumps({"operation": operation}),
+                conversation_id=env.chat.id,
+                agent_spec=AgentSpec(spec_version=1, name="codex-native-ui"),
+                server_client=runner,
+            )
+        )
+        async with asyncio.timeout(5):
+            while not (reviews := await env.pending()):
+                assert not task.done(), task.result()
+                await asyncio.sleep(0.05)
+            (review,) = reviews
+            (item,) = review["items"]
+            assert isolated_commands["received"] == []
+            decision = await env.decide(review["id"], {"approved": True, "item_id": item["id"]})
+            assert decision.status_code == 200
+            output = await task
+
+    if kind == "git_ls_remote":
         expected = {"status": 200, "branches": [{"name": "main", "sha": "a" * 40}]}
         received = ("/owner/repo.git/info/refs?service=git-upload-pack", "Basic " + encoded)
-        account = {"username": "fixture"}
-    command = await env.create(operation=operation, secret=_TOKEN, **account)
-    spec = AgentSpec(spec_version=1, name="codex-native-ui")
-    outputs = []
-
-    async def native(name, args):
-        env.http.headers.update(RUNNER)
-        try:
-            output = await execute_tool(
-                tool_name=name,
-                arguments=json.dumps(args),
-                conversation_id=env.chat.id,
-                agent_spec=spec,
-                server_client=env.http,
-            )
-        finally:
-            env.http.headers.clear()
-        outputs.append(output)
-        return json.loads(output)
-
-    catalog = await native("sys_vault_commands", {})
-    assert catalog["commands"][0]["id"] == command["id"]
-    args = {"command_id": command["id"]}
-    if dynamic:
-        args["arguments"] = dynamic
-    pending = await native("sys_vault_run", args)
-    assert pending["requires_approval"] and isolated_commands["received"] == []
-    decision = await env.http.post(
-        f"{PATH}/requests/{pending['request_id']}",
-        headers=OWNER,
-        json=env.proof | {"approved": True},
-    )
-    assert decision.status_code == 200
-    assert isolated_commands["received"] == []
-    approved = args | {"request_id": pending["request_id"]}
-    if dynamic:
-        changed = approved | {"arguments": {**dynamic, "number": 43}}
-        assert "error" in await native("sys_vault_run", changed)
-        assert not isolated_commands["received"]
-    assert await native("sys_vault_run", approved) == expected
-    assert "error" in await native("sys_vault_run", approved)
+    else:
+        expected = {"status": 200, "fields": {"count": 5}}
+        received = ("/summary", "Bearer " + _TOKEN)
+    assert json.loads(output) == expected
     assert isolated_commands["received"] == [received]
-    if kind == "cli":
-        assert isolated_commands["method"] == "POST"
-        assert isolated_commands["body"] == {"labels": ["approved"]}
-    elif kind == "http":
+    if kind == "http":
         assert isolated_commands["method"] == "PATCH"
-        assert isolated_commands["body"] == {"fixed": True, "number": 42}
-    assert env.run.await_count == 1
-    report = await env.catalog()
-    assert not report["requests"]
-    assert [event["succeeded"] for event in report["commands"][0]["usage"]] == [True]
-    visible = json.dumps(report) + decision.text + caplog.text + "".join(outputs)
+        assert isolated_commands["body"] == operation["body"]
+    env.run.assert_awaited_once()
+    assert await env.pending() == []
+    assert (await env.poll(review["id"])).status_code == 409
+    visible = json.dumps(review) + decision.text + caplog.text + output
     assert all(value not in visible for value in (_TOKEN, encoded, "omit"))
-    assert all("docs.example.test" not in output for output in outputs)
+    assert "docs.example.test" not in output

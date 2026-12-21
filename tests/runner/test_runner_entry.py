@@ -633,11 +633,19 @@ def test_create_app_reuses_a_resolved_no_credential_result(
 
     resolutions: list[int] = []
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://runner.test")
+    monkeypatch.setenv("OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN", "test-binding")
+    monkeypatch.setenv("OMNIGENT_RUNNER_HOST_OWNS_GLOBAL_CLEANUP", "1")
     monkeypatch.setattr(
         "omnigent.runtime.harnesses.process_manager.HarnessProcessManager", _FakeProcessManager
     )
     monkeypatch.setattr("omnigent.terminals.TerminalRegistry", _TrackingTerminalRegistry)
-    monkeypatch.setattr(entry_mod.httpx, "AsyncClient", _TrackingAsyncClient)
+    headers: dict[str, str] = {}
+
+    def capture_client(**kwargs: Any) -> _TrackingAsyncClient:
+        headers.update(kwargs["headers"])
+        return _TrackingAsyncClient()
+
+    monkeypatch.setattr(entry_mod.httpx, "AsyncClient", capture_client)
     monkeypatch.setattr(entry_mod.httpx, "Client", _TrackingSyncClient)
     monkeypatch.setattr(
         entry_mod, "_make_auth_token_factory", lambda: resolutions.append(1) or None
@@ -647,6 +655,7 @@ def test_create_app_reuses_a_resolved_no_credential_result(
     app = entry_mod.create_app(auth_token_factory=None, auth_resolved=auth_resolved)
 
     assert len(resolutions) == expected_resolutions
+    assert headers[RUNNER_TUNNEL_TOKEN_HEADER] == "test-binding"
     assert app.state.approval_runner_id == "runner-test-id"
 
 

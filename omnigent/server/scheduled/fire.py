@@ -80,7 +80,6 @@ from omnigent.server.routes._session_create_validation import (
 from omnigent.server.scheduled.accounts import account_labels, decode_accounts
 from omnigent.server.scheduled.dispatch_scheduler import ScheduledTaskDispatchHooks, StartupLease
 from omnigent.server.schemas import SessionEventInput
-from omnigent.server.vault_command_scope import SCHEDULE_SCOPE_LABEL, schedule_scope
 from omnigent.stores.conversation_store import SCHEDULED_TASK_ORIGIN_LABEL_KEY
 
 _logger = logging.getLogger(__name__)
@@ -586,7 +585,6 @@ async def _run_fire_for_task(
                     return
                 if deps.lease:
                     await deps.lease.check()
-            labels[SCHEDULE_SCOPE_LABEL] = schedule_scope(task)
             conv = await _create_session(deps, effective, labels)
         except Exception:
             _logger.exception("scheduled fire: failed to create session for task %s", task.id)

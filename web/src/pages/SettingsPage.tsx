@@ -124,6 +124,7 @@ import {
 import { ALT_KEY, MOD_KEY } from "@/components/KeyboardShortcut";
 import { KeyboardShortcutsList } from "@/components/KeyboardShortcutsDialog";
 import { changePassword, logout } from "@/lib/accountsApi";
+import { setSessionVault } from "@/lib/vaultSession";
 import { withBasePath } from "@/lib/basePath";
 import {
   beginGithubConnect,
@@ -2768,6 +2769,7 @@ function AccountSection() {
   }, []);
 
   const onSignOut = useCallback(async () => {
+    setSessionVault(undefined);
     if (accountsEnabled) {
       // Accounts: clear the cookie via the JSON logout endpoint, then land on
       // the SPA login form.

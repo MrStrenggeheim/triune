@@ -83,6 +83,7 @@ args = []
     parsed = tomllib.loads(rendered)
     assert parsed["mcp_servers"]["other"]["command"] == "other"
     assert parsed["mcp_servers"]["omnigent"] == {
+        "tool_timeout_sec": 420,
         "command": "/new/python",
         "args": [
             "-I",
@@ -469,6 +470,7 @@ async def test_start_writes_fresh_mcp_config_without_leading_blanks(
     assert stat.S_IMODE((codex_home / "config.toml").stat().st_mode) == 0o600
     parsed = tomllib.loads(rendered)
     assert parsed["mcp_servers"]["omnigent"] == {
+        "tool_timeout_sec": 420,
         "command": "/new/python",
         "args": [
             "-I",

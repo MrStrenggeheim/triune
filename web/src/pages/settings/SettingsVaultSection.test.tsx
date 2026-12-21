@@ -1,10 +1,16 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { setSessionVault } from "@/lib/vaultSession";
 import { SettingsVaultSection } from "./SettingsVaultSection";
 
 const state = vi.hoisted(() => ({
   viewer: "test-owner" as string | null,
+  identityChanged: () => {},
+  socketChanged: () => {},
+  connected: true,
+  migration: false,
+  unlock: vi.fn(),
   login: vi.fn(),
   available: vi.fn(),
 
@@ -19,15 +25,28 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("@/hooks/useViewerId", () => ({ useViewerId: () => state.viewer }));
 vi.mock("@/components/VaultAccounts", () => ({ VaultAccounts: () => null }));
-vi.mock("./VaultCommandAccess", () => ({ VaultCommandAccess: () => null }));
+vi.mock("@/lib/identity", () => ({
+  getCurrentUserId: () => state.viewer,
+  subscribeIdentity: (listener: () => void) => {
+    state.identityChanged = listener;
+  },
+}));
+vi.mock("@/lib/sessionUpdatesSocket", () => ({
+  sessionUpdatesSocket: {
+    isConnected: () => state.connected,
+    subscribeStatus: (listener: () => void) => {
+      state.socketChanged = listener;
+    },
+  },
+}));
 vi.mock("@/lib/vaultLogin", () => ({
   VaultBrowserError: class extends Error {},
   startVaultLogin: state.login,
   vaultLoginAvailable: state.available,
 }));
 vi.mock("@/lib/vault", () => ({
-  hasVault: async () => true,
-  unlockVault: async () => state.active,
+  vaultStatus: async () => ({ exists: true, sync: state.migration ? "required" : "ready" }),
+  unlockVault: state.unlock,
   VaultError: class extends Error {},
 }));
 
@@ -42,7 +61,11 @@ const button = (name: string) => screen.getByRole("button", { name });
 beforeEach(() => {
   vi.useFakeTimers();
   state.viewer = "test-owner";
+  state.connected = true;
+  state.identityChanged();
   state.available.mockResolvedValue(true);
+  state.migration = false;
+  state.unlock.mockResolvedValue(state.active);
 
   state.active.locked = false;
   state.active.lock.mockImplementation(() => {
@@ -65,6 +88,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  setSessionVault(undefined);
   vi.useRealTimers();
   vi.resetAllMocks();
 });
@@ -80,7 +104,24 @@ async function openItem() {
   return result;
 }
 
-it("hides revealed values, rechecks the owner after a minute and discards an idle draft", async () => {
+it.each([
+  ["Unlock only", false],
+  ["Unlock and enable chat use", true],
+] as const)("discloses migration before %s", async (action, enabled) => {
+  state.migration = true;
+  await act(async () => {
+    render(element);
+  });
+  expect(screen.getByText(/encrypted storage on the server/)).toBeVisible();
+  expect(state.unlock).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("Vault password"), { target: { value: synthetic } });
+  await act(async () => {
+    fireEvent.click(button(action));
+  });
+  expect(state.unlock).toHaveBeenCalledWith(synthetic, enabled);
+});
+
+it("hides revealed values but keeps an idle session and draft until disconnect", async () => {
   await openItem();
   await act(async () => {
     fireEvent.click(button("Reveal Password"));
@@ -93,14 +134,11 @@ it("hides revealed values, rechecks the owner after a minute and discards an idl
   act(() => {
     vi.advanceTimersByTime(46_000);
   });
-  fireEvent.click(button("Reveal Password"));
-  expect(screen.queryByText(synthetic)).toBeNull();
-  expect(state.active.recordUse).toHaveBeenCalledTimes(1);
-  fireEvent.change(screen.getByLabelText("Vault password"), { target: { value: synthetic } });
   await act(async () => {
-    fireEvent.click(button("Verify and reveal"));
+    fireEvent.click(button("Reveal Password"));
   });
-  expect(state.active.verify).toHaveBeenCalledOnce();
+  expect(state.active.recordUse).toHaveBeenCalledTimes(2);
+  expect(state.active.verify).not.toHaveBeenCalled();
   expect(screen.getByText(synthetic)).toBeVisible();
   fireEvent.click(button("Edit"));
   fireEvent.change(screen.getByLabelText("New password"), { target: { value: synthetic } });
@@ -108,10 +146,54 @@ it("hides revealed values, rechecks the owner after a minute and discards an idl
   act(() => {
     vi.advanceTimersByTime(300_000);
   });
+  expect(screen.getByDisplayValue(synthetic)).toBeVisible();
+  act(() => {
+    state.connected = false;
+    state.socketChanged();
+  });
   expect(state.active.lock).toHaveBeenCalled();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByDisplayValue(synthetic)).toBeNull();
   expect(button("Unlock")).toBeVisible();
+});
+
+it("shares an unlock across navigation, then locks on reconnect and manual lock", async () => {
+  const view = await openItem();
+  view.unmount();
+  expect(state.active.lock).not.toHaveBeenCalled();
+  await act(async () => {
+    render(element);
+  });
+  expect(screen.getByText("Example")).toBeVisible();
+  await act(async () => {
+    state.connected = false;
+    state.socketChanged();
+  });
+  state.active.locked = false;
+  fireEvent.change(screen.getByLabelText("Vault password"), { target: { value: synthetic } });
+  await act(async () => {
+    fireEvent.click(button("Unlock"));
+  });
+  await act(async () => {
+    state.connected = true;
+    state.socketChanged();
+  });
+  expect(button("Unlock")).toBeVisible();
+  state.active.locked = false;
+  fireEvent.change(screen.getByLabelText("Vault password"), { target: { value: synthetic } });
+  await act(async () => {
+    fireEvent.click(button("Unlock"));
+  });
+  fireEvent.click(button("Lock"));
+  expect(button("Unlock")).toBeVisible();
+  expect(state.active.lock).toHaveBeenCalledTimes(3);
+});
+
+it.each(["offline", "online", "pagehide"])("locks on %s away from Settings", async (event) => {
+  const view = await openItem();
+  view.unmount();
+  window.dispatchEvent(new Event(event));
+  expect(state.active.lock).toHaveBeenCalledOnce();
 });
 
 it("drops a pending reveal when the viewer changes", async () => {
@@ -125,6 +207,7 @@ it("drops a pending reveal when the viewer changes", async () => {
   fireEvent.click(button("Reveal Password"));
   state.viewer = "other-owner";
   await act(async () => {
+    state.identityChanged();
     result.rerender(
       <TooltipProvider>
         <SettingsVaultSection />
@@ -140,7 +223,7 @@ it("drops a pending reveal when the viewer changes", async () => {
   expect(button("Unlock")).toBeVisible();
 });
 
-it("confirms one account and exact website, verifying before a sign-in request", async () => {
+it("confirms one account and exact website, without another password challenge", async () => {
   const [entry] = state.active.entries();
   entry.url = "https://auth.example.test/work/login";
   const close = vi.fn();
@@ -161,16 +244,10 @@ it("confirms one account and exact website, verifying before a sign-in request",
   await act(async () => {
     fireEvent.click(button("Sign in"));
   });
-  fireEvent.click(button("Sign in once"));
-  expect(state.login).not.toHaveBeenCalled();
-  expect(state.active.recordUse).not.toHaveBeenCalled();
-  fireEvent.change(screen.getByLabelText("Vault password"), {
-    target: { value: "test passphrase" },
-  });
   await act(async () => {
-    fireEvent.click(button("Verify and sign in"));
+    fireEvent.click(button("Sign in once"));
   });
-  expect(state.active.verify).toHaveBeenCalledWith("test passphrase");
+  expect(state.active.verify).not.toHaveBeenCalled();
   expect(state.active.recordUse).toHaveBeenCalledWith("one", "signIn");
   expect(state.login).toHaveBeenCalledExactlyOnceWith(
     {

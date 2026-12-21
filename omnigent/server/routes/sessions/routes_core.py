@@ -649,9 +649,6 @@ def register_core_routes(
             saved = await startup.enqueue(
                 session_id, event, user_id=user_id, headers=request.headers
             )
-            from omnigent.server.vault_action_trust import note_submission
-
-            note_submission(request, session_id, user_id, event, saved.id)
             return saved.id
         except Exception:
             # The create fails, so leave no session (or uploaded file) for a retry

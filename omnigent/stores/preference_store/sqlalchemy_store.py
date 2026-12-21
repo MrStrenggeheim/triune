@@ -47,7 +47,15 @@ from omnigent.preference_sync import (
     Version,
 )
 from omnigent.server.auth import RESERVED_USER_LOCAL
-from omnigent.vault import MAX_VAULT_REQUEST, VaultSnapshot, VaultWrite
+from omnigent.stores.credential_store.sqlalchemy_store import CredentialStore
+from omnigent.vault import (
+    MAX_VAULT_REQUEST,
+    VAULT_PROVIDER,
+    VaultRecord,
+    VaultSnapshot,
+    VaultSync,
+    VaultWrite,
+)
 
 _PREFIX = "shared.v1."
 _META = _PREFIX + "meta"
@@ -107,7 +115,7 @@ def _serialize(value: BaseModel) -> str:
 
 
 def _decode(raw: bytes | str | memoryview, model: type[_Model]) -> _Model:
-    limit = MAX_VAULT_REQUEST if model is VaultSnapshot else MAX_RECORD_BYTES
+    limit = MAX_VAULT_REQUEST if issubclass(model, VaultSnapshot) else MAX_RECORD_BYTES
     return model.model_validate_json(decode(raw, max_decoded_bytes=limit) or "null")
 
 
@@ -366,16 +374,19 @@ class SqlAlchemyPreferenceStore:
         assert raw is not None
         return _decode(raw, type(initial))
 
-    def _vault_identity(self, session: Session, user_id: str | None) -> VaultSnapshot:
+    def _vault_identity(self, session: Session, user_id: str | None) -> VaultRecord:
         generation = require_active_account(session, user_id)
         # Account password changes rotate sessions but keep the private preferences row.
         identity = json.dumps([current_workspace_id(), user_id])
-        return VaultSnapshot(
+        return VaultRecord(
             scope=hashlib.sha256(identity.encode()).hexdigest(),
             binding=hashlib.sha256(json.dumps([identity, generation]).encode()).hexdigest(),
         )
 
     def read_vault(self, *, user_id: str | None) -> VaultSnapshot:
+        return self.read_vault_record(user_id=user_id).snapshot()
+
+    def read_vault_record(self, *, user_id: str | None) -> VaultRecord:
         with self._session("read_vault") as session:
             identity = self._vault_identity(session, user_id)
             raw = session.scalar(
@@ -385,12 +396,18 @@ class SqlAlchemyPreferenceStore:
             )
         if raw is None:
             return identity
-        record = _decode(raw, VaultSnapshot)
+        record = _decode(raw, VaultRecord)
         if record.scope != identity.scope:
             raise OmnigentError("Vault owner changed", code=ErrorCode.FORBIDDEN)
         return record.model_copy(update={"binding": identity.binding})
 
-    def write_vault(self, operation: VaultWrite, *, user_id: str | None) -> int:
+    def write_vault(
+        self,
+        operation: VaultSync | VaultWrite,
+        *,
+        user_id: str | None,
+        credentials: CredentialStore | None = None,
+    ) -> int:
         def write(session: Session) -> int:
             identity = self._vault_identity(session, user_id)
             scope = identity.scope
@@ -400,27 +417,44 @@ class SqlAlchemyPreferenceStore:
             current = self._lock_record(session, user_id, key, identity)
             if current.scope != scope or current.revision != operation.expected_revision:
                 raise OmnigentError("Vault changed. Unlock it again.", code=ErrorCode.CONFLICT)
-            if operation.invalidate_items:
-                # The encrypted snapshot and its revoked server grants commit together.
-                removed = set(operation.invalidate_items)
-                rows = session.scalars(
-                    select(SqlConnection)
-                    .where(
-                        SqlConnection.workspace_id == current_workspace_id(),
-                        SqlConnection.user_id == self.identity(user_id).user_id,
-                        SqlConnection.provider == "vault-command",
-                    )
-                    .with_for_update()
-                )
-                for row in rows:
-                    if json.loads(row.metadata_json).get("item_id") in removed:
-                        session.delete(row)
-            saved = VaultSnapshot(
-                scope=scope,
-                binding=identity.binding,
-                revision=current.revision + 1,
-                envelope=operation.envelope,
+            owner = self.identity(user_id).user_id
+            connection_scope = (
+                SqlConnection.workspace_id == current_workspace_id(),
+                SqlConnection.user_id == owner,
             )
+            session.execute(
+                delete(SqlConnection).where(
+                    *connection_scope, SqlConnection.provider == "vault-command"
+                )
+            )
+            if isinstance(operation, VaultWrite):
+                saved = VaultRecord(
+                    scope=scope,
+                    binding=identity.binding,
+                    revision=current.revision + 1,
+                    envelope=operation.envelope,
+                )
+            else:
+                if not current.envelope:
+                    raise OmnigentError("Unlock an existing vault.", code=ErrorCode.CONFLICT)
+                # Unlock may populate a legacy snapshot once, never change an approved revision.
+                if current.copies is not None:
+                    return current.revision
+                saved = current
+            if credentials is None:
+                if operation.copies:
+                    raise OmnigentError(
+                        "Vault credentials unavailable", code=ErrorCode.INVALID_INPUT
+                    )
+                session.execute(
+                    delete(SqlConnection).where(
+                        *connection_scope, SqlConnection.provider == VAULT_PROVIDER
+                    )
+                )
+            else:
+                saved.copies = credentials.sync_vault_items(
+                    session, owner, operation.copies, current.copies or {}
+                )
             session.execute(
                 update(SqlPreference)
                 .where(*self._scope(user_id), SqlPreference.key == key)
@@ -429,17 +463,6 @@ class SqlAlchemyPreferenceStore:
             return saved.revision
 
         return run_write_transaction(self._write_session, "write_vault", write)
-
-    def check_vault_revision(
-        self, session: Session, *, user_id: str | None, binding: str, revision: int
-    ) -> None:
-        """Lock the Vault first, serializing command issuance against owner edits."""
-        identity = self._vault_identity(session, user_id)
-        if binding != identity.binding:
-            raise OmnigentError("Vault owner changed", code=ErrorCode.FORBIDDEN)
-        current = self._lock_record(session, user_id, f"vault.v1.{identity.scope}", identity)
-        if not current.envelope or current.revision != revision or current.scope != identity.scope:
-            raise OmnigentError("Vault changed. Unlock it again.", code=ErrorCode.CONFLICT)
 
     def read_mcp_presets(self, *, user_id: str | None) -> McpPresets:
         with self._session("read_mcp_presets") as session:

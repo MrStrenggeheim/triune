@@ -2494,7 +2494,11 @@ async def test_auto_create_claude_terminal_passes_raw_instructions(
     )
 
     args = captured["spec"].args
-    _assert_claude_startup_prompt(args, session_id, "Be a concise, careful coding assistant.")
+    from omnigent.runtime.prompt import native_connector_instructions
+
+    discovery = native_connector_instructions(agent_spec)
+    assert discovery and "sys_vault_request" in discovery
+    _assert_claude_startup_prompt(args, session_id, f"{agent_spec.instructions}\n\n{discovery}")
 
 
 @pytest.mark.asyncio

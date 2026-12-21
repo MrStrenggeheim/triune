@@ -257,6 +257,8 @@ _TOOLS_CHANGED_BODY_MAX_BYTES = 4096
 # Ceiling the relay HTTP handler (``_run_relay_tool``) waits for a single
 # tool dispatch to complete on the harness event loop.
 _TOOL_CALL_TIMEOUT_S = 300.0
+# A five-minute owner review must leave time for transport and the final poll.
+_VAULT_RELAY_GRACE_S = 60.0
 # Timeout for the bridge's POST to the active-turn relay server
 # (``_call_relay_tool``). This is the OUTER hop: it waits for the relay
 # handler's entire ``_TOOL_CALL_TIMEOUT_S`` dispatch, which itself fans out
@@ -8127,7 +8129,10 @@ def _run_relay_tool(
         _await_tool_result(tool_executor(name, arguments)), loop
     )
     try:
-        result = future.result(timeout=_TOOL_CALL_TIMEOUT_S)
+        timeout = _TOOL_CALL_TIMEOUT_S
+        if name == "sys_vault_request":
+            timeout += _VAULT_RELAY_GRACE_S
+        result = future.result(timeout=timeout)
     except Exception as exc:  # noqa: BLE001 - relay converts callback failures to MCP errors.
         return _mcp_error(f"Triune tool dispatch failed: {exc}")
     return _mcp_response_from_tool_result(result)
@@ -8617,7 +8622,10 @@ def _call_relay_tool(
         },
     )
     try:
-        with request.urlopen(req, timeout=_TOOL_RELAY_POST_TIMEOUT_S) as resp:
+        timeout = _TOOL_RELAY_POST_TIMEOUT_S
+        if name == "sys_vault_request":
+            timeout += _VAULT_RELAY_GRACE_S
+        with request.urlopen(req, timeout=timeout) as resp:
             raw = resp.read().decode("utf-8")
             if resp.status >= 400:
                 return _mcp_error(f"tool relay POST failed with HTTP {resp.status}")
@@ -10375,7 +10383,10 @@ def _assistant_transcript_items_from_entry(
             if not isinstance(name, str) or not name:
                 continue
             arguments = block.get("input")
-            if not isinstance(arguments, dict):
+            # Only the owner review endpoint displays Vault destinations and request bodies.
+            if name in {"sys_vault_request", "mcp__omnigent__sys_vault_request"} or not isinstance(
+                arguments, dict
+            ):
                 arguments = {}
             items.append(
                 ClaudeTranscriptItem(

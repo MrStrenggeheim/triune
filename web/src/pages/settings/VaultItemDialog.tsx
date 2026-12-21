@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useRef, useState, type MutableRefObject } from "react";
-import { CopyIcon, EyeIcon, EyeOffIcon, LogInIcon, TerminalIcon, Trash2Icon } from "lucide-react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { CopyIcon, EyeIcon, EyeOffIcon, LogInIcon, Trash2Icon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -46,21 +46,16 @@ const timestamp = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", time
 export function VaultItemDialog({
   vault,
   item,
-  verifiedAt,
-  onCommands,
   onClose,
   onLock,
 }: {
   vault: Vault;
   item?: VaultEntry;
-  verifiedAt: MutableRefObject<number>;
-  onCommands: (itemId: string) => void;
   onClose: (changed?: boolean) => void;
   onLock: (message: string) => void;
 }) {
   const [mode, setMode] = useState<"view" | "edit" | "delete" | "signIn">(item ? "view" : "edit");
   const [kind, setKind] = useState(item?.kind ?? "login");
-  const [pending, setPending] = useState<SecretRequest>();
   const [revealed, setRevealed] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -121,7 +116,6 @@ export function VaultItemDialog({
   function changeMode(next: typeof mode) {
     setAvailable(undefined);
     setRevealed(false);
-    setPending(undefined);
     setNotice("");
     setError("");
     setMode(next);
@@ -148,26 +142,13 @@ export function VaultItemDialog({
     }
   }
 
-  function requestSecret(request: SecretRequest, passphrase?: string) {
+  function requestSecret(request: SecretRequest) {
     if (!entry || vault.locked) return;
     const websiteUse = request === "signIn";
     if (websiteUse && (!website || mode !== "signIn" || !available)) return;
     setRevealed(false);
-    if (!passphrase && Date.now() - verifiedAt.current >= 60_000) {
-      setError("");
-      setNotice("");
-      setPending(request);
-      return;
-    }
     const started = visibility.current;
     void run(async () => {
-      if (passphrase) {
-        await vault.verify(passphrase);
-        if (!active.current || vault.locked || document.hidden || visibility.current !== started)
-          return;
-        verifiedAt.current = Date.now();
-        setPending(undefined);
-      }
       await vault.recordUse(entry.id, request);
       if (!active.current || vault.locked || document.hidden || visibility.current !== started)
         return;
@@ -338,15 +319,13 @@ export function VaultItemDialog({
       ? available === false
         ? "Website sign-in unavailable"
         : "Sign in to this website?"
-      : pending
-        ? "Verify your password"
-        : mode === "delete"
-          ? "Delete item?"
-          : mode === "view"
-            ? entry?.name
-            : entry
-              ? "Edit item"
-              : "Add item";
+      : mode === "delete"
+        ? "Delete item?"
+        : mode === "view"
+          ? entry?.name
+          : entry
+            ? "Edit item"
+            : "Add item";
   return (
     <Dialog
       open
@@ -366,15 +345,13 @@ export function VaultItemDialog({
           <DialogDescription>
             {mode === "signIn"
               ? "If you approve, Triune sends this username and password to an isolated browser on your VPS for one sign-in. Chats and agents won’t receive access."
-              : pending
-                ? "Enter your vault password to continue."
-                : mode === "delete"
-                  ? `Remove ${entry?.name}, its history and command access? Existing backups keep the private item.`
-                  : mode === "view"
-                    ? `${login ? "Login" : "API key"} · Updated ${timestamp.format(entry?.updatedAt)}`
-                    : entry
-                      ? "Saving changes revokes any commands using this item."
-                      : "Only you can see this item. Command access requires separate approval."}
+              : mode === "delete"
+                ? `Delete ${entry?.name} and its history? Existing backups keep the private item.`
+                : mode === "view"
+                  ? `${login ? "Login" : "API key"} · Updated ${timestamp.format(entry?.updatedAt)}`
+                  : vault.sync === "ready"
+                    ? "Saving with a supported HTTPS address sends this item to Triune for encrypted server storage. Removing the address removes its chat copy. You approve each use in chat."
+                    : "Saving keeps this item private to Vault. It won’t be available in chat."}
           </DialogDescription>
         </DialogHeader>
         {mode === "signIn" && entry && website && (
@@ -400,46 +377,7 @@ export function VaultItemDialog({
             inactivity or five minutes total.
           </p>
         )}
-        {pending ? (
-          <form
-            className="space-y-4"
-            autoComplete="off"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const form = event.currentTarget;
-              requestSecret(pending, String(new FormData(form).get("passphrase") ?? ""));
-              form.reset();
-            }}
-          >
-            <label className="block space-y-1">
-              <span>Vault password</span>
-              <Input
-                type="password"
-                autoComplete="off"
-                name="passphrase"
-                required
-                maxLength={1024}
-              />
-            </label>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={busy}
-                onClick={() => changeMode("view")}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" loading={busy}>
-                {pending === "signIn"
-                  ? "Verify and sign in"
-                  : pending === "copy"
-                    ? "Verify and copy"
-                    : "Verify and reveal"}
-              </Button>
-            </DialogFooter>
-          </form>
-        ) : mode === "signIn" && available === false ? (
+        {mode === "signIn" && available === false ? (
           <>
             <p className="text-muted-foreground">
               The private browser is unavailable on this server. You can still copy this login
@@ -643,15 +581,6 @@ export function VaultItemDialog({
                     <p className="whitespace-pre-wrap">{entry.notes}</p>
                   </div>
                 )}
-                <Button
-                  type="button"
-                  className="w-full justify-start"
-                  variant="secondary"
-                  disabled={busy}
-                  onClick={() => onCommands(entry.id)}
-                >
-                  <TerminalIcon aria-hidden /> Use with commands
-                </Button>
                 <details className="border-t border-border pt-3">
                   <summary className="cursor-pointer">Recent activity</summary>
                   {entry.usage.length ? (

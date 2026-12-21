@@ -1,6 +1,8 @@
-"""Test command setup, approval, activity and revocation with a simulated executor."""
+# Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
+"""Approve a saved Login once in a private chat while Settings stays locked."""
 
 import asyncio
+import base64
 import json
 import os
 from pathlib import Path
@@ -10,15 +12,14 @@ import pytest
 import uvicorn
 from playwright.async_api import async_playwright, expect
 
-from omnigent.entities import NewConversationItem
-from omnigent.entities.conversation import FunctionCallData, FunctionCallOutputData, MessageData
 from omnigent.runner.identity import RUNNER_TUNNEL_TOKEN_HEADER, token_bound_runner_id
+from omnigent.runner.tool_dispatch import execute_tool
 from omnigent.runtime import get_agent_cache, get_agent_store, get_conversation_store
 from omnigent.server import vault_commands
 from omnigent.server.app import create_app
 from omnigent.server.auth import UnifiedAuthProvider
 from omnigent.server.mcp_registry import McpRegistry, McpRegistryConfig
-from omnigent.server.routes import vault_commands as command_routes
+from omnigent.spec.types import AgentSpec
 from omnigent.stores.artifact_store.local import LocalArtifactStore
 from omnigent.stores.credential_store.local_cipher import LOCAL_KEY_FILE
 from omnigent.stores.credential_store.secret_cipher import build_secret_cipher
@@ -30,13 +31,12 @@ from tests._helpers.live_server import reserve_port
 from tests.server.conftest import mock_llm as mock_llm
 from tests.server.conftest import runtime_init as runtime_init
 from tests.server.helpers import create_test_session
-from tests.server.test_vault_actions import example_actions as example_actions
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("width", "theme"), [(1280, "light"), (390, "dark")])
-async def test_command_access(
-    built_spa, runtime_init, db_uri, tmp_path, monkeypatch, width, theme, example_actions
+async def test_locked_vault_chat_approval(
+    built_spa, runtime_init, db_uri, tmp_path, monkeypatch, width, theme
 ):
     key = tmp_path / "test.key"
     key.write_bytes(os.urandom(32))
@@ -45,31 +45,31 @@ async def test_command_access(
     monkeypatch.setenv(LOCAL_KEY_FILE, str(key))
     monkeypatch.setenv("OMNIGENT_LOCAL_SINGLE_USER", "1")
     monkeypatch.setattr(vault_commands, "available", lambda: True)
-    monkeypatch.setattr(command_routes, "APPROVAL_WAIT_SECONDS", 0)
-    secret = "synthetic-key-for-this-test"
+    owner_key = tmp_path / "owner.key"
+    owner_token = os.urandom(32).hex()
+    owner_key.write_text(owner_token)
+    owner_key.chmod(0o600)
+    monkeypatch.setenv("TRIUNE_VAULT_OWNER_FILE", str(owner_key))
+    login = "reader@example.test"
+    secret = "synthetic-login-password"
     password = "synthetic password for this test"
+    encoded = base64.b64encode(f"{login}:{secret}".encode()).decode()
     target = "https://library.example.test/health"
     operations = []
 
-    async def execute(operation, token, username=None):
-        if operation.kind == "cli":
-            assert operation.arguments == {
-                "repository": "team/project",
-                "number": 42,
-                "label": "review",
-            }
-            assert token == secret and username is None
-            operations.append("cli")
-            return vault_commands.CommandResult(status=200)
-        assert operation.target == target and token == secret and username is None
-        operations.append(operation.kind)
-        return vault_commands.CommandResult(status=200, fields={"state": "ready"})
+    async def execute(operation, token, *, username=None):
+        operations.append(operation)
+        assert operation.kind == "http" and operation.method == "GET"
+        assert operation.target == target and operation.auth == "basic"
+        assert operation.fields == ["authenticated"]
+        assert token == secret and username == login
+        return vault_commands.CommandResult(status=200, fields={"authenticated": True})
 
     monkeypatch.setattr(vault_commands, "execute", execute)
     store = CredentialStore(db_uri, build_secret_cipher())
     vault = SqlAlchemyPreferenceStore(db_uri, authority_id="local")
     conversations = get_conversation_store()
-    binding = "test-runner-for-commands"
+    binding = "test-runner-for-vault"
     permissions = SqlAlchemyPermissionStore(db_uri)
     app = create_app(
         auth_provider=UnifiedAuthProvider(source="header", local_single_user=True),
@@ -105,14 +105,39 @@ async def test_command_access(
                 page = await browser.new_page(
                     viewport={"width": width, "height": 920},
                     color_scheme=theme,
+                    has_touch=width == 390,
                     reduced_motion="reduce",
                 )
                 page.set_default_timeout(6500)
 
+                path = f"/v1/sessions/{chat.id}/vault-requests"
+
+                async def owner_ingress(route):
+                    headers = await route.request.all_headers()
+                    if route.request.frame.url.startswith(base + "/"):
+                        headers["X-Triune-Vault-Owner"] = owner_token
+                    await route.continue_(headers=headers)
+
+                for endpoint in (base + "/v1/vault", base + path):
+                    await page.route(endpoint, owner_ingress)
+                    await page.route(endpoint + "/**", owner_ingress)
+
+                proposals: asyncio.Queue[httpx.Response] = asyncio.Queue()
+
+                async def check_runner_response(response):
+                    await response.aread()
+                    for value in (login, secret, encoded, password, owner_token):
+                        assert value not in response.text
+                    if "operation" in json.loads(response.request.content):
+                        await proposals.put(response)
+
+                client.event_hooks["response"].append(check_runner_response)
+
                 async def capture(label):
                     if dest := os.getenv("E2E_SCREENSHOT_DIR"):
                         await page.screenshot(
-                            path=Path(dest) / f"command-{label}-{width}.png", animations="disabled"
+                            path=Path(dest) / f"vault-chat-{label}-{width}.png",
+                            animations="disabled",
                         )
 
                 def button(label):
@@ -121,6 +146,51 @@ async def test_command_access(
                 def field(label):
                     return page.get_by_label(label, exact=True).and_(page.locator("input"))
 
+                async def review(turn, approved):
+                    pending = await asyncio.wait_for(proposals.get(), timeout=10)
+                    assert pending.status_code == 200 and pending.json()["requires_approval"]
+                    request_id = pending.json()["request_id"]
+                    card = page.get_by_role("group", name="Vault request", exact=True)
+                    await expect(card).to_be_visible(timeout=10000)
+                    if approved:
+                        # The pending decision must also survive a fresh chat document.
+                        await page.reload()
+                        await expect(card).to_be_visible(timeout=10000)
+                    # The disposable runner has no workspace to restore.
+                    hide = button("Hide notification").first
+                    if await hide.is_visible():
+                        await hide.click()
+                    for text in ("Library", login, "GET", target, "authenticated"):
+                        await expect(card).to_contain_text(text)
+                    await expect(field("Vault password")).to_have_count(0)
+                    await expect(card).not_to_contain_text(secret)
+                    await expect(card).not_to_contain_text(password)
+                    assert not operations
+                    await capture(turn)
+                    decision_url = base + path + "/" + request_id
+                    async with page.expect_response(decision_url) as decision:
+                        await button("Allow once" if approved else "Deny").click()
+                    response = await decision.value
+                    assert response.ok
+                    body = response.request.post_data_json
+                    if approved:
+                        assert body["item_id"] and set(body) == {"approved", "item_id"}
+                        assert body["approved"] is True
+                    else:
+                        assert body == {"approved": False}
+                    await expect(card).to_have_count(0)
+                    # Retry the same decision while the original request is claimed or consumed.
+                    status = await page.evaluate(
+                        """async ([url, body]) => (await fetch(url, {
+                          method: "POST",
+                          headers: {"Content-Type": "application/json"},
+                          body: JSON.stringify(body)
+                        })).status""",
+                        [decision_url, body],
+                    )
+                    assert status == 409
+                    return request_id
+
                 try:
                     await page.goto(base + "/settings/vault")
                     await expect(button("Create vault")).to_be_visible()
@@ -128,160 +198,58 @@ async def test_command_access(
                     await field("Confirm vault password").fill(password)
                     await button("Create vault").click()
                     await button("Add").click()
-                    await button("API key").click()
+                    await button("Login").click()
                     await field("Name").fill("Library")
-                    await field("API key").fill(secret)
-                    await field("Service URL (optional)").fill(target)
+                    await field("Username or email").fill(login)
+                    await field("Website (optional)").fill(target)
+                    await field("Password").fill(secret)
                     await button("Save item").click()
-                    await page.get_by_text("Library", exact=True).click()
-                    await button("Use with commands").click()
-                    await expect(button("Review access")).to_be_visible()
-                    await field("Command name").fill("Check library")
-                    await expect(page.get_by_role("combobox", name="Permission")).to_contain_text(
-                        "Automatic"
-                    )
-                    await page.get_by_role("combobox", name="Permission").click()
-                    await page.get_by_role("option", name="Ask every time").click()
-                    await field("JSON fields (optional)").fill("state")
-                    await capture("setup")
-                    await button("Review access").click()
-                    await expect(page.get_by_role("dialog")).to_contain_text(target)
-                    await expect(page.get_by_role("dialog")).not_to_contain_text(secret)
-                    await capture("confirm")
-                    assert not store.list_for_user("local")
-                    await field("Vault password").fill(password)
-                    await button("Authorize command").click()
-                    await expect(button("Manage Check library")).to_be_visible()
-                    path = f"/v1/sessions/{chat.id}/vault-commands"
-                    listing = await client.get(path)
-                    assert listing.is_success, listing.status_code
-                    (command,) = listing.json()["commands"]
-                    assert secret not in listing.text
-                    ask = await client.post(path, json={"command_id": command["id"]})
-                    assert ask.json()["requires_approval"] and not operations
-                    await button("Refresh command access").click()
-                    await button("Review").click()
-                    await expect(page.get_by_role("dialog")).to_contain_text("Project review")
-                    await capture("request")
-                    await field("Vault password").fill(password)
-                    await button("Allow once").click()
-                    await expect(page.get_by_role("dialog")).to_have_count(0)
-                    await expect(
-                        page.get_by_role("link", name="Return to chat")
-                    ).to_have_attribute("href", f"/c/{chat.id}")
-                    approved = {
-                        "command_id": command["id"],
-                        "request_id": ask.json()["request_id"],
-                    }
-                    response = await client.post(path, json=approved)
-                    assert (
-                        response.json()["fields"] == {"state": "ready"}
-                        and secret not in response.text
-                    )
-                    assert not (await client.post(path, json=approved)).is_success
-                    assert operations == ["http"]
-                    await button("Refresh command access").click()
-                    await page.reload()
-                    await field("Vault password").fill(password)
-                    await button("Unlock").click()
-                    await button("Manage Check library").click()
-                    await page.get_by_text("Usage", exact=True).last.click()
-                    await expect(page.get_by_role("dialog")).to_contain_text("Succeeded")
-                    await capture("usage")
-                    await page.get_by_role("combobox", name="Permission").click()
-                    await page.get_by_role("option", name="One chat").click()
-                    await page.get_by_role("combobox", name="Chat", exact=True).click()
-                    await page.get_by_role("option", name="Project review").click()
-                    await button("Review access").click()
-                    await expect(page.get_by_role("dialog")).to_contain_text("Project review")
-                    await capture("chat")
-                    await field("Vault password").fill(password)
-                    await button("Save access").click()
-                    await expect(page.get_by_role("dialog")).to_have_count(0)
-                    await button("Lock").click()
-                    locked = await client.post(path, json={"command_id": command["id"]})
-                    assert locked.json()["requires_approval"]
-                    assert operations == ["http"]
-                    await field("Vault password").fill(password)
-                    await button("Unlock").click()
-                    await button("Manage Check library").click()
-                    await button("Revoke access").click()
-                    await field("Vault password").fill(password)
-                    await button("Revoke access").click()
-                    await expect(
-                        page.get_by_text("Command access revoked.", exact=True)
-                    ).to_be_visible()
-                    assert (await client.get(path)).json()["commands"] == []
-                    await page.get_by_text("Library", exact=True).click()
-                    await button("Use with commands").click()
-                    await field("Command name").fill("Label issue")
-                    await page.get_by_role("combobox", name="Operation").click()
-                    await page.get_by_role("option", name="Add a label to a GitHub issue").click()
-                    await field("Repository").fill("team/project")
-                    await field("Label").fill("review")
-                    await page.get_by_role("switch", name="Agent chooses issue number").click()
-                    await capture("cli")
-                    await button("Review access").click()
-                    await expect(page.get_by_role("dialog")).to_contain_text("team/project")
-                    await field("Vault password").fill(password)
-                    await button("Authorize command").click()
-                    await expect(button("Manage Label issue")).to_be_visible()
-                    (cli,) = (await client.get(path)).json()["commands"]
-                    arguments = {"command_id": cli["id"], "arguments": {"number": 42}}
-                    pending = await client.post(path, json=arguments)
-                    assert pending.json()["requires_approval"]
-                    conversations.append(
-                        chat.id,
-                        [
-                            NewConversationItem(
-                                type="message",
-                                response_id="turn",
-                                data=MessageData(
-                                    role="user",
-                                    content=[{"type": "input_text", "text": "Label issue 42"}],
-                                ),
-                            ),
-                            NewConversationItem(
-                                type="function_call",
-                                response_id="turn",
-                                data=FunctionCallData(
-                                    agent="demo",
-                                    name="sys_vault_run",
-                                    arguments=json.dumps(arguments),
-                                    call_id="action",
-                                ),
-                            ),
-                            NewConversationItem(
-                                type="function_call_output",
-                                response_id="turn",
-                                data=FunctionCallOutputData(call_id="action", output=pending.text),
-                            ),
-                        ],
-                    )
-                    await page.goto(base + f"/c/{chat.id}")
-                    await expect(button("Review here")).to_be_visible(timeout=9000)
-                    # The disposable runner has no workspace to restore.
-                    hide = button("Hide notification")
-                    if await hide.first.is_visible():
-                        await hide.first.click()
-                    await button("Review here").click()
-                    await expect(button("Allow once")).to_have_count(0)
-                    await field("Vault password").fill(password)
-                    await button("Verify and review").click()
                     dialog = page.get_by_role("dialog")
-                    await expect(dialog).to_contain_text("Library")
-                    await expect(dialog).to_contain_text("Add “review” to team/project#42")
-                    await expect(dialog).not_to_contain_text(secret)
-                    await expect(dialog).not_to_contain_text(password)
-                    await capture("inline")
-                    await page.get_by_text("Program and arguments", exact=True).click()
-                    await expect(dialog).to_contain_text("/repos/team/project/issues/42/labels")
-                    await button("Allow once").click()
                     await expect(dialog).to_have_count(0)
-                    result = await client.post(
-                        path, json={**arguments, "request_id": pending.json()["request_id"]}
-                    )
-                    assert result.json()["status"] == 200 and operations == ["http", "cli"]
+                    await page.get_by_text("Library", exact=True).click()
+                    await expect(dialog).to_contain_text(login)
+                    await expect(button("Use with commands")).to_have_count(0)
+                    await capture("saved")
+
+                    # Discard all in-memory unlock state before the agent asks.
+                    await page.reload()
+                    await expect(button("Unlock")).to_be_visible()
+                    await expect(field("Vault password")).to_be_empty()
+                    await expect(page.get_by_text("Library", exact=True)).to_have_count(0)
+                    # The runner has no transcript yet. The chat must find its pending request.
+                    await page.goto(base + f"/c/{chat.id}")
+                    operation = {
+                        "kind": "http",
+                        "method": "GET",
+                        "target": target,
+                        "auth": "basic",
+                        "fields": ["authenticated"],
+                    }
+                    arguments = json.dumps({"operation": operation})
+                    for turn, approved in (("deny", False), ("approve", True)):
+                        async with asyncio.TaskGroup() as tasks:
+                            call = tasks.create_task(
+                                execute_tool(
+                                    tool_name="sys_vault_request",
+                                    arguments=arguments,
+                                    conversation_id=chat.id,
+                                    agent_spec=AgentSpec(spec_version=1, name="codex-native-ui"),
+                                    server_client=client,
+                                )
+                            )
+                            request_id = await review(turn, approved)
+                            output = await asyncio.wait_for(call, timeout=10)
+                        result = json.loads(output)
+                        if approved:
+                            assert result == {"status": 200, "fields": {"authenticated": True}}
+                        else:
+                            assert "denied" in result["error"].lower()
+                        replay = await client.post(path, json={"request_id": request_id})
+                        assert replay.status_code == 409
+                        assert len(operations) == (1 if approved else 0)
+
+                    await page.goto(base + "/settings/vault")
+                    await expect(button("Unlock")).to_be_visible()
                 finally:
                     await browser.close()
         finally:

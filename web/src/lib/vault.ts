@@ -1,6 +1,7 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import { z } from "zod";
 import { authenticatedFetch } from "./identity";
+import { forgetLockedVault, vaultSessionGeneration } from "./vaultSession";
 import { vaultWebsite } from "./vaultWebsite";
 
 const errors = {
@@ -21,7 +22,7 @@ export class VaultError extends Error {
   }
 }
 
-const secret = z.string().min(1).max(16_384);
+const secretSchema = z.string().min(1).max(16_384);
 const usageAction = z.enum(["reveal", "copy", "edit", "signIn"]);
 const timestamp = z.int().nonnegative();
 const draft = z.strictObject({
@@ -30,7 +31,7 @@ const draft = z.strictObject({
   username: z.string().max(512),
   url: z.string().max(2048),
   notes: z.string().max(8192),
-  secret,
+  secret: secretSchema,
 });
 const entry = draft.extend({
   id: z.uuid(),
@@ -178,52 +179,100 @@ async function seal(
   }
 }
 
-async function request(init?: RequestInit): Promise<unknown> {
+async function request(init?: RequestInit, path = "/v1/vault") {
   try {
-    const response = await authenticatedFetch("/v1/vault", {
+    const response = await authenticatedFetch(path, {
       cache: "no-store",
       redirect: "error",
       ...init,
     });
     if (response.status === 409) throw new VaultError("conflict");
     if (!response.ok) throw new VaultError("unavailable");
-    return await response.json();
+    return { data: (await response.json()) as unknown, headers: response.headers };
   } catch (error) {
     if (error instanceof VaultError) throw error;
     throw new VaultError("unavailable");
   }
 }
 
-async function read(): Promise<Snapshot> {
-  requireCrypto();
-  const result = snapshot.safeParse(await request());
-  if (!result.success) throw new VaultError("unavailable");
-  return result.data;
+type SyncState = "ready" | "required" | "disabled";
+export interface VaultStatus {
+  exists: boolean;
+  sync: SyncState;
 }
 
-async function write(next: Snapshot, invalidate: string[] = []) {
-  const response = await request({
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      scope: next.scope,
-      binding: next.binding,
-      expected_revision: next.revision - 1,
-      envelope: next.envelope,
-      ...(invalidate.length ? { invalidate_items: invalidate } : {}),
-    }),
-  });
-  if (!z.strictObject({ revision: z.literal(next.revision) }).safeParse(response).success)
+function allowsServerCopies() {
+  const { protocol, hostname } = window.location;
+  return (
+    protocol === "https:" ||
+    (protocol === "http:" &&
+      (hostname === "localhost" || hostname === "[::1]" || /^127(?:\.\d+){3}$/.test(hostname)))
+  );
+}
+
+async function read(): Promise<{ record: Snapshot; sync: SyncState }> {
+  requireCrypto();
+  const { data, headers } = await request();
+  const result = snapshot.safeParse(data);
+  if (!result.success) throw new VaultError("unavailable");
+  const state = headers.get("X-Triune-Vault-Sync");
+  const sync =
+    allowsServerCopies() && (state === "ready" || state === "required") ? state : "disabled";
+  return { record: result.data, sync };
+}
+
+function chatCopies(rows: VaultEntry[], previous: VaultEntry[] = []) {
+  const prior = new Map(previous.map((item) => [item.id, item]));
+  const copies = [];
+  for (const { id, kind, name, username, secret, url } of rows) {
+    const site = vaultWebsite(url);
+    if (!site || (kind === "login" && !username.trim())) continue;
+    const origin = site.origin;
+    const old = prior.get(id);
+    if (
+      old &&
+      old.kind === kind &&
+      old.name === name &&
+      old.username === username &&
+      old.secret === secret &&
+      vaultWebsite(old.url)?.origin === origin
+    ) {
+      copies.push({ id, preserve: true });
+    } else {
+      copies.push({ id, kind, name, username, secret, origin });
+    }
+  }
+  return copies;
+}
+
+async function write(next: Snapshot, copies?: ReturnType<typeof chatCopies>, syncOnly = false) {
+  const { data } = await request(
+    {
+      method: syncOnly ? "POST" : "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        scope: next.scope,
+        binding: next.binding,
+        expected_revision: syncOnly ? next.revision : next.revision - 1,
+        envelope: syncOnly ? undefined : next.envelope,
+        copies,
+      }),
+    },
+    syncOnly ? "/v1/vault/sync" : "/v1/vault",
+  );
+  if (!z.strictObject({ revision: z.literal(next.revision) }).safeParse(data).success)
     throw new VaultError("conflict");
 }
 
 export class Vault {
+  readonly sync: SyncState;
   #record: Snapshot;
   #key: CryptoKey | null;
   #rows: VaultEntry[];
   #writing = false;
 
-  constructor(record: Snapshot, key: CryptoKey, rows: VaultEntry[]) {
+  constructor(record: Snapshot, key: CryptoKey, rows: VaultEntry[], sync: SyncState) {
+    this.sync = sync;
     this.#record = record;
     this.#key = key;
     this.#rows = rows;
@@ -236,6 +285,7 @@ export class Vault {
   lock() {
     this.#key = null;
     this.#rows = [];
+    forgetLockedVault(this);
   }
 
   #requireKey() {
@@ -262,7 +312,7 @@ export class Vault {
     this.#requireKey();
     const record = this.#record;
     try {
-      const latest = await read();
+      const { record: latest } = await read();
       if (
         latest.scope !== record.scope ||
         latest.binding !== record.binding ||
@@ -279,7 +329,8 @@ export class Vault {
     }
   }
 
-  async #commit(rows: VaultEntry[], passphrase?: string, invalidate?: string[]) {
+  async #commit(rows: VaultEntry[], options: { passphrase?: string; restore?: boolean } = {}) {
+    const { passphrase, restore } = options;
     const key = this.#requireKey();
     if (this.#writing) throw new VaultError("busy");
     this.#writing = true;
@@ -293,7 +344,20 @@ export class Vault {
       const nextKey = passphrase === undefined ? key : await derive(passphrase, salt);
       const next = await seal(this.#record, parsed.data, nextKey, salt);
       this.#requireKey();
-      await write(next, invalidate);
+      if (this.sync === "ready") {
+        const { record, sync } = await read();
+        this.#requireKey();
+        if (
+          sync !== "ready" ||
+          record.scope !== next.scope ||
+          record.binding !== next.binding ||
+          record.revision !== next.revision - 1
+        )
+          throw new VaultError("conflict");
+        await write(next, chatCopies(parsed.data, restore ? [] : this.#rows));
+      } else {
+        await write(next);
+      }
       this.#requireKey();
       this.#record = next;
       this.#key = nextKey;
@@ -314,7 +378,7 @@ export class Vault {
     const record = this.#record;
     await this.verify(current);
     if (record !== this.#record) throw new VaultError("conflict");
-    await this.#commit(this.#rows, next);
+    await this.#commit(this.#rows, { passphrase: next });
   }
 
   async replaceFromBackup(
@@ -326,11 +390,7 @@ export class Vault {
     await this.verify(currentPassword);
     const rows = await openBackup(backup, backupPassword);
     if (record !== this.#record) throw new VaultError("conflict");
-    await this.#commit(
-      rows,
-      currentPassword,
-      this.#rows.map((row) => row.id),
-    );
+    await this.#commit(rows, { passphrase: currentPassword, restore: true });
   }
 
   async save(value: VaultDraft, id?: string): Promise<void> {
@@ -347,13 +407,13 @@ export class Vault {
       updatedAt: now,
       usage: prior ? [{ action: "edit" as const, at: now }, ...prior.usage].slice(0, 20) : [],
     };
-    await this.#commit(rows, undefined, prior ? [prior.id] : []);
+    await this.#commit(rows);
   }
 
   async remove(id: string): Promise<void> {
     const retained = this.entries().filter((row) => row.id !== id);
     if (retained.length === this.#rows.length) throw new VaultError("rejected");
-    await this.#commit(retained, undefined, [id]);
+    await this.#commit(retained);
   }
 
   async recordUse(id: string, action: "reveal" | "copy" | "signIn"): Promise<void> {
@@ -372,28 +432,45 @@ export class Vault {
   }
 }
 
-export async function hasVault() {
-  return (await read()).envelope !== null;
+export async function vaultStatus(): Promise<VaultStatus> {
+  const { record, sync } = await read();
+  return { exists: record.envelope !== null, sync };
 }
 
-export async function unlockVault(passphrase: string) {
-  const record = await read();
+export async function unlockVault(passphrase: string, enableChat = false) {
+  const generation = vaultSessionGeneration();
+  const { record, sync } = await read();
   const { key, rows } = await open(record, passphrase);
-  return new Vault(record, key, rows);
+  const migrate = sync === "required" && enableChat;
+  if (migrate) {
+    if (generation !== vaultSessionGeneration()) throw new VaultError("locked");
+    await write(record, chatCopies(rows), true);
+  }
+  if (generation !== vaultSessionGeneration()) throw new VaultError("locked");
+  return new Vault(record, key, rows, migrate ? "ready" : sync);
 }
 
-async function initialize(passphrase: string, rows: VaultEntry[]) {
-  const record = await read();
-  if (record.envelope) throw new VaultError("conflict");
+async function initialize(
+  passphrase: string,
+  rows: VaultEntry[],
+  generation: number,
+  disclosedSync?: SyncState,
+) {
+  if (generation !== vaultSessionGeneration()) throw new VaultError("locked");
+  const { record, sync } = await read();
+  if (record.envelope || (disclosedSync !== undefined && sync !== disclosedSync))
+    throw new VaultError("conflict");
   const salt = encode(crypto.getRandomValues(new Uint8Array(16)));
   const key = await derive(passphrase, salt);
   const next = await seal(record, rows, key, salt);
-  await write(next);
-  return new Vault(next, key, rows);
+  if (generation !== vaultSessionGeneration()) throw new VaultError("locked");
+  await write(next, sync === "ready" ? chatCopies(rows) : undefined);
+  if (generation !== vaultSessionGeneration()) throw new VaultError("locked");
+  return new Vault(next, key, rows, sync);
 }
 
 export async function createVault(passphrase: string) {
-  return initialize(passphrase, []);
+  return initialize(passphrase, [], vaultSessionGeneration());
 }
 
 async function openBackup(backup: string, passphrase: string) {
@@ -408,6 +485,11 @@ async function openBackup(backup: string, passphrase: string) {
   return (await open(record, passphrase)).rows;
 }
 
-export async function restoreVault(backup: string, passphrase: string) {
-  return initialize(passphrase, await openBackup(backup, passphrase));
+export async function restoreVault(
+  backup: string,
+  passphrase: string,
+  disclosedSync: SyncState = "disabled",
+) {
+  const generation = vaultSessionGeneration();
+  return initialize(passphrase, await openBackup(backup, passphrase), generation, disclosedSync);
 }

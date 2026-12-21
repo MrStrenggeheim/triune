@@ -352,10 +352,9 @@ Open Settings → Customize → Vault on desktop and phone using an isolated tes
 Use synthetic passwords and API keys only.
 Create a password of at least 15 characters and add a login and an API key.
 Confirm search finds names and usernames without matching secret values or notes.
-Check that a private item stays masked until revealed and hides again after 15 seconds.
-After a minute, revealing or copying requires the vault password again.
-Replace a password and check Recent activity for edits, reveals and copy requests without previous values.
-Lock manually, navigate away and return, then check the five-minute idle lock.
+Check that saved values stay masked until revealed.
+Switch between Vault and a private chat without a second password prompt.
+Check that a reload, transport reconnect, sign-out or manual lock requires another unlock.
 Use Vault options to change the password and download an encrypted backup.
 Restore the backup with the password used to create it on an account without a vault.
 For an existing vault, verify that restore requires both passwords, explicitly replaces private items and keeps the current password.
@@ -363,43 +362,16 @@ Confirm that the private backup excludes connector accounts.
 Delete an item and confirm its removal after unlocking again.
 Keep screenshots, analytics, traces and logs free of credentials.
 
-### Command access
+### Use a login in chat
 
-On a server with encrypted command storage, open a synthetic login or API key and choose Use with commands.
-Give it a name your agent can recognize.
-Choose an operation, check the exact destination and review what the chat will receive.
-An HTTP request shares the status and up to eight named JSON fields.
-Choose a fixed HTTPS URL and GET, POST, PUT, PATCH or DELETE.
-For POST, PUT or PATCH, enter a JSON object and optionally add typed agent inputs.
-Verify that an agent input cannot overwrite any fixed field.
-Use only public data in command names, arguments and request bodies.
-GitHub reads return a repository summary or up to 30 branch names and commit IDs.
-An HTTPS Git remote can return up to 30 branch names and commit IDs.
-
-For an API key, try a CLI action installed by the operator.
-Set each argument or turn on Agent chooses for that input.
-Check the executable, destination, fixed arguments, variable inputs and output before granting access.
-Automatic is the default for new actions.
-Request a recognized read by typing `Run <command name>` or `Run <command name> with {"number":42}` in a private chat.
-An ambiguous request, payment, generic HTTP operation or change with variable inputs needs confirmation.
-Choose Ask every time to require a decision even for a recognized read.
-
-Open Review here from the chat.
-Use the Vault dialog to verify your password and review the actual account, change, reason, output and expiry.
-Expand Program and arguments to inspect CLI details.
-Approve once or deny, then confirm the result in that chat.
-When using Settings → Vault instead, a recently verified read can be approved in one click.
-Check Usage and verify that replay fails.
-
-Choose One chat or One automation for a scoped permission.
-At creation, explicitly confirm that a GET endpoint only reads data to allow repeated reads while locked.
-For a fixed non-payment CLI change, check the separate choice to repeat that exact change.
-Varying any change argument requires a fresh decision.
-Confirm unrelated chats, shared sessions and forks cannot reuse this permission.
-Revoke access and verify that another run fails.
-Editing or deleting a private item revokes associated commands.
-Restoring over a vault revokes its previous commands.
-Connector accounts retain their separate tool permissions.
+Save a test login with its HTTPS address and open a private chat.
+Ask the agent to read the authenticated field from the saved site.
+Check that the chat shows the exact destination, action and returned fields before the credential leaves the browser.
+Deny the first request and check that the destination receives nothing.
+Approve a new request and verify that the agent receives only the selected result.
+Confirm the request cannot run twice and a login for another origin cannot be used.
+Repeat on a phone and after a reload.
+Credentials stay out of chat messages, shell arguments and activity logs.
 
 ### Website sign-in
 
@@ -407,7 +379,6 @@ Save a disposable login with the full HTTPS sign-in page, including its path on 
 Open the login, choose Sign in and verify the account and destination before approving.
 Cancel once and verify that no credentials are sent.
 Check that a saved API key or a login without a valid website never offers sign-in.
-After a minute, verify again with the vault password.
 Only approve sending the login to the isolated VPS browser for the displayed account and page.
 Check the result in the private browser.
 Use manual sign-in for sites that require JavaScript, a one-time code field or another password form.

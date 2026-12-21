@@ -5426,22 +5426,7 @@ async def _auto_create_codex_terminal(
         from omnigent.inner.hook_scripts.subagent_router import smart_routing_spawn_note
 
         _codex_routing_note = smart_routing_spawn_note("codex-native")
-    from omnigent.runtime.prompt import native_connector_instructions
-
-    _codex_developer_instructions = (
-        "\n\n".join(
-            x
-            for x in [
-                _native_startup_raw_instructions_from_spec(agent_spec),
-                _codex_routing_note,
-                native_connector_instructions(
-                    agent_spec.spec if isinstance(agent_spec, ResolvedSpec) else agent_spec
-                ),
-            ]
-            if x
-        )
-        or None
-    )
+    _codex_developer_instructions = _native_relay_instructions(agent_spec, _codex_routing_note)
     # SDK initialization can block on DNS/auth before model discovery times out.
     # Keep it off the runner loop so heartbeats and other sessions can progress.
     app_server = await asyncio.to_thread(
@@ -7325,6 +7310,21 @@ def _claude_native_model_from_spec(agent_spec: AgentSpec | ResolvedSpec | None) 
     if not isinstance(model, str) or not model:
         return None
     return model
+
+
+def _native_relay_instructions(
+    agent_spec: AgentSpec | ResolvedSpec | None, routing_note: str | None
+) -> str | None:
+    """Include discovery guidance on both Claude and Codex native launches."""
+    from omnigent.runtime.prompt import native_connector_instructions
+
+    spec = agent_spec.spec if isinstance(agent_spec, ResolvedSpec) else agent_spec
+    parts = (
+        _native_startup_raw_instructions_from_spec(agent_spec),
+        routing_note,
+        native_connector_instructions(spec),
+    )
+    return "\n\n".join(part for part in parts if part) or None
 
 
 def _native_startup_raw_instructions_from_spec(
@@ -9281,12 +9281,7 @@ async def _auto_create_claude_terminal(
         api_key_helper=claude_config.api_key_helper if claude_config is not None else None,
         model_overrides=claude_config.model_overrides if claude_config is not None else None,
         subagent_router_dir=subagent_router_dir,
-        append_system_prompt="\n\n".join(
-            x
-            for x in [_native_startup_raw_instructions_from_spec(agent_spec), routed_spawn_note]
-            if x
-        )
-        or None,
+        append_system_prompt=_native_relay_instructions(agent_spec, routed_spawn_note),
         allowed_tools=routed_spawn_tools,
         # The route-turn hook is registered only when this session can
         # actually route; otherwise every submit would pay its round trip.

@@ -28,14 +28,7 @@ Enable [persistent scheduling](../omnigent/server/scheduled/README.md#switching-
    Run now should record a failed start without sending the prompt.
    Edit the automation, remove the unavailable selection and review its replacement before saving.
 
-## Vault commands
+## Private Vault items
 
-1. In Vault, unlock a disposable test item and grant one [fixed operation](../omnigent/server/vault_commands/README.md) to a saved automation.
-2. Ask the automation to use `sys_vault_commands` and call `sys_vault_run` with the returned ID.
-   Run now and a scheduled start use the same permission check.
-3. Check that the selected operation appears only in the active run.
-   Opening another chat or continuing a completed run grants no access.
-4. Rename the automation and verify the binding still works.
-   Change its prompt, timing, agent, model, tools or workspace and verify the owner must review the binding again.
-5. Revoke the command in Vault.
-   Future calls must stop before contacting the destination.
+A saved private login or key does not grant recurring access to an automation.
+Use a managed connector account for unattended access.

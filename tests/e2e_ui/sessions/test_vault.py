@@ -81,11 +81,16 @@ def test_vault_items(
     page.route(
         live_server + "/**",
         lambda route: route.fulfill(
-            response=route.fetch(url=route.request.url.replace(live_server, vault_server, 1))
+            response=route.fetch(
+                url=route.request.url.replace(live_server, vault_server, 1),
+                max_retries=2 if route.request.method == "GET" else 0,
+            )
         ),
     )
     page.route("**/v1/vault/browser", lambda route: route.fulfill(json={"available": True}))
     page.route_web_socket("**/v1/vault/browser", private_channel)
+    updates = []
+    page.route_web_socket("**/v1/sessions/updates*", lambda socket: updates.append(socket))
     page.on("request", lambda req: requests.append((req.url, req.post_data_buffer or b"")))
     page.add_init_script(
         """Object.defineProperty(navigator, "clipboard", {
@@ -124,6 +129,13 @@ def test_vault_items(
         button("Save item").click()
         expect(page.get_by_role("dialog")).to_have_count(0)
     capture("items")
+    group.get_by_role("link", name="Connectors", exact=True).click()
+    group.get_by_role("link", name="Vault", exact=True).click()
+    expect(page.get_by_text("Example project", exact=True)).to_be_visible()
+    page.reload()
+    expect(button("Unlock")).to_be_visible()
+    field("Vault password").fill(password)
+    button("Unlock").click()
     search = field("Search Vault")
     search.fill("demo@example")
     expect(page.get_by_text("Example project", exact=True)).to_have_count(0)
@@ -202,7 +214,6 @@ def test_vault_items(
     button("Lock").click()
     expect(page.get_by_text("Demo workspace", exact=True)).to_have_count(0)
     capture("locked")
-    page.reload()
     expect(button("Unlock")).to_be_visible()
     field("Vault password").fill(replacement)
     button("Unlock").click()
@@ -219,7 +230,9 @@ def test_vault_items(
     field("Vault password").fill(replacement)
     button("Unlock").click()
     expect(page.get_by_text("Example project", exact=True)).to_be_visible()
-    button("Lock").click()
+    assert updates
+    updates[-1].close()
+    expect(button("Unlock")).to_be_visible()
     with isolated_local_server(tmp_path / "target", extra_args=["--no-open"]) as target:
         page.goto(f"{target}/settings/vault")
         button("Restore backup").click()

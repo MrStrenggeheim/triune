@@ -89,8 +89,7 @@ _ALWAYS_PRESENT_TOOLS: frozenset[str] = frozenset(
         "sys_scheduled_task_list",
         "sys_scheduled_task_update",
         "sys_scheduled_task_delete",
-        "sys_vault_commands",
-        "sys_vault_run",
+        "sys_vault_request",
         # Embedded-browser tools are always auto-registered (framework-
         # owned) so any agent can drive the desktop app's browser without
         # the spec opting in. Schema-only; runner-dispatched.
@@ -1679,7 +1678,7 @@ def test_get_tool_names_returns_registered_names() -> None:
 # Every tool each ``tool_groups`` key controls. Kept explicit so a group
 # quietly growing or shrinking a tool shows up here as a failure.
 _TOOL_GROUP_MEMBERS: dict[str, frozenset[str]] = {
-    "vault_commands": frozenset({"sys_vault_commands", "sys_vault_run"}),
+    "vault_commands": frozenset({"sys_vault_request"}),
     "browser": frozenset(
         {
             "browser_navigate",
@@ -1738,7 +1737,7 @@ def test_tool_groups_all_false_keeps_the_load_bearing_tools() -> None:
     """
     names = _tool_names(_grouped_spec(**dict.fromkeys(_TOOL_GROUP_MEMBERS, False)))
     gated = frozenset().union(*_TOOL_GROUP_MEMBERS.values())
-    assert len(gated) == 18
+    assert len(gated) == 17
     assert not (gated & names)
     assert {
         "sys_session_list",

@@ -887,7 +887,7 @@ class ToolGroupsConfig:
 
     :param browser: The ``browser_*`` embedded-browser tools (5).
     :param scheduled_tasks: The ``sys_scheduled_task_*`` tools (4).
-    :param vault_commands: Discover and request scoped Vault commands.
+    :param vault_commands: Request one in-chat approval to use a Vault login or API key.
     :param comments: ``list_comments`` and ``update_comment``.
     :param policies: ``sys_add_policy`` and ``sys_policy_registry``.
     :param agent_discovery: The read-only ``sys_agent_*`` tools (3).

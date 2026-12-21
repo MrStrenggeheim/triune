@@ -3780,21 +3780,20 @@ def create_app(
         )
 
     if vault_store is not None:
-        from omnigent.server.routes.vault_commands import create_vault_commands_router
-        from omnigent.server.vault_action_trust import OwnerReceipts
+        from omnigent.server.routes.vault_commands import create_vault_requests_router
 
-        app.state.vault_owner_receipts = OwnerReceipts()
-
+        vault_credentials = getattr(mcp_registry, "store", None)
         app.include_router(
-            create_vault_router(vault_store, auth_provider), prefix="/v1", tags=["vault"]
+            create_vault_router(vault_store, auth_provider, vault_credentials),
+            prefix="/v1",
+            tags=["vault"],
         )
         app.include_router(
-            create_vault_commands_router(
+            create_vault_requests_router(
                 vault_store,
-                getattr(mcp_registry, "store", None),
+                vault_credentials,
                 conversation_store,
                 permission_store,
-                scheduled_task_store,
                 auth_provider,
             ),
             prefix="/v1",

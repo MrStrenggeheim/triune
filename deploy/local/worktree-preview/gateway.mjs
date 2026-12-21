@@ -1,5 +1,11 @@
 // Private ingress for the preview. Tailscale Serve supplies the login header.
 import http from "node:http";
+import { readFileSync } from "node:fs";
+
+const proofFile = process.env.TRIUNE_VAULT_OWNER_FILE;
+const ownerProof = proofFile && readFileSync(proofFile, "ascii").trim();
+if (proofFile && !/^[a-f0-9]{64}$/.test(ownerProof)) throw new Error("Invalid Vault gateway key");
+const vaultPath = /^\/v1\/(?:vault|sessions\/[a-zA-Z0-9_-]+\/vault-requests)(?:\/[a-zA-Z0-9_-]+)*$/;
 const origin = process.env.PREVIEW_ORIGIN;
 const login = process.env.PREVIEW_LOGIN;
 if (!origin || !login) throw new Error("Missing preview origin or tailnet owner");
@@ -12,6 +18,11 @@ function options(req) {
   for (const key of Object.keys(headers)) {
     if (/^(cookie$|authorization$|tailscale-|x-forwarded-|x-user-|forwarded$)/i.test(key))
       delete headers[key];
+  }
+  delete headers["x-triune-vault-owner"];
+  if (ownerProof && headers["sec-fetch-site"] === "same-origin" &&
+      vaultPath.test(req.url.split("?")[0]) && !headers.upgrade) {
+    headers["x-triune-vault-owner"] = ownerProof;
   }
   return { hostname: "127.0.0.1", port: 18517, method: req.method, path: req.url, headers };
 }

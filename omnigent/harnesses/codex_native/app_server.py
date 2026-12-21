@@ -319,8 +319,10 @@ def _codex_mcp_server_config_section(
         f'[mcp_servers.omnigent.tools.{tool}]\napproval_mode = "approve"\n'
         for tool in framework_approved_tools(routed_spawns=routed_spawns)
     )
+    # Keep the outer MCP call alive through Vault review and the relay's 390s timeout.
     return (
         f"[mcp_servers.omnigent]\n"
+        f"tool_timeout_sec = 420\n"
         f"command = {json.dumps(python)}\n"
         f"args = [{args_toml}]\n\n"
         f"{approvals}"

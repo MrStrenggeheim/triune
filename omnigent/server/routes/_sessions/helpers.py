@@ -11013,13 +11013,12 @@ def _reject_server_reserved_label_seed(labels: dict[str, str] | None) -> None:
             code=ErrorCode.INVALID_INPUT,
         )
     from omnigent.server.routes._host_worktree import WORKTREE_ROOT_LABEL_KEY
-    from omnigent.server.vault_command_scope import SCHEDULE_SCOPE_LABEL
     from omnigent.stores.conversation_store import (
         SCHEDULED_TASK_ORIGIN_LABEL_KEY,
         SIDE_CHAT_SOURCE_LABEL_KEY,
     )
 
-    if SCHEDULED_TASK_ORIGIN_LABEL_KEY in labels or SCHEDULE_SCOPE_LABEL in labels:
+    if SCHEDULED_TASK_ORIGIN_LABEL_KEY in labels:
         raise OmnigentError(
             f"label {SCHEDULED_TASK_ORIGIN_LABEL_KEY!r} is server-internal "
             "and cannot be set by clients",

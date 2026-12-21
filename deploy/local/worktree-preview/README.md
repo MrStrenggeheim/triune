@@ -25,3 +25,15 @@ Use a separate state directory and matching dependencies when evaluating incompa
 Inspect services with `XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user status 'triune-preview@*'`.
 The private HTTPS listener on port 8445 forwards to loopback port 18516.
 Vite listens on 18517 and the preview API listens on 16767.
+
+## Private Vault requests
+
+Configure `TRIUNE_VAULT_OWNER_FILE` only for the API and gateway instances.
+Use the same private file containing 32 random bytes encoded as 64 lowercase hexadecimal characters.
+The owner gateway overwrites any caller-supplied proof and attaches it only to same-origin Vault requests.
+The API separately checks chat ownership and the active runner binding.
+The proof protects the browser boundary while administrators and processes with access to the API account remain trusted.
+
+Enable the [isolated executor](../../../omnigent/server/vault_commands/README.md) and [encrypted credential store](../../../designs/CREDENTIAL_STORE.md) for chat use.
+After a restart, open Settings and verify that the Vault response reports chat sync as ready or required.
+Verify the proof never appears in browser responses or logs.

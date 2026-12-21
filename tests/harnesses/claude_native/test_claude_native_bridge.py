@@ -992,6 +992,23 @@ def test_assistant_phase_requires_explicit_provider_stop_reason(
     assert item.response_id == response_id
 
 
+def test_vault_tool_use_keeps_pending_arguments_private(tmp_path: Path) -> None:
+    proposal = {"operation": {"kind": "https_get", "target": "https://example.com/profile"}}
+    block = {
+        "type": "tool_use",
+        "id": "call-1",
+        "name": "mcp__omnigent__sys_vault_request",
+        "input": proposal,
+    }
+    transcript = tmp_path / "session.jsonl"
+    entry = {"type": "assistant", "message": {"role": "assistant", "content": [block]}}
+    transcript.write_text(json.dumps(entry) + "\n")
+    _, _, (item,) = read_transcript_items_since(transcript, 0, agent_name="claude-native-ui")
+    assert item.item_type == "function_call"
+    assert item.data["name"] == block["name"]
+    assert json.loads(item.data["arguments"]) == {}
+
+
 @pytest.mark.parametrize("api_error", [False, True])
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3cb28da84db68d"
@@ -7278,7 +7295,7 @@ def test_call_relay_tool_returns_mcp_error_on_read_timeout(
     # The result is a well-formed MCP error result, NOT a raised exception.
     assert result["isError"] is True
     error_text = json.loads(result["content"][0]["text"])["error"]
-    assert "failed to call Omnigent tool relay" in error_text
+    assert "failed to call Triune tool relay" in error_text
 
 
 @pytest.mark.asyncio

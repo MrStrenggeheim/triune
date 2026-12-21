@@ -13,9 +13,10 @@ sit on top of this. See ``designs/CREDENTIAL_STORE.md``.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Sequence
 from typing import Any, cast
 
 from sqlalchemy import delete, select
@@ -32,7 +33,9 @@ from omnigent.db.utils import (
     run_write_transaction,
 )
 from omnigent.entities import ProviderConnection
+from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.stores.credential_store.secret_cipher import SecretCipher, SecretTooLargeError
+from omnigent.vault import VAULT_PROVIDER, PreserveCopy, VaultCopy
 
 _logger = logging.getLogger(__name__)
 
@@ -141,7 +144,6 @@ class CredentialStore:
         metadata: dict[str, Any],
         account_id: str = "",
         require_unclaimed: bool = False,
-        check_vault: Callable[[Session], None] | None = None,
     ) -> ProviderConnection:
         """Create or replace a user's connection for *provider*.
 
@@ -181,8 +183,6 @@ class CredentialStore:
 
         def initial_write(session: Session) -> ProviderConnection:
             require_active_account(session, user_id)
-            if check_vault is not None:
-                check_vault(session)
             row = _apply(
                 session, session.get(SqlConnection, pk, with_for_update=require_unclaimed)
             )
@@ -198,8 +198,6 @@ class CredentialStore:
 
         def conflict_write(session: Session) -> ProviderConnection:
             require_active_account(session, user_id)
-            if check_vault is not None:
-                check_vault(session)
             row = _apply(
                 session, session.get(SqlConnection, pk, with_for_update=require_unclaimed)
             )
@@ -208,35 +206,87 @@ class CredentialStore:
 
         return run_write_transaction(self._session_immediate, "upsert_retry", conflict_write)
 
-    def change_vault_command(
+    def sync_vault_items(
         self,
+        session: Session,
         user_id: str,
-        command_id: str,
-        change: Callable[[dict[str, Any]], dict[str, Any] | None],
-        *,
-        check_vault: Callable[[Session], None] | None = None,
-    ) -> None:
-        """Serialize grant changes and consume one-time approvals under the same row lock."""
-
-        def write(session: Session) -> None:
-            require_active_account(session, user_id)
-            if check_vault is not None:
-                check_vault(session)
-            row = session.get(
-                SqlConnection,
-                (current_workspace_id(), user_id, "vault-command", command_id),
-                with_for_update=True,
+        copies: Sequence[VaultCopy | PreserveCopy],
+        previous: dict[str, str],
+    ) -> dict[str, str]:
+        """Replace the complete set inside the caller's locked vault transaction."""
+        workspace = current_workspace_id()
+        rows = {
+            row.account_id: row
+            for row in session.scalars(
+                select(SqlConnection)
+                .where(
+                    SqlConnection.workspace_id == workspace,
+                    SqlConnection.user_id == user_id,
+                    SqlConnection.provider == VAULT_PROVIDER,
+                )
+                .with_for_update()
             )
-            if row is None:
-                raise GrantConflictError("Command no longer exists.")
-            metadata = change(json.loads(row.metadata_json))
-            if metadata is None:
-                session.delete(row)
-            else:
-                row.metadata_json = json.dumps(metadata)
-                row.updated_at = now_epoch()
+        }
+        hashes = {}
+        now = now_epoch()
+        for item in copies:
+            row = rows.pop(item.id, None)
+            if isinstance(item, PreserveCopy):
+                if (
+                    row is None
+                    or previous.get(item.id) != hashlib.sha256(row.secret_enc.encode()).hexdigest()
+                ):
+                    raise OmnigentError("Vault item changed", code=ErrorCode.CONFLICT)
+                hashes[item.id] = previous[item.id]
+                continue
+            context = _enc_context(workspace, user_id, VAULT_PROVIDER, item.id)
+            plaintext = item.model_dump_json()
+            if row is None or self._cipher.decrypt(row.secret_enc, context=context) != plaintext:
+                encrypted = self._cipher.encrypt(plaintext, context=context)
+                _check_encrypted_size(encrypted, self._engine.dialect.name)
+                if row is None:
+                    row = SqlConnection(
+                        workspace_id=workspace,
+                        user_id=user_id,
+                        provider=VAULT_PROVIDER,
+                        account_id=item.id,
+                        created_at=now,
+                        metadata_json="{}",
+                    )
+                    session.add(row)
+                row.secret_enc = encrypted
+                row.updated_at = now
+            hashes[item.id] = hashlib.sha256(row.secret_enc.encode()).hexdigest()
+        for obsolete in rows.values():
+            session.delete(obsolete)
+        return hashes
 
-        run_write_transaction(self._session_immediate, "change_vault_command", write)
+    def read_vault_items(
+        self, user_id: str, hashes: dict[str, str], item_id: str | None = None
+    ) -> list[VaultCopy]:
+        """Decrypt only rows referenced by the requested vault revision."""
+        statement = select(SqlConnection).where(
+            SqlConnection.workspace_id == current_workspace_id(),
+            SqlConnection.user_id == user_id,
+            SqlConnection.provider == VAULT_PROVIDER,
+        )
+        if item_id is not None:
+            statement = statement.where(SqlConnection.account_id == item_id)
+        with self._session("read_vault_items") as session:
+            items = []
+            for row in session.scalars(statement):
+                if (
+                    hashes.get(row.account_id)
+                    != hashlib.sha256(row.secret_enc.encode()).hexdigest()
+                ):
+                    continue
+                context = _enc_context(row.workspace_id, user_id, VAULT_PROVIDER, row.account_id)
+                plaintext = self._cipher.decrypt(row.secret_enc, context=context)
+                if plaintext is not None:
+                    item = VaultCopy.model_validate_json(plaintext)
+                    if item.id == row.account_id:
+                        items.append(item)
+            return items
 
     def update_secret(
         self,

@@ -30,6 +30,7 @@ import mimetypes
 import os
 import re
 import tempfile
+import time
 import uuid
 import weakref
 from collections.abc import Awaitable, Callable
@@ -437,7 +438,7 @@ _AGENT_TOOLS = frozenset({"sys_agent_get", "sys_agent_download", "sys_agent_list
 # Priority 5l: Policy management — sys_add_policy.
 # The runner proxies the Omnigent server's session policy REST endpoint.
 _POLICY_TOOLS = frozenset({"sys_add_policy", "sys_policy_registry"})
-_VAULT_TOOLS = frozenset({"sys_vault_commands", "sys_vault_run"})
+_VAULT_TOOLS = frozenset({"sys_vault_request"})
 
 # Priority 5l.1: Scheduled-task management — the runner proxies the Omnigent
 # server's /v1/scheduled-tasks REST endpoints (same posture as _POLICY_TOOLS).
@@ -4822,35 +4823,46 @@ def _scheduled_task_url(task_id: object) -> str | None:
 
 
 async def _execute_vault_tool(
-    name: str,
     args: _JsonObject,
     conversation_id: str | None,
     server_client: httpx.AsyncClient | None,
 ) -> str:
-    failure = json.dumps({"error": "Vault command unavailable or no longer permitted."})
-    if not conversation_id or server_client is None:
+    """Keep the one-time approval handle private to the bound runner."""
+    from omnigent.tools.builtins.vault_request import valid_vault_request
+
+    failure = json.dumps({"error": "Vault request unavailable. Do not retry automatically."})
+    if not conversation_id or server_client is None or not valid_vault_request(args):
         return failure
     try:
-        url = f"{_session_url(conversation_id)}/vault-commands"
-        if name == "sys_vault_commands" and not args:
-            response = await server_client.get(url, timeout=15.0)
-        elif (
-            name == "sys_vault_run"
-            and "command_id" in args
-            and set(args) <= {"command_id", "request_id", "arguments"}
-            and isinstance(args.get("arguments", {}), dict)
-            and all(
-                isinstance(value, str) and re.fullmatch(r"[a-f0-9]{32}", value)
-                for key, value in args.items()
-                if key != "arguments"
-            )
-        ):
-            response = await server_client.post(url, json=args, timeout=60.0)
-        else:
-            return failure
-        if response.status_code != 200:
-            return failure
-        return json.dumps(response.json())
+        url = f"{_session_url(conversation_id)}/vault-requests"
+        request_id: str | None = None
+        deadline = time.time() + 300
+        while True:
+            payload = args if request_id is None else {"request_id": request_id}
+            response = await server_client.post(url, json=payload, timeout=30.0)
+            if response.status_code != 200:
+                return failure
+            result = _string_object_dict(response.json())
+            if not result:
+                return failure
+            if result.get("requires_approval") is not True:
+                if "error" in result or (request_id and "status" in result):
+                    return json.dumps(result)
+                return failure
+            handle = result.get("request_id")
+            expires = result.get("expires_at")
+            if (
+                not isinstance(handle, str)
+                or not handle
+                or not isinstance(expires, (int, float))
+                or (request_id and request_id != handle)
+            ):
+                return failure
+            request_id = handle
+            deadline = min(deadline, expires)
+            if time.time() >= deadline:
+                return json.dumps({"error": "Vault approval expired."})
+            await asyncio.sleep(1)
     except (ValueError, httpx.HTTPError):
         return failure
 
@@ -7075,7 +7087,7 @@ async def execute_tool(
                 server_client=server_client,
             )
         elif tool_name in _VAULT_TOOLS:
-            output = await _execute_vault_tool(tool_name, args, conversation_id, server_client)
+            output = await _execute_vault_tool(args, conversation_id, server_client)
         elif tool_name in _SCHEDULED_TASK_TOOLS:
             output = await _execute_scheduled_task_tool(
                 tool_name,

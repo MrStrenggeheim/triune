@@ -111,9 +111,11 @@ def native_connector_instructions(spec: AgentSpec | None) -> str | None:
     instructions = []
     if getattr(getattr(spec, "tool_groups", None), "vault_commands", False):
         instructions.append(
-            "When the owner asks for a saved credentialed operation, search deferred tools for "
-            "sys_vault_commands and sys_vault_run. Use only a listed command in its permitted "
-            "scope. Never ask for secrets or put them in a shell, prompt or tool arguments."
+            "To use a saved login or API key, look for sys_vault_request in the "
+            "mcp__omnigent namespace, including deferred tools. Request the exact operation "
+            "once. The owner selects the item and approves in chat. The tool waits for the "
+            "result. Never request an unlock, ask for secrets, or put credentials in a shell, "
+            "prompt or tool arguments."
         )
     if namespaces:
         instructions.append(

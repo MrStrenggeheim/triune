@@ -1316,6 +1316,9 @@ async def test_native_relay_discovers_session_mcp_tools_through_gateway(
                 await _launch_bridged(client, session_id)
                 names = _relay_tool_names(relay_file)
                 assert ("github__get_me" in names) is not fail_once
+                assert {name for name in names if name.startswith("sys_vault_")} == {
+                    "sys_vault_request"
+                }
                 assert "list_comments" in names
                 assert requests == [
                     "/v1/mcp/github"

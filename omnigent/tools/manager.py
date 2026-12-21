@@ -195,14 +195,14 @@ class ToolManager:
         self._register_policy_tools()
         self._register_scheduled_task_tools()
         if self._spec.tool_groups.vault_commands:
-            from omnigent.tools.builtins.vault_commands import VaultCommandsTool, VaultRunTool
+            from omnigent.tools.builtins.vault_request import VaultRequestTool
 
-            for command in (VaultCommandsTool(), VaultRunTool()):
-                if command.name() in self._tools:
-                    raise ValueError(
-                        f"framework tool {command.name()!r} collides with a registered tool"
-                    )
-                self._tools[command.name()] = command
+            vault = VaultRequestTool()
+            if vault.name() in self._tools:
+                raise ValueError(
+                    f"framework tool {vault.name()!r} collides with a registered tool"
+                )
+            self._tools[vault.name()] = vault
         self._register_browser_tools()
         self._register_ui_capabilities_tool()
 

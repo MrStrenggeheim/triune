@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowUpFromLineIcon,
   ChevronRightIcon,
@@ -33,16 +33,15 @@ import { triggerBrowserDownload } from "@/hooks/useFileContent";
 import { useViewerId } from "@/hooks/useViewerId";
 import {
   createVault,
-  hasVault,
+  vaultStatus,
+  type VaultStatus,
   restoreVault,
   unlockVault,
   VaultError,
   type Vault,
 } from "@/lib/vault";
 import { VaultItemDialog } from "./VaultItemDialog";
-import { VaultCommandAccess } from "./VaultCommandAccess";
-
-const idleMs = 5 * 60_000;
+import { setSessionVault, useSessionVault } from "@/lib/vaultSession";
 
 export function SettingsVaultSection() {
   const viewer = useViewerId();
@@ -50,36 +49,34 @@ export function SettingsVaultSection() {
 }
 
 function VaultPage() {
-  const [exists, setExists] = useState<boolean>();
-  const [vault, setVault] = useState<Vault>();
+  const [status, setStatus] = useState<VaultStatus>();
+  const vault = useSessionVault();
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState<string | null>(null);
-  const [commandItem, setCommandItem] = useState<string>();
-  const verifiedAt = useRef(0);
   const [operation, setOperation] = useState<"password" | "restore">();
-  const active = useRef<Vault | undefined>(undefined);
   const mounted = useRef(false);
 
-  const lock = useCallback((message = "") => {
-    active.current?.lock();
-    active.current = undefined;
-    verifiedAt.current = 0;
-    setQuery("");
-    setEditing(null);
-    setCommandItem(undefined);
-    setOperation(undefined);
-    setVault(undefined);
+  function lock(message = "") {
+    setSessionVault(undefined);
     setError(message);
-  }, []);
+  }
+
+  useEffect(() => {
+    if (!vault) {
+      setQuery("");
+      setEditing(null);
+      setOperation(undefined);
+    }
+  }, [vault]);
 
   useEffect(() => {
     mounted.current = true;
     let cancelled = false;
-    void hasVault().then(
+    void vaultStatus().then(
       (value) => {
-        if (!cancelled) setExists(value);
+        if (!cancelled) setStatus(value);
       },
       () => {
         if (!cancelled)
@@ -89,50 +86,17 @@ function VaultPage() {
     return () => {
       cancelled = true;
       mounted.current = false;
-      active.current?.lock();
     };
   }, [attempt]);
-
-  useEffect(() => {
-    if (!vault) return;
-    let timer: number;
-    let last = Date.now();
-    const expire = () => lock("Locked after five minutes of inactivity.");
-    const activity = () => {
-      if (Date.now() - last >= idleMs) return expire();
-      last = Date.now();
-      window.clearTimeout(timer);
-      timer = window.setTimeout(expire, idleMs);
-    };
-    const leave = () => lock();
-    const visibility = () => {
-      if (document.hidden) verifiedAt.current = 0;
-      else if (Date.now() - last >= idleMs) expire();
-    };
-    activity();
-    window.addEventListener("pointerdown", activity, true);
-    window.addEventListener("keydown", activity, true);
-    window.addEventListener("pagehide", leave);
-    document.addEventListener("visibilitychange", visibility);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("pointerdown", activity, true);
-      window.removeEventListener("keydown", activity, true);
-      window.removeEventListener("pagehide", leave);
-      document.removeEventListener("visibilitychange", visibility);
-    };
-  }, [vault, lock]);
 
   function opened(next: Vault) {
     if (!mounted.current) {
       next.lock();
       return;
     }
-    active.current = next;
-    verifiedAt.current = Date.now();
     setError("");
-    setExists(true);
-    setVault(next);
+    setStatus({ exists: true, sync: next.sync });
+    setSessionVault(next);
   }
 
   function download() {
@@ -194,13 +158,13 @@ function VaultPage() {
       </header>
       {error && (
         <p
-          role={exists === undefined ? "alert" : "status"}
+          role={status === undefined ? "alert" : "status"}
           className="text-ui text-muted-foreground"
         >
           {error}
         </p>
       )}
-      {exists === undefined ? (
+      {status === undefined ? (
         error ? (
           <Button
             variant="outline"
@@ -215,7 +179,7 @@ function VaultPage() {
           <ContentSkeleton label="Loading private items" rows={2} />
         )
       ) : !vault ? (
-        <VaultGate exists={exists} onOpen={opened} />
+        <VaultGate status={status} onOpen={opened} />
       ) : (
         <>
           <label className="relative block">
@@ -273,27 +237,17 @@ function VaultPage() {
               </p>
             )}
             <p className="pt-1 text-xs text-muted-foreground">
-              To let an agent run a specific operation, open an item and choose Use with commands.
-              Private items lock when you leave or after five minutes of inactivity.
+              {vault.sync === "ready"
+                ? "Lock hides private items here. You can still approve each use in chat."
+                : vault.sync === "required"
+                  ? "Chat use is off. Lock and choose Unlock and enable chat use to turn it on."
+                  : "Chat use is unavailable on this server."}
             </p>
           </section>
-          <VaultCommandAccess
-            verifiedAt={verifiedAt.current}
-            vault={vault}
-            query={term}
-            createFor={commandItem}
-            dismissCreate={() => setCommandItem(undefined)}
-            onLock={lock}
-          />
           {editing !== null && (
             <VaultItemDialog
               vault={vault}
               item={entries.find((item) => item.id === editing)}
-              verifiedAt={verifiedAt}
-              onCommands={(id) => {
-                setEditing(null);
-                setCommandItem(id);
-              }}
               onClose={(changed) => {
                 if (changed) setQuery("");
                 setEditing(null);
@@ -336,15 +290,23 @@ function BackupFile() {
   );
 }
 
-function VaultGate({ exists, onOpen }: { exists: boolean; onOpen: (vault: Vault) => void }) {
+function VaultGate({ status, onOpen }: { status: VaultStatus; onOpen: (vault: Vault) => void }) {
+  const { exists, sync } = status;
+  const migration = exists && sync === "required";
   const [restore, setRestore] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const creating = !exists && !restore;
-  const action = exists ? "Unlock" : restore ? "Restore backup" : "Create vault";
+  const action = migration
+    ? "Unlock only"
+    : exists
+      ? "Unlock"
+      : restore
+        ? "Restore backup"
+        : "Create vault";
   const Icon = exists ? LockKeyholeIcon : VaultIcon;
 
-  async function submit(form: HTMLFormElement) {
+  async function submit(form: HTMLFormElement, enableChat: boolean) {
     const data = new FormData(form);
     const passphrase = String(data.get("passphrase") ?? "");
     if (creating && Array.from(passphrase).length < 15) {
@@ -359,9 +321,9 @@ function VaultGate({ exists, onOpen }: { exists: boolean; onOpen: (vault: Vault)
     setError("");
     try {
       if (restore) {
-        onOpen(await restoreVault(await readBackup(data), passphrase));
+        onOpen(await restoreVault(await readBackup(data), passphrase, sync));
       } else {
-        onOpen(await (exists ? unlockVault(passphrase) : createVault(passphrase)));
+        onOpen(await (exists ? unlockVault(passphrase, enableChat) : createVault(passphrase)));
       }
     } catch (reason) {
       setError(
@@ -379,7 +341,8 @@ function VaultGate({ exists, onOpen }: { exists: boolean; onOpen: (vault: Vault)
       autoComplete="off"
       onSubmit={(event) => {
         event.preventDefault();
-        void submit(event.currentTarget);
+        const button = (event.nativeEvent as SubmitEvent).submitter;
+        void submit(event.currentTarget, migration && button?.getAttribute("value") === "enable");
       }}
     >
       <div className="space-y-1">
@@ -393,11 +356,25 @@ function VaultGate({ exists, onOpen }: { exists: boolean; onOpen: (vault: Vault)
         </h2>
         <p className="text-muted-foreground">
           {exists
-            ? "Enter your vault password to open your private items."
+            ? "Enter your vault password to view and edit private items."
             : restore
               ? "Choose an encrypted backup and enter the password used to create it."
-              : "Your browser encrypts private items before saving them to Triune. Keep your vault password safe. If you lose it, Triune can’t recover your items."}
+              : "Your browser encrypts private items with your vault password. Keep it safe. Triune can’t reset it."}
         </p>
+        {(migration || (!exists && sync === "ready")) && (
+          <p className="text-muted-foreground">
+            {migration
+              ? "Enabling chat use sends existing logins and API keys with a supported HTTPS address to Triune for encrypted storage on the server."
+              : "Triune also stores an encrypted server copy of each login or API key with a supported HTTPS address."}{" "}
+            You approve each use in chat, even when Vault is locked.
+          </p>
+        )}
+        {migration && (
+          <p className="text-muted-foreground">Unlock only keeps your items out of chat.</p>
+        )}
+        {sync === "disabled" && (
+          <p className="text-muted-foreground">Chat use is unavailable on this server.</p>
+        )}
       </div>
       <fieldset disabled={busy} className="space-y-3">
         {restore && <BackupFile />}
@@ -430,9 +407,14 @@ function VaultGate({ exists, onOpen }: { exists: boolean; onOpen: (vault: Vault)
           </p>
         )}
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" loading={busy}>
+          <Button type="submit" variant={migration ? "outline" : "default"} loading={busy}>
             {action}
           </Button>
+          {migration && (
+            <Button type="submit" value="enable">
+              Unlock and enable chat use
+            </Button>
+          )}
           {!exists && (
             <Button
               type="button"
@@ -511,9 +493,15 @@ function VaultSettingsDialog({
           <DialogTitle>{restore ? "Restore backup" : "Change vault password"}</DialogTitle>
           <DialogDescription>
             {restore
-              ? "This replaces all private items and revokes their command access. Changes since the backup will be lost. Your current vault password and connector accounts stay the same."
+              ? "This replaces all private items. Changes since the backup will be lost. Your current vault password and connector accounts stay the same."
               : "Existing backups still use your previous password. Download a new backup after changing it. Triune can’t reset a lost password."}
           </DialogDescription>
+          {restore && vault.sync === "ready" && (
+            <DialogDescription>
+              Triune replaces the encrypted server copies used for chat with eligible logins and API
+              keys from this backup.
+            </DialogDescription>
+          )}
         </DialogHeader>
         <form
           className="space-y-4"

@@ -46,7 +46,7 @@ def _registered(spec: AgentSpec) -> set[str]:
 def _gated() -> frozenset[str]:
     """Grouped tools, derived from registration itself."""
     gated = frozenset(_registered(_spec(ToolGroupsConfig())) - _registered(_spec(_ALL_OFF)))
-    assert len(gated) == 18, sorted(gated)
+    assert len(gated) == 17, sorted(gated)
     return gated
 
 
@@ -62,6 +62,20 @@ def test_native_relay_carries_every_group_by_default() -> None:
     """Without a ``tool_groups:`` block the relay advertises all gated tools."""
     missing = _gated() - _relay_names(_spec(ToolGroupsConfig()))
     assert not missing, f"relay dropped {sorted(missing)} with every group on"
+
+
+@pytest.mark.parametrize("harness", ["claude-native", "codex-native"])
+def test_vault_relay_exposes_only_the_owner_request(harness: str) -> None:
+    from omnigent.runtime.prompt import native_connector_instructions
+
+    spec = _spec(ToolGroupsConfig())
+    schemas = build_native_relay_tool_schemas(spec, effective_harness=harness)
+    (vault,) = [schema for schema in schemas if schema["name"].startswith("sys_vault_")]
+    assert vault["name"] == "sys_vault_request"
+    assert vault["parameters"]["required"] == ["operation"]
+    assert set(vault["parameters"]["properties"]) == {"operation", "item_hint"}
+    assert "sys_vault_request" in (native_connector_instructions(spec) or "")
+    assert native_connector_instructions(_spec(_ALL_OFF)) is None
 
 
 def test_native_relay_drops_disabled_groups() -> None:

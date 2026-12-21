@@ -1,7 +1,7 @@
-# Approved Vault commands
+# One-time Vault requests
 
-The owner chooses an action, a credential and an approval rule.
-The agent supplies a command ID, the declared runtime values and, when needed, a one-time approval ID.
+The agent proposes a concrete action in a private chat.
+The owner selects a matching saved login or key and approves that exact use in chat.
 The API rechecks authorization and calls a dedicated Linux worker.
 The worker receives the credential once over a local socket.
 The agent receives only the approved result or a fixed failure message.
@@ -43,9 +43,7 @@ Built-in adapters pin the selected address with [curl --resolve](https://curl.se
 
 Choose GET or DELETE without a body, or POST, PUT or PATCH with a JSON object up to 16 KiB.
 The destination and method are fixed.
-Only explicitly declared top-level parameters may be supplied by the agent.
-The server rejects additional keys, missing values and attempts to replace fixed values.
-All changes through generic HTTP require review.
+Every request requires explicit approval in chat.
 Approvals bind the exact resolved inputs.
 A network failure can leave the outcome unknown.
 Check the destination before retrying.
@@ -63,7 +61,7 @@ Any open argument on a change requires review each time.
 Verify the installed binary and its source before pinning the SHA-256 digest.
 The worker checks the digest before each execution.
 Changes to the path, digest, arguments, risk, output or other definition fields invalidate the saved version.
-After a trusted update the operator must review and replace the pin and users must recreate affected actions.
+After a trusted update the operator must review and replace the pin and users must review new requests.
 Never add secrets to the catalog, arguments, names, URL or body.
 These values may be visible during review.
 

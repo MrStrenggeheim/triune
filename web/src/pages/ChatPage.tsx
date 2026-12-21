@@ -73,6 +73,7 @@ import {
 import { ComposerMentionChips } from "@/components/composer/ComposerMentionChips";
 import { ComposerAddMenu } from "@/components/composer/ComposerAddMenu";
 import { ComposerAttentionShelf } from "@/components/composer/ComposerAttentionShelf";
+import { VaultRequests } from "@/components/blocks/VaultReviewButton";
 import { OperationStatus } from "@/components/ui/loading";
 import { ReplyDraftBlocks } from "@/components/composer/ReplyDraftBlocks";
 import {
@@ -1944,6 +1945,12 @@ const MainAgentSurface = memo(function MainAgentSurfaceImpl({
           )}
 
           <ConnectionIndicator liveness={liveness} onShowReconnectHelp={onShowReconnectHelp} />
+          {visible &&
+            conversationId &&
+            !isTempConvId(conversationId) &&
+            !isComposerReadOnly(permissionLevel, readOnlyReason, sendDisabledReason) && (
+              <VaultRequests sessionId={conversationId} working={isWorking} />
+            )}
           {embedded && isComposerReadOnly(permissionLevel, readOnlyReason, sendDisabledReason) ? (
             <p className="p-3 text-center text-sm text-muted-foreground">
               {readOnlyReason ?? "You have read-only access to this session"}
