@@ -11,7 +11,7 @@ const meta = {
   args: { sessions: usageStorySessions, now: usageStoryNow },
   decorators: [
     (Story) => (
-      <StoryQueryRouter route="/usage">
+      <StoryQueryRouter route="/settings/usage">
         <div className="w-[760px] bg-card">
           <Story />
         </div>

@@ -17,6 +17,7 @@ local; automatic client sync and shared/machine scope controls remain deferred.
 
 - `accent-surfaces`: Stock palettes retain their existing colors, and Custom independently sets Accent, Tint and Background with a Contrast slider. [Theme settings decision](../.holz/records/appearance-custom-theme-roles.json)
 - `flat-transcript`: assistant prose stays unboxed, tool groups use compact disclosures and code has one technical frame.
+- `usage-report`: the [full Usage report](../.holz/records/settings-usage-report.json) lives in Settings on desktop and mobile when `usage_page` is enabled.
 - `conversation-usage`: the chat header shows observed provider usage independently of Notices. The composer ring owns context usage.
 - `runtime-notices`: scoped provider warnings and messages use the chat header; healthy quota snapshots remain in Usage and never imply an answerable request.
 - `pwa-installation`: the browser build links a standalone Triune manifest with deployment-aware identity, launch URL, scope and 192/512px icons whose URLs carry a content hash, so installed apps are offered icon changes; root and deep-link entry points share the same manifest.
@@ -102,10 +103,14 @@ Open **Settings → Appearance** and find **Color theme** to choose a preset or 
 Continuation checks the saved layout owner's access before restoring it; direct routes, qualified home links and deliberate New chat navigation take precedence.
 This browser preference participates in settings export/import; Reset appearance restores Continue last session without erasing saved layouts or drafts.
 
-The Usage button shows the window and percentage above one meter, or stacks two meters with the shorter window first.
+Open **Settings → Usage** for the full report.
+The Wallet entry follows Appearance in the General group, and the primary sidebar has no Usage item.
+Legacy `/usage` links replace the current history entry with `/settings/usage`, preserving the deployment base path, query and fragment.
+
+The chat header Usage button shows the window and percentage above one meter, or stacks two meters with the shorter window first.
 It prioritizes the highest reported usage per duration and shows at most two durations.
 With no usable observation it shows the gauge.
-Open Usage to see all reported allowances and reset times before session totals.
+Open the chat's Usage popover to see its reported allowances and reset times before session totals.
 Hover, focus or tap the information icon beside Session tokens to check whether descendants are included.
 Open the composer ring for context tokens, capacity and percentage used.
 Expand Token breakdown for per-model input/output/cache accounting or Observation details for provider metadata; these details start collapsed.

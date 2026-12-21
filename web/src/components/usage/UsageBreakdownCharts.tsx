@@ -108,15 +108,15 @@ export function UsageBreakdownCharts({ sessions, animate = true }: Props) {
   const byModel = aggregateByModel(sessions);
 
   return (
-    <div className="grid gap-6 md:grid-cols-2">
-      <div>
-        <h3 className="mb-2 text-sm font-medium text-muted-foreground">Cost by harness</h3>
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-6">
+      <section className="min-w-0">
+        <h2 className="mb-2 text-sm font-medium text-muted-foreground">Cost by harness</h2>
         <HorizontalBarChart data={byHarness} animate={animate} />
-      </div>
-      <div>
-        <h3 className="mb-2 text-sm font-medium text-muted-foreground">Cost by model</h3>
+      </section>
+      <section className="min-w-0">
+        <h2 className="mb-2 text-sm font-medium text-muted-foreground">Cost by model</h2>
         <HorizontalBarChart data={byModel} animate={animate} />
-      </div>
+      </section>
     </div>
   );
 }

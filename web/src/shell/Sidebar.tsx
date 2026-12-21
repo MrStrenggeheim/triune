@@ -117,7 +117,6 @@ import {
   ShareIcon,
   SmilePlusIcon,
   Trash2Icon,
-  WalletIcon,
   XIcon,
   type LucideIcon,
 } from "lucide-react";
@@ -592,7 +591,6 @@ function useActiveNavItem(): {
   isInboxPage: boolean;
   isCanvasPage: boolean;
   isTasksPage: boolean;
-  isUsagePage: boolean;
   activeExtensionPageId: string | null;
   newSessionProjectName: string | null;
 } {
@@ -631,7 +629,6 @@ function useActiveNavItem(): {
     isInboxPage,
     isCanvasPage,
     isTasksPage,
-    isUsagePage,
     activeExtensionPageId,
     newSessionProjectName,
   };
@@ -793,7 +790,6 @@ function SidebarImpl({
   const sidebarData = useSidebarData();
   const branding = useBranding();
   const serverInfo = useServerInfo();
-  const usagePageEnabled = isFeatureEnabled(serverInfo, "usage_page");
   const canvasEnabled = isFeatureEnabled(serverInfo, "canvas");
   const [searchParams] = useSearchParams();
   const canvasDestination = canvasLocation(searchParams.get(CANVAS_QUERY_PARAM) ?? MAIN_CANVAS_ID);
@@ -935,7 +931,6 @@ function SidebarImpl({
     isInboxPage,
     isCanvasPage,
     isTasksPage,
-    isUsagePage,
     activeExtensionPageId,
     newSessionProjectName,
   } = useActiveNavItem();
@@ -1445,26 +1440,6 @@ function SidebarImpl({
               activePageId={activeExtensionPageId}
               onNavigate={onNavClick}
             />
-            {usagePageEnabled && (
-              <SidebarNavAction active={isUsagePage} data-testid="usage-nav">
-                <Link
-                  to="/usage"
-                  aria-current={isUsagePage ? "page" : undefined}
-                  onClick={onNavClick}
-                  componentId="sidebar.usage"
-                >
-                  <WalletIcon
-                    className={cn(
-                      "ui-icon",
-                      isUsagePage
-                        ? "text-[var(--sidebar-active-foreground)]"
-                        : "text-muted-foreground",
-                    )}
-                  />
-                  Usage
-                </Link>
-              </SidebarNavAction>
-            )}
             {customAgentsSettingsEnabled(serverInfo) && (
               <PrimaryNavLink
                 to="/settings/custom-agents"

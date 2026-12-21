@@ -4,7 +4,6 @@ import { TooltipButton } from "@/components/ui/tooltip";
 import { useMemo, useState } from "react";
 import { CalendarIcon, TriangleAlertIcon } from "lucide-react";
 import { useOmnigentAnalytics } from "@/lib/analytics";
-import { PageScroll } from "@/components/PageScroll";
 import { CostTimelineChart } from "@/components/usage/CostTimelineChart";
 import { UsageBreakdownCharts } from "@/components/usage/UsageBreakdownCharts";
 import { UsageSessionTable } from "@/components/usage/UsageSessionTable";
@@ -103,107 +102,108 @@ export function UsagePage() {
   }, [filteredCosts, filteredSessions]);
 
   return (
-    <PageScroll>
-      <div className="mx-auto w-full max-w-4xl px-4 py-8">
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-lg font-semibold">Usage</h1>
-          <div className="flex items-center gap-1.5">
-            {RANGE_PRESETS.map(({ key, label }) => (
-              <TooltipButton
-                type="button"
-                key={key}
-                className={cn(
-                  "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
-                  rangeKey === key
-                    ? "bg-primary text-primary-foreground"
-                    : "bg-muted text-muted-foreground hover:bg-muted/80",
-                )}
-                onClick={() => {
-                  trackClick(`usage.range_${key}`, "button");
-                  setRangeKey(key);
-                }}
-              >
-                {label}
-              </TooltipButton>
-            ))}
-          </div>
-        </div>
-
-        {rangeKey === "custom" && (
-          <div className="mb-6 flex items-center gap-2 text-sm">
-            <CalendarIcon className="h-4 w-4 text-muted-foreground" />
-            <input
-              type="date"
-              value={customStart}
-              max={customEnd < today ? customEnd : today}
-              onChange={(e) => {
-                const v = e.target.value;
-                setCustomStart(v);
-                if (v > customEnd) setCustomEnd(v);
-              }}
-              className="rounded-md border border-border bg-background px-2 py-1 text-sm"
-            />
-            <span className="text-muted-foreground">to</span>
-            <input
-              type="date"
-              value={customEnd}
-              min={customStart}
-              max={today}
-              onChange={(e) => {
-                const v = e.target.value;
-                setCustomEnd(v);
-                if (v < customStart) setCustomStart(v);
-              }}
-              className="rounded-md border border-border bg-background px-2 py-1 text-sm"
-            />
-          </div>
-        )}
-
-        {isLoading && <ContentSkeleton label="Loading usage…" rows={6} className="h-64" />}
-
-        {isError && (
-          <div className="flex h-64 flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
-            <TriangleAlertIcon className="h-5 w-5" />
-            <p>Failed to load usage data</p>
-            <TooltipButton
-              type="button"
-              className="text-primary underline"
-              onClick={() => {
-                trackClick("usage.retry", "button");
-                void refetch();
-              }}
-            >
-              Retry
-            </TooltipButton>
-          </div>
-        )}
-
-        {data && (
-          <div className="flex flex-col gap-8">
-            <div className="rounded-lg border border-border bg-card p-4">
-              <p className="text-xs text-muted-foreground">Total cost</p>
-              <p className="mt-1 text-2xl font-semibold tabular-nums">
-                {formatSessionCostUsd(totalCost)}
-              </p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                {filteredSessions.length} session{filteredSessions.length !== 1 && "s"}
-              </p>
-            </div>
-
-            <section>
-              <h2 className="mb-3 text-sm font-medium text-muted-foreground">Daily cost</h2>
-              <CostTimelineChart dailyCosts={filteredCosts} />
-            </section>
-
-            <UsageBreakdownCharts sessions={filteredSessions} />
-
-            <section>
-              <h2 className="mb-3 text-sm font-medium text-muted-foreground">Sessions</h2>
-              <UsageSessionTable sessions={filteredSessions} />
-            </section>
-          </div>
-        )}
+    <div className="flex min-w-0 flex-col gap-6">
+      <div role="group" aria-label="Date range" className="flex flex-wrap items-center gap-1.5">
+        {RANGE_PRESETS.map(({ key, label }) => (
+          <TooltipButton
+            type="button"
+            key={key}
+            aria-pressed={rangeKey === key}
+            className={cn(
+              "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+              rangeKey === key
+                ? "bg-primary text-primary-foreground"
+                : "bg-muted text-muted-foreground hover:bg-muted/80",
+            )}
+            onClick={() => {
+              trackClick(`usage.range_${key}`, "button");
+              setRangeKey(key);
+            }}
+          >
+            {label}
+          </TooltipButton>
+        ))}
       </div>
-    </PageScroll>
+
+      {rangeKey === "custom" && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <CalendarIcon aria-hidden="true" className="h-4 w-4 text-muted-foreground" />
+          <input
+            type="date"
+            aria-label="Start date"
+            value={customStart}
+            max={customEnd < today ? customEnd : today}
+            onChange={(e) => {
+              const v = e.target.value;
+              setCustomStart(v);
+              if (v > customEnd) setCustomEnd(v);
+            }}
+            className="rounded-md border border-border bg-background px-2 py-1 text-sm"
+          />
+          <span className="text-muted-foreground">to</span>
+          <input
+            type="date"
+            aria-label="End date"
+            value={customEnd}
+            min={customStart}
+            max={today}
+            onChange={(e) => {
+              const v = e.target.value;
+              setCustomEnd(v);
+              if (v < customStart) setCustomStart(v);
+            }}
+            className="rounded-md border border-border bg-background px-2 py-1 text-sm"
+          />
+        </div>
+      )}
+
+      {isLoading && <ContentSkeleton label="Loading usage…" rows={6} className="h-64" />}
+
+      {isError && (
+        <div
+          role="alert"
+          className="flex h-64 flex-col items-center justify-center gap-2 text-sm text-muted-foreground"
+        >
+          <TriangleAlertIcon className="h-5 w-5" />
+          <p>Failed to load usage data</p>
+          <TooltipButton
+            type="button"
+            className="text-primary underline"
+            onClick={() => {
+              trackClick("usage.retry", "button");
+              void refetch();
+            }}
+          >
+            Retry
+          </TooltipButton>
+        </div>
+      )}
+
+      {data && (
+        <div className="flex flex-col gap-8">
+          <div className="rounded-lg border border-border bg-card p-4">
+            <p className="text-xs text-muted-foreground">Total cost</p>
+            <p className="mt-1 text-2xl font-semibold tabular-nums">
+              {formatSessionCostUsd(totalCost)}
+            </p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {filteredSessions.length} session{filteredSessions.length !== 1 && "s"}
+            </p>
+          </div>
+
+          <section>
+            <h2 className="mb-3 text-sm font-medium text-muted-foreground">Daily cost</h2>
+            <CostTimelineChart dailyCosts={filteredCosts} />
+          </section>
+
+          <UsageBreakdownCharts sessions={filteredSessions} />
+
+          <section>
+            <h2 className="mb-3 text-sm font-medium text-muted-foreground">Sessions</h2>
+            <UsageSessionTable sessions={filteredSessions} />
+          </section>
+        </div>
+      )}
+    </div>
   );
 }

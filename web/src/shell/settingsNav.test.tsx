@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   isAdmin: false,
   customAgentsEnabled: false as boolean | undefined,
   agentInstall: false,
+  usageEnabled: false,
   enabledConnections: [] as string[],
 }));
 
@@ -35,6 +36,7 @@ vi.mock("@/lib/CapabilitiesContext", () => ({
     single_user: mocks.singleUser,
     features: {
       custom_agents_settings_ui: mocks.customAgentsEnabled,
+      usage_page: mocks.usageEnabled,
     },
     agent_install: mocks.agentInstall,
     enabled_connections: mocks.enabledConnections,
@@ -68,6 +70,7 @@ beforeEach(() => {
   mocks.isAdmin = false;
   mocks.customAgentsEnabled = false;
   mocks.agentInstall = false;
+  mocks.usageEnabled = false;
   mocks.enabledConnections = [];
 });
 afterEach(cleanup);
@@ -334,6 +337,28 @@ describe("SettingsDirectory", () => {
 });
 
 describe("useSettingsRoute", () => {
+  it.each([false, true])("gates Usage in the General group with usage_page=%s", (enabled) => {
+    mocks.usageEnabled = enabled;
+    mocks.enabledConnections = ["github"];
+    renderBody({ path: "/settings/usage" });
+    const general = screen.getByRole("region", { name: "General" });
+    const links = within(general).getAllByRole("link");
+    const usage = within(general).queryByRole("link", { name: "Usage" });
+    expect(routeHook("/embed/settings/usage")).toEqual({
+      inSettings: true,
+      section: enabled ? "usage" : "general",
+    });
+    if (enabled) {
+      const appearance = within(general).getByRole("link", { name: "Appearance" });
+      expect(links[links.indexOf(appearance) + 1]).toBe(usage);
+      expect(usage).toHaveAttribute("href", "/settings/usage");
+      expect(usage).toHaveAttribute("aria-current", "page");
+      expect(usage).not.toHaveClass("max-md:hidden");
+    } else {
+      expect(usage).toBeNull();
+    }
+  });
+
   it.each(["host & laptop / %2F?#é", "settings"])(
     "decodes an embedded host detail route once for %s",
     (hostId) => {

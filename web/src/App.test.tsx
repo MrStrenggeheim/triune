@@ -21,11 +21,18 @@ vi.mock("@/shell/NewChatDialog", () => ({
   NewChatLandingScreen: () => <textarea aria-label="Start a new session" />,
 }));
 vi.mock("@/pages/NotFoundPage", () => ({ NotFoundPage: () => <div>not found</div> }));
-vi.mock("@/pages/UsagePage", () => ({ UsagePage: () => <div>usage page</div> }));
 vi.mock("@/pages/SettingsPage", async () => {
-  const { useLocation } = await import("react-router-dom");
+  const { useHref, useLocation, useNavigationType } = await import("react-router-dom");
   return {
-    SettingsPage: () => <div data-testid="settings-location">{useLocation().pathname}</div>,
+    SettingsPage: () => {
+      const location = useLocation();
+      const href = useHref(location);
+      return (
+        <div data-testid="settings-location" data-navigation-type={useNavigationType()}>
+          {href}
+        </div>
+      );
+    },
   };
 });
 vi.mock("@/extensions/ExtensionPageHost", () => ({
@@ -124,20 +131,6 @@ describe("chunk load recovery", () => {
     expect(reload).toHaveBeenCalledOnce();
   });
 });
-
-function renderUsageRoute(enabled: boolean) {
-  const info: typeof FALLBACK_SERVER_INFO = {
-    ...FALLBACK_SERVER_INFO,
-    features: enabled ? { usage_page: true } : {},
-  };
-  return render(
-    <CapabilitiesProvider info={info}>
-      <MemoryRouter initialEntries={["/usage"]}>
-        <App />
-      </MemoryRouter>
-    </CapabilitiesProvider>,
-  );
-}
 
 function renderRoute(
   path: string,
@@ -246,23 +239,26 @@ describe("Extension page routes", () => {
   });
 });
 
-describe("Usage release feature route", () => {
-  // TRIUNE-FULL-AUDIT-18a7794d44b062
-  it.skip("does not register /usage while the feature is off", async () => {
-    renderUsageRoute(false);
-    expect(await screen.findByText("not found")).toBeInTheDocument();
-    expect(screen.queryByText("usage page")).toBeNull();
-  });
-
-  // TRIUNE-FULL-AUDIT-08ce04b2480e24
-  it.skip("registers /usage while the feature is on", async () => {
-    renderUsageRoute(true);
-    expect(await screen.findByText("usage page")).toBeInTheDocument();
-    expect(screen.queryByText("not found")).toBeNull();
-  });
-});
-
 describe("Settings routes", () => {
+  it.each([
+    { prefix: "", enabled: false },
+    { prefix: "/embed", enabled: true, appBasename: "/embed" },
+    { prefix: "/proxy", enabled: true, routerBasename: "/proxy" },
+  ])("replaces a legacy Usage bookmark at $prefix with Settings", async (params) => {
+    const { prefix, enabled, appBasename, routerBasename } = params;
+    const suffix = "?range=30d&agent=codex#sessions";
+    render(
+      <CapabilitiesProvider info={{ ...FALLBACK_SERVER_INFO, features: { usage_page: enabled } }}>
+        <MemoryRouter basename={routerBasename} initialEntries={[`${prefix}/usage${suffix}`]}>
+          <App basename={appBasename} />
+        </MemoryRouter>
+      </CapabilitiesProvider>,
+    );
+    const location = await screen.findByTestId("settings-location");
+    expect(location).toHaveTextContent(`${prefix}/settings/usage${suffix}`);
+    expect(location).toHaveAttribute("data-navigation-type", "REPLACE");
+  });
+
   // TRIUNE-FULL-AUDIT-6e4698cf149fc9
   it.skip("redirects bare settings to the canonical General section", async () => {
     renderRoute("/settings");

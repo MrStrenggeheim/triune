@@ -1,5 +1,5 @@
 // Modified for Triune.
-import { CalendarClockIcon, FolderKanbanIcon, SearchIcon, type LucideIcon } from "lucide-react";
+import { CalendarClockIcon, FolderKanbanIcon } from "lucide-react";
 import type { ActionCommand } from "@/shell/contextSearch/actions";
 import { settingsNavGroups } from "@/shell/settingsNav";
 import {
@@ -18,6 +18,7 @@ export interface CommandPaletteFileTarget {
 
 const settingsKeywords: Record<string, string[]> = {
   appearance: ["theme", "color", "density", "font"],
+  usage: ["cost", "costs", "tokens", "spending"],
   general: ["defaults", "model", "agent", "preferences"],
   hosts: ["machines", "computers", "reconnect"],
   harnesses: ["agents", "models", "machines", "hosts", "plugins"],
@@ -55,6 +56,7 @@ export function paletteWorkflowActions({
     isSingleUserMode(info),
     connections.some((provider) => provider !== "mcp"),
     customAgentsSettingsEnabled(info),
+    isFeatureEnabled(info, "usage_page"),
   );
   const result: ActionCommand[] = groups.flatMap((group) =>
     group.items
@@ -67,16 +69,13 @@ export function paletteWorkflowActions({
         run: () => navigate(`/settings/${item.id}`),
       })),
   );
-  const route = (id: string, label: string, path: string, icon: LucideIcon, keywords: string[]) =>
-    result.push({ id, label, icon, keywords, run: () => navigate(path) });
-  route("go-tasks", "Go to Automations", "/tasks", CalendarClockIcon, [
-    "automations",
-    "schedule",
-    "cron",
-    "runs",
-  ]);
-  if (isFeatureEnabled(info, "usage_page"))
-    route("go-usage", "Usage and costs", "/usage", SearchIcon, ["tokens", "spending", "usage"]);
+  result.push({
+    id: "go-tasks",
+    label: "Go to Automations",
+    icon: CalendarClockIcon,
+    keywords: ["automations", "schedule", "cron", "runs"],
+    run: () => navigate("/tasks"),
+  });
   if (onOpenProjects)
     result.push({
       id: "go-projects",

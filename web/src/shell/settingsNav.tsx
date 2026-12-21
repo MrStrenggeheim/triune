@@ -17,11 +17,16 @@ import {
   UsersIcon,
   VaultIcon,
   VectorSquareIcon,
+  WalletIcon,
 } from "lucide-react";
 import { Link, useLocation } from "@/lib/routing";
 
 import { useServerInfo } from "@/lib/CapabilitiesContext";
-import { customAgentsSettingsEnabled, isSingleUserMode } from "@/lib/capabilities";
+import {
+  customAgentsSettingsEnabled,
+  isFeatureEnabled,
+  isSingleUserMode,
+} from "@/lib/capabilities";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
 import { isElectronShell, supportsNativeServerPicker } from "@/lib/nativeBridge";
 import { cn } from "@/lib/utils";
@@ -30,6 +35,7 @@ import { SidebarServerPicker } from "./SidebarServerPicker";
 
 export type SettingsSectionId =
   | "appearance"
+  | "usage"
   | "hosts"
   | "harnesses"
   | "custom-agents"
@@ -50,6 +56,7 @@ export type SettingsSectionId =
 
 const SECTION_IDS: readonly SettingsSectionId[] = [
   "appearance",
+  "usage",
   "hosts",
   "harnesses",
   "custom-agents",
@@ -95,6 +102,7 @@ export function settingsNavGroups(
   isSingleUser = false,
   integrationsEnabled = false,
   customAgentsEnabled = false,
+  usageEnabled = false,
 ): SettingsNavGroup[] {
   const customize: SettingsNavItem[] = [
     { id: "hosts", label: "Hosts", icon: MonitorIcon },
@@ -119,6 +127,9 @@ export function settingsNavGroups(
       label: "Sandbox Integrations",
       icon: BlocksIcon,
     });
+  }
+  if (usageEnabled) {
+    general.splice(2, 0, { id: "usage", label: "Usage", icon: WalletIcon });
   }
   const groups: SettingsNavGroup[] = [
     { title: "General", items: general },
@@ -189,7 +200,8 @@ export function useSettingsRoute(): {
   const isValidSection =
     (SECTION_IDS as readonly string[]).includes(next) &&
     !(singleUser && (next === "members" || next === "sharing")) &&
-    !(next === "custom-agents" && !customAgentsSettingsEnabled(info));
+    !(next === "custom-agents" && !customAgentsSettingsEnabled(info)) &&
+    !(next === "usage" && !isFeatureEnabled(info, "usage_page"));
   const section = isValidSection ? (next as SettingsSectionId) : defaultSection;
   const detail = segments[idx + 2];
   if (section === "harnesses" && detail) return { inSettings: true, section, harness: detail };
@@ -225,6 +237,7 @@ function useSettingsNavGroups(): SettingsNavGroup[] {
     isSingleUserMode(info),
     integrationsEnabled,
     customAgentsSettingsEnabled(info),
+    isFeatureEnabled(info, "usage_page"),
   );
 }
 

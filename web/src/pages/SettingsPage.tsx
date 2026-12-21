@@ -306,6 +306,7 @@ const PoliciesPage = lazy(() =>
 const SharingPage = lazy(() =>
   import("@/pages/SharingPage").then((m) => ({ default: m.SharingPage })),
 );
+const UsagePage = lazy(() => import("@/pages/UsagePage").then((m) => ({ default: m.UsagePage })));
 
 export function SettingsPage() {
   const info = useServerInfo();
@@ -325,7 +326,8 @@ export function SettingsPage() {
       section === "harnesses" ||
       section === "custom-agents" ||
       section === "connectors" ||
-      section === "vault"
+      section === "vault" ||
+      section === "usage"
     ) {
       return {
         maxWidthClassName: "max-w-4xl",
@@ -363,6 +365,13 @@ export function SettingsPage() {
         {...pageWrapperSettings}
       >
         {section === "appearance" && <AppearanceSection />}
+        {section === "usage" && (
+          <Section title="Usage">
+            <Suspense fallback={<ContentSkeleton label="Loading usage…" rows={6} />}>
+              <UsagePage />
+            </Suspense>
+          </Section>
+        )}
         {section === "general" && <GeneralSection />}
         {section === "hosts" && <SettingsHostsSection />}
         {section === "harnesses" && <SettingsHarnessesSection />}

@@ -1023,24 +1023,13 @@ describe("Sidebar session list", () => {
     expect(badge).not.toHaveClass("bg-[var(--sidebar-active)]");
   });
 
-  // TRIUNE-FULL-AUDIT-71a55cff22568f
-  it.skip("hides Usage navigation while the release feature is off", () => {
+  it.each([false, true])("omits a primary Usage link with usage_page=%s", (enabled) => {
     mockConversations(THREE_TYPE_CONVERSATIONS);
-    renderSidebar();
-
-    expect(screen.queryByTestId("usage-nav")).toBeNull();
-  });
-
-  it("shows and highlights Usage navigation when the release feature is on", () => {
-    mockConversations(THREE_TYPE_CONVERSATIONS);
-    renderSidebar(true, "/usage", undefined, {
+    renderSidebar(true, "/", undefined, {
       ...FALLBACK_SERVER_INFO,
-      features: { usage_page: true },
+      features: { usage_page: enabled },
     });
-
-    const usage = screen.getByTestId("usage-nav");
-    expect(usage).toHaveAttribute("href", "/usage");
-    expect(usage).toHaveClass("bg-[var(--sidebar-active)]");
+    expect(screen.queryByRole("link", { name: "Usage" })).toBeNull();
   });
 
   it.each([false, true])("opens Custom agents from the sidebar (mobile %s)", (mobile) => {

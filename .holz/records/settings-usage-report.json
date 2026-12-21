@@ -1,0 +1,23 @@
+{
+  "id": "settings-usage-report",
+  "type": "decision",
+  "title": "Open the full Usage report in Settings",
+  "status": "active",
+  "action": "adopt",
+  "scope": "Full Usage report navigation and legacy route compatibility on desktop and mobile",
+  "source": "Owner direction on 2026-12-21 against preview 2fc29cd15.",
+  "createdAt": "2026-12-21",
+  "body": "Place the full Usage report at /settings/usage. In the Settings General group, put Usage immediately after Appearance and reuse the Wallet icon. Expose the report through Settings and omit the former primary sidebar item. Apply the existing usage_page gate to both the Settings entry and the report route. Redirect legacy /usage links to /settings/usage with history replacement, preserving the deployment base path, query and fragment.",
+  "exceptions": ["The per-chat Usage popover retains its existing entry point and behavior."],
+  "files": [
+    "web/src/App.tsx",
+    "web/src/pages/SettingsPage.tsx",
+    "web/src/pages/UsagePage.tsx",
+    "web/src/shell/settingsNav.tsx",
+    "web/src/shell/Sidebar.tsx",
+    "web/src/workbench/paletteCommands.ts",
+    "feature-map/preferences.md"
+  ],
+  "links": ["triune-usage", "render-settings-usage-report"],
+  "check": {"kind": "scenario", "id": "render-settings-usage-report"}
+}

@@ -11,6 +11,7 @@ import { PageLoading } from "@/components/PageLoading";
 import { ChunkLoadErrorBoundary } from "@/components/ChunkLoadErrorBoundary";
 import { isFeatureEnabled, type FeatureKey } from "@/lib/capabilities";
 import { useServerInfo } from "@/lib/CapabilitiesContext";
+import { useLocation } from "@/lib/routing";
 import { AppShell } from "@/shell/AppShell";
 import { ExtensionPageRoute } from "@/extensions/ExtensionPageRoute";
 
@@ -66,13 +67,14 @@ const TasksPage = withPageView(
   "tasks",
   lazy(() => import("@/pages/TasksPage").then((m) => ({ default: m.TasksPage }))),
 );
-const UsagePage = withPageView(
-  "usage",
-  lazy(() => import("@/pages/UsagePage").then((m) => ({ default: m.UsagePage }))),
-);
 const SettingsPage = lazy(() =>
   import("@/pages/SettingsPage").then((m) => ({ default: m.SettingsPage })),
 );
+
+function LegacyUsageRedirect({ pathname }: { pathname: string }) {
+  const { search, hash } = useLocation();
+  return <Navigate to={{ pathname, search, hash }} replace />;
+}
 
 // A release-feature route stays registered so a hard load never falls through
 // to the catch-all "Page not found" while the /v1/info probe is in flight; the
@@ -201,11 +203,7 @@ function AppRoutes({ basename }: AppProps) {
           <Route path={`${prefix}/tasks`} element={<TasksPage />} />
           <Route
             path={`${prefix}/usage`}
-            element={
-              <FeatureGatedPage feature="usage_page">
-                <UsagePage />
-              </FeatureGatedPage>
-            }
+            element={<LegacyUsageRedirect pathname={`${prefix}/settings/usage`} />}
           />
           {/* Settings renders into the chat outlet so the conversations
               sidebar stays put — entering settings only swaps the card's

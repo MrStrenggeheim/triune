@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from playwright.sync_api import Page, Route, expect
+from playwright.sync_api import Page, Request, Route, expect
 
 from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 from tests.e2e_ui.chat.test_session_usage_loading import _session_read_matcher
@@ -42,20 +42,31 @@ def test_usage_page_route_and_navigation_are_absent_when_feature_is_off(
     page: Page,
     live_server: str,
 ) -> None:
-    """A direct deep link cannot bypass the default-off navigation gate."""
+    """Neither the canonical route nor a legacy bookmark bypasses the gate."""
     _stub_server_info(page, usage_page=False)
+    usage_requests: list[Request] = []
 
-    page.goto(f"{live_server}/usage")
+    def record_usage_request(request: Request) -> None:
+        if request.url.partition("?")[0] == f"{live_server}/v1/usage":
+            usage_requests.append(request)
 
-    expect(page.get_by_role("heading", name="Page not found")).to_be_visible(timeout=30_000)
-    expect(page.get_by_test_id("usage-nav")).to_have_count(0)
+    page.on("request", record_usage_request)
+
+    for path in ("/settings/usage", "/usage"):
+        with page.expect_response(f"{live_server}/v1/info"):
+            page.goto(f"{live_server}{path}")
+        expect(page).to_have_url(f"{live_server}/settings/usage")
+        expect(page.get_by_text("Configure general Triune behavior.")).to_be_visible()
+        expect(page.get_by_role("link", name="Usage", exact=True)).to_have_count(0)
+        expect(page.get_by_role("heading", name="Usage", exact=True)).to_have_count(0)
+    assert not usage_requests
 
 
 def test_usage_page_route_and_navigation_are_available_when_feature_is_on(
     page: Page,
     live_server: str,
 ) -> None:
-    """The advertised feature enables both entry points and report rendering."""
+    """Settings and legacy bookmarks open the report when the flag is enabled."""
     _stub_server_info(page, usage_page=True)
     report = json.dumps(
         {
@@ -72,10 +83,24 @@ def test_usage_page_route_and_navigation_are_available_when_feature_is_on(
         route.fulfill(status=200, content_type="application/json", body=report)
 
     page.route("**/v1/usage", handle_usage)
-    page.goto(f"{live_server}/usage")
+    page.goto(live_server)
 
-    expect(page.get_by_test_id("usage-nav")).to_be_visible(timeout=30_000)
-    expect(page.get_by_role("heading", name="Usage", exact=True)).to_be_visible()
+    settings = page.get_by_role("link", name="Settings", exact=True)
+    expect(settings).to_be_visible(timeout=30_000)
+    expect(page.get_by_role("link", name="Usage", exact=True)).to_have_count(0)
+    settings.click()
+    general = page.get_by_role("navigation", name="Settings sections").get_by_role(
+        "region", name="General", exact=True
+    )
+    usage = general.get_by_role("link", name="Usage", exact=True)
+    usage.click()
+    expect(page).to_have_url(f"{live_server}/settings/usage")
+    expect(usage).to_have_attribute("aria-current", "page")
+    expect(page.get_by_text("$0.00", exact=True)).to_be_visible()
+
+    page.goto(f"{live_server}/usage?source=bookmark#report")
+    expect(page).to_have_url(f"{live_server}/settings/usage?source=bookmark#report")
+    expect(page.get_by_role("heading", name="Usage", exact=True)).to_be_visible(timeout=30_000)
     expect(page.get_by_text("$0.00", exact=True)).to_be_visible()
 
 
@@ -114,10 +139,9 @@ def test_session_table_shows_other_harnesses_badge(
         route.fulfill(status=200, content_type="application/json", body=report)
 
     page.route("**/v1/usage", handle_usage)
-    page.goto(f"{live_server}/usage")
+    page.goto(f"{live_server}/settings/usage")
 
-    expect(page.get_by_test_id("usage-nav")).to_be_visible(timeout=30_000)
-    expect(page.get_by_role("heading", name="Usage", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", name="Usage", exact=True)).to_be_visible(timeout=30_000)
 
     row = page.locator("table tr", has_text="Multi-harness session")
     expect(row).to_be_visible(timeout=10_000)
@@ -167,7 +191,7 @@ def test_usage_report_link_and_chat_reload_keep_complete_subtree_usage(
     try:
         # Seeded storage has no usage SSE events: chat must hydrate over HTTP.
         with page.expect_response(f"{base_url}/v1/usage") as report_response:
-            page.goto(f"{base_url}/usage")
+            page.goto(f"{base_url}/settings/usage")
         assert report_response.value.ok
         report = report_response.value.json()
         report_session = next(row for row in report["sessions"] if row["id"] == session_id)
@@ -247,7 +271,7 @@ def _setup_usage_page(page: Page, live_server: str) -> None:
         route.fulfill(status=200, content_type="application/json", body=report)
 
     page.route("**/v1/usage", handle_usage)
-    page.goto(f"{live_server}/usage")
+    page.goto(f"{live_server}/settings/usage")
     expect(page.get_by_role("heading", name="Usage", exact=True)).to_be_visible(timeout=30_000)
 
 

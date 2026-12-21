@@ -28,6 +28,7 @@ it("opens existing settings and automation workflows only when invoked", () => {
   for (const section of [
     "account",
     "appearance",
+    "usage",
     "hosts",
     "harnesses",
     "custom-agents",
@@ -45,6 +46,11 @@ it("opens existing settings and automation workflows only when invoked", () => {
   ]) {
     commands.find((command) => command.id === `settings:${section}`)!.run();
     expect(navigate).toHaveBeenLastCalledWith(`/settings/${section}`);
+  }
+  for (const term of ["usage", "cost", "tokens", "spending"]) {
+    expect(filterSearchActions(commands, term).map((command) => command.id)).toEqual([
+      "settings:usage",
+    ]);
   }
   commands.find((command) => command.id === "go-tasks")!.run();
   expect(navigate).toHaveBeenLastCalledWith("/tasks");
@@ -77,6 +83,7 @@ it("uses the settings capability, identity, platform and mobile gates", () => {
     "shortcuts",
     "cli",
     "updates",
+    "usage",
   ])
     expect(ids).not.toContain(`settings:${hidden}`);
   expect(ids).not.toContain("go-projects");

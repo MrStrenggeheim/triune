@@ -1,0 +1,18 @@
+{
+  "id": "render-settings-usage-report",
+  "type": "scenario",
+  "title": "Open the full Usage report from Settings and legacy links",
+  "body": "Use a synthetic server and open Settings on desktop and mobile. With usage_page enabled, verify that Usage follows Appearance in the General group, uses the Wallet icon, opens the full report, and has no separate primary sidebar item. Follow a legacy /usage link under a deployment prefix with a query and fragment. Verify the canonical Settings route retains all three and Back skips the legacy route. With the gate disabled, verify the Settings entry is absent and direct and legacy links cannot open the report. Check that the chat header Usage button still opens its per-chat popover.",
+  "files": [
+    "web/src/App.tsx",
+    "web/src/pages/SettingsPage.tsx",
+    "web/src/pages/UsagePage.tsx",
+    "web/src/shell/settingsNav.tsx",
+    "web/src/shell/Sidebar.tsx",
+    "web/src/workbench/paletteCommands.ts",
+    "tests/e2e_ui/sessions/test_usage_page_feature.py",
+    "tests/browser_ui/chat/test_unified_workspace.py"
+  ],
+  "command": ["heavy-job", "--", ".venv/bin/python", "-m", "pytest", "-q", "-p", "no:rerunfailures", "--browser=chromium", "--browser-ui-skip-build", "tests/browser_ui/chat/test_unified_workspace.py::test_usage_report_lives_in_settings"],
+  "links": ["settings-usage-report", "triune-usage"]
+}

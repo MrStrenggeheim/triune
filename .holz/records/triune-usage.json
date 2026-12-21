@@ -30,7 +30,8 @@
     "triune-header-geometry",
     "chat-header-usage",
     "external-usage-observation",
-    "render-header-usage-refresh"
+    "render-header-usage-refresh",
+    "settings-usage-report"
   ],
   "check": {
     "kind": "scenario",

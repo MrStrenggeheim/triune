@@ -15,6 +15,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import type { Conversation } from "@/hooks/useConversations";
 import { useAvailableAgents } from "@/hooks/useAvailableAgents";
 import { FALLBACK_SERVER_INFO } from "@/lib/capabilities";
+import { fetchUsageReport, type UsageReport } from "@/lib/usageApi";
 import { SERVER_INFO_OFFLINE_FALLBACK } from "@/lib/bootCapabilities";
 import { listMcpPresets, saveMcpPreset, deleteMcpPreset } from "@/lib/mcpPresets";
 import {
@@ -37,6 +38,7 @@ vi.mock("@/lib/completionTone", () => ({
   playCompletionTone: vi.fn(),
   prepareCompletionTone: vi.fn(),
 }));
+vi.mock("@/lib/usageApi", () => ({ fetchUsageReport: vi.fn() }));
 
 const mocks = vi.hoisted(() => ({
   setTheme: vi.fn(),
@@ -501,6 +503,66 @@ describe("SettingsPage", () => {
   beforeEach(() => {
     localStorage.removeItem(BACKGROUND_SESSION_TITLES_STORAGE_KEY);
     localStorage.removeItem(COMPLETION_MODE_STORAGE_KEY);
+  });
+
+  it.each([false, true])("loads and filters Usage inside Settings (mobile=%s)", async (mobile) => {
+    mocks.isMobile = mobile;
+    mocks.infoOverride = { ...FALLBACK_SERVER_INFO, features: { usage_page: true } };
+    const updatedAt = Date.parse("2020-06-15T12:00:00Z") / 1000;
+    const report: UsageReport = {
+      costToday: 0,
+      costLast7d: 0,
+      costLast30d: 0,
+      totalCostUsd: 2,
+      dailyCosts: [{ day: "2020-06-15", costUsd: 2 }],
+      sessions: [
+        {
+          id: "synthetic-usage-session",
+          title: "Synthetic session",
+          createdAt: updatedAt,
+          updatedAt,
+          costUsd: 2,
+          models: { "test-model": 2 },
+          harness: "codex-native",
+          otherHarnesses: null,
+          llmModel: "test-model",
+          agentName: null,
+        },
+      ],
+    };
+    const loadReport = vi.mocked(fetchUsageReport).mockReset();
+    loadReport.mockRejectedValueOnce(new Error("Fixture fetch failed")).mockResolvedValue(report);
+    renderPage("/settings/appearance");
+    const directory = screen.getByRole("navigation", { name: "Settings sections" });
+    expect(loadReport).not.toHaveBeenCalled();
+    fireEvent.click(within(directory).getByRole("link", { name: "Usage" }));
+
+    const detail = within(screen.getByRole("region", { name: "Settings detail" }));
+    expect(detail.getByRole("heading", { name: "Usage", level: 1 })).toBeVisible();
+    const alert = await detail.findByRole("alert");
+    expect(alert).toHaveTextContent("Failed to load usage data");
+    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    await detail.findByText("No sessions");
+    expect(detail.getByRole("heading", { name: "Daily cost" })).toBeVisible();
+    expect(detail.getByRole("heading", { name: "Cost by harness" })).toBeVisible();
+    expect(detail.getByRole("heading", { name: "Cost by model" })).toBeVisible();
+    expect(detail.getByRole("heading", { name: "Sessions" })).toBeVisible();
+
+    fireEvent.click(detail.getByRole("button", { name: "Custom" }));
+    fireEvent.change(detail.getByLabelText("Start date"), { target: { value: "2020-06-15" } });
+    fireEvent.change(detail.getByLabelText("End date"), { target: { value: "2020-06-15" } });
+    const session = await detail.findByRole("link", { name: "Synthetic session" });
+    expect(loadReport).toHaveBeenCalledTimes(2);
+    fireEvent.click(session);
+    expect(screen.getByTestId("location")).toHaveTextContent("/c/synthetic-usage-session");
+  });
+
+  it("does not load the Usage report when the server disables it", async () => {
+    const loadReport = vi.mocked(fetchUsageReport).mockReset();
+    renderPage("/settings/usage");
+    expect(await screen.findByRole("heading", { name: "General", level: 1 })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Usage" })).toBeNull();
+    expect(loadReport).not.toHaveBeenCalled();
   });
 
   // TRIUNE-FULL-AUDIT-7a678372978dd5

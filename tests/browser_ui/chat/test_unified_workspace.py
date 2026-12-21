@@ -8,6 +8,7 @@ import re
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from email.parser import BytesParser
 from email.policy import default as email_policy
 from pathlib import Path
@@ -295,6 +296,145 @@ def _navigate_chat(page: Page, chat: ChatSessionContract) -> None:
     page.locator(f'aside [data-sidebar-session-id="{chat.session_id}"]').click()
     expect(page).to_have_url(chat.url)
     expect(_view(page, chat.session_snapshot()["title"])).to_be_visible()
+
+
+@pytest.fixture
+def usage_settings_chat(
+    page: Page, browser_contract: BrowserContract, touch: bool
+) -> Iterator[ChatSessionContract]:
+    if touch:
+        yield from chat_session_handle(page, browser_contract)
+    else:
+        # Model the base path injected by the server before the entry module runs.
+        prefix = "/preview/triune"
+        page.add_init_script(f"window.__OMNIGENT_BASE_PATH__ = {json.dumps(prefix)}")
+        prefixed = BrowserContract(
+            context=page.context, base_url=browser_contract.base_url + prefix
+        )
+        yield from chat_session_handle(page, prefixed)
+
+
+@pytest.mark.parametrize(
+    "touch",
+    [
+        pytest.param(False, id="desktop-prefixed"),
+        pytest.param(
+            True, id="phone-touch", marks=pytest.mark.browser_context_args(has_touch=True)
+        ),
+    ],
+)
+def test_usage_report_lives_in_settings(
+    page: Page, usage_settings_chat: ChatSessionContract, output_path: str, touch: bool
+) -> None:
+    chat = usage_settings_chat
+    today = datetime.now(UTC).replace(hour=12, minute=0, second=0, microsecond=0)
+    activity = [
+        (today - timedelta(days=1), "Recent deployment audit", 2.50),
+        (today - timedelta(days=18), "Earlier model evaluation", 6.25),
+    ]
+    chat.contract.json(
+        "/v1/info",
+        {"single_user": True, "accounts_enabled": False, "features": {"usage_page": True}},
+    )
+    chat.contract.json(
+        "/v1/preferences/session-orchestration", {"enabled": True, "server_enabled": True}
+    )
+    chat.contract.json(
+        "/v1/usage",
+        {
+            "cost_today": 0.0,
+            "cost_last_7d": 2.50,
+            "cost_last_30d": 8.75,
+            "total_cost_usd": 8.75,
+            "daily_costs": [
+                {"day": day.date().isoformat(), "cost_usd": cost}
+                for day, _, cost in reversed(activity)
+            ],
+            "sessions": [
+                {
+                    "id": chat.session_id if index == 0 else "earlier-evaluation",
+                    "created_at": int(day.timestamp()) - 300,
+                    "updated_at": int(day.timestamp()),
+                    "title": title,
+                    "cost_usd": cost,
+                    "models": {"fixture-model": cost},
+                    "harness": "codex-native",
+                    "other_harnesses": [],
+                    "llm_model": "fixture-model",
+                    "agent_name": None,
+                }
+                for index, (day, title, cost) in enumerate(activity)
+            ],
+        },
+    )
+    page.set_viewport_size({"width": 390 if touch else 1440, "height": 900})
+    page.emulate_media(reduced_motion="reduce")
+    page.goto(chat.url)
+    expect(page.get_by_label("Message the agent", exact=True)).to_be_visible()
+    activate = Locator.tap if touch else Locator.click
+    if touch:
+        activate(page.get_by_role("button", name="Open navigation", exact=True))
+    settings = page.get_by_role("link", name="Settings", exact=True)
+    expect(settings).to_be_visible()
+    expect(page.get_by_role("link", name="Usage", exact=True)).to_have_count(0)
+    expect(page.get_by_test_id("usage-nav")).to_have_count(0)
+    activate(settings)
+
+    directory = page.get_by_role("navigation", name="Settings sections")
+    general = directory.get_by_role("region", name="General", exact=True)
+    usage = general.get_by_role("link", name="Usage", exact=True)
+    expect(usage).to_be_visible()
+    links = general.get_by_role("link").all_text_contents()
+    labels = [label.strip() for label in links]
+    assert labels[labels.index("Appearance") + 1] == "Usage"
+    expect(usage.locator("svg.lucide-wallet")).to_be_visible()
+    _capture(page, output_path, "directory")
+    activate(usage)
+
+    usage_url = f"{chat.base_url}/settings/usage"
+    expect(page).to_have_url(usage_url)
+    detail = page.get_by_label("Settings detail")
+    heading = detail.get_by_role("heading", name="Usage", exact=True)
+    expect(heading).to_be_visible()
+    for label in ("Daily cost", "Cost by harness", "Cost by model", "Sessions"):
+        expect(detail.get_by_role("heading", name=label, exact=True)).to_be_visible()
+    table = detail.get_by_role("table")
+    recent = table.get_by_role("link", name=activity[0][1], exact=True)
+    older = table.get_by_role("link", name=activity[1][1], exact=True)
+    expect(recent).to_have_attribute("href", re.compile(rf"/c/{chat.session_id}$"))
+    expect(older).to_be_visible()
+    expect(page.get_by_text("$8.75", exact=True)).to_be_visible()
+    assert page.evaluate(
+        "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
+    )
+    for label in ("7 days", "30 days", "90 days", "All time", "Custom"):
+        preset = page.get_by_role("button", name=label, exact=True)
+        expect(preset).to_be_visible()
+        bounds = box(preset)
+        assert bounds["x"] >= 0
+        assert bounds["x"] + bounds["width"] <= page.viewport_size["width"] + TOLERANCE
+    _capture(page, output_path, "report")
+
+    activate(page.get_by_role("button", name="7 days", exact=True))
+    expect(recent).to_be_visible()
+    expect(older).to_have_count(0)
+    expect(page.get_by_text("1 session", exact=True)).to_be_visible()
+    activate(page.get_by_role("button", name="Custom", exact=True))
+    dates = page.locator('input[type="date"]')
+    expect(dates).to_have_count(2)
+    dates.first.fill(activity[1][0].date().isoformat())
+    dates.last.fill(activity[1][0].date().isoformat())
+    expect(recent).to_have_count(0)
+    expect(older).to_be_visible()
+
+    # A legacy bookmark replaces its own browser-history entry.
+    page.goto(chat.url)
+    suffix = "?source=bookmark%2Fweekly#sessions"
+    page.goto(f"{chat.base_url}/usage{suffix}")
+    expect(page).to_have_url(f"{usage_url}{suffix}")
+    expect(heading).to_be_visible()
+    page.go_back()
+    expect(page).to_have_url(chat.url)
 
 
 def test_opening_session_preserves_sidebar_scroll(
