@@ -59,7 +59,7 @@ import {
   readSessionModelLabelCache,
 } from "@/lib/sessionModelLabelCache";
 import { serializeReplyDraft, type StoredReplyDraft } from "@/lib/replyDraft";
-import { ApiError } from "@/lib/sessionsApi";
+import { ApiError, apiErrorFromResponse } from "@/lib/sessionsApi";
 import { COMPOSER_SEND_SHORTCUT_STORAGE_KEY } from "@/lib/composerSendShortcutPreferences";
 import { composerContextToLabels } from "@/lib/composerContextAdapters";
 import { CHAT_COLUMN_WIDTH } from "./chatLayout";
@@ -1414,6 +1414,23 @@ describe("Composer slash-command submit routing", () => {
       expectConfirmation: false,
     });
     expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("uses one safe notification when the runner rejects a slash model change", async () => {
+    const raw = "Runner rejected model change for synthetic-session. See /tmp/runner.log.";
+    const notify = vi.spyOn(toast, "error").mockReturnValue("model-error");
+    const setModel = spyComposerAction("setModel").mockRejectedValue(
+      new ApiError(raw, 503, "runner_unavailable"),
+    );
+    renderWithTooltips(<Composer {...composerProps()} />);
+    const input = textarea();
+    fireEvent.change(input, { target: { value: "/model databricks-gpt-5-4" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() =>
+      expect(notify).toHaveBeenCalledExactlyOnceWith("Couldn’t change the model. Try again."),
+    );
+    expect(setModel).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(raw)).toBeNull();
   });
 
   it.each([
@@ -2951,7 +2968,11 @@ function spyComposerAction<
 }
 
 describe("Composer permission-mode shortcut", () => {
+  const genericFailure = "Couldn’t change permission mode. Try again.";
+  const rawFailure = "Runner refused for synthetic-session. See /tmp/synthetic-runner.log.";
+
   beforeEach(() => {
+    vi.spyOn(toast, "error").mockReturnValue("permission-error");
     const { conversationId, sessionHarness, claudePermissionMode, codexApprovalMode } =
       useChatStore.getState();
     // Restore the caller's session and shortcut state after the simulated interactions.
@@ -2983,14 +3004,16 @@ describe("Composer permission-mode shortcut", () => {
     });
   }
   const refuseAuto = (mode: string) =>
-    mode === "auto"
-      ? new ApiError("Could not switch to auto mode", 503, "runner_unavailable")
-      : mode;
+    mode === "auto" ? new ApiError(rawFailure, 503, "runner_unavailable") : mode;
 
-  function renderClaudeSession(conversationId: string, mode = "default") {
+  function renderClaudeSession(
+    conversationId: string,
+    mode = "default",
+    harness = "claude-native",
+  ) {
     useChatStore.setState({
       conversationId,
-      sessionHarness: "claude-native",
+      sessionHarness: harness,
       claudePermissionMode: mode,
     });
     renderWithTooltips(<Composer {...composerProps({ showClaudePermissionMode: true })} />);
@@ -3049,11 +3072,90 @@ describe("Composer permission-mode shortcut", () => {
     const input = renderClaudeSession("cycle-refused");
 
     pressShiftTab(input);
-    expect(await screen.findByText("Could not switch to auto mode")).toBeInTheDocument();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith(genericFailure));
+    expect(screen.queryByText(rawFailure)).toBeNull();
     await settled();
     pressShiftTab(input);
     await waitFor(() => expect(chip()).toHaveTextContent("Accept edits"));
     expect(setMode.mock.calls.map(([mode]) => mode)).toEqual(["auto", "acceptEdits"]);
+  });
+
+  it.each([
+    ["picker", "claude"],
+    ["shortcut", "claude-native"],
+  ])(
+    "keeps the confirmed mode and offers a manual retry after a public conflict from the %s (%s)",
+    async (source, harness) => {
+      let finish!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      const setMode = spyComposerAction("setClaudePermissionMode")
+        .mockImplementationOnce(async () => {
+          useChatStore.setState({ claudePermissionMode: "auto" });
+          await pending;
+          useChatStore.setState({ claudePermissionMode: "default" });
+          throw await apiErrorFromResponse(
+            Response.json(
+              {
+                error: {
+                  code: "conflict",
+                  message:
+                    "Claude is waiting for an answer. Answer the prompt, then try changing permission mode again.",
+                },
+              },
+              { status: 409 },
+            ),
+          );
+        })
+        .mockImplementation(async (mode) => {
+          useChatStore.setState({ claudePermissionMode: mode });
+        });
+      const input = renderClaudeSession("cycle-prompt-conflict", "default", harness);
+      if (source === "picker") {
+        fireEvent.keyDown(chip(), { key: "ArrowDown" });
+        fireEvent.click(screen.getByTestId("composer-permission-option-auto"));
+      } else {
+        pressShiftTab(input);
+      }
+
+      expect(chip()).toBeDisabled();
+      expect(chip()).toHaveTextContent("Manual");
+      await act(async () => finish());
+      await settled();
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+        "Check Claude for a pending prompt, then try again.",
+      );
+      expect(chip()).toHaveTextContent("Manual");
+      expect(screen.queryByText(/Claude is waiting for an answer/)).toBeNull();
+      expect(setMode).toHaveBeenCalledExactlyOnceWith("auto");
+      pressShiftTab(input);
+      await waitFor(() => expect(chip()).toHaveTextContent("Auto"));
+      expect(setMode.mock.calls.map(([mode]) => mode)).toEqual(["auto", "auto"]);
+    },
+  );
+
+  it("ignores a permission failure from the previous session", async () => {
+    let reject!: (error: Error) => void;
+    const setMode = spyComposerAction("setClaudePermissionMode").mockImplementation(
+      () =>
+        new Promise<void>((_, fail) => {
+          reject = fail;
+        }),
+    );
+    const input = renderClaudeSession("previous-permission-session");
+    pressShiftTab(input);
+    expect(setMode).toHaveBeenCalledExactlyOnceWith("auto");
+    act(() =>
+      useChatStore.setState({
+        conversationId: "current-permission-session",
+        claudePermissionMode: "plan",
+      }),
+    );
+    await act(async () => reject(new ApiError(rawFailure, 503, "runner_unavailable")));
+    expect(chip()).toHaveTextContent("Plan");
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(screen.queryByText(rawFailure)).toBeNull();
   });
 
   it("moves past a mode the server confirmed as a different one", async () => {
@@ -3076,7 +3178,7 @@ describe("Composer permission-mode shortcut", () => {
     const input = renderClaudeSession("cycle-next-lap");
 
     pressShiftTab(input);
-    expect(await screen.findByText("Failed to fetch")).toBeInTheDocument();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith(genericFailure));
     const step = async (label: string) => {
       await settled();
       pressShiftTab(input);
@@ -3105,7 +3207,7 @@ describe("Composer permission-mode shortcut", () => {
     };
 
     pressShiftTab(input);
-    await screen.findByText("Could not switch to auto mode");
+    await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith(genericFailure));
     await settled();
     await pick("plan");
     await pick("default");
@@ -3155,7 +3257,7 @@ describe("Composer permission-mode shortcut", () => {
     renderWithTooltips(<Composer {...composerProps({ showCodexApprovalMode: true })} />);
 
     pressShiftTab(textarea());
-    await screen.findByText("Runner refused");
+    await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith(genericFailure));
     await settled();
     expect(pressShiftTab(textarea())).toBe(false);
     await waitFor(() => expect(chip()).toHaveTextContent("Full Access"));
@@ -4829,6 +4931,48 @@ describe("Composer pending elicitation", () => {
     expect(steer).not.toHaveBeenCalled();
     useChatStore.setState({ queuedMessages: [] });
   });
+
+  it.each(["approval card", "terminal prompt"])(
+    "blocks permission changes from an open picker and Shift+Tab with a pending %s",
+    async (prompt) => {
+      useChatStore.setState({
+        sessionHarness: "claude-native",
+        claudePermissionMode: "default",
+        blockedOn: null,
+        blocks: [],
+      });
+      onTestFinished(() => useChatStore.setState({ blockedOn: null }));
+      const setMode = spyComposerAction("setClaudePermissionMode").mockResolvedValue(undefined);
+      renderWithTooltips(<Composer {...composerProps({ showClaudePermissionMode: true })} />);
+      const chip = () => screen.getByTestId("composer-permission-chip");
+      const input = textarea();
+      fireEvent.keyDown(chip(), { key: "ArrowDown" });
+      expect(screen.getByTestId("composer-permission-option-auto")).toBeVisible();
+
+      await act(async () =>
+        useChatStore.setState(
+          prompt === "approval card"
+            ? { blocks: [elicitationBlock()] }
+            : { blockedOn: "permission prompt" },
+        ),
+      );
+      expect(chip()).toBeDisabled();
+      expect(chip()).toHaveTextContent("Manual");
+      const auto = screen.queryByTestId("composer-permission-option-auto");
+      if (auto) {
+        expect(auto).toHaveAttribute("aria-disabled", "true");
+        fireEvent.click(auto);
+      }
+      fireEvent.keyDown(input, { key: "Tab", shiftKey: true });
+      expect(setMode).not.toHaveBeenCalled();
+
+      await act(async () => useChatStore.setState({ blocks: [], blockedOn: null }));
+      expect(chip()).toBeEnabled();
+      expect(setMode).not.toHaveBeenCalled();
+      fireEvent.keyDown(input, { key: "Tab", shiftKey: true });
+      await waitFor(() => expect(setMode).toHaveBeenCalledExactlyOnceWith("auto"));
+    },
+  );
 
   it("keeps the interrupt button live while an elicitation is pending", () => {
     // Cancelling the turn is the other legitimate way out of a parked
@@ -8427,7 +8571,9 @@ describe("saved sandbox inference policy", () => {
       await openSessionModels();
       const models = within(screen.getByTestId("composer-agent-models"));
       expect(models.getByRole("status")).toHaveTextContent(
-        error ?? "No usable models are available for this session.",
+        error
+          ? "Couldn’t load session models. Check this harness’s configuration in Settings."
+          : "No usable models are available for this session.",
       );
       expect(screen.queryByRole("menuitem", { name: "Use default model" })).toBeNull();
       expect(screen.queryByRole("menuitemcheckbox", { name: "Default" })).toBeNull();

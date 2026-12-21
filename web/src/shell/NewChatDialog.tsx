@@ -69,6 +69,7 @@ import {
 } from "@/components/composer/ChatComposer";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  CheckIcon,
   MonitorCloudIcon,
   MonitorOffIcon,
   CircleHelpIcon,
@@ -86,6 +87,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { MenuItem } from "@/components/ui/menu-item";
 import { iconForAgent } from "@/components/AgentCard";
 import claudeCodeLogo from "@/assets/claude-code-logo.svg";
 import { showToast } from "@/components/ui/toast";
@@ -102,14 +104,11 @@ import {
 } from "@/components/HarnessConfigControls";
 import { ProjectLandingIcon } from "@/components/ProjectIconPicker";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuCheckboxItem,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
   authenticatedFetch,
@@ -173,7 +172,10 @@ import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
 import { useModelPickerHotkey } from "@/hooks/useModelPickerHotkey";
 import { renderTextWithInlineCode } from "./CliCommandBlock";
 import { createWorktreeBranchName, isHostAbsolutePath, isNavigablePath } from "./WorkspacePicker";
-import { WorkspaceSelectionDialog } from "./WorkspaceSelectionDialog";
+import {
+  WORKSPACE_HOST_ROW_CLASS_NAME,
+  WorkspaceSelectionDialog,
+} from "./WorkspaceSelectionDialog";
 import { WorkspaceSelector } from "./WorkspaceSelector";
 import { worktreeDisplayName } from "./WorktreeRadioRow";
 import {
@@ -434,45 +436,6 @@ export function resolveThisMachineHostId(
 ): string | null {
   if (desktopHostId !== null) return desktopHostId;
   return serverIsLocal && onlineHostIds.length === 1 ? onlineHostIds[0] : null;
-}
-
-function HostOption({
-  host,
-  displayName = host.name,
-  action,
-  cloud = false,
-}: {
-  host: Host;
-  displayName?: string;
-  action?: ReactNode;
-  cloud?: boolean;
-}) {
-  const isOnline = host.status === "online";
-  return (
-    <span className="flex w-full min-w-0 items-center gap-1">
-      <span className="flex size-4 shrink-0 items-center justify-center">
-        {cloud ? (
-          <MonitorCloudIcon className="size-3.5 text-muted-foreground" />
-        ) : (
-          <span
-            aria-hidden
-            className={cn(
-              "size-2 rounded-full",
-              isOnline ? "bg-success" : "border-[1.5px] border-muted-foreground",
-            )}
-          />
-        )}
-      </span>
-      <span className="min-w-0 flex-1 truncate">
-        {displayName}
-        {displayName !== host.name && (
-          <span className="text-xs text-muted-foreground"> • {host.name}</span>
-        )}
-      </span>
-      {action}
-      <span className="sr-only">{host.status}</span>
-    </span>
-  );
 }
 
 function ConnectingText({ className }: { className?: string }) {
@@ -2599,16 +2562,11 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   // Applied (or given up) once, after the first prefill; later resets use the usual defaults.
   const onboardingHostSettled = useRef(false);
   const [connectingThisMachine, setConnectingThisMachine] = useState(false);
-  const [, setHostMenuOpen] = useState(false);
   // Error surfaced when "Run on this machine" fails (sign-in needed, enrollment
   // declined, server unreachable). Rendered in the composer body with a retry,
   // so the failure isn't silently swallowed and the user isn't stranded on the
   // "No hosts" state.
   const [connectError, setConnectError] = useState<string | null>(null);
-  // Defer the connect until the dropdown has actually closed (set on select,
-  // consumed in the menu's onOpenChange) — connecting while the menu is open
-  // looks janky. A ref so the close handler sees it synchronously.
-  const pendingConnectRef = useRef(false);
   // Sandbox repository inputs — composed into the managed create's
   // `workspace` string (`<url>[#<branch>]`); both blank = empty
   // server-created workspace.
@@ -2800,7 +2758,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   const [createError, setCreateError] = useState<string | null>(
     restoredDraft?.startupError ?? null,
   );
-  const [offlineHostLimit, setOfflineHostLimit] = useState(0);
   // Keep the original setup target while the composer's host data refreshes.
   const [setupTarget, setSetupTarget] = useState<{
     agentName: string | undefined;
@@ -2931,7 +2888,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
 
   const allHosts = hosts ?? [];
   const onlineHosts = allHosts.filter((h) => h.status === "online");
-  const offlineHosts = allHosts.filter((h) => h.status === "offline");
 
   // Identify this machine exactly through Electron. A standalone browser cannot
   // read local host config, so a loopback server with exactly one online host
@@ -6360,239 +6316,102 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     ? `Start a new session in ${selectedProject}`
     : "Describe a task to start a new session…";
 
-  const isCloudHostEntry = (host: Host) =>
-    !!host.sandbox_provider || host.name.toLowerCase().includes("cloud");
-  const isReconnectRow = (host: Host) =>
-    host.status === "offline" && host.host_id === thisMachineHostId && canConnectThisMachine;
-  // Keep the selected host and this machine's reconnect action above the fold.
-  const listedHosts = [
-    ...onlineHosts,
-    ...offlineHosts.filter((host) => host.host_id === selectedHostId || isReconnectRow(host)),
-  ];
-  // Preserve /v1/hosts order: most recently updated first.
-  const otherOfflineHosts = offlineHosts.filter(
-    (host) => host.host_id !== selectedHostId && !isReconnectRow(host),
-  );
-  const cloudHosts = listedHosts.filter(isCloudHostEntry);
-  const localHosts = listedHosts.filter((host) => !isCloudHostEntry(host));
-  const myMachines = allHosts.filter((host) => !isCloudHostEntry(host));
-  let myMachinesEmptyText: string | null = null;
-  if (myMachines.length === 0) {
-    myMachinesEmptyText = "No hosts connected yet.";
-  } else if (!myMachines.some((host) => host.status === "online")) {
-    myMachinesEmptyText = "No hosts online.";
-  }
-  const hasCloudOptions =
-    managedSandboxesEnabled || showDisabledSandboxWithDocs || cloudHosts.length > 0;
-  const renderHostMenuItem = (host: Host) => {
-    const reconnect = isReconnectRow(host);
-    return (
-      <DropdownMenuItem
-        key={host.host_id}
-        onSelect={() => {
-          if (reconnect) pendingConnectRef.current = true;
-          else {
-            selectHost(host.host_id);
-            setWorkspacePickerTrigger(null);
-          }
-        }}
-        disabled={reconnect ? connectingThisMachine : host.status !== "online"}
-        data-testid={
-          reconnect
-            ? "new-chat-landing-run-on-this-machine"
-            : `new-chat-landing-host-${host.host_id}`
-        }
-        data-active={!sandboxSelected && host.host_id === selectedHostId ? "true" : undefined}
-        title={`${host.name} — ${host.status}`}
-        className={reconnect ? "group" : undefined}
-      >
-        <HostOption
-          host={host}
-          cloud={isCloudHostEntry(host)}
-          displayName={displayNameForHost(host, thisMachineHostId, navigator.userAgent)}
-          action={
-            reconnect ? (
-              <span
-                className="inline-flex h-6 shrink-0 items-center rounded-md px-2 text-xs font-medium text-muted-foreground group-hover:text-foreground"
-                data-testid="new-chat-landing-use-this-machine"
-              >
-                {connectingThisMachine ? <ConnectingText /> : "Use this machine"}
-              </span>
-            ) : undefined
-          }
-        />
-      </DropdownMenuItem>
-    );
+  const useThisMachine = () => {
+    setWorkspacePickerTrigger(null);
+    void connectThisMachine();
   };
-
-  const workspaceHostActions = (
-    <DropdownMenu
-      onOpenChange={(open) => {
-        setHostMenuOpen(open);
-        if (!open) setOfflineHostLimit(0);
-        // Run a requested "connect this machine" only once the menu
-        // has closed.
-        if (!open && pendingConnectRef.current) {
-          pendingConnectRef.current = false;
-          void connectThisMachine();
-        }
-      }}
+  const thisMachineAction = (
+    <span
+      className="shrink-0 text-xs font-medium text-muted-foreground"
+      data-testid="new-chat-landing-use-this-machine"
     >
-      <DropdownMenuTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          className="mt-3 min-h-11 w-full justify-start text-xs text-muted-foreground"
-          data-testid="new-chat-landing-host-chip"
-        >
-          <PlusIcon className="size-4" /> More host options
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="start"
-        sideOffset={6}
-        className="composer-host-menu min-w-[220px] max-w-[min(360px,calc(100vw-24px))]"
-        data-testid="new-chat-landing-host-menu"
-      >
-        {hasCloudOptions && (
-          <div className="px-2 py-1 text-xs leading-[18px] text-muted-foreground/75">Cloud</div>
-        )}
-        {/* Server-provisioned sandbox — only advertised when
-                    /v1/info reports managed_sandboxes_enabled. Pinned
-                    first, above the connected-host list. */}
-        {(managedSandboxesEnabled || showDisabledSandboxWithDocs) &&
-          (managedSandboxesEnabled ? (
-            sandboxProviderRows.map((provider, index) => (
-              <DropdownMenuItem
+      {connectingThisMachine ? <ConnectingText /> : "Use this machine"}
+    </span>
+  );
+
+  const hasWorkspaceHostActions =
+    managedSandboxesEnabled || showDisabledSandboxWithDocs || showConnectThisMachine;
+  const renderWorkspaceHostActions = (draftHostId: string | null) => (
+    <>
+      {managedSandboxesEnabled
+        ? sandboxProviderRows.map((provider, index) => {
+            const selected =
+              draftHostId === null && sandboxSelected && sandboxProvider === provider;
+            return (
+              <MenuItem
+                asChild
                 key={provider ?? "default"}
-                onSelect={() => {
-                  selectSandbox(provider);
-                  setWorkspacePickerTrigger(null);
-                }}
-                // First row keeps the original testid; later
-                // rows get a scoped one.
-                data-testid={
-                  index === 0
-                    ? "new-chat-landing-sandbox-option"
-                    : `new-chat-landing-sandbox-option-${provider}`
-                }
-                data-active={sandboxSelected && sandboxProvider === provider ? "true" : undefined}
-                className="text-sm data-[active=true]:bg-muted dark:data-[active=true]:bg-muted/50"
+                density="none"
+                active={selected}
+                className={cn(
+                  WORKSPACE_HOST_ROW_CLASS_NAME,
+                  selected && "bg-[var(--workspace-selected)] hover:bg-[var(--workspace-selected)]",
+                )}
               >
-                <span className="flex items-center gap-1">
-                  <span className="flex size-4 shrink-0 items-center justify-center">
-                    <MonitorCloudIcon className="size-3.5 text-muted-foreground" />
-                  </span>
-                  <span className="text-sm">{sandboxOptionLabel(provider)}</span>
-                </span>
-              </DropdownMenuItem>
-            ))
-          ) : (
-            <DropdownMenuItem
+                <button
+                  type="button"
+                  className="w-full text-left"
+                  aria-pressed={selected}
+                  data-active={selected ? "true" : undefined}
+                  data-testid={
+                    index === 0
+                      ? "new-chat-landing-sandbox-option"
+                      : `new-chat-landing-sandbox-option-${provider}`
+                  }
+                  onClick={() => {
+                    selectSandbox(provider);
+                    setWorkspacePickerTrigger(null);
+                  }}
+                >
+                  <MonitorCloudIcon className="size-4 shrink-0" aria-hidden />
+                  <span className="min-w-0 flex-1 truncate">{sandboxOptionLabel(provider)}</span>
+                  {selected && <CheckIcon className="size-4 shrink-0 text-primary" aria-hidden />}
+                </button>
+              </MenuItem>
+            );
+          })
+        : showDisabledSandboxWithDocs && (
+            <MenuItem
+              density="none"
+              interactive={false}
+              className="density-row text-sm text-muted-foreground"
               aria-disabled="true"
-              onSelect={(e) => e.preventDefault()}
-              className="flex items-center justify-between px-2 py-1.5 text-sm text-muted-foreground opacity-60"
               data-testid="new-chat-landing-sandbox-option-disabled"
             >
-              <span className="flex items-center gap-1">
-                <span className="flex size-4 shrink-0 items-center justify-center">
-                  <MonitorCloudIcon className="size-3.5 text-muted-foreground" />
-                </span>
-                <span className="text-sm">New Sandbox</span>
-              </span>
+              <MonitorCloudIcon className="size-4 shrink-0 opacity-60" aria-hidden />
+              <span className="min-w-0 flex-1 truncate opacity-60">New Sandbox</span>
               <Tooltip>
                 <TooltipTrigger asChild>
                   <TooltipButton
                     type="button"
                     className="inline-flex size-4 items-center justify-center rounded-sm text-muted-foreground/80 hover:text-foreground"
                     aria-label="Why New Sandbox is unavailable"
-                    onClick={(e) => e.stopPropagation()}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") e.stopPropagation();
-                    }}
                   >
                     <CircleHelpIcon className="size-3.5" />
                   </TooltipButton>
                 </TooltipTrigger>
                 <TooltipContent className="max-w-64">{newSandboxTooltipContent}</TooltipContent>
               </Tooltip>
-            </DropdownMenuItem>
-          ))}
-        {cloudHosts.map(renderHostMenuItem)}
-        {hasCloudOptions && <DropdownMenuSeparator />}
-        <div className="px-2 py-1 text-xs leading-[18px] text-muted-foreground/75">My machines</div>
-        {localHosts.length === 0 && !showConnectThisMachine && myMachinesEmptyText && (
-          <div className="px-2 py-1.5 text-sm text-muted-foreground">{myMachinesEmptyText}</div>
-        )}
-        {localHosts.map(renderHostMenuItem)}
-        {/* Desktop shell, no active host and machine not listed:
-                    show the disconnected local-machine state inline. */}
-        {showConnectThisMachine && (
-          <DropdownMenuItem
-            onSelect={() => {
-              pendingConnectRef.current = true;
-            }}
+            </MenuItem>
+          )}
+      {showConnectThisMachine && (
+        <MenuItem asChild density="none" className={WORKSPACE_HOST_ROW_CLASS_NAME}>
+          <button
+            type="button"
+            onClick={useThisMachine}
             disabled={connectingThisMachine}
+            className="w-full text-left"
             data-testid="new-chat-landing-run-on-this-machine"
-            className="group gap-1 text-sm"
           >
-            <span className="flex size-4 shrink-0 items-center justify-center">
-              <span
-                aria-hidden
-                className="size-2 rounded-full border-[1.5px] border-muted-foreground"
-              />
-            </span>
-            <span className="min-w-0 flex-1 truncate text-sm">
+            <MonitorOffIcon className="size-4 shrink-0" aria-hidden />
+            <span className="min-w-0 flex-1 truncate">
               {localMachineLabel(navigator.userAgent)}
             </span>
-            <span
-              className="inline-flex h-6 shrink-0 items-center rounded-md px-2 text-xs font-medium text-muted-foreground group-hover:text-foreground"
-              data-testid="new-chat-landing-use-this-machine"
-            >
-              {connectingThisMachine ? <ConnectingText /> : "Use this machine"}
-            </span>
-          </DropdownMenuItem>
-        )}
-        {otherOfflineHosts.length > 0 && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              aria-expanded={offlineHostLimit > 0}
-              onSelect={(event) => {
-                event.preventDefault();
-                setOfflineHostLimit((limit) => (limit > 0 ? 0 : 5));
-              }}
-              className="text-muted-foreground"
-            >
-              {offlineHostLimit > 0 ? (
-                <ChevronDownIcon className="size-4" />
-              ) : (
-                <ChevronRightIcon className="size-4" />
-              )}
-              Offline hosts ({otherOfflineHosts.length})
-            </DropdownMenuItem>
-            {offlineHostLimit > 0 && (
-              <>
-                <div role="group" aria-label="Offline hosts" className="max-h-48 overflow-y-auto">
-                  {otherOfflineHosts.slice(0, offlineHostLimit).map(renderHostMenuItem)}
-                </div>
-                {offlineHostLimit < otherOfflineHosts.length && (
-                  <DropdownMenuItem
-                    onSelect={(event) => {
-                      event.preventDefault();
-                      setOfflineHostLimit((limit) => limit + 5);
-                    }}
-                    className="text-muted-foreground"
-                  >
-                    Show more ({otherOfflineHosts.length - offlineHostLimit} remaining)
-                  </DropdownMenuItem>
-                )}
-              </>
-            )}
-          </>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+            {thisMachineAction}
+          </button>
+        </MenuItem>
+      )}
+    </>
   );
 
   return (
@@ -7279,8 +7098,28 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
             initialPath={workspacePickerInitialPath}
             description="Choose a host and folder for the new session."
             hosts={allHosts}
-            hostLabel={hostLabel}
-            hostActions={workspaceHostActions}
+            hostLabel={
+              selectedHostId !== null
+                ? hostLabel
+                : allHosts.length === 0 && !hasWorkspaceHostActions
+                  ? "No hosts connected yet."
+                  : undefined
+            }
+            hostActions={hasWorkspaceHostActions ? renderWorkspaceHostActions : undefined}
+            reconnectHost={
+              canConnectThisMachine && thisMachineHostId !== null
+                ? {
+                    id: thisMachineHostId,
+                    disabled: connectingThisMachine,
+                    onClick: useThisMachine,
+                    action: (
+                      <span className="shrink-0" data-testid="new-chat-landing-run-on-this-machine">
+                        {thisMachineAction}
+                      </span>
+                    ),
+                  }
+                : undefined
+            }
             pathUnavailableReason={
               sandboxSelected
                 ? "The workspace is created when the cloud runner starts. Choose repositories in the composer."

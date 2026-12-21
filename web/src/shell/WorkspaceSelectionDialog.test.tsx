@@ -78,6 +78,31 @@ function mount(onConfirm: WorkspaceSelectionHandler = vi.fn(), extra = {}) {
   return { ...view, refresh: () => view.rerender(<Harness />) };
 }
 
+it("chooses a host once in the workspace dialog and confirms its folder explicitly", async () => {
+  const onConfirm = vi.fn();
+  mount(onConfirm);
+  const dialog = within(screen.getByRole("dialog", { name: "Select workspace" }));
+  const hosts = within(dialog.getByRole("region", { name: "Host" }));
+  const hostA = hosts.getByRole("button", { name: /Host A/ });
+  const hostB = hosts.getByRole("button", { name: /Host B/ });
+  expect(hostA).toHaveAttribute("aria-pressed", "true");
+  expect(hosts.getByRole("button", { name: /Offline host/ })).toBeDisabled();
+  expect(hosts.getAllByRole("button").at(-1)).toHaveAccessibleName("Add host…");
+
+  fireEvent.click(hostB);
+  expect(hostB).toHaveAttribute("aria-pressed", "true");
+  expect(hostA).toHaveAttribute("aria-pressed", "false");
+  fireEvent.change(dialog.getByRole("textbox", { name: "Current folder path" }), {
+    target: { value: "/home/b/child" },
+  });
+  expect(onConfirm).not.toHaveBeenCalled();
+  fireEvent.click(dialog.getByRole("button", { name: "Use workspace" }));
+  await waitFor(() =>
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith({ hostId: "b", path: "/home/b/child" }),
+  );
+  expect(screen.queryByRole("dialog", { name: "Select workspace" })).toBeNull();
+});
+
 // TRIUNE-FULL-AUDIT-8dedea6af03153
 it.skip("preselects the current host, focuses the editable path, and limits the footer to two actions", async () => {
   mount();

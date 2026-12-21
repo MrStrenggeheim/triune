@@ -3132,10 +3132,8 @@ describe("Run on this machine (desktop host enrollment)", () => {
     return chip;
   }
 
-  // Open the host chip menu and click the inline "Use this machine" action. Selecting the item
-  // arms `pendingConnectRef`; the menu closing then runs `connectThisMachine`.
   async function clickRunOnThisMachine() {
-    await openHostMenu();
+    openWorkspacePicker();
     const item = await screen.findByTestId("new-chat-landing-run-on-this-machine");
     fireEvent.click(item);
   }
@@ -3181,21 +3179,31 @@ describe("Run on this machine (desktop host enrollment)", () => {
     ]);
     renderLanding();
     await act(async () => {});
-    await openHostMenu();
-
-    const item = await screen.findByTestId("new-chat-landing-run-on-this-machine");
-    expect(item).toHaveTextContent("offline");
+    openWorkspacePicker();
+    const hosts = within(screen.getByRole("region", { name: "Host" }));
+    const item = hosts.getByTestId("workspace-selection-host-this-machine");
+    expect(item).toHaveTextContent("Offline");
     expect(item).toHaveTextContent("jackson-laptop");
-    expect(screen.getByTestId("new-chat-landing-use-this-machine")).toHaveTextContent(
+    expect(hosts.getByTestId("new-chat-landing-use-this-machine")).toHaveTextContent(
       "Use this machine",
     );
-    // The reconnect action stays outside the collapsed offline group.
-    expect(screen.queryByTestId("new-chat-landing-host-host_2")).toBeNull();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Offline hosts (1)" }));
-    expect(
-      within(screen.getByRole("group", { name: "Offline hosts" })).getAllByRole("menuitem"),
-    ).toHaveLength(1);
-    expect(screen.getAllByTestId("new-chat-landing-run-on-this-machine")).toHaveLength(1);
+    expect(hosts.getAllByRole("button", { name: /jackson-laptop/i })).toEqual([item]);
+    expect(hosts.getByRole("button", { name: /machine-2/i })).toBeDisabled();
+    expect(hosts.getAllByRole("button").at(-1)).toHaveAccessibleName("Add host…");
+    vi.mocked(controlHost).mockResolvedValue({ ok: false, error: "Could not reconnect." });
+    fireEvent.click(item);
+    await waitFor(() => expect(controlHost).toHaveBeenCalledExactlyOnceWith("start"));
+  });
+
+  it("shows the connected local machine only as an ordinary host", async () => {
+    mockHosts([{ host_id: "this-machine", name: "jackson-laptop", owner: "me", status: "online" }]);
+    renderLanding();
+    await act(async () => {});
+    openWorkspacePicker();
+    const hosts = within(screen.getByRole("region", { name: "Host" }));
+    expect(hosts.getByTestId("workspace-selection-host-this-machine")).toBeEnabled();
+    expect(hosts.queryByText("Use this machine")).toBeNull();
+    expect(controlHost).not.toHaveBeenCalled();
   });
 
   // TRIUNE-FULL-AUDIT-7aa0c42ff1a085
@@ -3217,9 +3225,9 @@ describe("Run on this machine (desktop host enrollment)", () => {
 
     const workspace = screen.getByTestId("new-chat-landing-workspace-chip");
     await waitFor(() => expect(workspace).toHaveAccessibleName(/^Select workspace: Connecting…:/));
-    fireEvent.pointerDown(screen.getByTestId("new-chat-landing-host-chip"), { button: 0 });
+    if (!screen.queryByRole("dialog", { name: "Select workspace" })) openWorkspacePicker();
     const item = await screen.findByTestId("new-chat-landing-run-on-this-machine");
-    expect(item).toHaveAttribute("data-disabled");
+    expect(item).toBeDisabled();
     expect(screen.getByTestId("new-chat-landing-use-this-machine")).toHaveTextContent(
       "Connecting…",
     );
@@ -3350,28 +3358,27 @@ describe("NewChatLandingScreen", () => {
       expect(localStorage.getItem("omnigent:last-host-choice")).toBe("host_2");
 
       openWorkspacePicker();
-      fireEvent.pointerDown(screen.getByTestId("new-chat-landing-host-chip"), { button: 0 });
-      expect(screen.getByTestId("new-chat-landing-host-host_2")).toHaveAttribute(
-        "data-active",
+      const hosts = within(screen.getByRole("region", { name: "Host" }));
+      expect(hosts.getByTestId("workspace-selection-host-host_2")).toHaveAttribute(
+        "aria-pressed",
         "true",
       );
-      // The remembered host stays visible without also appearing in the offline group.
-      expect(screen.queryByTestId("new-chat-landing-host-host_3")).toBeNull();
-      fireEvent.click(screen.getByRole("menuitem", { name: "Offline hosts (1)" }));
-      expect(
-        within(screen.getByRole("group", { name: "Offline hosts" })).getAllByRole("menuitem"),
-      ).toHaveLength(1);
-      expect(screen.getAllByTestId("new-chat-landing-host-host_2")).toHaveLength(1);
-      expect(screen.getByTestId("new-chat-landing-host-host_1")).not.toHaveAttribute(
-        "aria-disabled",
-      );
-      fireEvent.click(screen.getByTestId("new-chat-landing-host-host_1"));
+      expect(hosts.getByTestId("workspace-selection-host-host_3")).toBeDisabled();
+      const onlineHost = hosts.getByTestId("workspace-selection-host-host_1");
+      expect(onlineHost).toBeEnabled();
+      fireEvent.click(onlineHost);
+      expect(onlineHost).toHaveAttribute("aria-pressed", "true");
+      expect(localStorage.getItem("omnigent:last-host-choice")).toBe("host_2");
+      fireEvent.change(screen.getByRole("textbox", { name: "Current folder path" }), {
+        target: { value: "/Users/corey/repo" },
+      });
+      await applyWorkspacePicker();
       await waitFor(() => expect(screen.getByTestId("new-chat-landing-submit")).toBeEnabled());
       expect(localStorage.getItem("omnigent:last-host-choice")).toBe("host_1");
     },
   );
 
-  it("keeps offline hosts collapsed and reveals them five at a time", async () => {
+  it("lists connected and offline hosts once with Add host last", () => {
     mockHosts([
       host("online", 1),
       // API recency order deliberately differs from name/id order.
@@ -3380,45 +3387,15 @@ describe("NewChatLandingScreen", () => {
     renderLanding();
 
     openWorkspacePicker();
-    const chip = screen.getByTestId("new-chat-landing-host-chip");
-    fireEvent.pointerDown(chip, { button: 0 });
-    const toggle = screen.getByRole("menuitem", { name: "Offline hosts (12)" });
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByTestId("new-chat-landing-host-host_2")).toBeNull();
-
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    const offline = screen.getByRole("group", { name: "Offline hosts" });
-    expect(within(offline).getAllByRole("menuitem")).toHaveLength(5);
-    expect(
-      within(offline)
-        .getAllByRole("menuitem")
-        .map((row) => row.getAttribute("data-testid")),
-    ).toEqual([4, 2, 8, 3, 6].map((i) => `new-chat-landing-host-host_${i}`));
-    expect(screen.getByTestId("new-chat-landing-host-host_2")).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
-    expect(screen.queryByTestId("new-chat-landing-host-host_7")).toBeNull();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Show more (7 remaining)" }));
-    expect(within(offline).getAllByRole("menuitem")).toHaveLength(10);
-    fireEvent.click(screen.getByRole("menuitem", { name: "Show more (2 remaining)" }));
-    expect(within(offline).getAllByRole("menuitem")).toHaveLength(12);
-    expect(screen.queryByRole("menuitem", { name: /Show more/ })).toBeNull();
-
-    fireEvent.click(toggle);
-    expect(screen.queryByRole("group", { name: "Offline hosts" })).toBeNull();
-    fireEvent.click(toggle);
-    expect(
-      within(screen.getByRole("group", { name: "Offline hosts" })).getAllByRole("menuitem"),
-    ).toHaveLength(5);
-    fireEvent.click(screen.getByTestId("new-chat-landing-host-host_1"));
-    openWorkspacePicker();
-    fireEvent.pointerDown(screen.getByTestId("new-chat-landing-host-chip"), { button: 0 });
-    expect(screen.getByRole("menuitem", { name: "Offline hosts (12)" })).toHaveAttribute(
-      "aria-expanded",
-      "false",
-    );
+    const hosts = within(screen.getByRole("region", { name: "Host" }));
+    expect(hosts.getByTestId("workspace-selection-host-host_1")).toBeEnabled();
+    for (const id of [4, 2, 8, 3, 6, 7, 5, 10, 9, 12, 13, 11]) {
+      expect(hosts.getByTestId(`workspace-selection-host-host_${id}`)).toBeDisabled();
+    }
+    expect(hosts.queryByText(/More host options|My machines|^Cloud$/i)).toBeNull();
+    expect(hosts.queryByText("Use this machine")).toBeNull();
+    expect(hosts.queryByRole("button", { name: "New Sandbox" })).toBeNull();
+    expect(hosts.getAllByRole("button").at(-1)).toHaveAccessibleName("Add host…");
   });
 
   // TRIUNE-FULL-AUDIT-899b67a55a01f0
@@ -7195,13 +7172,12 @@ describe("NewChatLandingScreen", () => {
       docsLinks: { newSandbox: "Managed sandboxes are disabled in this workspace." },
     });
     renderLanding();
-    fireEvent.click(screen.getByTestId("new-chat-landing-workspace-chip"));
-    fireEvent.pointerDown(screen.getByTestId("new-chat-landing-host-chip"), { button: 0 });
-    const disabledRow = screen.getByTestId("new-chat-landing-sandbox-option-disabled");
-    expect(disabledRow).toBeTruthy();
+    openWorkspacePicker();
+    const hosts = within(screen.getByRole("region", { name: "Host" }));
+    expect(hosts.getByTestId("new-chat-landing-sandbox-option-disabled")).toBeVisible();
     // Disabled helper row replaces the clickable sandbox option.
-    expect(screen.queryByTestId("new-chat-landing-sandbox-option")).toBeNull();
-    fireEvent.focus(screen.getByLabelText("Why New Sandbox is unavailable"));
+    expect(hosts.queryByTestId("new-chat-landing-sandbox-option")).toBeNull();
+    await userEvent.hover(hosts.getByRole("button", { name: "Why New Sandbox is unavailable" }));
     await waitFor(() =>
       expect(
         screen.getAllByText("Managed sandboxes are disabled in this workspace.").length,
@@ -7270,17 +7246,17 @@ describe("NewChatLandingScreen", () => {
       ).toContain("New Sandbox"),
     );
     openWorkspacePicker();
-    fireEvent.pointerDown(screen.getByTestId("new-chat-landing-host-chip"), { button: 0 });
-    // The sandbox option is pinned FIRST in the menu, above the host list —
-    // DOCUMENT_POSITION_FOLLOWING means the host item comes after it.
-    const sandboxOption = screen.getByTestId("new-chat-landing-sandbox-option");
-    const hostItem = screen.getByTestId("new-chat-landing-host-host_1");
-    expect(
-      sandboxOption.compareDocumentPosition(hostItem) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    const hosts = within(screen.getByRole("region", { name: "Host" }));
+    expect(hosts.getByRole("button", { name: "New Sandbox" })).toBeVisible();
+    const hostItem = hosts.getByTestId("workspace-selection-host-host_1");
     // Picking the host restores the workspace flow (file-browser chip,
     // worktree chip) — the sandbox default doesn't wedge the normal path.
     fireEvent.click(hostItem);
+    expect(hostItem).toHaveAttribute("aria-pressed", "true");
+    fireEvent.change(screen.getByRole("textbox", { name: "Current folder path" }), {
+      target: { value: "/Users/corey/repo" },
+    });
+    await applyWorkspacePicker();
     await waitFor(() =>
       expect(
         screen.getByTestId("new-chat-landing-workspace-chip").getAttribute("aria-label"),
@@ -7292,7 +7268,6 @@ describe("NewChatLandingScreen", () => {
     // And back: selecting the sandbox clears the host pick and swaps the
     // chips again. The auto-select effect must not override this either.
     openWorkspacePicker();
-    fireEvent.pointerDown(screen.getByTestId("new-chat-landing-host-chip"), { button: 0 });
     fireEvent.click(screen.getByTestId("new-chat-landing-sandbox-option"));
     await waitFor(() =>
       expect(
@@ -7389,7 +7364,6 @@ describe("NewChatLandingScreen", () => {
     );
     renderLanding({ managed_sandboxes_enabled: true });
     openWorkspacePicker();
-    fireEvent.pointerDown(screen.getByTestId("new-chat-landing-host-chip"), { button: 0 });
     fireEvent.click(screen.getByTestId("new-chat-landing-sandbox-option"));
     fireEvent.change(screen.getByTestId("new-chat-landing-input"), {
       target: { value: "audit the repo" },
@@ -7623,7 +7597,6 @@ describe("NewChatLandingScreen", () => {
     } as unknown as Response);
     renderLanding({ managed_sandboxes_enabled: true });
     openWorkspacePicker();
-    fireEvent.pointerDown(screen.getByTestId("new-chat-landing-host-chip"), { button: 0 });
     fireEvent.click(screen.getByTestId("new-chat-landing-sandbox-option"));
     fireEvent.change(screen.getByTestId("new-chat-landing-input"), {
       target: { value: "audit the repo" },
@@ -7680,7 +7653,6 @@ describe("NewChatLandingScreen", () => {
       sandbox_provider_capabilities: { agent_sandbox: { multi_repo: true } },
     });
     openWorkspacePicker();
-    fireEvent.pointerDown(screen.getByTestId("new-chat-landing-host-chip"), { button: 0 });
     fireEvent.click(screen.getByTestId("new-chat-landing-sandbox-option"));
     // Sandbox repositories are configured alongside the workspace selector.
     fireEvent.click(screen.getByTestId("new-chat-landing-repo-chip"));
@@ -7770,7 +7742,6 @@ describe("NewChatLandingScreen", () => {
     // (unmount parks the selections in the module-scoped landing draft).
     renderLanding({ managed_sandboxes_enabled: true }, "/?project=Alpha");
     openWorkspacePicker();
-    fireEvent.pointerDown(screen.getByTestId("new-chat-landing-host-chip"), { button: 0 });
     fireEvent.click(screen.getByTestId("new-chat-landing-sandbox-option"));
     fireEvent.click(screen.getByTestId("new-chat-landing-repo-chip"));
     fireEvent.change(screen.getByTestId("new-chat-landing-repo-input"), {
@@ -7813,7 +7784,6 @@ describe("NewChatLandingScreen", () => {
       sandbox_providers: ["modal", "e2b"],
     });
     openWorkspacePicker();
-    fireEvent.pointerDown(screen.getByTestId("new-chat-landing-host-chip"), { button: 0 });
     fireEvent.click(screen.getByTestId("new-chat-landing-sandbox-option-e2b"));
     fireEvent.change(screen.getByTestId("new-chat-landing-input"), {
       target: { value: "audit the repo" },

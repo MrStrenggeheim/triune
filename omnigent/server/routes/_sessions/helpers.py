@@ -4912,11 +4912,7 @@ def _require_collaboration_mode_forward(
         )
 
 
-def _require_permission_mode_forward(
-    session_id: str,
-    mode: str,
-    runner_result: _RunnerForwardResult | None,
-) -> str:
+def _require_permission_mode_forward(mode: str, runner_result: _RunnerForwardResult | None) -> str:
     """
     Fail when a live claude-native permission-mode switch wasn't applied.
 
@@ -4925,8 +4921,6 @@ def _require_permission_mode_forward(
     prompts on every edit. Returns the mode the runner actually reached, so
     the caller stores what the pane shows rather than what was asked for.
 
-    :param session_id: Session/conversation identifier, e.g.
-        ``"conv_abc123"``.
     :param mode: Requested permission mode, e.g. ``"auto"``.
     :param runner_result: HTTP result returned by the runner, or ``None``
         when no runner could be reached.
@@ -4937,23 +4931,29 @@ def _require_permission_mode_forward(
     """
     if runner_result is None:
         raise OmnigentError(
-            f"Could not switch to {mode} mode: no live Claude runner is available "
-            f"for session {session_id!r}. Reconnect the session and try again.",
+            f"Could not confirm the switch to {mode} mode. "
+            "Reconnect the session and check Claude's current mode before trying again.",
             code=ErrorCode.RUNNER_UNAVAILABLE,
         )
     if not 200 <= runner_result.status_code < 300:
-        # The runner's body carries why the cycle failed (e.g. the mode
-        # isn't in this session's cycle); surface it so the UI banner
-        # explains the failure instead of showing a bare status code.
-        detail = ""
-        try:
-            payload = json.loads(runner_result.body)
-        except (TypeError, ValueError):
-            payload = None
-        if isinstance(payload, dict) and isinstance(payload.get("detail"), str):
-            detail = f" {payload['detail']}"
+        if runner_result.status_code == 409:
+            try:
+                payload = json.loads(runner_result.body)
+            except (TypeError, ValueError):
+                payload = None
+            if (
+                isinstance(payload, dict)
+                and payload.get("error") == "claude_native_permission_mode_blocked"
+            ):
+                raise OmnigentError(
+                    "Claude is waiting for an answer. Answer the prompt, then try changing "
+                    "permission mode again.",
+                    code=ErrorCode.CONFLICT,
+                )
+        # The forward already logs the runner's response for diagnosis.
         raise OmnigentError(
-            f"Could not switch to {mode} mode for session {session_id!r}.{detail}",
+            f"Could not confirm the switch to {mode} mode. "
+            "Check Claude's current mode in the terminal before trying again.",
             code=ErrorCode.RUNNER_UNAVAILABLE,
         )
     try:

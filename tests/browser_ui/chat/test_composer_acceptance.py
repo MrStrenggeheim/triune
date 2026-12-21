@@ -365,6 +365,83 @@ def test_pr_context_and_background_tasks_stay_inside_composer(
     expect(bar.get_by_test_id("background-task-pill")).to_have_count(0)
 
 
+@pytest.mark.parametrize("status", [503, 409], ids=["legacy-runner-error", "pending-prompt"])
+def test_claude_permission_failure_uses_safe_transient_notification(
+    page: Page, chat_session_contract: ChatSessionContract, status: int, output_path: str
+) -> None:
+    chat = chat_session_contract
+    model = "system.ai.claude-sonnet-5"
+    mode_label = "omnigent.claude_native.permission_mode"
+    labels = {"omnigent.wrapper": "claude-code-native-ui", mode_label: "default"}
+    chat.set_catalog(
+        harness="claude-native",
+        selected_model=model,
+        models=[{"id": model, "model": model, "displayName": "Sonnet 5"}],
+    )
+    chat.update_session(labels=labels)
+
+    log_path = "/tmp/synthetic-runner/private-mode-switch.log"
+    internal_id = "synthetic-runner-session-id"
+    if status == 409:
+        wire_code = "conflict"
+        wire_message = (
+            "Claude is waiting for an answer. Answer the prompt, then try changing "
+            "permission mode again."
+        )
+        notification = "Check Claude for a pending prompt, then try again."
+    else:
+        wire_code = "runner_unavailable"
+        wire_message = (
+            f"Could not switch to auto mode for session '{internal_id}'. "
+            f"Request failed on the runner; see the runner log for details: {log_path}"
+        )
+        notification = "Couldn’t change permission mode. Try again."
+    patch_attempts: list[dict[str, str]] = []
+
+    def switch_mode(route: Route) -> None:
+        if route.request.method != "PATCH":
+            route.fallback()
+            return
+        patch_attempts.append(route.request.post_data_json)
+        if len(patch_attempts) == 1:
+            route.fulfill(
+                status=status,
+                json={"error": {"code": wire_code, "message": wire_message}},
+            )
+            return
+        chat.update_session(labels={**labels, mode_label: "auto"})
+        route.fallback()
+
+    page.route(f"**/v1/sessions/{chat.session_id}", switch_mode)
+    page.goto(chat.url)
+    permission = page.get_by_test_id("composer-permission-chip")
+    auto = page.get_by_test_id("composer-permission-option-auto")
+    expect(permission).to_contain_text("Manual")
+    permission.click()
+    auto.click()
+
+    notifications = page.get_by_role("region", name="Notifications", exact=True)
+    notice = notifications.get_by_text(notification, exact=True)
+    expect(notice).to_be_visible()
+    expect(permission).to_contain_text("Manual")
+    expect(permission).to_be_enabled()
+    for technical_detail in (log_path, internal_id, "see the runner log"):
+        expect(page.get_by_text(technical_detail, exact=False)).to_have_count(0)
+    expect(
+        page.locator("[data-composer-card]").get_by_text(notification, exact=True)
+    ).to_have_count(0)
+    page.screenshot(path=Path(output_path) / "safe-notification.png", animations="disabled")
+    expect(notice).to_be_hidden(timeout=15_000)
+
+    permission.click()
+    auto.click()
+    expect(permission).to_contain_text("Auto")
+    expect(permission).to_be_enabled()
+    expect(notice).to_be_hidden()
+    assert patch_attempts == [{"permission_mode": "auto"}] * 2
+    page.screenshot(path=Path(output_path) / "recovered-auto.png", animations="disabled")
+
+
 @pytest.mark.parametrize("width", [390, 768, 1440, 3200])
 def test_long_model_and_permission_remain_single_row(
     page: Page, chat_session_contract: ChatSessionContract, tmp_path: Path, width: int

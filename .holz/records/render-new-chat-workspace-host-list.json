@@ -1,0 +1,13 @@
+{
+  "id": "render-new-chat-workspace-host-list",
+  "type": "scenario",
+  "title": "Choose a host and confirm its workspace in the new-chat picker",
+  "body": "Use the synthetic desktop and phone launches in the account profiles journey. Check one host list with direct host rows and Add host… at the bottom. Choose a host and verify that folder confirmation remains explicit. For rendered review, use separately eligible sandbox and desktop local-machine fixtures to check that New Sandbox and Use this machine, including reconnect, are direct actions in the same list. Check the same list with those actions unavailable.",
+  "files": [
+    "web/src/shell/NewChatDialog.tsx",
+    "web/src/shell/WorkspaceSelectionDialog.tsx",
+    "tests/browser_ui/chat/test_account_profiles.py"
+  ],
+  "command": ["heavy-job", "--", ".venv/bin/python", "-m", "pytest", "-q", "-p", "no:rerunfailures", "--browser-ui-skip-build", "tests/browser_ui/chat/test_account_profiles.py::test_launch_bindings_and_usage_switch_are_independent_per_session"],
+  "links": ["triune-workspace-utilities"]
+}

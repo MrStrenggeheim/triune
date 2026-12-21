@@ -48,6 +48,10 @@ from omnigent.runner.transports.ws_tunnel.frames import (
 )
 from tests._helpers.async_thread import run_in_fresh_loop as _run_in_fresh_loop
 from tests.e2e_ui.conftest import _BUILD_OUTPUT, _REPO_ROOT, _find_free_port
+from tests.e2e_ui.start_session.helpers import (
+    commit_landing_workspace_picker,
+    open_landing_workspace_picker,
+)
 
 _HOST_NAME = "old-host-0-6-0-e2e"
 _HARNESS = "claude-native"
@@ -288,11 +292,12 @@ async def _drive_setup_dialog_save(base_url: str) -> None:
             )
 
             # Select the fake v0.6.0 host explicitly.
-            await page.get_by_test_id("new-chat-landing-host-chip").click()
-            await page.get_by_test_id(f"new-chat-landing-host-{host_id}").click(timeout=15_000)
-            # Let the dropdown's exit animation unmount before the next popover
-            # (same Radix timing artifact test_windows_workspace_picker.py notes).
-            await expect(page.locator('[data-slot="dropdown-menu-content"]')).to_have_count(0)
+            await open_landing_workspace_picker(page)
+            await page.get_by_test_id(f"workspace-selection-host-{host_id}").click()
+            path = page.get_by_test_id("workspace-picker-path-input")
+            await path.fill("/tmp")
+            await path.press("Enter")
+            await commit_landing_workspace_picker(page)
 
             # Use the default Claude agent's "Set up" affordance directly: the agent
             # picker's model list never resolves on a v0.6.0 host (host.model_options

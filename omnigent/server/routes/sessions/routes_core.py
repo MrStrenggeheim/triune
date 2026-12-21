@@ -4551,7 +4551,6 @@ def register_core_routes(
             # Raises unless the runner confirms the switch, so the label can
             # never claim a mode Claude isn't in. Stores the mode it reached.
             _confirmed_permission_mode = _require_permission_mode_forward(
-                session_id,
                 requested_permission_mode,
                 _mode_result,
             )

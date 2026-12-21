@@ -342,7 +342,7 @@ async def _open_picker_at_windows_home(page: Any, base_url: str, host_id: str) -
     """Open the landing composer's workspace picker on the Windows host.
 
     Navigates to the landing screen, selects the fake Windows host from
-    the host chip's dropdown, opens the picker, and waits for the home
+    the workspace dialog and waits for the host's home
     listing (the entries under ``C:\\Users\\alice``) to render.
 
     :param page: The Playwright page.
@@ -351,20 +351,8 @@ async def _open_picker_at_windows_home(page: Any, base_url: str, host_id: str) -
     """
     await page.goto(f"{base_url}/")
     await page.get_by_test_id("new-chat-landing-input").wait_for(state="visible", timeout=30_000)
-    # Pick the fake Windows host explicitly. (When it's the only online host
-    # on this local server the SPA labels it "This machine", so the chip text
-    # can't be asserted by name — the picker's home listing below is the
-    # signal that the right host is selected.)
-    await page.get_by_test_id("new-chat-landing-host-chip").click()
-    await page.get_by_test_id(f"new-chat-landing-host-{host_id}").click(timeout=15_000)
-    # Let the host dropdown finish its exit animation and unmount before
-    # opening the picker. Opening the popover while the dropdown's exit is
-    # still in flight leaves the dropdown mounted; its deferred unmount
-    # auto-focuses the host chip, and that focus-outside closes the
-    # workspace popover mid-test — a Radix timing artifact of clicking
-    # faster than any human, not the behavior under test.
-    await expect(page.locator('[data-slot="dropdown-menu-content"]')).to_have_count(0)
     await open_landing_workspace_picker(page)
+    await page.get_by_test_id(f"workspace-selection-host-{host_id}").click(timeout=15_000)
     await expect(page.get_by_test_id("workspace-picker-entry-work")).to_be_visible(timeout=15_000)
 
 

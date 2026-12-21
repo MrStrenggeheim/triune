@@ -219,13 +219,14 @@ def test_sandbox_codex_picker_offers_gateway_models_before_a_host_exists(
     page.goto(f"{base_url}/")
     expect(page.get_by_test_id("new-chat-landing-input")).to_be_visible(timeout=30_000)
 
-    page.get_by_test_id("new-chat-landing-host-chip").click()
-    sandbox_row = page.get_by_test_id("new-chat-landing-sandbox-option")
+    workspace = page.get_by_test_id("new-chat-landing-workspace-chip")
+    workspace.click()
+    dialog = page.get_by_test_id("workspace-selection-dialog")
+    sandbox_row = dialog.get_by_test_id("new-chat-landing-sandbox-option")
     expect(sandbox_row).to_contain_text(SANDBOX_LABEL)
     sandbox_row.click()
-    expect(page.get_by_test_id("new-chat-landing-host-chip")).to_have_attribute(
-        "aria-label", re.compile(SANDBOX_LABEL)
-    )
+    expect(dialog).to_be_hidden()
+    expect(workspace).to_have_attribute("aria-label", re.compile(SANDBOX_LABEL))
 
     _select_codex(page, codex_id)
     _open_selected_models(page, codex_id)

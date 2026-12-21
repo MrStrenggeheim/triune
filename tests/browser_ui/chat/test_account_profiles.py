@@ -421,8 +421,9 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
     contract.json(_account_path(other_host, other_harness), {"accounts": []})
     for host_id in (first.host_id, other_host):
         filesystem = f"/v1/hosts/{host_id}/filesystem"
-        for path in (filesystem, f"{filesystem}/workspace"):
-            contract.json(path, {"available": True, **list_payload([])})
+        entries = [{"name": "workspace", "path": "/workspace", "type": "directory"}]
+        contract.json(filesystem, {"available": True, **list_payload(entries)})
+        contract.json(f"{filesystem}/workspace", {"available": True, **list_payload([])})
         contract.json(f"/v1/hosts/{host_id}/worktrees", list_payload([]))
     workspaces = {first.host_id: ["/workspace"], other_host: ["/workspace"]}
     page.add_init_script(
@@ -512,11 +513,44 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
     settings = open_settings(first.host_id, harness)
     expect(_account_star(settings, RESEARCH["name"])).to_have_attribute("aria-pressed", "true")
 
-    def select_host(host_id: str) -> None:
-        _activate(page.get_by_test_id("new-chat-landing-workspace-chip"), touch)
-        _activate(page.get_by_test_id("new-chat-landing-host-chip"), touch)
-        _activate(page.get_by_test_id(f"new-chat-landing-host-{host_id}"), touch)
-        expect(page.get_by_test_id("new-chat-landing-host-menu")).to_have_count(0)
+    def select_host(host_id: str, *, capture: bool = False) -> None:
+        chip = page.get_by_test_id("new-chat-landing-workspace-chip")
+        expect(chip).to_have_accessible_name(re.compile(r":/workspace$"))
+        previous_workspace = chip.get_attribute("aria-label")
+        _activate(chip, touch)
+        dialog = page.get_by_role("dialog", name="Select workspace", exact=True)
+        hosts = dialog.get_by_role("region", name="Host", exact=True)
+        first_row = hosts.get_by_test_id(f"workspace-selection-host-{first.host_id}")
+        second_row = hosts.get_by_test_id(f"workspace-selection-host-{other_host}")
+        expect(first_row).to_be_enabled()
+        expect(second_row).to_be_enabled()
+        expect(dialog.get_by_text("More host options", exact=True)).to_have_count(0)
+        expect(dialog.get_by_role("menu")).to_have_count(0)
+        add_host = hosts.get_by_role("button", name="Add host…", exact=True)
+        expect(add_host).to_be_enabled()
+        expect(hosts.get_by_role("button").last).to_have_accessible_name("Add host…")
+        if capture:
+            _activate(add_host, touch)
+            setup = page.get_by_role("dialog", name="Connect a host", exact=True)
+            expect(setup).to_be_visible()
+            _activate(setup.get_by_role("button", name="Close", exact=True), touch)
+            expect(dialog).to_be_visible()
+        target = hosts.get_by_test_id(f"workspace-selection-host-{host_id}")
+        _activate(target, touch)
+        expect(target).to_have_attribute("aria-pressed", "true")
+        expect(dialog).to_be_visible()
+        expect(chip).to_have_attribute("aria-label", previous_workspace)
+        path = dialog.get_by_role("textbox", name="Current folder path", exact=True)
+        folder = dialog.get_by_role("button", name="workspace", exact=True)
+        if path.input_value() != "/workspace":
+            _activate(folder, touch)
+        expect(path).to_have_value("/workspace")
+        if capture:
+            _capture(page, output_path, "host-list")
+        _activate(dialog.get_by_role("button", name="Use workspace", exact=True), touch)
+        expect(dialog).to_be_hidden()
+        host_name = "Personal machine" if host_id == first.host_id else "Other personal machine"
+        expect(chip).to_have_accessible_name(f"Select workspace: {host_name}:/workspace")
 
     def launch_choice(profile_id: str | None) -> Locator:
         return page.get_by_test_id(f"new-chat-landing-account-{profile_id or 'default'}")
@@ -577,7 +611,7 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
     _assert_account_summary(trigger, models, RESEARCH["name"])
     select_launch_account(trigger, models, "Default", None)
     _dismiss_account_picker(page)
-    select_host(other_host)
+    select_host(other_host, capture=override_name == "Review")
     trigger, models = _launch_account_picker(page, touch, agent_id)
     _assert_account_summary(trigger, models, REVIEW["name"])
     _dismiss_account_picker(page)
@@ -742,6 +776,70 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
         )
         assert account_flyout["idle"] == model_flyout["idle"], surface
         assert account_flyout["hovered"] == model_flyout["hovered"], surface
+
+
+def test_conditional_host_actions_use_the_same_list(
+    page: Page,
+    chat_session_contract: ChatSessionContract,
+    preview_appearance: bool,
+    output_path: str,
+) -> None:
+    chat = chat_session_contract
+    touch = preview_appearance
+    if not touch:
+        page.add_init_script(
+            """window.omnigentDesktop = {
+                kind: 'electron',
+                getHostIdentity: async () => ({cliInstalled: true, hostId: 'fixture-desktop'}),
+                controlHost: async action => {
+                    window.fixtureHostAction = action;
+                    return {ok: false, error: 'Fixture desktop is offline'};
+                }
+            }"""
+        )
+    chat.contract.json(
+        "/v1/info",
+        {"single_user": True, "accounts_enabled": False, "managed_sandboxes_enabled": True},
+    )
+    _open_picker(page, chat, "codex-native")
+    chat.contract.json(
+        "/v1/hosts",
+        {
+            "hosts": [
+                _host(chat.host_id, "Fixture host", "codex-native", supports_accounts=False),
+                {
+                    **_host("fixture-desktop", "Fixture desktop", supports_accounts=False),
+                    "status": "offline",
+                },
+            ]
+        },
+    )
+    page.reload()
+    chip = page.get_by_test_id("new-chat-landing-workspace-chip")
+    _activate(chip, touch)
+    dialog = page.get_by_role("dialog", name="Select workspace", exact=True)
+    hosts = dialog.get_by_role("region", name="Host", exact=True)
+    sandbox = hosts.get_by_role("button", name=re.compile(r"\bNew Sandbox\b"))
+    reconnect = hosts.get_by_test_id("workspace-selection-host-fixture-desktop")
+    expect(sandbox).to_be_enabled()
+    expect(hosts.get_by_role("button").last).to_have_accessible_name("Add host…")
+    for label in ("More host options", "Cloud", "My machines"):
+        expect(dialog.get_by_text(label, exact=True)).to_have_count(0)
+    expect(dialog.get_by_role("menu")).to_have_count(0)
+    if touch:
+        expect(reconnect).to_be_disabled()
+        expect(hosts.get_by_text("Use this machine", exact=True)).to_have_count(0)
+    else:
+        expect(reconnect).to_be_enabled()
+        expect(reconnect).to_contain_text("Use this machine")
+    _capture(page, output_path, "host-actions")
+    _activate(sandbox, touch)
+    expect(dialog).to_be_hidden()
+    expect(chip).to_have_accessible_name(re.compile(r"New Sandbox"))
+    if not touch:
+        _activate(chip, touch)
+        reconnect.click()
+        page.wait_for_function("window.fixtureHostAction === 'start'")
 
 
 def test_legacy_host_keeps_model_picker_launch_and_usage(

@@ -421,14 +421,14 @@ async def test_expired_exact_id_generic_route_success_cannot_clear_card(boundary
     assert pending_elicitations.count_for(b.sid) == 1
 
 
-@pytest.mark.parametrize("failure", ["missing", "http500", "disconnect"])
+@pytest.mark.parametrize("failure", ["missing", "http404", "http500", "disconnect"])
 async def test_local_future_delivery_succeeds_when_runner_is_unavailable(failure, monkeypatch):
     session_id, elicitation_id = "local-session", "exact-local-approval"
     future = asyncio.get_running_loop().create_future()
     monkeypatch.setitem(orchestration._harness_elicitation_registry, elicitation_id, future)
     monkeypatch.setitem(orchestration._harness_elicitation_owners, elicitation_id, session_id)
     runner = AsyncMock()
-    runner.post.return_value = httpx.Response(500)
+    runner.post.return_value = httpx.Response(404 if failure == "http404" else 500)
     if failure == "disconnect":
         runner.post.side_effect = httpx.ConnectError("Synthetic runner disconnect")
     monkeypatch.setattr(

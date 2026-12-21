@@ -2720,6 +2720,12 @@ function ComposerImpl(
   const composerBranch = useChatStore((s) => s.gitBranch);
   const claudePermissionMode = useChatStore((s) => s.claudePermissionMode);
   const codexApprovalMode = useChatStore((s) => s.codexApprovalMode);
+  const terminalPromptPending = useChatStore((s) => Boolean(s.blockedOn));
+  const permissionPromptPending = hasPendingElicitation || terminalPromptPending;
+  const [permissionRequest, setPermissionRequest] = useState<{
+    sessionId: string;
+    confirmedMode: string;
+  } | null>(null);
   const [modelConfigBusy, setConfigBusy] = useState(false);
   const configBusy = modelConfigBusy || workspaceSwitching;
   const configBusyRef = useRef(false);
@@ -2769,20 +2775,28 @@ function ComposerImpl(
       ? DEVIN_NATIVE_PERMISSION_MODES
       : CLAUDE_NATIVE_SWITCHABLE_PERMISSION_MODES
     : CODEX_NATIVE_RUNTIME_APPROVAL_PRESETS;
+  const permissionRequestPending = permissionRequest?.sessionId === conversationId;
+  const selectedPermissionMode = permissionRequestPending
+    ? permissionRequest.confirmedMode
+    : showClaudePermissionMode
+      ? claudePermissionMode
+      : codexApprovalMode;
   const permissionLabel = showClaudePermissionMode
     ? devinPermissionControl
-      ? (DEVIN_NATIVE_PERMISSION_MODES.find((m) => m.value === claudePermissionMode)?.label ??
-        claudePermissionMode)
-      : claudePermissionModeLabel(claudePermissionMode)
-    : codexApprovalModeLabel(codexApprovalMode);
-  const selectedPermissionMode = showClaudePermissionMode
-    ? claudePermissionMode
-    : codexApprovalMode;
+      ? (DEVIN_NATIVE_PERMISSION_MODES.find((m) => m.value === selectedPermissionMode)?.label ??
+        selectedPermissionMode)
+      : claudePermissionModeLabel(selectedPermissionMode)
+    : codexApprovalModeLabel(selectedPermissionMode);
   const permissionControlInteractive =
     (showClaudePermissionMode || showCodexApprovalMode) &&
     !isReadOnly &&
     !unreachable &&
     isOwnerLevel(permissionLevel);
+  const isCurrentComposer = (sessionId: string | null) =>
+    composerMounted.current && useChatStore.getState().conversationId === sessionId;
+  const notifyCommandFailure = (message: string) => () => {
+    if (isCurrentComposer(conversationId)) toast.error(message);
+  };
   // After a Shift+Tab press that didn't land (refused, downgraded or failed),
   // the next press continues past that mode instead of retrying it.
   const cycleCursorRef = useRef<{ sessionId: string | null; from: string; past: string } | null>(
@@ -2792,44 +2806,79 @@ function ComposerImpl(
     const state = useChatStore.getState();
     return showClaudePermissionMode ? state.claudePermissionMode : state.codexApprovalMode;
   };
-  /** Applies *mode*; resolves whether the session landed on it. */
-  const changePermission = async (mode: string): Promise<boolean> => {
-    if (isReadOnly || unreachable || configBusyRef.current) return false;
+  /** Skip refused modes while cycling, but leave a prompt-blocked mode available to retry. */
+  const changePermission = async (mode: string): Promise<"applied" | "skip" | "retry"> => {
+    const store = useChatStore.getState();
+    const sourceSessionId = store.conversationId;
+    if (
+      !permissionControlInteractive ||
+      !sourceSessionId ||
+      sourceSessionId !== conversationId ||
+      store.workspaceSwitching ||
+      configBusyRef.current ||
+      store.blockedOn ||
+      hasPendingOwnElicitation(store.blocks, sourceSessionId)
+    )
+      return "retry";
     setCommandError(null);
+    setPermissionRequest({ sessionId: sourceSessionId, confirmedMode: currentPermissionMode() });
     configBusyRef.current = true;
     setConfigBusy(true);
-    const sourceSessionId = useChatStore.getState().conversationId;
     try {
-      const store = useChatStore.getState();
       if (showClaudePermissionMode) await store.setClaudePermissionMode(mode);
       else if (showCodexApprovalMode) await store.setCodexApprovalMode(mode);
-      if (useChatStore.getState().conversationId !== sourceSessionId) return false;
+      if (!isCurrentComposer(sourceSessionId)) return "retry";
       // The store reconciles to the mode the server confirms the session reached.
       const landed = currentPermissionMode() === mode;
       if (landed) cycleCursorRef.current = null;
-      return landed;
+      return landed ? "applied" : "skip";
     } catch (error) {
-      if (useChatStore.getState().conversationId === sourceSessionId)
-        setCommandError(error instanceof Error ? error.message : "Unable to change permissions");
-      return false;
+      if (!isCurrentComposer(sourceSessionId)) return "retry";
+      if (
+        showClaudePermissionMode &&
+        !devinPermissionControl &&
+        error instanceof ApiError &&
+        error.status === 409 &&
+        error.code === "conflict"
+      ) {
+        cycleCursorRef.current = null;
+        toast.error("Check Claude for a pending prompt, then try again.");
+        return "retry";
+      }
+      toast.error("Couldn’t change permission mode. Try again.");
+      return "skip";
     } finally {
       configBusyRef.current = false;
-      setConfigBusy(false);
+      if (composerMounted.current) {
+        setPermissionRequest(null);
+        setConfigBusy(false);
+      }
     }
   };
   // Leaving a mode the chip can't switch back to (e.g. Codex read-only) stays a menu pick.
   const isSwitchableMode = (mode: string) =>
     permissionOptions.some((option) => option.value === mode);
   const nextFromSelected =
-    permissionControlInteractive && !configBusy && isSwitchableMode(selectedPermissionMode)
+    permissionControlInteractive &&
+    !permissionPromptPending &&
+    !configBusy &&
+    isSwitchableMode(selectedPermissionMode)
       ? nextCycledPermissionMode(permissionOptions, selectedPermissionMode)
       : null;
   /** Shift+Tab: step to the next permission mode. Returns whether it took the key. */
   const cyclePermissionMode = (): boolean => {
-    if (!permissionControlInteractive) return false;
+    if (!permissionControlInteractive || permissionPromptPending) return false;
     // Hold the key while a change is in flight so focus doesn't jump away.
     if (configBusyRef.current) return true;
-    const sessionId = useChatStore.getState().conversationId;
+    const state = useChatStore.getState();
+    const sessionId = state.conversationId;
+    if (
+      state.conversationId !== conversationId ||
+      state.workspaceSwitching ||
+      state.blockedOn ||
+      hasPendingOwnElicitation(state.blocks, state.conversationId)
+    )
+      return false;
     // Read the store, not the render: a change may have landed since the last render.
     const selected = currentPermissionMode();
     if (!isSwitchableMode(selected)) return false;
@@ -2842,8 +2891,8 @@ function ComposerImpl(
     // With nothing else to move to, retry the failed mode.
     const next = resumed ?? nextCycledPermissionMode(permissionOptions, selected);
     if (next === null) return false;
-    void changePermission(next).then((landed) => {
-      if (!landed && useChatStore.getState().conversationId === sessionId)
+    void changePermission(next).then((result) => {
+      if (result === "skip" && isCurrentComposer(sessionId))
         cycleCursorRef.current = { sessionId, from: currentPermissionMode(), past: next };
     });
     return true;
@@ -3098,13 +3147,14 @@ function ComposerImpl(
     splitSlashCommand(value, slashCommandNames) !== null;
   const toggleCodexPlanMode = async () => {
     if (planModeBusy) return;
+    const sourceSessionId = useChatStore.getState().conversationId;
     setCommandError(null);
     setPlanModeBusy(true);
     try {
       await useChatStore.getState().setCodexPlanMode(!codexPlanMode);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      setCommandError(`Could not ${codexPlanMode ? "exit" : "enter"} Plan mode: ${message}`);
+    } catch {
+      if (isCurrentComposer(sourceSessionId))
+        toast.error(`Couldn’t ${codexPlanMode ? "exit" : "enter"} Plan mode. Try again.`);
     } finally {
       setPlanModeBusy(false);
     }
@@ -3325,9 +3375,7 @@ function ComposerImpl(
         void useChatStore
           .getState()
           .clearContext()
-          .catch((err: unknown) => {
-            setCommandError(err instanceof Error ? err.message : "Clear failed");
-          });
+          .catch(notifyCommandFailure("Couldn’t clear the session context. Try again."));
         return true;
       }
       case "/compact": {
@@ -3382,9 +3430,7 @@ function ComposerImpl(
         void useChatStore
           .getState()
           .compact()
-          .catch((err: unknown) => {
-            setCommandError(err instanceof Error ? err.message : "Compact failed");
-          });
+          .catch(notifyCommandFailure("Couldn’t compact the session context. Try again."));
         return true;
       }
       case "/effort": {
@@ -3401,9 +3447,7 @@ function ComposerImpl(
         void useChatStore
           .getState()
           .setEffort(level)
-          .catch((err: unknown) => {
-            setCommandError(err instanceof Error ? err.message : "Failed to set effort");
-          });
+          .catch(notifyCommandFailure("Couldn’t change reasoning effort. Try again."));
         return true;
       }
       case "/model": {
@@ -3434,7 +3478,7 @@ function ComposerImpl(
         setCommandError(null);
         // Confirmation is a durable `[System: model changed to X]` note the
         // server appends to the transcript (see _persist_model_change_note) —
-        // not a transient composer hint. Surface only failures inline here.
+        // not a transient composer hint.
         // Native reported-model sessions additionally show the pending
         // indicator until the harness's own report settles the ask.
         const harness = useChatStore.getState().sessionHarness;
@@ -3443,9 +3487,7 @@ function ComposerImpl(
           .setModel(reset ? null : target, {
             expectConfirmation: harness === "claude-native" || harness === "codex-native",
           })
-          .catch((err: unknown) => {
-            setCommandError(err instanceof Error ? err.message : "Failed to set model");
-          });
+          .catch(notifyCommandFailure("Couldn’t change the model. Try again."));
         return true;
       }
       case "/context": {
@@ -3786,11 +3828,7 @@ function ComposerImpl(
         setMention(null);
         setSessionDraft(sourceId, { text: "", files: [] });
       })
-      .catch((error) => {
-        toast.error(
-          `Couldn't create a subchat: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      })
+      .catch(notifyCommandFailure("Couldn’t create the subchat. Try again."))
       .finally(() => {
         if (composerMounted.current) setSubchatBusy(false);
       });
@@ -4163,10 +4201,9 @@ function ComposerImpl(
       applyRecall(recalled, fromHistory);
       restoreFiles(recalled.files);
       textareaRef.current?.focus();
-    } catch (error) {
-      toast.error(
-        `Could not recall queued message: ${error instanceof Error ? error.message : String(error)}`,
-      );
+    } catch {
+      if (isCurrentComposer(conversationId))
+        toast.error("Couldn’t restore the queued message. Try again.");
     } finally {
       pendingQueueRecalls.current.delete(conversationId);
     }
@@ -4718,11 +4755,14 @@ function ComposerImpl(
                   harness={sessionHarness}
                   selectedValue={selectedPermissionMode}
                   options={permissionOptions}
-                  disabled={!permissionControlInteractive || configBusy}
+                  disabled={!permissionControlInteractive || permissionPromptPending || configBusy}
+                  loading={permissionRequestPending}
                   disabledReason={
-                    isOwnerLevel(permissionLevel)
-                      ? undefined
-                      : "Only the session owner can change the permission mode"
+                    !isOwnerLevel(permissionLevel)
+                      ? "Only the session owner can change the permission mode"
+                      : permissionPromptPending
+                        ? "Answer the pending prompt to change permission mode"
+                        : undefined
                   }
                   onSelect={(mode) => void changePermission(mode)}
                 />
@@ -5563,7 +5603,8 @@ function SessionHarnessPicker({
     try {
       await change();
     } catch {
-      // The store rolls back a refused change, so the pill shows what applied.
+      if (useChatStore.getState().conversationId === conversationId)
+        toast.error("Couldn’t update session configuration. Try again.");
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -5619,7 +5660,9 @@ function SessionHarnessPicker({
         leading:
           (inferenceConfigured && inferenceError) || modelOptions.length === 0 ? (
             <div className="px-2 py-1 text-xs text-muted-foreground" role="status">
-              {inferenceError ?? "No usable models are available for this session."}
+              {inferenceError
+                ? "Couldn’t load session models. Check this harness’s configuration in Settings."
+                : "No usable models are available for this session."}
             </div>
           ) : undefined,
         choices: [

@@ -5555,6 +5555,7 @@ def _read_settled_permission_mode(
     socket_path: str,
     tmux_target: str,
     *,
+    bridge_dir: Path,
     previous: str | None = None,
 ) -> str | None:
     """
@@ -5567,6 +5568,7 @@ def _read_settled_permission_mode(
 
     :param socket_path: Absolute path to the tmux socket.
     :param tmux_target: tmux pane target string, e.g. ``"main"``.
+    :param bridge_dir: Bridge directory used to check live approval waits.
     :param previous: Mode read before the keystroke that prompted this
         read, e.g. ``"plan"``. The pane keeps rendering it until the TUI
         repaints, so a read that returns it is treated as not-yet-settled
@@ -5579,9 +5581,11 @@ def _read_settled_permission_mode(
     deadline = time.monotonic() + _MODE_FOOTER_SETTLE_TIMEOUT_S
     while True:
         pane = _capture_pane(socket_path, tmux_target)
+        _raise_if_user_prompt_pending(bridge_dir, pane)
         if auto_mode_billing_notice_visible(pane):
             _acknowledge_auto_mode_billing_notice(socket_path, tmux_target)
             pane = _capture_pane(socket_path, tmux_target)
+            _raise_if_user_prompt_pending(bridge_dir, pane)
         mode = _permission_mode_from_pane(pane)
         if mode is not None and mode != previous:
             return mode
@@ -5633,8 +5637,15 @@ def set_permission_mode(
     # The footer only renders once the input box is mounted; without
     # this gate a shift+tab sent mid-boot is dropped and the read below
     # reports a mode the keystroke never reached.
-    _wait_for_claude_prompt_ready(socket_path, tmux_target, timeout_s=timeout_s)
-    current = _read_settled_permission_mode(socket_path, tmux_target)
+    _wait_for_claude_prompt_ready(
+        socket_path,
+        tmux_target,
+        timeout_s=timeout_s,
+        bridge_dir=bridge_dir,
+        extend_for_slow_boot=False,
+        allow_prompt_repaint=True,
+    )
+    current = _read_settled_permission_mode(socket_path, tmux_target, bridge_dir=bridge_dir)
     if current is None:
         pane = _capture_pane(socket_path, tmux_target)
         raise RuntimeError(
@@ -5645,9 +5656,20 @@ def set_permission_mode(
     for _ in range(_MODE_CYCLE_MAX_PRESSES):
         if current == mode:
             return current
+        # A new question can appear after the previous footer was read.
+        _wait_for_claude_prompt_ready(
+            socket_path,
+            tmux_target,
+            timeout_s=timeout_s,
+            bridge_dir=bridge_dir,
+            extend_for_slow_boot=False,
+            allow_prompt_repaint=True,
+        )
         # No ``-l``: tmux must interpret ``BTab`` as the shift+tab key.
         _run_tmux(socket_path, "send-keys", "-t", tmux_target, "BTab")
-        settled = _read_settled_permission_mode(socket_path, tmux_target, previous=current)
+        settled = _read_settled_permission_mode(
+            socket_path, tmux_target, bridge_dir=bridge_dir, previous=current
+        )
         if settled is not None:
             current = settled
             seen.append(current)
@@ -7044,6 +7066,7 @@ def _wait_for_claude_prompt_ready(
     timeout_s: float,
     bridge_dir: Path | None = None,
     extend_for_slow_boot: bool = True,
+    allow_prompt_repaint: bool = False,
 ) -> None:
     """
     Block until Claude Code's TUI input box is ready for keystrokes.
@@ -7070,6 +7093,8 @@ def _wait_for_claude_prompt_ready(
         :data:`_TMUX_READY_SLOW_BOOT_TIMEOUT_S`. Liveness checks start within
         one second; a dead pane or rejected query ends the wait.
     :param bridge_dir: Protect live permission-hook waits when delivering a message.
+    :param allow_prompt_repaint: Read-only grace for a terminal frame left over
+        from an approval just answered. Billing choices still block immediately.
     :param extend_for_slow_boot: ``False`` makes *timeout_s* a hard cap with no
         slow-boot extension, for a caller that must answer within its own
         deadline (a settings change whose requester gives up after a fixed
@@ -7123,17 +7148,29 @@ def _wait_for_claude_prompt_ready(
     sign_in_url: str | None = None
     waited_on_sign_in = False
     waited_on_password = False
+    repaint_deadline = min(hard_deadline, started + 2 * _CLAUDE_READY_POLL_INTERVAL_S)
     # Poll at least once even at timeout_s=0: a single readiness check is
     # still meaningful, and it guarantees a capture to attach on failure.
     while True:
         _check_injection_cancelled()
         pane = _capture_pane(socket_path, tmux_target)
-        _raise_if_user_prompt_pending(
-            bridge_dir,
-            pane,
-            message="Claude is waiting for an explicit answer; message not sent.",
-            nothing_typed=True,
-        )
+        try:
+            _raise_if_user_prompt_pending(
+                bridge_dir,
+                pane,
+                message="Claude is waiting for an explicit answer; message not sent.",
+                nothing_typed=True,
+            )
+        except ClaudeUserPromptPending:
+            now = time.monotonic()
+            if (
+                not allow_prompt_repaint
+                or now >= repaint_deadline
+                or _auto_mode_billing_prompt_matches(pane, _AUTO_MODE_BILLING_CONSENT)
+            ):
+                raise
+            time.sleep(min(_CLAUDE_READY_POLL_INTERVAL_S, repaint_deadline - now))
+            continue
         polls += 1
         if pane.strip():
             last_nonempty = pane

@@ -1,18 +1,20 @@
 {
   "id": "triune-composer-selectors",
   "type": "rule",
-  "title": "Composer selector typography, spacing and row order",
+  "title": "Composer selector layout and configuration failure feedback",
   "status": "active",
-  "scope": "Composer selector typography, padding, gaps, hit targets, and row order.",
+  "scope": "Composer selector typography, padding, gaps, hit targets, row order and failed configuration changes.",
   "aliases": [
-    "composer selector"
+    "composer selector",
+    "permission mode switch failure"
   ],
   "exceptions": [
     "Microphone relocation is the only approved reordering in that row."
   ],
   "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L245-L246",
   "links": [
-    "triune-workspace-composition"
+    "triune-workspace-composition",
+    "external-notification-lifecycle"
   ],
-  "body": "Composer selectors use the same UI typography, normal weight and foreground; effort/thinking may be lighter within a selector.\nPreserve existing composer padding, gaps and hit targets; microphone relocation is the only approved reordering in that row.\n"
+  "body": "Composer selectors use the same UI typography, normal weight and foreground; effort/thinking may be lighter within a selector.\nPreserve existing composer padding, gaps and hit targets; microphone relocation is the only approved reordering in that row.\nOwner correction on 2026-12-21 against preview 1b4197fab: when a configuration change fails, keep showing the applied setting and avoid inline error text in the composer. If feedback is needed, use at most a brief notification that names the failed action and offers a safe next step when known. Exclude raw runner errors, stack traces, log paths and session IDs from user-facing feedback. Keep approval and prompt safeguards in force.\n"
 }
