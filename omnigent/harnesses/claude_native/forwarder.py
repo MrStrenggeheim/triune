@@ -4871,6 +4871,15 @@ async def _forward_available_status_events(
             )
             return durable
         retry_tracker.clear(retry_key)
+        if response_id and record.transcript_path is not None:
+            await asyncio.to_thread(
+                _record_resume_stop,
+                bridge_dir,
+                session_id,
+                record.transcript_path,
+                response_id,
+                status == "idle",
+            )
         if response_id is not None:
             # The turn ended — record its id as a pending settle so a later
             # assistant entry still inheriting it is marked as a scheduled
@@ -4885,6 +4894,53 @@ async def _forward_available_status_events(
     )
     await _write_hook_state_async(bridge_dir, durable)
     return durable
+
+
+def _resume_stop_identity(path: Path, session_id: str, stat: os.stat_result) -> dict[str, object]:
+    return {
+        "session": session_id,
+        "path": str(path.resolve()),
+        "file": [stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns],
+    }
+
+
+def _record_resume_stop(
+    bridge_dir: Path, session_id: str, path: Path, response_id: str, succeeded: bool
+) -> None:
+    """Remember an acknowledged Stop only after the parent transcript reached EOF.
+
+    Check server coverage on cold resume, avoiding a history download per turn.
+    """
+    marker = bridge_dir / "resume-stop.json"
+    try:
+        marker.unlink(missing_ok=True)
+        if not succeeded:
+            return
+        state = _read_forward_state(bridge_dir)
+        if (
+            state is None
+            or state.current_response_id != response_id
+            or state.transcript_path != path
+            or state.api_error_context
+        ):
+            return
+        stat = path.stat()
+        if state.byte_offset == stat.st_size and stat.st_size:
+            _write_json_atomic(marker, _resume_stop_identity(path, session_id, stat))
+    except (OSError, ValueError):
+        _logger.warning("Cannot record Claude resume stop for %s", session_id, exc_info=True)
+
+
+def has_resume_stop(bridge_dir: Path, path: Path, session_id: str, stat: os.stat_result) -> bool:
+    """Reject any edit, replacement or append after the acknowledged Stop."""
+    try:
+        marker = json.loads((bridge_dir / "resume-stop.json").read_text())
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError):
+        _logger.warning("Cannot read Claude resume stop for %s", session_id, exc_info=True)
+        return False
+    return marker == _resume_stop_identity(path, session_id, stat)
 
 
 async def _ensure_state_for_transcript(

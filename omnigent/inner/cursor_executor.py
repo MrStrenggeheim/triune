@@ -38,6 +38,8 @@ Requirements:
     local bridge it drives).
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import asyncio
@@ -52,6 +54,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol, TypeAlias, TypedDict
 
+from omnigent.harnesses.replay_budget import budget_text
 from omnigent.llms._usage_observer import notify_from_dict as _notify_usage_from_dict
 from omnigent.util.json_types import JsonObject as _JsonObject
 
@@ -346,7 +349,7 @@ def _build_cursor_prompt(
         lines.append(
             "Respond to the latest user message, using the conversation above as context."
         )
-        body = "\n".join(lines)
+        body = budget_text("\n".join(lines))
     else:
         body = _latest_user_text(messages)
 

@@ -236,6 +236,26 @@ columns name one journey test per harness; "—" means none exists yet.
 | `pi-native` | `triune pi` | no | — | tests/e2e/test_pi_native_send_now_steer_e2e.py::test_pi_native_send_now_steers_into_active_turn | [pi-native-e2e-dev](../.claude/skills/pi-native-e2e-dev/SKILL.md) |
 | `qwen-native` | `triune qwen` | no | — | tests/e2e/test_qwen_native_subagent_wake_e2e.py::test_qwen_native_subagent_completion_wakes_parent | — |
 
+## Verify history restoration
+
+1. Ask a Codex or Claude session to remember a phrase and wait for the answer.
+2. Let the runner stop, then reopen the same chat and ask for the phrase.
+   Expect one answer, retained context and no duplicated history.
+3. Check that the local transcript remains byte-for-byte intact through the checkpoint when the server adds only a resource event.
+4. Change an earlier message in a test fixture, keeping the final reply unchanged.
+   Expect the reconstructed history to reflect the change.
+5. Exercise a fork with many large tool arguments and a tool finishing after compaction.
+   Expect matched calls and results, with explicit omission notices if the history exceeds its budget.
+
+The revision is a digest of committed context, paired with a separate native file digest.
+Triune still fetches server history to verify it.
+No database migration is required.
+The replay budget reserves a quarter of the window and uses a 128,000-token fallback when the harness lacks model metadata.
+It changes only the submitted copy.
+If protected messages exceed the estimate, the adapter reports the limit.
+
+Run `tests/harnesses/test_resume_checkpoint.py`, `tests/harnesses/test_replay_budget.py` and `tests/e2e/test_codex_cold_resume_compaction_tool_e2e.py` for the shared checks and native Codex loopback.
+
 ## Driving it with the repro environment
 
 Preconditions: a running instance (`verify-env start`, then `verify-env

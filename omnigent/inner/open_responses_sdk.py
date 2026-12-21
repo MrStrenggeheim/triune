@@ -1,3 +1,4 @@
+# Modified for Triune.
 """OpenResponsesExecutor: OpenAI Responses API execution.
 
 Uses the OpenAI Python SDK's Responses API with custom function tools.
@@ -24,7 +25,9 @@ from typing import TYPE_CHECKING, Any, TypeAlias, cast
 
 import pydantic
 
+from omnigent.harnesses.replay_budget import budget_history
 from omnigent.llms.adapters._content import redact_inline_data_uris
+from omnigent.llms.context_window import get_model_context_window
 from omnigent.models import model_catalog
 from omnigent.spec.types import RetryPolicy
 from omnigent.util.json_types import JsonValue
@@ -495,15 +498,26 @@ class OpenResponsesExecutor(Executor):
         self,
         state: _ResponsesSessionState,
         messages: list[Message],
+        *,
+        model: str | None = None,
     ) -> list[ResponsesItem]:
         """Build only the new input items needed to continue a stored response."""
+
+        def replay() -> list[ResponsesItem]:
+            items = _convert_messages_to_responses(messages)
+            if len(items) <= 1:
+                return items
+            return budget_history(
+                items, context_window=get_model_context_window(model) if model else None
+            )
+
         if not state.previous_response_id:
-            return _convert_messages_to_responses(messages)
+            return replay()
 
         split = split_transient_tail(messages)
         if len(split.persisted) < state.history_cursor:
             state.reset()
-            return _convert_messages_to_responses(messages)
+            return replay()
 
         delta_messages = list(split.persisted[state.history_cursor :]) + list(split.transient)
         if not delta_messages:
@@ -525,7 +539,7 @@ class OpenResponsesExecutor(Executor):
                         "resetting provider state"
                     )
                     state.reset()
-                    return _convert_messages_to_responses(messages)
+                    return replay()
 
                 pending = state.pending_function_calls.popleft()
                 if content is None:
@@ -575,7 +589,17 @@ class OpenResponsesExecutor(Executor):
         session_key = self._session_key(messages)
         state = self._get_or_create_session_state(session_key)
         state.interrupt_requested = False
-        delta_input_items = self._build_delta_input(state, messages)
+        delta_input_items = self._build_delta_input(state, messages, model=model)
+
+        def replay_with_delta() -> list[ResponsesItem]:
+            if not state.conversation_items:
+                return delta_input_items
+            return budget_history(
+                state.conversation_items + delta_input_items,
+                context_window=get_model_context_window(model),
+                protected_tail=len(delta_input_items),
+            )
+
         response_tools = _convert_tools_to_responses(tools) if tools else None
 
         include = ["reasoning.encrypted_content"]
@@ -608,7 +632,7 @@ class OpenResponsesExecutor(Executor):
             kwargs["previous_response_id"] = state.previous_response_id
             request_input = delta_input_items
         else:
-            request_input = state.conversation_items + delta_input_items
+            request_input = replay_with_delta()
         kwargs["input"] = request_input
 
         # ── LLM_REQUEST policy evaluation ────────────────────────
@@ -671,7 +695,7 @@ class OpenResponsesExecutor(Executor):
                 )
                 self._supports_previous_response_id = False
                 kwargs.pop("previous_response_id", None)
-                kwargs["input"] = state.conversation_items + delta_input_items
+                kwargs["input"] = replay_with_delta()
                 try:
                     response_or_stream = await run_sync_on_thread(
                         self._client.responses.create, **kwargs

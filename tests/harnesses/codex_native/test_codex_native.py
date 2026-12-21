@@ -12319,7 +12319,8 @@ async def test_ensure_local_codex_resume_rollout_uses_unique_atomic_temp_files(
     real_replace = os.replace
 
     def recording_replace(source: os.PathLike[str], target: os.PathLike[str]) -> None:
-        replaced_from.append(Path(source))
+        if Path(target).suffix == ".jsonl":
+            replaced_from.append(Path(source))
         real_replace(source, target)
 
     monkeypatch.setattr(codex_native.os, "replace", recording_replace)
@@ -12335,7 +12336,9 @@ async def test_ensure_local_codex_resume_rollout_uses_unique_atomic_temp_files(
                         "response_id": "codex_turn_server",
                         "type": "message",
                         "role": "user",
-                        "content": [{"type": "input_text", "text": "server history"}],
+                        "content": [
+                            {"type": "input_text", "text": f"revision {len(replaced_from)}"}
+                        ],
                     }
                 ],
                 "has_more": False,

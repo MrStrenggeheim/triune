@@ -4826,6 +4826,46 @@ async def _handle_terminal_turn_boundary_inner(
         )
     if handled:
         await usage_coalescer.flush()
+    if (
+        bridge_dir is not None
+        and terminal.edge is not None
+        and terminal.edge.status == "idle"
+        and terminal.edge.turn_id
+        and _turn_status_from_params(params) == "completed"
+        and native_child_completion is None
+    ):
+        await _checkpoint_completed_turn(client, session_id, bridge_dir, terminal.edge.turn_id)
+
+
+async def _checkpoint_completed_turn(
+    client: httpx.AsyncClient, session_id: str, bridge_dir: Path, turn_id: str
+) -> None:
+    """Keep resume verification optional and bounded after a successful turn."""
+    import click
+
+    from omnigent.harnesses.codex_native.main import _fetch_all_session_items_for_codex_resume
+    from omnigent.harnesses.codex_native.resume import checkpoint_turn
+
+    try:
+        state = read_bridge_state(bridge_dir)
+        if state is None or state.session_id != session_id or state.active_turn_id:
+            return
+        rollout = _latest_thread_rollout(state)
+        if rollout is None or any(bridge_dir.glob("dead_letter.jsonl*")):
+            return
+        async with asyncio.timeout(3):
+            items = await _fetch_all_session_items_for_codex_resume(client, session_id)
+            await asyncio.to_thread(
+                checkpoint_turn,
+                rollout,
+                home=Path(state.codex_home),
+                session_id=session_id,
+                thread_id=state.thread_id,
+                turn_id=turn_id,
+                items=items,
+            )
+    except (OSError, ValueError, click.ClickException, httpx.HTTPError):
+        _logger.warning("Codex resume checkpoint unavailable for %s", session_id, exc_info=True)
 
 
 def _handle_usage_update(

@@ -29,6 +29,8 @@ codex get from seeding their forwarder cursor to start-at-end; pi-native gets
 it for free from Pi's event semantics.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import contextlib
@@ -44,6 +46,7 @@ from typing import cast
 
 import httpx
 
+from omnigent.harnesses.replay_budget import budget_history, crossing_calls, latest_snapshot
 from omnigent.host.daemon_launch import error_text
 from omnigent.native.native_terminal import url_component
 from omnigent.util.json_types import JsonObject as _JsonObject
@@ -222,6 +225,7 @@ def pi_session_records_from_session_items(
     cwd: Path,
     provider: str = "omnigent",
     model: str = "",
+    context_window: int | None = None,
 ) -> list[_JsonObject]:
     """Convert Omnigent session items into Pi session JSONL records.
 
@@ -269,6 +273,7 @@ def pi_session_records_from_session_items(
     :param model: Model id stamped on assistant messages, e.g.
         ``"claude-opus-4-8"``. May be overridden per-item by the item's own
         ``model``.
+    :param context_window: Selected model's token capacity, when known.
     :returns: Pi session record dictionaries (header first).
     """
     timestamp = _pi_entry_timestamp()
@@ -280,7 +285,19 @@ def pi_session_records_from_session_items(
         "cwd": str(cwd),
     }
     entries: list[_JsonObject] = []
+    boundary, snapshot = latest_snapshot(items)
+    if snapshot:
+        pending = [items[i] for i in crossing_calls(items, boundary, snapshot)]
+        items = [*snapshot, *pending, *items[boundary + 1 :]]
     skip_response_ids = _interrupted_response_ids(items)
+    if model and context_window is None:
+        from omnigent.llms.context_window import get_model_context_window
+
+        context_window = get_model_context_window(model)
+    items = budget_history(
+        [item for item in items if str(item.get("response_id")) not in skip_response_ids],
+        context_window=context_window,
+    )
     tool_names = _function_call_names(items)
     replayed_call_ids: set[str] = set()
     group: _AssistantResponseGroup | None = None
@@ -303,8 +320,6 @@ def pi_session_records_from_session_items(
 
     for index, item in enumerate(items):
         response_id = item.get("response_id")
-        if isinstance(response_id, str) and response_id in skip_response_ids:
-            continue
         blocks = _pi_assistant_blocks_from_item(item)
         if blocks is None:
             if item.get("type") == "function_call_output":
@@ -687,6 +702,7 @@ async def ensure_local_pi_resume_session(
     workspace: Path,
     provider: str = "omnigent",
     model: str = "",
+    context_window: int | None = None,
 ) -> Path | None:
     """Ensure Pi has a local session JSONL to resume with prior history.
 
@@ -710,6 +726,7 @@ async def ensure_local_pi_resume_session(
     :param workspace: Resolved cwd Pi will run in (written into the header).
     :param provider: Provider id for synthesized assistant messages.
     :param model: Default model id for synthesized assistant messages.
+    :param context_window: Selected model's token capacity, when known.
     :returns: Path to the existing or written session file, or ``None`` when
         nothing resumable was produced.
     :raises RuntimeError: If Omnigent history cannot be fetched or the session
@@ -728,6 +745,7 @@ async def ensure_local_pi_resume_session(
         cwd=workspace,
         provider=provider,
         model=model,
+        context_window=context_window,
     )
     # records[0] is always the header; a session with only the header has no
     # turns to resume, so launch fresh instead of resuming an empty session.

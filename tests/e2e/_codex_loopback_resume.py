@@ -5,6 +5,8 @@ Rebuild a rollout through the production cold-resume seam, start the installed
 the Responses request Codex sends to a loopback provider (no credentials/network).
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import asyncio
@@ -55,6 +57,7 @@ async def write_cold_resume_rollout(
             codex_home=codex_home,
             workspace=workspace,
             model_provider="loopback",
+            model="mock-model",
             codex_path=codex_path,
         )
 

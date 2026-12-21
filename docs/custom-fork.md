@@ -15,6 +15,13 @@ Native harnesses need their own installation/login, `tmux` and, on Linux, `bubbl
 The browser/server recipe does not need Rust, Ruby or iOS tooling.
 See [contributor setup](../CONTRIBUTING.md#development-setup) when changing code.
 
+## Native history on restart
+
+Codex and Claude can reuse a saved transcript after Triune verifies its contents against committed history.
+Uploads and terminal registrations alone do not invalidate a checkpoint.
+An edited earlier message, changed native file or unknown history requires validation or a rebuild.
+The [resume checks](../feature-map/native-harnesses.md#verify-history-restoration) cover the fallback and its size limits.
+
 ## Custom feature map
 
 | Area | Repository documentation |

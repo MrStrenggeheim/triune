@@ -1,5 +1,7 @@
 """Resume rollouts tests for Codex session."""
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import json
@@ -17,6 +19,120 @@ from omnigent.inner.native_attachments import attachment_cache_dir
 from tests.harnesses.codex_native.session._support import (
     _write_source_rollout,
 )
+
+
+@pytest.mark.asyncio
+async def test_cold_replay_limits_split_arguments_and_preserves_real_calls(tmp_path: Path) -> None:
+    """Split payloads can exceed the window without hitting any single-call cap."""
+    home = tmp_path / "codex-home"
+    home.mkdir()
+    (home / "config.toml").write_text("model_context_window = 10000")
+    items = []
+    for call_id in ["codex_turn_diff_a", "actual", "split"]:
+        items.extend(
+            [
+                {
+                    "type": "function_call",
+                    "response_id": "codex_a",
+                    "model": "codex-native-ui",
+                    "call_id": call_id,
+                    "name": "turn_diff" if call_id != "split" else "shell",
+                    "arguments": json.dumps(
+                        {"text": "a" * (5500 if call_id == "actual" else 5000)}
+                    ),
+                },
+                {
+                    "type": "function_call_output",
+                    "response_id": "codex_a",
+                    "call_id": call_id,
+                    "output": "result",
+                },
+            ]
+        )
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json={"data": items})),
+        base_url="http://test",
+    ) as client:
+        path = await codex_native._ensure_local_codex_resume_rollout(
+            client,
+            session_id="conv",
+            external_session_id="aaaa-1111",
+            workspace=tmp_path,
+            codex_home=home,
+            model_provider="openai",
+            model="selected",
+            codex_path=None,
+        )
+    records = [json.loads(line) for line in path.read_text().splitlines()]
+    assert records[1]["payload"]["model"] == "selected"
+    tools = [r["payload"] for r in records if r["type"] == "response_item"]
+    assert [t["call_id"] for t in tools] == ["actual", "actual", "split", "split"]
+    assert "omitted" in json.loads(tools[0]["arguments"])
+    assert tools[2]["arguments"] == items[4]["arguments"]
+
+
+@pytest.mark.parametrize("problem", [None, "failed", "different", "missing", "stale"])
+def test_native_checkpoint_requires_committed_turn(tmp_path: Path, problem: str | None) -> None:
+    from omnigent.harnesses.codex_native.resume import checkpoint_turn, rollout_scope
+    from omnigent.harnesses.resume_checkpoint import can_reuse
+
+    path = tmp_path / "rollout.jsonl"
+    records = [
+        {
+            "type": "session_meta",
+            "payload": {"id": "thread", "cwd": str(tmp_path), "model_provider": "openai"},
+        },
+        {"type": "event_msg", "payload": {"type": "task_started", "turn_id": "a"}},
+        {"type": "turn_context", "payload": {"turn_id": "a", "model": "selected"}},
+        {
+            "type": "response_item",
+            "payload": {"type": "message", "role": "user", "content": [{"text": "hi"}]},
+        },
+        {"type": "event_msg", "payload": {"type": "user_message", "message": "hi"}},
+        {"type": "event_msg", "payload": {"type": "agent_message", "message": "hello"}},
+        {
+            "type": "response_item",
+            "payload": {"type": "message", "role": "assistant", "content": [{"text": "hello"}]},
+        },
+        {
+            "type": "event_msg",
+            "payload": {
+                "type": "task_complete",
+                "turn_id": "a",
+                "error": "error" if problem == "failed" else None,
+            },
+        },
+    ]
+    if problem == "stale":
+        records.insert(
+            1, {"type": "response_item", "payload": {"type": "message", "role": "user"}}
+        )
+    path.write_text("".join(json.dumps(r) + "\n" for r in records))
+    items: list[dict[str, Any]] = [
+        {
+            "type": "message",
+            "role": "user",
+            "content": [{"type": "input_text", "text": "hi"}],
+            "response_id": "codex_a",
+        },
+        {
+            "type": "message",
+            "role": "assistant",
+            "content": [{"type": "output_text", "text": "hello"}],
+            "response_id": "codex_a",
+        },
+    ]
+    if problem == "missing":
+        items.pop()
+    if problem == "different":
+        items[1]["content"][0]["text"] = "edited"
+    checkpoint_turn(
+        path, home=tmp_path, session_id="conv", thread_id="thread", turn_id="a", items=items
+    )
+    scope = rollout_scope("thread", tmp_path, "openai", "selected", None)
+    assert can_reuse(path, session_id="conv", scope=scope, items=items) == (problem is None)
+    assert not can_reuse(path, session_id="conv", scope=scope, items=[*items, items[0]])
+    assert not can_reuse(path, session_id="conv", scope="another", items=items)
 
 
 def test_clone_codex_rollout_rewrites_id_and_structural_cwd_into_clone_home(
@@ -887,7 +1003,8 @@ async def test_ensure_local_codex_resume_rollout_uses_unique_atomic_temp_files(
     real_replace = os.replace
 
     def recording_replace(source: os.PathLike[str], target: os.PathLike[str]) -> None:
-        replaced_from.append(Path(source))
+        if Path(target).suffix == ".jsonl":
+            replaced_from.append(Path(source))
         real_replace(source, target)
 
     monkeypatch.setattr(codex_native.os, "replace", recording_replace)
@@ -903,7 +1020,9 @@ async def test_ensure_local_codex_resume_rollout_uses_unique_atomic_temp_files(
                         "response_id": "codex_turn_server",
                         "type": "message",
                         "role": "user",
-                        "content": [{"type": "input_text", "text": "server history"}],
+                        "content": [
+                            {"type": "input_text", "text": f"revision {len(replaced_from)}"}
+                        ],
                     }
                 ],
                 "has_more": False,

@@ -1,5 +1,7 @@
 """Native error evidence survives hooks, transcript parsing, retries and forwarding."""
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import json
@@ -341,6 +343,118 @@ def _record_events(
         return httpx.Response(202, json={})
 
     return httpx.MockTransport(handle)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "scenario",
+    ["synchronized", "extra_server", "changed_user", "failure", "copy", "edited", "budget"],
+)
+async def test_resume_only_preserves_confirmed_claude_turns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scenario: str
+) -> None:
+    from omnigent.harnesses.claude_native import main
+
+    monkeypatch.setattr(main, "_CLAUDE_PROJECTS_DIR", tmp_path / "projects")
+    workspace = tmp_path / "project"
+    bridge_dir = tmp_path / "bridge"
+    path = main._claude_project_dir_for_cwd(workspace) / "native-session.jsonl"
+    path.parent.mkdir(parents=True)
+    items: list[dict[str, object]] = []
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json={"data": items}))
+    if scenario == "budget":
+        bridge_dir.mkdir()
+        (bridge_dir / "context.json").write_text('{"context_window_size": 4096}')
+        items.extend(
+            [
+                {
+                    "type": "function_call",
+                    "name": "Read",
+                    "call_id": "read1",
+                    "arguments": '{"path":"file"}',
+                },
+                {"type": "function_call_output", "call_id": "read1", "output": "z" * 8000},
+            ]
+        )
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            await main._ensure_local_claude_resume_transcript(
+                client,
+                session_id="conv_synthetic",
+                external_session_id="native-session",
+                workspace=workspace,
+                bridge_dir=bridge_dir,
+            )
+        assert "omitted" in path.read_text()
+        assert "z" * 8000 not in path.read_text()
+        assert items[1]["output"] == "z" * 8000
+    _append_transcript(
+        path,
+        {"type": "user", "uuid": "prompt", "message": {"role": "user", "content": "Check"}},
+        {
+            "type": "assistant",
+            "uuid": "reply",
+            "message": {"role": "assistant", "content": "Done", "stop_reason": "end_turn"},
+        },
+    )
+    saved = path.read_bytes()
+    dedupe = forwarder._ForwardDedupeState()
+    async with httpx.AsyncClient(transport=_record_events([]), base_url="http://test") as client:
+        state = await _poll_transcript(
+            client, bridge_dir, forwarder.TranscriptForwardState(path, 0), dedupe
+        )
+        bridge.record_hook_event(
+            bridge_dir,
+            {
+                "hook_event_name": "StopFailure" if scenario == "failure" else "Stop",
+                "session_id": "native-session",
+                "transcript_path": str(path),
+            },
+        )
+        await _poll_hooks(
+            client,
+            bridge_dir,
+            forwarder.HookForwardState(event_cursor=0, byte_offset=0),
+            dedupe,
+            state.current_response_id,
+        )
+
+    items.extend(
+        [
+            {
+                "type": "message",
+                "role": "user",
+                "content": [
+                    {
+                        "type": "input_text",
+                        "text": "Updated" if scenario == "changed_user" else "Check",
+                    }
+                ],
+            },
+            {
+                "type": "message",
+                "role": "assistant",
+                "content": [{"type": "output_text", "text": "Done"}],
+            },
+        ]
+    )
+    if scenario == "extra_server":
+        items.extend(items.copy())
+    if scenario == "edited":
+        path.write_bytes(saved.replace(b"reply", b"other"))
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        assert (
+            await main._ensure_local_claude_resume_transcript(
+                client,
+                session_id="conv_synthetic",
+                external_session_id="native-session",
+                workspace=workspace,
+                bridge_dir=bridge_dir,
+                resume_copy=scenario == "copy",
+            )
+            == path
+        )
+    assert (b'"uuid": "prompt"' in path.read_bytes()) == (scenario in ("synchronized", "budget"))
+    assert path.with_suffix(bridge.RESUME_COPY_MARKER_SUFFIX).exists() == (scenario == "copy")
 
 
 @pytest.mark.parametrize("next_turn", ["task_notification", "queued_prompt"])

@@ -1,10 +1,15 @@
 """Tests for opencode-native resume helpers (transcript render + rehydration)."""
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 import omnigent.runner.app as app
+from omnigent.harnesses.replay_budget import ReplayBudgetExceeded
 
 _ITEMS: list[dict[str, Any]] = [
     {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hi"}]},
@@ -13,6 +18,8 @@ _ITEMS: list[dict[str, Any]] = [
 
 
 class _Resp:
+    status_code = 200
+
     def __init__(self, data: list[dict[str, Any]]) -> None:
         self._data = data
 
@@ -81,6 +88,20 @@ async def test_rehydrate_seeds_transcript_with_model() -> None:
     assert session_id == "ses_1"
     assert "User: hi" in text and "Assistant: yo" in text
     assert (provider_id, model_id) == ("anthropic", "claude-sonnet-4-5")
+
+
+async def test_rehydrate_preserves_protected_text_on_overflow() -> None:
+    oc = _FakeOpenCodeClient()
+    items = [{"type": "message", "role": "user", "content": [{"text": "x" * 150_000}]}]
+    with pytest.raises(ReplayBudgetExceeded):
+        await app._rehydrate_opencode_session_from_transcript(
+            opencode_client=oc,
+            opencode_session_id="ses_1",
+            omnigent_session_id="conv_1",
+            server_client=_FakeServerClient(items),
+            model_override=None,
+        )
+    assert oc.seeded is None
 
 
 async def test_rehydrate_no_server_client_returns_false() -> None:

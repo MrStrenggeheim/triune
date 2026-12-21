@@ -132,6 +132,30 @@ class TestPromptExtraction(unittest.TestCase):
         self.assertEqual(fresh.count("Warmer than NYC?"), 1)
         self.assertEqual(executor._build_prompt(messages, resume_session=True), "Warmer than NYC?")
 
+    def test_cold_prompt_bounds_historical_tools_without_changing_user_input(self):
+        executor = self._make_executor()
+        payload = "Q" * 130_000
+        image = {"type": "input_image", "image_url": f"data:image/png;base64,{payload}"}
+        messages = [
+            {"role": "user", "content": [image]},
+            {"role": "tool_call", "content": {"tool": "copy", "args": {"data": payload}}},
+            {"role": "tool_result", "content": payload, "metadata": {"call_id": "large"}},
+            {"role": "assistant", "content": "File copied."},
+            {"role": "user", "content": "continue"},
+        ]
+        prompt = executor._build_prompt(messages, resume_session=False)
+        self.assertEqual(
+            next(b for b in prompt if b["type"] == "image")["source"]["data"], payload
+        )
+        text = self._text_of(prompt)
+        self.assertIn('"tool": "copy"', text)
+        self.assertIn("arguments omitted", text)
+        self.assertIn("output omitted", text)
+        self.assertIn("large", text)
+        self.assertNotIn(payload, text)
+        self.assertEqual(messages[2]["content"], payload)
+        self.assertEqual(executor._build_prompt(messages, resume_session=True), "continue")
+
     def test_resumed_session_includes_all_trailing_user_messages(self):
         """Batched buffered steers: all trailing user messages must reach the SDK.
 

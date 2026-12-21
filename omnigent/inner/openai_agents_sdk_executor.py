@@ -31,7 +31,9 @@ from typing import Any, Literal, Protocol, TypeAlias, cast
 import httpx
 
 from omnigent._platform import IS_WINDOWS
+from omnigent.harnesses.replay_budget import budget_history
 from omnigent.llms._usage_observer import notify_from_dict as _notify_usage_from_dict
+from omnigent.llms.context_window import get_model_context_window
 from omnigent.llms.errors import is_context_length_exceeded as _is_context_length_exceeded
 from omnigent.models import model_catalog
 from omnigent.process_logging import redact_log_text
@@ -1434,6 +1436,7 @@ class OpenAIAgentsSDKExecutor(Executor):
         messages: list[Message],
         *,
         allow_resume_without_new_input: bool,
+        model: str | None = None,
     ) -> str | list[Message] | _RunState:
         if state.resume_state is not None and allow_resume_without_new_input:
             resume_state = state.resume_state
@@ -1448,7 +1451,12 @@ class OpenAIAgentsSDKExecutor(Executor):
 
         if not state.started:
             # A fresh SDK session (fork, restart) has no tool state, so replay the tool history.
-            return _normalize_responses_items_for_chat(_convert_messages_to_responses(messages))
+            items = _normalize_responses_items_for_chat(_convert_messages_to_responses(messages))
+            if len(items) <= 1:
+                return items
+            return budget_history(
+                items, context_window=get_model_context_window(model) if model else None
+            )
 
         split = split_transient_tail(without_tool_history(messages))
         delta_persisted = split.persisted[state.history_cursor :]
@@ -1664,6 +1672,7 @@ class OpenAIAgentsSDKExecutor(Executor):
         input_value = self._build_input_for_turn(
             state,
             messages,
+            model=model,
             allow_resume_without_new_input=(
                 stepwise_internal_turns and not bool(cfg.extra.get("new_user_messages_flushed"))
             ),

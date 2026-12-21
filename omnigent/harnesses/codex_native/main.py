@@ -1213,6 +1213,7 @@ async def _prepare_codex_terminal(
                 codex_home=codex_home,
                 workspace=Path.cwd().resolve(),
                 model_provider=codex_session_meta_model_provider(_codex_launch),
+                model=_codex_launch.model,
                 codex_path=command,
                 terminal_launch_args=codex_args,
             )
@@ -1924,6 +1925,7 @@ async def _ensure_local_codex_resume_rollout(
     workspace: Path,
     model_provider: str,
     codex_path: str | None,
+    model: str | None = None,
     terminal_launch_args: Sequence[str] | None = None,
 ) -> Path:
     """
@@ -1933,9 +1935,9 @@ async def _ensure_local_codex_resume_rollout(
     the server, but not necessarily the app-server's local
     ``$CODEX_HOME/sessions/.../rollout-*-<thread>.jsonl`` file. Codex
     ``resume <thread>`` reads that local rollout, so before launching a
-    known-thread terminal we rewrite it from committed Omnigent items. This
-    keeps the server transcript authoritative when a previous local rollout
-    has diverged. Before fetching that transcript, we best-effort replay any
+    known-thread terminal we check both the committed history and the native
+    bytes against the last verified checkpoint. Rebuild on any divergence.
+    Before fetching that transcript, we best-effort replay any
     proven-undelivered dead letters so successful recovery is reflected in the
     same snapshot. If server history is temporarily unavailable, a valid local
     rollout remains a best-effort fallback. A successful server fetch wins even
@@ -1963,6 +1965,7 @@ async def _ensure_local_codex_resume_rollout(
         rollout, but treats the value as informational, so a flaky probe
         must not cost the carried history.
     :param terminal_launch_args: Persisted Codex approval/sandbox launch args.
+    :param model: Target model for synthesized turn contexts and replay budgeting.
     :returns: Path to the refreshed rollout, or to a valid local fallback when
         server history is temporarily unavailable.
     :raises click.ClickException: If Omnigent history cannot be fetched and no
@@ -1990,13 +1993,35 @@ async def _ensure_local_codex_resume_rollout(
             )
             return existing
         raise
+    from omnigent.harnesses.codex_native.resume import (
+        budget_codex_history,
+        replay_settings,
+        rollout_scope,
+    )
+    from omnigent.harnesses.resume_checkpoint import can_reuse, save_checkpoint
     from omnigent.inner.native_attachments import resolve_session_item_file_references
+
+    raw_items = items
+    target = _codex_resume_rollout_path(codex_home, external_session_id)
+    model, window = await asyncio.to_thread(replay_settings, codex_home, model)
+    scope = rollout_scope(external_session_id, workspace, model_provider, model, window)
+    interrupted = _interrupted_response_ids_from_session_items(items)
+    # Attachment resolution rewrites message content in place. Keep the
+    # committed representation intact for the checkpoint.
+    items = [dict(item) for item in items if _session_item_response_id(item) not in interrupted]
 
     # History stores attachments as raw file_ids; restore the files so the
     # rebuilt thread can open local cached copies, as on a live turn.
     items = await resolve_session_item_file_references(client, session_id=session_id, items=items)
     items = _codex_items_with_attachment_references(items, bridge_dir=codex_home.parent)
-    target = _codex_resume_rollout_path(codex_home, external_session_id)
+    if target.is_file() and await asyncio.to_thread(
+        can_reuse, target, session_id=session_id, items=raw_items, scope=scope
+    ):
+        _logger.info(
+            "Reusing verified Codex rollout: session=%s thread=%s", session_id, external_session_id
+        )
+        return target
+    items = await asyncio.to_thread(budget_codex_history, items, window)
     cli_version = None
     if codex_path is not None:
         from omnigent.inner.codex_executor import _codex_cli_version
@@ -2010,6 +2035,7 @@ async def _ensure_local_codex_resume_rollout(
         external_session_id=external_session_id,
         cwd=workspace,
         model_provider=model_provider,
+        model=model,
         cli_version=cli_version or "0.0.0",
         terminal_launch_args=terminal_launch_args,
     )
@@ -2029,6 +2055,14 @@ async def _ensure_local_codex_resume_rollout(
                 handle.write(json.dumps(record, separators=(",", ":")) + "\n")
         assert tmp is not None
         os.replace(tmp, target)
+        await asyncio.to_thread(
+            save_checkpoint,
+            target,
+            session_id=session_id,
+            items=raw_items,
+            scope=scope,
+            expected_stat=target.stat(),
+        )
     except OSError as exc:
         raise click.ClickException(
             f"Failed to write Codex resume rollout {target}: {exc}"
@@ -2212,6 +2246,7 @@ def _codex_rollout_records_from_session_items(
     cwd: Path,
     model_provider: str,
     cli_version: str,
+    model: str | None = None,
     terminal_launch_args: Sequence[str] | None = None,
 ) -> list[_JsonObject]:
     """
@@ -2243,6 +2278,7 @@ def _codex_rollout_records_from_session_items(
     :param cli_version: Codex CLI version string for
         ``session_meta.cli_version``, e.g. ``"0.136.0"``.
     :param terminal_launch_args: Persisted Codex approval/sandbox launch args.
+    :param model: Target model for synthesized turn contexts.
     :returns: Codex rollout record dictionaries.
     """
     timestamp = _codex_rollout_timestamp()
@@ -2358,6 +2394,7 @@ def _codex_rollout_records_from_session_items(
                     "payload": {
                         "turn_id": turn_id,
                         "cwd": str(cwd),
+                        **({"model": model} if model else {}),
                         **turn_context_policy_fields,
                     },
                 }

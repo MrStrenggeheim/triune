@@ -53,11 +53,13 @@ from omnigent.databricks_ai_gateway import (
     is_ug_route,
     with_gateway_attribution_lines,
 )
+from omnigent.harnesses.replay_budget import budget_messages
 from omnigent.inner import _proc
 from omnigent.inner.bundle_skills import ensure_bundle_plugin_manifest
 from omnigent.inner.hook_scripts import subagent_router
 from omnigent.llms._usage_observer import notify_from_dict as _notify_usage_from_dict
 from omnigent.llms.adapters._content import parse_data_uri as _parse_replay_data_uri
+from omnigent.llms.context_window import get_model_context_window
 from omnigent.models import model_catalog
 from omnigent.models.claude_model_vocabulary import (
     ALIAS_MODEL_ENV_VARS,
@@ -2658,6 +2660,7 @@ class ClaudeSDKExecutor(Executor):
         prompt = self._build_prompt(
             messages,
             resume_session=resume_session,
+            model=cfg.model or self._model_override,
         )
         if not prompt:
             # Resumed sessions can have nothing new to say; signal turn
@@ -2671,7 +2674,9 @@ class ClaudeSDKExecutor(Executor):
             # turns, but let /compact operate on the existing client's context.
             await self._close_live_client(session_key)
             resume_session = False
-            prompt = self._build_prompt(messages, resume_session=False)
+            prompt = self._build_prompt(
+                messages, resume_session=False, model=cfg.model or self._model_override
+            )
 
         # Build MCP tools from Omnigent tool schemas
         mcp_tools = _build_mcp_tools(tools, self._tool_executor) if tools else []
@@ -3640,6 +3645,7 @@ class ClaudeSDKExecutor(Executor):
         messages: list[Message],
         *,
         resume_session: bool,
+        model: str | None = None,
     ) -> str | list[_JsonObject]:
         """
         Build the prompt for the SDK.
@@ -3660,6 +3666,7 @@ class ClaudeSDKExecutor(Executor):
         :param resume_session: ``True`` when the SDK session
             already has prior turns cached (no need to replay
             history).
+        :param model: Target model for the fresh session's context budget.
         :returns: A plain string prompt, or a list of Anthropic
             API content block dicts when multimodal blocks are
             present in the latest user message.
@@ -3678,7 +3685,10 @@ class ClaudeSDKExecutor(Executor):
         # delivery to the Anthropic API.
         latest_content = ClaudeSDKExecutor._extract_latest_user_content(messages)
         latest_index = max(i for i, msg in enumerate(messages) if msg.get("role") == "user")
-        prior = messages[:latest_index] + messages[latest_index + 1 :]
+        prior = budget_messages(
+            messages[:latest_index] + messages[latest_index + 1 :],
+            context_window=get_model_context_window(model) if model else None,
+        )
 
         prior_blocks: list[_JsonObject] = [_text_block("Conversation so far:")]
         for msg in prior:

@@ -43,6 +43,8 @@ tool calls as Omnigent tool cards (``tool_call`` → ``ToolCallRequest``,
 ``session/cancel`` notification.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import asyncio
@@ -60,6 +62,7 @@ from pathlib import Path
 from typing import Any, Protocol, TypeAlias
 
 from omnigent.debug_logging import debug_event
+from omnigent.harnesses.replay_budget import budget_text
 from omnigent.inner import _proc
 from omnigent.inner._acp_omnigent_mcp import OmnigentAcpMcp
 from omnigent.inner.acp_extension import NO_ACP_EXTENSION, AcpExtension
@@ -1437,7 +1440,7 @@ class AcpExecutor(Executor):
         lines.append(
             "Respond to the latest user message, using the conversation above as context."
         )
-        return "\n".join(lines)
+        return budget_text("\n".join(lines))
 
     # ------------------------------------------------------------------
     # Executor interface

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for OpenResponsesExecutor with a fake OpenAI Responses client."""
 
 import asyncio
@@ -367,6 +368,19 @@ class TestNormalizeResponseOutput(unittest.TestCase):
 
 
 class TestOpenResponsesExecutor(unittest.TestCase):
+    def test_rebuilt_history_bounds_tool_results_while_warm_delta_keeps_them(self):
+        executor = OpenResponsesExecutor(client=FakeClient(FakeResponse()))
+        state = executor._get_or_create_session_state("test")
+        data = "x" * 120_000
+        messages = [
+            {"role": "tool_call", "content": {"tool": "read", "args": {}}},
+            {"role": "tool_result", "content": data},
+        ]
+        self.assertIn("omitted", executor._build_delta_input(state, messages)[1]["output"])
+        state.previous_response_id = "resp_1"
+        state.pending_function_calls.append({"call_id": "id", "name": "read"})
+        self.assertEqual(executor._build_delta_input(state, messages)[0]["output"], data)
+
     def test_delta_tool_result_redacts_inline_base64_data_uri(self):
         payload = "QUJD" * 100
         executor = OpenResponsesExecutor(client=FakeClient(FakeResponse()))
@@ -737,6 +751,13 @@ class TestOpenResponsesExecutor(unittest.TestCase):
                 ]
 
             client.responses.create = flaky_create
+            state = executor._get_or_create_session_state("default")
+            state.conversation_items.extend(
+                [
+                    {"type": "function_call", "name": "read", "arguments": "{}", "call_id": "r"},
+                    {"type": "function_call_output", "call_id": "r", "output": "x" * 1_100_000},
+                ]
+            )
             second_events = [
                 e
                 async for e in executor.run_turn(
@@ -756,6 +777,8 @@ class TestOpenResponsesExecutor(unittest.TestCase):
             self.assertEqual(len(client.responses.calls), 3)
             replay_input = client.responses.calls[-1]["input"]
             self.assertEqual(replay_input[0]["role"], "user")
+            result = next(i for i in replay_input if i.get("type") == "function_call_output")
+            self.assertIn("omitted", result["output"])
             self.assertEqual(replay_input[-1]["content"], "What is my name?")
 
         _run(_t())

@@ -27,6 +27,7 @@ from collections.abc import Awaitable, Callable, Coroutine, Mapping, MutableMapp
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 
+from omnigent.harnesses.replay_budget import ReplayBudgetExceeded, budget_text
 from omnigent.util.http_retry import jittered_retry_delay
 from omnigent.util.json_types import JsonObject as _JsonObject
 
@@ -2283,23 +2284,18 @@ async def _rehydrate_opencode_session_from_transcript(
     """
     if server_client is None:
         return False
+    from omnigent.harnesses.pi_native.resume import fetch_all_session_items_for_pi_resume
+
     try:
-        resp = await server_client.get(
-            f"/v1/sessions/{urllib.parse.quote(omnigent_session_id, safe='')}/items",
-            params={"limit": 1000, "order": "asc"},
-            timeout=30.0,
-        )
-        resp.raise_for_status()
-        payload = resp.json()
-    except (httpx.HTTPError, ValueError):
+        items = await fetch_all_session_items_for_pi_resume(server_client, omnigent_session_id)
+    except (httpx.HTTPError, RuntimeError, ValueError):
         _logger.warning(
             "opencode resume: could not fetch transcript for %s",
             omnigent_session_id,
             exc_info=True,
         )
         return False
-    items = payload.get("data", []) if isinstance(payload, dict) else []
-    transcript = _render_opencode_transcript_text(items if isinstance(items, list) else [])
+    transcript = _render_opencode_transcript_text(list(items))
     if not transcript:
         return False
     provider_id: str | None = None
@@ -2311,6 +2307,7 @@ async def _rehydrate_opencode_session_from_transcript(
         "host, so the earlier conversation is included below for context. Treat "
         "it as history; do not re-run prior actions.]\n\n" + transcript
     )
+    text = _checked_resume_text(text, model_override)
     try:
         await opencode_client.seed_context(
             opencode_session_id, text, provider_id=provider_id, model_id=model_id
@@ -2321,6 +2318,12 @@ async def _rehydrate_opencode_session_from_transcript(
         )
         return False
     return True
+
+
+def _checked_resume_text(text: str, model: str | None) -> str:
+    from omnigent.llms.context_window import get_model_context_window
+
+    return budget_text(text, context_window=get_model_context_window(model) if model else None)
 
 
 def _pi_args_have_session_control(args: list[str]) -> bool:
@@ -2514,6 +2517,8 @@ async def _resolve_pi_resume_session(
                 workspace=workspace,
                 model=model,
             )
+        except ReplayBudgetExceeded:
+            raise
         except Exception:  # best-effort; launch fresh on failure
             built = None
             _logger.warning(
@@ -2556,6 +2561,8 @@ async def _resolve_pi_resume_session(
                 workspace=workspace,
                 model=model,
             )
+        except ReplayBudgetExceeded:
+            raise
         except Exception:  # best-effort; launch fresh on failure
             built = None
             _logger.warning(
@@ -3211,7 +3218,12 @@ async def _auto_create_cursor_terminal(
             fork_items = await _fetch_all_session_items_for_claude_resume(
                 server_client, session_id
             )
-            write_fork_preamble(bridge_dir, _cursor_fork_history_preamble(fork_items))
+            preamble = _cursor_fork_history_preamble(fork_items)
+            write_fork_preamble(
+                bridge_dir, _checked_resume_text(preamble, launch_config.model_override)
+            )
+        except ReplayBudgetExceeded:
+            raise
         except Exception:  # context carry-over is best-effort
             _logger.warning(
                 "cursor-native: could not build fork history preamble (session=%s).",
@@ -4114,7 +4126,12 @@ async def _auto_create_devin_terminal(
                 server_client, session_id
             )
             if launch_config.fork_carry_history or _devin_has_replayable_history(carried_items):
-                write_fork_preamble(bridge_dir, _cursor_fork_history_preamble(carried_items))
+                preamble = _cursor_fork_history_preamble(carried_items)
+                write_fork_preamble(
+                    bridge_dir, _checked_resume_text(preamble, launch_config.model_override)
+                )
+        except ReplayBudgetExceeded:
+            raise
         except Exception:  # context carry-over is best-effort
             _logger.warning(
                 "devin-native: could not carry prior history for %s",
@@ -4334,9 +4351,12 @@ async def _build_qwen_fork_recording(
                 session_id,
             )
             return None
+        budget_text(json.dumps(records, ensure_ascii=False))
         recording = await asyncio.to_thread(
             write_qwen_session_recording, qwen_session_id, workspace, records
         )
+    except ReplayBudgetExceeded:
+        raise
     except Exception:  # best-effort; launch fresh on failure
         _logger.warning(
             "Could not build qwen recording from items for forked clone %s; launching fresh",
@@ -5553,6 +5573,7 @@ async def _auto_create_codex_terminal(
                 external_session_id=target_thread_id,
                 codex_home=codex_home,
                 workspace=clone_workspace,
+                model=_codex_launch.model,
                 model_provider=_session_meta_provider,
                 codex_path=_codex_cli_path,
                 terminal_launch_args=launch_config.terminal_launch_args,
@@ -5604,6 +5625,7 @@ async def _auto_create_codex_terminal(
             external_session_id=launch_config.external_session_id,
             codex_home=codex_home,
             workspace=Path(workspace).resolve(),
+            model=_codex_launch.model,
             model_provider=_session_meta_provider,
             codex_path=_codex_cli_path,
             terminal_launch_args=launch_config.terminal_launch_args,
@@ -9107,6 +9129,8 @@ async def _auto_create_claude_terminal(
             if _transcript is not None:
                 resume_external_session_id = resume_session_id
                 resume_prefix_bytes = _measured_prefix_bytes(_transcript)
+        except ReplayBudgetExceeded:
+            raise
         except Exception:  # best-effort; launch fresh on failure
             _logger.warning(
                 "Could not synthesize Claude resume transcript for %s; launching without --resume",
@@ -9196,6 +9220,8 @@ async def _auto_create_claude_terminal(
                 workspace=_clone_workspace,
                 bridge_dir=bridge_dir,
             )
+        except ReplayBudgetExceeded:
+            raise
         except Exception:  # best-effort; launch fresh on failure
             _built = None
             _logger.warning(

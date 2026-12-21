@@ -5,6 +5,8 @@ the resume-file path resolution, and the end-to-end
 ``ensure_local_pi_resume_session`` (mocked Omnigent items endpoint).
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import itertools
@@ -390,6 +392,23 @@ def _output(call_id: str, output: str = "OK", item_id: str = "") -> dict[str, An
     return _function_output_item(
         call_id=call_id, output=output, item_id=item_id or f"out-{call_id}", response_id=""
     )
+
+
+def test_rebuild_uses_snapshot_and_bounds_tool_history_before_pairing() -> None:
+    messages = _rebuilt_messages(
+        [
+            _user_item("old" * 50_000),
+            {**_call("a"), "arguments": json.dumps({"file": "A" * 110_000})},
+            {"type": "compaction", "compacted_messages": [_user_item("retained")]},
+            _output("a", "B" * 110_000),
+            _user_item("continue", item_id="new"),
+        ]
+    )
+    _assert_results_follow_calls(messages)
+    assert messages[0]["content"][0]["text"] == "retained"
+    assert "omitted" in messages[1]["content"][0]["arguments"]
+    assert "out-a" in messages[2]["content"][0]["text"]
+    assert messages[3]["content"][0]["text"] == "continue"
 
 
 def test_result_moves_before_text_committed_between_call_and_result() -> None:

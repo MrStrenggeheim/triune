@@ -63,6 +63,7 @@ from omnigent.harnesses.pi_native.credentials import (
     _databricks_workspace_url_for_gateway,
     _is_databricks_ai_gateway_url,
 )
+from omnigent.harnesses.replay_budget import budget_text
 from omnigent.inner.agent_env import clean_agent_env
 from omnigent.inner.native_attachments import parse_data_uri
 from omnigent.llms._usage_observer import notify_from_dict as _notify_usage_from_dict
@@ -1606,7 +1607,7 @@ def _build_pi_prompt(messages: list[Message], *, is_first_turn: bool) -> str | l
         lines.append(
             "Respond to the latest user message, using the conversation above as context."
         )
-        return "\n".join(lines)
+        return budget_text("\n".join(lines))
 
     return _extract_latest_user_content(messages)
 

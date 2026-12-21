@@ -12,6 +12,12 @@ This record and the retained Git history identify inherited material and our cha
 The baseline includes the custom dockable workspace, independent resource views, Explorer, search, attachments, terminals, notifications and workspace controls.
 Those previously Apache-licensed features retain their original permissions.
 
+## Verified native resume — 2026-12-21
+
+- Pair saved Codex and Claude transcripts with committed context revisions before reusing them.
+- Bound history reconstructed for native, CLI and SDK adapters while preserving the original transcript.
+- Exercise stale checkpoints, edited messages, native turns and oversized tool history.
+
 ## Triune product changes — 2026-11-12
 
 - Rebrand application, onboarding, CLI and current documentation as Triune.

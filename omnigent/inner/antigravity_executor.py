@@ -37,6 +37,8 @@ SDK touchpoints are isolated in :meth:`_open_agent`, :meth:`_build_sdk_tools`,
 tolerate drift across the v0.1.x surface. Unit tests stub the SDK module.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import asyncio
@@ -51,6 +53,7 @@ from dataclasses import dataclass, field
 from types import ModuleType
 from typing import Any, TypeAlias
 
+from omnigent.harnesses.replay_budget import budget_text
 from omnigent.llms._usage_observer import notify_from_dict as _notify_usage_from_dict
 from omnigent.spec.types import RetryPolicy
 
@@ -233,7 +236,7 @@ def _seed_prompt(prior: list[Message], latest_user_text: str) -> str:
         history; otherwise the transcript prefix followed by the latest input
         under a ``user:`` label so the model can tell them apart.
     """
-    prefix = _render_prior_history(prior)
+    prefix = budget_text(_render_prior_history(prior))
     if not prefix:
         return latest_user_text
     return f"{prefix}\n\nRespond to the latest user message:\nuser: {latest_user_text}"

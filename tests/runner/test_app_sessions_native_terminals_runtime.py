@@ -763,6 +763,7 @@ async def test_auto_create_codex_terminal_uses_persisted_resume_launch_config(
             spec: Any,
             resource_role: str | None = None,
             parent_os_env: Any = None,
+            prepare_launch: Any = None,
         ) -> SessionResourceView:
             """
             Record the terminal launch request.
@@ -1212,6 +1213,7 @@ async def test_auto_create_codex_terminal_fork_clones_rollout_and_resumes(
             spec: Any,
             resource_role: str | None = None,
             parent_os_env: Any = None,
+            prepare_launch: Any = None,
         ) -> SessionResourceView:
             """
             Record the terminal launch request.
@@ -1526,6 +1528,7 @@ async def test_auto_create_codex_terminal_fork_builds_rollout_from_items_and_res
             spec: Any,
             resource_role: str | None = None,
             parent_os_env: Any = None,
+            prepare_launch: Any = None,
         ) -> SessionResourceView:
             """
             Record the terminal launch request.
@@ -4578,6 +4581,8 @@ async def test_codex_discover_thread_and_forward_records_a_sign_in_prompt_before
             return None
 
     class _AppServer:
+        tui_aside_events: asyncio.Queue[object] = asyncio.Queue()
+
         async def close(self) -> None:
             return None
 

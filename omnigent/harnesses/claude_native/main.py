@@ -100,11 +100,13 @@ from omnigent.harnesses.claude_native.bridge import (
     bridge_dir_for_bridge_id,
     prepare_bridge_dir,
     read_active_session_id,
+    read_claude_context_state,
     resolve_launch_effort_level,
     url_component,
     validate_claude_hook_interpreter_compatibility,
 )
 from omnigent.harnesses.claude_native.forwarder import (
+    has_resume_stop,
     reset_transcript_forward_state,
     supervise_forwarder,
 )
@@ -5480,6 +5482,96 @@ def _claude_resume_session_id(external_session_id: str, *, session_id: str) -> s
     return copy_session_id
 
 
+def _claude_replayed_output(output: str) -> object:
+    """Estimate the provider's structured tool content after image rehydration."""
+    cleaned = strip_unparseable_image_output(output)
+    return tool_result_content_blocks(cleaned).blocks or cleaned
+
+
+def _claude_resume_matches(
+    path: Path,
+    *,
+    session_id: str,
+    items: list[_JsonObject],
+    scope: str,
+    bridge_dir: Path,
+) -> bool:
+    """Verify the trusted prefix and every newly forwarded item after a successful Stop."""
+    from omnigent.harnesses.claude_native.bridge import _transcript_items_from_entry
+    from omnigent.harnesses.resume_checkpoint import can_reuse, previous_prefix, save_checkpoint
+
+    if not items or not path.is_file() or path.is_symlink():
+        return False
+    try:
+        stat = path.stat()
+        index, offset = previous_prefix(path, session_id=session_id, items=items, scope=scope) or (
+            0,
+            0,
+        )
+        if index == len(items) and offset == stat.st_size:
+            return True
+        if not has_resume_stop(bridge_dir, path, session_id, stat):
+            return False
+        expected = [item for item in items[index:] if item.get("type") != "resource_event"]
+        if (
+            not expected
+            or expected[0].get("role") != "user"
+            or expected[-1].get("role") != "assistant"
+        ):
+            return False
+        # A local append alone is insufficient. Verify the same role, text and
+        # tool bodies in order, ignoring only server envelopes and native metadata.
+        fields = {
+            "message": ("role", "content"),
+            "reasoning": ("content",),
+            "function_call": ("call_id", "name", "arguments"),
+            "function_call_output": ("call_id", "output"),
+        }
+        position = 0
+        response_id = None
+        with path.open("rb") as stream:
+            stream.seek(offset)
+            for line_number, line in enumerate(stream, 1):
+                if not line.endswith(b"\n"):
+                    return False
+                entry = json.loads(line)
+                if not isinstance(entry, dict) or entry.get("subtype") == "compact_boundary":
+                    return False
+                response_id, parsed = _transcript_items_from_entry(
+                    entry,
+                    line_number=line_number,
+                    agent_name="claude-native-ui",
+                    current_response_id=response_id,
+                )
+                if entry.get("type") in ("user", "assistant") and (
+                    not parsed or entry.get("sessionId") != path.stem
+                ):
+                    return False
+                for native in parsed:
+                    if (
+                        position >= len(expected)
+                        or native.failure_context
+                        or native.is_compact_summary
+                    ):
+                        return False
+                    item = expected[position]
+                    kind = native.item_type
+                    if (
+                        kind not in fields
+                        or item.get("type") != kind
+                        or any(item.get(key) != native.data.get(key) for key in fields[kind])
+                    ):
+                        return False
+                    position += 1
+        if position != len(expected):
+            return False
+        save_checkpoint(path, session_id=session_id, items=items, scope=scope, expected_stat=stat)
+        return can_reuse(path, session_id=session_id, items=items, scope=scope)
+    except (OSError, ValueError):
+        _logger.warning("Cannot verify Claude transcript for %s", session_id, exc_info=True)
+        return False
+
+
 async def _ensure_local_claude_resume_transcript(
     client: httpx.AsyncClient,
     *,
@@ -5496,9 +5588,8 @@ async def _ensure_local_claude_resume_transcript(
     session id on the server, but not Claude Code's local
     ``~/.claude/projects/<cwd>/<sid>.jsonl`` file. Claude's
     ``--resume <sid>`` consults that local project transcript. The
-    wrapper always rewrites it from committed Omnigent items before launch so
-    Omnigent remains the source of truth when a previous local Claude JSONL
-    has diverged.
+    wrapper preserves a synchronized local transcript and rebuilds from
+    committed Omnigent items if the local state diverged or is unavailable.
 
     :param client: HTTP client pointed at the Omnigent server.
     :param session_id: Omnigent conversation id, e.g.
@@ -5553,18 +5644,69 @@ async def _ensure_local_claude_resume_transcript(
             )
             return target
         raise
-    from omnigent.inner.native_attachments import resolve_session_item_file_references
+    from omnigent.harnesses.replay_budget import budget_history
+    from omnigent.harnesses.resume_checkpoint import save_checkpoint
+    from omnigent.inner.native_attachments import (
+        has_unresolved_file_id,
+        resolve_session_item_file_references,
+    )
+
+    bridge_dir = bridge_dir or bridge_dir_for_conversation_id(session_id)
+    context = read_claude_context_state(bridge_dir) or {}
+    window = context.get("context_window_size")
+    scope = f"claude:{current}:{window}"
+    checkpointable = (
+        not resume_copy
+        and not target.with_suffix(RESUME_COPY_MARKER_SUFFIX).exists()
+        and all(
+            item.get("status") in (None, "completed") and not item.get("interrupted")
+            for item in items
+        )
+        # A local file reference can outlive its attachment cache. Rebuild
+        # those transcripts so missing files are materialized on every launch.
+        and not any(
+            isinstance(block, dict) and block.get("type") == "input_file"
+            for item in items
+            if isinstance(content := item.get("content"), list)
+            for block in content
+        )
+    )
+    if checkpointable and await asyncio.to_thread(
+        _claude_resume_matches,
+        target,
+        session_id=session_id,
+        items=items,
+        scope=scope,
+        bridge_dir=bridge_dir,
+    ):
+        return target
+    raw_items = items
+    items = await asyncio.to_thread(
+        budget_history,
+        items,
+        context_window=window if isinstance(window, int) else None,
+        output_transform=_claude_replayed_output,
+    )
 
     # Items are persisted with unresolved file_id attachment blocks;
     # fetch the bytes back so the rebuilt transcript can reference a
     # live local file instead of silently dropping the attachment.
-    items = await resolve_session_item_file_references(client, session_id=session_id, items=items)
+    items = await resolve_session_item_file_references(
+        client, session_id=session_id, items=[dict(item) for item in items]
+    )
+    # Retry a transient attachment failure on the next launch.
+    checkpointable = checkpointable and not any(
+        isinstance(block, dict) and has_unresolved_file_id(block)
+        for item in items
+        if isinstance(content := item.get("content"), list)
+        for block in content
+    )
     records = _claude_transcript_records_from_session_items(
         items,
         session_id=session_id,
         external_session_id=external_session_id,
         cwd=current,
-        bridge_dir=bridge_dir or bridge_dir_for_conversation_id(session_id),
+        bridge_dir=bridge_dir,
     )
     # Empty transcript → ``claude --resume`` exits fatally ("No conversation
     # found"), killing the terminal-as-agent. Return None so the caller
@@ -5581,6 +5723,15 @@ async def _ensure_local_claude_resume_transcript(
             # Publish the marker first so import never sees an unmarked copy.
             target.with_suffix(RESUME_COPY_MARKER_SUFFIX).touch(mode=0o600)
         os.replace(tmp, target)
+        if checkpointable:
+            await asyncio.to_thread(
+                save_checkpoint,
+                target,
+                session_id=session_id,
+                items=raw_items,
+                scope=scope,
+                expected_stat=target.stat(),
+            )
     except OSError as exc:
         raise click.ClickException(
             f"Failed to write Claude resume transcript {target}: {exc}"

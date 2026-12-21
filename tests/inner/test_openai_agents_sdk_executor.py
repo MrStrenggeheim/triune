@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for OpenAIAgentsSDKExecutor with a fake Agents SDK module."""
 
 import asyncio
@@ -1120,6 +1121,25 @@ class TestOpenAIAgentsSDKExecutor(unittest.TestCase):
                 self.assertEqual(_FakeRunner.last_calls[1]["input"], "second")
 
         _run(_t())
+
+    def test_only_fresh_history_has_tool_payloads_bounded(self):
+        executor = OpenAIAgentsSDKExecutor(client=object())
+        state = executor._get_or_create_session_state(_fake_agents_sdk(), "s1")
+        data = "Q" * 120_000
+        history = [
+            {"role": "user", "content": "read file"},
+            {"role": "tool_call", "content": {"tool": "read", "args": {"data": data}}},
+            {"role": "tool_result", "content": data},
+            {"role": "user", "content": "continue"},
+        ]
+        replay = executor._build_input_for_turn(
+            state, history, allow_resume_without_new_input=False
+        )
+        self.assertIn("omitted", replay[1]["arguments"])
+        self.assertIn("omitted", replay[2]["output"])
+        self.assertEqual(replay[1]["call_id"], replay[2]["call_id"])
+        self.assertEqual(replay[-1]["content"], "continue")
+        self.assertEqual(history[2]["content"], data)
 
     def test_forked_session_replays_tool_history_once(self):
         """A fresh SDK session (fork, restart) replays each recorded call once with its

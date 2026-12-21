@@ -19,6 +19,8 @@ call/output pair in order, proving resumed context did not lose the result.
 The provider is loopback-only, so the test needs no credentials or network.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import json
@@ -26,9 +28,16 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
-from tests.e2e._codex_loopback_resume import run_cold_resume_turn, write_cold_resume_rollout
+from omnigent.harnesses.codex_native.bridge import CodexNativeBridgeState, write_bridge_state
+from omnigent.harnesses.codex_native.forwarder import _checkpoint_completed_turn
+from tests.e2e._codex_loopback_resume import (
+    CANARY_REPLY,
+    run_cold_resume_turn,
+    write_cold_resume_rollout,
+)
 from tests.e2e._harness_probes import cli_unavailable_reason
 
 _THREAD_ID = "019e96aa-0be2-7343-8d3b-6f914d60936b"
@@ -158,3 +167,45 @@ async def test_native_cold_resume_keeps_tool_output_that_finishes_after_compacti
         f"stderr={turn.stderr!r}"
     )
     assert not any("Orphan function call output" in line for line in turn.stderr), turn.stderr
+
+    # A subsequent cold open must keep the actual native turn (including
+    # provider-only records) once its messages have reached the server.
+    turn_id = turn.terminal_event["params"]["turn"]["id"]
+    items = _stored_session_items()
+    for role, kind, text in (
+        ("user", "input_text", "Continue after the cold resume."),
+        ("assistant", "output_text", CANARY_REPLY),
+    ):
+        items.append(
+            {
+                "type": "message",
+                "role": role,
+                "content": [{"type": kind, "text": text}],
+                "response_id": f"codex_{turn_id}",
+            }
+        )
+    write_bridge_state(
+        bridge_dir,
+        CodexNativeBridgeState(
+            session_id=_SESSION_ID,
+            thread_id=_THREAD_ID,
+            codex_home=str(codex_home),
+            socket_path=str(bridge_dir / "app-server.sock"),
+            cwd=str(workspace),
+        ),
+    )
+    native = rollout.read_bytes()
+    async with httpx.AsyncClient(
+        base_url="http://test",
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json={"data": items})),
+    ) as client:
+        await _checkpoint_completed_turn(client, _SESSION_ID, bridge_dir, turn_id)
+    resumed = await write_cold_resume_rollout(
+        items,
+        session_id=_SESSION_ID,
+        thread_id=_THREAD_ID,
+        codex_home=codex_home,
+        workspace=workspace,
+        codex_path=codex,
+    )
+    assert resumed.read_bytes() == native
