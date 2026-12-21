@@ -249,6 +249,122 @@ async def install_setup(
 # ── Happy path ──────────────────────────────────────────
 
 
+async def test_harness_accounts_use_owner_host_terminal_channel(install_app):
+    from omnigent.host.frames import (
+        CAP_HARNESS_ACCOUNTS,
+        HostTerminalRequestFrame,
+        HostTerminalResultFrame,
+    )
+
+    app, registry, _, _ = install_app
+    comm = await _connect_mock_host(app, registry)
+    conn = registry.get(_HOST_ID)
+    assert conn is not None
+    profile = {"id": "a" * 32, "name": "Work"}
+    base = f"/v1/hosts/{_HOST_ID}/harnesses"
+    endpoint = f"{base}/codex-native/accounts"
+
+    async def expect_request(op, params, payload, *, error=None):
+        for _ in range(10):
+            output = await comm.receive_output(timeout=3)
+            frame = decode_host_frame(output["text"])
+            if isinstance(frame, HostTerminalRequestFrame):
+                break
+        else:
+            pytest.fail("No terminal request reached the host")
+        assert frame.op == op
+        assert {k: v for k, v in frame.params.items() if k != "channel_id"} == params
+        await comm.send_input(
+            {
+                "type": "websocket.receive",
+                "text": encode_host_frame(
+                    HostTerminalResultFrame(frame.request_id, payload, error, error_status=409)
+                ),
+            }
+        )
+
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            assert (await client.get("/v1/hosts")).json()["hosts"][0]["harness_accounts"] is False
+            assert (await client.get(endpoint)).status_code == 409
+            conn.hello.capabilities.append(CAP_HARNESS_ACCOUNTS)
+            assert (await client.get("/v1/hosts")).json()["hosts"][0]["harness_accounts"] is True
+            assert (await client.get(f"{base}/claude-sdk/accounts")).status_code == 404
+            assert (await client.delete(f"{endpoint}/Default")).status_code == 422
+
+            create = asyncio.create_task(client.post(endpoint, json={"name": " Work "}))
+            await expect_request(
+                "harness_accounts",
+                {"action": "create", "harness": "codex-native", "name": "Work"},
+                {**profile, "private_host_field": "discard this"},
+            )
+            created = await create
+            assert created.status_code == 201
+            assert created.json() == profile
+
+            request = asyncio.create_task(client.get(endpoint))
+            await expect_request(
+                "harness_accounts",
+                {"action": "list", "harness": "codex-native"},
+                {"accounts": [{**profile, "private_host_field": "discard this"}]},
+            )
+            assert (await request).json() == {"accounts": [profile]}
+
+            inventory = asyncio.create_task(
+                registry.list_harness_accounts(_HOST_ID, "claude-native")
+            )
+            await expect_request(
+                "harness_accounts",
+                {"action": "list", "harness": "claude-native"},
+                {"accounts": []},
+            )
+            assert await inventory == []
+
+            validation = asyncio.create_task(
+                registry.check_harness_account(_HOST_ID, "codex-native", profile["id"])
+            )
+            await expect_request(
+                "harness_accounts",
+                {"action": "check", "harness": "codex-native", "account_id": profile["id"]},
+                {},
+                error="local details must stay on the host",
+            )
+            from fastapi import HTTPException
+
+            with pytest.raises(HTTPException) as failed_check:
+                await validation
+            assert failed_check.value.status_code == 409
+            assert (
+                failed_check.value.detail == "Host could not complete the harness account request"
+            )
+
+            scope = _websocket_scope(f"{base}/codex/login")
+            scope["query_string"] = f"account_id={profile['id']}".encode("ascii")
+            login = ApplicationCommunicator(app, scope)
+            await login.send_input({"type": "websocket.connect"})
+            assert (await login.receive_output(timeout=3))["type"] == "websocket.accept"
+            await expect_request(
+                "harness_login", {"harness": "codex", "account_id": profile["id"]}, {}
+            )
+            await login.send_input({"type": "websocket.disconnect", "code": 1000})
+            await login.wait(timeout=3)
+
+            remove = asyncio.create_task(client.delete(f"{endpoint}/{profile['id']}"))
+            await expect_request(
+                "harness_accounts",
+                {"action": "remove", "harness": "codex-native", "account_id": profile["id"]},
+                {},
+            )
+            assert (await remove).status_code == 204
+
+            conn.owner = "other-owner"
+            assert (await client.get(endpoint)).status_code == 403
+            assert not conn.pending_terminals
+    finally:
+        await comm.send_input({"type": "websocket.disconnect", "code": 1000})
+        await comm.wait(timeout=5)
+
+
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1dd7c9e7cfc283"
 )

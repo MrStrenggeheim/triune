@@ -306,6 +306,7 @@ const ConversationViewContent = memo(function ConversationViewContent({
           active={visible}
           permissionLevel={session.permissionLevel}
           harness={session.harness ?? session.labels?.["omnigent.wrapper"]}
+          hostId={session.parentSessionId || session.archived ? null : session.hostId}
         />
       )}
       <ViewModeToggle hotkeyEnabled={focused} alwaysVisible toolbar />

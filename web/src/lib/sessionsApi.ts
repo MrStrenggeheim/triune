@@ -807,6 +807,7 @@ export async function createBundledSession(
     terminal_launch_args?: string[];
     git?: { branch_name: string; base_branch?: string };
     mcp_registry_services?: string[];
+    harness_account_id?: string;
     initial_input?: SessionEventInput;
   } = {},
   initialFiles: File[] = [],

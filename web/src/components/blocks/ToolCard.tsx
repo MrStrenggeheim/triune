@@ -236,9 +236,12 @@ export function ToolCard({
       : null;
   const inputJson = useMemo(() => JSON.stringify(args, null, 2), [args]);
   const formattedOutput = useMemo(
-    () => (output === null ? null : prettyPrintIfJson(output)),
+    () => (output?.trim() ? prettyPrintIfJson(output) : null),
     [output],
   );
+  const hasParameters = inputJson !== "{}";
+  const hasDetails =
+    shellCall !== null || hasParameters || formattedOutput !== null || state !== "output-available";
   const elapsedDuration = useElapsedDuration(state === "input-available" ? startedAt : null);
   const displayDuration = duration ?? elapsedDuration;
 
@@ -269,33 +272,35 @@ export function ToolCard({
         state={state === "output-available" && attachmentExit ? "output-error" : state}
         duration={displayDuration}
         onBodyClick={onBodyClick}
+        expandable={hasDetails}
       />
-      <CollapsibleContent className="mt-1 ml-1 space-y-2 border-l-2 border-border pl-3 py-1 data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=open]:animate-in">
-        {shellCall !== null ? (
-          <ShellTerminalPanel
-            command={shellCall.command}
-            outputFormat={recordedShell ? "plain" : shellCall.outputFormat}
-            argsCwd={typeof args.cwd === "string" && args.cwd.length > 0 ? args.cwd : null}
-            inputJson={inputJson}
-            output={output}
-            state={state}
-            recordedShell={recordedShell}
-          />
-        ) : (
-          <>
-            <OutputSection title="Parameters" output={inputJson} />
-            {formattedOutput !== null && <OutputSection output={formattedOutput} />}
-            {formattedOutput === null && state === "input-available" && (
-              <ToolPendingOutput duration={displayDuration} />
-            )}
-          </>
-        )}
-        {shellCall === null &&
-          output === null &&
-          (state === "output-error" || state === "cancelled" || state === "no-output") && (
-            <EmptyOutputState state={state} />
+      {hasDetails && (
+        <CollapsibleContent className="mt-1 ml-1 space-y-2 border-l-2 border-border pl-3 py-1 data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=open]:animate-in">
+          {shellCall !== null ? (
+            <ShellTerminalPanel
+              command={shellCall.command}
+              outputFormat={recordedShell ? "plain" : shellCall.outputFormat}
+              argsCwd={typeof args.cwd === "string" && args.cwd.length > 0 ? args.cwd : null}
+              inputJson={inputJson}
+              output={output}
+              state={state}
+              recordedShell={recordedShell}
+            />
+          ) : (
+            <>
+              {hasParameters && <OutputSection title="Parameters" output={inputJson} />}
+              {formattedOutput !== null && <OutputSection output={formattedOutput} />}
+              {formattedOutput === null && state === "input-available" && (
+                <ToolPendingOutput duration={displayDuration} />
+              )}
+              {formattedOutput === null &&
+                (state === "output-error" || state === "cancelled" || state === "no-output") && (
+                  <EmptyOutputState state={state} />
+                )}
+            </>
           )}
-      </CollapsibleContent>
+        </CollapsibleContent>
+      )}
     </Collapsible>
   );
 }
@@ -441,6 +446,7 @@ function ToolTriggerRow({
   state,
   duration,
   onBodyClick,
+  expandable,
 }: {
   title: ToolTitle;
   name: string;
@@ -449,9 +455,12 @@ function ToolTriggerRow({
   duration: number | undefined;
   /** When set, the body text (e.g. file path) is rendered as a clickable link. */
   onBodyClick?: () => void;
+  expandable: boolean;
 }) {
-  return (
-    <CollapsibleTrigger className="flex min-h-7 w-full cursor-pointer items-center gap-1.5 rounded-sm py-0.5 text-left text-muted-foreground text-chat transition-colors hover:text-foreground">
+  const rowClassName =
+    "flex min-h-7 w-full items-center gap-1.5 rounded-sm py-0.5 text-left text-muted-foreground text-chat";
+  const content = (
+    <>
       <StatusIcon
         name={name}
         nativeToolType={nativeToolType}
@@ -466,6 +475,17 @@ function ToolTriggerRow({
       {duration !== undefined && (
         <span className="shrink-0 tabular-nums opacity-70">{formatToolDuration(duration)}</span>
       )}
+    </>
+  );
+  if (!expandable) return <div className={rowClassName}>{content}</div>;
+  const description =
+    state === "output-error" ? "Error" : state === "cancelled" ? "Cancelled" : undefined;
+  return (
+    <CollapsibleTrigger
+      aria-description={description}
+      className={`${rowClassName} cursor-pointer transition-colors hover:text-foreground`}
+    >
+      {content}
       <ChevronRightIcon className="size-3.5 shrink-0 transition-transform group-data-[state=open]:rotate-90" />
     </CollapsibleTrigger>
   );

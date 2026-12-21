@@ -2011,6 +2011,22 @@ def _build_native_codex_app_server_argv(
     return argv
 
 
+def _bridge_account_login(source: Path, destination: Path) -> None:
+    """Bridge only the selected account's file-backed login into its private runtime."""
+    auth_file = source / "auth.json"
+    private_auth = destination / "auth.json"
+    if not auth_file.is_file() or auth_file.is_symlink():
+        raise RuntimeError("The selected Codex login profile needs a file-backed CLI sign-in")
+    if private_auth.is_symlink() and private_auth.resolve() == auth_file.resolve():
+        return
+    if private_auth.exists() or private_auth.is_symlink():
+        raise RuntimeError("The Codex runtime already has a different login binding")
+    try:
+        private_auth.symlink_to(auth_file)
+    except OSError as exc:
+        raise RuntimeError("Could not bind the selected Codex login profile") from exc
+
+
 @dataclass
 class CodexNativeAppServer:
     """
@@ -2114,6 +2130,7 @@ class CodexNativeAppServer:
     config_profile: str | None = None
     session_id: str | None = None
     writable_roots: tuple[str, ...] = ()
+    account_home: Path | None = None
     stderr_capture_error_type: str | None = field(default=None, init=False)
     # First TLS certificate failure the launcher printed; mirrored into the
     # bridge so the forwarder can fail a stuck turn with the cause.
@@ -2216,7 +2233,7 @@ class CodexNativeAppServer:
             raise OmnigentError(
                 "The session workspace is no longer available.", code=ErrorCode.WORKSPACE_MISSING
             )
-        config_source = _codex_home_config_source_from_env()
+        config_source = self.account_home or _codex_home_config_source_from_env()
         if self.codex_home.resolve() == config_source.resolve():
             raise ValueError(
                 "Triune could not isolate this session's Codex configuration. "
@@ -2262,15 +2279,19 @@ class CodexNativeAppServer:
         self.router_hooks_registered = router_bridge_dir is not None and policy_hooks_supported
         routed_spawns = router_bridge_dir is not None
         minimal_config = codex_minimal_config_requested()
-        mcp_servers = read_codex_mcp_servers(
-            config_source,
-            self.config_profile,
-            codex_version=codex_version,
-            minimal_config=minimal_config,
+        mcp_servers = (
+            {}
+            if self.account_home is not None
+            else read_codex_mcp_servers(
+                config_source,
+                self.config_profile,
+                codex_version=codex_version,
+                minimal_config=minimal_config,
+            )
         )
         model_migration_target: str | None = None
         catalog: object = self.model_catalog_rows
-        if self.trust_project and self.pinned_model:
+        if self.account_home is None and self.trust_project and self.pinned_model:
             catalog_entry = _codex_model_catalog_entry(catalog, self.pinned_model)
             # ``model/list`` excludes hidden rows. A selected legacy model may
             # therefore be absent even from a fresh snapshot. A present row
@@ -2287,22 +2308,26 @@ class CodexNativeAppServer:
         # session) shells out to ``codex debug models`` with a 10s timeout. Run
         # inline it stalled every other session sharing this event loop for that
         # long — which is also why a plain session must never reach the probe.
-        await asyncio.to_thread(
-            _populate_codex_home_config,
-            self.codex_home,
-            config_source,
-            inject_hooks=self.router_hooks_registered,
-            extend_model_catalog=codex_extended_catalog_requested(self.env),
-            supported_efforts=CODEX_NATIVE_EFFORTS,
-            minimal_config=minimal_config,
-        )
-        compose_profile_instructions = _materialize_codex_profile_for_start(
-            self.codex_home,
-            config_source,
-            self.config_profile,
-            codex_version=codex_version,
-            agent_instructions=self.developer_instructions,
-        )
+        compose_profile_instructions = False
+        if self.account_home is None:
+            await asyncio.to_thread(
+                _populate_codex_home_config,
+                self.codex_home,
+                config_source,
+                inject_hooks=self.router_hooks_registered,
+                extend_model_catalog=codex_extended_catalog_requested(self.env),
+                supported_efforts=CODEX_NATIVE_EFFORTS,
+                minimal_config=minimal_config,
+            )
+            compose_profile_instructions = _materialize_codex_profile_for_start(
+                self.codex_home,
+                config_source,
+                self.config_profile,
+                codex_version=codex_version,
+                agent_instructions=self.developer_instructions,
+            )
+        else:
+            _bridge_account_login(config_source, self.codex_home)
         # This configuration shape is verified against Codex 0.164. Older or
         # unidentified CLIs retain their own defaults rather than risk startup.
         if codex_version is not None and codex_version >= (0, 164, 0):
@@ -2361,7 +2386,9 @@ class CodexNativeAppServer:
                 self.python_executable,
                 router_bridge_dir=router_bridge_dir,
                 router_session_id=codex_router_session_id(self.env),
-                user_hooks_source=config_source / _CODEX_HOOKS_FILE,
+                user_hooks_source=(
+                    config_source / _CODEX_HOOKS_FILE if self.account_home is None else None
+                ),
                 # The runner only advertises a route-turn endpoint for a
                 # session that launched with Smart Routing on, so its presence
                 # is the switch for the first-message routing hook. Same

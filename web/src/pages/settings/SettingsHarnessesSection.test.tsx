@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { SkillContent } from "@/hooks/useSkillContent";
 import type { HarnessInventory } from "@/hooks/useHarnessInventory";
+import * as identity from "@/lib/identity";
 import { ApiError } from "@/lib/sessionsApi";
 import type { HarnessStartup, Host } from "@/hooks/useHosts";
 import { SettingsHarnessesSection } from "./SettingsHarnessesSection";
@@ -42,6 +43,8 @@ vi.mock("@/hooks/useAvailableAgents", () => ({
     ],
   }),
 }));
+
+vi.mock("@/hooks/useViewerId", () => ({ useViewerId: () => "me" }));
 
 let pluginMetadataRequested = false;
 const CONTENT: SkillContent = {
@@ -706,6 +709,27 @@ describe("Harness card navigation", () => {
     fireEvent.click(screen.getByTestId("harness-settings-claude-native"));
     expect(selected("Settings")).toBe("true");
     expect(screen.getByRole("combobox", { name: "Default model" })).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Accounts" })).toBeNull();
+  });
+
+  it("shows accounts in Settings for the selected supported host", async () => {
+    hosts = [ONLINE, { ...ONLINE, host_id: "profile-host", harness_accounts: true }];
+    harnessInstall = false;
+    const fetch = vi.spyOn(identity, "authenticatedFetch").mockImplementation(async (path) => {
+      expect(path).toBe("/v1/hosts/profile-host/harnesses/claude-native/accounts");
+      return Response.json({
+        accounts: [{ id: "0123456789abcdef0123456789abcdef", name: "Fixture profile" }],
+      });
+    });
+    try {
+      renderHarnesses("claude-native", "?host=profile-host&tab=settings");
+      expect(selected("Settings")).toBe("true");
+      const accounts = screen.getByRole("region", { name: "Accounts" });
+      expect(await within(accounts).findByText("Fixture profile", { exact: true })).toBeVisible();
+      expect(within(accounts).getByText("Default", { exact: true })).toBeVisible();
+    } finally {
+      fetch.mockRestore();
+    }
   });
 
   // TRIUNE-FULL-AUDIT-e5778a19fcb21d

@@ -1,0 +1,32 @@
+{
+  "id": "composer-editable-markdown",
+  "type": "decision",
+  "title": "Keep Markdown editable in shared composer previews",
+  "scope": "Editable text in main, side and new-session composers, including the text around sourced quotes on desktop and touch.",
+  "action": "adopt",
+  "status": "authorized",
+  "body": "Give authored Markdown quote lines a subtle bar and code spans a subtle monospace treatment. Present complete fenced code and large clipboard pastes in compact previews. The preview itself reveals source for editing and collapses again. Copy and submission use the editor source and its Markdown delimiters.",
+  "exceptions": [
+    "Sourced quote bodies and source controls follow external-quote-band.",
+    "Link chips, mentions and attachment-paste precedence keep their existing behavior.",
+    "A pasted-text preview records the clipboard insertion in the current editor history. Restored plain drafts still recognize fenced code.",
+    "The editor hands off the source to the existing send handlers. Ordinary sends still trim trailing whitespace from the complete prompt."
+  ],
+  "source": "Owner-approved scope supplied in the 2026-12-21 implementation brief against e678095f0.",
+  "createdAt": "2026-12-21",
+  "files": [
+    "feature-map/composer.md",
+    "web/src/components/composer/ChatComposer.tsx",
+    "web/src/components/composer/InlineMentionEditor.tsx",
+    "web/src/components/composer/composerMarkdown.ts",
+    "web/src/components/composer/composerMarkdownPlugin.ts",
+    "web/src/components/composer/composerMarkdown.module.css"
+  ],
+  "links": [
+    "shared-composer-source-editor",
+    "composer-inline-link-chips",
+    "external-quote-band",
+    "check-composer-editable-markdown"
+  ],
+  "check": { "kind": "scenario", "id": "check-composer-editable-markdown" }
+}

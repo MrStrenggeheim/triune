@@ -2,7 +2,7 @@
 
 Users preview and download conversation files through authenticated, session-owned resources.
 Stored chat attachments keep their original bytes.
-Workspace references resolve against their source message's captured filesystem and retain a private original when first captured or downloaded through the chat reference.
+Workspace references read live files in their source message's recorded filesystem.
 
 ## Sub-features
 
@@ -48,7 +48,8 @@ Workspace references resolve against their source message's captured filesystem 
 - `native-transcript`: OpenCode inline file parts and native Claude and Codex user byte blocks enter transcript attachment ingestion.
 - `scope`: message references retain their original workspace/environment, owner and filesystem generation; switching workspace never reinterprets a path.
 - `security`: arbitrary Markdown paths cannot read the server filesystem; traversal, outward symlinks and cross-session file IDs are refused.
-- `persistence`: explicit uploads survive deletion of their source, reload and reconnect; authorized workspace-reference snapshots survive source deletion after their first preview.
+- `persistence`: explicit uploads survive deletion of their source, reload and reconnect.
+  Previously saved workspace snapshots remain available to authorized readers when the live file is unavailable.
   When Codex echoes an identified composer submission, the transcript preserves its original text and file blocks, including deliberately pasted source.
 - `presentation`: choose a Markdown chip or a full card independently for each file.
   Chips use `[label](/absolute/workspace/path.ext)` or `[label](attachment:FILE_ID)`.
@@ -74,11 +75,12 @@ These paths handle specific block and event shapes within a 50 MiB decoded limit
 Remote URLs and arbitrary provider payloads are outside the conversion path, and invalid supported payloads surface an attachment error where possible.
 Older inline attachments remain readable in supported formats without a history rewrite.
 
-The workspace snapshot policy is unchanged.
-The live file remains owned by its workspace and follows workspace access checks.
-A chat reference resolves through the captured source workspace, environment and generation with the reference route's owner checks.
-Opening a live file from a chat reference captures the original before enabling the editor, and the reference can still open that reader-private original after source loss if capture succeeded.
-Opening a direct workspace link reads the live file and gives the reader no access to a chat snapshot.
+A chat reference reads the current bytes through the message's recorded source workspace, environment and generation with the reference route's owner checks.
+Opening, previewing and downloading a workspace file create no snapshot.
+When the workspace file is unavailable, the chat reference can read a previously saved snapshot scoped to the authorized reader and original reference.
+If there is no eligible snapshot, an explicit link or preview shows that the file is unavailable.
+A direct workspace link always reads the live file.
+Older clients can still call the former capture endpoint to read metadata.
 
 | Resource | Short link | Resolves against |
 | --- | --- | --- |
@@ -105,14 +107,14 @@ Inline attachments and captured references without a file ID keep their query-fo
 Preconditions: follow the [verification skill](skills/verify-omnigent/SKILL.md) with temporary files and an isolated host; the native Codex case uses the real CLI and a mock model.
 
 - Desktop/phone upload and native CLI attachment, zoom, exact download, text/isolated HTML preview and reload: `tests/e2e_ui/files/test_chat_attachments.py::test_chat_attachments_preview_download_and_persist`.
-- Local Markdown image, table formula, workspace switch and source deletion: `tests/e2e_ui/files/test_chat_attachments.py::test_local_markdown_image_and_table_math_use_captured_workspace`.
+- Local Markdown image, table formula, workspace switch and the unavailable state after source deletion: `tests/e2e_ui/files/test_chat_attachments.py::test_local_markdown_image_and_table_math_use_captured_workspace`.
 - Real Codex viewed image, source deletion and reload: `tests/e2e_ui/files/test_chat_attachments.py::test_codex_viewed_image_becomes_a_persistent_chat_attachment`.
-- All file families, session ownership, traversal/symlink checks and durable reference snapshots: `tests/server/routes/test_chat_attachments.py`.
+- Live workspace reads, read-only snapshot fallback, upload persistence, owner checks and traversal/symlink checks: `tests/server/routes/test_chat_attachments.py`.
 - Append, split-store fallback, provider byte persistence, malformed inputs and model replay: `tests/runtime/test_chat_attachment_outputs.py`, `tests/runtime/test_content_resolver.py` and `tests/inner/test_native_attachments.py`.
 - Native input translation and final-answer attachment settlement: `tests/harnesses/claude_native/test_claude_native_bridge.py`, `tests/harnesses/codex_native/forwarder/test_user_messages.py`, `tests/test_opencode_native_forwarder.py` and `tests/server/routes/test_sessions_runner_relay.py`.
 - Stable retries and filtered short-link resolution: `tests/server/integration/test_sessions_web_send_stable_id.py`, `tests/server/integration/test_base_path.py`, `web/src/workbench/resourceRoutes.test.ts` and `web/src/workbench/fileLinks.test.ts`.
 - Native viewed/generated events and local-reader bounds: `tests/native/test_attachment_upload.py`.
-- Filename-only path chips, original Markdown preview/download and deleted-source reload: `tests/e2e_ui/files/test_chat_attachments.py::test_inline_file_reference_keeps_filename_and_original_preview`.
+- Filename-only path chips, live Markdown preview/download and deleted-source reload: `tests/e2e_ui/files/test_chat_attachments.py::test_inline_file_reference_keeps_filename_and_original_preview`.
 - File card, sandbox, media controls, errors and query identity: `web/src/components/ChatAttachment.test.tsx`.
 - Image fitting, lightbox and responsive footer geometry: `web/src/components/MediaBatch.test.tsx`, `web/src/components/ImageLightbox.test.tsx` and `tests/browser_ui/chat/test_media_refinements.py`.
 - Message-order inventory, captured source identity, cursor progress and fit-only gesture decisions: `web/src/components/imageGallery.test.ts`.
@@ -125,7 +127,7 @@ Preconditions: follow the [verification skill](skills/verify-omnigent/SKILL.md) 
 
 - The iteration6 gesture journey uses Chromium touch injection against a built candidate; its presence is not a successful-run or physical-device claim.
 - Preview/download availability does not promise that the selected model can interpret the contents.
-- Use explicit attachment registration for delivery that must survive immediate deletion; a Markdown path is snapshotted only after an authorized preview/download.
+- Use explicit attachment registration for delivery that must survive source deletion.
 - Messages written before captured scopes existed require explicit attachments; they do not silently bind to today's workspace.
 - URL-only remote provider outputs are not fetched by the server; attach downloaded bytes through the agent's authorized tools.
 - SVG remains an image; HTML never receives application-origin privileges.

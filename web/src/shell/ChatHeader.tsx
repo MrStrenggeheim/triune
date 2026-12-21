@@ -1,6 +1,7 @@
 // Modified for Triune; inherited notices remain applicable.
 import {
   ArrowLeftIcon,
+  CircleStopIcon,
   EllipsisVerticalIcon,
   FolderPlusIcon,
   GitForkIcon,
@@ -10,7 +11,6 @@ import {
   PanelLeftIcon,
   PanelRightCloseIcon,
   PanelRightIcon,
-  ShareIcon,
   TerminalIcon,
   UserPlusIcon,
   XIcon,
@@ -32,7 +32,12 @@ import { HeaderActionButton } from "@/components/HeaderActionButton";
 import { NotificationBell } from "@/components/NotificationCenter";
 import { ConversationHeaderStatus } from "@/components/ConversationHeaderStatus";
 import { ConversationBreadcrumb } from "./ConversationBreadcrumb";
-import { HeaderConversationMenu } from "./HeaderConversationMenu";
+import {
+  HeaderConversationMenu,
+  HeaderSessionLinkItems,
+  OWNER_STOP_REASON,
+  useHeaderSessionActions,
+} from "./HeaderConversationMenu";
 import { SessionActionMenuItem } from "@/components/SessionActionMenuItem";
 import { HeaderProjectTag } from "./HeaderProjectTag";
 import { HeaderTitle } from "./HeaderTitle";
@@ -297,8 +302,32 @@ export function ChatHeader({
   const canvas = useCanvasWorkspace();
   const { trackClick } = useOmnigentAnalytics();
   const showShare = !pending && canShare;
-  // Session actions (pin/share/rename/project/archive/delete). Desktop hangs
-  // them off the breadcrumb title; mobile puts the kebab in the right-hand
+  const desktopShareDisabledReason = shareDisabled
+    ? shareDisabledReason || "Sharing is unavailable"
+    : undefined;
+  const {
+    session,
+    sessionId,
+    showShare: showMenuShare,
+    disabledShareReason,
+    canStop,
+    isOwner,
+    isChild,
+    hostId,
+  } = useHeaderSessionActions({
+    conversationId: !pending && active ? conversationId : undefined,
+    conversation: actionConversation ?? undefined,
+    isChildSession,
+    permissionLevel,
+    canShare,
+    shareDisabledReason: desktopShareDisabledReason,
+  });
+  const hasFallbackMenu =
+    canFork ||
+    !!sessionId ||
+    showMenuShare ||
+    (isMobile && (hasHeaderMenu || mobileMenu.terminalFirst));
+  // Desktop hangs session actions off the breadcrumb title. Mobile puts the kebab in the right-hand
   // control cluster instead — the native iOS/Android shells hide the
   // breadcrumb entirely (their own chrome names the session), so a
   // title-adjacent trigger would be unreachable there.
@@ -447,8 +476,9 @@ export function ChatHeader({
           <ConversationHeaderStatus
             conversationId={conversationId}
             active={active}
-            permissionLevel={permissionLevel}
-            harness={wrapperLabel}
+            permissionLevel={session?.permissionLevel ?? permissionLevel}
+            harness={session?.harness ?? wrapperLabel}
+            hostId={isChild || session?.archived || actionConversation?.archived ? null : hostId}
           />
         )}
         {!isMobile && <NotificationBell />}
@@ -480,38 +510,15 @@ export function ChatHeader({
         {/* Chat/Terminal switcher for terminal-first sessions — self-gates to
             null otherwise. Renders on every shell, iOS included. */}
         {!pending && conversationId && <ViewModeToggle />}
-        {!pending && !actionConversation && canFork && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                aria-label="Conversation actions"
-                data-testid="desktop-fork-actions-menu"
-                className="hidden border-none text-muted-foreground hover:text-foreground md:inline-flex"
-              >
-                <EllipsisVerticalIcon className="size-3.5" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="min-w-44">
-              <SessionActionMenuItem disabledReason={forkDisabledReason} onSelect={onFork}>
-                <GitForkIcon className="size-3.5" />
-                Fork
-              </SessionActionMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
         {/* Chat actions for sessions without an owner-managed menu. */}
-        {!pending &&
-          (hasHeaderMenu || canFork || (isMobile && mobileMenu.terminalFirst)) &&
-          (!actionConversation || !isMobile) && (
-            // Non-modal on mobile: modal mode's body-wide pointer-events:none
-            // makes the menu the sole touch target, so touch-target adjustment
-            // snaps outside taps onto it and the menu can't be dismissed (see
-            // HeaderConversationMenu).
-            <DropdownMenu modal={!isMobile}>
-              <DropdownMenuTrigger asChild>
+        {!pending && !actionConversation && hasFallbackMenu && (
+          // Non-modal on mobile: modal mode's body-wide pointer-events:none
+          // makes the menu the sole touch target, so touch-target adjustment
+          // snaps outside taps onto it and the menu can't be dismissed (see
+          // HeaderConversationMenu).
+          <DropdownMenu modal={!isMobile}>
+            <DropdownMenuTrigger asChild>
+              {isMobile ? (
                 <HeaderActionButton
                   type="button"
                   variant="ghost"
@@ -522,85 +529,105 @@ export function ChatHeader({
                 >
                   <EllipsisVerticalIcon className="size-4" />
                 </HeaderActionButton>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="end"
-                className={cn("min-w-44 max-w-[min(20rem,calc(100vw-1rem))]", MOBILE_GLASS_SURFACE)}
-              >
-                {isMobile && conversationId && (
-                  <>
-                    <DropdownMenuLabel className="flex items-center gap-2 px-2.5 pb-1.5 text-foreground">
-                      <span className="min-w-0 flex-1 truncate">
-                        {conversationTitle || UNTITLED_CONVERSATION_LABEL}
-                      </span>
-                      <PresenceAvatars />
-                    </DropdownMenuLabel>
-                    <DropdownMenuSeparator />
-                  </>
-                )}
-                {/* Chat/Terminal switch (terminal-first sessions) — self-gates to
+              ) : (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="Conversation actions"
+                  data-testid="desktop-fork-actions-menu"
+                  className="hidden border-none text-muted-foreground hover:text-foreground md:inline-flex"
+                >
+                  <EllipsisVerticalIcon className="size-3.5" />
+                </Button>
+              )}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              className={cn(
+                "min-w-44",
+                isMobile && "max-w-[min(20rem,calc(100vw-1rem))]",
+                isMobile && MOBILE_GLASS_SURFACE,
+              )}
+            >
+              {isMobile && conversationId && (
+                <>
+                  <DropdownMenuLabel className="flex items-center gap-2 px-2.5 pb-1.5 text-foreground">
+                    <span className="min-w-0 flex-1 truncate">
+                      {conversationTitle || UNTITLED_CONVERSATION_LABEL}
+                    </span>
+                    <PresenceAvatars />
+                  </DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                </>
+              )}
+              {/* Chat/Terminal switch (terminal-first sessions) — self-gates to
                   null otherwise, and renders its own trailing separator. */}
-                {isMobile && <ViewModeMenuItems />}
-                {canFork && (
+              {isMobile && <ViewModeMenuItems />}
+              <HeaderSessionLinkItems
+                copySessionId={sessionId}
+                canShare={showMenuShare}
+                shareDisabledReason={disabledShareReason}
+                shareTestId="mobile-share-session"
+                className={isMobile ? "gap-2.5 px-2.5 py-2 text-ui" : undefined}
+                onShare={() => {
+                  if (isMobile) trackClick("chat.header.mobile_share", "button");
+                  onShare();
+                }}
+              />
+              {canFork && (
+                <SessionActionMenuItem
+                  disabledReason={forkDisabledReason}
+                  onSelect={onFork}
+                  data-testid="fallback-fork-conversation"
+                >
+                  <GitForkIcon className={isMobile ? "size-4" : "size-3.5"} />
+                  Fork
+                </SessionActionMenuItem>
+              )}
+              {isMobile && hasAgentInfo && (
+                <DropdownMenuItem
+                  onSelect={() => {
+                    trackClick("chat.header.mobile_agent_info", "button");
+                    onAgentInfo();
+                  }}
+                  data-testid="mobile-agent-info"
+                  className="gap-2.5 px-2.5 py-2 text-ui"
+                >
+                  <InfoIcon className="size-4" />
+                  Agent info
+                </DropdownMenuItem>
+              )}
+              {canStop && !isOwner && (
+                <>
+                  <DropdownMenuSeparator />
                   <SessionActionMenuItem
-                    disabledReason={forkDisabledReason}
-                    onSelect={onFork}
-                    data-testid="fallback-fork-conversation"
+                    disabledReason={OWNER_STOP_REASON}
+                    className={isMobile ? "gap-2.5 px-2.5 py-2 text-ui" : undefined}
                   >
-                    <GitForkIcon className="size-4" />
-                    Fork
+                    <CircleStopIcon className="size-3.5" />
+                    Stop session
                   </SessionActionMenuItem>
-                )}
-                {canShare && (
-                  <DropdownMenuItem
-                    onSelect={
-                      shareDisabled
-                        ? undefined
-                        : () => {
-                            trackClick("chat.header.mobile_share", "button");
-                            onShare();
-                          }
-                    }
-                    disabled={shareDisabled}
-                    data-testid="mobile-share-session"
-                    title={shareDisabledReason}
-                    className="gap-2.5 px-2.5 py-2 text-ui"
-                  >
-                    <ShareIcon className="size-4" />
-                    Share
-                  </DropdownMenuItem>
-                )}
-                {hasAgentInfo && (
-                  <DropdownMenuItem
-                    onSelect={() => {
-                      trackClick("chat.header.mobile_agent_info", "button");
-                      onAgentInfo();
-                    }}
-                    data-testid="mobile-agent-info"
-                    className="gap-2.5 px-2.5 py-2 text-ui"
-                  >
-                    <InfoIcon className="size-4" />
-                    Agent info
-                  </DropdownMenuItem>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-        {showShare && shareDisabled && shareDisabledReason ? (
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+        {showShare && desktopShareDisabledReason ? (
           <Tooltip>
             <TooltipTrigger asChild>
               {/* Disabled buttons don't receive pointer events, so the wrapper
                   owns hover/focus for the explanatory tooltip. */}
               <span
                 tabIndex={0}
-                aria-label={`Share session disabled: ${shareDisabledReason}`}
+                aria-label={`Share session disabled: ${desktopShareDisabledReason}`}
                 className="hidden md:inline-flex"
               >
                 <Button
                   type="button"
                   aria-label="Share session"
                   disabled
-                  title={shareDisabledReason}
+                  title={desktopShareDisabledReason}
                   // share-button-glassy (index.css) paints the pink gradient,
                   // shadow, and white text in both light and dark mode.
                   className="share-button-glassy h-6 gap-1 rounded-[6px] px-2 text-ui font-normal text-white"
@@ -612,7 +639,7 @@ export function ChatHeader({
                 </Button>
               </span>
             </TooltipTrigger>
-            <TooltipContent side="bottom">{shareDisabledReason}</TooltipContent>
+            <TooltipContent side="bottom">{desktopShareDisabledReason}</TooltipContent>
           </Tooltip>
         ) : showShare ? (
           <Button

@@ -1,0 +1,45 @@
+/* Triune additions: PolyForm Noncommercial 1.0.0; see LICENSING.md. */
+.quote {
+  border-inline-start: 2px solid var(--border);
+  padding-inline-start: 0.35em;
+  box-decoration-break: clone;
+}
+
+.quote + .quote {
+  border-inline-start: 0;
+  padding-inline-start: 0;
+}
+
+.code {
+  border-radius: 0.2em;
+  background: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.94em;
+}
+
+.preview {
+  display: inline-block;
+  max-inline-size: 100%;
+  margin-inline-end: 0.25em;
+  padding-inline: 0.4em;
+  border-radius: 0.3em;
+  background: var(--muted);
+  color: var(--foreground);
+  font-size: 0.9em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: top;
+}
+
+.preview:enabled {
+  cursor: pointer;
+}
+
+.preview:enabled:hover {
+  background: var(--accent);
+}
+
+.folded {
+  display: none !important;
+}

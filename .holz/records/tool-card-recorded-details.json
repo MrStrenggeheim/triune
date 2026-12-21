@@ -1,0 +1,22 @@
+{
+  "id": "tool-card-recorded-details",
+  "type": "decision",
+  "title": "Show recorded tool details and distinguish known outcomes",
+  "status": "active",
+  "action": "adopt",
+  "createdAt": "2026-12-21",
+  "scope": "Generic ToolCard rows and details in main and side chat, including grouped calls under Worked",
+  "source": "Owner follow-up to the December 17 tool transparency audit, reviewed against accounts preview base e678095f0.",
+  "body": "Show Parameters only when the argument object has recorded fields and Output only when there is readable text. Use a single row for completed calls with empty details. Use the existing status icons for known failures and cancellations, and keep recorded result text and safe omission receipts readable in the existing preview.",
+  "exceptions": [
+    "Specialized shell panels keep their own command and exit presentation.",
+    "Only exact native Codex MCP omission receipts establish an outcome in the legacy text format."
+  ],
+  "files": [
+    "web/src/components/blocks/ToolCard.tsx",
+    "web/src/lib/renderItems.ts",
+    "feature-map/chat-activity.md"
+  ],
+  "links": ["external-goal-and-tool-readers", "check-tool-card-recorded-details"],
+  "check": {"kind": "scenario", "id": "check-tool-card-recorded-details"}
+}

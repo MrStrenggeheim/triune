@@ -42,6 +42,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import type { ReactNode } from "react";
 
 import { authenticatedFetch, getCurrentUserId } from "@/lib/identity";
+import { preferredHarnessAccountKey } from "@/lib/harnessAccountBinding";
 import { readQueuedMessages } from "@/lib/queuedMessagePersistence";
 import { authorizeRegistryService, registryRequest } from "@/lib/mcpRegistry";
 import { readLastMcpServices, writeLastMcpServices } from "@/lib/mcpPreferences";
@@ -467,6 +468,127 @@ afterEach(() => {
 });
 
 describe("NewChatLandingScreen create flow", () => {
+  it.each([
+    { choice: "preferred", useNamed: true },
+    { choice: "explicit Default", useNamed: false },
+    { choice: "removed", useNamed: false },
+    { choice: "empty", useNamed: false },
+    { choice: "another viewer", useNamed: false },
+  ])("starts New Chat with $choice account selection", async ({ choice, useNamed }) => {
+    const accountId = "a".repeat(32);
+    vi.mocked(getCurrentUserId).mockReturnValue("corey");
+    setHosts([host({ harness_accounts: true })]);
+    setAgents([agent({ id: "ag_codex", name: "codex-native-ui", display_name: "Codex" })]);
+    if (choice !== "empty") {
+      localStorage.setItem(
+        preferredHarnessAccountKey(
+          choice === "another viewer" ? "another-user" : "corey",
+          "host_1",
+          "codex-native",
+        )!,
+        accountId,
+      );
+    }
+    const submitted = vi.fn();
+    vi.mocked(authenticatedFetch).mockImplementation(async (path, init) => {
+      if (path === "/v1/hosts/host_1/harnesses/codex-native/accounts") {
+        return Response.json({
+          accounts: ["empty", "removed"].includes(choice)
+            ? []
+            : [{ id: accountId, name: "Work profile" }],
+        });
+      }
+      if (path === "/v1/sessions" && init?.method === "POST") {
+        submitted(JSON.parse(String(init.body)));
+        return Response.json({ id: "conv_profile" });
+      }
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    renderLanding();
+    await waitForWorkspaceSeed();
+    typeMessage("start this chat");
+    if (choice === "explicit Default" || choice === "removed") {
+      openAgentModels("ag_codex");
+      if (choice === "removed") {
+        expect(await screen.findAllByText(/selected account is unavailable/i)).not.toHaveLength(0);
+        expect(screen.getByTestId("new-chat-landing-submit")).toBeDisabled();
+      }
+      fireEvent.click(await screen.findByTestId("new-chat-landing-account-default"));
+    }
+    const send = screen.getByTestId("new-chat-landing-submit");
+    await waitFor(() => expect(send).toBeEnabled());
+    fireEvent.click(send);
+    await waitFor(() => expect(submitted).toHaveBeenCalledOnce());
+    const payload = submitted.mock.calls[0][0];
+    if (useNamed) {
+      expect(payload.harness_account_id).toBe(accountId);
+      expect(payload).not.toHaveProperty("model_override");
+    } else {
+      expect(payload).not.toHaveProperty("harness_account_id");
+    }
+  });
+
+  it.each([false, true])(
+    "launches the chosen harness account with multipart=%s",
+    async (multipart) => {
+      vi.mocked(getCurrentUserId).mockReturnValue("corey");
+      const accountId = "a".repeat(32);
+      setHosts([
+        host({
+          harness_accounts: true,
+          ...(multipart && { configured_harnesses: { "codex-native": "needs-auth" } }),
+        }),
+      ]);
+      setAgents([agent({ id: "ag_codex", name: "codex-native-ui", display_name: "Codex" })]);
+      const submitted = vi.fn();
+      vi.mocked(authenticatedFetch).mockImplementation(async (path, init) => {
+        if (path === "/v1/hosts/host_1/harnesses/codex-native/accounts") {
+          return Response.json({ accounts: [{ id: accountId, name: "Work profile" }] });
+        }
+        if (path === "/v1/sessions" && init?.method === "POST") {
+          const body = init.body;
+          submitted(
+            body instanceof FormData
+              ? JSON.parse(String(body.get("metadata")))
+              : JSON.parse(String(body)),
+          );
+          return Response.json({ id: "conv_profile" });
+        }
+        throw new Error(`Unexpected request: ${path}`);
+      });
+      renderLanding([], { durable_host_initial_input: multipart });
+      await waitForWorkspaceSeed();
+      await waitFor(() =>
+        expect(screen.queryByTestId("new-chat-landing-agent-warning")).toBeNull(),
+      );
+      openAgentModels("ag_codex");
+      const accounts = await screen.findByTestId("new-chat-landing-accounts");
+      const models = screen.getByTestId("new-chat-landing-agent-models");
+      expect(
+        accounts.compareDocumentPosition(models) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      fireEvent.click(await screen.findByTestId(`new-chat-landing-account-${accountId}`));
+      typeMessage("use the selected account");
+      if (multipart) {
+        const file = new File(["fixture"], "context.txt", { type: "text/plain" });
+        fireEvent.change(screen.getByTestId("new-chat-landing-file-input"), {
+          target: { files: [file] },
+        });
+      }
+      fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
+      await waitFor(() => expect(submitted).toHaveBeenCalledOnce());
+      expect(submitted).toHaveBeenCalledWith(
+        expect.objectContaining({
+          harness_account_id: accountId,
+          host_id: "host_1",
+          workspace: SEEDED_WORKSPACE,
+        }),
+      );
+      expect(submitted.mock.calls[0][0].labels).not.toHaveProperty("omnigent.harness_account_id");
+      expect(submitted.mock.calls[0][0].model_override).toBeUndefined();
+    },
+  );
+
   // TRIUNE-FULL-AUDIT-2b273461eecd6a
   it.skip("keeps embedded and global drafts independent across remounts", async () => {
     const embedded = (draftId: string): EmbeddedNewChat => ({

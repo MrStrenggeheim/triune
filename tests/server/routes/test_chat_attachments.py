@@ -6,7 +6,6 @@ import base64
 import hashlib
 import json
 import os
-import threading
 from dataclasses import replace
 from unittest.mock import AsyncMock
 from urllib.parse import quote
@@ -58,11 +57,9 @@ def reference_capture(workspace_stack, tmp_path):
     return app, service, artifacts, chat, message, url
 
 
-async def test_capture_returns_only_metadata_and_commits_binary_original(
-    reference_capture, workspace_stack, monkeypatch
-):
+async def test_reads_live_reference_without_storing_bytes(reference_capture, workspace_stack):
     app, _, artifacts, _, _, url = reference_capture
-    _, root, _, _, _, frames, _ = workspace_stack
+    _, root, _, _, _, _, _ = workspace_stack
     name = "original ü space.svg"
     original = b"<svg>\x00\xfforiginal</svg>"
     source = root / name
@@ -78,39 +75,24 @@ async def test_capture_returns_only_metadata_and_commits_binary_original(
             "bytes": len(original),
         }
         assert response.headers["Cache-Control"] == "private, no-store"
-        keys = list(artifacts._root.iterdir())
-        assert len(keys) == 2
-        binary = next(path for path in keys if path.suffix == ".bin")
-        assert binary.read_bytes() == original
-        manifest_path = next(path for path in keys if path != binary)
-        assert manifest_path.suffix == ".v2"
-        assert not artifacts.exists(manifest_path.name.removesuffix(".v2"))
-        manifest = json.loads(manifest_path.read_bytes())
-        assert manifest["content_key"] == binary.name
-        assert "content" not in manifest
-        assert len(json.dumps(manifest)) < 512
+        assert (await client.get(url, params={"path": name})).content == original
         source.write_bytes(b"edited")
-        frames.clear()
-        reads = []
-        get = artifacts.get
-
-        def read(key):
-            reads.append(key)
-            return get(key)
-
-        monkeypatch.setattr(artifacts, "get", read)
-        again = await client.post(url + "/capture", params={"path": name})
-        assert again.json() == response.json()
-        assert binary.name not in reads
         downloaded = await client.get(url, params={"path": name})
-        assert downloaded.content == original
+        assert downloaded.content == b"edited"
         assert downloaded.headers["Content-Type"] == "image/svg+xml"
         assert downloaded.headers["Content-Disposition"] == (
             "attachment; filename*=UTF-8''" + quote(name, safe="")
         )
         assert downloaded.headers["X-Content-Type-Options"] == "nosniff"
         assert downloaded.headers["Cache-Control"] == "private, no-store"
-        assert frames == []
+        source.unlink()
+        for method, suffix in (("GET", ""), ("POST", "/capture")):
+            missing = await client.request(method, url + suffix, params={"path": name})
+            assert missing.status_code == 404, missing.text
+            assert missing.json()["detail"] == "Workspace file not found"
+        metadata = await client.get(url + "/metadata", params={"path": name})
+        assert metadata.json()["kind"] == "missing"
+        assert list(artifacts._root.iterdir()) == []
 
 
 @pytest.mark.parametrize("peer", [False, True])
@@ -213,24 +195,27 @@ async def test_runneronly_post_capture_uses_get_and_keeps_runner_acl(
             assert denied.status_code == 403, denied.text
             assert requests == []
             conn.owner = "alice"
-        registry.deregister(runner_id)
-        assert (
-            await client.post(url + "/capture", params={"path": name})
-        ).json() == captured.json()
         assert (await client.get(url, params={"path": name})).content == original
+        requests.clear()
+        registry.deregister(runner_id)
+        for method, suffix in (("GET", ""), ("POST", "/capture")):
+            response = await client.request(method, url + suffix, params={"path": name})
+            assert response.status_code == 409, response.text
+            assert "no connected filesystem target" in response.json()["detail"]
+        assert list(artifact_store._root.iterdir()) == []
         assert requests == []
         assert host_frames == []
 
 
-@pytest.mark.parametrize("method", ["GET", "POST"])
+@pytest.mark.parametrize("version", [1, 2])
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6f32ec7134f84e"
 )
 async def test_legacy_capture_is_readable_without_original_target(
-    reference_capture, workspace_stack, method
+    reference_capture, workspace_stack, version
 ):
     app, _, artifacts, chat, message, url = reference_capture
-    _, _, _, _, registry, frames, _ = workspace_stack
+    _, root, _, permissions, registry, frames, _ = workspace_stack
     name = "old ü data.bin"
     original = b"\x00\xfflegacy original"
     snapshot_id = (
@@ -239,179 +224,55 @@ async def test_legacy_capture_is_readable_without_original_target(
             json.dumps([current_workspace_id(), "alice", chat.id, message.id, name]).encode()
         ).hexdigest()
     )
-    artifacts.put(
-        snapshot_id,
-        json.dumps(
-            {
-                "filename": name,
-                "mime": "application/octet-stream",
-                "content": base64.b64encode(original).decode(),
-            }
-        ).encode(),
-    )
-    registry.deregister(HOST)
-    frames.clear()
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://test", headers=ALICE
-    ) as client:
-        response = await client.request(
-            method, url + ("/capture" if method == "POST" else ""), params={"path": name}
+    metadata = {"filename": name, "mime": "application/octet-stream", "bytes": len(original)}
+    if version == 1:
+        artifacts.put(
+            snapshot_id,
+            json.dumps({**metadata, "content": base64.b64encode(original).decode()}).encode(),
         )
-        assert response.status_code == 200, response.text
-        if method == "GET":
-            assert response.content == original
-        else:
-            assert response.json() == {
-                "filename": name,
-                "mime": "application/octet-stream",
-                "bytes": len(original),
-            }
-        assert frames == []
-        assert not artifacts.exists(snapshot_id + ".v2")
-
-
-async def test_capture_waits_for_commit_and_shares_one_live_read(
-    reference_capture, workspace_stack, monkeypatch
-):
-    app, _, artifacts, chat, _, url = reference_capture
-    _, root, _, permissions, _, frames, _ = workspace_stack
+    else:
+        content_key = snapshot_id + "-original.bin"
+        artifacts.put(content_key, original)
+        artifacts.put(
+            snapshot_id + ".v2",
+            json.dumps({**metadata, "version": 2, "content_key": content_key}).encode(),
+        )
+    paths = sorted(artifacts._root.iterdir())
+    source = root / name
+    source.write_bytes(b"current workspace version")
     permissions.grant("bob", chat.id, LEVEL_OWNER)
-    entered, release = threading.Event(), threading.Event()
-    publish = artifacts.put_if_absent
-
-    def paused(key, data):
-        entered.set()
-        assert release.wait(10)
-        return publish(key, data)
-
-    monkeypatch.setattr(artifacts, "put_if_absent", paused)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test", headers=ALICE
     ) as client:
-        first = asyncio.create_task(client.post(url + "/capture", params={"path": "file.txt"}))
-        try:
-            assert await asyncio.to_thread(entered.wait, 10)
-            assert not first.done()
-            assert all(path.suffix == ".bin" for path in artifacts._root.iterdir())
-            # Even a chat owner cannot join another reader's private capture.
-            for method, suffix in (("GET", ""), ("POST", "/capture")):
-                denied = await client.request(
-                    method, url + suffix, params={"path": "file.txt"}, headers=BOB
-                )
-                assert denied.status_code == 403, denied.text
-            (root / "file.txt").write_text("edited after the source read")
-            second = asyncio.create_task(client.get(url, params={"path": "file.txt"}))
-        finally:
-            release.set()
-        captured, downloaded = await asyncio.gather(first, second)
-        assert captured.status_code == downloaded.status_code == 200
-        assert downloaded.content == b"before\n"
-        assert (await client.get(url, params={"path": "file.txt"}, headers=BOB)).status_code == 403
-        operations = [
-            frame.params.get("operation") for _, frame in frames if hasattr(frame, "params")
-        ]
-        assert operations.count("download_begin") == 1
-        assert operations.count("download_cancel") == 1
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c64a94808bcb5a"
-)
-async def test_competing_servers_preserve_first_committed_original(
-    reference_capture, workspace_stack, monkeypatch
-):
-    app, first_service, artifacts, _, _, url = reference_capture
-    make_app, _, _, _, _, _, _ = workspace_stack
-    other_app, other_service = make_app()
-    other_artifacts = LocalArtifactStore(artifacts.storage_location)
-    other_app.include_router(
-        create_chat_attachments_router(other_service, other_artifacts), prefix="/v1"
-    )
-    entered = [asyncio.Event(), asyncio.Event()]
-    release = [asyncio.Event(), asyncio.Event()]
-
-    async def download(self, path, *, max_bytes=None):
-        index = 0 if self.service is first_service else 1
-
-        async def chunks():
-            entered[index].set()
-            await release[index].wait()
-            yield b"original" if index == 0 else b"edited later"
-
-        return StreamingResponse(chunks())
-
-    monkeypatch.setattr(HostWorkspaceResources, "download_file", download)
-    async with (
-        httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://test", headers=ALICE
-        ) as first_client,
-        httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=other_app), base_url="http://test", headers=ALICE
-        ) as other_client,
-    ):
-        first = asyncio.create_task(first_client.get(url, params={"path": "file.txt"}))
-        await asyncio.wait_for(entered[0].wait(), 10)
-        second = asyncio.create_task(other_client.get(url, params={"path": "file.txt"}))
-        try:
-            await asyncio.wait_for(entered[1].wait(), 10)
-            release[0].set()
-            original = await first
-        finally:
-            release[0].set()
-            release[1].set()
-        competing = await second
-        assert original.status_code == competing.status_code == 200
-        assert original.content == competing.content == b"original"
-        assert len(list(artifacts._root.iterdir())) == 2
-        assert (await other_client.post(url + "/capture", params={"path": "file.txt"})).json()[
-            "bytes"
-        ] == len(b"original")
-
-
-@pytest.mark.parametrize("committed", [False, True])
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0cd57019fde5b8"
-)
-async def test_publication_error_preserves_winner_and_primary_error(
-    reference_capture, monkeypatch, caplog, committed
-):
-    app, _, artifacts, _, _, url = reference_capture
-    publish = artifacts.put_if_absent
-
-    def failed(key, data):
-        if committed:
-            assert publish(key, data)
-        raise OSError("Publication response failed")
-
-    monkeypatch.setattr(artifacts, "put_if_absent", failed)
-    if not committed:
-
-        def failed_cleanup(key):
-            raise OSError("Cleanup failed too")
-
-        monkeypatch.setattr(artifacts, "delete", failed_cleanup)
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://test", headers=ALICE
-    ) as client:
-        response = await client.post(url + "/capture", params={"path": "file.txt"})
-        assert response.status_code == 502
-        assert "Publication response failed" in caplog.text
-        if committed:
-            assert (await client.get(url, params={"path": "file.txt"})).content == b"before\n"
-            assert len(list(artifacts._root.iterdir())) == 2
-        else:
-            assert "Unpublished attachment cleanup failed" in caplog.text
-            assert all(path.suffix == ".bin" for path in artifacts._root.iterdir())
+        params = {"path": name}
+        assert (await client.get(url + "/metadata", params=params)).json()["kind"] == "file"
+        assert (await client.get(url, params=params)).content == b"current workspace version"
+        source.unlink()
+        assert (await client.get(url + "/metadata", params=params)).json()["kind"] == "captured"
+        assert (await client.get(url, params=params)).content == original
+        outside = root.parent / "outside.bin"
+        outside.write_bytes(b"outside workspace")
+        source.symlink_to(outside)
+        blocked = await client.get(url, params=params)
+        assert blocked.status_code == 403
+        source.unlink()
+        registry.deregister(HOST)
+        frames.clear()
+        assert (await client.get(url + "/metadata", params=params)).json()["kind"] == "captured"
+        assert (await client.get(url, params=params)).content == original
+        assert (await client.post(url + "/capture", params=params)).json() == metadata
+        denied = await client.get(url, params=params, headers=BOB)
+        assert denied.status_code == 403
+        assert frames == []
+        assert sorted(artifacts._root.iterdir()) == paths
 
 
 @pytest.mark.parametrize("method", ["GET", "POST"])
-@pytest.mark.parametrize(
-    "failure", ["source", "cancel", "storage", "publication", "oversize", "short"]
-)
+@pytest.mark.parametrize("failure", ["source", "cancel", "oversize", "short"])
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-51b29281f121f4"
 )
-async def test_failed_capture_never_publishes_partial_original(
+async def test_failed_live_read_never_returns_partial_bytes(
     reference_capture, workspace_stack, monkeypatch, method, failure
 ):
     app, _, artifacts, _, _, url = reference_capture
@@ -434,12 +295,6 @@ async def test_failed_capture_never_publishes_partial_original(
         return StreamingResponse(chunks(), headers=headers)
 
     monkeypatch.setattr(HostWorkspaceResources, "download_file", download)
-    if failure in {"storage", "publication"}:
-
-        def broken(key, data):
-            raise OSError("Storage unavailable")
-
-        monkeypatch.setattr(artifacts, "put" if failure == "storage" else "put_if_absent", broken)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test", headers=ALICE
     ) as client:
@@ -455,8 +310,6 @@ async def test_failed_capture_never_publishes_partial_original(
                 response.status_code
                 == {
                     "source": 409,
-                    "storage": 502,
-                    "publication": 502,
                     "oversize": 413,
                     "short": 502,
                 }[failure]
@@ -590,6 +443,33 @@ def peer_reference_capture(reference_capture, workspace_stack):
     return app, service, artifacts, source, recipient, received, url
 
 
+def seed_peer_snapshot(artifacts, source, recipient, received):
+    identity = [
+        current_workspace_id(),
+        "alice",
+        recipient.id,
+        received.id,
+        "file.txt",
+        "peer-source-v1",
+        source.id,
+        received.data.communication.source_resource_scope,
+    ]
+    snapshot_id = (
+        "chat-reference-"
+        + hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+    )
+    artifacts.put(
+        snapshot_id,
+        json.dumps(
+            {
+                "filename": "file.txt",
+                "mime": "text/plain",
+                "content": base64.b64encode(b"saved peer bytes").decode(),
+            }
+        ).encode(),
+    )
+
+
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-680eb62acb8eb4"
 )
@@ -633,10 +513,11 @@ async def test_peer_reference_uses_source_scope_and_ignores_old_recipient_captur
         assert frames and all(host_id == HOST for host_id, _ in frames)
         registry.deregister(HOST)
         frames.clear()
-        assert (await client.get(url, params={"path": "file.txt"})).content == b"before\n"
-        assert (await client.get(url + "/metadata", params={"path": "file.txt"})).json()[
-            "kind"
-        ] == "captured"
+        offline = await client.get(url, params={"path": "file.txt"})
+        assert offline.status_code == 400
+        assert "offline" in offline.json()["detail"]
+        seed_peer_snapshot(artifacts, source, recipient, received)
+        assert (await client.get(url, params={"path": "file.txt"})).content == b"saved peer bytes"
         assert frames == []
 
 
@@ -645,8 +526,9 @@ async def test_peer_reference_uses_source_scope_and_ignores_old_recipient_captur
 async def test_peer_reference_rechecks_both_session_acls_before_cached_bytes(
     peer_reference_capture, workspace_stack, side, grant
 ):
-    app, _, _, source, recipient, _, url = peer_reference_capture
+    app, _, artifacts, source, recipient, received, url = peer_reference_capture
     _, _, _, permissions, _, frames, _ = workspace_stack
+    seed_peer_snapshot(artifacts, source, recipient, received)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test", headers=ALICE
     ) as client:
@@ -671,8 +553,9 @@ async def test_peer_reference_rechecks_both_session_acls_before_cached_bytes(
 async def test_peer_reference_rechecks_source_host_ownership_before_cached_bytes(
     peer_reference_capture, workspace_stack, monkeypatch
 ):
-    app, service, _, _, _, _, url = peer_reference_capture
+    app, service, artifacts, source, recipient, received, url = peer_reference_capture
     _, _, _, _, _, frames, _ = workspace_stack
+    seed_peer_snapshot(artifacts, source, recipient, received)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test", headers=ALICE
     ) as client:
@@ -964,85 +847,6 @@ async def test_markdown_reference_stays_with_original_workspace_and_enforces_bou
         ).status_code in {403, 404}
         path.unlink()
         assert (await client.get(url, params={"path": path.name})).status_code == 404
-
-
-@pytest.mark.parametrize("capture_method", ["GET", "POST"])
-async def test_authorized_markdown_reference_snapshot_survives_source_and_host_loss(
-    workspace_stack, db_uri, tmp_path, capture_method
-):
-    import shutil
-
-    from omnigent.stores.artifact_store.local import LocalArtifactStore
-    from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-
-    make_app, root, conversations, permissions, registry, _, _ = workspace_stack
-    app, service = make_app()
-    files = SqlAlchemyFileStore(db_uri)
-    artifacts = LocalArtifactStore(str(tmp_path / "reference-artifacts"))
-    app.include_router(create_chat_attachments_router(service, artifacts), prefix="/v1")
-    chat = conversations.create_conversation(host_id=HOST, workspace=str(root))
-    permissions.grant("alice", chat.id, 4)
-    original = b"image original bytes"
-    source = root / "saved ü.png"
-    source.write_bytes(original)
-    message = conversations.append(
-        chat.id,
-        [
-            NewConversationItem(
-                type="message",
-                response_id="turn",
-                data=MessageData(
-                    role="assistant",
-                    agent="agent",
-                    content=[{"type": "output_text", "text": "![saved](saved.png)"}],
-                ),
-            )
-        ],
-    )[0]
-    url = f"/v1/sessions/{chat.id}/attachments/references/{message.id}"
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://test", headers=ALICE
-    ) as client:
-        first = await client.request(
-            capture_method,
-            url + ("/capture" if capture_method == "POST" else ""),
-            params={"path": source.name},
-        )
-        assert first.status_code == 200, first.text
-        shutil.rmtree(root)
-        again = await client.get(url, params={"path": source.name})
-        assert again.status_code == 200, again.text
-        assert again.content == original
-        unavailable = await client.get(url + "/location", params={"path": source.name})
-        assert unavailable.status_code == 400
-        assert "does not exist" in unavailable.json()["detail"]
-        captured_metadata = await client.get(url + "/metadata", params={"path": source.name})
-        assert captured_metadata.json()["kind"] == "captured"
-        registry.deregister(HOST)
-        assert (await client.get(url + "/metadata", params={"path": source.name})).json()[
-            "kind"
-        ] == "captured"
-        offline = await client.get(url + "/location", params={"path": source.name})
-        assert offline.status_code == 400
-        assert "offline" in offline.json()["detail"]
-        assert (await client.get(url, params={"path": source.name})).content == original
-        assert files.list(session_id=chat.id).data == []
-        denied = await client.get(url, params={"path": source.name}, headers=BOB)
-        assert denied.status_code in {403, 404}
-    restarted, service = make_app()
-    restarted.include_router(
-        create_chat_attachments_router(service, LocalArtifactStore(artifacts.storage_location)),
-        prefix="/v1",
-    )
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=restarted), base_url="http://test", headers=ALICE
-    ) as client:
-        assert (await client.get(url, params={"path": source.name})).content == original
-        assert (await client.post(url + "/capture", params={"path": source.name})).json() == {
-            "filename": source.name,
-            "mime": "image/png",
-            "bytes": len(original),
-        }
 
 
 @pytest.mark.parametrize("grant", [LEVEL_READ, LEVEL_EDIT, LEVEL_OWNER])

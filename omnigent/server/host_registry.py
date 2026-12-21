@@ -21,15 +21,18 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import threading
 import time
+import uuid
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from cachetools import TTLCache
+from fastapi import HTTPException
 
 from omnigent._platform import normalize_interactive_shells
 from omnigent.db.account_authority import (
@@ -40,6 +43,7 @@ from omnigent.db.account_authority import (
 from omnigent.db.db_models import InvalidUuidError, current_workspace_id, uuid_to_bytes
 from omnigent.host.frames import (
     CAP_CODEX_SIDE_CHAT,
+    CAP_HARNESS_ACCOUNTS,
     HostHarnessStartupResultFrame,
     HostHelloFrame,
     HostMcpServersResultFrame,
@@ -47,12 +51,32 @@ from omnigent.host.frames import (
     HostPluginsResultFrame,
     HostSkillContentResultFrame,
     HostSkillsResultFrame,
+    HostTerminalRequestFrame,
     HostTerminalResultFrame,
     HostTerminalStreamFrame,
 )
 from omnigent.runner.transports.ws_tunnel.diagnostics import OutboundFrame, TunnelDiagnostics
 
 _logger = logging.getLogger(__name__)
+
+HARNESS_ACCOUNT_HARNESSES = frozenset({"claude-native", "codex-native"})
+HARNESS_ACCOUNT_ID_PATTERN = r"[0-9a-f]{32}"
+
+
+def _public_harness_account(value: object) -> dict[str, str]:
+    if isinstance(value, dict):
+        account_id, name = value.get("id"), value.get("name")
+        if (
+            isinstance(account_id, str)
+            and re.fullmatch(HARNESS_ACCOUNT_ID_PATTERN, account_id)
+            and isinstance(name, str)
+            and len(name) <= 64
+            and name.strip()
+            and not re.search(r"[\x00-\x1f\x7f]", name)
+        ):
+            return {"id": account_id, "name": name}
+    raise HTTPException(502, "Invalid harness account reply from host")
+
 
 _expected_host_owner: ContextVar[AccountAuthority | None] = ContextVar(
     "expected_host_owner", default=None
@@ -837,6 +861,76 @@ class HostRegistry:
                 allow_unbound,
                 transfer_from_host_id,
             )
+
+    async def request_harness_accounts(
+        self,
+        conn: HostConnection,
+        harness: str,
+        action: Literal["list", "create", "remove", "check"],
+        *,
+        name: str | None = None,
+        account_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Use the account operation on a caller-authorized personal host tunnel."""
+        from omnigent.server.workbench_terminal_service import request_host_terminal
+
+        if harness not in HARNESS_ACCOUNT_HARNESSES:
+            raise HTTPException(404, "Harness accounts are unavailable for this harness")
+        if action in {"remove", "check"} and (
+            account_id is None or not re.fullmatch(HARNESS_ACCOUNT_ID_PATTERN, account_id)
+        ):
+            raise HTTPException(422, "Invalid harness account ID")
+        if conn.registered_with_managed_token:
+            raise HTTPException(403, "Harness accounts require a personal host")
+        if CAP_HARNESS_ACCOUNTS not in conn.hello.capabilities:
+            raise HTTPException(409, "Host does not support harness accounts")
+
+        params: dict[str, object] = {"action": action, "harness": harness}
+        if name is not None:
+            params["name"] = name
+        if account_id is not None:
+            params["account_id"] = account_id
+        try:
+            reply = await request_host_terminal(
+                self,
+                conn,
+                HostTerminalRequestFrame(
+                    uuid.uuid4().hex, f"{harness}-accounts", "~", "harness_accounts", params
+                ),
+            )
+        except HTTPException as exc:
+            # Host errors can contain account data or local paths.
+            status = (
+                exc.status_code if exc.status_code in {400, 403, 404, 409, 422, 503, 504} else 502
+            )
+            raise HTTPException(
+                status, "Host could not complete the harness account request"
+            ) from None
+        if self.get(conn.host_id) is not conn:
+            raise HTTPException(409, "Host connection changed")
+        if action == "create":
+            return _public_harness_account(reply)
+        if action == "list":
+            accounts = reply.get("accounts")
+            if not isinstance(accounts, list):
+                raise HTTPException(502, "Invalid harness account list from host")
+            return {"accounts": [_public_harness_account(account) for account in accounts]}
+        return {}
+
+    async def list_harness_accounts(self, host_id: str, harness: str) -> list[dict[str, str]]:
+        """List account IDs and names after the caller authorizes the host."""
+        conn = self.get(host_id)
+        if conn is None:
+            raise ConnectionError("Harness account host is disconnected")
+        payload = await self.request_harness_accounts(conn, harness, "list")
+        return payload["accounts"]
+
+    async def check_harness_account(self, host_id: str, harness: str, account_id: str) -> None:
+        """Verify local login for a named profile without returning credentials."""
+        conn = self.get(host_id)
+        if conn is None:
+            raise ConnectionError("Harness account host is disconnected")
+        await self.request_harness_accounts(conn, harness, "check", account_id=account_id)
 
     def send_text(self, conn: HostConnection, data: str) -> None:
         """Enqueue a text frame for sending to the host.

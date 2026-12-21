@@ -132,6 +132,63 @@ describe("getOutputPreview", () => {
 });
 
 describe("ToolCard rendering", () => {
+  it.each([null, "", " \n\t"])(
+    "keeps a completed tool with empty details at one row (%j)",
+    (output) => {
+      const { container } = renderCard({
+        name: "List entries",
+        arguments: {},
+        output,
+        state: "output-available",
+      });
+
+      expect(screen.getByText("List entries")).toBeVisible();
+      expect(screen.queryByRole("button")).not.toBeInTheDocument();
+      expect(container.querySelector("[data-tool-reading-box]")).toBeNull();
+    },
+  );
+
+  it("keeps recorded parameters available when the result body is blank", () => {
+    const { container } = renderCard({
+      name: "my_tool",
+      arguments: { limit: 0 },
+      output: "",
+      state: "output-available",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "my_tool" }));
+
+    expect(container.querySelectorAll("[data-tool-reading-box]")).toHaveLength(1);
+    expect(container.querySelector("pre")).toHaveTextContent('"limit": 0');
+    expect(screen.queryByText("Output")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["output-available", "Completed.\nReturned 0 content blocks.\nPrivate payload omitted.", null],
+    ["output-error", "Failed.\nPrivate payload omitted.", "Error"],
+    ["cancelled", "Cancelled.\nPrivate payload omitted.", "Cancelled"],
+    ["output-error", "Revision changed. Reopen the entry before retrying.", "Error"],
+  ] as const)(
+    "keeps %s receipts and details readable without dummy parameters",
+    (state, output, status) => {
+      const { container } = renderCard({
+        name: "mcp__omnigent__sys_session_create",
+        arguments: {},
+        output,
+        state,
+      });
+      const trigger = screen.getByRole("button", { name: "Create session" });
+      if (status) expect(trigger).toHaveAccessibleDescription(status);
+      else expect(trigger).not.toHaveAccessibleDescription();
+      fireEvent.click(trigger);
+
+      expect(container.querySelectorAll("[data-tool-reading-box]")).toHaveLength(1);
+      for (const line of output.split("\n")) {
+        expect(container.querySelector("pre")).toHaveTextContent(line);
+      }
+      expect(screen.queryByText("Parameters")).not.toBeInTheDocument();
+    },
+  );
+
   // TRIUNE-FULL-AUDIT-981be2179ac4e5
   it.skip("keeps expanded output readable across streamed updates and caps parameters too", () => {
     const output = "line\n".repeat(100);
@@ -276,7 +333,7 @@ describe("ToolCard rendering", () => {
     // and could only be read by scrolling the panel horizontally.
     const { container } = renderCard({
       name: "my_tool",
-      arguments: {},
+      arguments: { limit: 5 },
       output: "y".repeat(2000),
       state: "output-available",
     });
@@ -295,7 +352,7 @@ describe("ToolCard rendering", () => {
     // unwrapped, so each panel's toggle must flip it back to `pre`.
     const { container } = renderCard({
       name: "my_tool",
-      arguments: {},
+      arguments: { limit: 5 },
       output: "the output",
       state: "output-available",
     });

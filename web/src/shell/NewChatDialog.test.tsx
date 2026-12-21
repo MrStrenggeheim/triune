@@ -183,6 +183,7 @@ vi.mock("@/lib/identity", async (importOriginal) => ({
   authenticatedFetch: vi.fn(),
   getCurrentUserId: vi.fn(() => null),
   resolveIdentity: vi.fn(async () => null),
+  subscribeIdentity: () => () => {},
 }));
 // Desktop bridge: default to the browser/jsdom world (isElectronShell → false),
 // so existing tests are unaffected; the "Run on this machine" suite opts into

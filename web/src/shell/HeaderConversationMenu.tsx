@@ -11,12 +11,14 @@ import {
   ArchiveIcon,
   ArchiveRestoreIcon,
   ChevronLeftIcon,
+  CircleStopIcon,
   DownloadIcon,
   MoreHorizontalIcon,
   FolderInputIcon,
   GitBranchIcon,
   GitForkIcon,
   InfoIcon,
+  LinkIcon,
   MailIcon,
   PencilIcon,
   PinIcon,
@@ -59,13 +61,22 @@ import {
   useMoveToProject,
   useRenameConversation,
   useStopAndDeleteConversation,
+  useStopSession,
   useTogglePinnedConversation,
 } from "@/hooks/useConversations";
 import { ProjectPicker } from "./ProjectPicker";
 import { markConversationUnread } from "@/hooks/useUnseenConversations";
 import { useOmnigentAnalytics } from "@/lib/analytics";
 import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
-import { useNavigate } from "@/lib/routing";
+import { useSession } from "@/hooks/useSession";
+import { useSessionRunnerOnline } from "@/hooks/RunnerHealthProvider";
+import { isSingleUserMode } from "@/lib/capabilities";
+import { useServerInfo } from "@/lib/CapabilitiesContext";
+import { isOwnerLevel } from "@/lib/permissionsApi";
+import { isSessionStoppable } from "@/lib/sessionStop";
+import { useNavigate, useRebasePath } from "@/lib/routing";
+import { copySessionLink } from "@/lib/sessionShareLink";
+import { showToast } from "@/components/ui/toast";
 import { USER_SESSION_TITLE_MAX_CHARS } from "@/lib/sessionTitles";
 import { showArchiveUndoToast } from "./archiveUndoToast";
 import { unpinWithUndo } from "./unpinUndoToast";
@@ -97,6 +108,103 @@ interface HeaderConversationMenuProps {
   onMenuCloseAutoFocus?: (event: Event) => void;
 }
 
+export const OWNER_STOP_REASON = "Only the session owner can stop this session";
+
+export function useHeaderSessionActions({
+  conversationId,
+  conversation,
+  isChildSession,
+  permissionLevel,
+  canShare,
+  shareDisabledReason,
+}: {
+  conversationId?: string;
+  conversation?: Conversation;
+  isChildSession?: boolean;
+  permissionLevel?: number | null;
+  canShare: boolean;
+  shareDisabledReason?: string;
+}) {
+  const serverInfo = useServerInfo();
+  const { session } = useSession(conversationId);
+  const runnerOnline = useSessionRunnerOnline(conversationId);
+  const sessionId =
+    conversationId &&
+    (session?.id === conversationId ||
+      (conversation?.id === conversationId && !conversation.provisional))
+      ? conversationId
+      : undefined;
+  const isChild =
+    isChildSession || session?.parentSessionId != null || conversation?.parent_session_id != null;
+  const isTopLevel = !!sessionId && !isChild;
+  const isOwner = isOwnerLevel(
+    session?.permissionLevel ?? permissionLevel ?? conversation?.permission_level ?? null,
+  );
+  const showShare =
+    !isChild && !isSingleUserMode(serverInfo) && (canShare || (isTopLevel && !isOwner));
+  const disabledShareReason =
+    serverInfo !== "loading" && serverInfo.sharing_mode === "off"
+      ? "Sharing has been disabled for this Triune server."
+      : isTopLevel && !isOwner
+        ? "Only the session owner can share this session"
+        : shareDisabledReason;
+  const hostId = session?.hostId !== undefined ? session.hostId : conversation?.host_id;
+  const runnerId = session?.runnerId !== undefined ? session.runnerId : conversation?.runner_id;
+  const canStop =
+    isTopLevel &&
+    (runnerOnline ?? session?.runnerOnline) !== false &&
+    isSessionStoppable({ labels: session?.labels ?? conversation?.labels, hostId, runnerId });
+  return { session, sessionId, showShare, disabledShareReason, isOwner, isChild, canStop, hostId };
+}
+
+export function HeaderSessionLinkItems({
+  copySessionId,
+  canShare,
+  shareDisabledReason,
+  onShare,
+  shareTestId,
+  className,
+}: {
+  copySessionId?: string;
+  canShare: boolean;
+  shareDisabledReason?: string;
+  onShare: () => void;
+  shareTestId: string;
+  className?: string;
+}) {
+  const rebasePath = useRebasePath();
+  return (
+    <>
+      {copySessionId && (
+        <DropdownMenuItem
+          data-testid="header-copy-conversation-link"
+          className={className}
+          onSelect={() => {
+            void copySessionLink(copySessionId, rebasePath).then(
+              () => showToast("Link copied"),
+              () => showToast("Couldn’t copy link"),
+            );
+          }}
+        >
+          <LinkIcon className="size-3.5" />
+          Copy link
+        </DropdownMenuItem>
+      )}
+      {canShare && (
+        <SessionActionMenuItem
+          data-testid={shareTestId}
+          className={className}
+          disabledReason={shareDisabledReason}
+          onSelect={onShare}
+        >
+          <ShareIcon className="size-3.5" />
+          Share
+        </SessionActionMenuItem>
+      )}
+    </>
+  );
+}
+
 export function HeaderConversationMenu({
   conversation,
   currentProject,
@@ -117,6 +225,15 @@ export function HeaderConversationMenu({
   const queryClient = useQueryClient();
   const isMobile = useIsMobileViewport();
   const { trackClick } = useOmnigentAnalytics();
+  const { sessionId, showShare, disabledShareReason, isOwner, canStop, hostId } =
+    useHeaderSessionActions({
+      conversationId: conversation.id,
+      conversation,
+      canShare,
+      shareDisabledReason: shareDisabled
+        ? shareDisabledReason || "Sharing is unavailable"
+        : undefined,
+    });
   const togglePinned = useTogglePinnedConversation();
   // Pin writes don't overlap, so Pin/Unpin is disabled while one is saving.
   const pinSaving = useIsMutating({ mutationKey: PIN_WRITE_MUTATION_KEY }) > 0;
@@ -125,11 +242,13 @@ export function HeaderConversationMenu({
   const archive = useArchiveConversation();
   const archiveWorktreePrompt = useArchiveWorktreePrompt();
   const deleteConversation = useStopAndDeleteConversation();
+  const stop = useStopSession();
   const [menuOpen, setMenuOpen] = useState(false);
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameTitle, setRenameTitle] = useState(conversation.title ?? "");
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [stopSessionId, setStopSessionId] = useState<string | null>(null);
   const [deleteBranch, setDeleteBranch] = useState(false);
   const previousConversationId = useRef(conversation.id);
   const isPinned = conversation.labels?.[PINNED_LABEL_KEY] != null;
@@ -145,6 +264,11 @@ export function HeaderConversationMenu({
     if (isMobile) trackClick(componentId, "button");
   };
   const gitBranch = conversation.git_branch ?? null;
+  const stopOpen = canStop && isOwner && stopSessionId === conversation.id;
+
+  useEffect(() => {
+    if (!stopOpen && stopSessionId !== null) setStopSessionId(null);
+  }, [stopOpen, stopSessionId]);
 
   useEffect(() => {
     if (!renameOpen) setRenameTitle(conversation.title ?? "");
@@ -260,25 +384,17 @@ export function HeaderConversationMenu({
         {isPinned ? <PinOffIcon className="size-3.5" /> : <PinIcon className="size-3.5" />}
         {isPinned ? "Unpin" : "Pin"}
       </DropdownMenuItem>
-      {canShare && (
-        <DropdownMenuItem
-          data-testid="header-share-conversation"
-          className={itemClass}
-          disabled={shareDisabled}
-          title={shareDisabledReason}
-          onSelect={
-            shareDisabled
-              ? undefined
-              : () => {
-                  trackMobile("chat.header.mobile_share");
-                  onShare();
-                }
-          }
-        >
-          <ShareIcon className="size-3.5" />
-          Share
-        </DropdownMenuItem>
-      )}
+      <HeaderSessionLinkItems
+        copySessionId={sessionId}
+        canShare={showShare}
+        shareDisabledReason={disabledShareReason}
+        shareTestId="header-share-conversation"
+        className={itemClass}
+        onShare={() => {
+          trackMobile("chat.header.mobile_share");
+          onShare();
+        }}
+      />
       {canFork && (
         <SessionActionMenuItem
           data-testid="header-fork-conversation"
@@ -370,6 +486,24 @@ export function HeaderConversationMenu({
         </>
       )}
       <DropdownMenuSeparator />
+      {canStop &&
+        (isOwner ? (
+          <DropdownMenuItem
+            data-testid="header-stop-conversation"
+            className={itemClass}
+            variant="destructive"
+            disabled={stop.isPending}
+            onSelect={() => setStopSessionId(conversation.id)}
+          >
+            <CircleStopIcon className="size-3.5" />
+            Stop session
+          </DropdownMenuItem>
+        ) : (
+          <SessionActionMenuItem disabledReason={OWNER_STOP_REASON} className={itemClass}>
+            <CircleStopIcon className="size-3.5" />
+            Stop session
+          </SessionActionMenuItem>
+        ))}
       <DropdownMenuItem
         data-testid="header-archive-conversation"
         className={itemClass}
@@ -463,6 +597,42 @@ export function HeaderConversationMenu({
       </DropdownMenu>
 
       {archiveWorktreePrompt.dialog}
+      <Dialog open={stopOpen} onOpenChange={(open) => !open && setStopSessionId(null)}>
+        {stopOpen && (
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Stop session?</DialogTitle>
+              <DialogDescription>
+                This terminates the running session for <span className="font-medium">{label}</span>
+                {hostId ? " and stops its runner, including side chats running on it." : "."}{" "}
+                Conversation histories are kept.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={() => setStopSessionId(null)}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                componentId="chat.header.stop_session"
+                onClick={() => {
+                  setStopSessionId(null);
+                  stop.mutate(conversation.id, {
+                    onError: (error) => {
+                      const detail =
+                        error instanceof Error && error.message ? `: ${error.message}` : "";
+                      showToast(`Couldn't stop the session${detail}`);
+                    },
+                  });
+                }}
+              >
+                Stop session
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        )}
+      </Dialog>
       <Dialog open={renameOpen} onOpenChange={setRenameOpen}>
         <DialogContent>
           <form onSubmit={submitRename}>

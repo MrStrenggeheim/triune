@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { DropdownMenuCheckboxItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { PickerSectionHeader } from "./HarnessMenuRow";
 
-/** One checkbox row in a Models or Effort section. */
+/** One checkbox row in the harness configuration menu. */
 export interface ComposerConfigChoice {
   key: string;
   label: ReactNode;
@@ -18,7 +18,7 @@ export interface ComposerConfigChoice {
   data?: Record<string, string | undefined>;
 }
 
-/** A single labeled section (Models or Effort) of the harness config menu. */
+/** A labeled section of the harness configuration menu. */
 export interface ComposerConfigSection {
   testId: string;
   header: ReactNode;
@@ -51,7 +51,7 @@ function ConfigChoices({ choices }: { choices: readonly ComposerConfigChoice[] }
 }
 
 /**
- * The shared Models + Effort menu sections rendered inside both harness pickers
+ * Shared Account, Models and Effort sections rendered inside both harness pickers
  * — the in-session composer (ChatPage) and the landing dialog (NewChatDialog).
  *
  * Each page supplies the option data, labels, callbacks, and any search/loading
@@ -61,11 +61,13 @@ function ConfigChoices({ choices }: { choices: readonly ComposerConfigChoice[] }
  */
 export function ComposerConfigSections({
   sdk,
+  account,
   models,
   efforts,
   extra,
 }: {
   sdk?: ComposerConfigSection;
+  account?: ComposerConfigSection;
   models?: ComposerConfigSection;
   efforts?: ComposerConfigSection;
   // Additional sections rendered after Models/Effort — e.g. Devin Fusion's
@@ -74,6 +76,7 @@ export function ComposerConfigSections({
 }) {
   const sections = [
     ...(sdk ? [sdk] : []),
+    ...(account ? [account] : []),
     ...(models ? [models] : []),
     ...(efforts ? [efforts] : []),
     ...(extra ?? []),

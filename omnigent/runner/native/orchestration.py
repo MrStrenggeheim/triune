@@ -27,7 +27,7 @@ from collections.abc import Awaitable, Callable, Coroutine, Mapping, MutableMapp
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 
-from omnigent.harnesses.replay_budget import budget_text
+from omnigent.harnesses.replay_budget import ReplayBudgetExceeded, budget_text
 from omnigent.harnesses.resume_policy import (
     ResumeUnavailable,
     fetch_history,
@@ -35,6 +35,17 @@ from omnigent.harnesses.resume_policy import (
     reject_resume_flags,
 )
 from omnigent.harnesses.terminal_history import prepare_terminal_history
+from omnigent.runner.native.account_profiles import (
+    account_auth_env_unset,
+    account_codex_bridge_id,
+    account_history_has_context,
+    record_account_runtime,
+    require_committed_account_history,
+    runner_account_command,
+    runner_account_home,
+    runner_account_id,
+    validate_codex_account_launch_args,
+)
 from omnigent.util.http_retry import jittered_retry_delay
 from omnigent.util.json_types import JsonObject as _JsonObject
 
@@ -406,7 +417,9 @@ def codex_native_bridge_dir(session_id: str) -> Path:
     """
     from omnigent.harnesses.codex_native.bridge import bridge_dir_for_bridge_id
 
-    return _AUTO_CODEX_BRIDGE_DIRS.get(session_id) or bridge_dir_for_bridge_id(session_id)
+    return _AUTO_CODEX_BRIDGE_DIRS.get(session_id) or bridge_dir_for_bridge_id(
+        account_codex_bridge_id(session_id, runner_account_id()) or session_id
+    )
 
 
 # Background OpenCode ``opencode serve`` instances for host-spawned
@@ -4657,6 +4670,7 @@ async def _launch_codex_native_tui(
 
     codex_ws_url = app_server.listen_url
     assert codex_ws_url is not None
+    account_home = getattr(app_server, "account_home", None)
     workspace = str(launch_config.workspace)
     agent_os_env = _agent_os_env_from_spec(agent_spec)
     # Apply configured wrappers to both cold start and recovery.
@@ -4674,7 +4688,9 @@ async def _launch_codex_native_tui(
     _codex_cmd_override = (_codex_overrides.get("codex-native") or {}).get("command")
     configured_codex_command = (
         _codex_cmd_override.strip()
-        if isinstance(_codex_cmd_override, str) and _codex_cmd_override.strip()
+        if account_home is None
+        and isinstance(_codex_cmd_override, str)
+        and _codex_cmd_override.strip()
         else None
     )
     codex_command = configured_codex_command or app_server.codex_path
@@ -4724,9 +4740,11 @@ async def _launch_codex_native_tui(
                 thread_start_timeout_seconds,
                 session_id,
             )
-    codex_launch_args = resolve_harness_args(
-        "codex-native", tuple(codex_remote_args), cfg=_codex_harness_cfg
-    )
+    codex_launch_args = tuple(codex_remote_args)
+    if account_home is None:
+        codex_launch_args = resolve_harness_args(
+            "codex-native", codex_launch_args, cfg=_codex_harness_cfg
+        )
 
     async def prepare_relay(
         instance: TerminalInstance, cleanup: contextlib.AsyncExitStack
@@ -4790,8 +4808,9 @@ async def _launch_codex_native_tui(
                 sandbox=(agent_os_env.sandbox if agent_os_env is not None else None),
             ),
             command=codex_command,
-            args=codex_launch_args,
+            args=list(codex_launch_args),
             env=codex_terminal_env(app_server),
+            env_unset=account_auth_env_unset("codex-native") if account_home is not None else [],
             # Match the local ``omnigent codex`` terminal scrollback.
             scrollback=100_000,
             # Preserve the final frame and exit status until lifecycle cleanup.
@@ -4923,6 +4942,7 @@ async def _auto_create_codex_terminal(
     from omnigent.harnesses.codex_native.app_server import (
         CodexAppServerClient,
         CodexAppServerResponseError,
+        NativeCodexLaunch,
         apply_codex_thread_effort,
         build_codex_native_server,
         codex_remote_resume_omits_permission_args,
@@ -4936,6 +4956,7 @@ async def _auto_create_codex_terminal(
     )
     from omnigent.harnesses.codex_native.bridge import (
         CodexNativeBridgeState,
+        bridge_dir_for_bridge_id,
         clear_bridge_state,
         codex_home_for_bridge_dir,
         prepare_bridge_dir,
@@ -4951,9 +4972,15 @@ async def _auto_create_codex_terminal(
         server_client=server_client,
         session_init=session_init,
     )
+    account_id = runner_account_id()
+    account_home = runner_account_home("codex-native", account_id)
+    default_bridge = bridge_dir_for_bridge_id(session_id)
+    committed_resume = require_committed_account_history(account_id, default_bridge)
     original_external_session_id = launch_config.external_session_id
     workspace = str(launch_config.workspace)
-    bridge_dir = prepare_bridge_dir(launch_config.bridge_id or session_id)
+    bridge_dir = prepare_bridge_dir(
+        account_codex_bridge_id(session_id, account_id) or launch_config.bridge_id or session_id
+    )
     socket_path = socket_path_for_bridge_dir(bridge_dir)
     codex_home = codex_home_for_bridge_dir(bridge_dir)
     app_server = _AUTO_CODEX_APP_SERVERS.get(session_id)
@@ -4970,6 +4997,7 @@ async def _auto_create_codex_terminal(
         and bridge_state.thread_id == launch_config.external_session_id
         and bridge_state.socket_path == app_server.listen_url
         and bridge_state.codex_home == str(app_server.codex_home)
+        and getattr(app_server, "account_home", None) == account_home
     ):
         # The TUI is auxiliary: replacing it must not restart an active turn,
         # reinitialize MCP, or cancel transcript forwarding.
@@ -5002,38 +5030,54 @@ async def _auto_create_codex_terminal(
     _launch_spec = agent_spec.spec if isinstance(agent_spec, ResolvedSpec) else agent_spec
     _codex_terminal_args = launch_config.terminal_launch_args or ()
     reject_resume_flags(_codex_terminal_args)
-    _codex_launch = await asyncio.to_thread(
-        resolve_native_codex_launch,
-        model=default_model,
-        spec=_launch_spec,
-        terminal_launch_args=_codex_terminal_args,
-    )
     from omnigent.inference_config import binding_for_harness, load_runtime_inference_config
 
     codex_binding = binding_for_harness(load_runtime_inference_config(), "codex-native")
-    from omnigent.inner.codex_executor import _find_codex_cli
-
-    _codex_cli_path = _find_codex_cli()
-    _catalog_launch = None
-    _fresh_codex_catalog: list[_JsonObject] | None = None
-    try:
-        _catalog_launch = await asyncio.to_thread(
+    if account_home is None:
+        _codex_launch = await asyncio.to_thread(
             resolve_native_codex_launch,
-            model=None,
+            model=default_model,
             spec=_launch_spec,
             terminal_launch_args=_codex_terminal_args,
         )
-        _fresh_codex_catalog = fresh_codex_launch_catalog(
-            codex_path=_codex_cli_path,
-            launch=_catalog_launch,
+    else:
+        if codex_binding is not None or launch_config.routing_enabled:
+            raise RuntimeError(
+                "Codex login profiles require a session without managed inference routing"
+            )
+        validate_codex_account_launch_args(_codex_terminal_args)
+        _codex_launch = NativeCodexLaunch(
+            ['model_provider="openai"', 'cli_auth_credentials_store="file"'],
+            model=default_model,
+            profile=None,
+            summary="selected Codex CLI login",
         )
-    except Exception:  # startup falls back to codex's migration probe
-        _logger.debug(
-            "fresh codex launch catalog unavailable for session=%s",
-            session_id,
-            exc_info=True,
-            extra={"session_id": session_id},
-        )
+    from omnigent.inner.codex_executor import _find_codex_cli
+
+    _codex_cli_path = (
+        _find_codex_cli() if account_home is None else runner_account_command("codex")
+    )
+    _catalog_launch = None
+    _fresh_codex_catalog: list[_JsonObject] | None = None
+    if account_home is None:
+        try:
+            _catalog_launch = await asyncio.to_thread(
+                resolve_native_codex_launch,
+                model=None,
+                spec=_launch_spec,
+                terminal_launch_args=_codex_terminal_args,
+            )
+            _fresh_codex_catalog = fresh_codex_launch_catalog(
+                codex_path=_codex_cli_path,
+                launch=_catalog_launch,
+            )
+        except Exception:  # startup falls back to codex's migration probe
+            _logger.debug(
+                "fresh codex launch catalog unavailable for session=%s",
+                session_id,
+                exc_info=True,
+                extra={"session_id": session_id},
+            )
     pick_to_reset: str | None = None
     # Explicit launches (model-flows design §4): validate an explicit request
     # against the shared catalog, and give a Default launch on codex's own
@@ -5041,9 +5085,13 @@ async def _auto_create_codex_terminal(
     # the user's shared config can never govern a session (the stale-gpt-5.4
     # 400 class). Profile-backed shapes already resolve their default at
     # materialization time and are left alone.
-    if codex_binding is None and (
-        launch_config.model_override
-        or (_codex_launch.model is None and _codex_launch.profile is None)
+    if (
+        account_home is None
+        and codex_binding is None
+        and (
+            launch_config.model_override
+            or (_codex_launch.model is None and _codex_launch.profile is None)
+        )
     ):
         from omnigent.harnesses.codex_native.app_server import (
             codex_launch_catalog,
@@ -5182,11 +5230,33 @@ async def _auto_create_codex_terminal(
     # A fork must carry the captured prefix, even if a newer parent file exists.
     if server_client is None:
         raise ResumeUnavailable("Cannot verify Codex history without a session server.")
-    if launch_config.external_session_id is None and (
-        launch_config.fork_carry_history
-        or launch_config.fork_source_external_id
-        or has_context(await fetch_history(server_client, session_id))
-    ):
+    rebuild_codex_history = False
+    committed_codex_items = None
+    if committed_resume:
+        from omnigent.harnesses.codex_native.main import _fetch_all_session_items_for_codex_resume
+
+        committed_codex_items = await _fetch_all_session_items_for_codex_resume(
+            server_client, session_id
+        )
+        rebuild_codex_history = account_history_has_context(
+            committed_codex_items,
+            forwarding_prompt=(
+                launch_config.external_session_id is None
+                and launch_config.fork_source_external_id is None
+                and not launch_config.fork_carry_history
+                and session_init is not None
+                and session_init.suppress_recovery_turn
+            ),
+        )
+        if not rebuild_codex_history:
+            launch_config = dataclasses.replace(launch_config, external_session_id=None)
+    elif launch_config.external_session_id is None:
+        rebuild_codex_history = (
+            launch_config.fork_carry_history
+            or launch_config.fork_source_external_id is not None
+            or has_context(await fetch_history(server_client, session_id))
+        )
+    if launch_config.external_session_id is None and rebuild_codex_history:
         # Forked clone bound to a codex-native target with no source rollout
         # available: build the clone's rollout from its own copied Omnigent
         # items under a thread id we mint, then flip launch_config so the
@@ -5212,6 +5282,8 @@ async def _auto_create_codex_terminal(
                 model_provider=_session_meta_provider,
                 codex_path=_codex_cli_path,
                 terminal_launch_args=launch_config.terminal_launch_args,
+                require_committed_history=committed_resume,
+                committed_items=committed_codex_items,
             )
         except Exception:
             _logger.exception(
@@ -5252,19 +5324,28 @@ async def _auto_create_codex_terminal(
     if launch_config.external_session_id is not None and original_external_session_id is not None:
         from omnigent.harnesses.codex_native.main import _ensure_local_codex_resume_rollout
 
-        if server_client is None:
-            raise RuntimeError("server_client is required for Codex cold resume.")
-        await _ensure_local_codex_resume_rollout(
-            server_client,
-            session_id=session_id,
-            external_session_id=launch_config.external_session_id,
-            codex_home=codex_home,
-            workspace=Path(workspace).resolve(),
-            model=_codex_launch.model,
-            model_provider=_session_meta_provider,
-            codex_path=_codex_cli_path,
-            terminal_launch_args=launch_config.terminal_launch_args,
-        )
+        try:
+            await _ensure_local_codex_resume_rollout(
+                server_client,
+                session_id=session_id,
+                external_session_id=launch_config.external_session_id,
+                codex_home=codex_home,
+                workspace=Path(workspace).resolve(),
+                model=_codex_launch.model,
+                model_provider=_session_meta_provider,
+                codex_path=_codex_cli_path,
+                terminal_launch_args=launch_config.terminal_launch_args,
+                require_committed_history=committed_resume,
+                committed_items=committed_codex_items,
+            )
+        except ReplayBudgetExceeded:
+            raise
+        except Exception as exc:
+            if committed_resume:
+                raise RuntimeError(
+                    "Could not rebuild committed history for the Codex login"
+                ) from exc
+            raise
     # Link the bundle's skills into the per-bridge CODEX_HOME before the
     # app-server boots — Codex discovers ``$CODEX_HOME/skills/<name>/``
     # at startup. This is the codex-native mirror of the wrapped codex
@@ -5284,7 +5365,7 @@ async def _auto_create_codex_terminal(
             codex_home,
             bundle_dir,
             skills_filter,
-            source_codex_home=_codex_home_config_source_from_env(),
+            source_codex_home=account_home or _codex_home_config_source_from_env(),
         )
     except OSError:
         _logger.warning(
@@ -5364,6 +5445,7 @@ async def _auto_create_codex_terminal(
         socket_path=socket_path,
         codex_home=codex_home,
         cwd=Path(workspace),
+        **({"codex_path": _codex_cli_path} if account_home is not None else {}),
         model=_codex_launch.model,
         profile=_codex_launch.profile,
         extra_config_overrides=[*_codex_launch.config_overrides, *mcp_overrides],
@@ -5390,6 +5472,10 @@ async def _auto_create_codex_terminal(
         # for the resume path where an old writer can block correctness.
         reconcile_process_registry=False,
     )
+    if account_home is not None:
+        app_server.account_home = account_home
+        for name in account_auth_env_unset("codex-native"):
+            app_server.env.pop(name, None)
     # Generate routing hooks.json (and bypass codex's hook-trust prompt): the
     # app-server reads the endpoint out of its own process env at start, and
     # the server decides per spawn whether to route. Any Smart Routing session,
@@ -5462,8 +5548,10 @@ async def _auto_create_codex_terminal(
             if retained_resume_client is not None:
                 event_client = retained_resume_client
         except BaseException as exc:
-            if not isinstance(exc, Exception) or not (
-                is_unreadable_thread_error(exc) or is_missing_rollout_error(exc)
+            if (
+                committed_resume
+                or not isinstance(exc, Exception)
+                or not (is_unreadable_thread_error(exc) or is_missing_rollout_error(exc))
             ):
                 # The app-server started above must not outlive a refused resume:
                 # without this close, every retry stacked another live codex
@@ -5576,6 +5664,7 @@ async def _auto_create_codex_terminal(
         terminal_view = launched.view
         terminal_instance = launched.terminal_instance
         thread_start_timeout_seconds = launched.thread_start_timeout_seconds
+        record_account_runtime(account_home, default_bridge)
     except BaseException:
         with contextlib.suppress(Exception):
             await event_client.close()
@@ -8551,6 +8640,7 @@ async def _auto_create_claude_terminal(
     from omnigent.harnesses.claude_native.bridge import (
         BRIDGE_ID_LABEL_KEY,
         augment_claude_args,
+        bridge_dir_for_bridge_id,
         ensure_claude_workspace_trusted,
         prepare_bridge_dir,
         validate_claude_hook_interpreter_compatibility,
@@ -8558,6 +8648,10 @@ async def _auto_create_claude_terminal(
     from omnigent.harnesses.claude_native.forwarder import reset_transcript_forward_state
     from omnigent.inner.datamodel import OSEnvSpec, TerminalEnvSpec
 
+    account_id = runner_account_id()
+    account_home = runner_account_home("claude-native", account_id)
+    default_bridge = bridge_dir_for_bridge_id(session_id)
+    committed_resume = require_committed_account_history(account_id, default_bridge)
     workspace = str(
         _claude_session_workspace(
             session_init.snapshot.workspace if session_init is not None else None
@@ -8680,9 +8774,11 @@ async def _auto_create_claude_terminal(
     _runner_auth = _RunnerDatabricksAuth(_auth_factory)
 
     from omnigent.harnesses.claude_native.main import (
+        _fetch_all_session_items_for_claude_resume,
         build_native_claude_terminal_env,
         claude_config_with_launch_model_pinned,
         claude_config_with_routed_arms_pinned,
+        managed_claude_gateway_signal,
         resolve_claude_native_model_selection,
         resolve_native_claude_config,
     )
@@ -8699,12 +8795,42 @@ async def _auto_create_claude_terminal(
     session_external_id = launch_metadata.external_session_id
     fork_source_external_id = launch_metadata.fork_source_external_id
     fork_carry_history = launch_metadata.fork_carry_history
+    if account_home is not None:
+        from omnigent.inference_config import binding_for_harness, load_runtime_inference_config
+
+        managed_host, managed_login = managed_claude_gateway_signal()
+        if (
+            binding_for_harness(load_runtime_inference_config(), "claude-native") is not None
+            or managed_host
+            or managed_login
+            or launch_metadata.routing_enabled
+        ):
+            raise RuntimeError(
+                "Claude login profiles require a session without managed inference routing"
+            )
+        if any(
+            arg.split("=", 1)[0]
+            in {
+                "--settings",
+                "--setting-sources",
+                "--resume",
+                "--continue",
+                "--session-id",
+                "--fork-session",
+                "-r",
+                "-c",
+            }
+            for arg in session_launch_args or ()
+        ):
+            raise RuntimeError(
+                "Claude login profiles cannot be combined with CLI config or session overrides"
+            )
 
     # The server GET may miss the external_session_id binding when the
     # reconnect request arrives without a workspace-scoped context (the
     # ContextVar defaults to 0 on fresh tasks). Fall back to the claude_session_id
     # captured from the bridge state file before prepare_bridge_dir wiped it.
-    if session_external_id is None and _pre_wipe_claude_sid is not None:
+    if not committed_resume and session_external_id is None and _pre_wipe_claude_sid is not None:
         session_external_id = _pre_wipe_claude_sid
         _logger.info(
             "cold-resume fallback: server snapshot missing external_session_id, "
@@ -8724,14 +8850,16 @@ async def _auto_create_claude_terminal(
     # hook, and the executor's prompt inject waits on the same boot, so a
     # ``stat`` taken later routinely skips the freshly-injected message.
     resume_prefix_bytes: int | None = None
-    if server_client is not None and session_external_id is not None:
+    if session_external_id is not None:
         from omnigent.harnesses.claude_native.main import (
             _claude_resume_session_id,
             _ensure_local_claude_resume_transcript,
         )
 
-        # If a background Claude job still holds this session, resume a copy under a fresh id.
+        # A regular resume can use a copy when a background job still holds the session.
         resume_session_id = _claude_resume_session_id(session_external_id, session_id=session_id)
+        if committed_resume and resume_session_id != session_external_id:
+            raise RuntimeError("Wait for the previous Claude process to release the session")
         _transcript = await _ensure_local_claude_resume_transcript(
             server_client,
             session_id=session_id,
@@ -8739,6 +8867,7 @@ async def _auto_create_claude_terminal(
             workspace=Path(workspace).resolve(),
             bridge_dir=bridge_dir,
             resume_copy=resume_session_id != session_external_id,
+            **({"require_committed_history": True} if committed_resume else {}),
         )
         if _transcript is not None:
             resume_external_session_id = resume_session_id
@@ -8746,7 +8875,14 @@ async def _auto_create_claude_terminal(
     elif (
         fork_carry_history
         or fork_source_external_id
-        or has_context(await fetch_history(server_client, session_id))
+        or (
+            account_history_has_context(
+                await _fetch_all_session_items_for_claude_resume(server_client, session_id),
+                forwarding_prompt=session_init is not None and session_init.suppress_recovery_turn,
+            )
+            if committed_resume
+            else has_context(await fetch_history(server_client, session_id))
+        )
     ):
         # A missing local transcript or cross-family source needs the fork's
         # copied Omnigent items rebuilt into a resumable Claude transcript.
@@ -8761,6 +8897,7 @@ async def _auto_create_claude_terminal(
             external_session_id=our_uuid,
             workspace=_clone_workspace,
             bridge_dir=bridge_dir,
+            **({"require_committed_history": True} if committed_resume else {}),
         )
         _logger.info(
             "Claude terminal fork-rebuild decision: session=%s our_uuid=%s "
@@ -8825,7 +8962,9 @@ async def _auto_create_claude_terminal(
     inference_config = load_runtime_inference_config()
     claude_binding = binding_for_harness(inference_config, "claude-native")
     try:
-        if resolve_launch_config is not None:
+        if account_home is not None:
+            pass  # The selected profile is Claude Code's native login.
+        elif resolve_launch_config is not None:
             claude_config = await resolve_launch_config()
         else:
             claude_config = await asyncio.to_thread(resolve_native_claude_config, spec=None)
@@ -8884,7 +9023,11 @@ async def _auto_create_claude_terminal(
     # Bound here so the vocabulary record below reads the same rows the
     # launch validated against, whether or not that validation ran.
     launch_catalog: list[dict[str, object]] | None = None
-    if claude_binding is None and (session_model_override or launch_model is None):
+    if (
+        account_home is None
+        and claude_binding is None
+        and (session_model_override or launch_model is None)
+    ):
         from omnigent.harnesses.claude_native.main import (
             claude_catalog_launch_spelling,
             claude_catalog_serves_model,
@@ -9160,8 +9303,16 @@ async def _auto_create_claude_terminal(
     )
 
     _harness_cfg = load_effective_config(workspace=workspace)
-    launch_command = resolve_harness_command("claude-native", default="claude", cfg=_harness_cfg)
-    launch_args = resolve_harness_args("claude-native", tuple(claude_args), cfg=_harness_cfg)
+    if account_home is None:
+        launch_command = resolve_harness_command(
+            "claude-native", default="claude", cfg=_harness_cfg
+        )
+        launch_args = resolve_harness_args("claude-native", tuple(claude_args), cfg=_harness_cfg)
+    else:
+        launch_command = runner_account_command("claude")
+        launch_args = tuple(claude_args)
+        if "--setting-sources" not in launch_args:
+            launch_args = ("--setting-sources", "", *launch_args)
     # Validate the binary this terminal will actually spawn: ``launch_command``
     # already reflects the OMNIGENT_CLAUDE_PATH / config overrides, and a bare
     # name resolves against this process's inherited PATH (same lookup tmux's
@@ -9172,6 +9323,10 @@ async def _auto_create_claude_terminal(
         validate_claude_hook_interpreter_compatibility(resolved_claude)
 
     claude_terminal_env_unset = _claude_terminal_env_unset(claude_config)
+    terminal_env = build_native_claude_terminal_env(claude_config)
+    if account_home is not None:
+        terminal_env["CLAUDE_CONFIG_DIR"] = str(account_home)
+        claude_terminal_env_unset.extend(account_auth_env_unset("claude-native"))
 
     # Inherit the agent's os_env so its sandbox (e.g. ``type: none``),
     # egress_rules and env_passthrough are honoured. Without ``sandbox`` here
@@ -9186,11 +9341,11 @@ async def _auto_create_claude_terminal(
             sandbox=(agent_os_env.sandbox if agent_os_env is not None else None),
         ),
         command=launch_command,
-        args=launch_args,
+        args=list(launch_args),
         # Tool Search env plus ucode gateway env (ANTHROPIC_BASE_URL
         # etc.) when derived. Empty provider config still forces
         # ENABLE_TOOL_SEARCH=true so MCP schemas are loaded on demand.
-        env=build_native_claude_terminal_env(claude_config),
+        env=terminal_env,
         # Names to strip (see ``_claude_terminal_env_unset``). Dropping
         # ``DATABRICKS_CONFIG_PROFILE`` matters because Claude's MCP servers
         # inherit this env and several build ``WorkspaceClient`` without pinning
@@ -9253,6 +9408,7 @@ async def _auto_create_claude_terminal(
         extra={"session_id": session_id},
     )
     try:
+        record_account_runtime(account_home, default_bridge)
         terminal_view = await resource_registry.launch_required_terminal(
             session_id=session_id,
             terminal_name="claude",
@@ -9757,6 +9913,12 @@ async def _resolve_native_spawn_env(
         return _typed_spawn_env(builder(session_id))
 
     if provider.bridge_id_label_key is not None:
+        if (
+            agent.key == "codex"
+            and (account_bridge := account_codex_bridge_id(session_id, runner_account_id()))
+            is not None
+        ):
+            return _typed_spawn_env(builder(session_id, bridge_id=account_bridge))
         labels = (
             optional_labels
             if optional_labels is not None

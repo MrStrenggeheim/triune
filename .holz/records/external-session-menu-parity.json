@@ -1,13 +1,22 @@
 {
   "id": "external-session-menu-parity",
   "type": "decision",
-  "status": "pending",
-  "title": "Review session action parity across entry points",
-  "scope": "Chat header and sidebar session menus",
-  "body": "A preview proposal would align Share, Copy link and Stop session eligibility across both menus. Preserve server sharing gates and treat turn interruption and stopping a runner as distinct actions. The queue records the mismatch and a proposed direction.",
-  "source": "SESSION-MENU-PARITY, December 10 source investigation",
+  "status": "active",
+  "action": "adopt",
+  "title": "Align chat header actions with the sidebar session menu",
+  "scope": "Desktop and mobile Workbench and Canvas chat header overflow, using the sidebar session row menu as the reference",
+  "body": "Copy link copies the current session URL without changing grants. Hide Share in single-user mode. For top-level sessions, explain server sharing policy or owner restrictions when Share is disabled. Offer Stop session for supported active or warm runners and hide it once the runner is known offline. Only the owner can confirm stopping the runner. Stopping keeps conversation histories.",
+  "exceptions": [
+    "Keep Canvas loopback and Workbench workspace sharing restrictions. Child chats can copy their own link and keep sharing and runner stop on the parent.",
+    "The composer interrupts only the current turn."
+  ],
+  "source": "SESSION-MENU-PARITY, owner direction on 2026-12-21 against preview e678095f0",
+  "createdAt": "2026-12-21",
   "files": [
     "web/src/shell/Sidebar.tsx",
-    "web/src/shell/ChatHeader.tsx"
+    "web/src/shell/ChatHeader.tsx",
+    "web/src/shell/HeaderConversationMenu.tsx",
+    "web/src/shell/ChatHeader.test.tsx",
+    "web/src/shell/HeaderConversationMenu.test.tsx"
   ]
 }

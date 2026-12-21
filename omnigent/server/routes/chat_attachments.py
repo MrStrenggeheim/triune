@@ -11,10 +11,8 @@ import json
 import logging
 import mimetypes
 import posixpath
-import uuid
 from typing import Any, TypedDict
 from urllib.parse import quote, urlencode
-from weakref import WeakValueDictionary
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from starlette.responses import JSONResponse
@@ -30,11 +28,12 @@ from omnigent.server.workbench_workspace_service import WorkbenchWorkspaceServic
 from omnigent.stores.artifact_store import ArtifactStore
 from omnigent.stores.workbench_workspace_store import WorkbenchWorkspace
 
-_MAX_CAPTURE_BYTES = 50 * 1024 * 1024
+_MAX_REFERENCE_BYTES = 50 * 1024 * 1024
+_SNAPSHOT_FALLBACK_STATUSES = {400, 404, 409, 502, 503}
 _logger = logging.getLogger(__name__)
 
 
-class SnapshotMetadata(TypedDict):
+class ReferenceMetadata(TypedDict):
     filename: str
     mime: str | None
     bytes: int
@@ -45,7 +44,6 @@ def create_chat_attachments_router(
     artifact_store: ArtifactStore | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix="/sessions/{session_id}/attachments")
-    capture_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
     def reference_snapshot_id(
         user: str | None,
@@ -76,7 +74,7 @@ def create_chat_attachments_router(
             except KeyError:
                 return None
         cached = json.loads(raw)
-        metadata: SnapshotMetadata
+        metadata: ReferenceMetadata
         if cached.get("version") == 2:
             metadata = {
                 "filename": cached["filename"],
@@ -98,7 +96,7 @@ def create_chat_attachments_router(
                 "mime": cached["mime"],
                 "bytes": len(content),
             }
-        if metadata["bytes"] > _MAX_CAPTURE_BYTES:
+        if metadata["bytes"] > _MAX_REFERENCE_BYTES:
             raise HTTPException(413, "Attachment exceeds 50 MiB")
         return metadata, content if download else None
 
@@ -164,17 +162,22 @@ def create_chat_attachments_router(
 
     @router.get("/references/{item_id}/metadata")
     async def reference_metadata(
-        request: Request, session_id: str, item_id: str, path: str
+        request: Request, http_response: Response, session_id: str, item_id: str, path: str
     ) -> dict[str, Any]:
         """Classify an authorized reference without transferring its file contents."""
         user, source_session_id, scope = await reference_scope(request, session_id, item_id)
-        snapshot_id = reference_snapshot_id(
-            user, session_id, item_id, path, source_session_id, scope
-        )
-        captured = artifact_store is not None and (
-            await asyncio.to_thread(artifact_store.exists, snapshot_id)
-            or await asyncio.to_thread(artifact_store.exists, snapshot_id + ".v2")
-        )
+        http_response.headers["Cache-Control"] = "private, no-store"
+
+        async def has_snapshot() -> bool:
+            if artifact_store is None:
+                return False
+            snapshot_id = reference_snapshot_id(
+                user, session_id, item_id, path, source_session_id, scope
+            )
+            return await asyncio.to_thread(artifact_store.exists, snapshot_id) or (
+                await asyncio.to_thread(artifact_store.exists, snapshot_id + ".v2")
+            )
+
         try:
             workspace = await service.resolve_session(request, source_session_id, captured=scope)
             if scope.get("generation") and workspace.generation != scope["generation"]:
@@ -217,6 +220,8 @@ def create_chat_attachments_router(
                         or posixpath.basename(entry.get("path", "")) == name
                     ):
                         kind = entry.get("type")
+                        if kind == "directory" and await has_snapshot():
+                            return {**result, "kind": "captured"}
                         if kind == "file" and isinstance(entry.get("bytes"), int):
                             result["bytes"] = entry["bytes"]
                         return {
@@ -224,14 +229,14 @@ def create_chat_attachments_router(
                             "kind": kind if kind in {"file", "directory"} else "unknown",
                         }
                 if not listing.get("has_more"):
-                    return {**result, "kind": "captured" if captured else "missing"}
+                    return {**result, "kind": "captured" if await has_snapshot() else "missing"}
                 next_cursor = listing.get("last_id")
                 if not next_cursor or next_cursor == cursor:
                     break
                 cursor = next_cursor
             return {**result, "kind": "unknown"}
         except HTTPException as error:
-            if captured and error.status_code in {400, 404, 409, 502, 503}:
+            if error.status_code in _SNAPSHOT_FALLBACK_STATUSES and await has_snapshot():
                 return {"kind": "captured", "path": path, "workspace": None}
             raise
 
@@ -243,43 +248,36 @@ def create_chat_attachments_router(
         workspace, path = await resolve_reference_location(request, source_session_id, scope, path)
         return {"workspace": await service.metadata(workspace), "path": path}
 
-    async def capture_reference(
+    async def read_reference(
         request: Request, session_id: str, item_id: str, path: str, *, download: bool
     ):
         user, source_session_id, scope = await reference_scope(request, session_id, item_id)
-        if not download and artifact_store is None:
-            raise HTTPException(503, "Attachment snapshot storage is unavailable")
-        snapshot_id = reference_snapshot_id(
-            user, session_id, item_id, path, source_session_id, scope
-        )
-        # Share one live read within this router; conditional publication also
-        # protects the first original across processes and server replicas.
-        async with capture_locks.setdefault(snapshot_id, asyncio.Lock()):
-            try:
-                stored = await stored_snapshot(snapshot_id, download=download)
-            except HTTPException:
-                raise
-            except Exception as exc:
-                _logger.exception("Attachment snapshot read failed")
-                raise HTTPException(502, "Attachment snapshot could not be read") from exc
-            if stored is not None:
-                return stored
-            return await capture_source(
-                request, source_session_id, scope, path, snapshot_id, download
-            )
+        try:
+            return await read_source(request, source_session_id, scope, path)
+        except HTTPException as error:
+            if artifact_store is not None and error.status_code in _SNAPSHOT_FALLBACK_STATUSES:
+                snapshot_id = reference_snapshot_id(
+                    user, session_id, item_id, path, source_session_id, scope
+                )
+                try:
+                    stored = await stored_snapshot(snapshot_id, download=download)
+                except HTTPException:
+                    raise
+                except Exception as exc:
+                    _logger.exception("Attachment snapshot read failed")
+                    raise HTTPException(502, "Attachment snapshot could not be read") from exc
+                if stored is not None:
+                    return stored
+            if error.status_code == 404:
+                raise HTTPException(404, "Workspace file not found") from error
+            raise
 
-    async def capture_source(
+    async def read_source(
         request: Request,
         session_id: str,
         scope: dict[str, Any],
         path: str,
-        snapshot_id: str,
-        download: bool,
-    ):
-        """Write immutable .bin bytes and commit metadata at <legacy-key>.v2.
-
-        The unsuffixed legacy key keeps its inline base64 JSON format.
-        """
+    ) -> tuple[ReferenceMetadata, bytes]:
         workspace, path = await resolve_reference_location(request, session_id, scope, path)
         if workspace.target_kind == "runneronly":
             # Keep the runner's original identity; never fall back to the host.
@@ -293,21 +291,14 @@ def create_chat_attachments_router(
                 "environments/default/filesystem/" + path,
                 {},
             )
-            response.headers["Content-Disposition"] = "attachment; filename*=UTF-8''" + quote(
-                path.replace("\\", "/").split("/")[-1], safe=""
-            )
-            response.headers["X-Content-Type-Options"] = "nosniff"
-            response.headers["Cache-Control"] = "private, no-store"
+            if response.status_code >= 400:
+                raise HTTPException(response.status_code, "Original workspace file unavailable")
         else:
             adapter = HostWorkspaceResources(service, workspace)
-            response = await adapter.download_file(path, max_bytes=_MAX_CAPTURE_BYTES)
+            response = await adapter.download_file(path, max_bytes=_MAX_REFERENCE_BYTES)
             response.headers["Content-Type"] = (
                 mimetypes.guess_type(path)[0] or "application/octet-stream"
             )
-            response.headers["X-Content-Type-Options"] = "nosniff"
-            response.headers["Cache-Control"] = "private, no-store"
-        if response.status_code >= 400:
-            return response
         iterator = (
             response.body_iterator.__aiter__() if hasattr(response, "body_iterator") else None
         )
@@ -319,19 +310,19 @@ def create_chat_attachments_router(
                     raise ValueError("Negative content length")
             except ValueError as exc:
                 raise HTTPException(502, "Attachment download returned an invalid length") from exc
-            if expected is not None and expected > _MAX_CAPTURE_BYTES:
+            if expected is not None and expected > _MAX_REFERENCE_BYTES:
                 raise HTTPException(413, "Attachment exceeds 50 MiB")
             if iterator is not None:
                 data = io.BytesIO()
                 async for chunk in iterator:
                     chunk = chunk.encode() if isinstance(chunk, str) else chunk
-                    if data.tell() + len(chunk) > _MAX_CAPTURE_BYTES:
+                    if data.tell() + len(chunk) > _MAX_REFERENCE_BYTES:
                         raise HTTPException(413, "Attachment exceeds 50 MiB")
                     data.write(chunk)
                 content = data.getvalue()
             else:
                 content = bytes(response.body)
-            if len(content) > _MAX_CAPTURE_BYTES:
+            if len(content) > _MAX_REFERENCE_BYTES:
                 raise HTTPException(413, "Attachment exceeds 50 MiB")
             if expected is not None and len(content) != expected:
                 raise HTTPException(502, "Attachment download is incomplete")
@@ -342,65 +333,18 @@ def create_chat_attachments_router(
                     await close()
         filename = path.replace("\\", "/").split("/")[-1]
         mime = response.headers.get("Content-Type", "application/octet-stream")
-        metadata: SnapshotMetadata = {"filename": filename, "mime": mime, "bytes": len(content)}
-        if artifact_store is not None:
+        return {"filename": filename, "mime": mime, "bytes": len(content)}, content
 
-            def publish():
-                content_key = snapshot_id + "-" + uuid.uuid4().hex + ".bin"
-                published = False
-                try:
-                    artifact_store.put(content_key, content)
-                    captured = {**metadata, "version": 2, "content_key": content_key}
-                    try:
-                        published = artifact_store.put_if_absent(
-                            snapshot_id + ".v2", json.dumps(captured).encode()
-                        )
-                    except Exception:
-                        # A remote write can commit before losing its response.
-                        try:
-                            committed = json.loads(artifact_store.get(snapshot_id + ".v2"))
-                            published = committed.get("content_key") == content_key
-                        except KeyError:
-                            pass
-                        except Exception:
-                            published = True
-                            _logger.exception("Could not verify attachment snapshot publication")
-                        raise
-                    return published
-                finally:
-                    if not published:
-                        try:
-                            artifact_store.delete(content_key)
-                        except Exception:
-                            _logger.exception("Unpublished attachment cleanup failed")
-
-            try:
-                published = await asyncio.to_thread(publish)
-                if not published:
-                    stored = await stored_snapshot(snapshot_id, download=download)
-                    if stored is None:
-                        raise RuntimeError("Published attachment disappeared")
-                    return stored
-            except Exception as exc:
-                _logger.exception("Attachment snapshot publication failed")
-                raise HTTPException(502, "Attachment snapshot could not be saved") from exc
-        return metadata, content if download else None
-
+    # Older clients still request metadata before opening the workspace editor.
     @router.post("/references/{item_id}/capture")
     async def capture(request: Request, session_id: str, item_id: str, path: str):
         require_trusted_origin(request)
-        result = await capture_reference(request, session_id, item_id, path, download=False)
-        if isinstance(result, Response):
-            return result
-        metadata, _ = result
+        metadata, _ = await read_reference(request, session_id, item_id, path, download=False)
         return JSONResponse(metadata, headers={"Cache-Control": "private, no-store"})
 
     @router.get("/references/{item_id}")
     async def reference(request: Request, session_id: str, item_id: str, path: str):
-        result = await capture_reference(request, session_id, item_id, path, download=True)
-        if isinstance(result, Response):
-            return result
-        metadata, content = result
+        metadata, content = await read_reference(request, session_id, item_id, path, download=True)
         return Response(
             content,
             headers={

@@ -105,7 +105,7 @@ interface TerminalClipboardRequest {
 interface TerminalViewProps {
   workspaceId?: string;
   /** One-shot sign-in on the selected host, never a session shell. */
-  signIn?: { hostId: string; harness: string };
+  signIn?: { hostId: string; harness: string; accountId?: string };
   /** Session/conversation identifier, e.g. ``"conv_abc123"``. */
   sessionId: string;
   /** Opaque terminal resource id, e.g. ``"terminal_bash_s1"``. */
@@ -181,6 +181,7 @@ export function TerminalView({
 }: TerminalViewProps) {
   const signInHostId = signIn?.hostId;
   const signInHarness = signIn?.harness;
+  const signInAccountId = signIn?.accountId;
   const workspaceSwitching = useConversationEntryState(sessionId).workspaceSwitching;
   const readOnly = requestedReadOnly || (!workspaceId && workspaceSwitching);
   const openFile = useFileViewer();
@@ -584,10 +585,14 @@ export function TerminalView({
           const h = getSessionHost(sessionId);
           return h && (!isDatabricksWorkspace() || !isHostKeyless(h)) ? h : undefined;
         })();
-        const signInPath =
-          signInHostId && signInHarness
-            ? `/v1/hosts/${encodeURIComponent(signInHostId)}/harnesses/${encodeURIComponent(signInHarness)}/login${isHostRoutingEnabled() ? `?omnigent_slice_key=${encodeURIComponent(signInHostId)}` : ""}`
-            : null;
+        let signInPath: string | null = null;
+        if (signInHostId && signInHarness) {
+          const params = new URLSearchParams();
+          if (signInAccountId) params.set("account_id", signInAccountId);
+          if (isHostRoutingEnabled()) params.set("omnigent_slice_key", signInHostId);
+          const query = params.toString();
+          signInPath = `/v1/hosts/${encodeURIComponent(signInHostId)}/harnesses/${encodeURIComponent(signInHarness)}/login${query ? `?${query}` : ""}`;
+        }
         const relayUrl = signInPath
           ? resolveWebSocketUrl(signInPath)
           : workspaceId
@@ -651,6 +656,7 @@ export function TerminalView({
       disposeActiveSession,
       signInHostId,
       signInHarness,
+      signInAccountId,
     ],
   );
 

@@ -1,0 +1,603 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
+"""Manage and switch native account profiles against a synthetic host."""
+
+import json
+import re
+import time
+from email.utils import formatdate
+from functools import partial
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+from playwright.sync_api import Locator, Page, Request, Route, WebSocketRoute, expect
+
+from tests._helpers.picker_routes import OWN_AGENTS
+from tests.browser_ui.chat._geometry_helpers import box
+from tests.browser_ui.chat.session_contract import ChatSessionContract, list_payload, model_option
+from tests.browser_ui.chat.test_harness_settings_journeys import _activate
+from tests.browser_ui.chat.test_native_start_picker import _open_picker
+from tests.browser_ui.chat.test_unified_workspace import (
+    WorkspaceJourney,
+    _admission_payload,
+    _capture,
+)
+from tests.browser_ui.chat.test_unified_workspace import workspace_journey as workspace_journey
+from tests.browser_ui.conftest import BrowserContract
+
+RESEARCH = {"id": "a" * 32, "name": "Research"}
+REVIEW = {"id": "b" * 32, "name": "Review"}
+LEGACY_HOST = "legacy-host"
+
+
+@pytest.fixture(
+    params=[
+        pytest.param((False, "light"), id="desktop-light"),
+        *[
+            pytest.param(
+                (True, theme),
+                id=f"phone-{theme}",
+                marks=pytest.mark.browser_context_args(has_touch=True, is_mobile=True),
+            )
+            for theme in ("light", "dark")
+        ],
+    ]
+)
+def preview_appearance(page: Page, request: pytest.FixtureRequest) -> bool:
+    touch, theme = request.param
+    viewport = {"width": 390, "height": 844} if touch else {"width": 1440, "height": 1000}
+    page.set_default_timeout(8_000)
+    page.set_viewport_size(viewport)
+    page.emulate_media(color_scheme=theme, reduced_motion="reduce")
+    page.add_init_script(f"localStorage.setItem('web-theme', {json.dumps(theme)})")
+    return touch
+
+
+def _account_path(host_id: str, harness: str) -> str:
+    return f"/v1/hosts/{host_id}/harnesses/{harness}/accounts"
+
+
+def _host(host_id: str, name: str, *harnesses: str, supports_accounts: bool) -> dict:
+    return {
+        "host_id": host_id,
+        "name": name,
+        "owner": "local",
+        "status": "online",
+        "harness_accounts": supports_accounts,
+        "configured_harnesses": dict.fromkeys(harnesses, True),
+        "login_harnesses": [harness.removesuffix("-native") for harness in harnesses],
+    }
+
+
+def _settings_routes(contract: BrowserContract, host_id: str, harness: str, model: dict) -> None:
+    host_api = f"/v1/hosts/{host_id}"
+    harness_api = f"{host_api}/harnesses/{harness}"
+    slug = harness.removesuffix("-native")
+    contract.json(f"{harness_api}/version", {"version": "2.0.0"})
+    contract.json(f"{harness_api}/model-options", {"models": [model], "routable_models": []})
+    contract.json(
+        f"{harness_api}/startup",
+        {
+            "command": slug,
+            "command_source": "default",
+            "resolved_path": f"/fixture/bin/{slug}",
+            "arg_count": 0,
+        },
+    )
+    contract.json(f"{host_api}/mcp-servers", {"mcp_servers": []})
+    contract.json(f"{host_api}/plugins", {"plugins": []})
+
+
+def _account_star(accounts: Locator, name: str) -> Locator:
+    return accounts.get_by_role("button", name=f"Preferred for new chats: {name}", exact=True)
+
+
+@pytest.mark.parametrize("harness", ["codex-native", "claude-native"])
+def test_settings_manage_profiles_on_the_selected_personal_host(
+    page: Page,
+    chat_session_contract: ChatSessionContract,
+    preview_appearance: bool,
+    output_path: str,
+    harness: str,
+) -> None:
+    chat = chat_session_contract
+    chat.harness = harness
+    contract = chat.contract
+    touch = preview_appearance
+    contract.json(OWN_AGENTS, list_payload([]))
+    contract.json("/v1/skills", {"skills": []})
+    contract.json(
+        "/v1/hosts",
+        {
+            "hosts": [
+                _host(chat.host_id, "Personal machine", harness, supports_accounts=True),
+                _host(LEGACY_HOST, "Older machine", harness, supports_accounts=False),
+            ]
+        },
+    )
+    slug = harness.removesuffix("-native")
+    model = model_option("fixture-model", display_name="Fixture model")
+    for host_id in (chat.host_id, LEGACY_HOST):
+        _settings_routes(contract, host_id, harness, model)
+
+    profiles = {REVIEW["id"]: REVIEW}
+    created: list[dict] = []
+    removed: list[str] = []
+    account_path = _account_path(chat.host_id, harness)
+    contract.json(account_path, lambda _: {"accounts": list(profiles.values())})
+
+    def create(request: Request) -> dict:
+        created.append(request.post_data_json)
+        profile = {"id": RESEARCH["id"], **request.post_data_json}
+        profiles[profile["id"]] = profile
+        return profile
+
+    def remove(route: Route) -> None:
+        if route.request.method != "DELETE":
+            route.fallback()
+            return
+        account_id = urlparse(route.request.url).path.rsplit("/", 1)[1]
+        removed.append(account_id)
+        del profiles[account_id]
+        route.fulfill(status=204)
+
+    contract.json(account_path, create, method="POST", status=201)
+    contract.route(f"{chat.base_url}{account_path}/{RESEARCH['id']}", remove)
+    login_path = f"/v1/hosts/{chat.host_id}/harnesses/{slug}/login"
+    login_queries: list[dict[str, list[str]]] = []
+
+    def simulate_login(socket: WebSocketRoute) -> None:
+        login_queries.append(parse_qs(urlparse(socket.url).query))
+        socket.on_message(lambda _: None)
+
+    login_origin = chat.base_url.replace("http://", "ws://", 1)
+    contract.websocket(re.compile(rf"^{re.escape(login_origin + login_path)}\?"), simulate_login)
+
+    page.goto(f"{chat.base_url}/settings/harnesses?host={chat.host_id}")
+    detail = page.get_by_test_id(f"harness-settings-{harness}")
+    _activate(detail, touch)
+    accounts = page.get_by_role("region", name="Accounts", exact=True)
+    default_row = accounts.get_by_role("listitem").filter(has_text=re.compile(r"^Default$"))
+    expect(default_row).to_be_visible()
+    expect(default_row.get_by_role("button", name=re.compile(r"Remove"))).to_have_count(0)
+    expect(accounts.get_by_text(REVIEW["name"], exact=True)).to_be_visible()
+    default_star = _account_star(accounts, "Default")
+    review_star = _account_star(accounts, REVIEW["name"])
+    expect(default_star).to_have_attribute("aria-pressed", "true")
+    _activate(review_star, touch)
+    expect(review_star).to_have_attribute("aria-pressed", "true")
+    expect(default_star).to_have_attribute("aria-pressed", "false")
+    _activate(default_star, touch)
+    expect(default_star).to_have_attribute("aria-pressed", "true")
+    expect(review_star).to_have_attribute("aria-pressed", "false")
+
+    add = accounts.get_by_role("button", name="Add account", exact=True)
+    _activate(add, touch)
+    add_dialog = page.get_by_role("dialog", name="Add account", exact=True)
+    name = add_dialog.get_by_role("textbox", name="Name", exact=True)
+    submit = add_dialog.get_by_role("button", name="Add account", exact=True)
+    expect(submit).to_be_disabled()
+    name.fill("Temporary nickname")
+    name.fill(RESEARCH["name"])
+    _activate(submit, touch)
+    expect(add_dialog).to_have_count(0)
+    sign_in_name = f"Sign in to {RESEARCH['name']}"
+    sign_in = page.get_by_role("dialog", name=sign_in_name, exact=True)
+    terminal = sign_in.get_by_test_id("terminal-view")
+    expect(terminal).to_have_attribute("data-state", "connected")
+    _activate(sign_in.get_by_role("button", name="Close", exact=True), touch)
+    expect(sign_in).to_have_count(0)
+    expect(accounts.get_by_text(RESEARCH["name"], exact=True)).to_be_visible()
+    assert created == [{"name": RESEARCH["name"]}]
+    rows = accounts.get_by_role("listitem")
+    expect(rows).to_have_count(3)
+    heights = rows.evaluate_all("rows => rows.map(row => row.getBoundingClientRect().height)")
+    assert heights == pytest.approx([heights[0]] * len(heights), abs=1), heights
+    accounts.scroll_into_view_if_needed()
+    _capture(page, output_path, "settings-accounts")
+
+    _activate(accounts.get_by_role("button", name=sign_in_name, exact=True), touch)
+    expect(terminal).to_have_attribute("data-state", "connected")
+    assert [query["account_id"] for query in login_queries] == [[RESEARCH["id"]]] * 2
+    _activate(sign_in.get_by_role("button", name="Close", exact=True), touch)
+    expect(sign_in).to_have_count(0)
+
+    remove_action = accounts.get_by_role("button", name=f"Remove {RESEARCH['name']}", exact=True)
+    _activate(remove_action, touch)
+    confirmation = page.get_by_role("alertdialog", name=f"Remove {RESEARCH['name']}?", exact=True)
+    _activate(confirmation.get_by_role("button", name="Cancel", exact=True), touch)
+    expect(remove_action).to_be_visible()
+    assert removed == []
+    _activate(remove_action, touch)
+    _activate(confirmation.get_by_role("button", name="Remove account", exact=True), touch)
+    expect(remove_action).to_have_count(0)
+    expect(default_row).to_be_visible()
+    expect(accounts.get_by_text(REVIEW["name"], exact=True)).to_be_visible()
+    assert removed == [RESEARCH["id"]]
+
+    page.goto(f"{chat.base_url}/settings/harnesses?host={LEGACY_HOST}")
+    expect(page.get_by_test_id("harness-host-select")).to_contain_text("Older machine")
+    _activate(detail, touch)
+    expect(page.get_by_role("combobox", name="Default model", exact=True)).to_be_visible()
+    expect(accounts).to_have_count(0)
+
+
+def _launch_account_picker(page: Page, touch: bool, agent_id: str) -> tuple[Locator, Locator]:
+    picker = page.get_by_test_id("new-chat-landing-agent-select")
+    accounts = page.get_by_test_id("new-chat-landing-accounts")
+    card = page.locator("[data-composer-card]").filter(has=picker)
+    expect(card).to_be_visible()
+    expect(card.get_by_role("button", name=re.compile(r"\baccount\b", re.I))).to_have_count(0)
+    _activate(picker, touch)
+    _activate(page.get_by_test_id(f"new-chat-landing-agent-config-{agent_id}"), touch)
+    expect(accounts).to_be_visible()
+    menu = accounts.locator("xpath=ancestor::*[@role='menu'][1]")
+    models = menu.get_by_test_id("new-chat-landing-agent-models")
+    expect(models).to_be_visible()
+    return accounts, models
+
+
+def _open_usage(page: Page, touch: bool) -> Locator:
+    _activate(page.get_by_role("button", name="Usage", exact=True), touch)
+    usage = page.get_by_role("dialog", name="Conversation usage", exact=True)
+    expect(usage).to_be_visible()
+    return usage
+
+
+def _dismiss_account_picker(page: Page, touch: bool, choice: Locator) -> None:
+    picker = page.get_by_test_id("new-chat-landing-agent-select")
+    if not touch:
+        choice.press("ArrowLeft")
+    for _ in range(2):
+        if picker.get_attribute("aria-expanded") != "true":
+            break
+        page.keyboard.press("Escape")
+    expect(picker).to_have_attribute("aria-expanded", "false")
+    expect(page.get_by_test_id("new-chat-landing-accounts")).to_have_count(0)
+
+
+@pytest.mark.parametrize("override_name", ["Review", "Default"])
+def test_launch_bindings_and_usage_switch_are_independent_per_session(
+    page: Page,
+    workspace_journey: WorkspaceJourney,
+    preview_appearance: bool,
+    output_path: str,
+    override_name: str,
+) -> None:
+    first, second = workspace_journey.chats
+    contract = first.contract
+    touch = preview_appearance
+    harness = "codex-native"
+    other_harness = "claude-native"
+    other_host = "other-personal-machine"
+    agent_id = "ag_codex_native_browser"
+    other_agent_id = "ag_claude_native_browser"
+    model = model_option("fixture-model", display_name="Fixture model", is_default=True)
+    for chat in (first, second):
+        chat.agent_id = agent_id
+        chat.set_catalog(harness=harness, models=[model], selected_model=model["id"])
+
+    contract.json("/v1/info", {"single_user": True, "durable_host_initial_input": True})
+    contract.json(
+        "/v1/agents",
+        list_payload(
+            [
+                {"id": agent_id, "name": "codex-native-ui", "harness": harness},
+                {"id": other_agent_id, "name": "claude-native-ui", "harness": other_harness},
+            ]
+        ),
+    )
+    contract.json(OWN_AGENTS, list_payload([]))
+    contract.json("/v1/skills", {"skills": []})
+    contract.json(
+        "/v1/hosts",
+        {
+            "hosts": [
+                _host(
+                    first.host_id,
+                    "Personal machine",
+                    harness,
+                    other_harness,
+                    supports_accounts=True,
+                ),
+                _host(other_host, "Other personal machine", harness, supports_accounts=True),
+            ]
+        },
+    )
+    preferences = [
+        (first.host_id, harness, RESEARCH),
+        (first.host_id, other_harness, REVIEW),
+        (other_host, harness, REVIEW),
+    ]
+    inventories = {
+        (host_id, target_harness): [RESEARCH, REVIEW] for host_id, target_harness, _ in preferences
+    }
+    for host_id, target_harness, _ in preferences:
+        _settings_routes(contract, host_id, target_harness, model)
+        contract.json(
+            _account_path(host_id, target_harness),
+            {"accounts": inventories[host_id, target_harness]},
+        )
+    contract.json(_account_path(other_host, other_harness), {"accounts": []})
+    for host_id in (first.host_id, other_host):
+        filesystem = f"/v1/hosts/{host_id}/filesystem"
+        for path in (filesystem, f"{filesystem}/workspace"):
+            contract.json(path, {"available": True, **list_payload([])})
+        contract.json(f"/v1/hosts/{host_id}/worktrees", list_payload([]))
+    workspaces = {first.host_id: ["/workspace"], other_host: ["/workspace"]}
+    page.add_init_script(
+        "localStorage.setItem('omnigent:recent-workspaces', "
+        f"JSON.stringify({json.dumps(workspaces)}))"
+    )
+
+    bindings: dict[str, str | None] = {}
+    launches: list[tuple[str, dict]] = []
+    switches: list[tuple[str, dict]] = []
+
+    def create(route: Route) -> None:
+        if route.request.method != "POST":
+            route.fallback()
+            return
+        chat = workspace_journey.chats[len(launches)]
+        body = _admission_payload(route)
+        content_type = route.request.headers["content-type"].split(";", 1)[0]
+        launches.append((content_type, body))
+        bindings[chat.session_id] = body.get("harness_account_id")
+        route.fulfill(
+            status=201, json={"id": chat.session_id, "initial_input_id": "fixture-input"}
+        )
+
+    contract.route(re.compile(rf"^{re.escape(first.base_url)}/v1/sessions$"), create)
+    contract.json(
+        "/v1/sessions",
+        lambda _: list_payload(
+            [
+                chat.session_snapshot()
+                for chat in workspace_journey.chats
+                if chat.session_id in bindings
+            ]
+        ),
+    )
+
+    def binding(chat: ChatSessionContract) -> dict:
+        return {"harness_account_id": bindings[chat.session_id]}
+
+    def switch(chat: ChatSessionContract, route: Route) -> None:
+        if route.request.method != "PUT":
+            route.fallback()
+            return
+        body = route.request.post_data_json
+        switches.append((chat.session_id, body))
+        bindings[chat.session_id] = body["harness_account_id"]
+        # Match the server's confirmation clock so newer quota observations can be shown.
+        route.fulfill(json=binding(chat), headers={"Date": formatdate(usegmt=True)})
+
+    percentages = {RESEARCH["id"]: 23, REVIEW["id"]: 47, None: 61}
+
+    def notices(chat: ChatSessionContract) -> dict:
+        now = time.time()
+        return {
+            "data": [],
+            "quotas": [
+                {
+                    "id": "codex-five-hour",
+                    "provider": "codex",
+                    "window": "five_hour",
+                    "used_percent": percentages[bindings[chat.session_id]],
+                    "observed_at": now,
+                    "reset_at": now + 3600,
+                    "source_kind": "native",
+                }
+            ],
+        }
+
+    for chat in (first, second):
+        api = f"/v1/sessions/{chat.session_id}"
+        contract.json(f"{api}/harness-account", lambda _, chat=chat: binding(chat))
+        contract.route(f"{chat.base_url}{api}/harness-account", partial(switch, chat))
+        contract.json(f"{api}/runtime-notices", lambda _, chat=chat: notices(chat))
+
+    def open_settings(host_id: str, target_harness: str) -> Locator:
+        page.goto(
+            f"{first.base_url}/settings/harnesses/{target_harness}?host={host_id}&tab=settings"
+        )
+        return page.get_by_role("region", name="Accounts", exact=True)
+
+    for host_id, target_harness, profile in preferences:
+        settings = open_settings(host_id, target_harness)
+        expect(_account_star(settings, "Default")).to_have_attribute("aria-pressed", "true")
+        star = _account_star(settings, profile["name"])
+        _activate(star, touch)
+        expect(star).to_have_attribute("aria-pressed", "true")
+    settings = open_settings(first.host_id, harness)
+    expect(_account_star(settings, RESEARCH["name"])).to_have_attribute("aria-pressed", "true")
+
+    def select_host(host_id: str) -> None:
+        _activate(page.get_by_test_id("new-chat-landing-workspace-chip"), touch)
+        _activate(page.get_by_test_id("new-chat-landing-host-chip"), touch)
+        _activate(page.get_by_test_id(f"new-chat-landing-host-{host_id}"), touch)
+        expect(page.get_by_test_id("new-chat-landing-host-menu")).to_have_count(0)
+
+    def checked_account(agent: str, name: str) -> tuple[Locator, Locator]:
+        accounts, models = _launch_account_picker(page, touch, agent)
+        checked = accounts.get_by_role("menuitemcheckbox", name=name, exact=True)
+        expect(checked).to_have_attribute("aria-checked", "true")
+        expect(accounts.get_by_role("menuitemcheckbox", checked=True)).to_have_count(1)
+        return accounts, models
+
+    page.goto(first.base_url)
+    select_host(first.host_id)
+    accounts, _ = checked_account(agent_id, RESEARCH["name"])
+    default = accounts.get_by_role("menuitemcheckbox", name="Default", exact=True)
+    _activate(default, touch)
+    expect(default).to_have_attribute("aria-checked", "true")
+    _dismiss_account_picker(page, touch, default)
+    accounts, _ = checked_account(other_agent_id, REVIEW["name"])
+    _dismiss_account_picker(page, touch, accounts.get_by_role("menuitemcheckbox", checked=True))
+
+    accounts, _ = checked_account(agent_id, RESEARCH["name"])
+    default = accounts.get_by_role("menuitemcheckbox", name="Default", exact=True)
+    _activate(default, touch)
+    expect(default).to_have_attribute("aria-checked", "true")
+    _dismiss_account_picker(page, touch, default)
+    select_host(other_host)
+    accounts, _ = checked_account(agent_id, REVIEW["name"])
+    _dismiss_account_picker(page, touch, accounts.get_by_role("menuitemcheckbox", checked=True))
+
+    if override_name == "Default":
+        inventories[other_host, harness].remove(REVIEW)
+        page.reload()
+        draft = page.get_by_test_id("new-chat-landing-input")
+        draft.fill("Use the default account when the preferred profile is unavailable")
+        accounts, _ = _launch_account_picker(page, touch, agent_id)
+        expect(accounts.get_by_role("status")).to_contain_text("selected account is unavailable")
+        expect(page.get_by_test_id("new-chat-landing-submit")).to_be_disabled()
+        default = accounts.get_by_role("menuitemcheckbox", name="Default", exact=True)
+        _activate(default, touch)
+        expect(default).to_have_attribute("aria-checked", "true")
+        _dismiss_account_picker(page, touch, default)
+        expect(page.get_by_test_id("new-chat-landing-submit")).to_be_enabled()
+        draft.fill("")
+    select_host(first.host_id)
+
+    override_id = REVIEW["id"] if override_name == REVIEW["name"] else None
+    cases = [
+        (first, RESEARCH["name"], RESEARCH["id"], "application/json"),
+        (second, override_name, override_id, "multipart/form-data"),
+    ]
+    for chat, profile_name, profile_id, content_type in cases:
+        if chat is second:
+            navigation = page.get_by_role("button", name="Open navigation", exact=True)
+            if navigation.is_visible():
+                _activate(navigation, touch)
+            sidebar = page.get_by_role("complementary", name="Conversations", exact=True)
+            _activate(sidebar.get_by_test_id("new-chat-button"), touch)
+        expect(page.get_by_test_id("new-chat-landing-input")).to_be_visible()
+        picker = page.get_by_test_id("new-chat-landing-agent-select")
+        expect(picker).to_be_enabled()
+        accounts, models = checked_account(agent_id, RESEARCH["name"])
+        choice = accounts.get_by_role("menuitemcheckbox", name=profile_name, exact=True)
+        if chat is second:
+            _activate(choice, touch)
+            expect(
+                accounts.get_by_role("menuitemcheckbox", name=RESEARCH["name"], exact=True)
+            ).to_have_attribute("aria-checked", "false")
+        expect(choice).to_have_attribute("aria-checked", "true")
+        _capture(page, output_path, f"picker-{profile_name.lower()}")
+        account_bounds = box(accounts)
+        model_bounds = box(models)
+        assert account_bounds["y"] + account_bounds["height"] <= model_bounds["y"], (
+            account_bounds,
+            model_bounds,
+        )
+        _dismiss_account_picker(page, touch, choice)
+
+        prompt = f"Open a fixture chat as {profile_name}"
+        page.get_by_test_id("new-chat-landing-input").fill(prompt)
+        if content_type == "multipart/form-data":
+            page.get_by_test_id("new-chat-landing-file-input").set_input_files(
+                {"name": "fixture.txt", "mimeType": "text/plain", "buffer": b"Synthetic data"}
+            )
+            remove_file = page.get_by_role("button", name="Remove fixture.txt", exact=True)
+            expect(remove_file).to_be_visible()
+        with page.expect_response(
+            lambda response: (
+                response.request.method == "POST"
+                and response.url == f"{first.base_url}/v1/sessions"
+            )
+        ) as created:
+            _activate(page.get_by_test_id("new-chat-landing-submit"), touch)
+        assert created.value.ok
+        expect(page).to_have_url(chat.url)
+        wire_format, body = launches[-1]
+        assert wire_format == content_type
+        assert body["host_id"] == chat.host_id
+        if profile_id is None:
+            assert "harness_account_id" not in body
+        else:
+            assert body["harness_account_id"] == profile_id
+        assert body["initial_input"]["data"]["content"] == [{"type": "input_text", "text": prompt}]
+
+    settings = open_settings(first.host_id, harness)
+    expect(_account_star(settings, RESEARCH["name"])).to_have_attribute("aria-pressed", "true")
+    review_star = _account_star(settings, REVIEW["name"])
+    _activate(review_star, touch)
+    expect(review_star).to_have_attribute("aria-pressed", "true")
+
+    page.goto(first.url)
+    expect(page.get_by_text("Answer from Chat A", exact=True)).to_be_visible()
+    usage = _open_usage(page, touch)
+    account = usage.get_by_role("combobox", name="Account", exact=True)
+    expect(account).to_have_text(RESEARCH["name"])
+    expect(usage.get_by_text("23% used", exact=True)).to_be_visible()
+    _capture(page, output_path, "usage-research")
+    _activate(account, touch)
+    _activate(page.get_by_role("option", name=REVIEW["name"], exact=True), touch)
+    expect(account).to_have_text(REVIEW["name"])
+    expect(usage.get_by_text("47% used", exact=True)).to_be_visible()
+    expect(usage.get_by_text("23% used", exact=True)).to_have_count(0)
+    _activate(account, touch)
+    _activate(page.get_by_role("option", name="Default", exact=True), touch)
+    expect(account).to_have_text("Default")
+    expect(usage.get_by_text("61% used", exact=True)).to_be_visible()
+    expect(usage.get_by_text("47% used", exact=True)).to_have_count(0)
+    expect(page).to_have_url(first.url)
+    _capture(page, output_path, "usage-default")
+
+    page.goto(second.url)
+    expect(page.get_by_text("Answer from Chat B", exact=True)).to_be_visible()
+    usage = _open_usage(page, touch)
+    expect(usage.get_by_role("combobox", name="Account", exact=True)).to_have_text(override_name)
+    expect(usage.get_by_text(f"{percentages[override_id]}% used", exact=True)).to_be_visible()
+    page.goto(first.url)
+    usage = _open_usage(page, touch)
+    expect(usage.get_by_role("combobox", name="Account", exact=True)).to_have_text("Default")
+    expect(page.get_by_text("Answer from Chat A", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", name="Conversation not found", exact=True)).to_have_count(0)
+    _capture(page, output_path, "usage-resumed-chat")
+    assert len(launches) == 2
+    assert switches == [
+        (first.session_id, {"harness_account_id": REVIEW["id"]}),
+        (first.session_id, {"harness_account_id": None}),
+    ]
+
+
+def test_legacy_host_keeps_model_picker_launch_and_usage(
+    page: Page,
+    chat_session_contract: ChatSessionContract,
+    preview_appearance: bool,
+    output_path: str,
+) -> None:
+    chat = chat_session_contract
+    chat.harness = "codex-native"
+    touch = preview_appearance
+    creates = _open_picker(page, chat, chat.harness)
+    legacy = _host(chat.host_id, "Older personal machine", chat.harness, supports_accounts=False)
+    del legacy["harness_accounts"]
+    chat.contract.json("/v1/hosts", {"hosts": [legacy]})
+    page.reload()
+    picker = page.get_by_test_id("new-chat-landing-agent-select")
+    _activate(picker, touch)
+    _activate(page.get_by_test_id("new-chat-landing-agent-config-ag_codex-native_browser"), touch)
+    expect(page.get_by_test_id("new-chat-landing-agent-models")).to_be_visible()
+    expect(page.get_by_test_id("new-chat-landing-accounts")).to_have_count(0)
+    _capture(page, output_path, "legacy-picker")
+    page.keyboard.press("Escape")
+    expect(picker).to_have_attribute("aria-expanded", "false")
+
+    page.get_by_test_id("new-chat-landing-input").fill("Start on the older host")
+    with page.expect_response(
+        lambda response: (
+            response.request.method == "POST" and response.url == f"{chat.base_url}/v1/sessions"
+        )
+    ) as created:
+        _activate(page.get_by_test_id("new-chat-landing-submit"), touch)
+    assert created.value.ok
+    assert len(creates) == 1
+    assert "harness_account_id" not in creates[0]
+    expect(page).to_have_url(chat.url)
+
+    usage = _open_usage(page, touch)
+    expect(usage.get_by_role("region", name="Session accounting")).to_be_visible()
+    expect(usage.get_by_role("combobox", name="Account", exact=True)).to_have_count(0)
+    _capture(page, output_path, "legacy-usage")

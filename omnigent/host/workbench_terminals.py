@@ -18,6 +18,11 @@ from typing import Any, cast
 from fastapi import WebSocket
 
 from omnigent.host.frames import HostTerminalRequestFrame, HostTerminalStreamFrame
+from omnigent.host.harness_accounts import (
+    account_login_env,
+    use_harness_account,
+    validate_account_settings,
+)
 from omnigent.inner.datamodel import OSEnvSpec, TerminalEnvSpec
 from omnigent.inner.terminal import (
     TerminalInstance,
@@ -136,7 +141,7 @@ class HostWorkbenchTerminals:
         self._channel_tasks: dict[str, asyncio.Task[None]] = {}
         self._lock = asyncio.Lock()
         self._monitor: asyncio.Task[None] | None = None
-        self._active_logins: set[str] = set()
+        self._active_logins: set[tuple[str, str | None]] = set()
         if path.exists():
             for raw in json.loads(path.read_text()):
                 record = ManualTerminal(**raw)
@@ -344,6 +349,8 @@ class HostWorkbenchTerminals:
         channel_id: str,
         send: Callable[[HostTerminalStreamFrame], Awaitable[None]],
         started: Callable[[], Awaitable[None]],
+        *,
+        account_id: str | None = None,
     ) -> None:
         """Run a host-allowlisted login in a private, unrecorded TTY."""
         from omnigent.onboarding.harness_install import UI_LOGIN_COMMANDS, ui_login_binary
@@ -352,7 +359,8 @@ class HostWorkbenchTerminals:
         if login is None:
             raise ValueError("Unsupported sign-in command")
         binary = await asyncio.to_thread(ui_login_binary, harness)
-        if harness in self._active_logins or channel_id in self.channels:
+        login_key = (harness, account_id)
+        if login_key in self._active_logins or channel_id in self.channels:
             raise ValueError("Sign-in is already open")
         if not binary:
             raise FileNotFoundError("The sign-in CLI is not available on this host")
@@ -361,16 +369,29 @@ class HostWorkbenchTerminals:
         task = asyncio.current_task()
         if task is not None:
             self._channel_tasks[channel_id] = task
-        self._active_logins.add(harness)
+        self._active_logins.add(login_key)
         instance: TerminalInstance | None = None
+        account_lease = contextlib.ExitStack()
         try:
+            native_harness = f"{harness}-native"
+            profile = (
+                account_lease.enter_context(
+                    use_harness_account(native_harness, account_id, exclusive=True)
+                )
+                if account_id is not None
+                else None
+            )
+            if profile is not None:
+                validate_account_settings(native_harness, profile)
             created = create_terminal_instance(
                 f"{harness}-login",
                 channel_id,
                 TerminalEnvSpec(
                     command=binary,
                     args=list(login.args),
-                    os_env=OSEnvSpec(cwd=str(Path.home())),
+                    os_env=OSEnvSpec(cwd=str(profile if profile is not None else Path.home())),
+                    env=account_login_env(native_harness, profile) if profile is not None else {},
+                    inherit_env=profile is None,
                     scrollback=200,
                 ),
             )
@@ -392,7 +413,8 @@ class HostWorkbenchTerminals:
                 if instance is not None:
                     await instance.close()
             finally:
-                self._active_logins.discard(harness)
+                account_lease.close()
+                self._active_logins.discard(login_key)
                 self.channels.pop(channel_id, None)
                 self._channel_tasks.pop(channel_id, None)
 

@@ -12,7 +12,7 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from tests.e2e_ui.conftest import open_previewable_files_in_preview, switch_markdown_view_mode
-from tests.e2e_ui.files.test_workbench_ownership import Ownership, _open
+from tests.e2e_ui.files.test_workbench_ownership import Ownership
 from tests.e2e_ui.files.test_workbench_ownership import ownership as ownership
 
 
@@ -186,22 +186,32 @@ def test_local_markdown_image_and_table_math_use_captured_workspace(
         ]
     )
     _say(ownership, text)
-    _open(page, ownership)
+    page.set_viewport_size({"width": 1440, "height": 1000})
+    page.goto(f"{ownership.base}/c/{ownership.chats[0]}")
     expect(page.get_by_role("img", name=path.name, exact=True)).to_be_visible(timeout=30000)
     table = page.locator('[data-role="assistant"] table').filter(has_text="Absolute")
     expect(table.locator("tbody tr")).to_have_count(2)
     expect(table.locator("tbody tr").first.locator("td")).to_have_count(2)
     expect(table.locator(".katex")).to_have_count(2)
     assert "$$" not in table.inner_text()
-    from tests.e2e_ui.files.test_chat_workspace_switch import _choose_workspace
 
-    _choose_workspace(page, ownership.roots[1])
-    path.unlink()
+    page.get_by_test_id("composer-workspace-dir").click()
+    dialog = page.get_by_role("dialog", name="Select workspace", exact=True)
+    dialog.get_by_role("textbox", name="Current folder path", exact=True).fill(
+        str(ownership.roots[1])
+    )
+    dialog.get_by_role("button", name="Use workspace", exact=True).click()
+    expect(dialog).not_to_be_visible(timeout=120_000)
     page.reload()
     expect(page.get_by_role("img", name=path.name, exact=True)).to_be_visible(timeout=30000)
     assert (
         page.get_by_role("img", name=path.name, exact=True).evaluate("image => image.naturalWidth")
         == 320
+    )
+    path.unlink()
+    page.reload()
+    expect(page.get_by_role("alert").filter(has_text="Workspace file not found")).to_be_visible(
+        timeout=30_000
     )
 
 
@@ -434,8 +444,15 @@ def test_inline_file_reference_keeps_filename_and_original_preview(
         page.get_by_role("menuitem", name=re.compile("^Download( file)?$")).click()
     assert Path(downloaded.value.path()).read_text() == original
     page.get_by_role("tab", name=ownership.roots[0].name, exact=True).click()
-    source.unlink()
+    source.write_text("# Updated file preview\n")
     page.reload()
     chip.get_by_role("button", name=filename, exact=True).click()
-    expect(viewer).to_contain_text("Original file preview", timeout=20_000)
+    expect(viewer).to_contain_text("Updated file preview", timeout=20_000)
+    page.get_by_role("tab", name=ownership.roots[0].name, exact=True).click()
+    source.unlink()
+    page.reload()
+    expect(page.get_by_role("alert").filter(has_text="Workspace file unavailable")).to_be_visible(
+        timeout=20_000
+    )
+    expect(chip.get_by_role("button", name=filename, exact=True)).to_have_count(0)
     expect(page.get_by_role("dialog")).to_have_count(0)

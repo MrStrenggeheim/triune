@@ -1,0 +1,25 @@
+{
+  "id": "harness-account-selection",
+  "type": "decision",
+  "title": "Choose native harness accounts in the picker and Usage",
+  "status": "active",
+  "action": "adopt",
+  "createdAt": "2026-12-21",
+  "scope": "Manual Codex native and Claude native account selection on owned Linux hosts that advertise the capability and run outside managed sandboxes",
+  "source": "Owner direction on 2026-12-21 for the harness accounts preview based on e678095f0, including the default star, host eligibility, profile retirement, and history replay contracts.",
+  "body": "Use the existing model/harness picker as the sole Account control in the new-chat composer. The Settings star supplies the initial account for new drafts in this browser, scoped to the Triune server, signed-in user, host, and harness. An explicit selection applies to the chat.\n\nUse Account in Usage to switch an unarchived chat with a ready workspace and no active turn, startup, background work, pending terminal operation, queued input, approval, or question. A shared runner can block the switch. On the next turn, replay committed context to the provider under the selected login, including Default. Preserve the Triune chat, workspace, transcript, and @ history.\n\nKeep Default and named logins separate and never copy credentials between profiles. Removing a named account deletes its local sign-in and retires the profile.",
+  "aliases": ["account profiles", "model picker account", "Usage menu account", "switch harness account"],
+  "files": [
+    "web/src/shell/NewChatDialog.tsx",
+    "web/src/components/ConversationHeaderStatus.tsx",
+    "web/src/pages/settings/HarnessAccountsSettings.tsx",
+    "web/src/lib/harnessAccountBinding.ts",
+    "feature-map/harness-accounts.md"
+  ],
+  "links": [
+    "harness-gallery-and-new-session-controls",
+    "triune-usage",
+    "render-harness-accounts"
+  ],
+  "check": {"kind": "scenario", "id": "render-harness-accounts"}
+}

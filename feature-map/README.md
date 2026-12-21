@@ -160,6 +160,8 @@ user-visible behavior. It then uses exactly these four H2 sections in order:
 - [Native harnesses](./native-harnesses.md) is the matrix of every native
   harness against launch, authentication, model and effort selection,
   approvals, resume, and terminal behavior, with native disconnect test boundaries.
+- [Harness accounts](./harness-accounts.md) covers named Codex and Claude profiles
+  on personal machines, new-chat selection, and switching between turns.
 - [Preferences and config defaults](./preferences.md) covers local user/project
   defaults, invocation overrides, related settings surfaces, and the boundary
   between explicit cloud save/import, the shared-preference foundation, and

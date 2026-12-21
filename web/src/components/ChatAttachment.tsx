@@ -366,6 +366,7 @@ export function useAttachmentResource(
         ? `${base}/attachments/references/${encodeURIComponent(itemId)}?${new URLSearchParams({ path: reference })}`
         : undefined;
   const inline = attachment?.image_url ?? attachment?.file_data;
+  const workspaceReference = !!reference && !!itemId && !fileId && !storedReference;
   const metadata = useQuery({
     ...attachmentMetadataQuery(sessionId ?? "", fileId ?? ""),
     enabled: !!sessionId && !!fileId && !fileId.startsWith("pending:"),
@@ -382,7 +383,7 @@ export function useAttachmentResource(
       ((loadImages && (image || video)) || preview),
     retry: false,
     gcTime: 30_000,
-    staleTime: Infinity,
+    staleTime: workspaceReference ? 0 : Infinity,
     queryFn: async ({ signal }) => {
       let response: Response;
       if (url) response = await authenticatedFetch(url, { signal });
@@ -410,7 +411,10 @@ export function useAttachmentResource(
   const error = attachment?.error ? new Error(attachment.error) : (content.error ?? metadata.error);
   async function download() {
     try {
-      const blob = content.data ?? (await content.refetch()).data;
+      const blob =
+        !workspaceReference && content.data
+          ? content.data
+          : (await content.refetch({ throwOnError: true })).data;
       if (!blob) throw new Error("The file is unavailable. Retry opening it.");
       downloadBlob(blob, filename);
     } catch (failure) {
@@ -450,6 +454,7 @@ export function ChatAttachment({
   requireMetadata = false,
   fileOptions,
   label,
+  showUnavailable = false,
   unresolvedFallback,
 }: {
   sessionId: string | null;
@@ -462,6 +467,7 @@ export function ChatAttachment({
   fileOptions?: OpenFileOptions;
   /** Preserve an authored Markdown caption independently of captured file metadata. */
   label?: ReactNode;
+  showUnavailable?: boolean;
   /** Implicit prose stays unchanged until its captured reference resolves to a file. */
   unresolvedFallback?: ReactNode;
 }) {
@@ -589,8 +595,20 @@ export function ChatAttachment({
       toast.error(`Could not open ${filename}`, { description: error.message });
     }
   }, [compact, error, menuOpen, filename]);
-  if (resolveWorkspace && !workspaceResolved)
-    return unresolvedFallback ?? <InlinePathCode>{label ?? reference}</InlinePathCode>;
+  if (resolveWorkspace && !workspaceResolved) {
+    const fallback = unresolvedFallback ?? <InlinePathCode>{label ?? reference}</InlinePathCode>;
+    if (showUnavailable && (location.isError || location.data?.kind === "missing")) {
+      return (
+        <span>
+          {fallback}{" "}
+          <span role="alert" className="text-xs text-destructive">
+            Workspace file unavailable.
+          </span>
+        </span>
+      );
+    }
+    return fallback;
+  }
   if (
     requireMetadata &&
     !liveWorkspaceFile &&

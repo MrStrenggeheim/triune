@@ -176,6 +176,7 @@ def test_quota_sharing_rechecks_runner_server_generation_and_workspace(db_uri, m
     from omnigent.server.accounts_store import SqlAlchemyAccountStore
     from omnigent.server.auth import LEVEL_OWNER, UnifiedAuthProvider
     from omnigent.server.runtime_quota_sharing import RuntimeQuotaSharing
+    from omnigent.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
     from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
     store = SqlAlchemyConversationStore(db_uri)
@@ -246,6 +247,48 @@ def test_quota_sharing_rechecks_runner_server_generation_and_workspace(db_uri, m
             },
         )
         report(store.get_conversation(source.id), 5, 50)
+        assert meter() == 50
+
+        work, personal = "a" * 32, "b" * 32
+        store.set_labels(source.id, {HARNESS_ACCOUNT_LABEL: work})
+        assert meter() == 10  # The previously indexed Default observation cannot be borrowed.
+        report(store.get_conversation(source.id), 6, 60)
+        assert meter() == 10
+        store.set_labels(target.id, {HARNESS_ACCOUNT_LABEL: personal})
+        report(store.get_conversation(target.id), 7, 10)
+        report(store.get_conversation(source.id), 8, 80)
+        assert meter() == 10
+        store.set_labels(target.id, {HARNESS_ACCOUNT_LABEL: work})
+        report(store.get_conversation(target.id), 9, 10)
+        report(store.get_conversation(source.id), 10, 90)
+        assert meter() == 90
+        assert index.observe(
+            source.id,
+            "new",
+            "alice",
+            {
+                "provider": "codex",
+                "source_kind": "native",
+                "source_instance": "adapter",
+                "scope_kind": "captured_parent",
+                "scope_epoch": "signed-out",
+                "account": None,
+                "sequence": 11,
+                "observed_at": 11,
+                "kind": "account",
+            },
+        ) == {source.id}
+        assert meter() == 10
+        assert index.quotas(store.get_conversation(source.id), "alice") == []
+
+        backup = store.create_conversation(runner_id="backup")
+        permissions.grant("alice", backup.id, LEVEL_OWNER)
+        store.set_labels(backup.id, {HARNESS_ACCOUNT_LABEL: work})
+        report(store.get_conversation(backup.id), 12, 50)
+        report(store.get_conversation(source.id), 13, 85)
+        assert meter() == 85
+        store.clear_runner_id(source.id)
+        store.set_labels(source.id, {HARNESS_ACCOUNT_LABEL: personal})
         assert meter() == 50
     assert meter() == 10
     assert accounts.delete_user("alice")

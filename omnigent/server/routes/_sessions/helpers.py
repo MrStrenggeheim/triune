@@ -6476,7 +6476,19 @@ async def _launch_runner_on_host_locked(
     """The launch round-trip proper; runs under the conversation's lock."""
     from omnigent.host.frames import HostLaunchRunnerFrame, encode_host_frame
     from omnigent.runner.identity import token_bound_runner_id
+    from omnigent.server.session_harness_accounts import (
+        require_harness_account_idle_transition,
+        selected_harness_account,
+        validate_harness_account_on_connection,
+    )
 
+    require_harness_account_idle_transition(conv.id)
+    harness = _resolve_harness(conv)
+    account_id = selected_harness_account(conv.labels)
+    if account_id is not None:
+        if conv.host_id != host_conn.host_id:
+            raise OmnigentError("Chat machine binding changed", code=ErrorCode.CONFLICT)
+        await validate_harness_account_on_connection(host_registry, host_conn, harness, account_id)
     await host_registry.admit_launch(host_conn, conv.id)
     superseded_runner_id = conv.runner_id
     binding_token = secrets.token_urlsafe(32)
@@ -6543,7 +6555,8 @@ async def _launch_runner_on_host_locked(
                 # Canonical harness (see _resolve_harness) so the host runs the
                 # same configuration check it does at create-time launch. None
                 # (agent not resolvable) skips the host-side check — fail open.
-                harness=_resolve_harness(conv),
+                harness=harness,
+                harness_account_id=account_id,
                 inference_config=(
                     conv.inference_snapshot["runtime_config"] if conv.inference_snapshot else None
                 ),
@@ -6612,7 +6625,11 @@ async def _launch_runner_on_host_locked(
             return _HostLaunchAttempt(
                 runner_id=new_runner_id,
                 error_code=result.get("error_code"),
-                error=result.get("error"),
+                error=(
+                    "The machine refused to launch the chat runner"
+                    if account_id is not None
+                    else result.get("error")
+                ),
             )
         return _HostLaunchAttempt(runner_id=new_runner_id, acknowledged=True)
 
@@ -7664,6 +7681,7 @@ async def _stop_session_host_runner(
     *,
     expect_already_stopped: bool = False,
     attempt: _HostRunnerStopAttempt | None = None,
+    expected_connection: HostConnection | None = None,
 ) -> bool:
     """
     Terminate the host-launched runner backing a host-spawned session.
@@ -7706,6 +7724,7 @@ async def _stop_session_host_runner(
         runner (the relaunch belt: see
         :func:`_spawn_superseded_runner_stop`). Delivery failures still warn.
     :param attempt: Optional caller-owned progress record that survives cancellation.
+    :param expected_connection: When supplied, refuse to stop on a replacement tunnel.
     :returns: ``True`` after a successful acknowledgement; ``False`` for an
         unavailable host, rejected send, timeout, or host-reported failure.
         A dispatched stop can still finish after a timeout or cancellation;
@@ -7714,7 +7733,7 @@ async def _stop_session_host_runner(
     if host_registry is None:
         return False
     conn = host_registry.get(host_id)
-    if conn is None:
+    if conn is None or (expected_connection is not None and conn is not expected_connection):
         _logger.warning(
             "Cannot stop runner %s for session %s: host %s is offline; "
             "the runner may linger online and the session will not show as "
@@ -7763,7 +7782,7 @@ async def _stop_session_host_runner(
             return False
     finally:
         conn.pending_stops.pop(request_id, None)
-    if result.get("status") == "failed":
+    if result.get("status") != "stopped":
         if attempt is not None:
             attempt.rejected = True
         # An unknown runner means someone already reaped it. Expected for the
@@ -10970,6 +10989,13 @@ def _reject_server_reserved_label_seed(labels: dict[str, str] | None) -> None:
     """
     if not labels:
         return
+    from omnigent.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
+
+    if HARNESS_ACCOUNT_LABEL in labels:
+        raise OmnigentError(
+            "Harness account selection must use the dedicated field or endpoint",
+            code=ErrorCode.INVALID_INPUT,
+        )
     from omnigent.entities.branch import BRANCH_LABEL_PREFIX
     from omnigent.entities.subchat import SIDEBAR_PARENT_LABEL, SUBCHAT_PARENT_LABEL
 

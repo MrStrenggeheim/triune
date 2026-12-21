@@ -282,4 +282,11 @@ def resolve_host_launch(
         if not allowed:
             raise HTTPException(status_code=404, detail="session not found")
 
+    from omnigent.server.session_harness_accounts import selected_harness_account
+
+    if conv.host_id != host.host_id and selected_harness_account(conv.labels) is not None:
+        raise OmnigentError(
+            "The selected harness account belongs to the chat's current machine",
+            code=ErrorCode.CONFLICT,
+        )
     return HostLaunchTarget(host=host, conn=conn, conv=conv)

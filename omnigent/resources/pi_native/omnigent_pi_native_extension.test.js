@@ -481,6 +481,44 @@ async function testRunningIdleShareResponseId() {
   );
 }
 
+async function testOnlyConfirmedPiStopsPublishFinalPhase() {
+  const toolCall = { type: "toolCall", id: "call-1", name: "read", arguments: {} };
+  const cases = [
+    { name: "confirmed stop", expected: "final_answer" },
+    { name: "queued continuation", pending: true },
+    { name: "unknown queue state", pending: null },
+    { name: "interrupted stop", aborted: true },
+    { name: "stop with a tool call", toolCall },
+    { name: "tool stop", stopReason: "toolUse" },
+    { name: "length stop", stopReason: "length" },
+    { name: "missing stop reason", stopReason: null },
+    { name: "empty stop", text: "", noReply: true },
+  ];
+  for (const test of cases) {
+    const h = makeHarness({ captureEvents: true });
+    const ctx = makeCtx({ idle: false });
+    if (test.pending !== null) ctx.hasPendingMessages = () => test.pending ?? false;
+    await h.handlers.agent_start({}, ctx);
+    if (test.aborted) ctx.signal = AbortSignal.abort();
+    const message = {
+      role: "assistant",
+      stopReason: test.stopReason === undefined ? "stop" : test.stopReason,
+      content: [{ type: "text", text: test.text ?? "Pi reply" }],
+    };
+    if (test.toolCall) message.content.push(test.toolCall);
+    await h.handlers.message_end({ message }, ctx);
+    await h.handlers.agent_end({ messages: [message] }, ctx);
+    const reply = h.postedEvents.find((event) =>
+      event.type === "external_conversation_item" && event.data.item_data?.role === "assistant"
+    );
+    assert(
+      `Pi ${test.name} has the expected final-answer phase`,
+      test.noReply ? reply === undefined : reply && reply.data.item_data.phase === test.expected,
+      JSON.stringify(reply),
+    );
+  }
+}
+
 async function uiSession(mode = "tui", missing = []) {
   const h = makeHarness({ captureEvents: true });
   const originalCalls = [];
@@ -733,6 +771,7 @@ async function testQueuedPromptDuringStartupStaysRunningUntilAgentEnd() {
     await testSessionStartMarksInputReady();
     await testQueuedPromptDuringStartupStaysRunningUntilAgentEnd();
     await testRunningIdleShareResponseId();
+    await testOnlyConfirmedPiStopsPublishFinalPhase();
     await testTaskPlanPublishesTodos();
     await testExistingTaskToolIsMirroredWithoutConflict();
     await testIdleInterruptDoesNotPoisonNextTurn();

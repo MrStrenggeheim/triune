@@ -454,6 +454,17 @@ describe("ChatComposer", () => {
     expect(input).toHaveValue(`${url} `);
   });
 
+  it("waits for native composition to finish before styling Markdown", () => {
+    const { input } = renderEditor("");
+    fireEvent.compositionStart(input);
+    fireEvent.change(input, { target: { value: "> 引用" } });
+    expect(screen.getByRole("textbox", { name: "Draft" })).toBe(input);
+    fireEvent.compositionEnd(input);
+    const editor = screen.getByRole("textbox", { name: "Draft" });
+    expect(editor.querySelector("[data-composer-markdown=quote]")).toHaveTextContent("> 引用");
+    expect(input).toHaveValue("> 引用");
+  });
+
   it("activates on a native paste and retains the rich editor when the paste is undone", async () => {
     const createRange = document.createRange.bind(document);
     const measureCaret = vi.spyOn(document, "createRange").mockImplementation(() => {
@@ -507,6 +518,77 @@ describe("ChatComposer", () => {
     expect(onPaste).toHaveBeenCalledOnce();
     expect(screen.getByRole("textbox", { name: "Draft" })).toBe(input);
     expect(input).toHaveValue("");
+  });
+
+  it("undoes a closing fence pasted into the native field", async () => {
+    const user = userEvent.setup();
+    const incomplete = "```text\nsource\n";
+    const { input } = renderEditor(incomplete);
+    await user.click(input);
+    caretToEnd(input);
+    await user.paste("```");
+    const editor = screen.getByRole("textbox", { name: "Draft" });
+    expect(screen.getByRole("button", { name: /^Edit code block/ })).toBeVisible();
+    expect(input).toHaveValue(incomplete + "```");
+    fireEvent.keyDown(editor, { key: "z", ctrlKey: true });
+    expect(input).toHaveValue(incomplete);
+    expect(screen.queryByRole("button", { name: /^Edit code block/ })).toBeNull();
+  });
+
+  it("keeps a native large paste through submission and mention edits", async () => {
+    const user = userEvent.setup();
+    const submit = vi.fn();
+    const pasted = "α".repeat(2_000) + "\n  keep trailing space  ";
+    const source = `Before ${pasted} after`;
+    function Draft() {
+      const [value, setValue] = useState("Before replace after");
+      return (
+        <>
+          <ChatComposer
+            keyboard={{ submitWithModEnter: false, preventsKeyboardSubmit: false }}
+            input={{
+              value,
+              "aria-label": "Draft",
+              onChange: (event) => setValue(event.target.value),
+              onKeyDown: (event, { shouldSubmitFromKeyboard }) => {
+                if (!shouldSubmitFromKeyboard) return;
+                event.preventDefault();
+                submit(value);
+              },
+            }}
+            actions={{ leading: null, trailing: null }}
+          />
+          <button
+            type="button"
+            onClick={() => setValue(value + inlineMentionToken({ path: "notes.md", isDir: false }))}
+          >
+            Complete mention
+          </button>
+        </>
+      );
+    }
+
+    render(<Draft />);
+    const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Draft" });
+    await user.click(field);
+    field.setSelectionRange(7, 14);
+    await user.paste(pasted);
+    const editor = screen.getByRole("textbox", { name: "Draft" });
+    expect(editor).toHaveFocus();
+    expect(field).toHaveValue(source);
+    expect(field.selectionStart).toBe(7 + pasted.length);
+    expect(screen.getByRole("button", { name: /^Edit pasted text/ })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    fireEvent.keyDown(editor, { key: "Enter" });
+    expect(submit).toHaveBeenCalledWith(source);
+
+    await user.click(screen.getByRole("button", { name: "Complete mention" }));
+    await user.click(screen.getByRole("button", { name: "Remove notes.md" }));
+    expect(field).toHaveValue(source);
+    expect(editor).toHaveFocus();
+    expect(screen.getByRole("button", { name: /^Edit pasted text/ })).toBeVisible();
   });
 
   it("renders a restored trailing link and returns to plain input on external reset", () => {

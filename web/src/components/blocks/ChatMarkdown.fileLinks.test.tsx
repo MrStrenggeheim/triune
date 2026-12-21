@@ -1009,7 +1009,7 @@ describe("implicit captured file references", () => {
     { kind: "directory", markdown: "Read [the folder](/projects/frontend)." },
     { kind: "missing", markdown: "Read `/projects/frontend`." },
     { kind: "missing", markdown: "Read [the file](/projects/frontend)." },
-  ] as const)("keeps $kind metadata as quiet code: $markdown", async ({ kind, markdown }) => {
+  ] as const)("preserves the label with $kind metadata: $markdown", async ({ kind, markdown }) => {
     fetchMock.mockImplementation(async (url: string) => {
       if (
         url !==
@@ -1031,14 +1031,16 @@ describe("implicit captured file references", () => {
       ).tagName,
     ).toBe("CODE");
     expect(screen.queryByRole("button")).toBeNull();
-    expect(screen.queryByRole("alert")).toBeNull();
+    if (kind === "missing" && markdown.includes("["))
+      expect(screen.getByRole("alert")).toHaveTextContent("Workspace file unavailable");
+    else expect(screen.queryByRole("alert")).toBeNull();
     expect(toast.error).not.toHaveBeenCalled();
     expect(toastMock).not.toHaveBeenCalled();
     expect(openFile).not.toHaveBeenCalled();
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
-  it("keeps an inaccessible explicit captured Markdown link as quiet code", async () => {
+  it("shows that an inaccessible explicit Markdown link is unavailable", async () => {
     fetchMock.mockResolvedValue(
       new Response(JSON.stringify({ detail: "Owner access required" }), {
         status: 403,
@@ -1055,7 +1057,7 @@ describe("implicit captured file references", () => {
     await waitFor(() => expect(client.isFetching()).toBe(0));
     expect(screen.getByText("Open file").tagName).toBe("CODE");
     expect(screen.queryByRole("button")).toBeNull();
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent("Workspace file unavailable");
     expect(toastMock).not.toHaveBeenCalled();
     expect(toast.error).not.toHaveBeenCalled();
     expect(openFile).not.toHaveBeenCalled();

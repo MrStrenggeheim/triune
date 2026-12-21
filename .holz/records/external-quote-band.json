@@ -24,7 +24,7 @@
     "Send to appends to the destination draft regardless of the destination caret.",
     "Keep embedded links independently actionable and preserve composer and queue previews.",
     "Omit the redundant inherited reference pill and quote expander.",
-    "Exact sent quote typography remains under separate review."
+    "The external-sent-quote-typography decision governs sent user quote typography."
   ],
   "check": {"kind": "scenario", "id": "render-sent-quote"},
   "links": [

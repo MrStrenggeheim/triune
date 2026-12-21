@@ -5580,6 +5580,7 @@ async def _ensure_local_claude_resume_transcript(
     workspace: Path,
     bridge_dir: Path | None = None,
     resume_copy: bool = False,
+    require_committed_history: bool = False,
 ) -> Path | None:
     """
     Refresh Claude Code's local JSONL transcript for cold resume.
@@ -5606,6 +5607,7 @@ async def _ensure_local_claude_resume_transcript(
     :param bridge_dir: Launch bridge path identifying the attachment cache.
         Defaults to the legacy session-id bridge when omitted.
     :param resume_copy: Mark a temporary native copy so local import excludes it.
+    :param require_committed_history: Rebuild from server items for an account-bound launch.
     :returns: Path to the local transcript that was written; ``None`` if
         *external_session_id* is not a safe transcript stem, or if the AP
         history yields no resumable records (an empty transcript would make
@@ -5615,6 +5617,8 @@ async def _ensure_local_claude_resume_transcript(
         the transcript cannot be written.
     """
     if not _CLAUDE_SESSION_ID_RE.fullmatch(external_session_id):
+        if require_committed_history:
+            raise click.ClickException("Cannot rebuild Claude history with an invalid session ID")
         return None
     from omnigent.harnesses.claude_native.bridge import bridge_dir_for_conversation_id
 
@@ -5635,7 +5639,8 @@ async def _ensure_local_claude_resume_transcript(
     window = context.get("context_window_size")
     scope = f"claude:{current}:{window}"
     checkpointable = (
-        not resume_copy
+        not require_committed_history
+        and not resume_copy
         and not target.with_suffix(RESUME_COPY_MARKER_SUFFIX).exists()
         and all(
             item.get("status") in (None, "completed") and not item.get("interrupted")
@@ -5695,6 +5700,11 @@ async def _ensure_local_claude_resume_transcript(
     # found"), killing the terminal-as-agent. Return None so the caller
     # launches fresh instead of resuming nothing.
     if not records:
+        if require_committed_history:
+            from omnigent.runner.native.account_profiles import account_history_has_context
+
+            if account_history_has_context(raw_items):
+                raise click.ClickException("Could not rebuild committed Claude history")
         return None
     target_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     tmp = target.with_suffix(".jsonl.tmp")

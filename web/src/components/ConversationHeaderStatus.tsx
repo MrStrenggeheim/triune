@@ -3,15 +3,41 @@ import { Progress } from "@/components/ui/progress";
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronRightIcon, GaugeIcon, InfoIcon } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { RuntimeNoticeIndicator } from "@/components/composer/RuntimeNoticeIndicator";
 import { useRuntimeNotices, type RuntimeQuota } from "@/hooks/useRuntimeNotices";
+import { useHosts } from "@/hooks/useHosts";
+import { useViewerId } from "@/hooks/useViewerId";
+import { supportsHarnessAccounts, useHarnessAccounts } from "@/hooks/useHarnessAccounts";
 import { formatSessionCostUsd, formatTokenCount } from "@/lib/formatCost";
 import type { ModelUsage } from "@/lib/types";
 import { useConversationChatStore } from "@/workbench/ScopedChatStore";
 import { sessionMetadataAuthority } from "@/lib/sessionsApi";
+import {
+  fetchSessionHarnessAccount,
+  harnessAccountObservationKey,
+  harnessAccountSwitchError,
+  harnessAccountUsageBoundaryKey,
+  hostSupportsHarnessAccounts,
+  readHarnessAccountObservation,
+  subscribeHarnessAccountStorage,
+  updateSessionHarnessAccount,
+  writeHarnessAccountObservation,
+} from "@/lib/harnessAccountBinding";
+import { resourceViewStorageScope } from "@/lib/resourceViewStorage";
+import { useServerInfo } from "@/lib/CapabilitiesContext";
+import { isSingleUserMode } from "@/lib/capabilities";
+import { LEVEL_OWNER } from "@/lib/permissionsApi";
 
 function recordedNumber(value: number | null | undefined): number | null {
   return value != null && Number.isFinite(value) && value >= 0 ? value : null;
@@ -321,6 +347,10 @@ function UsagePopover({
   conversationId,
   active,
   harness,
+  hostId,
+  viewerId,
+  canManageAccount,
+  idle,
   quotas,
   error,
   onRefresh,
@@ -330,6 +360,10 @@ function UsagePopover({
   conversationId: string;
   active: boolean;
   harness?: string | null;
+  hostId?: string | null;
+  viewerId: string | null;
+  canManageAccount: boolean;
+  idle: boolean;
   quotas: RuntimeQuota[];
   error: boolean;
   onRefresh: () => void;
@@ -337,6 +371,116 @@ function UsagePopover({
   refreshing: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const queryClient = useQueryClient();
+  const accountCandidate =
+    active &&
+    open &&
+    canManageAccount &&
+    viewerId !== null &&
+    !!hostId &&
+    supportsHarnessAccounts(harness);
+  const { data: hosts } = useHosts({ enabled: accountCandidate });
+  const host = hosts?.find(({ host_id }) => host_id === hostId);
+  const accountEnabled = accountCandidate && hostSupportsHarnessAccounts(host, viewerId);
+  const scope = resourceViewStorageScope();
+  const authority = sessionMetadataAuthority();
+  const accountKey = ["session-harness-account", authority, conversationId] as const;
+  const noticesKey = ["runtime-notices", scope, conversationId] as const;
+  useEffect(() => {
+    if (!canManageAccount || !viewerId || !hostId || !supportsHarnessAccounts(harness)) return;
+    return subscribeHarnessAccountStorage(
+      harnessAccountObservationKey(authority, conversationId),
+      () => {
+        if (sessionMetadataAuthority() !== authority) return;
+        const observation = readHarnessAccountObservation(conversationId);
+        if (!observation) return;
+        queryClient.setQueryData(
+          harnessAccountUsageBoundaryKey(authority, conversationId),
+          observation.usageAfter,
+        );
+        void queryClient.resetQueries({
+          queryKey: ["runtime-notices", scope, conversationId],
+          exact: true,
+        });
+        const query = {
+          queryKey: ["session-harness-account", authority, conversationId],
+          exact: true,
+        };
+        void queryClient.cancelQueries(query).then(() => queryClient.invalidateQueries(query));
+      },
+    );
+  }, [authority, canManageAccount, conversationId, harness, hostId, queryClient, scope, viewerId]);
+  const rememberAccount = (
+    confirmed: { id: string | null; confirmedAt: number },
+    switched = false,
+  ) => {
+    if (sessionMetadataAuthority() !== authority) return;
+    const previous = readHarnessAccountObservation(conversationId);
+    const cachedId = queryClient.getQueryData<string | null>(accountKey);
+    const changed =
+      switched ||
+      (previous !== undefined && previous.id !== confirmed.id) ||
+      (cachedId !== undefined && cachedId !== confirmed.id);
+    const usageAfter =
+      switched || (changed && previous?.id !== confirmed.id)
+        ? confirmed.confirmedAt
+        : (previous?.usageAfter ?? null);
+    if (!previous || previous.id !== confirmed.id || previous.usageAfter !== usageAfter) {
+      writeHarnessAccountObservation(conversationId, { id: confirmed.id, usageAfter });
+    }
+    queryClient.setQueryData(harnessAccountUsageBoundaryKey(authority, conversationId), usageAfter);
+    if (changed) void queryClient.resetQueries({ queryKey: noticesKey, exact: true });
+  };
+  const accounts = useHarnessAccounts(hostId, harness, accountEnabled);
+  const account = useQuery({
+    queryKey: accountKey,
+    queryFn: async ({ signal }) => {
+      const confirmed = await fetchSessionHarnessAccount(conversationId, signal);
+      signal.throwIfAborted();
+      if (sessionMetadataAuthority() !== authority) throw new Error("Chat identity changed.");
+      rememberAccount(confirmed);
+      return confirmed.id;
+    },
+    enabled: accountEnabled,
+    staleTime: 0,
+    refetchOnWindowFocus: "always",
+    retry: false,
+  });
+  const switchAccount = useMutation({
+    mutationFn: async (accountId: string | null) => {
+      await queryClient.cancelQueries({ queryKey: accountKey, exact: true });
+      if (sessionMetadataAuthority() !== authority) throw new Error("Chat identity changed.");
+      return updateSessionHarnessAccount(conversationId, accountId);
+    },
+    onSuccess: (confirmed) => {
+      if (sessionMetadataAuthority() !== authority) return;
+      rememberAccount(confirmed, true);
+      queryClient.setQueryData(accountKey, confirmed.id);
+    },
+    onSettled: async (_, failure) => {
+      if (sessionMetadataAuthority() !== authority) return;
+      if (failure) await queryClient.invalidateQueries({ queryKey: accountKey, exact: true });
+    },
+  });
+  const visibleQuotas =
+    switchAccount.isPending || (accountEnabled && (account.isFetching || account.isError))
+      ? []
+      : quotas;
+  const namedAccounts = accounts.data ?? [];
+  const confirmedAccount = account.data;
+  const showAccount =
+    accountEnabled &&
+    (namedAccounts.length > 0 || account.data != null || account.isError || accounts.isError);
+  const canSwitchAccount =
+    idle &&
+    host?.status === "online" &&
+    !account.isFetching &&
+    !account.isError &&
+    !accounts.isPending &&
+    !accounts.isError &&
+    confirmedAccount !== undefined &&
+    (namedAccounts.length > 0 || confirmedAccount !== null) &&
+    !switchAccount.isPending;
   useEffect(() => {
     if (!active) setOpen(false);
   }, [active]);
@@ -347,7 +491,7 @@ function UsagePopover({
   const usageByModel = useStore((state) =>
     state.conversationId === conversationId ? state.sessionUsageByModel : null,
   );
-  const meters = headerMeters(quotas);
+  const meters = headerMeters(visibleQuotas);
   const description =
     meters
       .map(({ percent, quota }) => `${quotaTitle(quota)} · ${Math.round(percent)}% used`)
@@ -408,6 +552,86 @@ function UsagePopover({
         }}
         className="max-h-[min(calc(100dvh-2rem),var(--radix-popover-content-available-height))] w-[min(25rem,calc(100vw-2rem))] overflow-x-hidden overflow-y-auto gap-[var(--popup-item-gap)] p-[var(--popup-inset)]"
       >
+        {showAccount && (
+          <div className="space-y-2 border-b border-border pb-3">
+            <div className="flex min-w-0 items-center justify-between gap-3">
+              <span className="text-ui">Account</span>
+              {confirmedAccount !== undefined && (
+                <Select
+                  value={confirmedAccount ?? "default"}
+                  disabled={!canSwitchAccount}
+                  onValueChange={(id) => {
+                    if (!canSwitchAccount) return;
+                    const next = id === "default" ? null : id;
+                    if (
+                      next === confirmedAccount ||
+                      (next !== null && !namedAccounts.some((profile) => profile.id === next))
+                    )
+                      return;
+                    switchAccount.mutate(next);
+                  }}
+                >
+                  <SelectTrigger variant="ghost" aria-label="Account" className="max-w-[65%]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="default">Default</SelectItem>
+                    {confirmedAccount !== null &&
+                      !namedAccounts.some(({ id }) => id === confirmedAccount) && (
+                        <SelectItem value={confirmedAccount} disabled>
+                          {accounts.isPending ? "Loading account…" : "Unavailable account"}
+                        </SelectItem>
+                      )}
+                    {namedAccounts.map(({ id, name }) => (
+                      <SelectItem key={id} value={id}>
+                        {name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            </div>
+            {(account.isError || accounts.isError || switchAccount.isError) && (
+              <div role="alert" className="flex items-center gap-2 text-sm text-muted-foreground">
+                <span>
+                  {switchAccount.isError
+                    ? harnessAccountSwitchError(switchAccount.error)
+                    : "Couldn't load accounts."}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  disabled={account.isFetching || accounts.isFetching || switchAccount.isPending}
+                  onClick={() => {
+                    switchAccount.reset();
+                    void account.refetch();
+                    void accounts.refetch();
+                  }}
+                >
+                  Retry
+                </Button>
+              </div>
+            )}
+            {!idle && !account.isError && (
+              <p className="text-sm text-muted-foreground">Switch accounts between turns.</p>
+            )}
+            {idle && host?.status !== "online" && (
+              <p className="text-sm text-muted-foreground">
+                Reconnect the host to switch accounts.
+              </p>
+            )}
+            {(account.isPending || account.isFetching) && (
+              <p role="status" className="text-sm text-muted-foreground">
+                Loading account…
+              </p>
+            )}
+            {switchAccount.isPending && (
+              <p role="status" className="text-sm text-muted-foreground">
+                Confirming account…
+              </p>
+            )}
+          </div>
+        )}
         {error && (
           <div role="alert" className="flex items-center gap-[var(--popup-text-gap)] text-sm">
             <span>Could not refresh usage.</span>
@@ -419,7 +643,7 @@ function UsagePopover({
         <ConversationUsageContent
           cost={cost}
           usageByModel={usageByModel}
-          quotas={quotas}
+          quotas={visibleQuotas}
           harness={harness}
         />
       </PopoverContent>
@@ -433,21 +657,43 @@ export function ConversationHeaderStatus({
   active = true,
   permissionLevel,
   harness,
+  hostId,
 }: {
   conversationId: string;
   active?: boolean;
   permissionLevel?: number | null;
   harness?: string | null;
+  hostId?: string | null;
 }) {
   const readable = permissionLevel == null || permissionLevel >= 1;
+  const serverInfo = useServerInfo();
+  const viewerId = useViewerId();
+  const canManageAccount =
+    permissionLevel != null ? permissionLevel >= LEVEL_OWNER : isSingleUserMode(serverInfo);
   const useStore = useConversationChatStore();
   const busy = useStore((state) =>
     state.conversationId === conversationId
       ? state.status === "streaming" || state.sessionStatus === "running"
       : null,
   );
+  const idle = useStore(
+    (state) =>
+      state.conversationId === conversationId &&
+      state.status === "idle" &&
+      state.sessionStatus === "idle" &&
+      !state.loadingConversation &&
+      !state.terminalPending &&
+      !state.workspaceSwitching,
+  );
   const observations = useRuntimeNotices(conversationId, active && readable, busy);
   const authority = sessionMetadataAuthority();
+  const { data: usageAfter } = useQuery<number | null>({
+    queryKey: harnessAccountUsageBoundaryKey(authority, conversationId),
+    queryFn: () => null,
+    initialData: () => readHarnessAccountObservation(conversationId)?.usageAfter ?? null,
+    enabled: false,
+    gcTime: Infinity,
+  });
   const owner = useMemo(() => ({ conversationId, authority }), [conversationId, authority]);
   const currentOwner = useRef<typeof owner | null>(owner);
   currentOwner.current = owner;
@@ -492,7 +738,15 @@ export function ConversationHeaderStatus({
         key={`notices:${conversationId}`}
         conversationId={conversationId}
         active={active}
-        notices={observations.notices}
+        notices={
+          usageAfter == null
+            ? observations.notices
+            : observations.notices.filter(
+                (notice) =>
+                  notice.category !== "quota" ||
+                  (notice.observed_at ?? notice.created_at) > usageAfter,
+              )
+        }
         onDismiss={observations.dismiss}
       />
       <UsagePopover
@@ -500,7 +754,15 @@ export function ConversationHeaderStatus({
         conversationId={conversationId}
         active={active}
         harness={harness}
-        quotas={observations.quotas}
+        hostId={hostId}
+        viewerId={viewerId}
+        canManageAccount={canManageAccount}
+        idle={idle}
+        quotas={
+          usageAfter == null
+            ? observations.quotas
+            : observations.quotas.filter((quota) => quota.observed_at > usageAfter)
+        }
         error={!!observations.error || usageError}
         onOpen={() => {
           if (!observations.isEnabled) return;
