@@ -394,6 +394,32 @@ def _output(call_id: str, output: str = "OK", item_id: str = "") -> dict[str, An
     )
 
 
+@pytest.mark.parametrize(
+    "snapshot",
+    [
+        [{"type": "compaction", "encrypted_content": "opaque"}],
+        [_assistant_item("partial"), {"type": "compaction", "encrypted_content": "opaque"}],
+        [{"type": "message", "role": "developer", "content": "native state"}],
+        [_call("tool-only")],
+    ],
+)
+def test_opaque_snapshot_keeps_original_history_in_budget(snapshot: list[dict[str, Any]]) -> None:
+    messages = _rebuilt_messages(
+        [
+            _user_item("before"),
+            _call("copy"),
+            _output("copy", "x" * 110_000),
+            {"type": "compaction", "compacted_messages": snapshot},
+            _user_item("after", item_id="new"),
+        ]
+    )
+    _assert_results_follow_calls(messages)
+    assert [m["role"] for m in messages] == ["user", "assistant", "toolResult", "user"]
+    assert messages[0]["content"][0]["text"] == "before"
+    assert "out-copy" in messages[2]["content"][0]["text"]
+    assert messages[3]["content"][0]["text"] == "after"
+
+
 def test_rebuild_uses_snapshot_and_bounds_tool_history_before_pairing() -> None:
     messages = _rebuilt_messages(
         [

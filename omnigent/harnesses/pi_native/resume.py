@@ -217,6 +217,36 @@ def _function_call_names(items: list[_JsonObject]) -> dict[str, str]:
     return names
 
 
+def _pi_can_restore_snapshot(snapshot: object) -> bool:
+    """Only replace history when Pi can render the snapshot, including its text."""
+    if not isinstance(snapshot, list):
+        return False
+    has_text = False
+    for item in snapshot:
+        if not isinstance(item, dict):
+            return False
+        kind = item.get("type")
+        if kind == "message":
+            role = item.get("role")
+            content = item.get("content")
+            if role not in ("user", "assistant") or not isinstance(content, list):
+                return False
+            api_type = "input_text" if role == "user" else "output_text"
+            blocks = _pi_text_blocks_from_api_content(content, api_type=api_type)
+            if not blocks or len(blocks) != len(content) or item.get("interrupted"):
+                return False
+            has_text = True
+        elif kind == "function_call":
+            if not _pi_assistant_blocks_from_item(item):
+                return False
+        elif kind == "function_call_output":
+            if not isinstance(item.get("call_id"), str) or not item["call_id"]:
+                return False
+        else:
+            return False
+    return has_text
+
+
 def pi_session_records_from_session_items(
     items: list[_JsonObject],
     *,
@@ -285,6 +315,14 @@ def pi_session_records_from_session_items(
         "cwd": str(cwd),
     }
     entries: list[_JsonObject] = []
+    # Other harnesses can persist opaque compaction state. Remove those markers
+    # before both snapshot selection and budgeting so the raw prefix survives.
+    items = [
+        item
+        for item in items
+        if item.get("type") != "compaction"
+        or _pi_can_restore_snapshot(item.get("compacted_messages"))
+    ]
     boundary, snapshot = latest_snapshot(items)
     if snapshot:
         pending = [items[i] for i in crossing_calls(items, boundary, snapshot)]
