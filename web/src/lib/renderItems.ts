@@ -238,9 +238,9 @@ function projectCapturedAnswers(blocks: AnyBlock[]): AnyBlock[] {
 export type ToolState =
   | "input-available" // running (output is null, no error)
   | "output-available" // completed (output present)
-  | "output-error" // turn-level error happened during this tool
-  | "cancelled" // turn was cancelled while output was still null
-  | "no-output"; // turn finished (completed/incomplete) but no result was ever recorded
+  | "output-error" // recorded failure or a turn-level error while awaiting output
+  | "cancelled" // recorded cancellation or a cancelled turn while awaiting output
+  | "no-output"; // no conclusive result was recorded
 
 /** A single rendered item inside an assistant bubble. */
 export interface RenderErrorDetails {
@@ -2301,6 +2301,31 @@ function reasoningItem(run: AnyBlock[]): RenderItem {
   return { kind: "reasoning", itemId: null, text: "", duration };
 }
 
+function codexMcpReceiptState(
+  execution: ToolExecution,
+  responseId: string,
+  output: string,
+): ToolState {
+  // The native mirror persists text receipts with an exact format.
+  // Match that format only for this producer because tool output can contain similar prose.
+  if (
+    execution.agentName === "codex-native-ui" &&
+    responseId.startsWith("codex_") &&
+    execution.name.startsWith("mcp__")
+  ) {
+    switch (output) {
+      case "Failed.\nPrivate payload omitted.":
+        return "output-error";
+      case "Cancelled.\nPrivate payload omitted.":
+        return "cancelled";
+      case "In progress.\nPrivate payload omitted.":
+      case "Private payload omitted.":
+        return "no-output";
+    }
+  }
+  return "output-available";
+}
+
 function toolItem(
   execution: ToolExecution,
   itemId: string | null,
@@ -2319,7 +2344,7 @@ function toolItem(
 
   let state: ToolState;
   if (output !== null) {
-    state = "output-available";
+    state = codexMcpReceiptState(execution, responseId, output);
   } else if (lifecycle === "failed") {
     state = "output-error";
   } else if (lifecycle === "cancelled") {

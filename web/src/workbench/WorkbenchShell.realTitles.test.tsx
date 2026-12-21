@@ -500,10 +500,15 @@ it("keeps a temporary middle tab in place when Finder revisits it and a chat cit
   const cancel = vi.fn((_destination, _options, _navigate, reject) => reject());
   const unregister = observed.registerPreviewGuard!(cancel);
   fireEvent.click(screen.getByRole("tab", { name: "Chat A" }));
-  client.setQueryData(["chat-file-location", "workspace-a", "citation", "other.py"], {
-    kind: "file",
-    path: "other.py",
-    workspace: editor.resource.workspace,
+  const fallback = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(String(input), "http://test.local").pathname;
+    if (path === "/v1/sessions/workspace-a/attachments/references/citation/metadata") {
+      return Promise.resolve(
+        json({ kind: "file", path: "other.py", workspace: editor.resource.workspace }),
+      );
+    }
+    return fallback(input, init);
   });
   await act(async () => {
     await observed.openAttachment!(
@@ -527,6 +532,35 @@ it("keeps a temporary middle tab in place when Finder revisits it and a chat cit
   });
   expect(resource).not.toHaveProperty("originalAttachment");
   unregister();
+});
+
+it("opens a chat workspace reference without waiting for a capture request", async () => {
+  mountWorkbench();
+  await screen.findByRole("tab", { name: "Chat A" });
+  fireEvent.click(screen.getByRole("tab", { name: "Chat A" }));
+  const workspace = saved.chats[0]!.layout.views[2]!.resource.workspace;
+  const key = ["chat-file-location", "workspace-a", "citation", "guide.md"];
+  client.setQueryData(key, { kind: "missing", path: "guide.md", workspace });
+  const requests: string[] = [];
+  const fallback = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(String(input), "http://test.local").pathname;
+    if (path.startsWith("/v1/sessions/workspace-a/attachments/references/citation/")) {
+      requests.push(path.split("/").at(-1)!);
+      return Promise.resolve(json({ kind: "file", path: "guide.md", workspace }));
+    }
+    return fallback(input, init);
+  });
+  await act(async () => {
+    await observed.openAttachment!({
+      sessionId: "workspace-a",
+      itemId: "citation",
+      reference: "guide.md",
+    });
+  });
+  expect(screen.getByRole("tab", { name: "guide.md" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByRole("button", { name: "Browse next change" })).toBeVisible();
+  expect(requests).toEqual(["metadata"]);
 });
 
 it("reopens the same URL on a new navigation entry and refreshes its line jump", async () => {

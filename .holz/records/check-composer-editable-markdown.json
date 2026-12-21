@@ -1,0 +1,29 @@
+{
+  "id": "check-composer-editable-markdown",
+  "type": "scenario",
+  "title": "Check editable Markdown preview source and editing",
+  "body": "Exercise the shared input with an authored quote and inline code, a closing fence, and a large paste. Reveal and edit the source. Collapse it again, copy a selection that covers a fold, undo deletion and verify literal submission.",
+  "files": [
+    "web/src/components/composer/ChatComposer.tsx",
+    "web/src/components/composer/ChatComposer.test.tsx",
+    "web/src/components/composer/InlineMentionEditor.tsx",
+    "web/src/components/composer/InlineMentionEditor.test.tsx",
+    "web/src/components/composer/composerMarkdown.ts",
+    "web/src/components/composer/composerMarkdownPlugin.ts",
+    "web/src/components/composer/composerMarkdown.module.css"
+  ],
+  "command": [
+    "heavy-job",
+    "--",
+    "pnpm",
+    "--dir",
+    "web",
+    "exec",
+    "vitest",
+    "run",
+    "src/components/composer/ChatComposer.test.tsx",
+    "src/components/composer/InlineMentionEditor.test.tsx",
+    "src/components/composer/ReplyDraftBlocks.test.tsx"
+  ],
+  "links": ["composer-editable-markdown"]
+}

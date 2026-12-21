@@ -211,7 +211,9 @@ Use desktop/mobile and both color modes; verify drafts, original file bytes and 
   On mobile, compare the order in the shared scrolling strip.
 - Editing keeps a temporary tab open, and **Keep open across chats** also adds it to the shared layout.
 - Authorized reference metadata identifies files and folders without downloading contents; source workspace/generation and chat grants remain enforced.
-- Opening a live chip captures its original before editing; passive classification neither captures bytes nor grants new filesystem access.
+- Workspace references, previews, opens and downloads use the live file without creating a snapshot.
+  A chat reference can fall back to an existing authorized snapshot when the live file is unavailable.
+  Explicit uploads keep their stored bytes. See [Chat attachments](chat-attachments.md).
 - Autosave checks the latest buffer after acknowledging a write, including an undo made while that write was in flight.
 - The File Editor header has one copyable Host/path, Comments, Diff and a three-dot menu; choose the comments chat inside the comments sidebar.
 - Notifications follow Comfortable/Compact density, preserve Undo, offer Show read and name archived chats.
@@ -249,12 +251,13 @@ Links retain the deployment prefix and require the same access to the source cha
 - Old hidden layouts retire automatically while saved membership remains; recent views stay warm briefly and unsafe local models remain resident.
 - Inactive file, comparison, expanded-directory and Activity queries pause; revealing a view restores observation using its existing keys and cached state.
 - Hidden 3D/PDF viewers pause rendering without discarding camera, zoom or document position; agent and terminal lifecycles stay independent of tab visibility.
-- A live-file tab shows preparation immediately, then enables its editor after the original snapshot commits; Retry preserves its captured source.
+- A live-file tab reads the source directly and enables editing once the file loads and permissions allow it.
 - Native text chunks share the existing frame scheduler, with final text and state transitions flushed in order.
 - Editor and specialized preview code loads at its use boundary; HTML sandbox, comments and rendering behavior stay the same.
 - Large JSON responses negotiate gzip; SSE, WebSockets, binary downloads and streaming bodies pass through.
 
-Verification: `web/src/workbench/WorkbenchContext.test.tsx`, `web/src/workbench/CapturedFileActions.test.tsx`, `web/src/workbench/DockWorkspace.test.tsx`, `web/src/workbench/ScopedChatStore.test.tsx`, `web/src/workbench/CapturedFileGate.test.tsx`, `web/src/hooks/useConversationEntryState.test.tsx`, the owning resource/query/viewer suites and `tests/browser_ui/chat/test_workspace_iteration.py`.
+Verification: `web/src/workbench/WorkbenchContext.test.tsx`, `web/src/workbench/CapturedFileActions.test.tsx`, `web/src/workbench/DockWorkspace.test.tsx`, `web/src/workbench/ScopedChatStore.test.tsx`, `web/src/hooks/useConversationEntryState.test.tsx`, the owning resource/query/viewer suites and `tests/browser_ui/chat/test_workspace_iteration.py`.
+The [attachment route tests](../tests/server/routes/test_chat_attachments.py) cover live reads without stored bytes and authorized access to existing snapshots.
 Transport and persistence: `tests/server/routes/test_chat_attachments.py`, `tests/server/routes/test_gzip_route.py`, `tests/server/routes/test_workbench_workspaces.py` and artifact-store tests.
 Compare the same two/four/twelve-chat scenarios when measuring latency; browser/host timings are not interchangeable with a user's desktop.
 
@@ -282,7 +285,7 @@ Compare the same two/four/twelve-chat scenarios when measuring latency; browser/
 - Orchestration rows open resources in tabs, with no redundant Open button; graph remains available without internal history-coverage or Messages entries.
 - Native Codex inputs retain their canonical identity through start/steer and echo; unresolved historical messages are not reclassified by text.
 - Peer file references resolve their captured sender target and retain recipient/source ACL and host/runner ownership checks.
-- Pane-plus hit targets follow shared density; updating a captured-original menu does not discard or replace a dirty document.
+- Pane-plus hit targets follow shared density; refreshing file actions preserves a dirty document.
 
 Verification: `tests/browser_ui/chat/test_current_refinement_iteration.py::test_provenance_peer_directions_and_reload`, `tests/browser_ui/chat/test_recovery_activity_contract.py`, `web/src/components/blocks/PeerMessage.test.tsx`, `web/src/components/chat/MessageFooter.test.tsx`, `web/src/components/blocks/SubagentActivityMessage.test.tsx`, `web/src/shell/ChatActivityPanel.test.tsx` and `web/src/workbench/DockWorkspace.test.tsx`.
 The pane-add scenario in `tests/browser_ui/chat/test_triune_next_iteration.py::test_pane_add_empty_state_and_mobile_search` measures the add button in both densities.

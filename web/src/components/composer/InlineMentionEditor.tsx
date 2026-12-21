@@ -1,17 +1,23 @@
 // Triune additions: PolyForm Noncommercial 1.0.0; see LICENSING.md.
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Fragment, Schema, Slice, type Node as DocumentNode } from "@tiptap/pm/model";
+import { Fragment, Schema, Slice, type Mark, type Node as DocumentNode } from "@tiptap/pm/model";
 import { EditorState, Plugin, TextSelection, type Command } from "@tiptap/pm/state";
 import { EditorView, type NodeViewConstructor } from "@tiptap/pm/view";
 import { closeHistory, history, isHistoryTransaction, redo, undo } from "@tiptap/pm/history";
+import { chainCommands, baseKeymap } from "@tiptap/pm/commands";
 import { keymap } from "@tiptap/pm/keymap";
-import { baseKeymap } from "@tiptap/pm/commands";
 import { inlineComposerLinks, type ComposerLink } from "@/lib/composerLinks";
 import { inlineMentions } from "@/lib/composerMentions";
 import { ComposerLinkChip } from "./ComposerLinkChip";
 import { ComposerMentionChip } from "./ComposerMentionChip";
 import { isComposerAltNewlineKey } from "@/lib/composerSendShortcutPreferences";
+import { isLargeComposerPaste } from "./composerMarkdown";
+import {
+  composerMarkdownPlugin,
+  deleteFoldedMarkdown,
+  pastedMarkdown,
+} from "./composerMarkdownPlugin";
 
 const schema = new Schema({
   nodes: {
@@ -39,12 +45,13 @@ const schema = new Schema({
       attrs: { link: {} },
     },
   },
+  marks: { pastedMarkdown },
 });
 
-function appendText(nodes: DocumentNode[], text: string) {
+function appendText(nodes: DocumentNode[], text: string, marks?: Mark[]) {
   text.split(/\r\n?|\n/).forEach((line, index) => {
-    if (index > 0) nodes.push(schema.nodes.lineBreak.create());
-    if (line) nodes.push(schema.text(line));
+    if (index > 0) nodes.push(schema.nodes.lineBreak.create(null, null, marks));
+    if (line) nodes.push(schema.text(line, marks));
   });
 }
 
@@ -136,11 +143,11 @@ function deleteAdjacentLink(direction: -1 | 1): Command {
   };
 }
 
-const deleteLinkBackward = deleteAdjacentLink(-1);
-const deleteLinkForward = deleteAdjacentLink(1);
+const deleteBackward = chainCommands(deleteFoldedMarkdown(-1), deleteAdjacentLink(-1));
+const deleteForward = chainCommands(deleteFoldedMarkdown(1), deleteAdjacentLink(1));
 const touchCommands: Partial<Record<string, Command>> = {
-  deleteContentBackward: deleteLinkBackward,
-  deleteContentForward: deleteLinkForward,
+  deleteContentBackward: deleteBackward,
+  deleteContentForward: deleteForward,
   historyUndo: undo,
   historyRedo: redo,
 };
@@ -150,6 +157,23 @@ const LINK_PASTE_RANGE = "composer-link-paste-range";
 interface PasteRange {
   start: number;
   end: number;
+}
+
+function insertPaste(state: EditorState, text: string, id: number) {
+  const { $from, $to, empty } = state.selection;
+  const start = draftText(state.doc, $from.pos).length;
+  const inherited = empty ? (state.storedMarks ?? $from.marks()) : $from.marksAcross($to);
+  const existingPaste = schema.marks.pastedMarkdown.isInSet(inherited ?? []);
+  const pasteMark =
+    existingPaste ??
+    (isLargeComposerPaste(text) ? schema.marks.pastedMarkdown.create({ id }) : null);
+  const nodes: DocumentNode[] = [];
+  appendText(nodes, text, pasteMark ? [pasteMark] : []);
+  return closeHistory(
+    state.tr
+      .replaceSelection(new Slice(Fragment.from(nodes), 0, 0))
+      .setMeta(LINK_PASTE_RANGE, { start, end: start + text.length }),
+  );
 }
 
 function linkifyTypedText(isComposing: () => boolean) {
@@ -193,7 +217,7 @@ function linkifyTypedText(isComposing: () => boolean) {
         transaction.replaceWith(
           transaction.mapping.map(startPosition),
           transaction.mapping.map(endPosition),
-          linkNode(link),
+          linkNode(link).mark(doc.resolve(startPosition).nodeAfter?.marks ?? []),
         );
       }
       return transaction.docChanged ? transaction : null;
@@ -238,6 +262,7 @@ export function InlineMentionEditor({
     const field = host.previousElementSibling as HTMLTextAreaElement;
     const views = new Set<ChipView>();
     let nextChipId = 0;
+    let nextPasteId = 0;
     const restoreCaret = (event?: Event) => {
       event?.preventDefault();
       const { doc } = view.state;
@@ -302,14 +327,15 @@ export function InlineMentionEditor({
         plugins: [
           history(),
           linkifyTypedText(() => viewRef.current?.composing ?? false),
+          composerMarkdownPlugin(() => viewRef.current?.composing ?? false),
           keymap({
             "Mod-z": undo,
             "Mod-Shift-z": redo,
             "Mod-y": redo,
             "Ctrl-Home": moveCaretToDocumentEdge("start"),
             "Ctrl-End": moveCaretToDocumentEdge("end"),
-            Backspace: deleteLinkBackward,
-            Delete: deleteLinkForward,
+            Backspace: deleteBackward,
+            Delete: deleteForward,
             Enter: insertLineBreak,
             "Shift-Enter": insertLineBreak,
           }),
@@ -351,14 +377,7 @@ export function InlineMentionEditor({
         Object.defineProperty(forwarded, "clipboardData", { value: event.clipboardData });
         if (!field.dispatchEvent(forwarded)) return true;
         const text = (event.clipboardData?.getData("text/plain") ?? "").replace(/\r\n?/g, "\n");
-        const { doc, selection } = view.state;
-        const start = draftText(doc, selection.from).length;
-        const nodes: DocumentNode[] = [];
-        appendText(nodes, text);
-        const transaction = view.state.tr
-          .replaceSelection(new Slice(Fragment.from(nodes), 0, 0))
-          .setMeta(LINK_PASTE_RANGE, { start, end: start + text.length });
-        view.dispatch(closeHistory(transaction));
+        view.dispatch(insertPaste(view.state, text, nextPasteId++));
         return true;
       },
       handleDOMEvents: {
@@ -395,18 +414,8 @@ export function InlineMentionEditor({
     });
     viewRef.current = view;
     if (seededPaste) {
-      const transaction = view.state.tr
-        .replaceWith(0, initialDoc.content.size, documentFor(currentText, []).content)
-        .setMeta(LINK_PASTE_RANGE, { start: firstPasteStart.current ?? 0, end: selectionStart });
-      const { doc: pasted } = transaction;
       view.dispatch(
-        transaction.setSelection(
-          TextSelection.create(
-            pasted,
-            editorPosition(pasted, selectionStart),
-            editorPosition(pasted, selectionEnd),
-          ),
-        ),
+        insertPaste(view.state, currentText.slice(initialStart, selectionStart), nextPasteId++),
       );
     }
     setChips([...views]);
@@ -431,9 +440,28 @@ export function InlineMentionEditor({
   }, []);
   useLayoutEffect(() => {
     const view = viewRef.current!;
-    if (draftText(view.state.doc) !== value) {
-      const doc = documentFor(value);
-      view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, doc.content));
+    const { doc } = view.state;
+    if (draftText(doc) !== value) {
+      const next = documentFor(value);
+      // Keep pasted ranges in untouched text when completion or dictation updates the draft.
+      const children: DocumentNode[] = [];
+      doc.forEach((node) => children.push(node.mark([])));
+      const plain = Fragment.from(children);
+      const from = plain.findDiffStart(next.content);
+      if (from !== null) {
+        const { a, b } = plain.findDiffEnd(next.content)!;
+        const overlap = Math.max(0, from - Math.min(a, b));
+        const to = a + overlap;
+        const replacement = next.slice(from, b + overlap);
+        const start = doc.resolve(from);
+        const inherited = from === to ? start.marks() : (start.nodeAfter?.marks ?? []);
+        const mark = schema.marks.pastedMarkdown.isInSet(inherited);
+        const transaction = view.state.tr.replace(from, to, replacement);
+        if (mark && (from === to || mark.isInSet(doc.resolve(to).nodeBefore?.marks ?? []))) {
+          transaction.addMark(from, from + replacement.size, mark);
+        }
+        view.dispatch(transaction);
+      }
     }
     view.setProps({ editable: () => !disabled });
     view.dom.setAttribute("aria-label", label);

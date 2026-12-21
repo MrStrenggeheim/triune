@@ -4,14 +4,17 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { inlineMentionToken } from "@/lib/composerMentions";
 import { InlineMentionEditor } from "./InlineMentionEditor";
+import { composerMarkdown } from "./composerMarkdown";
 
 const url = "https://example.test/a?query=a%2Bb&next=%2Ffoo#part";
 const removeLink = "Remove link example.test";
 const mention = inlineMentionToken({ path: "notes.md", isDir: false });
 
 function renderEditor(initialDraft: string, initialText?: string, initialPasteStart?: number) {
+  let setDraft: (value: string) => void;
   function Draft() {
     const [value, setValue] = useState(initialDraft);
+    setDraft = setValue;
     const positionAfterPaste = useCallback((field: HTMLTextAreaElement | null) => {
       if (field && initialText !== undefined) {
         field.setSelectionRange(initialDraft.length, initialDraft.length);
@@ -41,7 +44,8 @@ function renderEditor(initialDraft: string, initialText?: string, initialPasteSt
     field.setSelectionRange(start, end);
     fireEvent(field, new Event("composer-caret"));
   };
-  return { field, editor, select };
+  const replaceDraft = (replacement: string) => act(() => setDraft(replacement));
+  return { field, editor, select, replaceDraft };
 }
 
 function paste(editor: HTMLElement, text: string) {
@@ -225,6 +229,7 @@ describe("inline composer links", () => {
   it("keeps pasted and typed URLs inside a fenced block as text alongside chips", async () => {
     const prefix = `${mention}\n\`\`\`sh\ncommand `;
     const { editor, field, select } = renderEditor(`${prefix}end\n\`\`\`\n${url}`);
+    fireEvent.click(screen.getByRole("button", { name: /^Edit code block/ }));
     select(prefix.length);
     paste(editor, `${url} `);
     expect(field).toHaveValue(`${prefix}${url} end\n\`\`\`\n${url}`);
@@ -240,6 +245,112 @@ describe("inline composer links", () => {
     });
     await waitFor(() => expect(field).toHaveValue(`${prefix}${url} ${url} end\n\`\`\`\n${url}`));
     expect(screen.getAllByRole("button", { name: removeLink })).toHaveLength(1);
+  });
+
+  it("decorates authored quotes and code spans while copying and editing their literal syntax", () => {
+    const raw = "> Run `git status`\nPlain > text\n`unfinished";
+    const { editor, select, field } = renderEditor(raw);
+    expect(editor.querySelector("[data-composer-markdown=quote]")).toHaveTextContent("> Run");
+    const [code] = editor.querySelectorAll("[data-composer-markdown=code]");
+    expect(code).toHaveTextContent("`git status`");
+    expect(editor.querySelectorAll("[data-composer-markdown=code]")).toHaveLength(1);
+    select(0, raw.length);
+    const clipboardData = { setData: vi.fn(), clearData: vi.fn() };
+    fireEvent.copy(editor, { clipboardData });
+    expect(clipboardData.setData).toHaveBeenCalledWith("text/plain", raw);
+    select(0, 1);
+    fireEvent.keyDown(editor, { key: "Backspace" });
+    expect(field).toHaveValue(raw.slice(1));
+    expect(editor.querySelector("[data-composer-markdown=quote]")).toBeNull();
+  });
+
+  it("pairs matching code delimiters across a soft line break without crossing paragraphs", () => {
+    const source = "Use ``one\n`two`\nthree``\n\n`unmatched\n\nplain`";
+    const spans = composerMarkdown(source)
+      .filter(({ kind }) => kind === "code")
+      .map(({ from, to }) => source.slice(from, to));
+    expect(spans).toEqual(["``one\n`two`\nthree``"]);
+  });
+
+  it("keeps incomplete fences editable and folds matching fences with their exact contents", () => {
+    const incomplete = "Before\n~~~~js\n  const value = 'π';\n\n~~~";
+    const { editor, field, select } = renderEditor(incomplete);
+    expect(screen.queryByRole("button", { name: /^Edit code block/ })).toBeNull();
+    select(field.value.length);
+    paste(editor, "~  \nAfter");
+    const full = incomplete + "~  \nAfter";
+    const control = screen.getByRole("button", { name: /^Edit code block/ });
+    expect(control).toHaveAttribute("aria-expanded", "false");
+    select(0, full.length);
+    const clipboardData = { setData: vi.fn(), clearData: vi.fn() };
+    fireEvent.copy(editor, { clipboardData });
+    expect(clipboardData.setData).toHaveBeenCalledWith("text/plain", full);
+
+    fireEvent.click(control);
+    expect(screen.getByRole("button", { name: /^Collapse code block/ })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    expect(editor).toHaveFocus();
+    const content = full.indexOf("π");
+    select(content, content + 1);
+    paste(editor, "λ");
+    expect(field).toHaveValue(full.replace("π", "λ"));
+    fireEvent.click(screen.getByRole("button", { name: /^Collapse code block/ }));
+    const collapsed = screen.getByRole("button", { name: /^Edit code block/ });
+    const caret = window.getSelection()!;
+    expect(caret.anchorNode).toBe(editor);
+    expect(editor.childNodes[caret.anchorOffset - 1]).toBe(collapsed);
+    expect(field).toHaveValue(full.replace("π", "λ"));
+  });
+
+  it("keeps a large paste folded through copy, deletion and undo alongside existing chips", () => {
+    const prefix = `${mention} ${url}\n`;
+    const large = Array.from({ length: 12 }, (_, line) => `\tline ${line}  `).join("\n");
+    const { editor, field, select } = renderEditor(prefix);
+    select(prefix.length);
+    paste(editor, large);
+    expect(screen.getByRole("button", { name: /^Edit pasted text/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: removeLink })).toBeInTheDocument();
+    expect(field.selectionStart).toBe(prefix.length + large.length);
+    select(prefix.length, prefix.length + 2);
+    expect(field.selectionEnd).toBe(prefix.length + large.length);
+    const clipboardData = { setData: vi.fn(), clearData: vi.fn() };
+    fireEvent.copy(editor, { clipboardData });
+    expect(clipboardData.setData).toHaveBeenCalledWith("text/plain", large);
+
+    select(field.value.length);
+    fireEvent.keyDown(editor, { key: "Backspace" });
+    expect(field).toHaveValue(prefix);
+    historyKey(editor);
+    expect(field).toHaveValue(prefix + large);
+    expect(screen.getByRole("button", { name: /^Edit pasted text/ })).toBeInTheDocument();
+    historyKey(editor);
+    expect(field).toHaveValue(prefix);
+    historyKey(editor, true);
+    fireEvent.click(screen.getByRole("button", { name: /^Edit pasted text/ }));
+    select(prefix.length + 1, prefix.length + 5);
+    paste(editor, "row");
+    expect(field).toHaveValue(prefix + large.replace("line", "row"));
+    expect(screen.getByRole("button", { name: /^Collapse pasted text/ })).toBeInTheDocument();
+  });
+
+  it("keeps a completed file mention inside its revealed paste", () => {
+    const large = "@notes\n" + "source ".repeat(300);
+    const { editor, field, replaceDraft } = renderEditor("");
+    paste(editor, large);
+    fireEvent.click(screen.getByRole("button", { name: /^Edit pasted text/ }));
+
+    const completed = large.replace("@notes", mention);
+    replaceDraft(completed);
+    expect(field).toHaveValue(completed);
+    const fold = screen.getByRole("button", { name: /^Collapse pasted text/ });
+    expect(screen.getByRole("button", { name: "Remove notes.md" })).toBeVisible();
+    fireEvent.click(fold);
+    expect(screen.getByRole("button", { name: /^Edit pasted text.*2 lines/ })).toBeInTheDocument();
+    fireEvent.keyDown(editor, { key: "Backspace" });
+    expect(field).toHaveValue("");
+    expect(screen.queryByRole("button", { name: "Remove notes.md" })).toBeNull();
   });
 
   it("lets the existing paste handler claim clipboard attachments", () => {

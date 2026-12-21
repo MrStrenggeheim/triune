@@ -11,6 +11,7 @@ Activity combines the selected chat's main agent and subagents with recorded she
 - After a Claude image prompt, commentary and the final answer each replace their own live preview and remain below the prompt through reconnect.
 - A subchat hides inherited rows through its server-issued fork boundary; a legacy fork with unknown provenance keeps readable rows.
 - A visible message or interactive row separates adjacent work disclosures, and the narration preference controls whether commentary stays visible after settlement.
+- Generic tool cards omit empty detail panels and retain recorded output, including safe omission receipts and known failure or cancellation status. [Tool card decision](../.holz/records/tool-card-recorded-details.json)
 
 - `agents`: retain the existing agent tree, graph and navigation within the expanded Activity panel.
 - `shells`: live shell sessions open their existing terminal; completed sessions open retained output and exit details.
@@ -39,6 +40,7 @@ Activity combines the selected chat's main agent and subagents with recorded she
 Preconditions: use the isolated [verification environment](skills/verify-omnigent/SKILL.md) and temporary terminal sessions; historical coverage depends on recorded tool/lifecycle data.
 
 - Three shell executions in two persisted turns, collapsed history, output and exit codes: `tests/e2e_ui/agents/test_chat_activity_history.py::test_activity_keeps_commands_without_shell_identity_in_history`.
+- Empty tool cards, recorded details and Codex MCP outcomes use synthetic fixtures in `web/src/components/blocks/ToolCard.test.ts` and `web/src/lib/renderItems.test.ts`.
 - Filters, history, intent consumption and tab navigation: `web/src/shell/ChatActivityPanel.test.tsx`, `web/src/workbench/ActivityView.test.tsx` and `web/src/hooks/useChatActivity.test.tsx`.
 - Recorded commands open without a terminal attach: `web/src/workbench/TerminalResourceView.test.tsx`.
 - Lifecycle capture, command versus shell completion and bounded durable history: `tests/terminals/test_activity_history.py`, `tests/runner/test_session_activity.py` and `tests/server/test_session_activity.py`.

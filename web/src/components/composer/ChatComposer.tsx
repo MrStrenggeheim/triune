@@ -22,6 +22,7 @@ import {
 import { CHAT_COLUMN_WIDTH } from "@/pages/chatLayout";
 import "./composerShelves.css";
 import { InlineMentionEditor } from "./InlineMentionEditor";
+import { composerMarkdown, isLargeComposerPaste } from "./composerMarkdown";
 import { inlineComposerLinks } from "@/lib/composerLinks";
 import { inlineMentions } from "@/lib/composerMentions";
 
@@ -254,17 +255,21 @@ export function ComposerTextInput({
 }: Pick<ChatComposerProps, "input" | "keyboard"> & { backdrop?: ReactNode }) {
   const [edit, setEdit] = useState<{
     value: string;
-    linkEditor: boolean;
+    richEditor: boolean;
     paste?: { text: string; start: number };
   } | null>(null);
-  const pendingPaste = useRef<{ text: string; start: number } | undefined>(undefined);
+  const pendingPaste = useRef<{ text: string; start: number; large: boolean } | undefined>(
+    undefined,
+  );
   const composing = useRef(false);
   const value = String(input.value ?? edit?.value ?? input.defaultValue ?? "");
   const currentEdit = edit?.value === value ? edit : null;
   // An external draft replacement ends this editing history.
   if (edit && !currentEdit) setEdit(null);
-  const linkEditor = currentEdit?.linkEditor ?? inlineComposerLinks(value).length > 0;
-  const rich = linkEditor || inlineMentions(value).length > 0;
+  const richEditor =
+    currentEdit?.richEditor ??
+    (inlineComposerLinks(value).length > 0 || composerMarkdown(value).length > 0);
+  const rich = richEditor || inlineMentions(value).length > 0;
   return (
     <>
       {!rich && backdrop}
@@ -273,13 +278,16 @@ export function ComposerTextInput({
         onChange={(event) => {
           const next = event.currentTarget.value;
           const paste = pendingPaste.current;
-          const keepLinkEditor =
-            linkEditor ||
+          const hasMarkdown = !richEditor && composerMarkdown(next).length > 0;
+          const keepRichEditor =
+            rich ||
             (!composing.current &&
-              inlineComposerLinks(next, rich || paste !== undefined).length > 0);
-          // Record uncommitted URLs too, so a typed trailing URL stays editable.
-          if (currentEdit || keepLinkEditor || inlineComposerLinks(next).length) {
-            setEdit({ value: next, linkEditor: keepLinkEditor, paste });
+              (inlineComposerLinks(next, paste !== undefined).length > 0 ||
+                hasMarkdown ||
+                paste?.large === true));
+          // Keep the native field mounted during composition and while a URL is unfinished.
+          if (currentEdit || keepRichEditor || hasMarkdown || inlineComposerLinks(next).length) {
+            setEdit({ value: next, richEditor: keepRichEditor, paste });
           }
           input.onChange?.(event);
         }}
@@ -290,8 +298,12 @@ export function ComposerTextInput({
         onCompositionEnd={(event) => {
           composing.current = false;
           const next = event.currentTarget.value;
-          if (!rich && next === value && inlineComposerLinks(next, false).length) {
-            setEdit({ value: next, linkEditor: true });
+          if (
+            !rich &&
+            next === value &&
+            (inlineComposerLinks(next, false).length || composerMarkdown(next).length)
+          ) {
+            setEdit({ value: next, richEditor: true });
           }
           input.onCompositionEnd?.(event);
         }}
@@ -299,13 +311,18 @@ export function ComposerTextInput({
           input.onPaste?.(event);
           if (rich || event.defaultPrevented || input.disabled || input.readOnly) return;
           const text = (event.clipboardData?.getData?.("text/plain") ?? "").replace(/\r\n?/g, "\n");
-          if (!inlineComposerLinks(text).length) return;
           const field = event.currentTarget;
           const { value: previous, selectionStart, selectionEnd } = field;
+          const large = isLargeComposerPaste(text);
           const next = previous.slice(0, selectionStart) + text + previous.slice(selectionEnd);
-          if (!inlineComposerLinks(next).length) return;
+          if (
+            !large &&
+            !composerMarkdown(next).length &&
+            !(inlineComposerLinks(text).length && inlineComposerLinks(next).length)
+          )
+            return;
           event.preventDefault();
-          pendingPaste.current = { text: previous, start: selectionStart };
+          pendingPaste.current = { text: previous, start: selectionStart, large };
           try {
             insertComposerText(field, text);
           } finally {

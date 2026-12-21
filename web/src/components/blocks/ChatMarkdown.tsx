@@ -402,6 +402,7 @@ function WorkspaceFileLink({
     return (
       <ChatAttachment
         compact
+        showUnavailable
         label={caption}
         sessionId={attachmentScope.sessionId}
         itemId={attachmentScope.itemId}
@@ -801,6 +802,7 @@ export function FilePathAwareMessageResponse({
                     sessionId={sessionId}
                     itemId={sourceItemId}
                     requireMetadata
+                    showUnavailable
                     unresolvedFallback={
                       <InlinePathCode>{card.attachment?.filename ?? card.reference}</InlinePathCode>
                     }

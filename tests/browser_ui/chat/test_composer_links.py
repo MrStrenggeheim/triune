@@ -243,7 +243,22 @@ def test_side_chat_preserves_both_drafts_with_link_and_fenced_code(
     _paste(page, side_input, "\n```")
     side_draft = f"{PREFIX}{SLIDES}\n\n```text\n{SECOND_LINK}\n```"
     expect(side_field).to_have_value(side_draft)
-    expect(side_input.get_by_text(SECOND_LINK, exact=False)).to_be_visible()
+    edit_fence = side_input.get_by_role("button", name=re.compile(r"^Edit code block:"))
+    literal_url = side_input.get_by_text(SECOND_LINK, exact=True)
+    expect(edit_fence).to_have_attribute("aria-expanded", "false")
+    expect(literal_url).to_be_hidden()
+    side_input.press("Control+a")
+    side_input.press("Control+c")
+    assert page.evaluate("navigator.clipboard.readText()") == side_draft
+
+    side_input.press("Control+End")
+    side_input.press("Backspace")
+    expect(side_field).to_have_value(f"{PREFIX}{SLIDES}\n\n")
+    side_input.press("Control+z")
+    expect(side_field).to_have_value(side_draft)
+
+    edit_fence.press("Enter")
+    expect(literal_url).to_be_visible()
     expect(side_input.get_by_role("button", name="Remove link example.invalid")).to_have_count(0)
     expect(side_input.get_by_text("docs.google.com", exact=True)).to_be_visible()
 
@@ -272,3 +287,39 @@ def test_side_chat_preserves_both_drafts_with_link_and_fenced_code(
         },
     )
     assert parent.event_posts == side.event_posts == []
+
+
+def test_clipboard_paste_after_recollapsing_fence(
+    page: Page,
+    chat_session_contract: ChatSessionContract,
+    appearance: tuple[str, str, str],
+) -> None:
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    assert page.viewport_size
+    open_live(page, chat_session_contract, dict(page.viewport_size))
+    touch = appearance[0] == "phone"
+    editor = page.get_by_role("textbox", name="Message the agent", exact=True)
+    field = page.locator("[data-composer-input-area]").filter(has=editor).locator("textarea")
+    edit_fence = editor.get_by_role("button", name=re.compile(r"^Edit code block:"))
+    collapse_fence = editor.get_by_role("button", name=re.compile(r"^Collapse code block:"))
+    _activate(editor, touch)
+    _paste(page, editor, "> quoted\n\nUse `value`\n\n```text\nfirst line\n```")
+    _activate(edit_fence, touch)
+    for _ in "```text\n":
+        editor.press("ArrowRight")
+    page.keyboard.insert_text("edited ")
+    fenced = "> quoted\n\nUse `value`\n\n```text\nedited first line\n```"
+    expect(field).to_have_value(fenced)
+
+    _activate(collapse_fence, touch)
+    expect(edit_fence).to_be_visible()
+    editor.press("Control+End")
+    assert editor.evaluate(
+        """node => {
+          const anchor = getSelection().anchorNode;
+          const element = anchor?.nodeType === Node.ELEMENT_NODE ? anchor : anchor?.parentElement;
+          return element && node.contains(element) && element.checkVisibility();
+        }"""
+    )
+    _paste(page, editor, "\n\nData:\n")
+    expect(field).to_have_value(fenced + "\n\nData:\n")

@@ -9,9 +9,10 @@
 import { describe, expect, it } from "vitest";
 import type { AnyBlock, BlockContext, MessageContentBlock, ToolExecution } from "./blocks";
 import { BlockStream } from "./blockStream";
-import type { ConversationItem, MessageItem } from "./conversationItems";
+import type { ConversationItem, FunctionCallItem, MessageItem } from "./conversationItems";
 import type { StreamEvent } from "./events";
 import { itemsToBlocks } from "./itemsToBlocks";
+import { parseEvent } from "./sse";
 import {
   replaceNativePreviewContent,
   projectionStructureStamp,
@@ -315,6 +316,66 @@ function mkExec(name: string, callId: string): ToolExecution {
     output: null,
   };
 }
+
+describe("Codex native MCP receipts", () => {
+  const call: FunctionCallItem = {
+    id: "call",
+    type: "function_call",
+    status: "completed",
+    model: "codex-native-ui",
+    response_id: "codex_turn",
+    name: "mcp__omnigent__sys_session_create",
+    arguments: "{}",
+    call_id: "create",
+  };
+
+  function receiptItems(
+    output: string,
+    source: Partial<Pick<FunctionCallItem, "model" | "response_id" | "name">> = {},
+  ): ConversationItem[] {
+    const invocation = { ...call, ...source };
+    return [
+      invocation,
+      {
+        id: "result",
+        type: "function_call_output",
+        status: "completed",
+        response_id: invocation.response_id,
+        call_id: invocation.call_id,
+        output,
+      },
+    ];
+  }
+
+  it.each([
+    ["Failed.\nPrivate payload omitted.", "output-error"],
+    ["Cancelled.\nPrivate payload omitted.", "cancelled"],
+    ["Private payload omitted.", "no-output"],
+    ["In progress.\nPrivate payload omitted.", "no-output"],
+    ["Completed.\nReturned 0 content blocks.\nPrivate payload omitted.", "output-available"],
+    ["Failed.", "output-available"],
+    ["Failed.\nPrivate payload omitted.\nSample report", "output-available"],
+  ] as const)("preserves the receipt %j and renders its recorded state", (output, state) => {
+    const items = receiptItems(output);
+    const events = items
+      .map((item) => parseEvent("response.output_item.done", { item }))
+      .filter((event) => event !== null);
+    const expected = [{ kind: "assistant", items: [{ kind: "tool", state, output }] }];
+    expect(buildBubbles(itemsToBlocks(items), null)).toMatchObject(expected);
+    expect(buildBubbles(new BlockStream().reduceSync(events), null)).toMatchObject(expected);
+  });
+
+  it.each([{ model: "test-agent" }, { response_id: "managed_turn" }, { name: "other_tool" }])(
+    "leaves identical text from other sources as ordinary output (%j)",
+    (source) => {
+      const output = "Failed.\nPrivate payload omitted.";
+      const blocks = itemsToBlocks(receiptItems(output, source));
+      expect(buildBubbles(blocks, null)).toMatchObject([
+        { kind: "assistant", items: [{ kind: "tool", state: "output-available", output }] },
+      ]);
+    },
+  );
+});
 
 it("routes late native patches to their initiating human prompt across continuations", () => {
   const first = ctx({ responseId: "codex_first" });

@@ -14,7 +14,6 @@ import { useStartupConversation } from "./useStartupConversation";
 import { focusedResourceTarget } from "./resourceTarget";
 import { EmptyDockPane } from "./OpenViewMenu";
 import { CapturedFileActions } from "./CapturedFileActions";
-import { CapturedFileGate } from "./CapturedFileGate";
 import { fetchChatFileLocation } from "@/lib/chatFileReferences";
 import { readFileOpening, type FileOpeningMode } from "@/lib/fileOpeningPreferences";
 import { attachmentFileId, attachmentPath } from "./attachmentFiles";
@@ -2035,13 +2034,6 @@ function WorkbenchShellBody({
             This view’s resource is unavailable. Its saved location has been retained.
           </p>
         );
-      if (view.kind === "preview" && resource.originalAttachment && !resource.unavailableReason) {
-        content = (
-          <CapturedFileGate request={resource.originalAttachment as AttachmentPreviewRequest}>
-            {content}
-          </CapturedFileGate>
-        );
-      }
       return (
         <div className="h-full min-h-0" data-workbench-view={view.id}>
           <ViewCommandScope viewId={view.id}>
@@ -2161,11 +2153,11 @@ function WorkbenchShellBody({
                   request.reference!,
                   signal,
                 ),
-              staleTime: 30_000,
+              staleTime: 0,
             });
             if (resolved.kind === "file") live = resolved;
             else if (resolved.kind !== "captured")
-              throw new Error("This reference is not an available regular file");
+              throw new Error("The referenced workspace file is unavailable.");
           }
         } catch (error) {
           if (stillCurrent())

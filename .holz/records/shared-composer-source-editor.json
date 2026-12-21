@@ -1,0 +1,9 @@
+{
+  "id": "shared-composer-source-editor",
+  "type": "component",
+  "title": "Shared composer source editor",
+  "role": "Editable message source with inline references and Markdown previews",
+  "file": "web/src/components/composer/InlineMentionEditor.tsx",
+  "selector": "[data-inline-mention-editor]",
+  "links": ["composer-editable-markdown", "composer-inline-link-chips"]
+}

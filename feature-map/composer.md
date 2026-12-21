@@ -79,6 +79,11 @@ and steers messages while the agent is busy.
   Sending preserves the literal URL, including its query and fragment.
   Chip labels use the URL already in the draft.
   Chips apply to editable text around sourced quotes, and typed Markdown `>` stays editable as text.
+- [Editable Markdown](../.holz/records/composer-editable-markdown.json) gives authored quote lines a subtle bar and inline code a monospace treatment.
+  Complete fenced code and clipboard pastes of at least 12 lines or 2,000 characters appear as compact previews.
+  Activate the preview to edit its source and activate it again to collapse it.
+  Copying and submitting both use the underlying source.
+  Ordinary sends still apply the send handler's trailing-whitespace cleanup.
 - In Appearance → Chat defaults → Chat scrolling, fresh profiles use **Follow answer when at bottom**.
   In main and side chats on desktop and phone, watch a reply stream at the bottom.
   [Follow](../.holz/records/transcript-streaming-follow.json) moves smoothly toward the newest line, even when more lines arrive mid-scroll.
@@ -439,6 +444,12 @@ sends a message. Run e2e tests through the instance:
 - Run the [inline link scenario](../.holz/records/render-composer-links.json) against the matching web build to verify paste, removal, undo and exact prompt submission on desktop and phone.
   In a quoted draft, paste a link beside an existing `@` reference and confirm each chip can be removed independently.
   Type another URL and confirm it stays editable until Space, then paste a file to check attachment handling.
+- Run the [editable Markdown component scenario](../.holz/records/check-composer-editable-markdown.json) for reveal, edit, collapse, undo, copy and submission.
+  In a matching browser build, try the main, side and new-session composers at desktop and phone widths.
+  Enter `> Run` followed by inline code, then paste a fenced block with blank lines and a 12-line text sample.
+  Activate both previews with a pointer and with Tab then Enter, edit an interior line, and collapse each preview.
+  Select the draft, copy it into a plain-text field and check the delimiters, indentation and blank lines against the source.
+  Repeat beside a sourced quote and confirm that the quote source remains independently actionable.
 - At desktop and phone widths, tab to a question choice and check for one inset outline on the outer row.
   Edit a free-form answer and check that only its row shows the accent border and neutral halo.
 - `header-usage`: `tests/browser_ui/chat/test_status_indicators.py::test_header_usage_updates_without_opening_popup` uses synthetic observations and a matching web build.

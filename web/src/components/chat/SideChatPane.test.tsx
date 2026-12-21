@@ -97,7 +97,9 @@ beforeEach(() => {
   sessionBranch.current = null;
   loadingSession.id = null;
   conversationRegistry.clear();
-  send.mockReset().mockResolvedValue(undefined);
+  send.mockReset().mockImplementation(async (_text, _agentId, _files, options) => {
+    options?.onAdmitted?.();
+  });
   sendSlashCommand.mockReset().mockResolvedValue(undefined);
   skillsFixture.current = { skills: [], skillsStatus: null };
   skillsFixture.lastOptions = null;
@@ -356,7 +358,9 @@ describe("side-chat working indicator", () => {
 
     act(() =>
       conversationRegistry.acquire(childId).setState({
-        sessionStatus: "waiting",
+        // A terminal prompt parks an active turn. `waiting` signals turn completion.
+        sessionStatus: "running",
+        status: "streaming",
         blockedOn: "tool approval",
         activeResponse: { responseId: "codex_turn_side", state: "streaming", error: null },
       }),
@@ -1067,7 +1071,7 @@ describe("side-chat interrupt", () => {
     expect(input).toHaveValue("Keep this draft");
   });
 
-  it("steers a follow-up into the running side chat when Always steer is on", () => {
+  it("steers a follow-up into the running side chat when Always steer is on", async () => {
     writeAlwaysSteer(true);
     renderPane(<SideChatPane childId={childId} />);
     const input = screen.getByTestId("side-chat-input");
@@ -1080,7 +1084,7 @@ describe("side-chat interrupt", () => {
       undefined,
       expect.objectContaining({ pinnedConversationId: childId }),
     );
-    expect(input).toHaveValue("");
+    await waitFor(() => expect(input).toHaveValue(""));
     expect(sessionsApi.interrupt).not.toHaveBeenCalled();
   });
 
@@ -1124,7 +1128,7 @@ describe("side-chat interrupt", () => {
     fireEvent.click(screen.getByTestId("side-chat-send"));
 
     expect(send).not.toHaveBeenCalled();
-    expect(input).toHaveValue("");
+    await waitFor(() => expect(input).toHaveValue(""));
     expect(screen.getByRole("list", { name: "Queued messages" })).toHaveTextContent(
       "Also check the tests",
     );
@@ -1163,13 +1167,17 @@ describe("side-chat interrupt", () => {
     expect(useChatStore.getState().queuedMessages).toEqual([]);
   });
 
-  it("edits, steers, and steers all queued follow-ups like the main composer", () => {
+  it("edits, steers, and steers all queued follow-ups like the main composer", async () => {
     renderPane(<SideChatPane childId={childId} />);
     const input = screen.getByTestId("side-chat-input");
-    for (const text of ["first", "second", "third"]) {
+    const queueFollowUp = async (text: string) => {
       fireEvent.change(input, { target: { value: text } });
       fireEvent.keyDown(input, { key: "Enter" });
-    }
+      await waitFor(() => expect(input).toHaveValue(""));
+    };
+    await queueFollowUp("first");
+    await queueFollowUp("second");
+    await queueFollowUp("third");
     const rows = () => screen.getAllByRole("listitem");
     expect(rows().map((row) => row.textContent)).toEqual(["first", "second", "third"]);
 
@@ -1185,11 +1193,11 @@ describe("side-chat interrupt", () => {
 
     fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
     expect(send.mock.calls.map(([text]) => text)).toEqual(["first", "second", "third"]);
-    expect(input).toHaveValue("");
+    await waitFor(() => expect(input).toHaveValue(""));
     expect(useChatStore.getState().queuedMessages).toEqual([]);
   });
 
-  it("restores a queued follow-up's quote when it is edited", () => {
+  it("restores a queued follow-up's quote when it is edited", async () => {
     useChatStore.setState({
       sideChatComposers: {
         [childId]: {
@@ -1202,7 +1210,9 @@ describe("side-chat interrupt", () => {
     renderPane(<SideChatPane childId={childId} />);
     const input = screen.getByTestId("side-chat-input");
     fireEvent.keyDown(input, { key: "Enter" });
-    expect(screen.queryByRole("textbox", { name: "Reply text before quote 1" })).toBeNull();
+    await waitFor(() =>
+      expect(screen.queryByRole("textbox", { name: "Reply text before quote 1" })).toBeNull(),
+    );
 
     fireEvent.click(screen.getByRole("button", { name: "Edit queued message" }));
     expect(screen.getByRole("textbox", { name: "Reply text before quote 1" })).toHaveValue(
@@ -1244,14 +1254,14 @@ describe("side-chat interrupt", () => {
     expect(input).toHaveValue("/compact");
   });
 
-  it("queues a running side chat draft and steers the FIFO head on empty Enter", () => {
+  it("queues a running side chat draft and steers the FIFO head on empty Enter", async () => {
     writeAlwaysSteer(false);
     renderPane(<SideChatPane childId={childId} />);
     const input = screen.getByTestId("side-chat-input");
     fireEvent.change(input, { target: { value: "Wait for this turn" } });
     fireEvent.keyDown(input, { key: "Enter" });
     expect(send).not.toHaveBeenCalled();
-    expect(input).toHaveValue("");
+    await waitFor(() => expect(input).toHaveValue(""));
     expect(useChatStore.getState().queuedMessages).toEqual([
       expect.objectContaining({ conversationId: childId, text: "Wait for this turn" }),
     ]);
@@ -1384,23 +1394,21 @@ describe("unsent composer state survives the pane moving", () => {
   it("drops only its own draft once sent", async () => {
     // Idle, so the trailing button is Send rather than Interrupt.
     conversationRegistry.acquire(childId).setState({ sessionStatus: "idle" });
-    useChatStore
-      .getState()
-      .updateSideChatComposer("other-pane", (current) => ({ ...current, text: "keep me" }));
+    setSessionDraft("other-pane", { text: "keep me", files: [] });
     renderPane(<SideChatPane childId={childId} />);
     fireEvent.change(screen.getByTestId("side-chat-input"), { target: { value: "ask this" } });
+    expect(getSessionDraft(childId)?.text).toBe("ask this");
     fireEvent.click(screen.getByTestId("side-chat-send"));
 
-    await waitFor(() => expect(send).toHaveBeenCalledOnce());
-    expect(useChatStore.getState().sideChatComposers[childId]).toBeUndefined();
-    expect(screen.getByTestId("side-chat-input")).toHaveValue("");
-    expect(send).toHaveBeenCalledWith(
+    await waitFor(() => expect(screen.getByTestId("side-chat-input")).toHaveValue(""));
+    expect(getSessionDraft(childId)).toBeUndefined();
+    expect(send).toHaveBeenCalledExactlyOnceWith(
       "ask this",
       "agent_side",
       undefined,
       expect.objectContaining({ pinnedConversationId: childId }),
     );
-    expect(useChatStore.getState().sideChatComposers["other-pane"].text).toBe("keep me");
+    expect(getSessionDraft("other-pane")?.text).toBe("keep me");
   });
 });
 
@@ -1758,35 +1766,53 @@ it.each(["none", "text", "files", "quote", "rejected-file"] as const)(
   (edit) => {
     const entry = conversationRegistry.acquire(childId);
     const file = new File(["notes"], "notes.txt", { type: "text/plain" });
+    const replyDraft: StoredReplyDraft = {
+      version: 1,
+      quotes: [{ before: "", text: "Quoted passage" }],
+      text: "Retry",
+    };
     entry.setState({
       failedSendDraft: {
         conversationId: childId,
-        text: "> Quote\n\nRetry",
+        text: serializeReplyDraft(replyDraft),
+        replyDraft,
         files: edit === "rejected-file" ? [oversizedFile()] : [file],
         stableId: "stable",
       },
     });
     renderPane(<SideChatPane childId={childId} />);
-    expect(screen.getByTestId("side-chat-input")).toHaveValue("> Quote\n\nRetry");
+    expect(screen.getByTestId("side-chat-input")).toHaveValue("Retry");
+    expect(screen.getByTestId("composer-reply-quote")).toHaveTextContent("Quoted passage");
+    expect(getSessionDraft(childId)?.files).toEqual(edit === "rejected-file" ? [] : [file]);
     if (edit === "text")
       fireEvent.change(screen.getByTestId("side-chat-input"), { target: { value: "Edited" } });
     if (edit === "files")
       fireEvent.click(screen.getByRole("button", { name: /remove.*notes.txt/i }));
     if (edit === "quote") act(() => insertQuoteDraft(childId, "New quote", true));
-    act(() =>
-      entry.setState({
-        restoredSendDraft: { ...entry.getState().restoredSendDraft!, delivered: true },
-      }),
-    );
-    expect(screen.getByTestId("side-chat-input")).toHaveValue(
-      {
-        none: "",
-        text: "Edited",
-        files: "> Quote\n\nRetry",
-        quote: "",
-        "rejected-file": "",
-      }[edit],
-    );
+    const restored = entry.getState().restoredSendDraft;
+    expect(restored).toMatchObject({ stableId: "stable", delivered: false });
+    act(() => entry.setState({ restoredSendDraft: { ...restored!, delivered: true } }));
+
+    if (edit === "none" || edit === "rejected-file") {
+      expect(screen.getByTestId("side-chat-input")).toHaveValue("");
+      expect(screen.queryByTestId("composer-reply-quote")).toBeNull();
+      expect(getSessionDraft(childId)).toBeUndefined();
+    } else {
+      expect(screen.getByTestId("side-chat-input")).toHaveValue(
+        { text: "Edited", files: "Retry", quote: "" }[edit],
+      );
+      expect(
+        screen.getAllByTestId("composer-reply-quote").map((quote) => quote.textContent),
+      ).toEqual(edit === "quote" ? ["Quoted passage", "New quote"] : ["Quoted passage"]);
+      expect(getSessionDraft(childId)).toMatchObject({
+        text: {
+          text: "> Quoted passage\n\nEdited",
+          files: "> Quoted passage\n\nRetry",
+          quote: "> Quoted passage\n\nRetry\n\n> New quote",
+        }[edit],
+        files: edit === "files" ? [] : [file],
+      });
+    }
     expect(entry.getState().restoredSendDraft).toBeNull();
   },
 );

@@ -1,0 +1,17 @@
+{
+  "id": "check-tool-card-recorded-details",
+  "type": "scenario",
+  "title": "Verify generic tool details and native MCP receipt states",
+  "body": "Render empty, populated and privacy-withheld tool cards from synthetic fixtures. Confirm blank panels are absent, recorded details remain readable, and exact native MCP receipts produce their recorded error or cancellation state without interpreting ordinary tool output.",
+  "files": [
+    "web/src/components/blocks/ToolCard.tsx",
+    "web/src/components/blocks/ToolCard.test.ts",
+    "web/src/lib/renderItems.ts",
+    "web/src/lib/renderItems.test.ts"
+  ],
+  "command": [
+    "heavy-job", "--", "pnpm", "--dir", "web", "exec", "vitest", "run",
+    "src/components/blocks/ToolCard.test.ts", "src/lib/renderItems.test.ts"
+  ],
+  "links": ["tool-card-recorded-details"]
+}
