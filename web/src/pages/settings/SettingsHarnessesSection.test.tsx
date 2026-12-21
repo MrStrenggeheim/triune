@@ -471,14 +471,45 @@ describe("Harnesses grid", () => {
     expect(screen.getByRole("button", { name: "session-host" })).toBeInTheDocument();
   });
 
-  it.each([
-    ["offline", [ONLINE, { ...ONLINE, host_id: "linked", status: "offline" as const }]],
-    ["no longer listed", [ONLINE]],
-  ])("falls back to an online host if the linked host is %s", (_, linkedHosts) => {
-    hosts = linkedHosts;
-    renderHarnesses("claude-native", "?host=linked&tab=settings");
-    expect(startupCalls).toHaveBeenCalledWith("h1", "claude-native");
-    expect(startupCalls).not.toHaveBeenCalledWith("linked", "claude-native");
+  it.each(["offline", "unavailable"] as const)(
+    "holds the linked selection when the machine is %s until the user switches",
+    async (status) => {
+      hosts = [ONLINE];
+      if (status === "offline") {
+        hosts.push({ ...ONLINE, name: "Linked laptop", host_id: "linked", status });
+      }
+      const user = userEvent.setup();
+      renderHarnesses("claude-native", "?host=linked&tab=settings");
+      expect(screen.getByTestId("harness-no-host")).toHaveTextContent(status);
+      expect(startupCalls).not.toHaveBeenCalled();
+
+      await user.click(screen.getByTestId("harness-host-select"));
+      await user.click(screen.getByRole("menuitem", { name: ONLINE.name }));
+      expect(startupCalls).toHaveBeenCalledWith(ONLINE.host_id, "claude-native");
+      expect(screen.getByRole("link", { name: /Harnesses/ })).toHaveAttribute(
+        "href",
+        `/settings/harnesses?host=${ONLINE.host_id}`,
+      );
+    },
+  );
+
+  it("keeps the explicit grid machine through refresh and restores its harnesses when it returns", async () => {
+    const linked = { ...ONLINE, host_id: "linked", name: "Linked laptop" };
+    hosts = [ONLINE, linked];
+    const client = renderHarnesses(undefined, "?host=linked");
+    expect(card("claude-native")).toBeVisible();
+
+    hosts = [ONLINE, { ...linked, status: "offline" }];
+    await client.refetchQueries({ queryKey: ["hosts"] });
+    expect(await screen.findByTestId("harness-no-host")).toHaveTextContent("offline");
+    expect(screen.getByTestId("harness-host-select")).toHaveTextContent(linked.name);
+    expect(screen.getByTestId("harness-add")).toBeDisabled();
+    expect(screen.queryByTestId("harness-card-claude-native")).toBeNull();
+
+    hosts = [ONLINE, linked];
+    await client.refetchQueries({ queryKey: ["hosts"] });
+    expect(await screen.findByTestId("harness-card-claude-native")).toBeVisible();
+    expect(screen.getByTestId("harness-host-select")).toHaveTextContent(linked.name);
   });
 
   it("shows configured credentials and offers sign-in for a missing credential in Add", () => {

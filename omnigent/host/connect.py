@@ -19,6 +19,7 @@ import functools
 import json
 import logging
 import os
+import platform
 import re
 import subprocess
 import sys
@@ -5028,6 +5029,8 @@ class HostProcess:
             installation_id=_tel_install_id,
             capabilities=[*HOST_CAPABILITIES, *supported],
             connection_id=connection_id,
+            os=platform.system() or None,
+            arch=platform.machine() or None,
         )
         try:
             encoded_hello = encode_host_frame(hello)

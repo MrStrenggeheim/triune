@@ -16,6 +16,10 @@ export interface Host {
   name: string;
   owner: string;
   status: "online" | "offline";
+  last_seen_at?: string | null;
+  os?: string | null;
+  arch?: string | null;
+  version?: string | null;
   /**
    * Sandbox provider backing a server-managed host (e.g. "modal");
    * null for user-connected hosts. Optional because older servers
@@ -99,6 +103,54 @@ export function useHosts(options: UseHostsOptions = {}) {
     staleTime: refetchOnFocus ? 0 : 30_000,
     refetchOnWindowFocus: refetchOnFocus,
     refetchInterval: enabled ? 60_000 : false,
+  });
+}
+
+export function useRenameHost() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ hostId, name }: { hostId: string; name: string }) => {
+      const res = await authenticatedFetch(`/v1/hosts/${encodeURIComponent(hostId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      if (!res.ok) throw await apiErrorFromResponse(res);
+      return (await res.json()) as Pick<Host, "name">;
+    },
+    onSuccess: async ({ name }, { hostId }) => {
+      const filter = { queryKey: ["hosts"] };
+      await queryClient.cancelQueries(filter);
+      queryClient.setQueriesData<Host[]>(filter, (hosts) =>
+        hosts?.map((host) => (host.host_id === hostId ? { ...host, name } : host)),
+      );
+      void queryClient.invalidateQueries(filter);
+    },
+  });
+}
+
+export function useRemoveHost() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (hostId: string) => {
+      const res = await authenticatedFetch(`/v1/hosts/${encodeURIComponent(hostId)}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) throw await apiErrorFromResponse(res);
+    },
+    onSuccess: async (_, hostId) => {
+      const filter = { queryKey: ["hosts"] };
+      await queryClient.cancelQueries(filter);
+      queryClient.setQueriesData<Host[]>(filter, (hosts) =>
+        hosts?.filter((host) => host.host_id !== hostId),
+      );
+      void queryClient.invalidateQueries(filter);
+    },
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 409) {
+        void queryClient.invalidateQueries({ queryKey: ["hosts"] });
+      }
+    },
   });
 }
 

@@ -3995,6 +3995,182 @@
         "title": "HeartbeatEvent",
         "type": "object"
       },
+      "HostDetail": {
+        "properties": {
+          "arch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arch"
+          },
+          "configured_harnesses": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "enum": [
+                    true,
+                    false,
+                    "binary-missing",
+                    "needs-auth",
+                    "version-too-low",
+                    "probe-failed"
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Configured Harnesses"
+          },
+          "gateway_inference": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "boolean"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gateway Inference"
+          },
+          "harness_update": {
+            "title": "Harness Update",
+            "type": "boolean"
+          },
+          "host_id": {
+            "title": "Host Id",
+            "type": "string"
+          },
+          "interactive_shells": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interactive Shells"
+          },
+          "last_seen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen At"
+          },
+          "login_harnesses": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Login Harnesses",
+            "type": "array"
+          },
+          "managed_harnesses": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Managed Harnesses",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "os": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Os"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "runners": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Runners",
+            "type": "array"
+          },
+          "sandbox_provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sandbox Provider"
+          },
+          "status": {
+            "enum": [
+              "online",
+              "offline"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "vendor_installers": {
+            "title": "Vendor Installers",
+            "type": "boolean"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "host_id",
+          "name",
+          "owner",
+          "status",
+          "sandbox_provider",
+          "configured_harnesses",
+          "gateway_inference",
+          "interactive_shells",
+          "login_harnesses",
+          "managed_harnesses",
+          "vendor_installers",
+          "harness_update",
+          "runners"
+        ],
+        "title": "HostDetail",
+        "type": "object"
+      },
       "HostModelOptionsResponse": {
         "description": "Pre-launch model choices resolved by a host harness.\n\n`error` carries the host's reason for an empty catalog \u2014 a probe that\nfailed on the host is not a transport failure, so the request still\nsucceeds and the picker can say WHY it is empty instead of a generic\n\"Models unavailable\".",
         "properties": {
@@ -4030,6 +4206,173 @@
           "routable_models"
         ],
         "title": "HostModelOptionsResponse",
+        "type": "object"
+      },
+      "HostSummary": {
+        "properties": {
+          "arch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arch"
+          },
+          "configured_harnesses": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "enum": [
+                    true,
+                    false,
+                    "binary-missing",
+                    "needs-auth",
+                    "version-too-low",
+                    "probe-failed"
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Configured Harnesses"
+          },
+          "gateway_inference": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "boolean"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gateway Inference"
+          },
+          "harness_update": {
+            "title": "Harness Update",
+            "type": "boolean"
+          },
+          "host_id": {
+            "title": "Host Id",
+            "type": "string"
+          },
+          "interactive_shells": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interactive Shells"
+          },
+          "last_seen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen At"
+          },
+          "login_harnesses": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Login Harnesses",
+            "type": "array"
+          },
+          "managed_harnesses": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Managed Harnesses",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "os": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Os"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "sandbox_provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sandbox Provider"
+          },
+          "status": {
+            "enum": [
+              "online",
+              "offline"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "vendor_installers": {
+            "title": "Vendor Installers",
+            "type": "boolean"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "host_id",
+          "name",
+          "owner",
+          "status",
+          "sandbox_provider",
+          "configured_harnesses",
+          "gateway_inference",
+          "interactive_shells",
+          "login_harnesses",
+          "managed_harnesses",
+          "vendor_installers",
+          "harness_update"
+        ],
+        "title": "HostSummary",
         "type": "object"
       },
       "HostWorkspaceInput": {
@@ -5264,6 +5607,18 @@
             ],
             "title": "Role",
             "type": "string"
+          },
+          "settled_input_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Queue entry retired when this item was saved. Records queue settlement independently of native message authorship.",
+            "title": "Settled Input Id"
           },
           "source_call_id": {
             "anyOf": [
@@ -6975,6 +7330,22 @@
           "delta"
         ],
         "title": "ReasoningTextDeltaEvent",
+        "type": "object"
+      },
+      "RenameHostRequest": {
+        "properties": {
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "RenameHostRequest",
         "type": "object"
       },
       "ResetSessionModelOverrideRequest": {
@@ -15531,7 +15902,7 @@
     },
     "/v1/hosts": {
       "get": {
-        "description": "List all hosts owned by the authenticated user.\n\nReturns both online and offline hosts, with live runner\ninformation for online hosts.\n\n**Returns:** `{\"hosts\": [...]}` with host details \u2014 `host_id`, `name`, `owner`, `status`, `sandbox_provider`, `configured_harnesses`, and `gateway_inference` (`None` when no connected host has reported it to this replica).",
+        "description": "List online and offline hosts owned by the authenticated user.",
         "operationId": "list_hosts_v1_hosts_get",
         "responses": {
           "200": {
@@ -15540,8 +15911,7 @@
                 "schema": {
                   "additionalProperties": {
                     "items": {
-                      "additionalProperties": true,
-                      "type": "object"
+                      "$ref": "#/components/schemas/HostSummary"
                     },
                     "type": "array"
                   },
@@ -15560,6 +15930,52 @@
       }
     },
     "/v1/hosts/{host_id}": {
+      "delete": {
+        "description": "Remove an offline personal host registration and retain its conversations.",
+        "operationId": "remove_host_v1_hosts__host_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host_id",
+            "required": true,
+            "schema": {
+              "title": "Host Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Host belongs to another user or is a managed sandbox"
+          },
+          "404": {
+            "description": "Host not found"
+          },
+          "409": {
+            "description": "Host is online"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Host",
+        "tags": [
+          "hosts"
+        ]
+      },
       "get": {
         "description": "Get details for a single host.\n\n**Returns:** Host details dict \u2014 the `list_hosts` fields (including `gateway_inference`, `None` when unreported) plus `runners`.\n\n**Raises**\n\n- `HTTPException` \u2014 404 if the host does not exist.",
         "operationId": "get_host_v1_hosts__host_id__get",
@@ -15580,9 +15996,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Host V1 Hosts  Host Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/HostDetail"
                 }
               }
             },
@@ -15600,6 +16014,66 @@
           }
         },
         "summary": "Get Host",
+        "tags": [
+          "hosts"
+        ]
+      },
+      "patch": {
+        "description": "Rename an owned personal host without changing its local configuration.",
+        "operationId": "rename_host_v1_hosts__host_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host_id",
+            "required": true,
+            "schema": {
+              "title": "Host Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameHostRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Host belongs to another user or is a managed sandbox"
+          },
+          "404": {
+            "description": "Host not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rename Host",
         "tags": [
           "hosts"
         ]
@@ -16086,7 +16560,7 @@
     },
     "/v1/hosts/{host_id}/harnesses/{harness}/install": {
       "post": {
-        "description": "Install a missing, npm-installable harness CLI onto a host.\n\nBacks the Web UI's New Chat dialog \"Install\" action so a user can\ninstall a harness the connected host is missing without dropping to a\nterminal. Owner-scoped like the other host actions: only the host owner\nmay install onto it. Scoped to the UI-installable allowlist (claude,\ncodex, pi, opencode, qwen) \u2014 curl/brew and interactive-auth harnesses\nare refused. The whole route is gated behind\n`harness_install` in `OMNIGENT_FEATURES` (default off): when\ndisabled it returns 404 so the feature is invisible until opted in.\n\nConcurrent requests for the same (host, harness) coalesce onto one\nin-flight install so a double-click can't fire two global npm installs.\n\n**Returns:** `{\"object\": \"harness_install\", \"harness\": ..., \"configured_harnesses\": {...}, \"version\": str | None, \"gateway_inference\": {...} | None}` \u2014 the host's refreshed readiness map so the UI can flip the badge without a reconnect, plus its refreshed gateway-inference map (`None` when the host didn't report one).\n\n**Raises**\n\n- `HTTPException` \u2014 404 when the feature is disabled or the host is unknown, 400 when the harness is not UI-installable, 403 when the caller is not the host owner, 409 when the host is offline or its daemon is too old to install harnesses, 502 on a host-side install failure, 504 on host timeout.",
+        "description": "Install or update an allowlisted harness CLI on a host.\n\nBacks the Web UI's New Chat dialog \"Install\" action so a user can\ninstall a harness the connected host is missing without dropping to a\nterminal. Owner-scoped like the other host actions: only the host owner\nmay install onto it. The host resolves the installer from a built-in\nkey and never accepts a command from the client. The route is gated behind\n`harness_install` in `OMNIGENT_FEATURES` (default off): when\ndisabled it returns 404 so the feature is invisible until opted in.\n\nConcurrent requests for the same (host, harness) coalesce onto one\nin-flight install so a double-click can't fire two global npm installs.\n\n**Returns:** `{\"object\": \"harness_install\", \"harness\": ..., \"configured_harnesses\": {...}, \"version\": str | None, \"gateway_inference\": {...} | None}` \u2014 the host's refreshed readiness map so the UI can flip the badge without a reconnect, plus its refreshed gateway-inference map (`None` when the host didn't report one).\n\n**Raises**\n\n- `HTTPException` \u2014 404 when the feature is disabled or the host is unknown, 400 when the harness is not UI-installable, 403 when the caller is not the host owner, 409 when the host is offline or its daemon is too old to install harnesses, 502 on a host-side install failure, 504 on host timeout.",
         "operationId": "install_host_harness_v1_hosts__host_id__harnesses__harness__install_post",
         "parameters": [
           {
@@ -21581,7 +22055,6 @@
     },
     "/v1/sessions/{session_id}/resources/environments/{environment_id}/changes": {
       "get": {
-        "description": "List Git-backed session status or explicitly scoped captured agent history.",
         "operationId": "list_environment_filesystem_changes_v1_sessions__session_id__resources_environments__environment_id__changes_get",
         "parameters": [
           {
@@ -22442,6 +22915,7 @@
             "name": "q",
             "required": true,
             "schema": {
+              "maxLength": 4096,
               "minLength": 1,
               "pattern": ".*\\S.*",
               "title": "Q",
@@ -22493,6 +22967,56 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "case_sensitive",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Case Sensitive",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "whole_word",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Whole Word",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "regex",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Regex",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "use_ignore",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Use Ignore",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "show_hidden",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Show Hidden",
+              "type": "boolean"
             }
           }
         ],
@@ -22563,6 +23087,7 @@
             "name": "q",
             "required": true,
             "schema": {
+              "maxLength": 4096,
               "minLength": 1,
               "pattern": ".*\\S.*",
               "title": "Q",
@@ -22614,6 +23139,56 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "case_sensitive",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Case Sensitive",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "whole_word",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Whole Word",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "regex",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Regex",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "use_ignore",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Use Ignore",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "show_hidden",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Show Hidden",
+              "type": "boolean"
             }
           }
         ],

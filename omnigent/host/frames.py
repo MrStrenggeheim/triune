@@ -245,6 +245,9 @@ class HostHelloFrame:
         supported" without a version check.
     :param connection_id: Host-minted identifier for this socket, shared with
         server diagnostics. Absent from older hosts.
+    :param os: Operating system name, e.g. ``"Linux"`` or ``"Darwin"``.
+    :param arch: Machine architecture as reported by the host, e.g. ``"x86_64"``
+        or ``"arm64"``. Both platform fields are optional for older hosts.
     """
 
     version: str
@@ -258,6 +261,8 @@ class HostHelloFrame:
     installation_id: str | None = None
     capabilities: list[str] = field(default_factory=list)
     connection_id: str | None = None
+    os: str | None = None
+    arch: str | None = None
 
 
 @dataclass
@@ -1508,6 +1513,8 @@ def encode_host_frame(frame: HostFrame) -> str:
                 "installation_id": frame.installation_id,
                 "capabilities": list(frame.capabilities),
                 "connection_id": frame.connection_id,
+                "os": frame.os,
+                "arch": frame.arch,
             }
         )
     if isinstance(frame, HostConnectionErrorFrame):
@@ -2441,6 +2448,9 @@ def _decode_host_hello(msg: _JsonObject) -> HostHelloFrame:
     :param msg: Decoded frame object.
     :returns: Typed host hello frame.
     """
+    # Platform metadata is advisory and must not break registration.
+    os_name = msg.get("os")
+    arch = msg.get("arch")
     return HostHelloFrame(
         version=_required_str(msg, "version"),
         frame_protocol_version=_required_int(msg, "frame_protocol_version"),
@@ -2457,6 +2467,8 @@ def _decode_host_hello(msg: _JsonObject) -> HostHelloFrame:
         installation_id=_optional_nullable_str(msg, "installation_id"),
         capabilities=_optional_str_list(msg, "capabilities"),
         connection_id=_optional_nullable_str(msg, "connection_id"),
+        os=os_name if isinstance(os_name, str) and os_name else None,
+        arch=arch if isinstance(arch, str) and arch else None,
     )
 
 

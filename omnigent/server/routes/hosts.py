@@ -23,10 +23,11 @@ import logging
 import secrets
 import uuid
 import weakref
-from typing import Any, cast
+from datetime import UTC, datetime
+from typing import Annotated, Any, Literal, cast
 
-from fastapi import APIRouter, HTTPException, Query, Request, WebSocket
-from pydantic import BaseModel
+from fastapi import APIRouter, HTTPException, Query, Request, Response, WebSocket
+from pydantic import BaseModel, StringConstraints
 
 from omnigent.db.utils import now_epoch
 from omnigent.debug_logging import (
@@ -38,6 +39,7 @@ from omnigent.debug_logging import (
 from omnigent.entities import Conversation
 from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.harness_aliases import canonicalize_harness
+from omnigent.harness_availability import HarnessAvailability
 from omnigent.host.frames import (
     CAP_CLAUDE_LOGIN_TERMINAL,
     CAP_GUIDED_CLI_LOGIN,
@@ -71,7 +73,7 @@ from omnigent.onboarding.harness_install import (
 )
 from omnigent.runner.identity import token_bound_runner_id
 from omnigent.runtime.agent_cache import AgentCache
-from omnigent.server.auth import AuthProvider
+from omnigent.server.auth import RESERVED_USER_LOCAL, AuthProvider
 from omnigent.server.feature_flags import Feature, FeatureFlags, resolve_feature_flags
 from omnigent.server.host_registry import HostConnection, HostRegistry
 from omnigent.server.routes._auth_helpers import require_user
@@ -85,6 +87,7 @@ from omnigent.server.routes._workspace_validation import (
     _is_windows_absolute_path,
     restore_host_filesystem_url_path,
 )
+from omnigent.server.routes.sessions import announce_hosts_changed
 from omnigent.server.routes.workbench_terminals import relay_host_terminal
 from omnigent.server.schemas import SessionGitOptions
 from omnigent.server.workbench_terminal_service import request_host_terminal
@@ -93,6 +96,39 @@ from omnigent.stores.host_store import Host, HostStore, host_is_live
 from omnigent.stores.permission_store import PermissionStore
 
 _logger = logging.getLogger(__name__)
+
+
+class RenameHostRequest(BaseModel):
+    name: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=64, pattern=r"^[^\x00-\x1f\x7f]+$"
+        ),
+    ]
+
+
+class HostSummary(BaseModel):
+    host_id: str
+    name: str
+    owner: str
+    status: Literal["online", "offline"]
+    last_seen_at: datetime | None = None
+    version: str | None = None
+    os: str | None = None
+    arch: str | None = None
+    sandbox_provider: str | None
+    configured_harnesses: dict[str, HarnessAvailability] | None
+    gateway_inference: dict[str, bool] | None
+    interactive_shells: list[str] | None
+    login_harnesses: list[str]
+    managed_harnesses: list[str]
+    vendor_installers: bool
+    harness_update: bool
+
+
+class HostDetail(HostSummary):
+    runners: list[dict[str, Any]]
+
 
 # Managed `/hosts/{host_id}` requests are slice-keyed to the host-owning replica;
 # self-hosted servers are single-replica. The database CAS remains the fallback.
@@ -705,68 +741,37 @@ def create_hosts_router(
             "harness_update": CAP_HARNESS_UPDATE in capabilities,
         }
 
+    def host_fields(host: Host, *, now: int | None = None) -> dict[str, Any]:
+        # Liveness is cross-replica. Setup capabilities come from the local tunnel.
+        return {
+            "host_id": host.host_id,
+            "name": host.display_name or host.name,
+            "owner": host.user_id,
+            "status": "online" if host_is_live(host, now=now) else "offline",
+            "last_seen_at": datetime.fromtimestamp(host.updated_at, UTC)
+            if host.updated_at
+            else None,
+            "version": host.version,
+            "os": host.os,
+            "arch": host.arch,
+            "sandbox_provider": host.sandbox_provider,
+            "configured_harnesses": host.configured_harnesses,
+            "gateway_inference": host_registry.gateway_inference(host.host_id),
+            "interactive_shells": host_registry.interactive_shells(host.host_id),
+            **setup_capabilities(host, host_registry.get(host.host_id)),
+        }
+
     @router.get("/hosts")
-    async def list_hosts(request: Request) -> dict[str, list[dict[str, Any]]]:
-        """List all hosts owned by the authenticated user.
-
-        Returns both online and offline hosts, with live runner
-        information for online hosts.
-
-        :param request: The incoming request (for auth).
-        :returns: ``{"hosts": [...]}`` with host details — ``host_id``,
-            ``name``, ``owner``, ``status``, ``sandbox_provider``,
-            ``configured_harnesses``, and ``gateway_inference`` (``None`` when
-            no connected host has reported it to this replica).
-        """
-        # require_user: unauthenticated callers 401. user_id is None
-        # only when auth is disabled entirely — there the single-user
-        # server's hosts are owned by the reserved "local" user.
+    async def list_hosts(request: Request) -> dict[str, list[HostSummary]]:
+        """List online and offline hosts owned by the authenticated user."""
         user_id = require_user(request, auth_provider)
-        if user_id is None:
-            hosts = await asyncio.to_thread(host_store.list_hosts, "local")
-        else:
-            hosts = await asyncio.to_thread(host_store.list_hosts, user_id)
-
-        # One clock for the whole batch so every host is classified
-        # against a consistent "now" (host_is_live's documented idiom).
+        owner = RESERVED_USER_LOCAL if user_id is None else user_id
+        hosts = await asyncio.to_thread(host_store.list_hosts, owner)
         now = now_epoch()
-        result: list[dict[str, Any]] = []
-        for host in hosts:
-            # Status comes from the DB, not host_registry. The registry
-            # is per-replica; if a host is connected to replica B and
-            # this request lands on replica A, A's registry won't know
-            # about it. The hosts table is the cross-replica source of
-            # truth — written by the tunnel endpoint on the replica
-            # that owns the connection (upsert_on_connect / set_offline).
-            # A stored "online" is only trusted if the host was seen
-            # recently: a crashed host never runs set_offline and would
-            # otherwise show as online forever in the picker.
-            result.append(
-                {
-                    "host_id": host.host_id,
-                    "name": host.name,
-                    "owner": host.user_id,
-                    "status": "online" if host_is_live(host, now=now) else "offline",
-                    # Non-None marks a server-managed sandbox host (e.g.
-                    # "modal"). Clients use it to hide sandbox-backed
-                    # hosts from manual host pickers — they are launch
-                    # targets the server creates on demand, not
-                    # user-connectable machines.
-                    "sandbox_provider": host.sandbox_provider,
-                    "configured_harnesses": host.configured_harnesses,
-                    # Held in memory from the host's connect handshake, not the
-                    # hosts row. ``None`` means this replica has no report yet —
-                    # emitted as-is so a client can tell "unknown" from "not
-                    # gateway-backed".
-                    "gateway_inference": host_registry.gateway_inference(host.host_id),
-                    "interactive_shells": host_registry.interactive_shells(host.host_id),
-                    **setup_capabilities(host, host_registry.get(host.host_id)),
-                }
-            )
-        return {"hosts": result}
+        return {"hosts": [HostSummary(**host_fields(host, now=now)) for host in hosts]}
 
     @router.get("/hosts/{host_id}")
-    async def get_host(request: Request, host_id: str) -> dict[str, Any]:
+    async def get_host(request: Request, host_id: str) -> HostDetail:
         """Get details for a single host.
 
         :param request: The incoming request (for auth).
@@ -788,25 +793,46 @@ def create_hosts_router(
         if user_id is not None and host.user_id != user_id:
             raise HTTPException(status_code=403, detail="not your host")
 
-        # Status comes from the DB so the answer is consistent across
-        # replicas, gated on the liveness freshness window — see
-        # list_hosts above for the full rationale.
-        return {
-            "host_id": host.host_id,
-            "name": host.name,
-            "owner": host.user_id,
-            "status": "online" if host_is_live(host) else "offline",
-            # Same semantics as list_hosts: non-None marks a
-            # server-managed sandbox host (e.g. "modal").
-            "sandbox_provider": host.sandbox_provider,
-            "configured_harnesses": host.configured_harnesses,
-            # Same semantics as list_hosts: reported on connect and held in
-            # memory, so ``None`` is "no report on this replica yet".
-            "gateway_inference": host_registry.gateway_inference(host.host_id),
-            "interactive_shells": host_registry.interactive_shells(host.host_id),
-            **setup_capabilities(host, host_registry.get(host.host_id)),
-            "runners": [],
-        }
+        return HostDetail(**host_fields(host), runners=[])
+
+    @router.patch(
+        "/hosts/{host_id}",
+        responses={
+            401: {"description": "Authentication required"},
+            403: {"description": "Host belongs to another user or is a managed sandbox"},
+            404: {"description": "Host not found"},
+        },
+    )
+    async def rename_host(request: Request, host_id: str, body: RenameHostRequest) -> HostDetail:
+        """Rename an owned personal host without changing its local configuration."""
+        user_id = require_user(request, auth_provider)
+        owner = RESERVED_USER_LOCAL if user_id is None else user_id
+        host = await asyncio.to_thread(host_store.rename_personal_host, host_id, owner, body.name)
+        announce_hosts_changed(user_id)
+        return HostDetail(**host_fields(host), runners=[])
+
+    @router.delete(
+        "/hosts/{host_id}",
+        status_code=204,
+        response_class=Response,
+        responses={
+            401: {"description": "Authentication required"},
+            403: {"description": "Host belongs to another user or is a managed sandbox"},
+            404: {"description": "Host not found"},
+            409: {"description": "Host is online"},
+        },
+    )
+    async def remove_host(request: Request, host_id: str) -> None:
+        """Remove an offline personal host registration and retain its conversations."""
+        user_id = require_user(request, auth_provider)
+        owner = RESERVED_USER_LOCAL if user_id is None else user_id
+        await asyncio.to_thread(
+            host_store.remove_personal_host,
+            host_id,
+            owner,
+            is_connected=lambda: host_registry.get(host_id) is not None,
+        )
+        announce_hosts_changed(user_id)
 
     @router.get("/hosts/{host_id}/harnesses/{harness}/model-options")
     async def get_host_model_options(

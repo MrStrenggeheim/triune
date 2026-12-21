@@ -870,6 +870,8 @@ def test_hello_frame_round_trip() -> None:
         runners=["runner_token_aaa", "runner_token_bbb"],
         interactive_shells=["zsh", "bash"],
         connection_id="host-connection-1",
+        os="Darwin",
+        arch="arm64",
     )
     decoded = decode_host_frame(encode_host_frame(original))
     assert isinstance(decoded, HostHelloFrame)
@@ -879,13 +881,15 @@ def test_hello_frame_round_trip() -> None:
     assert decoded.runners == ["runner_token_aaa", "runner_token_bbb"]
     assert decoded.interactive_shells == ["zsh", "bash"]
     assert decoded.connection_id == "host-connection-1"
+    assert decoded.os == "Darwin"
+    assert decoded.arch == "arm64"
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-87f2e23ff70189"
 )
 def test_hello_frame_without_interactive_shells_is_backward_compatible() -> None:
-    """An older host hello leaves its shell inventory unknown."""
+    """An older host hello leaves its shell inventory and platform unknown."""
     decoded = decode_host_frame(
         json.dumps(
             {
@@ -902,6 +906,8 @@ def test_hello_frame_without_interactive_shells_is_backward_compatible() -> None
     # empty set (feature unsupported), not choke on the missing key.
     assert decoded.capabilities == []
     assert decoded.connection_id is None
+    assert decoded.os is None
+    assert decoded.arch is None
 
 
 @pytest.mark.skipif(
@@ -1292,13 +1298,7 @@ def test_hello_frame_legacy_payload_decodes_unknown_harnesses() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b3c282531e7406"
 )
 def test_hello_frame_non_dict_configured_harnesses_decodes_as_none() -> None:
-    """
-    Verify a malformed configured_harnesses value (not a JSON object)
-    decodes as None instead of raising.
-
-    The hello is the handshake frame — a peer sending a bad value for
-    this advisory field must not break the whole tunnel connection.
-    """
+    """Malformed advisory harness and platform metadata decode as unknown."""
     malformed = json.dumps(
         {
             "kind": "host.hello",
@@ -1307,11 +1307,15 @@ def test_hello_frame_non_dict_configured_harnesses_decodes_as_none() -> None:
             "name": "laptop",
             "runners": [],
             "configured_harnesses": ["claude-sdk"],
+            "os": ["Linux"],
+            "arch": 64,
         }
     )
     decoded = decode_host_frame(malformed)
     assert isinstance(decoded, HostHelloFrame)
     assert decoded.configured_harnesses is None
+    assert decoded.os is None
+    assert decoded.arch is None
 
 
 def test_launch_runner_frame_harness_round_trip() -> None:

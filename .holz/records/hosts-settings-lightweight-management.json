@@ -1,0 +1,24 @@
+{
+  "id": "hosts-settings-lightweight-management",
+  "type": "decision",
+  "title": "Keep host management lightweight in Settings",
+  "action": "adopt",
+  "status": "active",
+  "scope": "Settings → Hosts in desktop and phone layouts",
+  "body": "Place Hosts immediately above Harnesses. List the user's own non-sandbox machines with minimal labels and text. Use a status dot and screen-reader status label in the list and a visible status label in details. Show last seen for offline hosts. Let users open details, see system information, save a rename, and reach Harnesses for the selected machine. Show copyable local Update instructions from the version's icon action in details where applicable. Reuse the server-specific connection wizard for Add and surface the new host when it connects. Offer reconnection guidance for an offline host and require explicit confirmation before removing it.",
+  "exceptions": [
+    "Reconnect and update instructions guide the user on their own machine, without server-side remote operations."
+  ],
+  "createdAt": "2026-12-21",
+  "source": "Owner-approved December 21 Hosts scope for preview, based on 4ae05cf93.",
+  "files": [
+    "web/src/pages/SettingsPage.tsx",
+    "web/src/pages/settings/SettingsHostsSection.tsx",
+    "web/src/pages/settings/HostConnectionDialog.tsx",
+    "web/src/shell/settingsNav.tsx",
+    "web/src/shell/ConnectHostInstructions.tsx",
+    "feature-map/hosts.md"
+  ],
+  "links": ["render-hosts-settings", "harness-gallery-and-new-session-controls"],
+  "check": {"kind": "scenario", "id": "render-hosts-settings"}
+}

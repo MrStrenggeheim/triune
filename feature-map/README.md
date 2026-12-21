@@ -164,6 +164,7 @@ user-visible behavior. It then uses exactly these four H2 sections in order:
   defaults, invocation overrides, related settings surfaces, and the boundary
   between explicit cloud save/import, the shared-preference foundation, and
   deferred automatic following.
+- [Hosts in Settings](./hosts.md) covers listing, connecting, renaming, and removing owned machines.
 - [Login and host authentication](./login-and-host-auth.md) covers
   `triune login`, host daemon credentials, Databricks auth modes, and embedded
   authentication for project writes.

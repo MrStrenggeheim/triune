@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Integration tests for the host REST API endpoints."""
 
 from __future__ import annotations
@@ -7,6 +8,7 @@ import contextlib
 import os
 import time
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from asgiref.testing import ApplicationCommunicator
@@ -18,8 +20,10 @@ from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.host.frames import (
     HARNESS_NOT_CONFIGURED_ERROR_CODE,
     WORKSPACE_MISSING_ERROR_CODE,
+    HostConnectionErrorFrame,
     HostHelloFrame,
     HostLaunchRunnerResultFrame,
+    decode_host_frame,
     encode_host_frame,
 )
 from omnigent.server.auth import LEVEL_OWNER
@@ -175,6 +179,105 @@ async def test_list_hosts_empty(
         resp = await client.get("/v1/hosts")
     assert resp.status_code == 200
     assert resp.json()["hosts"] == []
+
+
+async def test_personal_host_rename_survives_reconnect_and_preserves_last_seen(
+    host_api_app: tuple[FastAPI, HostRegistry, HostStore, SqlAlchemyConversationStore],
+) -> None:
+    app, registry, store, _ = host_api_app
+    original = store.upsert_on_connect(_HOST_ID, "test-laptop", "local")
+    store.set_offline(_HOST_ID)
+    path = f"/v1/hosts/{_HOST_ID}"
+    async with (
+        asyncio.timeout(budget(10.0)),
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        before = (await client.get(path)).json()
+        assert before["last_seen_at"].endswith("Z")
+        assert before["version"] is before["os"] is before["arch"] is None
+        for invalid in ("", "  ", "x" * 65, "two\nlines", 42):
+            assert (await client.patch(path, json={"name": invalid})).status_code == 422
+
+        response = await client.patch(path, json={"name": "  Work laptop  "})
+        assert response.status_code == 200
+        assert response.json()["name"] == "Work laptop"
+        assert response.json()["last_seen_at"] == before["last_seen_at"]
+        assert response.json()["status"] == "offline"
+
+        comm = ApplicationCommunicator(app, _websocket_scope(f"{path}/tunnel"))
+        await comm.send_input({"type": "websocket.connect"})
+        assert (await comm.receive_output(timeout=budget(1.0)))["type"] == "websocket.accept"
+        await comm.send_input(
+            {
+                "type": "websocket.receive",
+                "text": encode_host_frame(
+                    HostHelloFrame(
+                        version="0.1.0-test",
+                        frame_protocol_version=1,
+                        name=original.name,
+                        os="Linux",
+                        arch="arm64",
+                    )
+                ),
+            }
+        )
+        async with asyncio.timeout(budget(2.0)):
+            while registry.get(_HOST_ID) is None:
+                await asyncio.sleep(0.01)
+        await comm.send_input({"type": "websocket.disconnect", "code": 1000})
+        await comm.wait(timeout=budget(2.0))
+
+        detail = (await client.get(path)).json()
+        summary = (await client.get("/v1/hosts")).json()["hosts"][0]
+        assert detail == {**summary, "runners": []}
+        assert detail["name"] == "Work laptop"
+        assert detail["status"] == "offline"
+        assert (detail["version"], detail["os"], detail["arch"]) == (
+            "0.1.0-test",
+            "Linux",
+            "arm64",
+        )
+        saved = store.get_host(_HOST_ID)
+        assert saved is not None and saved.name == original.name
+
+
+async def test_personal_host_remove_wins_against_pending_hello(
+    host_api_app: tuple[FastAPI, HostRegistry, HostStore, SqlAlchemyConversationStore],
+) -> None:
+    app, registry, store, conversations = host_api_app
+    store.upsert_on_connect(_HOST_ID, "test-laptop", "local")
+    conversation = conversations.create_conversation()
+    conversations.set_host_id(conversation.id, _HOST_ID, workspace="/tmp")
+    path = f"/v1/hosts/{_HOST_ID}"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        assert (await client.delete(path)).status_code == 409
+        store.set_offline(_HOST_ID)
+
+        comm = ApplicationCommunicator(app, _websocket_scope(f"{path}/tunnel"))
+        await comm.send_input({"type": "websocket.connect"})
+        assert (await comm.receive_output(timeout=budget(1.0)))["type"] == "websocket.accept"
+        response = await client.delete(path)
+        assert (response.status_code, response.content) == (204, b"")
+        assert (await client.get(path)).status_code == 404
+        assert (await client.get("/v1/hosts")).json() == {"hosts": []}
+        assert (await client.delete(path)).status_code == 404
+
+        await comm.send_input({"type": "websocket.receive", "text": _make_hello()})
+        reply = await comm.receive_output(timeout=budget(2.0))
+        failure = decode_host_frame(reply["text"])
+        assert isinstance(failure, HostConnectionErrorFrame) and not failure.retryable
+        assert (await comm.receive_output(timeout=budget(1.0)))["type"] == "websocket.close"
+        await comm.wait(timeout=budget(1.0))
+
+    assert registry.get(_HOST_ID) is None and store.get_host(_HOST_ID) is None
+    detached = conversations.get_conversation(conversation.id)
+    assert detached is not None and detached.host_id is None
+
+    new_id = uuid4().hex
+    added = await asyncio.wait_for(_connect_host(app, registry, host_id=new_id), budget(2.0))
+    assert store.get_host(new_id) is not None
+    await added.send_input({"type": "websocket.disconnect", "code": 1000})
+    await added.wait(timeout=budget(2.0))
 
 
 async def test_list_hosts_returns_connected_host(
@@ -909,6 +1012,44 @@ def multi_user_app(
         prefix="/v1",
     )
     return app, registry, host_store, conv_store
+
+
+@pytest.mark.parametrize("method", ["PATCH", "DELETE"])
+async def test_host_management_requires_personal_host_ownership(
+    multi_user_app: tuple[FastAPI, HostRegistry, HostStore, SqlAlchemyConversationStore],
+    method: str,
+) -> None:
+    app, _, store, _ = multi_user_app
+    owner = "alice@test.com"
+    store.upsert_on_connect(_HOST_ID, "test-laptop", owner)
+    store.set_offline(_HOST_ID)
+    managed_id = uuid4().hex
+    store.reserve_sandbox_host(host_id=managed_id, name="sandbox", user_id=owner, provider="modal")
+
+    @app.exception_handler(OmnigentError)
+    async def handle_error(request: Request, exc: OmnigentError) -> JSONResponse:
+        return JSONResponse(status_code=exc.http_status, content={"detail": exc.message})
+
+    payload = {"name": "New name"} if method == "PATCH" else None
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        for user, host_id, status in (
+            (None, _HOST_ID, 401),
+            ("bob@test.com", _HOST_ID, 403),
+            (owner, managed_id, 403),
+            (owner, uuid4().hex, 404),
+        ):
+            response = await client.request(
+                method,
+                f"/v1/hosts/{host_id}",
+                headers={"x-test-user": user} if user is not None else {},
+                json=payload,
+            )
+            assert response.status_code == status, response.text
+
+    personal = store.get_host(_HOST_ID)
+    assert personal is not None and personal.display_name is None
+    managed = store.get_host(managed_id)
+    assert managed is not None and managed.display_name is None
 
 
 async def test_list_hosts_filters_by_owner(

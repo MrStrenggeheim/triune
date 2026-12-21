@@ -288,6 +288,7 @@ import {
   writeBackgroundSessionTitlesEnabled,
 } from "@/lib/backgroundSessionTitlesPreferences";
 import { SettingsHarnessesSection } from "./settings/SettingsHarnessesSection";
+import { SettingsHostsSection } from "./settings/SettingsHostsSection";
 import { SettingsCustomAgentsSection } from "./settings/SettingsCustomAgentsSection";
 
 // Admin-only management surfaces, rendered as the Members / Policies settings
@@ -355,6 +356,7 @@ export function SettingsPage() {
       >
         {section === "appearance" && <AppearanceSection />}
         {section === "general" && <GeneralSection />}
+        {section === "hosts" && <SettingsHostsSection />}
         {section === "harnesses" && <SettingsHarnessesSection />}
         {section === "custom-agents" && <SettingsCustomAgentsSection />}
         {section === "git" && <GitSection />}

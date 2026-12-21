@@ -9,6 +9,7 @@ import errno
 import json
 import logging
 import os
+import platform
 import subprocess
 import sys
 import threading
@@ -3430,16 +3431,12 @@ async def test_capability_probe_failure_does_not_block_registration(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f5beb88bfd6e98"
 )
-async def test_hello_advertises_installed_version() -> None:
-    """The ``host.hello`` frame reports the omnigent version, not a placeholder.
-
-    A hard-coded placeholder would make every host look like the same
-    stale build in the server's version popover. The hello must carry the
-    shared resolved version this host is actually running.
-    """
+async def test_hello_advertises_installed_version(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The first frame reports the running version and platform."""
     from omnigent.version import VERSION
 
     host = _make_host_process()
+    monkeypatch.setattr(host, "_start_capability_discovery", lambda: None)
     tunnel = _FakeTunnel()
 
     with pytest.raises(ConnectionError, match="test disconnect"):
@@ -3448,6 +3445,8 @@ async def test_hello_advertises_installed_version() -> None:
     hello = decode_host_frame(tunnel.sent[0])
     assert isinstance(hello, HostHelloFrame)
     assert hello.version == VERSION
+    assert hello.os == (platform.system() or None)
+    assert hello.arch == (platform.machine() or None)
     # Guard against the old hard-coded literal creeping back.
     assert hello.version != "0.1.0"
 

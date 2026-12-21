@@ -1,8 +1,5 @@
-"""Tests for the hosts.name VARCHAR(64) migration (t1a2b3c4d5e6).
-
-Verifies that after upgrade the column is VARCHAR(64) and NOT NULL, and
-that downgrade restores it to VARCHAR(256).
-"""
+# Modified for Triune.
+"""Tests for the hosts.name VARCHAR(64) migration (t1a2b3c4d5e6)."""
 
 from __future__ import annotations
 
@@ -24,26 +21,26 @@ from omnigent.db.utils import (
 
 @pytest.fixture
 def db_engine(tmp_path: Path) -> Iterator[Engine]:
-    """Fresh SQLite database with the full migration chain applied (including t1a2b3c4d5e6)."""
-    db_path = tmp_path / "test.db"
-    uri = f"sqlite:///{db_path}"
-    engine = get_or_create_engine(uri)
+    """SQLite database at the revision that narrowed the host name."""
+    uri = f"sqlite:///{tmp_path / 'test.db'}"
+    command.upgrade(_build_alembic_config(uri), "t1a2b3c4d5e6")
+    engine = sa.create_engine(uri)
     try:
         yield engine
     finally:
-        clear_engine_cache()
+        engine.dispose()
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fc53b4c6321449"
 )
 def test_hosts_name_column_is_varchar64(db_engine: Engine) -> None:
-    """After upgrade, hosts.name must be VARCHAR(64) and NOT NULL."""
+    """At the named revision, hosts.name must be VARCHAR(64) and NOT NULL."""
     cols = sa.inspect(db_engine).get_columns("hosts")
     name_cols = [c for c in cols if c["name"] == "name"]
     assert len(name_cols) == 1, "Expected exactly one 'name' column on hosts"
     col = name_cols[0]
-    assert not col["nullable"], "hosts.name must be NOT NULL after the migration"
+    assert not col["nullable"]
     col_type = col["type"]
     assert isinstance(col_type, sa.String), (
         f"hosts.name must be a String type; got {type(col_type)}"

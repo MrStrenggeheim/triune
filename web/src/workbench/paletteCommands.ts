@@ -19,6 +19,7 @@ export interface CommandPaletteFileTarget {
 const settingsKeywords: Record<string, string[]> = {
   appearance: ["theme", "color", "density", "font"],
   general: ["defaults", "model", "agent", "preferences"],
+  hosts: ["machines", "computers", "reconnect"],
   harnesses: ["agents", "models", "machines", "hosts", "plugins"],
   "custom-agents": ["agents", "install", "create agent"],
   integrations: ["integrations", "connections", "credentials", "providers"],

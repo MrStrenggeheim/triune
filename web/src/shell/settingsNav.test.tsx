@@ -6,7 +6,7 @@
 // on a plain tap (no onNavClick) so mobile lands back on the conversation list
 // instead of the homepage. Section links still close it.
 
-import { cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { SettingsIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
@@ -49,11 +49,11 @@ vi.mock("@/hooks/useIsAdmin", () => ({
 
 import { SettingsDirectory, settingsNavGroups, useSettingsRoute } from "./settingsNav";
 
-function renderBody(opts: { onNavClick?: () => void } = {}) {
+function renderBody(opts: { onNavClick?: () => void; path?: string } = {}) {
   const onNavClick = opts.onNavClick ?? vi.fn();
   render(
     <TooltipProvider>
-      <MemoryRouter initialEntries={["/settings/appearance"]}>
+      <MemoryRouter initialEntries={[opts.path ?? "/settings/appearance"]}>
         <SettingsDirectory onNavClick={onNavClick} />
       </MemoryRouter>
     </TooltipProvider>,
@@ -81,9 +81,10 @@ describe("settingsNavGroups", () => {
       label: "General",
       icon: SettingsIcon,
     });
-    expect(general?.items.slice(0, 3).map((item) => item.id)).toEqual([
+    expect(general?.items.slice(0, 4).map((item) => item.id)).toEqual([
       "general",
       "appearance",
+      "hosts",
       "harnesses",
     ]);
   });
@@ -332,6 +333,43 @@ describe("SettingsDirectory", () => {
 });
 
 describe("useSettingsRoute", () => {
+  it.each(["host & laptop / %2F?#é", "settings"])(
+    "decodes an embedded host detail route once for %s",
+    (hostId) => {
+      expect(routeHook(`/ml/omnigent-embed/settings/hosts/${encodeURIComponent(hostId)}`)).toEqual({
+        inSettings: true,
+        section: "hosts",
+        hostId,
+      });
+    },
+  );
+
+  it.each(["/settings/hosts", "/settings/hosts/%E0%A4%A"])(
+    "shows the Hosts list for %s",
+    (path) => {
+      expect(routeHook(path)).toEqual({ inSettings: true, section: "hosts" });
+    },
+  );
+
+  it.each([false, true])(
+    "places Hosts directly before Harnesses and selects Hosts on a deep link (custom agents: %s)",
+    (customAgentsEnabled) => {
+      mocks.customAgentsEnabled = customAgentsEnabled;
+      mocks.agentInstall = customAgentsEnabled;
+      renderBody({ path: "/settings/hosts/laptop" });
+      const hostsLink = screen.getByRole("link", { name: "Hosts" });
+      const harnessesLink = screen.getByRole("link", { name: "Harnesses" });
+      const section = screen.getByRole("region", {
+        name: customAgentsEnabled ? "Customize" : "General",
+      });
+      const links = within(section).getAllByRole("link");
+      expect(links).toContain(hostsLink);
+      expect(links[links.indexOf(hostsLink) + 1]).toBe(harnessesLink);
+      expect(hostsLink).toHaveAttribute("aria-current", "page");
+      expect(hostsLink).toHaveAttribute("href", "/settings/hosts");
+    },
+  );
+
   // TRIUNE-FULL-AUDIT-d0b2cc156eab66
   it.skip("treats /settings/members and /settings/policies as in-settings sections on an accounts deploy", () => {
     // The core of the fix: Members / Policies now live UNDER /settings, so the
@@ -512,7 +550,7 @@ describe("custom agent settings availability", () => {
     ]);
     expect(
       groups.find((group) => group.title === "Customize")?.items.map((item) => item.id),
-    ).toEqual(["harnesses", "custom-agents"]);
+    ).toEqual(["hosts", "harnesses", "custom-agents"]);
     expect(
       groups.flatMap((group) => group.items).filter((item) => item.id === "harnesses"),
     ).toHaveLength(1);

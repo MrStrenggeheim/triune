@@ -85,7 +85,7 @@ from omnigent.server.host_registry import (
     RunnerExitReports,
 )
 from omnigent.server.tunnel_handshake import receive_tunnel_hello
-from omnigent.stores.host_store import HostStore
+from omnigent.stores.host_store import HostRegistrationRemovedError, HostStore
 
 _logger = logging.getLogger(__name__)
 
@@ -383,6 +383,9 @@ def create_host_tunnel_router(
                 allow_host_id_reown=allow_host_id_reown,
                 configured_harnesses=frame.configured_harnesses,
                 managed_token=managed_token,
+                version=frame.version[:64] or None,
+                os=frame.os[:64] if frame.os else None,
+                arch=frame.arch[:64] if frame.arch else None,
             )
             host_persisted = True
             if persisted_host.account_generation is not None:
@@ -578,6 +581,10 @@ def create_host_tunnel_router(
                             "on_host_disconnect callback failed for %s",
                             host_id,
                         )
+        except HostRegistrationRemovedError:
+            error = "This host was removed. Run `triune host reset-id` before reconnecting."
+            await _send_connection_error(ws, stage=stage, error=error)
+            await ws.close(code=4005, reason=error)
         except Exception as exc:
             disconnect_error = exc
             _logger.exception(

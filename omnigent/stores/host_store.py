@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Persistent store for host registrations.
 
@@ -58,6 +59,10 @@ class _HostOwnershipError(IntegrityError):
     """An ownership refusal, not a retryable insert conflict."""
 
 
+class HostRegistrationRemovedError(ValueError):
+    """The owner removed this personal host and retired its ID."""
+
+
 @dataclass
 class Host:
     """
@@ -65,7 +70,8 @@ class Host:
 
     :param host_id: Stable identifier from the host's local
         ``~/.omnigent/config.yaml``, e.g. ``"host_a1b2c3d4..."``.
-    :param name: Human-readable name, e.g. ``"corey-laptop"``.
+    :param name: Daemon-reported name used to match host identity rotations.
+    :param display_name: Optional name assigned by the owner on this server.
     :param user_id: User ID from the Databricks auth Bearer token,
         e.g. ``"corey.zumar@databricks.com"``.
     :param status: ``"online"`` or ``"offline"``.
@@ -86,8 +92,8 @@ class Host:
     :param terminating_sandbox_id: Provider-assigned id detached from the
         active generation and awaiting provider termination. A newly launched
         generation may coexist in ``sandbox_id`` while this cleanup retries.
-    :param deleted_at: Logical deletion timestamp. A managed host with pending
-        provider cleanup keeps an internal tombstone row until cleanup succeeds.
+    :param deleted_at: Logical deletion timestamp for retired personal IDs and
+        managed hosts awaiting provider cleanup.
     :param configured_harnesses: Per-harness readiness reported in the
         host's last ``host.hello`` frame, e.g.
         ``{"claude-sdk": True, "codex": False}``. ``None`` when the
@@ -107,6 +113,10 @@ class Host:
     terminating_sandbox_id: str | None = None
     deleted_at: int | None = None
     account_generation: str | None = None
+    display_name: str | None = None
+    version: str | None = None
+    os: str | None = None
+    arch: str | None = None
 
 
 ManagedSandboxScanCursor = tuple[str, int, str]
@@ -171,7 +181,7 @@ def _row_to_host(row: SqlHost) -> Host:
     """
     return Host(
         host_id=row.host_id,
-        name=row.name,
+        name=row.name or "",
         user_id=row.user_id,
         status=decode_host_status(row.status),
         created_at=row.created_at,
@@ -182,6 +192,10 @@ def _row_to_host(row: SqlHost) -> Host:
         deleted_at=row.deleted_at,
         account_generation=row.account_generation,
         configured_harnesses=_parse_configured_harnesses(row.configured_harnesses),
+        display_name=row.display_name,
+        version=row.version,
+        os=row.os,
+        arch=row.arch,
     )
 
 
@@ -201,10 +215,14 @@ def hash_host_launch_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def delete_host_in_session(session: Session, row: SqlHost) -> Host:
-    """Delete an already locked host while retaining pending provider cleanup."""
+def delete_host_in_session(
+    session: Session, row: SqlHost, *, retain_personal_id: bool = False
+) -> Host:
+    """Detach sessions and keep the row if cleanup or identity retirement needs it."""
     host_id = row.host_id
     deleted = _row_to_host(row)
+    if row.name is None:
+        return deleted
     session.execute(
         update(SqlConversationMetadata)
         .where(
@@ -213,8 +231,9 @@ def delete_host_in_session(session: Session, row: SqlHost) -> Host:
         )
         .values(host_id=None)
     )
-    if row.sandbox_provider is None or (
-        row.sandbox_id is None and row.terminating_sandbox_id is None
+    if not retain_personal_id and (
+        row.sandbox_provider is None
+        or (row.sandbox_id is None and row.terminating_sandbox_id is None)
     ):
         session.execute(
             sql_delete(SqlHost).where(
@@ -227,6 +246,14 @@ def delete_host_in_session(session: Session, row: SqlHost) -> Host:
     row.token_expires_at = None
     row.status = encode_host_status("offline")
     row.deleted_at = row.deleted_at or now_epoch()
+    if retain_personal_id:
+        # A retired ID has no active owner, even if the account is later migrated.
+        row.user_id = ""
+        row.account_generation = None
+        row.name = None
+        row.display_name = None
+        row.configured_harnesses = None
+        row.version = row.os = row.arch = None
     return _row_to_host(row)
 
 
@@ -272,6 +299,9 @@ class HostStore:
         allow_host_id_reown: bool = False,
         configured_harnesses: dict[str, HarnessAvailability] | None = None,
         managed_token: str | None = None,
+        version: str | None = None,
+        os: str | None = None,
+        arch: str | None = None,
     ) -> Host:
         """
         Register or update a host on WebSocket connect.
@@ -314,9 +344,11 @@ class HostStore:
         :param managed_token: Raw launch token for a managed host. When set,
             registration atomically revalidates the current credential instead
             of performing the external-host upsert path.
+        :param version: Host software version reported in hello.
+        :param os: Operating system reported in hello.
+        :param arch: Architecture reported in hello.
         :returns: The upserted :class:`Host`.
         """
-        now = now_epoch()
         harnesses_json = (
             json.dumps(configured_harnesses) if configured_harnesses is not None else None
         )
@@ -324,6 +356,7 @@ class HostStore:
         def write(session: Session) -> Host:
             generation = require_active_account(session, user_id)
             if managed_token is not None:
+                now = now_epoch()
                 result = cast(
                     CursorResult[tuple[object]],
                     session.execute(
@@ -343,6 +376,9 @@ class HostStore:
                             status=encode_host_status("online"),
                             updated_at=now,
                             configured_harnesses=harnesses_json,
+                            version=version,
+                            os=os,
+                            arch=arch,
                         )
                     ),
                 )
@@ -356,6 +392,8 @@ class HostStore:
             # Read after any pending disconnect so the ORM restores online status.
             row = session.get(SqlHost, (current_workspace_id(), host_id), with_for_update=True)
             if row is not None:
+                if row.name is None:
+                    raise HostRegistrationRemovedError("this host registration was removed")
                 if row.deleted_at is not None:
                     raise ValueError("host has been deleted")
                 # W2-class boundary: a different user must not claim another
@@ -369,12 +407,17 @@ class HostStore:
                     )
                 # Known host_id (same user_id, or reown opted in): update
                 # user_id/name in case they changed, then refresh status and timestamp.
+                if row.user_id != user_id:
+                    row.display_name = None
                 row.user_id = user_id
                 row.account_generation = generation
                 row.name = name
                 row.status = encode_host_status("online")
-                row.updated_at = now
+                row.updated_at = now_epoch()
                 row.configured_harnesses = harnesses_json
+                row.version = version
+                row.os = os
+                row.arch = arch
                 return _row_to_host(row)
 
             # host_id is new — check whether (workspace_id, user_id, name)
@@ -389,20 +432,25 @@ class HostStore:
                     name=name,
                     user_id=user_id,
                     generation=generation,
-                    now=now,
                     configured_harnesses_json=harnesses_json,
+                    version=version,
+                    os=os,
+                    arch=arch,
                 )
                 if reowned is not None:
                     return reowned
 
             existing_by_name = session.execute(
-                select(SqlHost).where(
+                select(SqlHost)
+                .where(
                     SqlHost.workspace_id == current_workspace_id(),
                     SqlHost.user_id == user_id,
                     SqlHost.name == name,
                     SqlHost.deleted_at.is_(None),
                 )
+                .with_for_update()
             ).scalar_one_or_none()
+            now = now_epoch()
             if existing_by_name is not None:
                 # Same (user_id, name), different host_id: identity rotation.
                 # host_id is now part of the PK, so we can't UPDATE it via the
@@ -414,6 +462,9 @@ class HostStore:
                     host_id,
                     now,
                     harnesses_json,
+                    version=version,
+                    os=os,
+                    arch=arch,
                 )
                 return _row_to_host(row)
 
@@ -427,6 +478,9 @@ class HostStore:
                 created_at=now,
                 updated_at=now,
                 configured_harnesses=harnesses_json,
+                version=version,
+                os=os,
+                arch=arch,
             )
             session.add(row)
             return _row_to_host(row)
@@ -447,6 +501,10 @@ class HostStore:
         new_host_id: str,
         now: int,
         harnesses_json: str | None,
+        *,
+        version: str | None,
+        os: str | None,
+        arch: str | None,
     ) -> SqlHost:
         """Replace a host row's host_id while repointing its conversations.
 
@@ -475,6 +533,7 @@ class HostStore:
         user_id = row.user_id
         generation = row.account_generation
         name = row.name
+        display_name = row.display_name
         token_hash = row.token_hash
         token_expires_at = row.token_expires_at
         sandbox_provider = row.sandbox_provider
@@ -515,6 +574,7 @@ class HostStore:
             host_id=new_host_id,
             user_id=user_id,
             name=name,
+            display_name=display_name,
             status=encode_host_status("online"),
             created_at=created_at,
             updated_at=now,
@@ -524,6 +584,9 @@ class HostStore:
             sandbox_id=sandbox_id,
             terminating_sandbox_id=terminating_sandbox_id,
             configured_harnesses=harnesses_json,
+            version=version,
+            os=os,
+            arch=arch,
         )
         session.add(new_row)
         session.flush()
@@ -549,8 +612,10 @@ class HostStore:
         name: str,
         user_id: str,
         generation: str | None,
-        now: int,
         configured_harnesses_json: str | None = None,
+        version: str | None,
+        os: str | None,
+        arch: str | None,
     ) -> Host | None:
         """Re-own an existing host_id row under a new ``(user_id, name)``.
 
@@ -579,15 +644,19 @@ class HostStore:
             *host_id* (caller falls through to a normal insert).
         """
         existing = session.execute(
-            select(SqlHost).where(
-                SqlHost.workspace_id == current_workspace_id(),
-                SqlHost.host_id == host_id,
-                SqlHost.deleted_at.is_(None),
-            )
+            select(SqlHost)
+            .where(SqlHost.workspace_id == current_workspace_id(), SqlHost.host_id == host_id)
+            .with_for_update()
         ).scalar_one_or_none()
         if existing is None:
             return None
+        if existing.name is None:
+            raise HostRegistrationRemovedError("this host registration was removed")
+        if existing.deleted_at is not None:
+            raise ValueError("host has been deleted")
         created_at = existing.created_at
+        display_name = existing.display_name if existing.user_id == user_id else None
+        now = now_epoch()
         session.execute(
             update(SqlHost)
             .where(
@@ -599,9 +668,13 @@ class HostStore:
                 user_id=user_id,
                 account_generation=generation,
                 name=name,
+                display_name=display_name,
                 status=encode_host_status("online"),
                 updated_at=now,
                 configured_harnesses=configured_harnesses_json,
+                version=version,
+                os=os,
+                arch=arch,
             )
         )
         return Host(
@@ -615,6 +688,10 @@ class HostStore:
             sandbox_provider=existing.sandbox_provider,
             sandbox_id=existing.sandbox_id,
             configured_harnesses=_parse_configured_harnesses(configured_harnesses_json),
+            display_name=display_name,
+            version=version,
+            os=os,
+            arch=arch,
         )
 
     def set_offline(self, host_id: str, *, cancelled: Callable[[], bool] | None = None) -> None:
@@ -1344,6 +1421,41 @@ class HostStore:
             return delete_host_in_session(session, row)
 
         return run_write_transaction(self._lifecycle_session, "delete_host", write)
+
+    @staticmethod
+    def _lock_personal_host(session: Session, host_id: str, user_id: str) -> SqlHost:
+        require_active_account(session, user_id)
+        row = session.get(SqlHost, (current_workspace_id(), host_id), with_for_update=True)
+        if row is None or row.deleted_at is not None:
+            raise OmnigentError("host not found", code=ErrorCode.NOT_FOUND)
+        if row.user_id != user_id:
+            raise OmnigentError("not your host", code=ErrorCode.FORBIDDEN)
+        if row.sandbox_provider is not None:
+            raise OmnigentError("cannot manage a sandbox host here", code=ErrorCode.FORBIDDEN)
+        return row
+
+    def rename_personal_host(self, host_id: str, user_id: str, name: str) -> Host:
+        """Set the owner's display name without changing the daemon identity or liveness."""
+
+        def write(session: Session) -> Host:
+            row = self._lock_personal_host(session, host_id, user_id)
+            row.display_name = name
+            return _row_to_host(row)
+
+        return run_write_transaction(self._session_immediate, "rename_personal_host", write)
+
+    def remove_personal_host(
+        self, host_id: str, user_id: str, *, is_connected: Callable[[], bool]
+    ) -> None:
+        """Retire an offline personal host ID, ordered with reconnect under the row lock."""
+
+        def write(session: Session) -> None:
+            row = self._lock_personal_host(session, host_id, user_id)
+            if host_is_live(_row_to_host(row)) or is_connected():
+                raise OmnigentError("host is online", code=ErrorCode.CONFLICT)
+            delete_host_in_session(session, row, retain_personal_id=True)
+
+        run_write_transaction(self._lifecycle_session, "remove_personal_host", write)
 
     def detach_stale_managed_sandbox(
         self,

@@ -1,0 +1,21 @@
+{
+  "id": "render-hosts-settings",
+  "type": "scenario",
+  "title": "Manage synthetic hosts in Settings",
+  "body": "Use a matching built SPA and synthetic hosts in desktop light and touch phone dark Chromium. Open Settings → Hosts immediately above Harnesses and reload the deep link. Check that the host list is compact and scrolls without horizontal overflow. Open details, check status, last seen and system information, copy the local update command, then recover from a failed rename and verify the saved name after reload. Follow the selected host's Harnesses link. Open Add, verify the connection instructions identify the current server, and detect a newly connected host. Open Reconnect for an offline host. Cancel removal, recover from a failed removal, then explicitly confirm it and check the resulting list. A stale Harnesses link to the removed machine shows the machine is unavailable.",
+  "files": [
+    "web/src/pages/SettingsPage.tsx",
+    "web/src/pages/settings/SettingsHostsSection.tsx",
+    "web/src/pages/settings/HostConnectionDialog.tsx",
+    "web/src/pages/settings/SettingsHarnessesSection.tsx",
+    "web/src/shell/settingsNav.tsx",
+    "web/src/shell/ConnectHostInstructions.tsx",
+    "tests/browser_ui/chat/test_hosts_settings.py"
+  ],
+  "command": [
+    "heavy-job", "--", ".venv/bin/python", "-m", "pytest", "-q",
+    "tests/browser_ui/chat/test_hosts_settings.py", "--browser", "chromium",
+    "--browser-ui-skip-build", "--output", "artifacts/hosts-dec21/browser"
+  ],
+  "links": ["hosts-settings-lightweight-management"]
+}

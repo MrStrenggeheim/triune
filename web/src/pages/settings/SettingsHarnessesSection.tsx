@@ -159,6 +159,16 @@ function harnessEntries(catalog?: ServerHarnessCatalog): HarnessEntry[] {
   });
 }
 
+export function useHarnessGalleryEntries() {
+  const catalog = useQuery({
+    queryKey: ["harness-labels"],
+    queryFn: fetchHarnessCatalog,
+    staleTime: 30_000,
+  });
+  const entries = useMemo(() => harnessEntries(catalog.data), [catalog.data]);
+  return { entries, catalog };
+}
+
 function hostHarnessKey(hostId: string, harness: string): string {
   return `${hostId}:${harness}`;
 }
@@ -166,7 +176,7 @@ function hostHarnessKey(hostId: string, harness: string): string {
 /**
  * Settings → Harnesses: the harness grid at /settings/harnesses, or one
  * harness's details at /settings/harnesses/<harness>. An unknown slug shows the
- * grid. Host selection lives here so it survives grid ↔ details navigation.
+ * grid. Explicit machine selections are carried in the URL.
  */
 export const SettingsHarnessesSection = () => {
   const { harness } = useSettingsRoute();
@@ -174,19 +184,13 @@ export const SettingsHarnessesSection = () => {
   const queryClient = useQueryClient();
   const hostQuery = useHosts({ refetchOnFocus: true });
   const hosts = hostQuery.data;
-  const catalog = useQuery({
-    queryKey: ["harness-labels"],
-    queryFn: fetchHarnessCatalog,
-    staleTime: 30_000,
-  });
-  const entries = useMemo(() => harnessEntries(catalog.data), [catalog.data]);
-  const [searchParams] = useSearchParams();
+  const { entries, catalog } = useHarnessGalleryEntries();
+  const [searchParams, setSearchParams] = useSearchParams();
   const requestedHostId = searchParams.get("host");
-  const [selectedHostId, setSelectedHostId] = useState<string | null>(requestedHostId);
-  // The Back link drops `?host`, so only a new deep link replaces the pick.
-  useEffect(() => {
-    if (requestedHostId !== null) setSelectedHostId(requestedHostId);
-  }, [requestedHostId]);
+  const harnessesPath =
+    requestedHostId === null
+      ? "/settings/harnesses"
+      : `/settings/harnesses?host=${encodeURIComponent(requestedHostId)}`;
   const [credentialKinds, setCredentialKinds] = useState<Record<string, HarnessCredentialKind>>({});
 
   // Gate the "Set up" affordance on the install feature, matching New Chat: with
@@ -203,12 +207,10 @@ export const SettingsHarnessesSection = () => {
       ),
     [hosts],
   );
-  const onlineHosts = useMemo(
-    () => sortedHosts.filter((h) => h.status === "online"),
-    [sortedHosts],
+  const machine = sortedHosts.find((host) =>
+    requestedHostId === null ? host.status === "online" : host.host_id === requestedHostId,
   );
-  const selectedHost =
-    onlineHosts.find((h) => h.host_id === selectedHostId) ?? onlineHosts[0] ?? null;
+  const selectedHost = machine?.status === "online" ? machine : null;
   const installing = useInstallingHarnesses(selectedHost?.host_id ?? "");
   const defaults = useHarnessDefaults(selectedHost);
 
@@ -262,18 +264,40 @@ export const SettingsHarnessesSection = () => {
   const detail = entries.find(
     (entry) => entry.harness === harness || encodeURIComponent(entry.harness) === harness,
   );
-  const machineSelector = (
-    <HostSelect hosts={sortedHosts} selected={selectedHost} onSelect={setSelectedHostId} />
+  const machineSelector = sortedHosts.length > 0 && (
+    <HostSelect
+      hosts={sortedHosts}
+      selected={machine ?? null}
+      onSelect={(hostId) => {
+        const nextParams = new URLSearchParams(searchParams);
+        nextParams.set("host", hostId);
+        setSearchParams(nextParams, { replace: true });
+      }}
+    />
+  );
+  let noHostMessage: string | undefined;
+  if (hostQuery.isError) {
+    noHostMessage = "Couldn’t load machines.";
+  } else if (requestedHostId !== null) {
+    noHostMessage = machine ? "This machine is offline." : "This machine is unavailable.";
+  }
+  const noHostNotice = hostQuery.isPending ? (
+    <ContentSkeleton label="Loading machines…" rows={2} />
+  ) : (
+    <NoHostNotice message={noHostMessage} />
   );
 
   return (
     <div className="@container">
       {detail?.harness.startsWith("acp:") ? (
         <>
-          <BackButton label="Harnesses" to="/settings/harnesses" />
+          <BackButton label="Harnesses" to={harnessesPath} />
           <h1 className="settings-page-title mb-6 text-2xl font-semibold wrap-anywhere">
             {detail.name}
           </h1>
+          {requestedHostId !== null && machineSelector && (
+            <div className="mb-6">{machineSelector}</div>
+          )}
           {selectedHost ? (
             <AcpHarnessSettings
               harness={detail.harness}
@@ -282,7 +306,7 @@ export const SettingsHarnessesSection = () => {
               configured={selectedHost.configured_harnesses?.[detail.harness] === true}
             />
           ) : (
-            <NoHostNotice />
+            noHostNotice
           )}
         </>
       ) : detail ? (
@@ -290,7 +314,11 @@ export const SettingsHarnessesSection = () => {
           key={detail.harness}
           entry={detail}
           host={selectedHost}
-          machineSelector={machineSelector}
+          machineSelector={
+            ((canSetup && selectedHost) || requestedHostId !== null) && machineSelector
+          }
+          harnessesPath={harnessesPath}
+          noHostNotice={noHostNotice}
           canSetup={canSetup}
           installing={installing.has(detail.harness)}
           credentialKind={
@@ -358,10 +386,8 @@ export const SettingsHarnessesSection = () => {
               </Button>
             </p>
           )}
-          {hostQuery.isPending ? (
-            <ContentSkeleton label="Loading machines…" rows={2} />
-          ) : !selectedHost ? (
-            !hostQuery.isError && <NoHostNotice />
+          {!selectedHost ? (
+            !hostQuery.isError && noHostNotice
           ) : configured.length === 0 ? (
             catalog.isPending ? (
               <ContentSkeleton label="Loading harnesses…" rows={2} />
@@ -406,10 +432,14 @@ export const SettingsHarnessesSection = () => {
   );
 };
 
-function NoHostNotice() {
+function NoHostNotice({
+  message = "Connect an online host to see which harnesses are installed and to set them up.",
+}: {
+  message?: string;
+}) {
   return (
     <p className="text-ui text-muted-foreground" data-testid="harness-no-host">
-      Connect an online host to see which harnesses are installed and to set them up.
+      {message}
     </p>
   );
 }
@@ -442,7 +472,6 @@ function HostSelect({
   onSelect: (hostId: string) => void;
 }) {
   const labelId = useId();
-  if (hosts.length === 0) return null;
   return (
     <div className="flex min-w-0 items-center gap-2">
       <span id={labelId} className="text-ui text-muted-foreground">
@@ -932,6 +961,8 @@ function HarnessDetail({
   entry,
   host,
   machineSelector,
+  harnessesPath,
+  noHostNotice,
   canSetup,
   installing,
   credentialKind,
@@ -940,6 +971,8 @@ function HarnessDetail({
   entry: HarnessEntry;
   host: Host | null;
   machineSelector: ReactNode;
+  harnessesPath: string;
+  noHostNotice: ReactNode;
   canSetup: boolean;
   installing: boolean;
   credentialKind?: HarnessCredentialKind;
@@ -960,7 +993,7 @@ function HarnessDetail({
       : { label: "Signed in", description: "Uses the harness's own login on this host" };
   const header = (
     <>
-      <BackButton label="Harnesses" to="/settings/harnesses" />
+      <BackButton label="Harnesses" to={harnessesPath} />
       <div className="flex items-start justify-between gap-4">
         <div className="flex min-w-0 items-center gap-3">
           <HarnessIcon entry={entry} />
@@ -991,7 +1024,7 @@ function HarnessDetail({
           </Button>
         )}
       </div>
-      {host && canSetup && <div className="mt-6">{machineSelector}</div>}
+      {machineSelector && <div className="mt-6">{machineSelector}</div>}
     </>
   );
   const credentialCard =
@@ -1046,7 +1079,7 @@ function HarnessDetail({
       {header}
       <div className="mt-6 flex flex-col gap-6">
         {!host ? (
-          <NoHostNotice />
+          noHostNotice
         ) : status.ready ? (
           <>
             <DefaultModelSettings harness={entry.harness} hostId={host.host_id} />

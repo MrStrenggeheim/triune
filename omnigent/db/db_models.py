@@ -1375,9 +1375,8 @@ class SqlHost(OmnigentBase):
         active host generation and awaiting successful provider termination.
         A fresh generation may be registered in ``sandbox_id`` while this
         cleanup remains pending.
-    :param deleted_at: Logical deletion timestamp for a managed host whose
-        provider sandbox cleanup is still pending. The row is physically
-        removed after every recorded sandbox id terminates successfully.
+    :param deleted_at: Logical deletion timestamp for a retired personal host or
+        a managed host awaiting provider cleanup.
     :param configured_harnesses: JSON-encoded per-harness readiness map
         reported in the host's last ``host.hello`` frame, e.g.
         ``'{"claude-sdk": true, "codex": false}'``. ``NULL`` when the
@@ -1402,7 +1401,13 @@ class SqlHost(OmnigentBase):
     # matches session_permissions.user_id and every other user-identity column
     # in this schema.
     user_id: Mapped[str] = mapped_column(String(128), nullable=False)
-    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    # A removed personal host retains its ID but releases its daemon name.
+    name: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Owner-facing label, separate from the daemon name used for ID rotation.
+    display_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    os: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    arch: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # Enum stored as a stable int code (see omnigent.db.enum_codecs
     # HOST_STATUS: online=1, offline=2).
     status: Mapped[int] = mapped_column(SmallInteger)
@@ -1421,6 +1426,10 @@ class SqlHost(OmnigentBase):
         CheckConstraint(
             "status IN (1, 2)",
             name="ck_hosts_status",
+        ),
+        CheckConstraint(
+            "name IS NOT NULL OR (deleted_at IS NOT NULL AND sandbox_provider IS NULL)",
+            name="ck_hosts_name_or_removed_personal",
         ),
         # (workspace_id, user_id, name) was the old PK; keep it unique so the
         # upsert-on-connect logic (look up by user_id+name to detect host_id

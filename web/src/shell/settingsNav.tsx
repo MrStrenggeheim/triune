@@ -6,6 +6,7 @@ import {
   DownloadIcon,
   GitBranchIcon,
   KeyboardIcon,
+  MonitorIcon,
   PaletteIcon,
   PlugIcon,
   SettingsIcon,
@@ -28,6 +29,7 @@ import { SidebarServerPicker } from "./SidebarServerPicker";
 
 export type SettingsSectionId =
   | "appearance"
+  | "hosts"
   | "harnesses"
   | "custom-agents"
   | "general"
@@ -46,6 +48,7 @@ export type SettingsSectionId =
 
 const SECTION_IDS: readonly SettingsSectionId[] = [
   "appearance",
+  "hosts",
   "harnesses",
   "custom-agents",
   "general",
@@ -90,11 +93,10 @@ export function settingsNavGroups(
   integrationsEnabled = false,
   customAgentsEnabled = false,
 ): SettingsNavGroup[] {
-  const harnesses: SettingsNavItem = {
-    id: "harnesses",
-    label: "Harnesses",
-    icon: VectorSquareIcon,
-  };
+  const machineSettings: SettingsNavItem[] = [
+    { id: "hosts", label: "Hosts", icon: MonitorIcon },
+    { id: "harnesses", label: "Harnesses", icon: VectorSquareIcon },
+  ];
   const general: SettingsNavItem[] = [
     { id: "general", label: "General", icon: SettingsIcon },
     { id: "appearance", label: "Appearance", icon: PaletteIcon },
@@ -103,7 +105,7 @@ export function settingsNavGroups(
     { id: "shortcuts", label: "Keyboard shortcuts", icon: KeyboardIcon, hideOnMobile: true },
     { id: "import", label: "Import sessions", icon: DownloadIcon },
   ];
-  if (!customAgentsEnabled) general.splice(2, 0, harnesses);
+  if (!customAgentsEnabled) general.splice(2, 0, ...machineSettings);
   // Provider credentials and MCP accounts have separate settings pages.
   if (integrationsEnabled) {
     general.splice(2, 0, {
@@ -116,7 +118,7 @@ export function settingsNavGroups(
   if (customAgentsEnabled) {
     groups.push({
       title: "Customize",
-      items: [harnesses, { id: "custom-agents", label: "Custom agents", icon: BotIcon }],
+      items: [...machineSettings, { id: "custom-agents", label: "Custom agents", icon: BotIcon }],
     });
   }
   // Keep shell-specific settings directly after the cross-platform preferences.
@@ -153,20 +155,25 @@ export function settingsNavGroups(
  * sidebar body swap; `section` drives the content. Bare `/settings` (no
  * section segment) and unknown sections default to General. Basename-agnostic
  * — matches the `settings` segment wherever it lands, same approach as the
- * sidebar's top-level nav detection. `harness` is the third segment of
- * /settings/harnesses/<harness> (the harness details page), when present.
+ * sidebar's top-level nav detection. Detail routes expose the corresponding
+ * `harness`, `hostId`, or `agentId`.
  */
 export function useSettingsRoute(): {
   inSettings: boolean;
   section: SettingsSectionId;
   harness?: string;
+  hostId?: string;
   agentId?: string;
 } {
   const info = useServerInfo();
   const defaultSection: SettingsSectionId = "general";
 
   const segments = useLocation().pathname.split("/").filter(Boolean);
-  const idx = segments.lastIndexOf("settings");
+  // The host ID itself may be "settings".
+  const idx =
+    segments.at(-3) === "settings" && segments.at(-2) === "hosts"
+      ? segments.length - 3
+      : segments.lastIndexOf("settings");
   if (idx === -1) return { inSettings: false, section: defaultSection };
   // Keep existing OAuth callbacks and bookmarked MCP settings links working.
   const next = segments[idx + 1] === "mcp" ? "connectors" : segments[idx + 1];
@@ -181,16 +188,20 @@ export function useSettingsRoute(): {
     !(singleUser && (next === "members" || next === "sharing")) &&
     !(next === "custom-agents" && !customAgentsSettingsEnabled(info));
   const section = isValidSection ? (next as SettingsSectionId) : defaultSection;
-  const harness = section === "harnesses" ? segments[idx + 2] : undefined;
-  if (section === "custom-agents" && segments[idx + 2]) {
+  const detail = segments[idx + 2];
+  if (section === "harnesses" && detail) return { inSettings: true, section, harness: detail };
+  if ((section === "hosts" || section === "custom-agents") && detail) {
     try {
-      return { inSettings: true, section, agentId: decodeURIComponent(segments[idx + 2]) };
+      const id = decodeURIComponent(detail);
+      return section === "hosts"
+        ? { inSettings: true, section, hostId: id }
+        : { inSettings: true, section, agentId: id };
     } catch {
       // Malformed escapes in a bookmarked URL should not crash Settings.
       return { inSettings: true, section };
     }
   }
-  return harness ? { inSettings: true, section, harness } : { inSettings: true, section };
+  return { inSettings: true, section };
 }
 
 /** Use the same capabilities and identity gates for both navigation surfaces. */

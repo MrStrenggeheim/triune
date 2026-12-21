@@ -28,6 +28,7 @@ it("opens existing settings and automation workflows only when invoked", () => {
   for (const section of [
     "account",
     "appearance",
+    "hosts",
     "harnesses",
     "custom-agents",
     "integrations",
@@ -62,6 +63,7 @@ it("uses the settings capability, identity, platform and mobile gates", () => {
   });
   const ids = commands.map((command) => command.id);
   expect(ids).toContain("settings:appearance");
+  expect(filterSearchActions(commands, "machines")[0]?.id).toBe("settings:hosts");
   expect(ids).toContain("settings:harnesses");
   expect(ids).toContain("settings:connectors");
   for (const hidden of [

@@ -14,6 +14,15 @@ import { getCliServerUrl } from "@/lib/host";
 import { quoteShellArgument } from "@/lib/shell";
 import { CliCommandBlock } from "./CliCommandBlock";
 
+export function ConnectMachineCommand({ serverUrl }: { serverUrl: string }) {
+  return (
+    <CliCommandBlock
+      command={`triune host --server ${quoteShellArgument(serverUrl)}`}
+      testIdPrefix="connect-host"
+    />
+  );
+}
+
 export function ConnectHostInstructions({
   serverUrl,
   label,
@@ -39,10 +48,7 @@ export function ConnectHostInstructions({
             </TabsTrigger>
           </TabsList>
           <TabsContent value="local">
-            <CliCommandBlock
-              command={`triune host --server ${quotedServerUrl}`}
-              testIdPrefix="connect-host"
-            />
+            <ConnectMachineCommand serverUrl={serverUrl} />
           </TabsContent>
           <TabsContent value="lakebox" className="flex flex-col gap-1.5">
             <CliCommandBlock
@@ -56,10 +62,7 @@ export function ConnectHostInstructions({
           </TabsContent>
         </Tabs>
       ) : (
-        <CliCommandBlock
-          command={`triune host --server ${quotedServerUrl}`}
-          testIdPrefix="connect-host"
-        />
+        <ConnectMachineCommand serverUrl={serverUrl} />
       )}
     </div>
   );
