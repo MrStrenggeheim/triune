@@ -3,6 +3,7 @@ import { ContentSkeleton } from "@/components/ui/loading";
 import { toast } from "@/lib/notifications";
 import { useEffect, useState } from "react";
 import { ConnectorIcon } from "@/components/ConnectorIcon";
+import { ConnectorAccessEditor } from "@/components/ConnectorAccessEditor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -96,9 +97,17 @@ function ServiceConnection({
               : "Not connected"}
         </span>
       </div>
-      <p className="text-xs wrap-anywhere text-muted-foreground">
-        Available tools: {service.tools.join(", ")}
-      </p>
+      {!service.access && (
+        <p className="text-xs wrap-anywhere text-muted-foreground">
+          Available tools: {service.tools.join(", ")}
+        </p>
+      )}
+      {service.auth === "oauth" && service.connected && service.expires_at != null && (
+        <p className="text-xs text-muted-foreground">
+          {service.renewable ? "Renews automatically on use." : "Reconnect when the token expires."}{" "}
+          Token expiry · {new Date(service.expires_at * 1000).toLocaleString()}
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
         {service.auth === "bearer" && (
           <Button size="sm" variant="outline" disabled={busy} onClick={() => setEditing(!editing)}>
@@ -196,6 +205,14 @@ function ServiceConnection({
           </Button>
         </form>
       )}
+      {service.connected && service.access && (
+        <ConnectorAccessEditor
+          key={service.grant_id}
+          service={service}
+          access={service.access}
+          onChanged={onChanged}
+        />
+      )}
     </div>
   );
 }
@@ -263,6 +280,7 @@ export function McpRegistryPicker({
         {services.map((service) => {
           const selected = attached.includes(service.id);
           const tokenNeeded = service.auth === "bearer" && !service.connected;
+          const needsAccess = service.access?.tools.length === 0;
           const conflict = reservedNames?.includes(service.id);
           return (
             <li key={service.id} className="px-3 py-1.5">
@@ -285,23 +303,35 @@ export function McpRegistryPicker({
                           ? "Authorizing…"
                           : service.auth === "none"
                             ? "No sign-in required"
-                            : service.connected
-                              ? "Connected"
-                              : tokenNeeded
-                                ? "Connect your account in settings"
-                                : "Needs sign-in"}
+                            : needsAccess
+                              ? "Choose tool access"
+                              : service.connected
+                                ? "Connected"
+                                : tokenNeeded
+                                  ? "Connect your account in settings"
+                                  : "Needs sign-in"}
                     </span>
                   </span>
                 </span>
                 <Switch
                   aria-label={service.title}
                   checked={selected}
-                  disabled={busy || authorizing !== null || conflict || (tokenNeeded && !selected)}
+                  disabled={
+                    busy ||
+                    authorizing !== null ||
+                    conflict ||
+                    ((tokenNeeded || needsAccess) && !selected)
+                  }
                   onCheckedChange={(next) =>
                     next ? void enable(service) : onToggle(service.id, false)
                   }
                 />
               </label>
+              {needsAccess && (
+                <a className="text-xs underline" href={withBasePath("/settings/connectors")}>
+                  Manage access in Connectors
+                </a>
+              )}
               {selected && !service.connected && !tokenNeeded && (
                 <Button
                   size="sm"

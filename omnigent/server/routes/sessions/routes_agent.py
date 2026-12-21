@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Agent sub-resource routes: get/update session agent, MCP proxy."""
 
 from __future__ import annotations
@@ -542,6 +543,7 @@ def register_agent_routes(
                             request,
                             spec,
                             user_id,
+                            conv,
                         )
                         tools = data.get("result", {}).get("tools", [])
                         return _mcp_ok_response(rpc_id, {**data["result"], "tools": tools + extra})

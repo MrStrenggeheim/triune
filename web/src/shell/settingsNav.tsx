@@ -93,19 +93,21 @@ export function settingsNavGroups(
   integrationsEnabled = false,
   customAgentsEnabled = false,
 ): SettingsNavGroup[] {
-  const machineSettings: SettingsNavItem[] = [
+  const customize: SettingsNavItem[] = [
     { id: "hosts", label: "Hosts", icon: MonitorIcon },
     { id: "harnesses", label: "Harnesses", icon: VectorSquareIcon },
+    { id: "connectors", label: "Connectors", icon: PlugIcon },
   ];
+  if (customAgentsEnabled) {
+    customize.push({ id: "custom-agents", label: "Custom agents", icon: BotIcon });
+  }
   const general: SettingsNavItem[] = [
     { id: "general", label: "General", icon: SettingsIcon },
     { id: "appearance", label: "Appearance", icon: PaletteIcon },
-    { id: "connectors", label: "Connectors", icon: PlugIcon },
     { id: "git", label: "Git", icon: GitBranchIcon },
     { id: "shortcuts", label: "Keyboard shortcuts", icon: KeyboardIcon, hideOnMobile: true },
     { id: "import", label: "Import sessions", icon: DownloadIcon },
   ];
-  if (!customAgentsEnabled) general.splice(2, 0, ...machineSettings);
   // Provider credentials and MCP accounts have separate settings pages.
   if (integrationsEnabled) {
     general.splice(2, 0, {
@@ -114,13 +116,10 @@ export function settingsNavGroups(
       icon: BlocksIcon,
     });
   }
-  const groups: SettingsNavGroup[] = [{ title: "General", items: general }];
-  if (customAgentsEnabled) {
-    groups.push({
-      title: "Customize",
-      items: [...machineSettings, { id: "custom-agents", label: "Custom agents", icon: BotIcon }],
-    });
-  }
+  const groups: SettingsNavGroup[] = [
+    { title: "General", items: general },
+    { title: "Customize", items: customize },
+  ];
   // Keep shell-specific settings directly after the cross-platform preferences.
   if (isDesktop) {
     groups.push({

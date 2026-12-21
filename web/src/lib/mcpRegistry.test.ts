@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { authorizeRegistryService, type RegistryService } from "./mcpRegistry";
 
@@ -33,12 +34,12 @@ it.skip("waits for the server callback, honors a base path, and isolates the ope
   const result = authorizeRegistryService(service, new AbortController().signal);
   expect(popup.opener).toBeNull();
   expect(popup.location.href).toContain(
-    "/omni/v1/connections/mcp-tracker/connect?return_to=%2Fomni%2Fsettings%2Fmcp",
+    "/omni/v1/connections/mcp-tracker/connect?return_to=%2Fomni%2Fsettings%2Fconnectors",
   );
   popup.location.href = "https://provider.example/authorize?mcp-tracker=connected";
   await vi.advanceTimersByTimeAsync(500);
   expect(popup.close).not.toHaveBeenCalled();
-  popup.location.href = `${window.location.origin}/omni/settings/mcp?mcp-tracker=connected`;
+  popup.location.href = `${window.location.origin}/omni/settings/connectors?mcp-tracker=connected`;
   await vi.advanceTimersByTimeAsync(500);
   await expect(result).resolves.toBeUndefined();
   expect(popup.close).toHaveBeenCalledOnce();
@@ -48,7 +49,7 @@ it.skip("waits for the server callback, honors a base path, and isolates the ope
 it("reports the server's OAuth rejection", async () => {
   const result = authorizeRegistryService(service, new AbortController().signal);
   const assertion = expect(result).rejects.toThrow("Sign-in failed");
-  popup.location.href = `${window.location.origin}/settings/mcp?mcp-tracker=error`;
+  popup.location.href = `${window.location.origin}/settings/connectors?mcp-tracker=error`;
   await vi.advanceTimersByTimeAsync(500);
   await assertion;
 });

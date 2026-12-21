@@ -4,10 +4,10 @@
   "status": "active",
   "action": "adopt",
   "title": "Manage official and custom MCP connectors in Settings",
-  "scope": "Triune preview, Settings connector catalog and management",
-  "body": "Give the connector catalog and management a dedicated Settings page. Include official and custom MCP servers in the first preview. Show connector icons alongside their names.",
+  "scope": "Triune Settings on desktop and mobile, Customize navigation and connector management",
+  "body": "Group Hosts, Harnesses, Connectors and Custom agents under Customize in this order on every new server.\nKeep Customize visible when the server does not offer custom agents.\nGive the connector catalog and management a dedicated Settings page.\nInclude official and custom MCP servers in the first preview.\nShow connector icons alongside their names.\nLet users choose access during setup through a common MCP interface.",
   "exceptions": ["Composio and other non-MCP integration providers are outside this preview."],
-  "source": "Owner requested the MCP-only preview and connector icons on 2026-12-20. The icon request follows preview 07903a7c5.",
+  "source": "Owner requested the MCP-only preview and connector icons on 2026-12-20 following 07903a7c5.\nOwner specified Customize order, fresh server defaults and access choices at setup on 2026-12-21 against 17aa27da6.",
   "createdAt": "2026-12-20",
   "files": ["web/src/pages/settings/SettingsConnectorsSection.tsx", "web/src/shell/settingsNav.tsx", "web/src/components/ConnectorIcon.tsx", "web/src/components/McpRegistry.tsx"]
 }

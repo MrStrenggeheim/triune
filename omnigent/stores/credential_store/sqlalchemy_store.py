@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Provider-agnostic per-user integration credential store.
 
 Backs every "Connect …" integration (GitHub App today, MCP connectors later):
@@ -198,6 +199,7 @@ class CredentialStore:
         secret: dict[str, Any],
         metadata: dict[str, Any] | None = None,
         account_id: str = "",
+        expected_grant: str | None = None,
     ) -> bool:
         """Persist a refreshed secret (and optional metadata) for an existing row.
 
@@ -216,12 +218,21 @@ class CredentialStore:
 
         def write(session: Session) -> bool:
             require_active_account(session, user_id)
-            row = session.get(SqlConnection, (workspace_id, user_id, provider, account_id))
+            row = session.get(
+                SqlConnection, (workspace_id, user_id, provider, account_id), with_for_update=True
+            )
             if row is None:
+                return False
+            current = _safe_json_obj(row.metadata_json) or {}
+            if expected_grant is not None and current.get("grant_id") != expected_grant:
                 return False
             row.secret_enc = secret_enc
             if metadata_json is not None:
-                row.metadata_json = metadata_json
+                row.metadata_json = (
+                    json.dumps({**current, **(metadata or {})})
+                    if expected_grant is not None
+                    else metadata_json
+                )
             row.updated_at = updated_at
             return True
 
@@ -233,6 +244,28 @@ class CredentialStore:
                 provider,
             )
         return updated
+
+    def update_access(
+        self, user_id: str, provider: str, *, grant_id: str, access: dict[str, Any]
+    ) -> bool:
+        """Change permissions without overwriting a refreshed or replaced account."""
+        workspace_id = current_workspace_id()
+
+        def write(session: Session) -> bool:
+            require_active_account(session, user_id)
+            row = session.get(
+                SqlConnection, (workspace_id, user_id, provider, ""), with_for_update=True
+            )
+            if row is None:
+                return False
+            metadata = _safe_json_obj(row.metadata_json) or {}
+            if metadata.get("grant_id") != grant_id:
+                return False
+            row.metadata_json = json.dumps({**metadata, "access": access})
+            row.updated_at = now_epoch()
+            return True
+
+        return run_write_transaction(self._session_immediate, "update_access", write)
 
     def get(
         self,

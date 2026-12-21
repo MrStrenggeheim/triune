@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Apply Omnigent session authorization and policies around any MCP backend."""
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ from fastapi import HTTPException, Request, Response
 
 from omnigent.entities import Conversation
 from omnigent.server.auth import LEVEL_EDIT, AuthProvider
+from omnigent.server.mcp_access import account_access
 from omnigent.server.mcp_gateway import gateway_backend
 from omnigent.server.mcp_identity import mcp_policy_actor
 from omnigent.server.mcp_registry import McpRegistry, McpService
@@ -88,11 +90,18 @@ class McpPolicyAdapter:
         self, request: Request, context: McpPolicyContext
     ) -> list[dict[str, Any]]:
         backend = gateway_backend(request.app.state.mcp_registry, request.app.state)
+        access = await account_access(
+            request.app.state.mcp_registry,
+            context.service,
+            context.credential_user,
+            context.conversation,
+        )
         tools = await backend.list_tools(context.service, context.credential_user)
         return [
             t.model_dump(by_alias=True, exclude_none=True)
             for t in tools
             if t.name in context.service.tools
+            and (access is None or t.name in access.tools)
             and (context.config.tools is None or t.name in context.config.tools)
         ]
 

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Catalog execution behind the existing session MCP authorization and policy path."""
 
 from __future__ import annotations
@@ -9,6 +10,7 @@ from fastapi import Request
 
 from omnigent.entities import Conversation
 from omnigent.server.auth import RESERVED_USER_LOCAL, local_single_user_enabled
+from omnigent.server.mcp_access import account_access
 from omnigent.server.mcp_gateway import gateway_backend
 from omnigent.server.mcp_registry import McpRegistry, McpUpstreamError
 from omnigent.server.routes.connections_base import ConnectionError
@@ -31,6 +33,7 @@ async def registry_tools(
     request: Request,
     spec: AgentSpec,
     user_id: str | None,
+    conversation: Conversation,
 ) -> list[dict[str, Any]]:
     tools = []
     user = registry_user({"run_as": user_id} if user_id else None)
@@ -39,10 +42,13 @@ async def registry_tools(
             continue
         try:
             service = registry.service(config.name, user)
+            access = await account_access(registry, service, user, conversation)
             definitions = await gateway_backend(registry, request.app.state).list_tools(
                 service, user
             )
             for tool in definitions:
+                if access and tool.name not in access.tools:
+                    continue
                 if tool.name in service.tools and (
                     config.tools is None or tool.name in config.tools
                 ):
@@ -78,6 +84,11 @@ async def execute_registry_tool(
         service = registry.service(config.name, user)
         if tool not in service.tools:
             raise ConnectionError("Tool is not allowed by the MCP registry")
+        access = await account_access(registry, service, user, conv)
+        if access:
+            if tool not in access.tools:
+                raise ConnectionError("Tool is disabled in Settings > Connectors.")
+            access.check_target(service, arguments)
         result = await gateway_backend(registry, request.app.state).call_tool(
             service, user, tool, arguments
         )

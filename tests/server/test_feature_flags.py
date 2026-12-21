@@ -19,6 +19,7 @@ from omnigent.server.feature_flags import (
 DEFAULT_WEB_FEATURES = {
     Feature.CANVAS,
     Feature.CUSTOM_AGENTS_SETTINGS_UI,
+    Feature.HARNESS_INSTALL,
     Feature.IMPORT_REVIEW,
     Feature.SIDEBAR_GROUPING_UI,
     Feature.SPLITTABLE_TERMINAL_VIEW_UI,
@@ -40,7 +41,7 @@ def test_unset_or_empty_uses_feature_defaults(environ: dict[str, str]) -> None:
     }
     assert flags.frontend_dict() == {
         "usage_page": True,
-        "harness_install": False,
+        "harness_install": True,
         "canvas": True,
         "import_review": True,
         "custom_agents_settings_ui": True,
@@ -94,7 +95,7 @@ def test_explicit_disable_wins_and_preserves_other_features(features: str) -> No
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-84417c8be182c8"
 )
 def test_default_off_features_can_also_be_explicitly_disabled() -> None:
-    flags = resolve_feature_flags({FEATURES_ENV_VAR: "harness_install,-harness_install"})
+    flags = resolve_feature_flags({FEATURES_ENV_VAR: "automations_v2,-automations_v2"})
 
     assert flags == resolve_feature_flags({})
 
@@ -172,7 +173,7 @@ def test_unknown_feature_fails_with_known_names(name: str) -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7a5a76652e8612"
 )
 def test_snapshot_is_immutable_and_does_not_follow_environment_mutation() -> None:
-    environ = {FEATURES_ENV_VAR: "usage_page"}
+    environ = {FEATURES_ENV_VAR: "usage_page,-harness_install"}
     flags = resolve_feature_flags(environ)
     environ[FEATURES_ENV_VAR] = "harness_install"
 
