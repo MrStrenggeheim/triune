@@ -13,7 +13,7 @@ import pytest
 from playwright.sync_api import Locator, Page, Request, Route, WebSocketRoute, expect
 
 from tests._helpers.picker_routes import OWN_AGENTS
-from tests.browser_ui.chat._geometry_helpers import box
+from tests.browser_ui.chat._geometry_helpers import TOLERANCE, box
 from tests.browser_ui.chat.session_contract import ChatSessionContract, list_payload, model_option
 from tests.browser_ui.chat.test_harness_settings_journeys import _activate
 from tests.browser_ui.chat.test_native_start_picker import _open_picker
@@ -229,7 +229,7 @@ def _activate_account_row(row: Locator, touch: bool) -> None:
         row.press("Enter")
 
 
-def _assert_collapsed_account(trigger: Locator, models: Locator, name: str) -> None:
+def _assert_account_summary(trigger: Locator, models: Locator, name: str) -> None:
     expect(trigger).to_have_count(1)
     expect(trigger).to_have_text(f"Account: {name}")
     expect(trigger).to_have_attribute("aria-expanded", "false")
@@ -240,6 +240,57 @@ def _assert_collapsed_account(trigger: Locator, models: Locator, name: str) -> N
         account_bounds,
         model_bounds,
     )
+
+
+def _open_account_choices(
+    trigger: Locator, models: Locator, choice: Locator, touch: bool, *, mouse: bool = False
+) -> Locator:
+    expect(choice).to_be_hidden()
+    model_menu = models.locator("xpath=ancestor::*[@role='menu'][1]")
+    if touch:
+        trigger.tap()
+    else:
+        original_menu = box(model_menu)
+        original_models = box(models)
+        original_trigger = box(trigger)
+        if mouse:
+            trigger.hover()
+        else:
+            trigger.press("ArrowRight")
+    expect(choice).to_be_visible()
+    account_menu = choice.locator("xpath=ancestor::*[@role='menu'][1]")
+    if touch:
+        expect(models).to_be_hidden()
+        expect(account_menu.get_by_role("menuitem", name="Back", exact=True)).to_be_visible()
+    else:
+        assert box(model_menu) == pytest.approx(original_menu, abs=TOLERANCE)
+        assert box(models) == pytest.approx(original_models, abs=TOLERANCE)
+        assert box(trigger) == pytest.approx(original_trigger, abs=TOLERANCE)
+        flyout_bounds = box(account_menu)
+        assert flyout_bounds["x"] < original_menu["x"]
+        # The pane edges may overlap at the seam. Choice rows stay left of the trigger.
+        choice_bounds = box(choice)
+        assert choice_bounds["x"] + choice_bounds["width"] <= original_trigger["x"] + TOLERANCE
+    return account_menu
+
+
+def _return_from_account_choices(account_menu: Locator, choice: Locator, touch: bool) -> None:
+    if touch:
+        account_menu.get_by_role("menuitem", name="Back", exact=True).tap()
+    else:
+        choice.press("ArrowLeft")
+    expect(choice).to_be_hidden()
+
+
+def _assert_models_after_account_selection(
+    page: Page, trigger: Locator, models: Locator, choice: Locator, name: str, touch: bool
+) -> None:
+    expect(choice).to_be_hidden()
+    _assert_account_summary(trigger, models, name)
+    if not touch:
+        expect(trigger).to_be_focused()
+        page.keyboard.press("ArrowDown")
+        expect(models.locator(":focus")).to_be_visible()
 
 
 def _launch_account_picker(page: Page, touch: bool, agent_id: str) -> tuple[Locator, Locator]:
@@ -438,41 +489,47 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
         return page.get_by_test_id(f"new-chat-landing-account-{profile_id or 'default'}")
 
     def select_launch_account(
-        trigger: Locator, models: Locator, name: str, profile_id: str | None
+        trigger: Locator,
+        models: Locator,
+        name: str,
+        profile_id: str | None,
+        *,
+        mouse: bool = False,
     ) -> None:
-        _activate_account_row(trigger, touch)
-        expect(trigger).to_have_attribute("aria-expanded", "true")
-        _activate_account_row(launch_choice(profile_id), touch)
-        _assert_collapsed_account(trigger, models, name)
-        expect(launch_choice(profile_id)).to_be_hidden()
-        if not touch:
-            expect(trigger).to_be_focused()
-            page.keyboard.press("ArrowDown")
-            expect(models.locator(":focus")).to_be_visible()
+        choice = launch_choice(profile_id)
+        _open_account_choices(trigger, models, choice, touch, mouse=mouse)
+        if mouse:
+            choice.hover()
+            choice.click()
+        else:
+            _activate_account_row(choice, touch)
+        _assert_models_after_account_selection(page, trigger, models, choice, name, touch)
 
     page.goto(first.base_url)
     select_host(first.host_id)
     trigger, models = _launch_account_picker(page, touch, agent_id)
-    _assert_collapsed_account(trigger, models, RESEARCH["name"])
-    expect(launch_choice(None)).to_be_hidden()
-    _activate_account_row(trigger, touch)
-    expect(trigger).to_have_attribute("aria-expanded", "true")
-    expect(launch_choice(RESEARCH["id"])).to_have_attribute("aria-checked", "true")
-    _activate_account_row(trigger, touch)
-    _assert_collapsed_account(trigger, models, RESEARCH["name"])
-    select_launch_account(trigger, models, "Default", None)
+    _assert_account_summary(trigger, models, RESEARCH["name"])
+    research_choice = launch_choice(RESEARCH["id"])
+    account_menu = _open_account_choices(trigger, models, research_choice, touch)
+    expect(research_choice).to_have_attribute("aria-checked", "true")
+    _capture(page, output_path, "new-flyout")
+    _return_from_account_choices(account_menu, research_choice, touch)
+    _assert_account_summary(trigger, models, RESEARCH["name"])
+    select_launch_account(
+        trigger, models, "Default", None, mouse=not touch and override_name == "Review"
+    )
     _dismiss_account_picker(page)
     trigger, models = _launch_account_picker(page, touch, other_agent_id)
-    _assert_collapsed_account(trigger, models, REVIEW["name"])
+    _assert_account_summary(trigger, models, REVIEW["name"])
     _dismiss_account_picker(page)
 
     trigger, models = _launch_account_picker(page, touch, agent_id)
-    _assert_collapsed_account(trigger, models, RESEARCH["name"])
+    _assert_account_summary(trigger, models, RESEARCH["name"])
     select_launch_account(trigger, models, "Default", None)
     _dismiss_account_picker(page)
     select_host(other_host)
     trigger, models = _launch_account_picker(page, touch, agent_id)
-    _assert_collapsed_account(trigger, models, REVIEW["name"])
+    _assert_account_summary(trigger, models, REVIEW["name"])
     _dismiss_account_picker(page)
 
     if override_name == "Default":
@@ -508,7 +565,7 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
         picker = page.get_by_test_id("new-chat-landing-agent-select")
         expect(picker).to_be_enabled()
         trigger, models = _launch_account_picker(page, touch, agent_id)
-        _assert_collapsed_account(trigger, models, RESEARCH["name"])
+        _assert_account_summary(trigger, models, RESEARCH["name"])
         if chat is second:
             select_launch_account(trigger, models, profile_name, profile_id)
         _capture(page, output_path, f"picker-{profile_name.lower()}")
@@ -569,23 +626,19 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
         edit.press("ArrowRight")
     trigger = page.get_by_test_id("chat-accounts-trigger")
     models = page.get_by_test_id("composer-agent-models")
-    _assert_collapsed_account(trigger, models, REVIEW["name"])
+    _assert_account_summary(trigger, models, REVIEW["name"])
     default = page.get_by_test_id("chat-account-default")
-    expect(default).to_be_hidden()
-    _activate_account_row(trigger, touch)
-    expect(trigger).to_have_attribute("aria-expanded", "true")
+    account_menu = _open_account_choices(trigger, models, default, touch)
     expect(page.get_by_test_id(f"chat-account-{REVIEW['id']}")).to_have_attribute(
         "aria-checked", "true"
     )
-    expect(default).to_be_visible()
-    _capture(page, output_path, "chat-expanded")
+    _capture(page, output_path, "chat-flyout")
+    if touch:
+        _return_from_account_choices(account_menu, default, touch)
+        _assert_account_summary(trigger, models, REVIEW["name"])
+        _open_account_choices(trigger, models, default, touch)
     _activate_account_row(default, touch)
-    _assert_collapsed_account(trigger, models, "Default")
-    expect(default).to_be_hidden()
-    if not touch:
-        expect(trigger).to_be_focused()
-        page.keyboard.press("ArrowDown")
-        expect(models.locator(":focus")).to_be_visible()
+    _assert_models_after_account_selection(page, trigger, models, default, "Default", touch)
     page.keyboard.press("Escape")
     expect(page.get_by_test_id("composer-agent-menu")).to_be_hidden()
 

@@ -1,10 +1,22 @@
-import { useId, useRef, useState, type ReactNode } from "react";
-import { ChevronDownIcon } from "lucide-react";
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import {
   DropdownMenuCheckboxItem,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useIsCoarsePointer } from "@/hooks/useIsCoarsePointer";
+import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
 import { cn } from "@/lib/utils";
 import { PickerSectionHeader } from "./HarnessMenuRow";
 
@@ -69,71 +81,180 @@ function ConfigChoices({
   );
 }
 
-function AccountConfigSection({ section }: { section: ComposerConfigSection }) {
-  const [expanded, setExpanded] = useState(false);
+export const NestedConfigPageContext = createContext<((open: boolean) => void) | null>(null);
+
+const ACCOUNT_MENU_WIDTH_REM = 13.75;
+
+function AccountConfigSection({
+  section,
+  children,
+}: {
+  section?: ComposerConfigSection;
+  children: ReactNode;
+}) {
+  const narrow = useIsMobileViewport();
+  const coarsePointer = useIsCoarsePointer();
+  const mobile = narrow || coarsePointer;
+  const setNestedPage = useContext(NestedConfigPageContext);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [rightPadding, setRightPadding] = useState<number>();
   const summaryRef = useRef<HTMLDivElement>(null);
-  const choicesId = useId();
-  const selected = section.choices.find((choice) => choice.checked);
-  const canExpand = section.choices.length > 1;
-  const open = canExpand && expanded;
+  const backRef = useRef<HTMLDivElement>(null);
+  const returnFocus = useRef(false);
+  const selected = section?.choices.find((choice) => choice.checked);
+  const hasChoices = (section?.choices.length ?? 0) > 1;
+  const open = hasChoices && accountOpen;
+  const pageOpen = mobile && open;
+  const trigger = () => summaryRef.current?.querySelector<HTMLElement>('[role="menuitem"]');
+
+  useLayoutEffect(() => {
+    if (pageOpen) {
+      setNestedPage?.(true);
+      backRef.current?.focus();
+      return () => setNestedPage?.(false);
+    }
+    if (returnFocus.current) {
+      returnFocus.current = false;
+      summaryRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    }
+    return undefined;
+  }, [pageOpen, setNestedPage]);
+
+  const changeFlyout = (next: boolean) => {
+    if (next) {
+      const menu = trigger()?.closest<HTMLElement>('[role="menu"]');
+      const win = menu?.ownerDocument.defaultView;
+      if (menu && win) {
+        const { left } = menu.getBoundingClientRect();
+        const rem = parseFloat(win.getComputedStyle(menu.ownerDocument.documentElement).fontSize);
+        // Radix submenus start on the right. Exclude that side from the collision
+        // area when the full menu fits to the left, so its native flip places it there.
+        setRightPadding(
+          left >= ACCOUNT_MENU_WIDTH_REM * rem + 24
+            ? menu.ownerDocument.documentElement.clientWidth - left
+            : undefined,
+        );
+      }
+    }
+    setAccountOpen(next);
+  };
+  const closeAndFocus = () => {
+    if (pageOpen) returnFocus.current = true;
+    else trigger()?.focus();
+    setAccountOpen(false);
+  };
+
+  // Keep the model rows mounted when the account inventory first arrives.
+  if (!section) {
+    return (
+      <>
+        {null}
+        {children}
+      </>
+    );
+  }
+
   const name = selected?.label ?? "Unavailable";
   const triggerId = `${section.testId}-trigger`;
+  const menuId = `${section.testId}-menu`;
   const summary = (
     <span className="min-w-0 flex-1 truncate" title={typeof name === "string" ? name : undefined}>
       {section.header}: {name}
     </span>
   );
+  const choices = (
+    <ConfigChoices
+      choices={section.choices.map((choice) => ({
+        ...choice,
+        title: choice.title ?? (typeof choice.label === "string" ? choice.label : undefined),
+        className: cn("whitespace-normal [overflow-wrap:anywhere]", choice.className),
+      }))}
+      onChoose={
+        hasChoices
+          ? closeAndFocus
+          : () => summaryRef.current?.closest<HTMLElement>('[role="menu"]')?.focus()
+      }
+    />
+  );
 
-  return (
-    <div data-testid={section.testId}>
-      {canExpand ? (
+  if (pageOpen) {
+    return (
+      <div
+        data-testid={menuId}
+        className="animate-in fade-in-0 slide-in-from-right-2 duration-150"
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowLeft") return;
+          event.preventDefault();
+          closeAndFocus();
+        }}
+      >
         <DropdownMenuItem
           asChild
-          className="group/account"
-          data-testid={triggerId}
-          data-disclosure-trigger=""
-          aria-expanded={open}
-          aria-controls={open ? choicesId : undefined}
+          data-testid={`${section.testId}-back`}
+          className="items-center font-medium"
           onSelect={(event) => {
             event.preventDefault();
-            summaryRef.current?.focus();
-            setExpanded(!open);
+            closeAndFocus();
           }}
         >
-          <div ref={summaryRef}>
-            {summary}
-            <ChevronDownIcon
-              className="size-4 shrink-0 group-aria-expanded/account:rotate-180"
-              aria-hidden
-            />
+          <div ref={backRef}>
+            <ChevronLeftIcon className="size-4 shrink-0 opacity-70" aria-hidden /> Back
           </div>
         </DropdownMenuItem>
-      ) : (
-        <div ref={summaryRef} data-testid={triggerId} className="flex min-w-0 px-1.5 py-1 text-ui">
-          {summary}
-        </div>
-      )}
-      {section.leading}
-      {(open || (!canExpand && !selected)) && (
-        <div id={choicesId}>
-          <ConfigChoices
-            choices={section.choices.map((choice) => ({
-              ...choice,
-              title: choice.title ?? (typeof choice.label === "string" ? choice.label : undefined),
-              className: cn("whitespace-normal [overflow-wrap:anywhere]", choice.className),
-            }))}
-            onChoose={() => {
-              if (canExpand) {
-                summaryRef.current?.focus();
-              } else {
-                summaryRef.current?.closest<HTMLElement>('[role="menu"]')?.focus();
-              }
-              setExpanded(false);
+        <DropdownMenuSeparator />
+        {choices}
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <div ref={summaryRef} data-testid={section.testId}>
+        {!hasChoices ? (
+          <div data-testid={triggerId} className="flex min-w-0 px-1.5 py-1 text-ui">
+            {summary}
+          </div>
+        ) : mobile ? (
+          <DropdownMenuItem
+            data-testid={triggerId}
+            aria-haspopup="menu"
+            aria-expanded={false}
+            onSelect={(event) => {
+              event.preventDefault();
+              setAccountOpen(true);
             }}
-          />
-        </div>
-      )}
-    </div>
+          >
+            {summary}
+            <ChevronRightIcon className="size-4 shrink-0" aria-hidden />
+          </DropdownMenuItem>
+        ) : (
+          <DropdownMenuSub open={open} onOpenChange={changeFlyout}>
+            <DropdownMenuSubTrigger data-testid={triggerId}>{summary}</DropdownMenuSubTrigger>
+            <DropdownMenuSubContent
+              data-testid={menuId}
+              className="composer-agent-menu composer-agent-config-menu max-w-[calc(100vw-2rem)]"
+              style={{ width: `${ACCOUNT_MENU_WIDTH_REM}rem` }}
+              sideOffset={12}
+              collisionPadding={rightPadding === undefined ? 8 : { right: rightPadding }}
+              onFocusOutside={(event) => {
+                // Crossing the flyout edge can briefly focus the model menu
+                // before the pointer reaches an account row.
+                if (event.target === trigger()?.closest('[role="menu"]')) event.preventDefault();
+              }}
+              onEscapeKeyDown={(event) => {
+                event.preventDefault();
+                closeAndFocus();
+              }}
+            >
+              {choices}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        )}
+        {section.leading}
+        {!hasChoices && !selected && choices}
+      </div>
+      {children}
+    </>
   );
 }
 
@@ -152,6 +273,7 @@ export function ComposerConfigSections({
   models,
   efforts,
   extra,
+  trailing,
 }: {
   sdk?: ComposerConfigSection;
   account?: ComposerConfigSection;
@@ -160,6 +282,7 @@ export function ComposerConfigSections({
   // Additional sections rendered after Models/Effort — e.g. Devin Fusion's
   // Lead / Effort / Sidekick selectors. Each gets its own separator + header.
   extra?: readonly ComposerConfigSection[];
+  trailing?: ReactNode;
 }) {
   const sections = [
     ...(!account && sdk ? [sdk] : []),
@@ -168,9 +291,8 @@ export function ComposerConfigSections({
     ...(efforts ? [efforts] : []),
     ...(extra ?? []),
   ];
-  return (
+  const config = (
     <>
-      {account && <AccountConfigSection key={account.testId} section={account} />}
       {sections.map((section, index) => (
         <div key={section.testId} data-testid={section.testId}>
           {(account || index > 0) && <DropdownMenuSeparator />}
@@ -179,6 +301,8 @@ export function ComposerConfigSections({
           <ConfigChoices choices={section.choices} />
         </div>
       ))}
+      {trailing}
     </>
   );
+  return <AccountConfigSection section={account}>{config}</AccountConfigSection>;
 }

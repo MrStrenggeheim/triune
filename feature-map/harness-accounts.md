@@ -23,9 +23,12 @@ See the [owner-approved interaction](../.holz/records/harness-account-selection.
 - To start a chat, select the machine and native harness in the new-chat composer, then open the model/harness picker and choose **Account** to override the preference for that chat.
 - To switch an existing chat, settle all activity and use **Account** in the model/harness picker or in **Usage** in the chat header.
 
-Both model/harness pickers open with one collapsed `Account: <name>` row above the models wherever account controls are eligible.
-The row expands only when there are multiple account choices.
-Selecting an account updates the name and collapses the disclosure while the model/harness picker stays open and usable.
+Both model/harness pickers show one `Account: <name>` row above the models wherever account controls are eligible.
+The row opens account choices when there are multiple choices and switching is allowed.
+Like Git commit selection, it opens a separate flyout to the left on desktop and leaves the model rows stationary.
+On phones, it opens an account page inside the menu, with **Back** to return to the models without changing the account.
+Selecting an account updates the name and closes the account submenu while the model/harness picker stays open and usable.
+Selection and **Back** both restore focus to the Account row.
 
 An eligible chat is unarchived, with a ready workspace and no active turn, startup, background work, pending terminal operation, queued input, approval, or question.
 
@@ -35,7 +38,9 @@ Use a matching built SPA with a synthetic personal Linux host that advertises `h
 Use disposable profile directories and simulated login and provider responses for host or runner checks.
 
 The browser contract lives in `tests/browser_ui/chat/test_account_profiles.py`.
-Use `new-chat-landing-accounts-trigger` and `chat-accounts-trigger` in the same scenario to check the disclosure on both surfaces.
+Use `new-chat-landing-accounts-trigger` and `chat-accounts-trigger` in the same scenario at desktop and phone widths.
+Check the flyout position and unchanged model row positions on desktop, then check **Back** and focus restoration on the phone account page.
+On both, verify selection updates the Account row, restores its focus, and leaves the model controls usable.
 Run it against an existing matching build with `heavy-job -- .venv/bin/python -m pytest -q --browser-ui-skip-build tests/browser_ui/chat/test_account_profiles.py`.
 A browser run with mocked API responses establishes how the UI handles the contract.
 Use the following checks for any journey or process boundary the browser case leaves open.
