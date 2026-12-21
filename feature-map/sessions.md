@@ -124,20 +124,8 @@ the header menu), and each place is a separate entry point.
   cookies from a local Chrome profile into that same session jar (Site scope
   picks the host or a parent domain); the copy is in-memory and never written
   back to Chrome.
-- `canvas-workspace`: Main and project boards show only your sessions, including
-  cached previews and reloads. Canvas collapses the shared sidebar on entry; clicking a
-  card opens its session beside the project board. Switching cards keeps
-  drafts and board state; resize, focus, and close controls adjust the split.
-- `canvas-mobile`: the board and selected session use the standard top-left
-  hamburger to open navigation. Back to canvas retains the selected project
-  across deep links and reloads.
-- `canvas-navigation`: Canvas uses the same collapsed-sidebar button and hover
-  preview as other pages, including the macOS titlebar controls. Opening it
-  reveals the shared destinations, including Usage when enabled.
-- `canvas-create`: the plus button on Main or a project opens the new-session
-  composer; sending returns to that board with the new session selected.
-- `canvas-session-health`: an opened Canvas session receives host health and
-  live updates even before it appears in the loaded sidebar pages.
+- `canvas-workspace`: Main and project boards show your sessions inside a reusable workbench tab.
+  Canvas uses the normal sidebar, tab strip and splits. Its plus button opens the normal new-chat composer for the selected board.
 - `session-section-actions`: Sessions More provides a per-device Updated or Created order, Collapse all, and selection scoped to the session list.
   Verify the menu with mouse and keyboard in `tests/browser_ui/chat/test_session_section_actions.py`.
 - [Sidebar Updated order](../.holz/records/sidebar-recent-order.json) uses chat creation or its last completed visible final assistant answer and carries forward the existing order on migration.
@@ -235,31 +223,12 @@ The unified Select sessions control stays on Projects in the default grouping.
 With the flag off, the session filter offers Display only.
 Hovering a row opens its tooltip; repo and PR details load from the session's GitHub information only once the tooltip opens.
 
-**Canvas:** choose Canvas in the sidebar, select Main or a project, and click
-a session card once. Expand navigation manually to keep it open while switching
-cards. Choosing Canvas in the sidebar returns to the selected board.
-Drag the divider to resize, or focus it and use Left/Right arrows to
-adjust the split and Home/End to reach its limits. Double-click the divider to
-restore the default split. Focus the session to use the full area; Escape
-restores the board. Close the session to return to the board. Opening, closing,
-or maximizing Workspace keeps the canvas visible. Session focus is independent: Show canvas
-restores the board without closing Workspace. Each card remembers whether Workspace is open.
-On mobile, the top-left hamburger opens the sidebar from the board or a selected
-session. Back to canvas returns to the selected project. A Canvas session link
-opens the same layout directly. If a session is replaced, for example after `/clear`,
-its replacement stays beside the same board.
-The plus button starts a new session in the selected canvas. After sending,
-the new session opens beside that board; on narrow screens, Back to canvas
-returns to it. Reloading a temporary session before creation finishes returns to
-the same board. Open sidebar appears on the board or, when the board is hidden,
-in the conversation header. On desktop, hovering previews the sidebar and clicking
-opens it. At md and wider, the macOS app uses its existing titlebar toggle, Search,
-and Settings; in a narrower window it uses the conversation header's Open sidebar
-button and the drawer's Search and Settings, all right of or below the window buttons.
-On macOS desktop, the board and its controls stay below the window title bar,
-including while focusing a conversation or using a narrow window.
-Open a Canvas session outside the loaded sidebar pages to see its current host
-status and live session updates, including when the app is embedded.
+**Canvas:** choose **Canvas** in the sidebar or the workbench’s view actions to open or focus its tab.
+Select Main or a project in the board and open a card to view its chat through the normal workbench.
+Use the regular tab and split controls to keep Canvas beside a chat on desktop or switch tabs on a phone.
+The plus button opens a new chat for the selected board.
+Existing Canvas links open through the workbench.
+See the [Canvas tab decision](../.holz/records/canvas-workbench-tab.json).
 
 **Reconnect:** in a session whose agent stopped, use the reconnect affordance
 in the chat; the dialog shows the command for this situation (for example
@@ -279,8 +248,7 @@ name a branch under **Git worktree** to continue in a new worktree of that
 repository instead. Choose **Continue** to open the new session with the copied
 conversation. A missing destination stays in the dialog with an error and
 creates no session.
-The action also appears on an eligible error card inside a Canvas conversation
-or side chat; it continues that conversation, including when another parent
+The action also appears on an eligible error card inside a side chat; it continues that conversation, including when another parent
 conversation is open alongside it.
 
 **Codex compaction on the previous model:** in a Codex session whose turn failed
@@ -288,7 +256,7 @@ while compacting on the model its last turn used, choose **Fork session…** on
 the error card. The fork dialog opens for that session; pick the model to
 continue on. A rate-limit or transient failure shows **Retry** instead; fork
 from the session header menu. The action also appears on such a card inside a
-Canvas conversation or side chat, and forks that displayed conversation rather
+side chat, and forks that displayed conversation rather
 than the main session.
 
 **Mobile:** the header menu and the sidebar drawer offer the same actions; touch
@@ -315,7 +283,7 @@ choose Stop session while a side chat or sub-agent is working. On mobile, open
 the sidebar drawer and long-press the row. The current-turn interrupt control is
 a separate action that leaves the session connected.
 
-Choose **New subchat** in the composer's add tray or the Canvas Workspace menu.
+Choose **New subchat** in the composer's add tray.
 Bare `/side` opens an empty Subchat and `/side <message>` sends the first message there after the child runner is bound.
 The Workbench opens the child beside the parent.
 On mobile, the legacy Workspace rail opens it in a drawer.
@@ -368,7 +336,7 @@ fixture creates one). Run each test through the instance:
 - Collapsed branches show the parent’s own status and can mark descendant status unknown. Loaded children show their own live status.
 - A child with a `waiting` live status appears as running in its detail, list row and updates socket row, and as busy in the Agents list.
 - On disconnect, open branches and active lineage use the existing visible-page fallback cadence. Reconnect reconciles the observed branch pages and lineage.
-- Canvas keeps the flat sidebar. Older servers without branch hints or endpoints still show the existing list rows. The sidebar uses already loaded branch rows for disclosure and skips unavailable branch data.
+- Older servers without branch hints or endpoints still show the existing list rows. The sidebar uses already loaded branch rows for disclosure and skips unavailable branch data.
 - Local deployment/session recovery (plain pytest): `tests/deploy/test_local_release.py`, `tests/deploy/test_session_restart.py` and `tests/server/routes/test_side_chat_runner_recovery.py` cover active-session restart, rollback, owner-only continuation and preserved human gates.
 
 ```sh
@@ -468,7 +436,7 @@ plain `uv run pytest`, which starts a private server for the test.
   `tests/e2e_ui/fork_session/test_fork_switch_agent.py::test_fork_switch_agent_carries_history`.
   Its SDK-to-SDK target is a built-in agent that only the test's own server
   loads; run it with plain `uv run pytest` so that target is available.
-- **`workspace-recovery`, desktop and mobile conversation, Canvas, and side-chat cards:**
+- **`workspace-recovery`, desktop and mobile conversation and side-chat cards:**
   `tests/browser_ui/chat/test_workspace_missing_recovery.py::test_continue_missing_workspace_in_another_directory`
   runs without a repro instance using `uv run pytest <test>
 --browser-ui-skip-build --video=on --output=<evidence-directory>`.
@@ -477,7 +445,7 @@ plain `uv run pytest`, which starts a private server for the test.
   fork and launch, and navigation to copied history while the original remains
   available. The new session renders the source's workspace failure as a
   historical notice without another recovery action, including after reload.
-  All three surfaces run at desktop and phone widths; the side-chat pane and
+  The side-chat pane and
   mobile drawer recover the child while leaving the neighboring parent intact.
   Host filesystem and fork/launch responses are mocked; this does not prove a
   native CLI received history or started in that directory.
@@ -705,73 +673,11 @@ plain `uv run pytest`, which starts a private server for the test.
   Chrome profile, so it is manual: sign into a site in Chrome, open that site in
   the pane, click the cookie button, confirm the native prompt, and check the
   page is signed in while an unrelated site in the same session is not.
-- **`canvas-workspace` (sidebar entry, project cards, chat, focus, and history):**
-  `tests/e2e_ui/sessions/test_canvas_workspace.py::test_canvas_keeps_board_drafts_and_sidebar_while_switching_sessions`.
-  Workspace open/close, independent focus, maximizing, and pane sizing on wide
-  and smaller desktops:
-  `tests/e2e_ui/sessions/test_canvas_workspace.py::test_canvas_stays_visible_when_workspace_opens`.
-  Ownership filtering on desktop/mobile, grouping, feature gating, drag persistence,
-  and live updates also run in
-  `tests/e2e_ui/sessions/test_canvas_page.py`, with selection churn in
-  `tests/e2e_ui/sessions/test_canvas_selected_highlight_persists.py::test_clicked_card_keeps_selected_highlight_across_live_updates`.
-  The selection journey covers duplicate titles and a long list whose nodes
-  move outside the rendered viewport after a live update.
-  Unit tests in `web/src/canvas/canvasNavigation.test.ts` distinguish Canvas
-  from similarly named routes under standalone and embedded mount paths.
-  `web/src/canvas/CanvasWorkspace.test.tsx` verifies that dismissing a nested
-  dialog with Escape preserves conversation focus and that resizing respects
-  both panes' minimum widths; double-click restores and saves the default split.
-  It also checks that the sidebar menu stays usable while the board is loading.
-  `web/src/pages/CanvasPage.test.tsx` checks viewport
-  translation across successive resizes, hiding, and restoring the pane,
-  refitting untouched boards after card changes, and preserving queued viewports
-  during rapid project switches and resizes. `web/src/shell/AppShell.test.tsx`
-  verifies Workspace's saved open/closed choice across card changes.
-  `web/src/hooks/useConversationRedirect.test.tsx` delivers session replacement
-  events and checks the same board, query parameters, and replaced history under
-  standalone and embedded routes.
-- **`canvas-session-health` (card selection and direct session links):** component
-  tests in `web/src/hooks/useActiveConversationId.test.tsx` cover standalone and
-  embedded session routes, switching cards, and returning to the board.
-  `web/src/hooks/RunnerHealthProvider.test.tsx` and
-  `web/src/hooks/SessionUpdatesProvider.test.tsx` verify that a Canvas session
-  outside the loaded sidebar pages enters health polling and the live watch
-  set; changing cards updates the watched session and encoded temporary ids
-  are excluded.
-- **`canvas-mobile` (deep link, back button, and reload):**
-  `tests/e2e_ui/sessions/test_canvas_workspace.py::test_canvas_deep_link_and_mobile_return_keep_the_project`.
-  At phone width and just below the desktop breakpoint, the journey compares the
-  hamburger with an ordinary session, opens navigation from both Canvas views,
-  and returns to the selected project.
-- **`canvas-navigation` (collapsed/expanded, Usage enabled/disabled):**
-  `tests/e2e_ui/sessions/test_canvas_creation.py::test_canvas_uses_standard_sidebar_navigation`.
-  The journey compares the toggle's icon, position, and size with an ordinary
-  session, previews and opens navigation, and checks that split and focused
-  conversations retain one toggle. It compares destinations and returns through
-  Canvas, then reloads to confirm the selected project remains remembered.
-  macOS title-bar clearance, sidebar opening from the titlebar toggle or mobile
-  hamburger, and conversation focus/return at wide and narrow widths run in
-  `tests/e2e_ui/sessions/test_canvas_workspace.py::test_canvas_controls_clear_the_macos_titlebar`.
-  This Chromium journey emulates the macOS preload bridge and user agent; it
-  verifies the app's layout around the title bar, not native traffic-light rendering.
-  `web/src/embed.test.tsx` checks that the compiled Canvas clearance selector
-  matches the embedded app's Mac scope root. For an embedded desktop build,
-  enable Canvas only in the isolated test host, enter through the sidebar and a
-  Canvas deep link, then collapse/preview/reopen navigation and focus/restore a
-  session. Check that the Canvas heading and restore control stay below the
-  native title bar at 14px/16px host roots and 80%, 100%, 110%, and 125% page zoom.
-  `web/src/shell/ChatHeader.test.tsx` checks the shared toggle's desktop/mobile
-  icons, peek cancellation, and hover/keyboard tooltip behavior.
-- **`canvas-create` (Main/project plus button, desktop/mobile):**
-  `tests/e2e_ui/sessions/test_canvas_creation.py::test_canvas_plus_creates_session_on_the_selected_board`.
-  The composer uses a fixture host; session creation, binding to the isolated
-  runner, and the mock-backed first reply use the real server. Temporary-id
-  replacement, server-first creation, feature gating, and failed-create draft
-  recovery also run in `web/src/shell/NewChatDialog.flow.test.tsx`.
-  Stale temporary routes return to their board in
-  `tests/e2e_ui/sessions/test_canvas_creation.py::test_stale_canvas_creation_url_returns_to_its_board`;
-  ordinary sessions still return to the new-session page in
-  `tests/e2e_ui/sessions/test_canvas_creation.py::test_stale_regular_creation_url_returns_to_new_session`.
+- **`canvas-workspace`:** use the [Canvas tab scenario](../.holz/records/render-canvas-workbench-tab.json) to check sidebar entry, card navigation, legacy links and the feature gate.
+  Reopen Canvas from the workbench view actions and verify the existing tab is focused.
+  Select a board, open a card, and use normal tabs or a split to return to the board.
+  Check that navigation stays in its current state, the board fits at phone width, and old Canvas links enter the workbench.
+  Drag a card without opening its session, and use the plus button to start a draft for the selected board.
 - **Sidebar Updated order:** the [browser scenario](../.holz/records/render-sidebar-recent-order.json) checks live badges and stable row order during interleaved work, movement after a final-answer update, and continued Created ordering.
 - **`view-options`:**
   `tests/e2e_ui/sessions/test_sidebar_view_options.py::test_harness_grouping_persists_across_reload`
@@ -826,12 +732,8 @@ Exact item-cursor resolution includes its primary-key timestamp so SQLite uses a
   embedded web app or the native apps. Both style the drawer only inside the
   app's own page area: placed outside it, the drawer stays off screen when
   embedded and sits under the status bar in the native apps.
-- Canvas is feature-gated, including conversation deep links. Its browser
-  tests enable that flag explicitly; they do not enable it on a deployed app.
-- Canvas entry collapses navigation once. Selecting another card must not
-  collapse navigation that the user has manually expanded. Card dragging must
-  not open a session. Workspace must not hide the canvas or change session
-  focus; both panels resize to leave room for the conversation controls.
+- Canvas remains feature-gated, including legacy Canvas links.
+  Use the current sidebar grouping and standard workbench controls while the board is open.
 
 - Browser storage sharing is limited to one desktop window and app run;
   restarting the app clears it. Closing an individual tab does not.

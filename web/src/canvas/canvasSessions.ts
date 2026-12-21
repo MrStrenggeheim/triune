@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { type InfiniteData, type QueryClient, useQueryClient } from "@tanstack/react-query";
 import {
   CONNECTED_STREAM_REFETCH_INTERVAL_MS,
+  isSessionDeleting,
   type Conversation,
   type ConversationsPage,
 } from "@/hooks/useConversations";
@@ -18,6 +19,7 @@ import { getOmnigentServerIdentity } from "@/lib/host";
 import { authenticatedFetch, getCurrentUserId, resolveIdentity } from "@/lib/identity";
 import { sessionUpdatesSocket } from "@/lib/sessionUpdatesSocket";
 import { sessionVisibility } from "@/lib/sessionVisibility";
+import { isTempConvId } from "@/lib/tempConversationId";
 import { dedupeConversationsById, isOwnedByViewer } from "@/shell/sidebarNav";
 
 /** First page when nothing is cached: small, so the first paint is quick. */
@@ -205,6 +207,8 @@ function isCanvasSession(
   viewerId: string | null = getCurrentUserId(),
 ): boolean {
   return (
+    !isTempConvId(session.id) &&
+    !isSessionDeleting(session.id) &&
     !session.archived &&
     session.parent_session_id == null &&
     isOwnedByViewer(session, viewerId) &&
@@ -325,11 +329,11 @@ function sameCard(left: Conversation, right: Conversation): boolean {
   );
 }
 
-/** Newest copy of every row in the sidebar's list cache, by id. */
+/** Newest copy of each row from the shared session lists and project folders. */
 function liveRows(queryClient: QueryClient): Map<string, Conversation> {
   const live = new Map<string, Conversation>();
   const entries = queryClient.getQueriesData<InfiniteData<ConversationsPage, string | undefined>>({
-    queryKey: ["conversations"],
+    predicate: ({ queryKey }) => isSessionListKey(queryKey),
   });
   for (const [, data] of entries) {
     for (const page of data?.pages ?? []) {
@@ -342,31 +346,41 @@ function liveRows(queryClient: QueryClient): Map<string, Conversation> {
   return live;
 }
 
+function isSessionListKey(queryKey: readonly unknown[]): boolean {
+  return queryKey[0] === "conversations" || queryKey[0] === "project-sessions";
+}
+
 /**
  * Overlay the sidebar's live rows onto the canvas rows: a cached row that is
  * at least as recent and renders differently replaces the canvas copy. Rows
- * that became archived, shared, or child sessions drop off.
+ * that became archived, shared, or child sessions drop off, and newly listed
+ * top-level sessions join the board.
  */
 export function applyLiveRows(
   sessions: readonly Conversation[],
   live: ReadonlyMap<string, Conversation>,
+  newLiveIds: ReadonlySet<string> = new Set(),
 ): Conversation[] {
-  let changed = false;
+  const known = new Set(sessions.map((row) => row.id));
   const next: Conversation[] = [];
   for (const row of sessions) {
     const fresh = live.get(row.id);
     if (!isCanvasSession(fresh && fresh.updated_at >= row.updated_at ? fresh : row)) {
-      changed = true;
       continue;
     }
     if (!fresh || fresh.updated_at < row.updated_at || sameCard(fresh, row)) {
       next.push(row);
       continue;
     }
-    changed = true;
     next.push(fresh);
   }
-  return changed ? next : [...sessions];
+  for (const id of newLiveIds) {
+    const row = live.get(id);
+    if (row && !known.has(id) && isCanvasSession(row) && next.length < MAX_SESSIONS) {
+      next.push(row);
+    }
+  }
+  return next;
 }
 
 export function useCanvasSessions(): CanvasSessions {
@@ -393,6 +407,7 @@ export function useCanvasSessions(): CanvasSessions {
   });
   const sessionsRef = useRef(state.sessions);
   const completeRef = useRef(state.complete);
+  const seenLiveIds = useRef(new Set<string>());
   const inFlightRef = useRef<Promise<void> | null>(null);
   const aliveRef = useRef(true);
 
@@ -430,6 +445,7 @@ export function useCanvasSessions(): CanvasSessions {
   const refresh = useCallback((): Promise<void> => {
     if (inFlightRef.current) return inFlightRef.current;
     const existing = sessionsRef.current;
+    const existingIds = new Set(existing.map((row) => row.id));
     // Once the full list is known, routine refreshes stay quiet.
     if (!completeRef.current) {
       setState((current) => ({ ...current, loadingMore: true }));
@@ -439,9 +455,14 @@ export function useCanvasSessions(): CanvasSessions {
         const serverId = currentServerId();
         const viewerId = await resolveIdentity();
         await loadAllSessions(existing, (progress) => {
-          const sessions = progress.hasMore
-            ? mergePartial(existing, progress.sessions)
-            : progress.sessions;
+          // A cache insertion can arrive after this list request started.
+          const sessions = mergePartial(
+            progress.hasMore
+              ? sessionsRef.current
+              : sessionsRef.current.filter((row) => !existingIds.has(row.id)),
+            progress.sessions,
+          );
+          for (const row of progress.sessions) seenLiveIds.current.add(row.id);
           // Keep the completed list even if this page unmounted while loading.
           // A later Canvas visit can then paint the whole list immediately.
           if (!progress.hasMore && viewerId !== null) {
@@ -516,9 +537,18 @@ export function useCanvasSessions(): CanvasSessions {
   // Live updates: the sessions stream patches the sidebar's cache in place;
   // mirror those rows so cards change with the sidebar instead of on the next poll.
   useEffect(() => {
+    // Warm sidebar caches can outlive a session removed by the canonical list.
+    // Only admit newly observed IDs, so refreshing either cache cannot revive
+    // rows this board has already reconciled away.
+    for (const id of liveRows(queryClient).keys()) seenLiveIds.current.add(id);
     const mirror = () => {
-      const next = applyLiveRows(sessionsRef.current, liveRows(queryClient));
-      if (next === sessionsRef.current) return;
+      const live = liveRows(queryClient);
+      const newLiveIds = new Set<string>();
+      for (const id of live.keys()) {
+        if (!seenLiveIds.current.has(id)) newLiveIds.add(id);
+        seenLiveIds.current.add(id);
+      }
+      const next = applyLiveRows(sessionsRef.current, live, newLiveIds);
       if (
         next.length === sessionsRef.current.length &&
         next.every((row, i) => row === sessionsRef.current[i])
@@ -543,7 +573,13 @@ export function useCanvasSessions(): CanvasSessions {
       setState((current) => ({ ...current, sessions: next }));
     };
     const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
-      if (event.query.queryKey[0] === "conversations") mirror();
+      if (
+        event.type === "updated" &&
+        event.action.type === "success" &&
+        isSessionListKey(event.query.queryKey)
+      ) {
+        mirror();
+      }
     });
     mirror();
     return unsubscribe;

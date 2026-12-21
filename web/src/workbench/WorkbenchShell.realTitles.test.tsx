@@ -15,6 +15,8 @@ import { sidebarConfig } from "@/lib/sidebarConfig";
 import { conversationRegistry } from "@/store/conversationRegistry";
 import { initChatStore } from "@/store/chatStore";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { CapabilitiesProvider } from "@/lib/CapabilitiesContext";
+import { FALLBACK_SERVER_INFO } from "@/lib/capabilities";
 import { WorkbenchShell } from "./WorkbenchShell";
 import { useWorkbench } from "./WorkbenchContext";
 import { CONVERSATION_DRAG_MIME } from "./DockWorkspace";
@@ -118,6 +120,30 @@ vi.mock("@/hooks/RunnerHealthProvider", () => ({
 }));
 vi.mock("@/hooks/useBrowserAgentRelay", () => ({ useBrowserAgentRelay: () => {} }));
 vi.mock("@/hooks/useUiOpenFile", () => ({ useUiOpenFile: () => {} }));
+vi.mock("@/pages/CanvasPage", () => ({
+  CanvasPage: ({
+    canvasId,
+    onCanvasChange,
+    onOpenSession,
+  }: {
+    canvasId?: string;
+    onCanvasChange: (id: string) => void;
+    onOpenSession: (id: string) => void;
+  }) => (
+    <>
+      <p>Board {canvasId ?? "Main"}</p>
+      <button type="button" onClick={() => onCanvasChange("changed-board")}>
+        Change board
+      </button>
+      <button type="button" onClick={() => onOpenSession("workspace-a")}>
+        Open card A
+      </button>
+      <button type="button" onClick={() => onOpenSession("workspace-b")}>
+        Open card B
+      </button>
+    </>
+  ),
+}));
 
 const saved = {
   version: 1,
@@ -344,10 +370,21 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function mountWorkbench() {
-  const router = createMemoryRouter([{ path: "/c/:conversationId", element: <WorkbenchShell /> }], {
-    initialEntries: ["/c/workspace-a"],
-  });
+function mountWorkbench(path = "/c/workspace-a", canvasEnabled = false) {
+  const router = createMemoryRouter(
+    [
+      {
+        element: <WorkbenchShell />,
+        children: [
+          { path: "/", element: null },
+          { path: "/c/:conversationId", element: null },
+          { path: "/canvas", element: null },
+          { path: "/canvas/c/:conversationId", element: null },
+        ],
+      },
+    ],
+    { initialEntries: [path] },
+  );
   render(
     <QueryClientProvider client={client}>
       <TooltipProvider>
@@ -360,13 +397,65 @@ function mountWorkbench() {
             mineRefreshMs: 1_000_000,
           }}
         >
-          <RouterProvider router={router} />
+          <CapabilitiesProvider
+            info={{ ...FALLBACK_SERVER_INFO, features: canvasEnabled ? { canvas: true } : {} }}
+          >
+            <RouterProvider router={router} />
+          </CapabilitiesProvider>
         </SidebarDataProvider>
       </TooltipProvider>
     </QueryClientProvider>,
   );
   return router;
 }
+
+it.each([600, 900])("admits a Canvas deep link once in a %spx dock", async (width) => {
+  localStorage.clear();
+  const getRect = HTMLElement.prototype.getBoundingClientRect;
+  const measure = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("dock-workspace") ||
+        this.firstElementChild?.classList.contains("dock-workspace")
+        ? new DOMRect(0, 0, width, 600)
+        : getRect.call(this);
+    });
+  try {
+    const router = mountWorkbench("/canvas/c/workspace-a?canvas=project-alpha", true);
+    await screen.findByRole("tab", { name: "Canvas" });
+    expect(router.state.historyAction).toBe("REPLACE");
+    expect(router.state.location.pathname + router.state.location.search).toBe("/?view=workbench");
+    expect(observed.dock!.layout.panes).toHaveLength(width === 600 ? 1 : 2);
+
+    fireEvent.click(screen.getByRole("tab", { name: "Canvas" }));
+    expect(await screen.findByText("Board project-alpha")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Change board" }));
+    expect(await screen.findByText("Board changed-board")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Open card B" }));
+    expect(observed.dock!.layout.panes).toHaveLength(width === 600 ? 1 : 2);
+    const order = observed.dock!.layout.panes.map((pane) => pane.viewIds);
+    fireEvent.click(screen.getByRole("tab", { name: "Canvas" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open card A" }));
+    expect(observed.dock!.layout.panes.map((pane) => pane.viewIds)).toEqual(order);
+    expect(screen.getByRole("tab", { name: "Chat A" })).toHaveAttribute("aria-selected", "true");
+
+    act(() => observed.workbench!.openView({ kind: "canvas" }));
+    expect(screen.getAllByRole("tab", { name: "Canvas" })).toHaveLength(1);
+    const canvas = observed.dock!.layout.views.find((view) => view.kind === "canvas");
+    cleanup();
+    mountWorkbench("/?view=workbench", true);
+    expect(await screen.findByText("Board changed-board")).toBeVisible();
+    expect(observed.dock!.layout.views.find((view) => view.kind === "canvas")).toEqual(canvas);
+    fireEvent.click(screen.getByRole("button", { name: "Close Canvas" }));
+    await waitFor(() => expect(screen.queryByRole("tab", { name: "Canvas" })).toBeNull());
+    cleanup();
+    mountWorkbench("/?view=workbench", true);
+    expect(await screen.findByRole("tab", { name: "Chat A" })).toBeVisible();
+    expect(screen.queryByRole("tab", { name: "Canvas" })).toBeNull();
+  } finally {
+    measure.mockRestore();
+  }
+});
 
 it("splits a new workspace shell beside Agent CLI without replacing either terminal", async () => {
   const user = userEvent.setup();

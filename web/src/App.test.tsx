@@ -177,10 +177,10 @@ describe("Canvas route", () => {
   });
 
   // TRIUNE-FULL-AUDIT-1a55e4352bf000
-  it.skip("opens a normal chat inside the Canvas route when enabled", async () => {
+  it.skip("leaves a Canvas conversation deep link to the workbench when enabled", () => {
     renderRoute("/canvas/c/session-one?canvas=project", { canvas: true });
-    expect(await screen.findByText("chat page")).toBeInTheDocument();
     expect(screen.getByText("app shell")).toBeInTheDocument();
+    expect(screen.queryByText("not found")).toBeNull();
   });
 
   // TRIUNE-FULL-AUDIT-c5ab719c553765

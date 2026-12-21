@@ -281,6 +281,92 @@ describe("useCanvasSessions", () => {
       createElement(QueryClientProvider, { client }, children);
   }
 
+  it.each([
+    ["conversations", null],
+    ["project-sessions", "release"],
+  ] as const)("adds new cards from %s without another list request", async (list, projectId) => {
+    resolveViewer();
+    const client = new QueryClient();
+    const existing = session("existing", 1, { owner: "me" });
+    vi.mocked(identity.authenticatedFetch).mockResolvedValueOnce(
+      jsonResponse(page([existing], null, false)),
+    );
+    const { result } = renderHook(() => useCanvasSessions(), { wrapper: wrapper(client) });
+    await waitFor(() => expect(result.current.networkConfirmed).toBe(true));
+
+    const created = session("new", 2, { owner: "me", project_id: projectId });
+    const rows = [
+      existing,
+      created,
+      session("temp:draft", 3),
+      session("child", 3, { parent_session_id: "existing" }),
+      session("shared", 3, { owner: "other" }),
+      session("archived", 3, { archived: true }),
+    ];
+    const data = { pages: [page(rows, null, false)], pageParams: [undefined] };
+    act(() => {
+      client.setQueryData([list, "release"], data);
+    });
+    expect(result.current.sessions).toEqual([existing, created]);
+    act(() => {
+      client.setQueryData(["conversations", "all"], data);
+      client.setQueryData(["session", "unrelated"], { id: "unrelated" });
+    });
+
+    expect(result.current.sessions).toEqual([existing, created]);
+    expect(identity.authenticatedFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not restore a stale project row removed by an authoritative refresh", async () => {
+    resolveViewer();
+    const client = new QueryClient();
+    const stale = session("stale", 1, { project_id: "release" });
+    const key = ["project-sessions", "release"];
+    client.setQueryData(key, { pages: [page([stale], null, false)], pageParams: [undefined] });
+    vi.mocked(identity.authenticatedFetch)
+      .mockResolvedValueOnce(jsonResponse(page([stale], null, false)))
+      .mockResolvedValueOnce(jsonResponse(page([], null, false)));
+    const { result } = renderHook(() => useCanvasSessions(), { wrapper: wrapper(client) });
+    await waitFor(() => expect(result.current.networkConfirmed).toBe(true));
+    await act(async () => result.current.refresh());
+    expect(result.current.sessions).toEqual([]);
+
+    const created = session("new", 2, { project_id: "release" });
+    act(() => {
+      client.setQueryData(key, {
+        pages: [page([stale, created], null, false)],
+        pageParams: [undefined],
+      });
+    });
+    expect(result.current.sessions).toEqual([created]);
+    expect(identity.authenticatedFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a new cache row when a list request that started earlier completes", async () => {
+    resolveViewer();
+    const client = new QueryClient();
+    const existing = session("existing", 1);
+    const created = session("new", 2);
+    let finishList!: (response: Response) => void;
+    vi.mocked(identity.authenticatedFetch).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishList = resolve;
+      }),
+    );
+    const { result } = renderHook(() => useCanvasSessions(), { wrapper: wrapper(client) });
+    await waitFor(() => expect(identity.authenticatedFetch).toHaveBeenCalledTimes(1));
+    act(() => {
+      client.setQueryData(["conversations"], {
+        pages: [page([created], null, false)],
+        pageParams: [undefined],
+      });
+    });
+    await act(async () => finishList(jsonResponse(page([existing], null, false))));
+
+    expect(result.current.networkConfirmed).toBe(true);
+    expect(result.current.sessions).toEqual([existing, created]);
+  });
+
   // TRIUNE-FULL-AUDIT-3e627c41f6e58e
   it.skip("paints the cached preview at once, then replaces it with the canonical list", async () => {
     const client = new QueryClient();

@@ -151,9 +151,30 @@ function CanvasControls({
   );
 }
 
-function CanvasSurface({ selectedSessionId }: { selectedSessionId?: string | null }) {
+interface CanvasPageProps {
+  selectedSessionId?: string | null;
+  canvasId?: string | null;
+  onCanvasChange?: (canvasId: string) => void;
+  onOpenSession?: (sessionId: string) => void;
+  onNewSession?: (projectName?: string) => void;
+  visible?: boolean;
+}
+
+function CanvasSurface({
+  selectedSessionId,
+  canvasId: dockCanvasId,
+  onCanvasChange,
+  onOpenSession,
+  onNewSession,
+  visible = true,
+}: CanvasPageProps) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const canvasParam = onCanvasChange
+    ? dockCanvasId === null
+      ? MAIN_CANVAS_ID
+      : (dockCanvasId ?? null)
+    : searchParams.get(CANVAS_QUERY_PARAM);
   const { trackClick } = useOmnigentAnalytics();
   const { fitView, getViewport, setViewport } = useReactFlow();
   const viewerId = useViewerId();
@@ -167,12 +188,12 @@ function CanvasSurface({ selectedSessionId }: { selectedSessionId?: string | nul
   // anonymous storage slot while embedded identity is still resolving.
   const [activeCanvas, setActiveCanvas] = useState(
     () =>
-      searchParams.get(CANVAS_QUERY_PARAM) ??
+      canvasParam ??
       (viewerId === null ? MAIN_CANVAS_ID : (readActiveCanvas(viewerId) ?? MAIN_CANVAS_ID)),
   );
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const activeCanvasRef = useRef(activeCanvas);
-  const previousCanvasParam = useRef(searchParams.get(CANVAS_QUERY_PARAM));
+  const previousCanvasParam = useRef(canvasParam);
   const activeCanvasViewerRef = useRef(viewerId);
   const userSelectedCanvasRef = useRef(false);
   // Loaded per viewer (the store is keyed by server and user) in the positions
@@ -259,9 +280,13 @@ function CanvasSurface({ selectedSessionId }: { selectedSessionId?: string | nul
     (sessionId: string) => {
       trackClick("canvas.open-session");
       viewportDirtyRef.current = true;
-      navigate(canvasLocation(activeCanvasRef.current, sessionId));
+      if (onOpenSession) {
+        onOpenSession(sessionId);
+      } else {
+        navigate(canvasLocation(activeCanvasRef.current, sessionId));
+      }
     },
-    [navigate, trackClick],
+    [navigate, onOpenSession, trackClick],
   );
 
   const nodesFor = useCallback(
@@ -346,7 +371,7 @@ function CanvasSurface({ selectedSessionId }: { selectedSessionId?: string | nul
   // has adopted the new nodes (its store update is a child effect).
   useEffect(() => {
     // The first render carries an empty node list; wait for real cards.
-    if (!loaded || nodes.length === 0) return;
+    if (!visible || !loaded || nodes.length === 0) return;
     if (
       nodes.length !== visibleSessions.length ||
       nodes.some((node, i) => node.id !== visibleSessions[i].id)
@@ -361,11 +386,15 @@ function CanvasSurface({ selectedSessionId }: { selectedSessionId?: string | nul
       return;
     }
     if (!viewportDirtyRef.current) fitCanvas();
-  }, [activeCanvas, fitCanvas, loaded, nodes, setViewport, visibleSessions]);
+  }, [activeCanvas, fitCanvas, loaded, nodes, setViewport, visible, visibleSessions]);
 
   // Mirror the selected canvas into the URL; Main keeps the URL clean.
   const writeCanvasParam = useCallback(
     (canvasId: string) => {
+      if (onCanvasChange) {
+        onCanvasChange(canvasId);
+        return;
+      }
       setSearchParams(
         (current) => {
           const next = new URLSearchParams(current);
@@ -376,7 +405,7 @@ function CanvasSurface({ selectedSessionId }: { selectedSessionId?: string | nul
         { replace: true },
       );
     },
-    [setSearchParams],
+    [onCanvasChange, setSearchParams],
   );
 
   // Identity can resolve after mount. A bare visit then restores that viewer's
@@ -384,24 +413,26 @@ function CanvasSurface({ selectedSessionId }: { selectedSessionId?: string | nul
   useEffect(() => {
     if (activeCanvasViewerRef.current === viewerId) return;
     activeCanvasViewerRef.current = viewerId;
-    if (searchParams.has(CANVAS_QUERY_PARAM) || userSelectedCanvasRef.current) return;
+    if (canvasParam !== null || userSelectedCanvasRef.current) return;
     const remembered = readActiveCanvas(viewerId) ?? MAIN_CANVAS_ID;
     activeCanvasRef.current = remembered;
     setActiveCanvas(remembered);
     scheduleFit();
-  }, [scheduleFit, searchParams, viewerId]);
+  }, [canvasParam, scheduleFit, viewerId]);
 
   // Remember valid deep links and restore saved projects on bare visits.
   // Run before the history effect updates previousCanvasParam, so Back to Main wins.
   useEffect(() => {
     if (
-      !searchParams.has(CANVAS_QUERY_PARAM) &&
+      canvasParam === null &&
       previousCanvasParam.current === null &&
-      activeCanvas !== MAIN_CANVAS_ID
+      activeCanvas !== MAIN_CANVAS_ID &&
+      visible
     ) {
       writeCanvasParam(activeCanvas);
     }
     if (
+      visible &&
       viewerId !== null &&
       activeCanvasRef.current === activeCanvas &&
       projectsQuery.data !== undefined &&
@@ -410,7 +441,15 @@ function CanvasSurface({ selectedSessionId }: { selectedSessionId?: string | nul
     ) {
       writeActiveCanvas(activeCanvas, viewerId);
     }
-  }, [activeCanvas, projects, projectsQuery.data, searchParams, viewerId, writeCanvasParam]);
+  }, [
+    activeCanvas,
+    canvasParam,
+    projects,
+    projectsQuery.data,
+    viewerId,
+    visible,
+    writeCanvasParam,
+  ]);
 
   const selectCanvas = useCallback(
     (canvasId: string) => {
@@ -427,7 +466,7 @@ function CanvasSurface({ selectedSessionId }: { selectedSessionId?: string | nul
 
   // Back/Forward can select a different board without unmounting this surface.
   useEffect(() => {
-    const value = searchParams.get(CANVAS_QUERY_PARAM);
+    const value = canvasParam;
     if (value === previousCanvasParam.current) return;
     previousCanvasParam.current = value;
     const canvasId = value ?? MAIN_CANVAS_ID;
@@ -435,7 +474,7 @@ function CanvasSurface({ selectedSessionId }: { selectedSessionId?: string | nul
     prepareCanvasViewport(canvasId);
     activeCanvasRef.current = canvasId;
     setActiveCanvas(canvasId);
-  }, [prepareCanvasViewport, searchParams]);
+  }, [canvasParam, prepareCanvasViewport]);
 
   // A project canvas whose project was deleted (or a stale URL) falls back to Main.
   useEffect(() => {
@@ -541,6 +580,10 @@ function CanvasSurface({ selectedSessionId }: { selectedSessionId?: string | nul
 
   const newSession = () => {
     trackClick("canvas.new-session");
+    if (onNewSession) {
+      onNewSession(activeProject?.name);
+      return;
+    }
     const params = new URLSearchParams({ [CANVAS_QUERY_PARAM]: activeCanvas });
     if (activeProject) params.set("project", activeProject.name);
     navigate({ pathname: "/", search: `?${params.toString()}` });
@@ -548,7 +591,10 @@ function CanvasSurface({ selectedSessionId }: { selectedSessionId?: string | nul
 
   if (!loaded) {
     return (
-      <div className="flex min-h-0 flex-1 items-center justify-center" data-testid="canvas-page">
+      <div
+        className="flex h-full min-h-0 flex-1 items-center justify-center"
+        data-testid="canvas-page"
+      >
         {error ? (
           <div role="alert" className="flex flex-col items-center gap-2 p-6 text-center">
             <TriangleAlertIcon aria-hidden className="size-5 text-muted-foreground" />
@@ -578,62 +624,51 @@ function CanvasSurface({ selectedSessionId }: { selectedSessionId?: string | nul
   );
 
   return (
-    <div
-      className="flex min-h-0 flex-1 flex-col"
-      data-testid="canvas-page"
-      style={{
-        paddingTop: "calc(var(--omnigent-header-height) + var(--omnigent-inset-top))",
-        paddingBottom: "var(--omnigent-inset-bottom)",
-      }}
-    >
-      {/* Keep the mobile menu's space reserved while the sidebar overlays it. */}
-      <header className="canvas-page-heading flex items-start justify-between gap-4 px-6 pt-2 max-md:pt-3 max-md:pl-16">
-        <div>
-          <h1 className="text-2xl font-semibold">Canvas</h1>
-          <div className="flex items-center gap-1.5 text-ui text-muted-foreground">
-            <span>{sessionCountLabel(visibleSessions.length)}</span>
-            {loadingMore && <Spinner className="size-3.5" aria-label="Loading sessions" />}
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col" data-testid="canvas-page">
+      <div className="flex min-w-0 shrink-0 items-center justify-between gap-2 px-3 py-2">
+        <nav
+          aria-label="Canvases"
+          className="flex min-w-0 items-center gap-2 overflow-x-auto [scrollbar-width:thin]"
+        >
+          <div role="tablist" className="flex gap-1">
+            <TooltipButton
+              type="button"
+              role="tab"
+              className={TAB_CLASS}
+              aria-selected={activeCanvas === MAIN_CANVAS_ID}
+              onClick={() => selectCanvas(MAIN_CANVAS_ID)}
+            >
+              Main
+            </TooltipButton>
+            {projects.map((project) => {
+              const canvasId = projectCanvasId(project);
+              return (
+                <TooltipButton
+                  key={canvasId}
+                  type="button"
+                  role="tab"
+                  className={TAB_CLASS}
+                  aria-selected={activeCanvas === canvasId}
+                  title={project.name}
+                  onClick={() => selectCanvas(canvasId)}
+                >
+                  <ProjectRowIcon icon={project.icon} />
+                  <span className="truncate">{project.name}</span>
+                </TooltipButton>
+              );
+            })}
           </div>
+          <NewProjectButton
+            onCreated={(name) => {
+              pendingProjectNameRef.current = name;
+            }}
+          />
+        </nav>
+        <div className="flex shrink-0 items-center gap-1.5 text-ui text-muted-foreground">
+          <span>{sessionCountLabel(visibleSessions.length)}</span>
+          {loadingMore && <Spinner className="size-3.5" aria-label="Loading sessions" />}
         </div>
-      </header>
-      <nav
-        aria-label="Canvases"
-        className="flex items-center gap-2 overflow-x-auto px-6 py-3 [scrollbar-width:thin]"
-      >
-        <div role="tablist" className="flex gap-1">
-          <TooltipButton
-            type="button"
-            role="tab"
-            className={TAB_CLASS}
-            aria-selected={activeCanvas === MAIN_CANVAS_ID}
-            onClick={() => selectCanvas(MAIN_CANVAS_ID)}
-          >
-            Main
-          </TooltipButton>
-          {projects.map((project) => {
-            const canvasId = projectCanvasId(project);
-            return (
-              <TooltipButton
-                key={canvasId}
-                type="button"
-                role="tab"
-                className={TAB_CLASS}
-                aria-selected={activeCanvas === canvasId}
-                title={project.name}
-                onClick={() => selectCanvas(canvasId)}
-              >
-                <ProjectRowIcon icon={project.icon} />
-                <span className="truncate">{project.name}</span>
-              </TooltipButton>
-            );
-          })}
-        </div>
-        <NewProjectButton
-          onCreated={(name) => {
-            pendingProjectNameRef.current = name;
-          }}
-        />
-      </nav>
+      </div>
       {error && (
         <div
           role="alert"
@@ -705,10 +740,10 @@ function CanvasSurface({ selectedSessionId }: { selectedSessionId?: string | nul
   );
 }
 
-export function CanvasPage({ selectedSessionId }: { selectedSessionId?: string | null }) {
+export function CanvasPage(props: CanvasPageProps) {
   return (
     <ReactFlowProvider>
-      <CanvasSurface selectedSessionId={selectedSessionId} />
+      <CanvasSurface {...props} />
     </ReactFlowProvider>
   );
 }

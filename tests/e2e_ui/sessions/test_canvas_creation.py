@@ -17,25 +17,26 @@ from tests.e2e_ui.sessions.test_canvas_page import _stub_server_info
 from tests.e2e_ui.sessions.test_canvas_workspace import canvas_project as canvas_project
 
 
-@pytest.mark.parametrize("usage", [False, True])
 def test_canvas_uses_standard_sidebar_navigation(
-    page: Page, canvas_project: tuple[str, str, str, str], usage: bool
+    page: Page, canvas_project: tuple[str, str, str, str]
 ) -> None:
-    base_url, first, _second, project_id = canvas_project
+    base_url, first, second, _project_id = canvas_project
     page.set_viewport_size({"width": 1440, "height": 900})
-    _stub_server_info(page, canvas=True, usage=usage)
+    _stub_server_info(page, canvas=True)
     page.goto(f"{base_url}/c/{first}")
     primary = page.get_by_test_id("sidebar-primary-nav")
     expect(primary).to_be_visible()
     ordinary_destinations = primary.locator("a").all_text_contents()
-    page.get_by_role("button", name="Close sidebar", exact=True).click()
-    toggle = page.get_by_role("button", name="Open sidebar", exact=True)
+    page.get_by_role("button", name="Close navigation", exact=True).click()
+    toggle = page.get_by_role("button", name="Open navigation", exact=True)
     expect(toggle).to_be_visible()
     ordinary_icon = toggle.locator("svg").inner_html()
     ordinary_bounds = toggle.bounding_box()
     assert ordinary_bounds is not None
 
-    page.goto(f"{base_url}/canvas")
+    toggle.click()
+    primary.get_by_role("link", name="Canvas", exact=True).click()
+    page.get_by_role("button", name="Close navigation", exact=True).click()
     project = page.get_by_role("tab", name=re.compile("Canvas review"))
     project.click()
     expect(toggle).to_have_count(1)
@@ -46,46 +47,33 @@ def test_canvas_uses_standard_sidebar_navigation(
     assert canvas_bounds is not None
     for key in ("x", "y", "width", "height"):
         assert canvas_bounds[key] == pytest.approx(ordinary_bounds[key], abs=1)
-    heading_bounds = page.get_by_role("heading", name="Canvas", exact=True).bounding_box()
-    assert heading_bounds and heading_bounds["x"] > canvas_bounds["x"] + canvas_bounds["width"]
+    tab_bounds = page.get_by_role("tab", name="Canvas", exact=True).bounding_box()
+    assert tab_bounds and tab_bounds["y"] >= canvas_bounds["y"] + canvas_bounds["height"]
 
-    board = page.get_by_role("region", name="Canvas pane", exact=True)
-    board_bounds = board.bounding_box()
-    assert board_bounds is not None and board_bounds["x"] == 0
-    toggle.hover()
-    sidebar = page.locator("aside.conversations-sidebar")
-    expect(sidebar).to_have_class(re.compile(r"\bis-peek\b"))
-    expect(primary).to_be_visible()
-    assert board.bounding_box() == board_bounds
-    page.mouse.move(1000, 800)
-    expect(sidebar).not_to_have_class(re.compile(r"\bis-peek\b"))
+    board = page.get_by_role("tabpanel", name="Canvas", exact=True)
+    expect(board).to_be_visible()
     toggle.click()
     expect(primary).to_be_visible()
     assert primary.locator("a").all_text_contents() == ordinary_destinations
-    assert ("Usage" in ordinary_destinations) is usage
-    page.get_by_role("button", name="Close sidebar", exact=True).click()
+    page.get_by_role("button", name="Close navigation", exact=True).click()
 
-    card = page.locator(f'.react-flow__node[data-id="{first}"]').get_by_test_id("session-card")
+    card = page.locator(f'.react-flow__node[data-id="{second}"]').get_by_test_id("session-card")
     card.click()
     expect(toggle).to_have_count(1)
     expect(board).to_be_visible()
-    page.get_by_role("button", name="Focus conversation", exact=True).click()
-    expect(board).not_to_be_visible()
-    expect(toggle).to_have_count(1)
+    expect(page.get_by_role("separator", name="Resize panes")).to_be_visible()
     toggle.click()
     expect(primary).to_be_visible()
-    page.get_by_role("button", name="Close sidebar", exact=True).click()
-    page.get_by_role("button", name="Show canvas beside conversation", exact=True).click()
+    page.get_by_role("button", name="Close navigation", exact=True).click()
+    page.get_by_role("tab", name="Canvas", exact=True).click()
     expect(board).to_be_visible()
     expect(toggle).to_have_count(1)
     toggle.click()
     primary.get_by_role("link", name="Canvas", exact=True).click()
-    expect(page).to_have_url(re.compile(rf"/canvas\?canvas={project_id}$"))
     expect(project).to_have_attribute("aria-selected", "true")
     page.reload()
     expect(project).to_have_attribute("aria-selected", "true")
-    expect(page).to_have_url(re.compile(rf"/canvas\?canvas={project_id}$"))
-    expect(toggle).to_be_visible()
+    expect(page.get_by_role("banner", name="Application")).to_be_visible()
 
 
 @pytest.mark.parametrize("project_canvas", [False, True], ids=["main", "project"])
@@ -96,7 +84,7 @@ def test_stale_canvas_creation_url_returns_to_its_board(
     _stub_server_info(page, canvas=True)
     query = f"?canvas={project_id}" if project_canvas else ""
     page.goto(f"{base_url}/canvas/c/temp%3Aexpired{query}")
-    expect(page).to_have_url(re.compile(r"/canvas" + re.escape(query) + "$"))
+    expect(page).to_have_url(f"{base_url}/?view=workbench")
     tab_name = re.compile("Canvas review") if project_canvas else "Main"
     expect(page.get_by_role("tab", name=tab_name, exact=not project_canvas)).to_have_attribute(
         "aria-selected", "true"
@@ -240,20 +228,15 @@ def test_canvas_plus_creates_session_on_the_selected_board(
                 "Canvas creation on the fixture runner failed"
             ) from creation_errors[0]
         assert creation.value.ok
-        expect(page).to_have_url(
-            re.compile(r"/canvas/c/(?!temp)[^/?]+" + re.escape(query) + "$"), timeout=30_000
-        )
         assert len(created_ids) == 1
         created_id = created_ids[0]
         expect(page.get_by_test_id("message-bubble").filter(has_text=reply)).to_be_visible(
             timeout=30_000
         )
         if mobile:
-            page.get_by_role("button", name="Back to canvas", exact=True).click()
+            page.get_by_role("tab", name="Canvas", exact=True).click()
         else:
-            expect(
-                page.get_by_role("separator", name="Resize canvas and conversation")
-            ).to_be_visible()
+            expect(page.get_by_role("separator", name="Resize panes")).to_be_visible()
         card = page.locator(f'.react-flow__node[data-id="{created_id}"]').get_by_test_id(
             "session-card"
         )
@@ -270,7 +253,6 @@ def test_canvas_plus_creates_session_on_the_selected_board(
         snapshot_response.raise_for_status()
         snapshot = snapshot_response.json()
         assert snapshot.get("project_id") == (project_id if project_canvas else None)
-        assert urlparse(page.url).path.startswith("/canvas")
     finally:
         for created_id in created_ids:
             with contextlib.suppress(httpx.HTTPError):

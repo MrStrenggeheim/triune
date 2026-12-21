@@ -236,8 +236,14 @@ def test_continue_missing_workspace_in_another_directory(
                 "installable_harnesses": [],
             },
         )
-        page.goto(f"{chat.base_url}/canvas/c/{chat.session_id}")
-        expect(page.get_by_test_id("canvas-workspace")).to_be_visible()
+        page.goto(f"{chat.base_url}/canvas")
+        board = page.get_by_role("tabpanel", name="Canvas", exact=True)
+        card = board.get_by_test_id("session-card").filter(has_text="Workspace recovery example")
+        activate(card)
+        recovered_view = page.get_by_role(
+            "tabpanel", name="Workspace recovery example", exact=True
+        )
+        expect(recovered_view.get_by_text(_ANSWER, exact=True)).to_be_visible()
     elif parent is not None:
         contract.json(f"/v1/sessions/{parent.session_id}/policies", list_payload([]))
         contract.json("/v1/policy-registry", list_payload([]))
@@ -304,7 +310,8 @@ def test_continue_missing_workspace_in_another_directory(
     expect(picker).to_be_visible()
     activate(picker.get_by_role("button", name="project", exact=True))
     expect(picker.get_by_role("textbox", name="Current folder path")).to_have_value(_DESTINATION)
-    activate(picker.get_by_test_id("workspace-picker-select"))
+    select_workspace = page.get_by_role("dialog", name="Select workspace", exact=True)
+    activate(select_workspace.get_by_role("button", name="Use workspace", exact=True))
     expect(picker).not_to_be_visible()
     expect(directory).to_have_value(_DESTINATION)
     expect(submit).to_be_enabled()
@@ -314,16 +321,18 @@ def test_continue_missing_workspace_in_another_directory(
 
     expect(page).to_have_url(f"{chat.base_url}/c/{_FORK_ID}")
     expect(dialog).not_to_be_visible()
-    expect(page.get_by_text(_PROMPT, exact=True)).to_be_visible()
-    expect(page.get_by_text(_ANSWER, exact=True)).to_be_visible()
-    expect(pill).to_have_attribute("data-level", "info")
-    expect(pill).to_contain_text(_SOURCE_NOTICE)
-    expect(action).to_have_count(0)
+    fork_view = page.get_by_role("tabpanel", name="Fork of Workspace recovery example", exact=True)
+    fork_pill = fork_view.get_by_test_id("error-pill")
+    expect(fork_view.get_by_text(_PROMPT, exact=True)).to_be_visible()
+    expect(fork_view.get_by_text(_ANSWER, exact=True)).to_be_visible()
+    expect(fork_pill).to_have_attribute("data-level", "info")
+    expect(fork_pill).to_contain_text(_SOURCE_NOTICE)
+    expect(fork_view.get_by_role("button", name="Continue in another directory…")).to_have_count(0)
     page.reload()
-    expect(page.get_by_text(_ANSWER, exact=True)).to_be_visible()
-    expect(pill).to_have_attribute("data-level", "info")
-    expect(pill).to_contain_text(_SOURCE_NOTICE)
-    expect(action).to_have_count(0)
+    expect(fork_view.get_by_text(_ANSWER, exact=True)).to_be_visible()
+    expect(fork_pill).to_have_attribute("data-level", "info")
+    expect(fork_pill).to_contain_text(_SOURCE_NOTICE)
+    expect(fork_view.get_by_role("button", name="Continue in another directory…")).to_have_count(0)
     page.screenshot(path=str(artifacts / "continued-in-new-session.png"), full_page=True)
 
     assert operations[0] == ("list", _DESTINATION)
@@ -343,6 +352,10 @@ def test_continue_missing_workspace_in_another_directory(
         assert parent.event_posts == []
 
     page.goto(chat.url)
-    expect(page.get_by_text(_ANSWER, exact=True)).to_be_visible()
-    expect(pill).to_contain_text("The session workspace no longer exists on the host.")
-    expect(action).to_be_visible()
+    source_view = page.get_by_role("tabpanel", name="Workspace recovery example", exact=True)
+    expect(source_view.get_by_text(_ANSWER, exact=True)).to_be_visible()
+    source_pill = source_view.get_by_test_id("error-pill")
+    expect(source_pill).to_contain_text("The session workspace no longer exists on the host.")
+    expect(
+        source_pill.get_by_role("button", name="Continue in another directory…")
+    ).to_be_visible()

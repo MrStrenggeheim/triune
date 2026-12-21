@@ -146,8 +146,7 @@ Expect visible focused controls and logical menu focus return without losing sel
 - Unknown delivery or process state is not successful consumption or a confirmed exit.
 - Legacy branches with missing provenance stay unknown; unsupported native recovery fails visibly without deleting readable history.
 - Browser contracts and scripted providers do not prove live-provider behavior or physical mobile-wrapper support.
-- Canvas retains its own route and layout.
-- Their legacy shell unit coverage remains in `web/src/shell/AppShell.test.tsx`; default docked routes use the browser journeys above.
+- [Canvas](../.holz/records/canvas-workbench-tab.json) opens in a reusable workbench tab with the standard sidebar and split controls.
 
 ### Approved iteration acceptance
 

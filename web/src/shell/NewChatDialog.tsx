@@ -2224,6 +2224,7 @@ export function resetLandingDraft(preserveStorage = false): void {
 
 export interface EmbeddedNewChat {
   draftId: string;
+  projectName?: string;
   active: boolean;
   isCurrent: () => boolean;
   onCreated: (id: string) => void | Promise<void>;
@@ -2250,7 +2251,9 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   const location = useLocation();
   const [routeSearchParams] = useSearchParams();
   const isEmbedded = !!embedded;
-  const [embeddedProject, setEmbeddedProject] = useState("");
+  const [embeddedProject, setEmbeddedProject] = useState(
+    () => landingDraft?.project ?? embedded?.projectName ?? "",
+  );
   const searchParams = useMemo(
     () =>
       isEmbedded

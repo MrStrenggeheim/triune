@@ -775,7 +775,8 @@ function SidebarImpl({
   onBackFromSettings,
   peek,
 }: SidebarProps) {
-  const focusedConversationId = useWorkbench()?.focusedConversationId;
+  const workbenchSelection = useWorkbench();
+  const focusedConversationId = workbenchSelection?.focusedConversationId;
   const workbenchActions = useWorkbenchActions();
   const searchKeys = useCommandShortcutKeys("find");
 
@@ -930,7 +931,8 @@ function SidebarImpl({
   } = useActiveNavItem();
   // A workbench chat can occupy the root route; it is then the current page, not New chat.
   const { inSettings, section } = useSettingsRoute();
-  const isNewChatPage = isNewChatRoute && !focusedConversationId && !inSettings;
+  const canvasFocused = workbenchSelection?.focusedViewKind === "canvas";
+  const isNewChatPage = isNewChatRoute && !focusedConversationId && !canvasFocused && !inSettings;
 
   const [settingsPath, setSettingsPath] = useState("/settings");
   useEffect(() => {
@@ -1424,8 +1426,22 @@ function SidebarImpl({
                 to={canvasDestination.pathname + canvasDestination.search}
                 label="Canvas"
                 icon={LayoutDashboardIcon}
-                active={isCanvasPage}
-                onClick={onNavClick}
+                active={isCanvasPage || canvasFocused}
+                onClick={(event) => {
+                  if (
+                    !event.defaultPrevented &&
+                    event.button === 0 &&
+                    !event.metaKey &&
+                    !event.ctrlKey &&
+                    !event.shiftKey &&
+                    !event.altKey &&
+                    workbenchActions
+                  ) {
+                    event.preventDefault();
+                    workbenchActions.openView({ kind: "canvas" });
+                  }
+                  onNavClick(event);
+                }}
                 componentId="sidebar.canvas"
                 testId="canvas-nav"
               />

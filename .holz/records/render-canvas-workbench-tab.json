@@ -1,0 +1,14 @@
+{
+  "id": "render-canvas-workbench-tab",
+  "type": "scenario",
+  "title": "Open Canvas in the normal workbench on desktop and phone",
+  "body": "With synthetic sessions and projects, open Canvas from the sidebar and verify it becomes the selected workbench tab alongside existing views. Open a card and return to the Canvas tab, then check legacy Canvas session links and the disabled feature gate. For rendered review, verify reuse from workbench view actions, ordinary splits and unchanged sidebar state. Check that card dragging stays on the board and that a project board opens new-chat drafts for that project.",
+  "files": [
+    "web/src/App.tsx",
+    "web/src/workbench/WorkbenchShell.tsx",
+    "web/src/pages/CanvasPage.tsx",
+    "tests/browser_ui/chat/test_canvas_dock.py"
+  ],
+  "command": ["heavy-job", "--", ".venv/bin/python", "-m", "pytest", "-q", "--browser-ui-skip-build", "tests/browser_ui/chat/test_canvas_dock.py"],
+  "links": ["canvas-workbench-tab"]
+}

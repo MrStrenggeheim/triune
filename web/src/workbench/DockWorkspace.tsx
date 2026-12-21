@@ -94,6 +94,8 @@ export interface DockViewVisibility {
   focused: boolean;
 }
 
+export const COMPACT_DOCK_WIDTH = 640;
+
 export interface DockWorkspaceProps {
   observeConversations?: boolean;
   /** Hidden workbenches retain resources while suspending their presentation work. */
@@ -216,7 +218,7 @@ function DockSurface(props: DockWorkspaceProps) {
     if (!root) return;
     const measure = () => {
       const width = root.getBoundingClientRect().width;
-      if (width > 0) setMeasuredCompact(width <= 640);
+      if (width > 0) setMeasuredCompact(width <= COMPACT_DOCK_WIDTH);
     };
     measure();
     const observer = new ResizeObserver(measure);

@@ -80,7 +80,7 @@ def test_canvas_page_is_absent_while_the_feature_is_off(page: Page, live_server:
 
     page.goto(f"{live_server}/canvas/c/any-session")
     expect(page.get_by_role("heading", name="Page not found")).to_be_visible()
-    expect(page.get_by_test_id("canvas-workspace")).to_have_count(0)
+    expect(page.get_by_role("tab", name="Canvas", exact=True)).to_have_count(0)
 
 
 @pytest.mark.parametrize("width", [1280, 390])
@@ -116,16 +116,16 @@ def test_canvas_page_groups_sessions_by_project_and_opens_them(
     )
     _stub_server_info(page, canvas=True)
     page.route("**/v1/sessions?*", _serve_list(sessions))
-    page.route("**/v1/sessions/projects", lambda route: route.fulfill(json=projects))
+    page.route("**/v1/sessions/projects?*", lambda route: route.fulfill(json=projects))
 
     page.goto(live_server)
     if width < 768:
-        page.get_by_role("button", name="Open sidebar", exact=True).click()
+        page.get_by_role("button", name="Open navigation", exact=True).click()
     expect(page.get_by_text("Main session 0", exact=True).first).to_be_visible()
     page.get_by_test_id("canvas-nav").click()
 
-    expect(page).to_have_url(re.compile(r"/canvas$"))
-    expect(page.get_by_role("heading", name="Canvas", exact=True)).to_be_visible()
+    expect(page).to_have_url(f"{live_server}/?view=workbench")
+    expect(page.get_by_role("tab", name="Canvas", exact=True)).to_be_visible()
     expect(page.get_by_text("3 sessions", exact=True)).to_be_visible()
     expect(page.get_by_role("status", name="Loading sessions")).to_have_count(0)
     cards = page.get_by_test_id("session-card")
@@ -140,8 +140,7 @@ def test_canvas_page_groups_sessions_by_project_and_opens_them(
     expect(cards).to_contain_text("Review the release")
     page.screenshot(path=str(tmp_path / "canvas-project.png"))
 
-    # The selected canvas lives in the URL, so a reload lands on the same tab.
-    expect(page).to_have_url(re.compile(r"/canvas\?canvas=project-release$"))
+    # The workbench restores the selected project after reload.
     page.reload()
     expect(page.get_by_role("tab", name="Release", exact=True)).to_have_attribute(
         "aria-selected", "true"
@@ -152,21 +151,24 @@ def test_canvas_page_groups_sessions_by_project_and_opens_them(
     # Leaving and coming back through the sidebar reopens the last selected canvas.
     page.goto(live_server)
     if width < 768:
-        page.get_by_role("button", name="Open sidebar", exact=True).click()
+        page.get_by_role("button", name="Open navigation", exact=True).click()
     expect(page.get_by_text("Main session 0", exact=True).first).to_be_visible()
     page.get_by_test_id("canvas-nav").click()
-    expect(page).to_have_url(re.compile(r"/canvas\?canvas=project-release$"))
+    expect(page).to_have_url(f"{live_server}/?view=workbench")
     expect(page.get_by_role("tab", name="Release", exact=True)).to_have_attribute(
         "aria-selected", "true"
     )
     expect(cards).to_have_count(1)
 
     cards.click()
-    expect(page).to_have_url(re.compile(r"/canvas/c/project-session\?canvas=project-release$"))
+    canvas = page.get_by_role("tabpanel", name="Canvas", exact=True)
     if width < 768:
-        page.get_by_role("button", name="Back to canvas", exact=True).click()
+        expect(canvas).not_to_be_visible()
+        page.get_by_role("tab", name="Canvas", exact=True).click()
         expect(cards).to_have_count(1)
-    expect(page.get_by_role("region", name="Canvas pane", exact=True)).to_be_visible()
+    else:
+        expect(page.get_by_role("separator", name="Resize panes")).to_be_visible()
+    expect(canvas).to_be_visible()
     expect(page.get_by_role("tab", name="Release", exact=True)).to_be_visible()
 
 
@@ -204,7 +206,7 @@ def test_canvas_page_remembers_a_dragged_card_across_reloads(
     page.mouse.down()
     page.mouse.move(before["x"] + 140, before["y"] + 300, steps=8)
     page.mouse.up()
-    expect(page).to_have_url(re.compile(r"/canvas$"))
+    expect(page).to_have_url(f"{live_server}/?view=workbench")
     page.wait_for_function(
         f"() => JSON.stringify((({read_layout})() ?? {{}}).positions?.only) !== '[0,0]'"
     )

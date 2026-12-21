@@ -62,6 +62,7 @@ An explicit negative entry in `OMNIGENT_FEATURES` still disables the correspondi
 
 Open [Custom agents](../feature-map/custom-agents.md) from the sidebar or Settings on a server that supports installing agents.
 Use [docked views](../feature-map/unified-workspace.md) to compare conversations side by side.
+Open [Canvas](../feature-map/sessions.md#how-to-get-to-it-user-pov) as a workbench tab alongside conversations and other views.
 Earlier four-chat layouts were local to each browser.
 Their conversations remain in the session list.
 

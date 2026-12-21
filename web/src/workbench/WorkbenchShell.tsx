@@ -49,8 +49,10 @@ import {
   SearchIcon,
   TerminalIcon,
   HatGlassesIcon,
+  LayoutDashboardIcon,
 } from "lucide-react";
-import { Outlet, useLocation, useNavigate, useParams } from "@/lib/routing";
+import { Outlet, useLocation, useNavigate, useParams, useRebasePath } from "@/lib/routing";
+import { CANVAS_QUERY_PARAM, isCanvasPathname } from "@/canvas/canvasNavigation";
 import { getOmnigentServerIdentity } from "@/lib/host";
 import { useViewerId, useIdentityReady } from "@/hooks/useViewerId";
 import { useContextSearchController } from "@/hooks/useContextSearchController";
@@ -124,7 +126,12 @@ import {
   type ResourceOpenFileOptions,
 } from "./ResourceView";
 import { SidebarDockDragContext, type SidebarDockDragBridge } from "./sidebarDockDragBridge";
-import { DockWorkspace, stepFocusedPaneView, type DockViewVisibility } from "./DockWorkspace";
+import {
+  COMPACT_DOCK_WIDTH,
+  DockWorkspace,
+  stepFocusedPaneView,
+  type DockViewVisibility,
+} from "./DockWorkspace";
 import { canSuspendDockView } from "./viewLifetime";
 import { useDockLayout } from "./useDockLayout";
 import {
@@ -135,6 +142,7 @@ import {
   selectDockView,
   type DockView,
   type DockPlacement,
+  type DockLayout,
 } from "./dockLayout";
 import { OpenLocationDialog } from "./OpenLocationDialog";
 import { WorkbenchLinkDestination } from "./WorkbenchLinkDestination";
@@ -147,6 +155,9 @@ import {
 import { ViewCommandScope, useFocusedViewCommands } from "./viewCommands";
 
 const TasksPage = lazy(() => import("@/pages/TasksPage").then((m) => ({ default: m.TasksPage })));
+const CanvasPage = lazy(() =>
+  import("@/pages/CanvasPage").then((m) => ({ default: m.CanvasPage })),
+);
 
 const VIEW_TYPES: { kind: WorkbenchViewKind; label: string; icon: typeof FolderSearchIcon }[] = [
   { kind: "files", label: "Finder", icon: FolderSearchIcon },
@@ -155,6 +166,7 @@ const VIEW_TYPES: { kind: WorkbenchViewKind; label: string; icon: typeof FolderS
   { kind: "activity", label: "Orchestration", icon: WorkflowIcon },
   { kind: "pr", label: "Pull requests", icon: GitPullRequestIcon },
   { kind: "automations", label: "Automations", icon: CalendarClockIcon },
+  { kind: "canvas", label: "Canvas", icon: LayoutDashboardIcon },
   { kind: "browser", label: "Browser", icon: GlobeIcon },
   { kind: "logs", label: "Logs", icon: ListIcon },
 ];
@@ -165,6 +177,7 @@ const NEW_VIEW_ACTIONS = [
   ["open-pr", "Pull Requests"],
   ["open-activity", "Orchestration"],
   ["open-terminal", "Terminal"],
+  ["open-canvas", "Canvas"],
 ] as const;
 
 const VIEW_COMMAND_TERMS: Record<string, string[]> = {
@@ -195,6 +208,30 @@ function conversationView(id: string, sessionTitle?: string, label?: string): Do
     title: label ?? sessionTitle ?? "Conversation",
     followsSessionTitle: label === undefined || label === sessionTitle,
     resource: { conversationId: id },
+  };
+}
+
+function openCanvasTab(
+  layout: DockLayout,
+  viewId: string,
+  placement: DockPlacement,
+  canvasId?: string,
+): DockLayout {
+  const existing = layout.views.find((view) => view.kind === "canvas");
+  if (!existing) {
+    return addDockView(
+      layout,
+      { id: viewId, kind: "canvas", title: "Canvas", resource: canvasId ? { canvasId } : {} },
+      placement,
+    );
+  }
+  const selected = selectDockView(layout, existing.id);
+  if (!canvasId || existing.resource.canvasId === canvasId) return selected;
+  return {
+    ...selected,
+    views: selected.views.map((view) =>
+      view.id === existing.id ? { ...view, resource: { ...view.resource, canvasId } } : view,
+    ),
   };
 }
 
@@ -302,6 +339,8 @@ export function WorkbenchShell({
   const route = useParams<"conversationId" | "attachmentId" | "workspaceId" | "messageId">();
   const routeConversationId = route.conversationId;
   const location = useLocation();
+  const rebase = useRebasePath();
+  const canvasRoute = isCanvasPathname(location.pathname, rebase("/canvas"));
   const routerNavigate = useNavigate();
   const navigate = useConversationNavigation() ?? routerNavigate;
   const { inSettings } = useSettingsRoute();
@@ -312,7 +351,11 @@ export function WorkbenchShell({
         key={`${getOmnigentServerIdentity()}:${viewer}`}
         accountId={viewer ?? "anonymous"}
         active={active}
-        conversationId={isTempConvId(routeConversationId) ? undefined : routeConversationId}
+        conversationId={
+          canvasRoute || isTempConvId(routeConversationId) ? undefined : routeConversationId
+        }
+        canvasRoute={canvasRoute}
+        canvasConversationId={canvasRoute ? routeConversationId : undefined}
         location={location}
         linkSearch={resourceSearch(route, location.pathname, location.search)}
         navigate={navigate}
@@ -327,6 +370,8 @@ function WorkbenchShellBody({
   accountId,
   active,
   conversationId,
+  canvasRoute,
+  canvasConversationId,
   location,
   linkSearch,
   navigate,
@@ -336,6 +381,8 @@ function WorkbenchShellBody({
   accountId: string;
   active: boolean;
   conversationId?: string;
+  canvasRoute: boolean;
+  canvasConversationId?: string;
   location: ReturnType<typeof useLocation>;
   linkSearch: string;
   navigate: ReturnType<typeof useNavigate>;
@@ -343,6 +390,9 @@ function WorkbenchShellBody({
   settingsReturnLocation: ReturnType<typeof useLocation> | null;
 }) {
   const queryClient = useQueryClient();
+  const serverInfo = useServerInfo();
+  const canvasEnabled = isFeatureEnabled(serverInfo, "canvas");
+  const dockContainer = useRef<HTMLDivElement>(null);
   const [sidebarOpen, setSidebarOpen] = useState(() => !isMobileViewport());
   const [sidebarDragProgress, setSidebarDragProgress] = useState<number | null>(null);
   const handleSidebarDrag = useCallback<Parameters<typeof onNativeSidebarDrag>[0]>(
@@ -589,7 +639,9 @@ function WorkbenchShellBody({
   const showDock =
     active &&
     !inSettings &&
-    (!!conversationId || new URLSearchParams(linkSearch).get("view") === "workbench");
+    (canvasRoute
+      ? canvasEnabled
+      : !!conversationId || new URLSearchParams(linkSearch).get("view") === "workbench");
   const showDockRef = useRef(showDock);
   showDockRef.current = showDock;
   const activeRef = useRef(active);
@@ -795,6 +847,67 @@ function WorkbenchShellBody({
     if (!showDockRef.current) navigate("/?view=workbench");
     if (isMobileViewport()) setSidebarOpen(false);
   }, [navigate]);
+  const canvasChatPlacement = useCallback(
+    (layout: DockLayout, paneId: string | undefined, pinnedViewIds: readonly string[]) => {
+      const width = dockContainer.current?.getBoundingClientRect().width || 0;
+      const compact = width ? width <= COMPACT_DOCK_WIDTH : isMobileViewport();
+      const pinnedResources = pinnedViewIds.filter(
+        (id) => !layout.views.some((view) => view.id === id && view.kind === "conversation"),
+      );
+      return filePlacement(
+        layout,
+        paneId,
+        compact ? "same" : "beside",
+        pinnedResources,
+        "conversation",
+      );
+    },
+    [],
+  );
+  const admittedCanvasRoute = useRef<string | null>(null);
+  useEffect(() => {
+    if (!active || !canvasRoute || !canvasEnabled) return;
+    const entry = JSON.stringify([location.key, href]);
+    if (admittedCanvasRoute.current === entry) return;
+    admittedCanvasRoute.current = entry;
+    const canvasId = new URLSearchParams(location.search).get(CANVAS_QUERY_PARAM) || undefined;
+    const viewId = randomUUID();
+    const current = dockRef.current;
+    current.setLayout((layout) => {
+      const withCanvas = openCanvasTab(layout, viewId, {}, canvasId);
+      if (!canvasConversationId || isTempConvId(canvasConversationId)) return withCanvas;
+      return addDockView(
+        withCanvas,
+        conversationView(canvasConversationId, titlesRef.current.get(canvasConversationId)),
+        canvasChatPlacement(
+          withCanvas,
+          withCanvas.focusedPaneId ?? undefined,
+          current.pinnedViewIds,
+        ),
+      );
+    });
+    navigate("/?view=workbench", { replace: true });
+    if (isMobileViewport()) setSidebarOpen(false);
+  }, [
+    active,
+    canvasRoute,
+    canvasEnabled,
+    canvasConversationId,
+    canvasChatPlacement,
+    href,
+    location.key,
+    location.search,
+    navigate,
+  ]);
+  const openCanvasSession = useCallback(
+    (viewId: string, id: string) => {
+      const current = dockRef.current;
+      const origin = dockPaneForView(current.layout, viewId);
+      if (!origin) return;
+      openConversationAt(id, canvasChatPlacement(current.layout, origin.id, current.pinnedViewIds));
+    },
+    [canvasChatPlacement, openConversationAt],
+  );
   const openPaneOverride = useRef<string | undefined>(undefined);
   const [openMenuPaneId, setOpenMenuPaneId] = useState<string | null>(null);
   const [emptyViewMenuOpen, setEmptyViewMenuOpen] = useState(false);
@@ -803,11 +916,16 @@ function WorkbenchShellBody({
     setEmptyViewMenuOpen(false);
   }, [dock.scopeKey, dock.activeConversationId, active]);
   const createPaneChat = useCallback(
-    (paneId?: string) => {
+    (placement: DockPlacement = {}, projectName?: string) => {
       const id = randomUUID();
       dockRef.current.addView(
-        { id: `draft:${id}`, kind: "conversation", title: "New chat", resource: { draftId: id } },
-        { paneId },
+        {
+          id: `draft:${id}`,
+          kind: "conversation",
+          title: "New chat",
+          resource: { draftId: id, ...(projectName ? { projectName } : {}) },
+        },
+        placement,
       );
       ensureVisible();
     },
@@ -815,7 +933,7 @@ function WorkbenchShellBody({
   );
   const newChat = useCallback(() => {
     const paneId = openPaneOverride.current;
-    if (paneId) createPaneChat(paneId);
+    if (paneId) createPaneChat({ paneId });
     else navigate("/");
   }, [createPaneChat, navigate]);
   const fileOpenGeneration = useRef(0);
@@ -830,6 +948,22 @@ function WorkbenchShellBody({
         previewTab?: true;
       },
     ) => {
+      if (request.kind === "canvas") {
+        if (!canvasEnabled || !activeRef.current) return;
+        const current = dockRef.current;
+        const origin = request.sourceViewId
+          ? dockPaneForView(current.layout, request.sourceViewId)
+          : undefined;
+        if (request.sourceViewId && !origin) return;
+        const paneId =
+          options?.paneId ?? openPaneOverride.current ?? options?.originPaneId ?? origin?.id;
+        const viewId = randomUUID();
+        current.setLayout((layout) =>
+          openCanvasTab(layout, viewId, { paneId, edge: options?.beside ? "right" : undefined }),
+        );
+        ensureVisible();
+        return;
+      }
       if (request.kind === "conversation" && request.conversationId) {
         const current = dockRef.current;
         const origin = request.sourceViewId
@@ -1226,7 +1360,7 @@ function WorkbenchShellBody({
       };
       launch();
     },
-    [ensureVisible, openConversationAt, queryClient],
+    [canvasEnabled, ensureVisible, openConversationAt, queryClient],
   );
   const fileLink = useMemo(
     () => parseWorkbenchFileLink(conversationId, linkSearch, location.hash),
@@ -1392,7 +1526,6 @@ function WorkbenchShellBody({
     onToggleRightSidebar: () => openFocused("files"),
     isMobile: isMobileViewport,
   });
-  const serverInfo = useServerInfo();
   const contentSearchEnabled = isFeatureEnabled(serverInfo, "workspace_content_search");
   const findExplorer = useCallback(
     (replaceOpen = false) => {
@@ -1430,7 +1563,9 @@ function WorkbenchShellBody({
     },
     ...VIEW_TYPES.filter(
       (entry) =>
-        (entry.kind !== "browser" || supportsBrowser()) && (entry.kind !== "logs" || debug),
+        (entry.kind !== "browser" || supportsBrowser()) &&
+        (entry.kind !== "logs" || debug) &&
+        (entry.kind !== "canvas" || canvasEnabled),
     ).map((entry) => ({
       id: `open-${entry.kind}`,
       label: entry.label,
@@ -1668,6 +1803,8 @@ function WorkbenchShellBody({
           <NewChatLandingScreen
             embedded={{
               draftId: resource.draftId,
+              projectName:
+                typeof resource.projectName === "string" ? resource.projectName : undefined,
               active: showDock && visibility.focused,
               isCurrent: () => {
                 const latest = dockRef.current;
@@ -2008,6 +2145,42 @@ function WorkbenchShellBody({
             </Suspense>
           </ChunkLoadErrorBoundary>
         );
+      else if (view.kind === "canvas" && canvasEnabled)
+        content = (
+          <ChunkLoadErrorBoundary autoReload={false}>
+            <Suspense fallback={<ContentSkeleton label="Loading Canvas…" rows={3} />}>
+              <CanvasPage
+                canvasId={typeof resource.canvasId === "string" ? resource.canvasId : undefined}
+                selectedSessionId={focusedConversationId ?? null}
+                visible={showDock && visibility.visible}
+                onCanvasChange={(canvasId) => {
+                  dockRef.current.setLayout((layout) => {
+                    const current = layout.views.find((item) => item.id === view.id);
+                    if (!current || current.resource.canvasId === canvasId) return layout;
+                    return {
+                      ...layout,
+                      views: layout.views.map((item) =>
+                        item.id === view.id
+                          ? { ...item, resource: { ...item.resource, canvasId } }
+                          : item,
+                      ),
+                    };
+                  });
+                }}
+                onOpenSession={(id) => openCanvasSession(view.id, id)}
+                onNewSession={(projectName) => {
+                  const current = dockRef.current;
+                  const origin = dockPaneForView(current.layout, view.id);
+                  if (origin)
+                    createPaneChat(
+                      canvasChatPlacement(current.layout, origin.id, current.pinnedViewIds),
+                      projectName,
+                    );
+                }}
+              />
+            </Suspense>
+          </ChunkLoadErrorBoundary>
+        );
       else if (view.kind === "browser" && sessionId && supportsBrowser())
         content = (
           <BrowserPane
@@ -2064,6 +2237,11 @@ function WorkbenchShellBody({
       registerGuard,
       closeView,
       queryClient,
+      canvasEnabled,
+      focusedConversationId,
+      openCanvasSession,
+      createPaneChat,
+      canvasChatPlacement,
     ],
   );
   const referenceNavigation = useMemo(
@@ -2227,6 +2405,7 @@ function WorkbenchShellBody({
       openConversation,
       openView,
       focusedConversationId,
+      focusedViewKind: showDock ? focusedView?.kind : undefined,
       composerFocus: composerFocus.value,
       layoutOwnerConversationId: showDock ? dock.activeConversationId : null,
       openConversationIds,
@@ -2235,6 +2414,7 @@ function WorkbenchShellBody({
       openConversation,
       openView,
       focusedConversationId,
+      focusedView?.kind,
       composerFocus.value,
       dock.activeConversationId,
       showDock,
@@ -2321,6 +2501,7 @@ function WorkbenchShellBody({
                       </p>
                     )}
                     <div
+                      ref={dockContainer}
                       className={showDock ? "relative flex min-h-0 flex-1" : "hidden"}
                       inert={!showDock}
                     >

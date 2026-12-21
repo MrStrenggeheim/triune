@@ -1,0 +1,20 @@
+{
+  "id": "canvas-workbench-tab",
+  "type": "decision",
+  "status": "active",
+  "action": "adopt",
+  "title": "Open Canvas as a reusable workbench tab",
+  "scope": "Canvas navigation, tab reuse and board placement in the desktop and mobile workbench",
+  "source": "Owner direction on 2026-12-21 against preview 7cb02b445.",
+  "createdAt": "2026-12-21",
+  "body": "Keep Canvas available behind its existing feature gate. Open or focus the existing Canvas tab from the sidebar or workbench view actions. Use the normal workbench shell, shared sidebar, tab strip and splits. Keep the selected Main or project board with the tab. Open cards as ordinary chat views and start new chats through the normal composer for the selected board. Route legacy Canvas links through the normal workbench.",
+  "files": [
+    "web/src/App.tsx",
+    "web/src/workbench/WorkbenchShell.tsx",
+    "web/src/pages/CanvasPage.tsx",
+    "feature-map/unified-workspace.md",
+    "feature-map/sessions.md"
+  ],
+  "links": ["sidebar-custom-agents-dec21", "workbench-file-link-focus", "render-canvas-workbench-tab"],
+  "check": {"kind": "scenario", "id": "render-canvas-workbench-tab"}
+}

@@ -8,7 +8,6 @@ New manual shells start in the selected panel folder; browsing later leaves exis
 Default chat routes now use the application Open menu and docked views.
 On desktop, open Agent CLI and use the pane's **+ → Terminal** to add a shell tab.
 Right-click the shell tab and choose **Split right** to show both terminals side by side.
-In Canvas, open an owned terminal session and use **Split right** or **Split down** in its header, then choose a shell.
 Follow [Unified workspace](unified-workspace.md) for those entry points; older right-rail recipes below describe retained compatibility surfaces.
 
 ## Sub-features

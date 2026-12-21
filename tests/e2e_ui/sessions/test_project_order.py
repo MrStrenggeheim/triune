@@ -1,7 +1,6 @@
 # Modified for Triune.
 """Personal project ordering through the sidebar and persisted API."""
 
-import re
 import uuid
 
 import httpx
@@ -146,13 +145,12 @@ def test_drag_project_order_persists_and_resets(
         httpx.put(f"{base_url}/v1/projects/order", json={"ordered_project_ids": None})
 
 
-def _open_drag_sidebar(page: Page, base_url: str, session_id: str, peek: bool) -> None:
+def _open_drag_sidebar(page: Page, base_url: str, session_id: str, canvas: bool) -> None:
     page.set_viewport_size({"width": 1280, "height": 1000})
-    if not peek:
+    if not canvas:
         page.goto(f"{base_url}/c/{session_id}")
         return
 
-    # Canvas retains the hover-peek sidebar and starts collapsed.
     def enable_canvas(route: Route) -> None:
         response = fetch_with_retry(route)
         info = response.json()
@@ -161,29 +159,28 @@ def _open_drag_sidebar(page: Page, base_url: str, session_id: str, peek: bool) -
 
     page.route("**/v1/info", enable_canvas)
     page.goto(f"{base_url}/canvas")
-    expect(page.get_by_test_id("canvas-workspace")).to_be_visible(timeout=30_000)
-    page.get_by_role("button", name="Open sidebar", exact=True).click()
+    expect(page.get_by_role("tabpanel", name="Canvas", exact=True)).to_be_visible(timeout=30_000)
+    if page.get_by_role("button", name="Open navigation", exact=True).is_visible():
+        page.get_by_role("button", name="Open navigation", exact=True).click()
 
 
-def _peek_sidebar(page: Page) -> None:
-    page.keyboard.press("Control+Alt+BracketLeft")
-    aside = page.locator("aside.conversations-sidebar")
-    expect(aside).to_have_attribute("data-collapsed", "true")
-    page.get_by_role("button", name="Open sidebar", exact=True).hover()
-    expect(aside).to_have_class(re.compile("is-peek"))
-    expect(aside).to_have_css("pointer-events", "auto")
+def _reopen_canvas_sidebar(page: Page) -> None:
+    projects = page.get_by_role("button", name="Projects", exact=True)
+    page.get_by_role("button", name="Close navigation", exact=True).click()
+    expect(projects).to_be_hidden()
+    page.get_by_role("button", name="Open navigation", exact=True).click()
+    expect(projects).to_be_visible()
 
 
 def _assert_preview_follows_in_neutral_space(
     page: Page, overlay: Locator, grab_offset: tuple[float, float]
 ) -> tuple[float, float]:
-    sidebar = page.get_by_label("Conversations", exact=True).bounding_box()
-    assert sidebar
-    # A blank part of the sidebar stays inside the floating peek card without
-    # activating a folder or session destination.
-    x = sidebar["x"] + sidebar["width"] / 2
-    y = sidebar["y"] + sidebar["height"] - 120
-    points = [(x, y), (x + 30, y - 25), (x - 20, y + 25)]
+    footer = page.get_by_role("link", name="Settings", exact=True).bounding_box()
+    assert footer
+    # Keep the row preview in the sidebar, away from session and pane drop targets.
+    x = footer["x"] + footer["width"] / 2
+    y = footer["y"] + footer["height"] / 2
+    points = [(x, y), (x + 30, y - 6), (x - 20, y + 6)]
     for point_x, point_y in points:
         assert page.evaluate(
             """([x,y]) => !document.elementFromPoint(x,y)
@@ -194,7 +191,7 @@ def _assert_preview_follows_in_neutral_space(
     page.wait_for_timeout(150)
     first = overlay.bounding_box()
     assert first
-    # Both docked and legacy peek layouts preserve the pointer-down hotspot.
+    # The preview preserves the pointer-down hotspot near the sidebar edge.
     assert abs(x - first["x"] - grab_offset[0]) < 2
     assert abs(y - first["y"] - grab_offset[1]) < 2
     for point_x, point_y in points[1:]:
@@ -211,11 +208,11 @@ def _assert_preview_follows_in_neutral_space(
     return x - first["x"], y - first["y"]
 
 
-@pytest.mark.parametrize("peek", [False, True])
+@pytest.mark.parametrize("canvas", [False, True], ids=["chat", "canvas"])
 def test_project_drag_preview_keeps_grab_offset(
     page: Page,
     seeded_session: tuple[str, str],
-    peek: bool,
+    canvas: bool,
 ) -> None:
     """Dragging preserves open folders and anchors the preview at the grab point."""
     base_url, session_id = seeded_session
@@ -227,7 +224,7 @@ def test_project_drag_preview_keeps_grab_offset(
         response.raise_for_status()
         ids.append(response.json()["id"])
     try:
-        _open_drag_sidebar(page, base_url, session_id, peek)
+        _open_drag_sidebar(page, base_url, session_id, canvas)
         group = page.get_by_role("button", name="Projects", exact=True)
         if group.get_attribute("aria-expanded") == "false":
             group.click()
@@ -242,8 +239,8 @@ def test_project_drag_preview_keeps_grab_offset(
                     "No sessions. Start a", exact=False
                 )
             ).to_be_visible()
-        if peek:
-            _peek_sidebar(page)
+        if canvas:
+            _reopen_canvas_sidebar(page)
         source = page.get_by_role("button", name=names[-1], exact=True)
         source.click(trial=True)
         box = source.locator(
@@ -280,12 +277,6 @@ def test_project_drag_preview_keeps_grab_offset(
         page.keyboard.press("Escape")
         page.mouse.up()
         expect(overlay).to_have_count(0)
-        if peek:
-            page.mouse.move(900, 500)
-            expect(page.locator("aside.conversations-sidebar")).not_to_have_class(
-                re.compile("is-peek")
-            )
-            page.get_by_role("button", name="Open sidebar", exact=True).click()
         for name in names:
             expect(page.get_by_role("button", name=name, exact=True)).to_have_attribute(
                 "aria-expanded",
@@ -298,11 +289,11 @@ def test_project_drag_preview_keeps_grab_offset(
             httpx.delete(f"{base_url}/v1/projects/{id}")
 
 
-@pytest.mark.parametrize("peek", [False, True])
+@pytest.mark.parametrize("canvas", [False, True], ids=["chat", "canvas"])
 def test_filed_session_drag_preview_keeps_grab_offset(
     page: Page,
     seeded_session: tuple[str, str],
-    peek: bool,
+    canvas: bool,
 ) -> None:
     """A session inside an expanded project follows the cursor and can be refiled."""
     base_url, session_id = seeded_session
@@ -319,7 +310,7 @@ def test_filed_session_drag_preview_keeps_grab_offset(
             f"{base_url}/v1/sessions/{session_id}",
             json={"title": title, "project_id": ids[-1]},
         ).raise_for_status()
-        _open_drag_sidebar(page, base_url, session_id, peek)
+        _open_drag_sidebar(page, base_url, session_id, canvas)
         projects = page.get_by_role("button", name="Projects", exact=True)
         if projects.get_attribute("aria-expanded") == "false":
             projects.click()
@@ -329,8 +320,8 @@ def test_filed_session_drag_preview_keeps_grab_offset(
                 header.click()
         source = page.get_by_role("link", name=title, exact=True)
         expect(source).to_be_visible()
-        if peek:
-            _peek_sidebar(page)
+        if canvas:
+            _reopen_canvas_sidebar(page)
         box = source.locator(
             "xpath=ancestor::*[contains(@class, 'sidebar-row-surface')][1]"
         ).bounding_box()

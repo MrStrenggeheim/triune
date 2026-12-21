@@ -210,6 +210,50 @@ afterEach(() => {
 });
 
 describe("CanvasPage", () => {
+  it("uses dock actions and keeps the selected project after a tab switch", () => {
+    const onOpenSession = vi.fn();
+    const onNewSession = vi.fn();
+    const onCanvasChange = vi.fn();
+    vi.mocked(conversationsHook.useProjects).mockReturnValue(projectsStub(PROJECTS));
+    vi.mocked(canvasSessions.useCanvasSessions).mockReturnValue(
+      sessionsStub([conversation("conv_alpha", 2, { project_id: "proj_a" })]),
+    );
+    const queryClient = new QueryClient();
+    const tree = (visible: boolean) => (
+      <QueryClientProvider client={queryClient}>
+        <TooltipProvider>
+          <MemoryRouter initialEntries={["/c/other?canvas=main"]}>
+            <div hidden={!visible}>
+              <CanvasPage
+                canvasId="proj_a"
+                onCanvasChange={onCanvasChange}
+                onOpenSession={onOpenSession}
+                onNewSession={onNewSession}
+                visible={visible}
+              />
+            </div>
+            <LocationProbe />
+          </MemoryRouter>
+        </TooltipProvider>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(tree(true));
+
+    fireEvent.click(screen.getByTestId("flow-node-conv_alpha"));
+    expect(onOpenSession).toHaveBeenCalledWith("conv_alpha");
+    rerender(tree(false));
+    rerender(tree(true));
+    expect(screen.getByRole("tab", { name: "Alpha" })).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(screen.getByRole("button", { name: "New session" }));
+    expect(onNewSession).toHaveBeenCalledWith("Alpha");
+    expect(screen.getByTestId("location")).toHaveTextContent("/c/other?canvas=main");
+
+    fireEvent.click(screen.getByRole("tab", { name: "Main" }));
+    expect(onCanvasChange).toHaveBeenCalledWith("main");
+    expect(screen.getByRole("tab", { name: "Main" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("heading", { name: "Canvas" })).toBeNull();
+  });
+
   // TRIUNE-FULL-AUDIT-7bb3e19e60b750
   it.skip("renders loaded sessions as cards while later pages are still arriving", async () => {
     vi.mocked(canvasSessions.useCanvasSessions).mockReturnValue(

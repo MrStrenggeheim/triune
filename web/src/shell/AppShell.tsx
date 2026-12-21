@@ -1,6 +1,5 @@
 import { ContentSkeleton } from "@/components/ui/loading";
 // Modified for Triune.
-import { RetainedWorkbench } from "@/workbench/RetainedWorkbench";
 import { ServerUpdatesProvider } from "@/pages/settings/ServerUpdates";
 import { useContextSearchController } from "@/hooks/useContextSearchController";
 import { WorkbenchShell } from "@/workbench/WorkbenchShell";
@@ -283,17 +282,10 @@ export function AppShell() {
       settingsReturnLocation.current = location;
     }
   }, [inSettings, location, rebase]);
-  const legacyLayout = location.pathname.startsWith(rebase("/canvas"));
   return (
     <ServerUpdatesProvider>
-      <RetainedWorkbench active={!legacyLayout}>
-        <WorkbenchShell
-          active={!legacyLayout}
-          settingsReturnLocation={inSettings ? settingsReturnLocation.current : null}
-        />
-        {!legacyLayout && <KeyboardShortcutsDialog />}
-      </RetainedWorkbench>
-      {legacyLayout && <LegacyAppShell />}
+      <WorkbenchShell settingsReturnLocation={inSettings ? settingsReturnLocation.current : null} />
+      <KeyboardShortcutsDialog />
     </ServerUpdatesProvider>
   );
 }

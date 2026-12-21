@@ -19,6 +19,7 @@ export type WorkbenchViewKind =
   | "agent-terminal"
   | "activity"
   | "automations"
+  | "canvas"
   | "pr"
   | "browser"
   | "logs";
@@ -85,6 +86,7 @@ export interface WorkbenchActions {
   openConversation: (id: string, options?: OpenConversationOptions) => void;
   openView: (request: OpenWorkbenchView, options?: { beside?: boolean; previewTab?: true }) => void;
   focusedConversationId?: string;
+  focusedViewKind?: string;
   layoutOwnerConversationId?: string | null;
   openConversationIds?: readonly string[];
 }
@@ -105,10 +107,23 @@ export function WorkbenchProvider({
   const actions = useMemo(() => ({ openConversation, openView }), [openConversation, openView]);
   const openConversationIds = useShallowStable(value.openConversationIds);
   const focusedConversationId = value.focusedConversationId;
+  const focusedViewKind = value.focusedViewKind;
   const layoutOwnerConversationId = value.layoutOwnerConversationId;
   const selection = useMemo(
-    () => ({ ...actions, focusedConversationId, layoutOwnerConversationId, openConversationIds }),
-    [actions, focusedConversationId, layoutOwnerConversationId, openConversationIds],
+    () => ({
+      ...actions,
+      focusedConversationId,
+      focusedViewKind,
+      layoutOwnerConversationId,
+      openConversationIds,
+    }),
+    [
+      actions,
+      focusedConversationId,
+      focusedViewKind,
+      layoutOwnerConversationId,
+      openConversationIds,
+    ],
   );
   return (
     <WorkbenchActionsContext.Provider value={actions}>

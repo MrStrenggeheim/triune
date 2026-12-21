@@ -196,7 +196,7 @@ function AppRoutes({ basename }: AppProps) {
             path={`${prefix}/canvas/c/:conversationId`}
             element={
               <FeatureGatedPage feature="canvas">
-                <ChatPage />
+                <CanvasLandingPage />
               </FeatureGatedPage>
             }
           />

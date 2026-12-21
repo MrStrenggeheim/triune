@@ -41,7 +41,7 @@ def canvas_project(
 
 
 @pytest.mark.parametrize("width", [1440, 720])
-def test_canvas_controls_clear_the_macos_titlebar(
+def test_canvas_uses_the_macos_workbench_header(
     page: Page, canvas_project: tuple[str, str, str, str], width: int
 ) -> None:
     """Exercise macOS shell CSS in Chromium; native traffic lights are not rendered."""
@@ -64,59 +64,35 @@ def test_canvas_controls_clear_the_macos_titlebar(
         """
     )
     _stub_server_info(page, canvas=True)
+    page.goto(f"{base_url}/c/{first}")
+    header = page.get_by_role("banner", name="Application")
+    expect(header).to_be_visible()
+    ordinary_bounds = header.bounding_box()
+    assert ordinary_bounds is not None
     page.goto(f"{base_url}/canvas?canvas={project_id}")
     expect(page.locator("html")).to_have_attribute("data-electron-mac", "true")
-    heading = page.get_by_role("heading", name="Canvas", exact=True)
-    expect(heading).to_be_visible()
-    strip = page.locator(".electron-drag-strip").bounding_box()
-    assert strip is not None
-    titlebar_bottom = strip["y"] + strip["height"]
-    expand = page.get_by_role("button", name="Open sidebar", exact=True)
-    expect(expand).to_have_count(1)
-    expect(page.get_by_role("navigation", name="Collapsed sidebar")).to_have_count(0)
-    for control in (expand, heading) if width < 768 else (heading,):
-        bounds = control.bounding_box()
-        assert bounds is not None and bounds["y"] >= titlebar_bottom, (
-            f"Canvas control overlaps the native titlebar: {bounds}, bottom={titlebar_bottom}"
-        )
-    if width >= 768:
-        expect(
-            page.locator(".electron-sidebar-header-actions").get_by_role(
-                "button", name="Open sidebar", exact=True
-            )
-        ).to_be_visible()
-        bounds = expand.bounding_box()
-        assert bounds and bounds["y"] + bounds["height"] <= titlebar_bottom
+    canvas_tab = page.get_by_role("tab", name="Canvas", exact=True)
+    expect(canvas_tab).to_be_visible()
+    assert header.bounding_box() == ordinary_bounds
+    header_bottom = ordinary_bounds["y"] + ordinary_bounds["height"]
+    expand = header.get_by_role("button", name="Open navigation", exact=True)
+    close = header.get_by_role("button", name="Close navigation", exact=True)
+    if close.is_visible():
+        close.click()
+    expect(expand).to_be_visible()
     expand.click()
     expect(page.get_by_test_id("canvas-nav")).to_be_visible()
     if width < 768:
         page.get_by_test_id("sidebar-scrim").click(position={"x": width - 28, "y": 100})
     else:
-        page.locator(".electron-sidebar-header-actions").get_by_role(
-            "button", name="Close sidebar", exact=True
-        ).click()
+        close.click()
     card = page.locator(f'.react-flow__node[data-id="{first}"]').get_by_test_id("session-card")
     card.click()
-    expect(expand).to_have_count(1)
-    if width < 760:
-        restore = page.get_by_role("button", name="Back to canvas", exact=True)
-    else:
-        page.get_by_role("button", name="Focus conversation", exact=True).click()
-        restore = page.get_by_role("button", name="Show canvas beside conversation", exact=True)
-    expect(restore).to_be_visible()
-    expect(expand).to_have_count(1)
-    expand.click()
-    expect(page.get_by_test_id("canvas-nav")).to_be_visible()
-    if width < 768:
-        page.get_by_test_id("sidebar-scrim").click(position={"x": width - 28, "y": 100})
-    else:
-        page.locator(".electron-sidebar-header-actions").get_by_role(
-            "button", name="Close sidebar", exact=True
-        ).click()
-    bounds = restore.bounding_box()
-    assert bounds is not None and bounds["y"] >= titlebar_bottom
-    restore.click()
-    expect(heading).to_be_visible()
+    expect(expand).to_be_visible()
+    bounds = canvas_tab.bounding_box()
+    assert bounds is not None and bounds["y"] >= header_bottom
+    canvas_tab.click()
+    expect(card).to_be_visible()
 
 
 def test_canvas_keeps_board_drafts_and_sidebar_while_switching_sessions(
@@ -127,11 +103,9 @@ def test_canvas_keeps_board_drafts_and_sidebar_while_switching_sessions(
     base_url, first, second, project_id = canvas_project
     page.set_viewport_size({"width": 1440, "height": 900})
     _stub_server_info(page, canvas=True)
-    page.goto(f"{base_url}/c/{first}")
-    page.get_by_test_id("canvas-nav").click()
-    expect(page.get_by_role("button", name="Open sidebar", exact=True)).to_be_visible()
+    page.goto(f"{base_url}/canvas?canvas={project_id}")
     project = page.get_by_role("tab", name=re.compile("Canvas review"))
-    project.click()
+    expect(project).to_have_attribute("aria-selected", "true")
     cards = page.get_by_test_id("session-card")
     expect(cards).to_have_count(2)
     first_card = page.locator(f'.react-flow__node[data-id="{first}"]').get_by_test_id(
@@ -144,12 +118,13 @@ def test_canvas_keeps_board_drafts_and_sidebar_while_switching_sessions(
     assert board is not None
 
     first_card.click()
-    expect(page).to_have_url(re.compile(rf"/canvas/c/{first}\?canvas={project_id}$"))
     expect(project).to_be_visible()
     expect(first_card).to_have_attribute("aria-pressed", "true")
     page.get_by_test_id("canvas-flow").click(position={"x": 20, "y": 20})
     expect(first_card).to_have_attribute("aria-pressed", "true")
-    composer = page.get_by_label("Message the agent", exact=True)
+    first_chat = page.get_by_role("tabpanel", name="Review navigation", exact=True)
+    second_chat = page.get_by_role("tabpanel", name="Inspect mobile layout", exact=True)
+    composer = first_chat.get_by_label("Message the agent", exact=True)
     expect(composer).to_be_visible()
     composer_box = composer.bounding_box()
     assert composer_box is not None and composer_box["width"] > 250
@@ -163,18 +138,20 @@ def test_canvas_keeps_board_drafts_and_sidebar_while_switching_sessions(
         timeout=30_000
     )
     composer.fill("Keep this draft while I check another session")
-    page.get_by_role("button", name="Open sidebar", exact=True).click()
+    nav_open = page.get_by_role("button", name="Open navigation", exact=True)
+    if nav_open.is_visible():
+        nav_open.click()
     expect(page.get_by_test_id("canvas-nav")).to_be_visible()
     second_card.click()
     expect(page.get_by_test_id("canvas-nav")).to_be_visible()
     expect(second_card).to_have_attribute("aria-pressed", "true")
     expect(first_card).to_have_attribute("aria-pressed", "false")
-    expect(composer).to_have_value("")
+    expect(second_chat.get_by_label("Message the agent", exact=True)).to_have_value("")
     first_card.click()
     expect(composer).to_have_value("Keep this draft while I check another session")
-    page.get_by_role("button", name="Close sidebar", exact=True).click()
+    page.get_by_role("button", name="Close navigation", exact=True).click()
 
-    divider = page.get_by_role("separator", name="Resize canvas and conversation")
+    divider = page.get_by_role("separator", name="Resize panes")
     before = float(divider.get_attribute("aria-valuenow") or "0")
     divider.press("ArrowLeft")
     page.wait_for_function(
@@ -188,87 +165,67 @@ def test_canvas_keeps_board_drafts_and_sidebar_while_switching_sessions(
     page.mouse.move(handle["x"] - 70, handle["y"] + handle["height"] / 2, steps=8)
     page.mouse.up()
     page.wait_for_function(
-        "([divider, before]) => Number(divider.getAttribute('aria-valuenow')) < before - 60",
+        "([divider, before]) => Number(divider.getAttribute('aria-valuenow')) < before - 5",
         arg=[divider.element_handle(), before],
     )
-    page.get_by_role("button", name="Focus conversation", exact=True).click()
-    expect(page.get_by_role("region", name="Canvas pane", exact=True)).not_to_be_visible()
-    page.get_by_role("button", name="Show canvas beside conversation", exact=True).click()
+    canvas_tab = page.get_by_role("tab", name="Canvas", exact=True)
+    canvas_tab.click()
+    expect(page.locator('.dock-pane[data-focused="true"]').filter(has=canvas_tab)).to_be_visible()
     expect(first_card).to_be_visible()
     assert board.evaluate("element => element.isConnected")
 
     expect(composer).to_have_value("Keep this draft while I check another session")
 
-    page.get_by_role("button", name="Close conversation pane", exact=True).click()
-    expect(page).to_have_url(re.compile(rf"/canvas\?canvas={project_id}$"))
-    expect(divider).to_have_count(0)
+    chat_tab = page.get_by_role("tab", name="Review navigation", exact=True)
+    chat_tab.hover()
+    page.get_by_role("button", name="Close Review navigation", exact=True).click()
+    expect(chat_tab).to_have_count(0)
     expect(project).to_have_attribute("aria-selected", "true")
-    expect(first_card).to_have_attribute("aria-pressed", "false")
-    page.go_back()
+    first_card.click()
     expect(first_card).to_have_attribute("aria-pressed", "true")
     expect(composer).to_have_value("Keep this draft while I check another session")
     assert board.evaluate("element => element.isConnected")
     page.set_viewport_size({"width": 1024, "height": 800})
-    close_button = page.get_by_role("button", name="Close conversation pane", exact=True)
-    expect(close_button).to_be_in_viewport()
+    expect(chat_tab).to_be_in_viewport()
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
 @pytest.mark.parametrize("width", [1440, 1024])
-def test_canvas_stays_visible_when_workspace_opens(
+def test_canvas_remains_open_when_finder_uses_its_pane(
     page: Page, canvas_project: tuple[str, str, str, str], width: int
 ) -> None:
     base_url, first, _second, project_id = canvas_project
     _stub_server_info(page, canvas=True)
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(f"{base_url}/canvas/c/{first}?canvas={project_id}")
-    canvas = page.get_by_role("region", name="Canvas pane", exact=True)
-    workspace = page.get_by_role("complementary", name="Workspace", exact=True)
+    canvas = page.get_by_role("tabpanel", name="Canvas", exact=True)
+    canvas_tab = page.get_by_role("tab", name="Canvas", exact=True)
+    workspace = page.get_by_role("tabpanel", name="Finder", exact=True)
     composer = page.get_by_label("Message the agent", exact=True)
     expect(composer).to_be_visible()
     composer.fill("Keep my draft while I use the workspace")
     board = page.get_by_test_id("canvas-flow").element_handle()
     assert board is not None
-    page.get_by_role("button", name="Expand right panel", exact=True).click()
-    expect(canvas).to_be_visible()
+    page.get_by_role("button", name="Open view", exact=True).click()
+    page.get_by_role("menuitem", name="Finder", exact=True).click()
     expect(workspace).to_be_visible()
-    expect(page.get_by_role("button", name="Focus conversation", exact=True)).to_be_visible()
-    expect(
-        page.get_by_role("button", name="Show canvas beside conversation", exact=True)
-    ).to_have_count(0)
-    expect(
-        page.get_by_role("button", name="Close conversation pane", exact=True)
-    ).to_be_in_viewport()
+    expect(canvas_tab).to_be_visible()
+    expect(page.get_by_role("separator", name="Resize panes")).to_be_visible()
     expect(composer).to_have_value("Keep my draft while I use the workspace")
-    expect(page.locator("[data-workspace-panel-animate]")).to_have_count(0)
-    canvas_box = canvas.bounding_box()
-    workspace_box = workspace.bounding_box()
-    composer_box = composer.bounding_box()
-    assert canvas_box and workspace_box and composer_box
-    assert canvas_box["width"] >= 320
-    assert workspace_box["width"] >= 240
-    assert composer_box["width"] >= 300
-    assert canvas_box["x"] + canvas_box["width"] <= composer_box["x"]
-    assert composer_box["x"] + composer_box["width"] <= workspace_box["x"]
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-
-    page.get_by_role("button", name="Focus conversation", exact=True).click()
-    expect(canvas).not_to_be_visible()
-    page.get_by_role("button", name="Show canvas beside conversation", exact=True).click()
+    canvas_tab.click()
     expect(canvas).to_be_visible()
-    expect(workspace).to_be_visible()
-    workspace.get_by_role("button", name="Full screen", exact=True).click()
-    expect(canvas).to_be_visible()
-    workspace.get_by_role("button", name="Exit full screen", exact=True).click()
-    expect(canvas).to_be_visible()
-    page.get_by_role("button", name="Collapse right panel", exact=True).click()
+    assert board.evaluate("element => element.isConnected")
+    finder_tab = page.get_by_role("tab", name="Finder", exact=True)
+    finder_tab.hover()
+    page.get_by_role("button", name="Close Finder", exact=True).click()
     expect(workspace).not_to_be_visible()
     expect(canvas).to_be_visible()
     expect(composer).to_have_value("Keep my draft while I use the workspace")
     assert board.evaluate("element => element.isConnected")
 
 
-@pytest.mark.parametrize("width", [390, 767])
+@pytest.mark.parametrize("width", [390, 640])
 def test_canvas_deep_link_and_mobile_return_keep_the_project(
     page: Page,
     canvas_project: tuple[str, str, str, str],
@@ -278,7 +235,7 @@ def test_canvas_deep_link_and_mobile_return_keep_the_project(
     _stub_server_info(page, canvas=True)
     page.set_viewport_size({"width": width, "height": 844})
     page.goto(f"{base_url}/c/{first}")
-    menu = page.get_by_role("button", name="Open sidebar", exact=True)
+    menu = page.get_by_role("button", name="Open navigation", exact=True)
     expect(menu).to_be_visible()
     ordinary_icon = menu.locator("svg").inner_html()
     ordinary_bounds = menu.bounding_box()
@@ -286,9 +243,10 @@ def test_canvas_deep_link_and_mobile_return_keep_the_project(
 
     page.goto(f"{base_url}/canvas/c/{first}?canvas={project_id}")
     expect(page.get_by_label("Message the agent", exact=True)).to_be_visible()
-    expect(page.get_by_role("region", name="Canvas pane", exact=True)).not_to_be_visible()
-    page.get_by_role("button", name="Back to canvas", exact=True).click()
-    expect(page).to_have_url(re.compile(rf"/canvas\?canvas={re.escape(project_id)}$"))
+    canvas = page.get_by_role("tabpanel", name="Canvas", exact=True)
+    canvas_tab = page.get_by_role("tab", name="Canvas", exact=True)
+    expect(canvas).not_to_be_visible()
+    canvas_tab.click()
     expect(page.get_by_role("tab", name=re.compile("Canvas review"))).to_have_attribute(
         "aria-selected", "true"
     )
@@ -309,7 +267,7 @@ def test_canvas_deep_link_and_mobile_return_keep_the_project(
     expect(menu).to_be_visible()
 
     first_card.click()
-    expect(page.get_by_role("button", name="Back to canvas", exact=True)).to_be_visible()
+    expect(canvas_tab).to_be_visible()
     expect(menu).to_be_visible()
     assert menu.locator("svg").inner_html() == ordinary_icon
     conversation_bounds = menu.bounding_box()
@@ -318,12 +276,12 @@ def test_canvas_deep_link_and_mobile_return_keep_the_project(
         assert conversation_bounds[key] == pytest.approx(ordinary_bounds[key], abs=1)
     menu.click()
     page.get_by_test_id("canvas-nav").click()
-    expect(page).to_have_url(re.compile(rf"/canvas\?canvas={re.escape(project_id)}$"))
+    expect(first_card).to_be_visible()
     expect(menu).to_be_visible()
     first_card.click()
-    expect(page.get_by_role("button", name="Back to canvas", exact=True)).to_be_visible()
+    expect(canvas_tab).to_be_visible()
     page.reload()
-    page.get_by_role("button", name="Back to canvas", exact=True).click()
+    canvas_tab.click()
     expect(page.get_by_role("tab", name=re.compile("Canvas review"))).to_have_attribute(
         "aria-selected", "true"
     )
