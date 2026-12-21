@@ -34,6 +34,7 @@ Conversation and tool views share resizable, dockable panes while keeping their 
 - Click a chat to restore its layout; choose Open to side or drag a sidebar chat into a tab group or split edge to add it to the current layout.
 - Follow a [link to an open view](../.holz/records/workbench-file-link-focus.json) to select its tab and focus its pane in place.
   The tab strip may scroll to reveal the target, but the tabs and panes keep their order.
+- On desktop, hover or tab to an external link in chat, Markdown Preview, or another workbench view to see its [destination in that view](../.holz/records/workbench-link-destination.json).
 - Layout presets beside Notifications arrange the current chat in one panel, two or three columns, two rows, or a four-panel grid.
 - Presets distribute views in pane and tab order, placing surplus tabs in the final panel and showing Open view in empty panels.
 - Drag a divider or use its arrow keys to resize adjacent panes while other divider positions stay fixed.

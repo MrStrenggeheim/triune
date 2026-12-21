@@ -137,6 +137,7 @@ import {
   type DockPlacement,
 } from "./dockLayout";
 import { OpenLocationDialog } from "./OpenLocationDialog";
+import { WorkbenchLinkDestination } from "./WorkbenchLinkDestination";
 import "./workbenchShell.css";
 import "./workbenchSurfaces.css";
 import {
@@ -2035,7 +2036,7 @@ function WorkbenchShellBody({
           </p>
         );
       return (
-        <div className="h-full min-h-0" data-workbench-view={view.id}>
+        <WorkbenchLinkDestination viewId={view.id} visible={showDock && visibility.visible}>
           <ViewCommandScope viewId={view.id}>
             <ViewNavigationScope viewId={view.id}>
               <CapturedFileActions
@@ -2049,7 +2050,7 @@ function WorkbenchShellBody({
               </CapturedFileActions>
             </ViewNavigationScope>
           </ViewCommandScope>
-        </div>
+        </WorkbenchLinkDestination>
       );
     },
     [

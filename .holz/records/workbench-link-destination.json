@@ -1,0 +1,24 @@
+{
+  "id": "workbench-link-destination",
+  "type": "decision",
+  "title": "Show external link destinations at the bottom of their workbench view",
+  "status": "active",
+  "action": "adopt",
+  "scope": "Desktop mouse hover and keyboard focus on external HTTP and HTTPS links in normal chat, Markdown previews and other workbench views",
+  "source": "Owner approved Option 2 for desktop only on 2026-12-21 against preview 94f5b0545.",
+  "createdAt": "2026-12-21",
+  "body": "Show the destination immediately in a subtle neutral status overlay, flush with the bottom-left of the viewport that owns the link. Scope it to the containing WorkbenchShell view. Use a single 12 px line with an emphasized domain, a truncated long path and only the top-right corner rounded. Where feasible, move to the opposite bottom corner when the pointer would cover the overlay. Hide the overlay when the link is no longer hovered or keyboard-focused. Keep the viewport layout stable and let pointer events pass through the overlay.",
+  "exceptions": [
+    "Limit the overlay to desktop. Touch interactions and mobile views have no overlay.",
+    "Use the viewport status overlay for this interaction. Tooltips, sidebar-wide placement and app-wide placement are outside the approved treatment.",
+    "Keep link activation and navigation behavior unchanged."
+  ],
+  "files": [
+    "web/src/workbench/WorkbenchShell.tsx",
+    "web/src/workbench/WorkbenchLinkDestination.tsx",
+    "web/src/components/blocks/ChatMarkdown.tsx",
+    "feature-map/unified-workspace.md"
+  ],
+  "links": ["workbench-link-destination-overlay", "render-workbench-link-destination"],
+  "check": {"kind": "scenario", "id": "render-workbench-link-destination"}
+}

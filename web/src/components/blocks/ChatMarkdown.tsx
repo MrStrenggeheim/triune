@@ -81,6 +81,7 @@ import { readChatFileMarkdown } from "@/lib/chatFileCards";
 import { isPathologicalMarkdownText } from "@/lib/markdownText";
 import { splitArtifactMarkdown } from "@/artifacts/artifactProtocol";
 import { StreamingSvg } from "@/artifacts/StreamingSvg";
+import { DesktopLinkDestinationContext } from "@/workbench/WorkbenchLinkDestination";
 
 const VegaLiteFigure = lazy(() => import("@/artifacts/VegaLiteFigure"));
 
@@ -358,6 +359,7 @@ function WorkspaceFileLink({
 }: WithHastNode<React.ComponentPropsWithoutRef<"a">>) {
   const marked = (props as Record<string, unknown>)[WORKSPACE_FILE_LINK_ATTR];
   const userReferences = useContext(UserReferences);
+  const desktopLinkDestination = useContext(DesktopLinkDestinationContext);
   const rebase = useRebasePath();
   const filePath = typeof marked === "string" ? marked : "";
   const referenceHref = filePath || href;
@@ -439,13 +441,14 @@ function WorkspaceFileLink({
     const blankHref = target === "_blank" && typeof rebased === "string" ? rebased : null;
     const pullRequest = githubPullRequest(rebased);
     const pullRequestLabel = children === href ? pullRequest : children;
+    const linkTitle = title ?? (pullRequest && !desktopLinkDestination ? rebased : undefined);
     if (rebased && (isChatReference || userReferences === "quote")) {
       return (
         <InlineReferencePill
           href={rebased}
           target={target}
           rel={props.rel}
-          title={title ?? (pullRequest ? rebased : undefined)}
+          title={linkTitle}
           icon={isChatReference ? undefined : pullRequest ? GitPullRequestIcon : Link2Icon}
           onClick={
             blankHref
@@ -464,7 +467,7 @@ function WorkspaceFileLink({
       <a
         href={rebased}
         className={cn(STREAMDOWN_LINK_CLASS, className)}
-        title={title ?? (pullRequest ? rebased : undefined)}
+        title={linkTitle}
         data-streamdown="link"
         {...props}
         target={target}

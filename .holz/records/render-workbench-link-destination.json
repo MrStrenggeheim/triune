@@ -1,0 +1,14 @@
+{
+  "id": "render-workbench-link-destination",
+  "type": "scenario",
+  "title": "Preview external link destinations within their own workbench view",
+  "body": "Use the synthetic chat and Markdown Preview split in test_external_link_destination_stays_in_its_workbench_view. Desktop light and dark cases check hover and keyboard focus, view-local bottom-left bounds, single overlay visibility, destination text, 12 px sizing, long-path truncation, pointer pass-through, stable layout, dismissal, and exclusion of same-origin links. The phone case checks that focus and touch show no overlay. For rendered review, compare neutral fill, domain emphasis, one line, and top-right rounding in the desktop captures. Exercise near-corner avoidance where supported, another workbench link surface when available, and the original link activation separately.",
+  "files": [
+    "web/src/workbench/WorkbenchShell.tsx",
+    "web/src/workbench/WorkbenchLinkDestination.tsx",
+    "web/src/components/blocks/ChatMarkdown.tsx",
+    "tests/browser_ui/chat/test_unified_workspace.py"
+  ],
+  "command": ["heavy-job", "--", ".venv/bin/python", "-m", "pytest", "-q", "-p", "no:rerunfailures", "--browser-ui-skip-build", "tests/browser_ui/chat/test_unified_workspace.py::test_external_link_destination_stays_in_its_workbench_view"],
+  "links": ["workbench-link-destination"]
+}

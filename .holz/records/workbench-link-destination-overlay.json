@@ -1,0 +1,10 @@
+{
+  "id": "workbench-link-destination-overlay",
+  "type": "component",
+  "title": "External link destination status overlay",
+  "body": "A desktop status overlay scoped to the workbench viewport containing the hovered or keyboard-focused external link.",
+  "file": "web/src/workbench/WorkbenchLinkDestination.tsx",
+  "files": ["web/src/workbench/WorkbenchShell.tsx", "web/src/components/blocks/ChatMarkdown.tsx"],
+  "selector": "[data-workbench-view] [data-testid='link-destination']",
+  "links": ["workbench-link-destination"]
+}

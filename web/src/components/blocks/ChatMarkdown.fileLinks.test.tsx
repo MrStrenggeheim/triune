@@ -25,6 +25,7 @@ import { ChatSearchRevealContext } from "@/lib/chatSearchHighlights";
 import { ContextReferenceNavigationContext } from "@/lib/contextReferenceNavigation";
 import { useQuoteTarget, finishQuote } from "@/hooks/useQuoteNavigation";
 import { AttachmentPreviewContext } from "@/components/ChatAttachment";
+import { DesktopLinkDestinationContext } from "@/workbench/WorkbenchLinkDestination";
 import type { ComponentProps } from "react";
 import type { ChatFileLocation } from "@/lib/chatFileReferences";
 
@@ -621,6 +622,29 @@ it.skip("keeps compact PR labels and icons inside generic quote pills", async ()
     expect(link.closest("[data-inline-reference-pill]")).not.toBeNull();
   }
 });
+
+it.each([true, false])(
+  "keeps PR destinations in plain and quoted Markdown on desktop=%s",
+  (desktop) => {
+    const href = "https://github.com/example/repo/pull/42";
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DesktopLinkDestinationContext.Provider value={desktop}>
+          <FilePathAwareMessageResponse userQuotes mode="static">
+            {`[Plain PR](${href})\n\n> [Quoted PR](${href})`}
+          </FilePathAwareMessageResponse>
+        </DesktopLinkDestinationContext.Provider>
+      </QueryClientProvider>,
+    );
+    const plain = screen.getByRole("link", { name: "Plain PR" });
+    const quoted = screen.getByRole("link", { name: "Quoted PR" });
+    expect(quoted.closest("[data-inline-reference-pill]")).toBeInTheDocument();
+    for (const link of [plain, quoted]) {
+      expect(link).toHaveAttribute("href", href);
+      expect(link.getAttribute("title")).toBe(desktop ? null : href);
+    }
+  },
+);
 
 it("renders a complete canonical uploaded artifact inline using the source chat's authorized file route", async () => {
   const original =

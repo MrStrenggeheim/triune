@@ -1073,6 +1073,169 @@ def test_docked_markdown_header_follows_tabs_with_ios_safe_area(
     assert header["y"] == pytest.approx(tabs["y"] + tabs["height"], abs=TOLERANCE)
 
 
+@pytest.mark.only_browser("chromium")
+@pytest.mark.parametrize(
+    ("theme", "touch"),
+    [
+        pytest.param("light", False, id="desktop-light"),
+        pytest.param("dark", False, id="desktop-dark"),
+        pytest.param(
+            "light",
+            True,
+            id="phone-touch",
+            marks=pytest.mark.browser_context_args(is_mobile=True, has_touch=True),
+        ),
+    ],
+)
+def test_external_link_destination_stays_in_its_workbench_view(
+    page: Page, workspace_journey: WorkspaceJourney, output_path: str, theme: str, touch: bool
+) -> None:
+    chat, other_chat = workspace_journey.chats
+    workspace_id = workspace_journey.workspace["id"]
+    path = "deployment-guide.md"
+    host = "docs.example.org"
+    long_path = "/platform/deployments/production/rollout/checklist" * 7
+    destination = f"https://{host}{long_path}?region=eu-west#verify"
+    links = f"[Open Chat B]({other_chat.url})\n\n[Deployment checklist]({destination})"
+    chat.set_items([message_item("deployment", "assistant", links, response_id="deploy-turn")])
+    markdown_destination = destination.replace("https://", "http://", 1)
+    markdown = f"# Deployment Guide\n\n{links.replace(destination, markdown_destination)}\n"
+    chat.contract.json(
+        f"/v1/workbench-workspaces/{workspace_id}/resources/environments/default/filesystem/{path}",
+        {
+            "path": path,
+            "content": markdown,
+            "encoding": "utf-8",
+            "content_type": "text/markdown",
+            "bytes": len(markdown),
+        },
+    )
+    page.set_viewport_size({"width": 390 if touch else 1680, "height": 900})
+    page.emulate_media(color_scheme=theme, reduced_motion="reduce")
+    page.add_init_script(f"localStorage.setItem('web-theme', {json.dumps(theme)})")
+    page.add_init_script("""
+        localStorage.setItem('triune:file-opening', 'split');
+        localStorage.setItem('omnigent:file-view-preferences',
+            JSON.stringify({diffActive: false, previewableViewMode: 'preview'}));
+    """)
+    page.goto(chat.url if touch else f"{chat.url}?file={path}&workspace={workspace_id}")
+
+    overlay = page.get_by_test_id("link-destination")
+    chat_panel = _view(page, "Chat A")
+    if touch:
+        link = chat_panel.get_by_role("link", name="Deployment checklist", exact=True)
+        link.focus()
+        expect(link).to_be_focused()
+        expect(overlay).to_be_hidden()
+        bounds = box(link)
+        device = page.context.new_cdp_session(page)
+        try:
+            device.send(
+                "Input.dispatchTouchEvent",
+                {
+                    "type": "touchStart",
+                    "touchPoints": [
+                        {
+                            "x": bounds["x"] + bounds["width"] / 2,
+                            "y": bounds["y"] + bounds["height"] / 2,
+                        }
+                    ],
+                },
+            )
+            expect(overlay).to_be_hidden()
+        finally:
+            device.send("Input.dispatchTouchEvent", {"type": "touchCancel", "touchPoints": []})
+            device.detach()
+        return
+
+    preview = _view(page, path)
+    expect(preview).to_be_visible()
+    if not chat_panel.is_visible():
+        _drag_view(page, path, "Chat A", "right")
+    expect(chat_panel).to_be_visible()
+    expect(preview).to_be_visible()
+    assert box(preview)["x"] > box(chat_panel)["x"]
+    banner = page.get_by_role("banner", name="Application")
+    for label, panel in (("chat", chat_panel), ("markdown", preview)):
+        view = panel.locator("[data-workbench-view]")
+        local = panel.get_by_role("link", name="Open Chat B", exact=True)
+        external = panel.get_by_role("link", name="Deployment checklist", exact=True)
+        expect(external).to_have_attribute(
+            "href", destination if label == "chat" else markdown_destination
+        )
+        local.hover()
+        expect(overlay).to_be_hidden()
+        local.focus()
+        expect(overlay).to_be_hidden()
+        link_before = box(external)
+        view_before = box(view)
+        external.hover()
+
+        destination_overlay = view.get_by_test_id("link-destination")
+        expect(destination_overlay).to_be_visible()
+        expect(overlay.filter(visible=True)).to_have_count(1)
+        expect(destination_overlay).to_contain_text(host)
+        expect(destination_overlay).to_contain_text(long_path)
+        domain = destination_overlay.get_by_text(host, exact=True)
+        assert int(domain.evaluate("node => getComputedStyle(node).fontWeight")) > int(
+            destination_overlay.evaluate("node => getComputedStyle(node).fontWeight")
+        )
+        expect(destination_overlay).to_have_css("pointer-events", "none")
+        expect(destination_overlay).to_have_css("font-size", "12px")
+        expect(destination_overlay).to_have_css("border-top-left-radius", "0px")
+        expect(destination_overlay).to_have_css("border-bottom-left-radius", "0px")
+        expect(destination_overlay).to_have_css("border-bottom-right-radius", "0px")
+        assert destination_overlay.evaluate(
+            "overlay => parseFloat(getComputedStyle(overlay).borderTopRightRadius) > 0"
+        )
+        overlay_bounds = box(destination_overlay)
+        assert overlay_bounds["x"] == pytest.approx(view_before["x"], abs=TOLERANCE)
+        assert overlay_bounds["y"] + overlay_bounds["height"] == pytest.approx(
+            view_before["y"] + view_before["height"], abs=TOLERANCE
+        )
+        assert 0 < overlay_bounds["width"] <= view_before["width"] + TOLERANCE
+        assert box(external) == pytest.approx(link_before, abs=TOLERANCE)
+        assert box(view) == pytest.approx(view_before, abs=TOLERANCE)
+        assert destination_overlay.evaluate("""overlay =>
+            [overlay, ...overlay.querySelectorAll("*")].some(element => {
+                const style = getComputedStyle(element);
+                return style.textOverflow === "ellipsis" && style.whiteSpace === "nowrap"
+                    && element.scrollWidth > element.clientWidth;
+            })""")
+        _capture(page, output_path, f"{label}-{theme}")
+
+        banner.hover()
+        expect(overlay).to_be_hidden()
+        local.press("Tab")
+        expect(external).to_be_focused()
+        expect(destination_overlay).to_be_visible()
+        page.keyboard.press("Shift+Tab")
+        expect(local).to_be_focused()
+        expect(overlay).to_be_hidden()
+
+    if theme == "light":
+        view = preview.locator("[data-workbench-view]")
+        link = preview.get_by_role("link", name="Deployment checklist", exact=True)
+        bounds = box(view)
+        # Place the fixture link at the corner to exercise the pointer collision.
+        link.evaluate(
+            """(link, bounds) => Object.assign(link.style, {
+                position: 'fixed', left: `${bounds.x + 8}px`,
+                top: `${bounds.y + bounds.height - 22}px`, zIndex: 21
+            })""",
+            bounds,
+        )
+        link.hover()
+        destination_overlay = view.get_by_test_id("link-destination")
+        expect(destination_overlay).to_be_visible()
+        right_overlay = box(destination_overlay)
+        assert right_overlay["x"] + right_overlay["width"] == pytest.approx(
+            bounds["x"] + bounds["width"], abs=TOLERANCE
+        )
+        assert right_overlay["x"] > box(link)["x"] + box(link)["width"]
+        _capture(page, output_path, "corner-light")
+
+
 def test_contained_child_breadcrumb_and_middle_click_keep_layout_owner(
     page: Page,
     workspace_journey: WorkspaceJourney,
