@@ -163,11 +163,11 @@ Before completing a turn, reconcile every unchecked request with implementation 
 
 ## After a successful local activation
 
-Run `omni-custom status` and ask the owner any pending publication question, naming the locally built release ID, commit and GitHub repository.
+The owner initiates publication explicitly.
+Leave publication decisions pending without prompting the owner after activation or when starting or resuming a session.
+Only publish or decline a specific release when the owner requests that action.
 For installations from GitHub Releases, report the downstream activation receipt.
-When starting or resuming an operator session for this installation, run `omni-custom publication-status` and surface any pending question from an unattended activation.
-Leave it pending until the owner answers about that version.
-Use the [activated-release procedure](docs/custom-fork.md#publish-an-activated-build) to record a decline or publish after an explicit yes.
+Follow the [activated-release procedure](docs/custom-fork.md#publish-an-activated-build) for an explicit request.
 
 ## Finishing a task
 
