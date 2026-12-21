@@ -17,7 +17,6 @@ from omnigent.spec.types import AgentSpec, MCPServerConfig
 from omnigent.stores.preference_store.sqlalchemy_store import SqlAlchemyPreferenceStore
 from tests._helpers.https_server import enable_https
 from tests.server.helpers import create_test_session
-from tests.server.integration.test_mcp_registry import app as app
 
 
 @pytest.fixture
@@ -71,16 +70,29 @@ def endpoint(tmp_path, monkeypatch):
             worker.join()
 
 
-@pytest.mark.asyncio
-async def test_personal_attachment_and_revocation(app, client, endpoint, monkeypatch, db_uri):
-    from omnigent.server.routes.mcp_presets import create_mcp_presets_router
-    from omnigent.server.routes.mcp_registry import create_mcp_registry_router
+@pytest.fixture
+def app(runtime_init, db_uri, tmp_path):
+    from omnigent.runtime import get_agent_cache, get_agent_store, get_conversation_store
+    from omnigent.server.app import create_app
+    from omnigent.stores.artifact_store.local import LocalArtifactStore
+    from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
 
     presets = SqlAlchemyPreferenceStore(db_uri, authority_id="local")
-    registry = McpRegistry(McpRegistryConfig(services=[]), None, presets=presets)
-    app.state.mcp_registry = registry
-    app.include_router(create_mcp_presets_router(presets, None), prefix="/v1")
-    app.include_router(create_mcp_registry_router(registry, None), prefix="/v1")
+    return create_app(
+        agent_store=get_agent_store(),
+        conversation_store=get_conversation_store(),
+        agent_cache=get_agent_cache(),
+        artifact_store=LocalArtifactStore(str(tmp_path / "artifacts")),
+        file_store=SqlAlchemyFileStore(db_uri),
+        mcp_preset_store=presets,
+        mcp_registry=McpRegistry(McpRegistryConfig(services=[]), None, presets=presets),
+    )
+
+
+@pytest.mark.asyncio
+async def test_personal_attachment_and_revocation(app, client, endpoint, monkeypatch):
+    registry = app.state.mcp_registry
+    assert "mcp" in (await client.get("/v1/info")).json()["enabled_connections"]
     path = "/v1/mcp-presets/docs"
     slides = await client.put(
         "/v1/mcp-presets/google-slides",
@@ -115,9 +127,27 @@ async def test_personal_attachment_and_revocation(app, client, endpoint, monkeyp
     proxy = ProxyMcpManager(sid, client)
     discovered = await proxy.schemas_for(spec)
     assert discovered.tool_names == {service + "__lookup"}, discovered.failures
-    assert service + "__" in native_connector_instructions(spec)
+    prefix = service.replace("-", "_") + "__"
+    assert prefix in native_connector_instructions(spec)
+    assert "microsoft_learn__" in native_connector_instructions(
+        AgentSpec(
+            spec_version=1,
+            name="codex-native-ui",
+            mcp_servers=[MCPServerConfig(name="microsoft-learn", transport="registry")],
+        )
+    )
+    renamed = {"title": "Project docs", "url": endpoint}
+    assert (await client.put(path, json=renamed)).is_success
     assert "Test article" in await proxy.call_tool(spec, service + "__lookup", {})
     assert (await client.put(path, json={"title": "Docs", "url": endpoint + "/new"})).is_success
     assert not (await proxy.schemas_for(spec)).tool_names
+    assert (await client.put(path, json=renamed)).is_success
+    (restored,) = registry.personal_services("local")
+    assert restored != service
+    assert not (await proxy.schemas_for(spec)).tool_names
     assert (await client.delete(path)).status_code == 204
     assert not registry.personal_services("local")
+    assert (await client.put(path, json=renamed)).is_success
+    (recreated,) = registry.personal_services("local")
+    assert recreated not in {restored, service}
+    assert not (await proxy.schemas_for(spec)).tool_names

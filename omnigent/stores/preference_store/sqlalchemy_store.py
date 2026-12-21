@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import secrets
 from typing import Annotated, TypeVar
 
 from pydantic import BaseModel, Field
@@ -379,13 +380,17 @@ class SqlAlchemyPreferenceStore:
             by_name = {item.name: item for item in current.presets}
             if preset is None:
                 by_name.pop(name, None)
+                current.generations.pop(name, None)
             else:
+                # Preserve existing chat selections on title edits only.
+                if name not in by_name or by_name[name].url != preset.url:
+                    current.generations[name] = secrets.token_hex(16)
                 by_name[name] = preset
-            saved = McpPresets(presets=sorted(by_name.values(), key=lambda p: p.title.casefold()))
+            current.presets = sorted(by_name.values(), key=lambda p: p.title.casefold())
             session.execute(
                 update(SqlPreference)
                 .where(*self._scope(user_id), SqlPreference.key == _MCP_PRESETS)
-                .values(value=_serialize(saved))
+                .values(value=_serialize(current))
             )
 
         run_write_transaction(self._write_session, "set_mcp_preset", write)

@@ -26,9 +26,13 @@ class PersonalMcpService(McpService):
         return bool(re.fullmatch(r"[a-zA-Z0-9_.-]{1,128}", name)) and "__" not in name
 
     @classmethod
-    def from_preset(cls, preset: McpPreset, user: str) -> PersonalMcpService:
-        # A URL change must never redirect an existing grant to another server.
+    def from_preset(
+        cls, preset: McpPreset, user: str, generation: str | None
+    ) -> PersonalMcpService:
+        # Existing presets keep their original IDs until removal or a URL edit.
         identity = "\0".join((user, preset.name, preset.url))
+        if generation:
+            identity += "\0" + generation
         digest = hashlib.sha256(identity.encode()).hexdigest()[:16]
         slug = re.sub("[^a-z0-9]+", "-", preset.name.lower())[:12].strip("-")
         return cls(

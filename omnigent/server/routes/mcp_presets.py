@@ -23,7 +23,7 @@ def create_mcp_presets_router(
 ) -> APIRouter:
     router = APIRouter(prefix="/mcp-presets")
 
-    @router.get("")
+    @router.get("", response_model_exclude={"generations"})
     async def list_presets(request: Request, response: Response) -> McpPresets:
         user = require_user(request, auth_provider)
         response.headers["Cache-Control"] = "no-store"

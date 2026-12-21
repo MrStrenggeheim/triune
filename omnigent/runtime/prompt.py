@@ -104,14 +104,14 @@ EMBEDDED_BROWSER_PRIORITY_INSTRUCTION = (
 def native_connector_instructions(spec: AgentSpec | None) -> str | None:
     """Give native tool search the session's actual connector namespaces."""
     namespaces = [
-        f"{server.name}__"
+        f"{server.name.replace('-', '_')}__"
         for server in getattr(spec, "mcp_servers", ())
         if server.transport == "registry" and re.fullmatch(r"[a-z][a-z0-9_-]{0,39}", server.name)
     ]
     if not namespaces:
         return None
     return (
-        "Selected MCP connector tool prefixes on the omnigent server: "
+        "Search prefixes for selected MCP tools in the mcp__omnigent namespace: "
         + ", ".join(namespaces)
         + ". When a relevant tool is missing from the initial list, search deferred tools by "
         "prefix and operation before reporting that the connector is unavailable. "
