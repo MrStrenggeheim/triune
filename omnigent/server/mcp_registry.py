@@ -222,10 +222,10 @@ class McpRegistry:
 
         if self.presets is None:
             return {}
-        entries = self.presets.read_mcp_presets(user_id=user_id).presets
+        saved = self.presets.read_mcp_presets(user_id=user_id)
         services = (
-            PersonalMcpService.from_preset(p, user_id)
-            for p in entries
+            PersonalMcpService.from_preset(p, user_id, saved.generations.get(p.name))
+            for p in saved.presets
             if urlsplit(p.url).hostname
             not in {
                 "slidesmcp.googleapis.com",

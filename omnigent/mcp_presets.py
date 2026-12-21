@@ -33,3 +33,4 @@ class McpPreset(McpPresetInput):
 
 class McpPresets(BaseModel):
     presets: list[McpPreset] = Field(default_factory=list)
+    generations: dict[str, str] = Field(default_factory=dict)

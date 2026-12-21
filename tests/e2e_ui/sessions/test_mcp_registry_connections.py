@@ -56,6 +56,8 @@ def test_personal_connector_from_customize(page: Page, live_server: str, width, 
     page.reload()
     expect(edit).to_be_visible()
     page.goto(live_server)
+    expect(page.get_by_test_id("new-chat-landing-submit")).to_be_in_viewport(ratio=1)
+    expect(page.get_by_test_id("new-chat-landing-agent-select")).to_be_in_viewport(ratio=1)
     page.get_by_test_id("new-chat-landing-mcp-registry-chip").click()
     toggle = page.get_by_role("switch", name="Sample docs")
     expect(toggle).not_to_be_checked()
@@ -234,10 +236,13 @@ async def _drive_launch(
                 nonlocal connected
                 params = parse_qs(urlsplit(route.request.url).query)
                 assert params["workspace"] == ["https://workspace.example.test"]
+                assert params["return_to"] == ["/settings/connectors"]
                 connected = True
                 await route.fulfill(
                     status=302,
-                    headers={"Location": base_url + "/settings/mcp?databricks=connected"},
+                    headers={
+                        "Location": base_url + params["return_to"][0] + "?databricks=connected"
+                    },
                 )
 
             if databricks:
