@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ComposerConfigSections, type ComposerConfigSection } from "./ComposerConfigSections";
 import { DropdownMenu, DropdownMenuContent } from "@/components/ui/dropdown-menu";
@@ -9,6 +9,7 @@ afterEach(cleanup);
 // menu, the same way both harness pickers mount them.
 function renderSections(props: {
   sdk?: ComposerConfigSection;
+  account?: ComposerConfigSection;
   models?: ComposerConfigSection;
   efforts?: ComposerConfigSection;
   extra?: ComposerConfigSection[];
@@ -45,6 +46,65 @@ const modelsSection = (testId: string): ComposerConfigSection => ({
 });
 
 describe("ComposerConfigSections", () => {
+  it("discloses accounts by keyboard and returns focus after reselecting the current account", async () => {
+    const selectCurrent = vi.fn();
+    renderSections({
+      account: {
+        testId: "accounts",
+        header: "Account",
+        choices: [
+          { key: "default", label: "Default", checked: false, testId: "account-default" },
+          {
+            key: "work",
+            label: "Work profile",
+            checked: true,
+            onSelect: selectCurrent,
+            testId: "account-work",
+          },
+        ],
+      },
+      models: modelsSection("models"),
+    });
+
+    const trigger = screen.getByRole("menuitem", { name: "Account: Work profile" });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("account-default")).toBeNull();
+    expect(screen.getByTestId("models-opus")).toBeVisible();
+
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    const defaultChoice = screen.getByTestId("account-default");
+    expect(defaultChoice).toBeVisible();
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    await waitFor(() => expect(defaultChoice).toHaveFocus());
+    fireEvent.keyDown(defaultChoice, { key: "ArrowDown" });
+    const current = screen.getByTestId("account-work");
+    await waitFor(() => expect(current).toHaveFocus());
+    fireEvent.keyDown(current, { key: " " });
+
+    expect(selectCurrent).toHaveBeenCalledOnce();
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("account-work")).toBeNull();
+    expect(screen.getByTestId("models-opus")).toBeVisible();
+  });
+
+  it("shows a single selected account without an expandable control", () => {
+    renderSections({
+      account: {
+        testId: "accounts",
+        header: "Account",
+        choices: [{ key: "default", label: "Default", checked: true, testId: "account-default" }],
+      },
+      models: modelsSection("models"),
+    });
+
+    expect(screen.getByText("Account: Default")).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: "Account: Default" })).toBeNull();
+    expect(screen.queryByTestId("account-default")).toBeNull();
+  });
+
   // TRIUNE-FULL-AUDIT-ccc6b4fbadbc86
   it.skip("renders Agent SDK before Models with separators between sections", () => {
     renderSections({

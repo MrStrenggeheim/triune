@@ -84,21 +84,23 @@ export function useHarnessAccounts(
   hostId: string | null | undefined,
   harness: string | null | undefined,
   enabled = true,
+  { observeStorage = enabled, subscribed = true } = {},
 ) {
   const authority = sessionMetadataAuthority();
   const client = useQueryClient();
   useEffect(() => {
-    if (!enabled || !hostId || !supportsHarnessAccounts(harness)) return;
+    if (!observeStorage || !hostId || !supportsHarnessAccounts(harness)) return;
     const key = harnessAccountStorageKey("inventory", authority, hostId, harness);
     return subscribeHarnessAccountStorage(key, () => {
       if (sessionMetadataAuthority() !== authority) return;
       const query = { queryKey: accountKey(authority, hostId, harness), exact: true };
       void client.cancelQueries(query).then(() => client.invalidateQueries(query));
     });
-  }, [authority, client, enabled, harness, hostId]);
+  }, [authority, client, observeStorage, harness, hostId]);
   return useQuery({
     queryKey: accountKey(authority, hostId, harness),
     enabled: enabled && !!hostId && supportsHarnessAccounts(harness),
+    subscribed,
     staleTime: 0,
     refetchOnWindowFocus: true,
     queryFn: async ({ signal }): Promise<HarnessAccount[]> => {

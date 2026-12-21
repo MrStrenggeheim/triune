@@ -2,9 +2,11 @@
   "id": "render-harness-accounts",
   "type": "scenario",
   "title": "Select native harness accounts with a synthetic personal Linux host",
-  "body": "Use a matching built SPA with mocked host and session account APIs. Use Default and distinct named accounts to verify the Settings, new-chat Account picker, and Usage journeys. Check that the star is scoped to the browser, Triune server, user, host, and harness. Check account controls on a capable personal Linux host and their absence for ineligible hosts, including managed sandboxes. Check idle switching and cases with an unavailable profile, active or pending work, and shared chats.\n\nUse the separate host and runner checks in the feature map to verify that removal deletes the local sign-in and retires the profile, no credentials are copied between profiles, and the next turn replays committed context to the provider under the selected login in the same workspace, including on return to Default.",
+  "body": "Use a matching built SPA with mocked host and session account APIs. Use Default and distinct named accounts to verify Settings, both model/harness pickers, and the Usage shortcut. In the same browser scenario, use new-chat-landing-accounts-trigger and chat-accounts-trigger. Verify one initially collapsed Account: <name> row above the models, expansion only with multiple choices, and collapse after selection with the updated name and the model picker still open and usable. Check that the star is scoped to the browser, Triune server, user, host, and harness. Check account controls on a capable personal Linux host and their absence for ineligible hosts, including managed sandboxes. Check idle switching and cases with an unavailable profile, active or pending work, and shared chats.\n\nUse the separate host and runner checks in the feature map to verify that removal deletes the local sign-in and retires the profile, no credentials are copied between profiles, and the next turn replays committed context to the provider under the selected login in the same workspace, including on return to Default.",
   "files": [
     "web/src/shell/NewChatDialog.tsx",
+    "web/src/pages/ChatPage.tsx",
+    "web/src/components/composer/ComposerConfigSections.tsx",
     "web/src/components/ConversationHeaderStatus.tsx",
     "web/src/pages/settings/HarnessAccountsSettings.tsx",
     "web/src/pages/settings/SettingsHarnessesSection.tsx",

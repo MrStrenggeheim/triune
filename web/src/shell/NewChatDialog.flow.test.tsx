@@ -512,6 +512,8 @@ describe("NewChatLandingScreen create flow", () => {
       if (choice === "removed") {
         expect(await screen.findAllByText(/selected account is unavailable/i)).not.toHaveLength(0);
         expect(screen.getByTestId("new-chat-landing-submit")).toBeDisabled();
+      } else {
+        fireEvent.click(await screen.findByTestId("new-chat-landing-accounts-trigger"));
       }
       fireEvent.click(await screen.findByTestId("new-chat-landing-account-default"));
     }
@@ -567,7 +569,14 @@ describe("NewChatLandingScreen create flow", () => {
       expect(
         accounts.compareDocumentPosition(models) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
+      const accountTrigger = screen.getByTestId("new-chat-landing-accounts-trigger");
+      expect(accountTrigger).toHaveTextContent("Account: Default");
+      expect(screen.queryByTestId(`new-chat-landing-account-${accountId}`)).toBeNull();
+      fireEvent.click(accountTrigger);
       fireEvent.click(await screen.findByTestId(`new-chat-landing-account-${accountId}`));
+      expect(accountTrigger).toHaveTextContent("Account: Work profile");
+      expect(accountTrigger).toHaveAttribute("aria-expanded", "false");
+      expect(models).toBeVisible();
       typeMessage("use the selected account");
       if (multipart) {
         const file = new File(["fixture"], "context.txt", { type: "text/plain" });

@@ -222,19 +222,37 @@ def test_settings_manage_profiles_on_the_selected_personal_host(
     expect(accounts).to_have_count(0)
 
 
+def _activate_account_row(row: Locator, touch: bool) -> None:
+    if touch:
+        row.tap()
+    else:
+        row.press("Enter")
+
+
+def _assert_collapsed_account(trigger: Locator, models: Locator, name: str) -> None:
+    expect(trigger).to_have_count(1)
+    expect(trigger).to_have_text(f"Account: {name}")
+    expect(trigger).to_have_attribute("aria-expanded", "false")
+    expect(models).to_be_visible()
+    account_bounds = box(trigger)
+    model_bounds = box(models)
+    assert account_bounds["y"] + account_bounds["height"] <= model_bounds["y"], (
+        account_bounds,
+        model_bounds,
+    )
+
+
 def _launch_account_picker(page: Page, touch: bool, agent_id: str) -> tuple[Locator, Locator]:
     picker = page.get_by_test_id("new-chat-landing-agent-select")
-    accounts = page.get_by_test_id("new-chat-landing-accounts")
+    trigger = page.get_by_test_id("new-chat-landing-accounts-trigger")
+    models = page.get_by_test_id("new-chat-landing-agent-models")
     card = page.locator("[data-composer-card]").filter(has=picker)
     expect(card).to_be_visible()
     expect(card.get_by_role("button", name=re.compile(r"\baccount\b", re.I))).to_have_count(0)
     _activate(picker, touch)
     _activate(page.get_by_test_id(f"new-chat-landing-agent-config-{agent_id}"), touch)
-    expect(accounts).to_be_visible()
-    menu = accounts.locator("xpath=ancestor::*[@role='menu'][1]")
-    models = menu.get_by_test_id("new-chat-landing-agent-models")
-    expect(models).to_be_visible()
-    return accounts, models
+    expect(trigger).to_be_visible()
+    return trigger, models
 
 
 def _open_usage(page: Page, touch: bool) -> Locator:
@@ -244,16 +262,14 @@ def _open_usage(page: Page, touch: bool) -> Locator:
     return usage
 
 
-def _dismiss_account_picker(page: Page, touch: bool, choice: Locator) -> None:
+def _dismiss_account_picker(page: Page) -> None:
     picker = page.get_by_test_id("new-chat-landing-agent-select")
-    if not touch:
-        choice.press("ArrowLeft")
     for _ in range(2):
         if picker.get_attribute("aria-expanded") != "true":
             break
         page.keyboard.press("Escape")
     expect(picker).to_have_attribute("aria-expanded", "false")
-    expect(page.get_by_test_id("new-chat-landing-accounts")).to_have_count(0)
+    expect(page.get_by_test_id("new-chat-landing-accounts-trigger")).to_have_count(0)
 
 
 @pytest.mark.parametrize("override_name", ["Review", "Default"])
@@ -418,44 +434,60 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
         _activate(page.get_by_test_id(f"new-chat-landing-host-{host_id}"), touch)
         expect(page.get_by_test_id("new-chat-landing-host-menu")).to_have_count(0)
 
-    def checked_account(agent: str, name: str) -> tuple[Locator, Locator]:
-        accounts, models = _launch_account_picker(page, touch, agent)
-        checked = accounts.get_by_role("menuitemcheckbox", name=name, exact=True)
-        expect(checked).to_have_attribute("aria-checked", "true")
-        expect(accounts.get_by_role("menuitemcheckbox", checked=True)).to_have_count(1)
-        return accounts, models
+    def launch_choice(profile_id: str | None) -> Locator:
+        return page.get_by_test_id(f"new-chat-landing-account-{profile_id or 'default'}")
+
+    def select_launch_account(
+        trigger: Locator, models: Locator, name: str, profile_id: str | None
+    ) -> None:
+        _activate_account_row(trigger, touch)
+        expect(trigger).to_have_attribute("aria-expanded", "true")
+        _activate_account_row(launch_choice(profile_id), touch)
+        _assert_collapsed_account(trigger, models, name)
+        expect(launch_choice(profile_id)).to_be_hidden()
+        if not touch:
+            expect(trigger).to_be_focused()
+            page.keyboard.press("ArrowDown")
+            expect(models.locator(":focus")).to_be_visible()
 
     page.goto(first.base_url)
     select_host(first.host_id)
-    accounts, _ = checked_account(agent_id, RESEARCH["name"])
-    default = accounts.get_by_role("menuitemcheckbox", name="Default", exact=True)
-    _activate(default, touch)
-    expect(default).to_have_attribute("aria-checked", "true")
-    _dismiss_account_picker(page, touch, default)
-    accounts, _ = checked_account(other_agent_id, REVIEW["name"])
-    _dismiss_account_picker(page, touch, accounts.get_by_role("menuitemcheckbox", checked=True))
+    trigger, models = _launch_account_picker(page, touch, agent_id)
+    _assert_collapsed_account(trigger, models, RESEARCH["name"])
+    expect(launch_choice(None)).to_be_hidden()
+    _activate_account_row(trigger, touch)
+    expect(trigger).to_have_attribute("aria-expanded", "true")
+    expect(launch_choice(RESEARCH["id"])).to_have_attribute("aria-checked", "true")
+    _activate_account_row(trigger, touch)
+    _assert_collapsed_account(trigger, models, RESEARCH["name"])
+    select_launch_account(trigger, models, "Default", None)
+    _dismiss_account_picker(page)
+    trigger, models = _launch_account_picker(page, touch, other_agent_id)
+    _assert_collapsed_account(trigger, models, REVIEW["name"])
+    _dismiss_account_picker(page)
 
-    accounts, _ = checked_account(agent_id, RESEARCH["name"])
-    default = accounts.get_by_role("menuitemcheckbox", name="Default", exact=True)
-    _activate(default, touch)
-    expect(default).to_have_attribute("aria-checked", "true")
-    _dismiss_account_picker(page, touch, default)
+    trigger, models = _launch_account_picker(page, touch, agent_id)
+    _assert_collapsed_account(trigger, models, RESEARCH["name"])
+    select_launch_account(trigger, models, "Default", None)
+    _dismiss_account_picker(page)
     select_host(other_host)
-    accounts, _ = checked_account(agent_id, REVIEW["name"])
-    _dismiss_account_picker(page, touch, accounts.get_by_role("menuitemcheckbox", checked=True))
+    trigger, models = _launch_account_picker(page, touch, agent_id)
+    _assert_collapsed_account(trigger, models, REVIEW["name"])
+    _dismiss_account_picker(page)
 
     if override_name == "Default":
         inventories[other_host, harness].remove(REVIEW)
         page.reload()
         draft = page.get_by_test_id("new-chat-landing-input")
         draft.fill("Use the default account when the preferred profile is unavailable")
-        accounts, _ = _launch_account_picker(page, touch, agent_id)
-        expect(accounts.get_by_role("status")).to_contain_text("selected account is unavailable")
+        trigger, models = _launch_account_picker(page, touch, agent_id)
+        expect(trigger).to_have_text("Account: Unavailable")
+        expect(
+            page.get_by_role("status").filter(has_text="The selected account is unavailable.")
+        ).to_be_visible()
         expect(page.get_by_test_id("new-chat-landing-submit")).to_be_disabled()
-        default = accounts.get_by_role("menuitemcheckbox", name="Default", exact=True)
-        _activate(default, touch)
-        expect(default).to_have_attribute("aria-checked", "true")
-        _dismiss_account_picker(page, touch, default)
+        select_launch_account(trigger, models, "Default", None)
+        _dismiss_account_picker(page)
         expect(page.get_by_test_id("new-chat-landing-submit")).to_be_enabled()
         draft.fill("")
     select_host(first.host_id)
@@ -475,22 +507,12 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
         expect(page.get_by_test_id("new-chat-landing-input")).to_be_visible()
         picker = page.get_by_test_id("new-chat-landing-agent-select")
         expect(picker).to_be_enabled()
-        accounts, models = checked_account(agent_id, RESEARCH["name"])
-        choice = accounts.get_by_role("menuitemcheckbox", name=profile_name, exact=True)
+        trigger, models = _launch_account_picker(page, touch, agent_id)
+        _assert_collapsed_account(trigger, models, RESEARCH["name"])
         if chat is second:
-            _activate(choice, touch)
-            expect(
-                accounts.get_by_role("menuitemcheckbox", name=RESEARCH["name"], exact=True)
-            ).to_have_attribute("aria-checked", "false")
-        expect(choice).to_have_attribute("aria-checked", "true")
+            select_launch_account(trigger, models, profile_name, profile_id)
         _capture(page, output_path, f"picker-{profile_name.lower()}")
-        account_bounds = box(accounts)
-        model_bounds = box(models)
-        assert account_bounds["y"] + account_bounds["height"] <= model_bounds["y"], (
-            account_bounds,
-            model_bounds,
-        )
-        _dismiss_account_picker(page, touch, choice)
+        _dismiss_account_picker(page)
 
         prompt = f"Open a fixture chat as {profile_name}"
         page.get_by_test_id("new-chat-landing-input").fill(prompt)
@@ -536,8 +558,38 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
     expect(account).to_have_text(REVIEW["name"])
     expect(usage.get_by_text("47% used", exact=True)).to_be_visible()
     expect(usage.get_by_text("23% used", exact=True)).to_have_count(0)
-    _activate(account, touch)
-    _activate(page.get_by_role("option", name="Default", exact=True), touch)
+
+    _activate(page.get_by_role("button", name="Usage", exact=True), touch)
+    expect(usage).to_be_hidden()
+    _activate_account_row(page.get_by_test_id("composer-config-gear"), touch)
+    edit = page.get_by_test_id("composer-agent-edit")
+    if touch:
+        edit.tap()
+    else:
+        edit.press("ArrowRight")
+    trigger = page.get_by_test_id("chat-accounts-trigger")
+    models = page.get_by_test_id("composer-agent-models")
+    _assert_collapsed_account(trigger, models, REVIEW["name"])
+    default = page.get_by_test_id("chat-account-default")
+    expect(default).to_be_hidden()
+    _activate_account_row(trigger, touch)
+    expect(trigger).to_have_attribute("aria-expanded", "true")
+    expect(page.get_by_test_id(f"chat-account-{REVIEW['id']}")).to_have_attribute(
+        "aria-checked", "true"
+    )
+    expect(default).to_be_visible()
+    _capture(page, output_path, "chat-expanded")
+    _activate_account_row(default, touch)
+    _assert_collapsed_account(trigger, models, "Default")
+    expect(default).to_be_hidden()
+    if not touch:
+        expect(trigger).to_be_focused()
+        page.keyboard.press("ArrowDown")
+        expect(models.locator(":focus")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.get_by_test_id("composer-agent-menu")).to_be_hidden()
+
+    usage = _open_usage(page, touch)
     expect(account).to_have_text("Default")
     expect(usage.get_by_text("61% used", exact=True)).to_be_visible()
     expect(usage.get_by_text("47% used", exact=True)).to_have_count(0)
@@ -580,7 +632,7 @@ def test_legacy_host_keeps_model_picker_launch_and_usage(
     _activate(picker, touch)
     _activate(page.get_by_test_id("new-chat-landing-agent-config-ag_codex-native_browser"), touch)
     expect(page.get_by_test_id("new-chat-landing-agent-models")).to_be_visible()
-    expect(page.get_by_test_id("new-chat-landing-accounts")).to_have_count(0)
+    expect(page.get_by_test_id("new-chat-landing-accounts-trigger")).to_have_count(0)
     _capture(page, output_path, "legacy-picker")
     page.keyboard.press("Escape")
     expect(picker).to_have_attribute("aria-expanded", "false")
