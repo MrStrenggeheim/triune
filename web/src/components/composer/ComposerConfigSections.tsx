@@ -12,13 +12,17 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuSub,
-  DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useIsCoarsePointer } from "@/hooks/useIsCoarsePointer";
 import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
 import { cn } from "@/lib/utils";
 import { PickerSectionHeader } from "./HarnessMenuRow";
+import {
+  CONFIG_SUBMENU_SIDE_OFFSET,
+  CONFIG_SUBMENU_WIDTH_REM,
+  HarnessPickerSubContent,
+} from "./HarnessPickerSubContent";
 
 /** One checkbox row in the harness configuration menu. */
 export interface ComposerConfigChoice {
@@ -83,8 +87,6 @@ function ConfigChoices({
 
 export const NestedConfigPageContext = createContext<((open: boolean) => void) | null>(null);
 
-const ACCOUNT_MENU_WIDTH_REM = 13.75;
-
 function AccountConfigSection({
   section,
   children,
@@ -122,16 +124,18 @@ function AccountConfigSection({
 
   const changeFlyout = (next: boolean) => {
     if (next) {
-      const menu = trigger()?.closest<HTMLElement>('[role="menu"]');
-      const win = menu?.ownerDocument.defaultView;
-      if (menu && win) {
-        const { left } = menu.getBoundingClientRect();
-        const rem = parseFloat(win.getComputedStyle(menu.ownerDocument.documentElement).fontSize);
+      const anchor = trigger();
+      const viewport = anchor?.ownerDocument.documentElement;
+      const win = anchor?.ownerDocument.defaultView;
+      if (anchor && viewport && win) {
+        const { left } = anchor.getBoundingClientRect();
+        const rem = parseFloat(win.getComputedStyle(viewport).fontSize);
+        const leftFlyoutEnd = left - CONFIG_SUBMENU_SIDE_OFFSET;
         // Radix submenus start on the right. Exclude that side from the collision
         // area when the full menu fits to the left, so its native flip places it there.
         setRightPadding(
-          left >= ACCOUNT_MENU_WIDTH_REM * rem + 24
-            ? menu.ownerDocument.documentElement.clientWidth - left
+          leftFlyoutEnd >= CONFIG_SUBMENU_WIDTH_REM * rem + 24
+            ? viewport.clientWidth - leftFlyoutEnd
             : undefined,
         );
       }
@@ -230,11 +234,8 @@ function AccountConfigSection({
         ) : (
           <DropdownMenuSub open={open} onOpenChange={changeFlyout}>
             <DropdownMenuSubTrigger data-testid={triggerId}>{summary}</DropdownMenuSubTrigger>
-            <DropdownMenuSubContent
+            <HarnessPickerSubContent
               data-testid={menuId}
-              className="composer-agent-menu composer-agent-config-menu max-w-[calc(100vw-2rem)]"
-              style={{ width: `${ACCOUNT_MENU_WIDTH_REM}rem` }}
-              sideOffset={12}
               collisionPadding={rightPadding === undefined ? 8 : { right: rightPadding }}
               onFocusOutside={(event) => {
                 // Crossing the flyout edge can briefly focus the model menu
@@ -247,7 +248,7 @@ function AccountConfigSection({
               }}
             >
               {choices}
-            </DropdownMenuSubContent>
+            </HarnessPickerSubContent>
           </DropdownMenuSub>
         )}
         {section.leading}

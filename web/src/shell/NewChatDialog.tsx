@@ -2008,10 +2008,7 @@ export function AgentHarnessPicker({
                     >
                       <HarnessMenuNavigationLabel>{otherHarnessLabel}</HarnessMenuNavigationLabel>
                     </DropdownMenuSubTrigger>
-                    <HarnessPickerSubContent
-                      sideOffset={-4}
-                      className="composer-agent-menu max-h-[var(--radix-dropdown-menu-content-available-height)] w-[17.5rem] min-w-0 max-w-[calc(100vw-2rem)] overflow-y-auto p-2"
-                    >
+                    <HarnessPickerSubContent className="composer-agent-menu max-h-[var(--radix-dropdown-menu-content-available-height)] w-[17.5rem] min-w-0 max-w-[calc(100vw-2rem)] overflow-y-auto p-2">
                       {moreHarnessEntries.map(renderEntry)}
                     </HarnessPickerSubContent>
                   </DropdownMenuSub>
@@ -2050,10 +2047,7 @@ export function AgentHarnessPicker({
                 >
                   <HarnessMenuNavigationLabel>Other...</HarnessMenuNavigationLabel>
                 </DropdownMenuSubTrigger>
-                <HarnessPickerSubContent
-                  sideOffset={-4}
-                  className="composer-agent-menu max-h-[var(--radix-dropdown-menu-content-available-height)] w-[17.5rem] min-w-0 max-w-[calc(100vw-2rem)] overflow-y-auto p-2"
-                >
+                <HarnessPickerSubContent className="composer-agent-menu max-h-[var(--radix-dropdown-menu-content-available-height)] w-[17.5rem] min-w-0 max-w-[calc(100vw-2rem)] overflow-y-auto p-2">
                   {customAgentsBody}
                 </HarnessPickerSubContent>
               </DropdownMenuSub>
