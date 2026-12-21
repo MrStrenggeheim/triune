@@ -1998,6 +1998,14 @@ module.exports = function (pi) {
     }
   }
 
+  function hasNoQueuedContinuation(ctx) {
+    try {
+      return ctx?.hasPendingMessages?.() === false;
+    } catch (_err) {
+      return false;
+    }
+  }
+
   function requestInterrupt(ctx) {
     // ctx.abort() is a silent no-op when the Pi agent is idle (it does NOT
     // throw), so an interrupt that arrives with no live turn must NOT arm the
@@ -2558,7 +2566,7 @@ module.exports = function (pi) {
 
   pi.on("message_end", async (event, ctx) => {
     rememberContext(ctx);
-    replayPendingInterrupt(ctx);
+    const interrupted = replayPendingInterrupt(ctx);
     setOmnigentStatus(config, ctx, undefined);
     let message = event ? event.message : undefined;
     const role = messageRole(message);
@@ -2619,6 +2627,20 @@ module.exports = function (pi) {
     }
     const sourceId = assistantMessageSourceId(message, responseId, text);
     if (postedAssistantMessages.has(sourceId)) return;
+    // message_end also fires for intermediate model calls and retries.
+    const confirmedFinal =
+      stopReason === "stop" &&
+      !errorMessage &&
+      text.trim().length > 0 &&
+      Array.isArray(message.content) &&
+      !message.content.some((block) => block?.type === "toolCall") &&
+      agentRunning &&
+      activeResponseId === responseId &&
+      !compacting &&
+      !interrupted &&
+      !hasPendingInterrupt() &&
+      !ctx?.signal?.aborted &&
+      hasNoQueuedContinuation(ctx);
     // The authoritative assistant item. The web UI retires + replaces the
     // oldest in-flight live preview in place with this (FIFO; one preview
     // per message), so the streamed partials never duplicate the final.
@@ -2629,6 +2651,7 @@ module.exports = function (pi) {
         item_data: {
           role: "assistant",
           agent: "Pi",
+          ...(confirmedFinal ? { phase: "final_answer" } : {}),
           content: [{ type: "output_text", text }],
         },
       },
