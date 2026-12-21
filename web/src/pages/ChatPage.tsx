@@ -306,6 +306,8 @@ import {
   nativeModelTooltip,
 } from "@/lib/composerModelLabel";
 import { useServerInfo } from "@/lib/CapabilitiesContext";
+import { SessionAccountFeedback } from "@/components/ConversationHeaderStatus";
+import { useSessionHarnessAccount } from "@/hooks/useSessionHarnessAccount";
 import type { ServerInfo } from "@/lib/capabilities";
 import { MainTerminalView } from "@/shell/MainTerminalView";
 import { UNTITLED_CONVERSATION_LABEL } from "@/shell/sidebarNav";
@@ -4749,6 +4751,8 @@ function ComposerImpl(
                   modelsFromLaunchPreview={modelsFromLaunchPreview}
                   modelLabelOptions={modelLabelOptions}
                   modelLabelHostId={composerSession?.hostId}
+                  accountSession={composerSession}
+                  permissionLevel={permissionLevel}
                   costRoutingEligible={costRoutingEligible}
                   modelPickWakesSession={nativeTerminalSession && runnerOnline === false}
                   // Config changes persist server-side and apply on the next
@@ -5409,6 +5413,8 @@ function SessionHarnessPicker({
   modelsFromLaunchPreview,
   modelLabelOptions,
   modelLabelHostId,
+  accountSession,
+  permissionLevel,
   costRoutingEligible,
   modelPickWakesSession,
   disabled,
@@ -5430,6 +5436,8 @@ function SessionHarnessPicker({
   modelsFromLaunchPreview?: boolean;
   modelLabelOptions: readonly NativeModelOption[];
   modelLabelHostId: string | null | undefined;
+  accountSession: Session | null;
+  permissionLevel: number | null;
   costRoutingEligible: boolean;
   /** A model pick must first wake this native session's runner, which can take a while. */
   modelPickWakesSession: boolean;
@@ -5438,9 +5446,18 @@ function SessionHarnessPicker({
 }) {
   const useChatStore = useConversationChatStore();
   const focused = useConversationChatFocused();
+  const visible = useConversationChatVisible();
   const isMobile = useIsMobileViewport();
   const [menuOpen, setMenuOpen] = useState(false);
   const [configOpen, setConfigOpen] = useState(false);
+  const account = useSessionHarnessAccount({
+    conversationId: accountSession?.id ?? null,
+    harness: accountSession?.harness ?? accountSession?.labels?.["omnigent.wrapper"],
+    hostId:
+      accountSession?.archived || accountSession?.parentSessionId ? null : accountSession?.hostId,
+    permissionLevel: accountSession?.permissionLevel ?? permissionLevel,
+    requested: visible && menuOpen && configOpen && !disabled,
+  });
   const [startingSession, setStartingSession] = useState(false);
   const [cycleDraft, setCycleDraft] = useState<{
     sessionId: string | null;
@@ -5785,6 +5802,59 @@ function SessionHarnessPicker({
     staged ? { apply: applyCycle, cancel: cancelCycle } : undefined,
   );
   useEffect(() => dismissPreview(), [conversationId, disabled, dismissPreview]);
+  const accountProfiles = [{ id: null, name: "Default" }, ...account.namedAccounts];
+  const unavailableAccount =
+    account.confirmedAccount != null &&
+    !account.namedAccounts.some(({ id }) => id === account.confirmedAccount)
+      ? account.confirmedAccount
+      : null;
+  const accountSection: ComposerConfigSection | undefined = account.showAccount
+    ? {
+        testId: "chat-accounts",
+        header: "Account",
+        leading: <SessionAccountFeedback account={account} />,
+        choices:
+          account.confirmedAccount === undefined
+            ? []
+            : [
+                ...accountProfiles.map(({ id, name }) => ({
+                  key: id ?? "default",
+                  label: name,
+                  checked: id === account.confirmedAccount,
+                  disabled: busy || pendingModelChange !== null || !account.canSwitchAccount,
+                  onSelect: () => account.select(id),
+                  testId: `chat-account-${id ?? "default"}`,
+                })),
+                ...(unavailableAccount
+                  ? [
+                      {
+                        key: unavailableAccount,
+                        label: account.inventoryPending
+                          ? "Loading account…"
+                          : "Unavailable account",
+                        checked: true,
+                        disabled: true,
+                        testId: `chat-account-${unavailableAccount}`,
+                      },
+                    ]
+                  : []),
+              ],
+      }
+    : undefined;
+  const routingControl = costRoutingEligible && showModels && (
+    <DropdownMenuItem
+      disabled={busy || pendingModelChange !== null}
+      onSelect={() => {
+        cancelCycle();
+        void apply(() => useChatStore.getState().setCostControlMode(routingOn ? "off" : "on"));
+      }}
+      data-active={routingOn ? "true" : undefined}
+      className="items-center text-13 data-[active=true]:bg-muted data-[active=true]:text-foreground dark:data-[active=true]:bg-muted/50"
+    >
+      <WandSparklesIcon className="size-4" />
+      {SMART_ROUTING_LABEL}
+    </DropdownMenuItem>
+  );
   const configContent = (
     <>
       {startingSession && (
@@ -5797,30 +5867,24 @@ function SessionHarnessPicker({
           </OperationStatus>
         </div>
       )}
-      {costRoutingEligible && showModels && (
+      {!accountSection && routingControl && (
         <>
-          <DropdownMenuItem
-            disabled={busy || pendingModelChange !== null}
-            onSelect={() => {
-              cancelCycle();
-              void apply(() =>
-                useChatStore.getState().setCostControlMode(routingOn ? "off" : "on"),
-              );
-            }}
-            data-active={routingOn ? "true" : undefined}
-            className="items-center text-13 data-[active=true]:bg-muted data-[active=true]:text-foreground dark:data-[active=true]:bg-muted/50"
-          >
-            <WandSparklesIcon className="size-4" />
-            {SMART_ROUTING_LABEL}
-          </DropdownMenuItem>
+          {routingControl}
           <DropdownMenuSeparator />
         </>
       )}
       <ComposerConfigSections
+        account={accountSection}
         models={modelSection}
         efforts={effortSection}
         extra={fusionSections}
       />
+      {accountSection && routingControl && (
+        <>
+          <DropdownMenuSeparator />
+          {routingControl}
+        </>
+      )}
     </>
   );
   return (

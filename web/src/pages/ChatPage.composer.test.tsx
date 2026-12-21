@@ -16,9 +16,18 @@ import type * as UseChildSessionsModule from "@/hooks/useChildSessions";
 import type { ChildSessionInfo } from "@/hooks/useChildSessions";
 import type * as FileViewerContextModule from "@/shell/FileViewerContext";
 
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render as renderElement,
+  screen,
+  waitFor,
+  within,
+  type RenderOptions,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createRef, StrictMode, type ComponentRef, type ReactElement } from "react";
+import { createRef, StrictMode, type ComponentRef, type ReactElement, type ReactNode } from "react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { setSessionHost } from "@/lib/sessionHost";
@@ -154,7 +163,8 @@ vi.mock("@/hooks/useChildSessions", async (importOriginal) => ({
 // HostBadge now renders in the composer's status-line tray and reads the
 // session's host binding via TanStack Query. Stub the hooks so it self-hides
 // (no host bound) without needing a QueryClient provider around these renders.
-const { composerSessionSnapshot, scopedSessionSnapshots } = vi.hoisted(() => ({
+const { composerHosts, composerSessionSnapshot, scopedSessionSnapshots } = vi.hoisted(() => ({
+  composerHosts: [] as UseHostsModule.Host[],
   scopedSessionSnapshots: new Map<string, Session>(),
   composerSessionSnapshot: {
     hostId: null as string | null,
@@ -173,7 +183,7 @@ vi.mock("@/hooks/useSession", async (importOriginal) => ({
 }));
 vi.mock("@/hooks/useHosts", async (importOriginal) => ({
   ...(await importOriginal<typeof UseHostsModule>()),
-  useHosts: () => ({ data: [] }),
+  useHosts: () => ({ data: composerHosts }),
 }));
 const { hostMcpQueryMock } = vi.hoisted(() => ({
   hostMcpQueryMock: vi.fn(
@@ -313,8 +323,25 @@ function oversizedAttachment() {
   return file;
 }
 
+function render(ui: ReactElement, { wrapper: Wrapper, ...options }: RenderOptions = {}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  onTestFinished(() => client.clear());
+  return renderElement(ui, {
+    ...options,
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>
+        {Wrapper ? <Wrapper>{children}</Wrapper> : children}
+      </QueryClientProvider>
+    ),
+  });
+}
+
 function renderWithTooltips(ui: ReactElement) {
-  return render(<TooltipProvider>{ui}</TooltipProvider>);
+  return render(
+    <MemoryRouter>
+      <TooltipProvider>{ui}</TooltipProvider>
+    </MemoryRouter>,
+  );
 }
 
 function tooltipKeys(tooltip: HTMLElement): string[] {
@@ -7015,6 +7042,121 @@ describe("Composer config gear", () => {
   });
 
   const gear = () => document.querySelector('[data-testid="composer-config-gear"]');
+
+  it.each([4, 2])("gates the model picker account by session permission %s", async (permission) => {
+    const id = "conv_test";
+    const hostId = "account-picker-host";
+    const accountId = "b".repeat(32);
+    const profilesPath = `/v1/hosts/${hostId}/harnesses/claude-native/accounts`;
+    const bindingPath = `/v1/sessions/${id}/harness-account`;
+    const previous = useChatStore.getState();
+    composerHosts.push({
+      host_id: hostId,
+      name: "Personal",
+      owner: "account-owner",
+      status: "online",
+      harness_accounts: true,
+    });
+    scopedSessionSnapshots.set(id, {
+      id,
+      agentId: "claude",
+      agentName: "Claude Code",
+      status: "running",
+      createdAt: 1,
+      title: id,
+      items: [],
+      parentSessionId: null,
+      subAgentName: null,
+      kind: "default",
+      workspace: "/workspace",
+      hostId,
+      harness: "claude-native",
+      permissionLevel: permission,
+    });
+    onTestFinished(() => {
+      composerHosts.length = 0;
+      scopedSessionSnapshots.delete(id);
+      useChatStore.setState(previous, true);
+    });
+    useChatStore.setState({
+      status: "idle",
+      sessionStatus: "running",
+      loadingConversation: false,
+      terminalPending: false,
+      workspaceSwitching: false,
+      startupPending: false,
+      backgroundTaskCount: 0,
+      blocks: [],
+      pendingUserMessages: [],
+      queuedMessages: [],
+    });
+    vi.spyOn(identity, "getCurrentUserId").mockReturnValue("account-owner");
+    vi.spyOn(identity, "resolveIdentity").mockResolvedValue("account-owner");
+    let confirm!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      confirm = resolve;
+    });
+    const fetch = vi
+      .spyOn(identity, "authenticatedFetch")
+      .mockImplementation(async (path, init) => {
+        if (path === profilesPath) {
+          return Response.json({ accounts: [{ id: accountId, name: "Work" }] });
+        }
+        if (path === bindingPath && init?.method === "PUT") {
+          await pending;
+          return Response.json({ harness_account_id: accountId });
+        }
+        if (path === bindingPath) return Response.json({ harness_account_id: null });
+        return Response.json({});
+      });
+    const accountCalls = () =>
+      fetch.mock.calls.filter(([path]) => path === profilesPath || path === bindingPath);
+    const switchCalls = () => accountCalls().filter(([, init]) => init?.method === "PUT");
+    const user = userEvent.setup();
+    renderWithTooltips(
+      <Composer
+        {...composerProps({
+          showModels: true,
+          modelPickerKind: "claude",
+          codexModelOptions: CLAUDE_MODEL_OPTIONS,
+          permissionLevel: permission,
+        })}
+      />,
+    );
+    openSessionConfig();
+    await act(async () => {});
+    expect(accountCalls()).toHaveLength(0);
+    fireEvent.keyDown(screen.getByTestId("composer-agent-edit"), { key: "ArrowRight" });
+    expect(await screen.findByTestId("composer-agent-models")).toBeVisible();
+    if (permission !== 4) {
+      expect(screen.queryByTestId("chat-accounts-trigger")).toBeNull();
+      expect(accountCalls()).toHaveLength(0);
+      return;
+    }
+
+    const trigger = await screen.findByTestId("chat-accounts-trigger");
+    await waitFor(() => expect(trigger).toHaveTextContent("Account: Default"));
+    await user.click(trigger);
+    const work = screen.getByTestId(`chat-account-${accountId}`);
+    expect(work).toHaveAttribute("data-disabled");
+    expect(switchCalls()).toHaveLength(0);
+    act(() => useChatStore.setState({ sessionStatus: "idle" }));
+    await waitFor(() => expect(work).not.toHaveAttribute("data-disabled"));
+
+    await user.click(screen.getByTestId("chat-account-default"));
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(switchCalls()).toHaveLength(0);
+    await user.click(trigger);
+    await user.click(screen.getByTestId(`chat-account-${accountId}`));
+    expect(switchCalls()).toHaveLength(1);
+    expect(trigger).toHaveTextContent("Account: Default");
+    expect(screen.getByText("Confirming account…")).toBeVisible();
+    await user.click(trigger);
+    expect(screen.getByTestId(`chat-account-${accountId}`)).toHaveAttribute("data-disabled");
+    await act(async () => confirm());
+    await waitFor(() => expect(trigger).toHaveTextContent("Account: Work"));
+    expect(screen.getByTestId("composer-agent-models")).toBeVisible();
+  });
 
   describe("deferred cycle shortcuts", () => {
     beforeEach(() => {

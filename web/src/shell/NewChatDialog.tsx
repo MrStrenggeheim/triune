@@ -4345,7 +4345,9 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
         leading:
           accountSelectionError || accountInventoryError ? (
             <div className="flex items-center gap-2 px-2 py-1 text-xs text-muted-foreground">
-              <p role="status">{accountSelectionError ?? "Couldn’t load accounts."}</p>
+              <p role="status" className="min-w-0 whitespace-normal">
+                {accountSelectionError ?? "Couldn’t load accounts."}
+              </p>
               {accountInventoryError && (
                 <Button
                   variant="link"
