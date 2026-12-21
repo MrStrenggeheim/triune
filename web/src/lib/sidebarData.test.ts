@@ -45,6 +45,16 @@ describe("scope merge", () => {
 });
 
 describe("scope refresh", () => {
+  it("retains confirmed sidebar recency when the next list snapshot arrives late", () => {
+    const replied = { ...row("replied", 60), sidebar_updated_at: 50 };
+    const other = { ...row("other", 70), sidebar_updated_at: 30 };
+    const current = refreshScopeWindow(undefined, sessionRowsPage([replied, other]), 20);
+    const delayed = { ...row("replied", 25), sidebar_updated_at: null };
+    const refreshed = refreshScopeWindow(current, sessionRowsPage([other, delayed]), 20);
+    expect(refreshed.pages[0].data).toEqual([{ ...delayed, sidebar_updated_at: 50 }, other]);
+    expect(mergeScopeRows([replied], [other], true, true).rows).toEqual([replied]);
+  });
+
   it("replaces a loaded window instead of retaining removed rows", () => {
     const current = {
       pages: [sessionRowsPage([row("removed", 40), row("a", 30)], true)],

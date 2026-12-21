@@ -59,6 +59,7 @@ import {
 } from "@/shell/sidebarNav";
 import { apiErrorFromResponse, stopSession } from "@/lib/sessionsApi";
 import { branchParent, SIDEBAR_PARENT_LABEL } from "@/lib/conversationBranches";
+import { retainSidebarPageRecency } from "@/lib/sidebarData";
 import { isStaleCursorError, useRestartOnStaleCursor } from "@/lib/staleCursor";
 import { sessionRoutingHostId, setSessionHost, setSessionParent } from "@/lib/sessionHost";
 import {
@@ -196,6 +197,8 @@ export interface Conversation {
   title: string | null;
   created_at: number;
   updated_at: number;
+  /** Sidebar recency in epoch seconds, advanced by confirmed final answers. */
+  sidebar_updated_at?: number | null;
   labels: Record<string, string>;
   permission_level: number | null;
   owner?: string | null;
@@ -536,6 +539,7 @@ export async function fetchConversationById(id: string): Promise<Conversation | 
     title: wire.title ?? null,
     created_at: wire.created_at,
     updated_at: wire.updated_at ?? wire.created_at,
+    sidebar_updated_at: wire.sidebar_updated_at,
     labels: wire.labels ?? {},
     permission_level: wire.permission_level ?? null,
     owner: wire.owner ?? null,
@@ -2867,6 +2871,7 @@ export function useProjectSessions(
   sortBy: SessionSortBy = "updated_at",
   boundedBranches = true,
 ) {
+  const queryClient = useQueryClient();
   const queryKey = [
     "project-sessions",
     project,
@@ -2875,14 +2880,19 @@ export function useProjectSessions(
   ];
   const query = useInfiniteQuery({
     queryKey,
-    queryFn: ({ pageParam }) =>
-      fetchProjectSessionsPage(
+    queryFn: async ({ pageParam }) => {
+      const page = await fetchProjectSessionsPage(
         project,
         pageParam as string | undefined,
         20,
         sortBy,
         boundedBranches,
-      ),
+      );
+      return retainSidebarPageRecency(
+        page,
+        queryClient.getQueryData<ConversationsInfiniteData>(queryKey)?.pages,
+      );
+    },
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) =>
       lastPage.has_more ? (lastPage.last_id ?? undefined) : undefined,

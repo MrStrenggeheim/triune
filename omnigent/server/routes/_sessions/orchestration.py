@@ -1348,6 +1348,7 @@ def _build_session_list_item(
         ),
         created_at=conv.created_at,
         updated_at=conv.updated_at,
+        sidebar_updated_at=conv.sidebar_updated_at,
         title=title_without_closed_marker(conv.title),
         # Collapse per-user pin keys to the canonical bare key for this viewer
         # (never leak another user's pin key), then add the closed marker.
@@ -1602,6 +1603,7 @@ def _build_session_response(
         background_tasks=background_tasks,
         created_at=conv.created_at,
         updated_at=conv.updated_at,
+        sidebar_updated_at=conv.sidebar_updated_at,
         title=title_without_closed_marker(conv.title),
         labels=labels,
         runner_id=conv.runner_id,

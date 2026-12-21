@@ -6,11 +6,14 @@ export type ScopeCacheData = ConversationsInfiniteData & { windowSize: number };
 /** Replace the refreshed window; retain older history only beyond the refresh cap. */
 export function refreshScopeWindow(
   current: ScopeCacheData | undefined,
-  incoming: ConversationsPage,
+  incomingPage: ConversationsPage,
   limit: number,
   sortBy: SessionSortBy = "updated_at",
+  sidebarOrdering = true,
 ): ScopeCacheData {
-  const compare = (a: Conversation, b: Conversation) => compareSessionRows(a, b, sortBy);
+  const incoming = retainSidebarPageRecency(incomingPage, current?.pages);
+  const compare = (a: Conversation, b: Conversation) =>
+    compareSessionRows(a, b, sortBy, sidebarOrdering);
   const windowSize =
     current?.windowSize ?? Math.max(limit, current?.pages.flatMap((page) => page.data).length ?? 0);
   if (windowSize <= limit || !incoming.has_more) {
@@ -49,11 +52,12 @@ export function appendScopePage(
   incoming: ConversationsPage,
   pageSize: number,
   sortBy: SessionSortBy = "updated_at",
+  sidebarOrdering = true,
 ): ScopeCacheData {
   const rows = dedupeSessionRows([
     ...current.pages.flatMap((page) => page.data),
     ...incoming.data,
-  ]).sort((a, b) => compareSessionRows(a, b, sortBy));
+  ]).sort((a, b) => compareSessionRows(a, b, sortBy, sidebarOrdering));
   return {
     pages: [{ ...incoming, data: rows, first_id: rows[0]?.id ?? null }],
     pageParams: [undefined],
@@ -66,7 +70,12 @@ export function dedupeSessionRows(rows: Conversation[]): Conversation[] {
   const byId = new Map<string, Conversation>();
   for (const row of rows) {
     const previous = byId.get(row.id);
-    if (!previous || row.updated_at >= previous.updated_at) byId.set(row.id, row);
+    if (!previous) byId.set(row.id, row);
+    else {
+      const [winner, other] =
+        row.updated_at >= previous.updated_at ? [row, previous] : [previous, row];
+      byId.set(row.id, retainSidebarUpdatedAt(winner, other.sidebar_updated_at));
+    }
   }
   return [...byId.values()];
 }
@@ -75,8 +84,48 @@ export function compareSessionRows(
   a: Conversation,
   b: Conversation,
   sortBy: SessionSortBy = "updated_at",
+  sidebarOrdering = false,
 ): number {
-  return b[sortBy] - a[sortBy] || b.id.localeCompare(a.id);
+  const timestamp = (row: Conversation) =>
+    sidebarOrdering && sortBy === "updated_at" ? sidebarUpdatedAt(row) : row[sortBy];
+  return timestamp(b) - timestamp(a) || b.id.localeCompare(a.id);
+}
+
+/** Use answer recency where the server supplies it and support older lists. */
+export function sidebarUpdatedAt(row: Conversation): number {
+  return row.sidebar_updated_at ?? row.updated_at;
+}
+
+/** A delayed row or a partial frame cannot undo a confirmed final answer. */
+export function retainSidebarUpdatedAt<T extends Pick<Conversation, "sidebar_updated_at">>(
+  incoming: T,
+  previous: T["sidebar_updated_at"],
+): T {
+  return previous != null &&
+    (incoming.sidebar_updated_at == null || incoming.sidebar_updated_at < previous)
+    ? { ...incoming, sidebar_updated_at: previous }
+    : incoming;
+}
+
+export function retainSidebarPageRecency(
+  incoming: ConversationsPage,
+  previous: readonly ConversationsPage[] | undefined,
+): ConversationsPage {
+  if (!previous?.length) return incoming;
+  const known = new Map<string, number>();
+  for (const page of previous) {
+    for (const row of page.data) {
+      if (row.sidebar_updated_at != null) {
+        known.set(
+          row.id,
+          Math.max(known.get(row.id) ?? row.sidebar_updated_at, row.sidebar_updated_at),
+        );
+      }
+    }
+  }
+  if (!known.size) return incoming;
+  const data = incoming.data.map((row) => retainSidebarUpdatedAt(row, known.get(row.id)));
+  return data.some((row, index) => row !== incoming.data[index]) ? { ...incoming, data } : incoming;
 }
 
 /** Only the merged prefix above both unfinished scopes' tails is complete. */
@@ -88,8 +137,10 @@ export function mergeScopeRows(
   mineCursor?: string | null,
   sharedCursor?: string | null,
   sortBy: SessionSortBy = "updated_at",
+  sidebarOrdering = true,
 ): { rows: Conversation[]; watermark: Conversation | undefined } {
-  const compare = (a: Conversation, b: Conversation) => compareSessionRows(a, b, sortBy);
+  const compare = (a: Conversation, b: Conversation) =>
+    compareSessionRows(a, b, sortBy, sidebarOrdering);
   const mineTail = mine.find((row) => row.id === mineCursor) ?? mine.at(-1);
   const sharedTail = shared.find((row) => row.id === sharedCursor) ?? shared.at(-1);
   const tails = [mineHasMore ? mineTail : undefined, sharedHasMore ? sharedTail : undefined]

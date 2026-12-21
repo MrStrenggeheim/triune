@@ -1452,6 +1452,19 @@
             "description": "Sub-agent instance name, the suffix of `title` after the first `\":\"`, e.g. `\"auth\"`. `None` if `title` is `None` or missing a colon.",
             "title": "Session Name"
           },
+          "sidebar_updated_at": {
+            "anyOf": [
+              {
+                "format": "int64",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Unix epoch seconds of sidebar recency, when known.",
+            "title": "Sidebar Updated At"
+          },
           "task_summary": {
             "anyOf": [
               {
@@ -10760,6 +10773,19 @@
             ],
             "title": "Sidebar Tree Working"
           },
+          "sidebar_updated_at": {
+            "anyOf": [
+              {
+                "format": "int64",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Unix epoch seconds of sidebar recency, when known.",
+            "title": "Sidebar Updated At"
+          },
           "status": {
             "description": "Derived session lifecycle status.",
             "enum": [
@@ -11988,6 +12014,19 @@
             "description": "Whether the owner opted into letting view-level collaborators browse the workspace (Files/Changes/GitHub surfaces). `False` by default \u2014 read grants share the conversation only. The web share dialog reads this to render the toggle, and the rail reads it to decide whether to mount the file surfaces for a view-only viewer.",
             "title": "Share Workspace Files",
             "type": "boolean"
+          },
+          "sidebar_updated_at": {
+            "anyOf": [
+              {
+                "format": "int64",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Unix epoch seconds of sidebar recency, when known.",
+            "title": "Sidebar Updated At"
           },
           "status": {
             "description": "Session lifecycle status. One of `\"idle\"` (no loop running), `\"running\"` (loop executing), `\"waiting\"` (loop parked on background work / sub-agents), or `\"failed\"` (terminal failure). Current read paths collapse `\"waiting\"` -> `\"running\"` before building this snapshot; the literal stays a superset of what the runtime can produce so a server that forwards the raw status never 500s on serialization.",
@@ -13358,6 +13397,18 @@
             "format": "int64",
             "title": "Pending Elicitations Count",
             "type": "integer"
+          },
+          "sidebar_updated_at": {
+            "anyOf": [
+              {
+                "format": "int64",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sidebar Updated At"
           },
           "status": {
             "enum": [
@@ -18167,7 +18218,7 @@
             }
           },
           {
-            "description": "Column to sort on, `\"created_at\"` or `\"updated_at\"`.",
+            "description": "Column to sort on, `\"created_at\"` or `\"updated_at\"`. Sidebar roots without search use sidebar recency for `\"updated_at\"` ordering.",
             "in": "query",
             "name": "sort_by",
             "required": false,
@@ -19589,7 +19640,7 @@
     },
     "/v1/sessions/{session_id}/branch-children": {
       "get": {
-        "description": "Page the visible direct sidebar children of one readable session.",
+        "description": "Page visible direct sidebar children, using sidebar recency for updated ordering.",
         "operationId": "sidebar_branch_children_v1_sessions__session_id__branch_children_get",
         "parameters": [
           {

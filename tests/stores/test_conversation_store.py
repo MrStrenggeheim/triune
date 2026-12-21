@@ -9540,6 +9540,75 @@ def test_explicit_fork_drops_durable_subchat_policy(
 
 
 @pytest.mark.parametrize("store_fixture", ["conversation_store", "split_db_conversation_store"])
+def test_sidebar_order_advances_only_on_new_visible_final_answers(
+    request, monkeypatch, store_fixture
+):
+    store = request.getfixturevalue(store_fixture)
+    now = 100
+    monkeypatch.setattr(
+        "omnigent.stores.conversation_store.sqlalchemy_store.now_epoch", lambda: now
+    )
+    first = store.create_conversation(agent_id="a" * 32)
+    now = 200
+    second = store.create_conversation(agent_id="a" * 32)
+    assert (first.sidebar_updated_at, second.sidebar_updated_at) == (100, 200)
+    now = 300
+    final = MessageData(
+        role="assistant",
+        agent="Codex",
+        phase="final_answer",
+        content=[{"type": "output_text", "text": "Answer"}],
+    )
+    for data in (
+        final.model_copy(update={"phase": "commentary"}),
+        final.model_copy(update={"phase": None}),
+        final.model_copy(update={"interrupted": True}),
+        final.model_copy(update={"is_meta": True}),
+        final.model_copy(update={"content": [{"type": "output_text", "text": " "}]}),
+    ):
+        store.append(first.id, [NewConversationItem(type="message", response_id="r", data=data)])
+    store.append(
+        first.id,
+        [
+            NewConversationItem(type="message", response_id="r", status="failed", data=final),
+            NewConversationItem(
+                type="function_call",
+                response_id="r",
+                data=FunctionCallData(
+                    call_id="tool", name="list_files", arguments="{}", agent="Codex"
+                ),
+            ),
+        ],
+    )
+    store.set_session_live_status(first.id, "running")
+    store.set_session_live_status(first.id, "idle")
+    sort = {"sort_by": "sidebar_updated_at", "sidebar_roots": True}
+    assert [row.id for row in store.list_conversations(**sort).data] == [second.id, first.id]
+    assert store.list_conversations(sort_by="updated_at").first_id == first.id
+
+    now = 400
+    answer = NewConversationItem(type="message", response_id="r", data=final, stable_id="f" * 32)
+    store.append(first.id, [answer])
+    now = 500
+    assert store.append(first.id, [answer])[0].deduplicated
+    assert store.get_activity_conversations([first.id])[first.id].sidebar_updated_at == 400
+    first_page = store.list_conversations(limit=1, **sort)
+    assert first_page.first_id == first.id and first_page.has_more
+    assert store.list_conversations(after=first.id, limit=1, **sort).first_id == second.id
+    assert store.list_conversations(before=second.id, limit=1, **sort).first_id == first.id
+
+    store.move_subchat(second.id, first.id)
+    branch = store.create_conversation(agent_id="a" * 32)
+    store.move_subchat(branch.id, first.id)
+    now = 600
+    store.append(second.id, [NewConversationItem(type="message", response_id="other", data=final)])
+    branch_sort = {"sort_by": "sidebar_updated_at", "sidebar_parent_id": first.id}
+    assert store.list_conversations(limit=1, **branch_sort).first_id == second.id
+    assert store.list_conversations(after=second.id, limit=1, **branch_sort).first_id == branch.id
+    assert store.get_conversation(first.id).sidebar_updated_at == 400
+
+
+@pytest.mark.parametrize("store_fixture", ["conversation_store", "split_db_conversation_store"])
 def test_root_sidebar_placement_preserves_provenance(request, store_fixture):
     from omnigent.entities.subchat import (
         SIDEBAR_PARENT_LABEL,

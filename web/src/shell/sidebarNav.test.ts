@@ -2,6 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import type { Conversation } from "@/hooks/useConversations";
 import { clearOptimisticTitles, recordOptimisticTitle } from "@/lib/optimisticTitles";
 import {
+  branchChildren,
+  SIDEBAR_PARENT_LABEL,
+  visibleBranchRows,
+} from "@/lib/conversationBranches";
+import {
   type ActiveChatOverride,
   bareConversationId,
   computeNextActiveOverride,
@@ -18,6 +23,7 @@ import {
   resolveSidebarDrop,
   sessionsListAcceptsDrop,
   sortConversations,
+  sidebarSortTime,
   STATUS_BUCKETS,
   statusBucket,
   dateBucket,
@@ -866,6 +872,37 @@ it.skip("keeps Created stable across updates, active-row overrides, and hover fr
   expect(ids([old, newer, sameSecond])).toEqual(["c", "b", "a"]);
   expect(ids([{ ...old, updated_at: 1000 }, sameSecond, newer])).toEqual(["c", "b", "a"]);
   expect(sortConversations([old, newer], null).map((row) => row.id)).toEqual(["a", "b"]);
+});
+
+it("keeps displayed child order and visible selection order together through hover and answers", () => {
+  const parent = conversation("parent", "Parent", new Date(1000));
+  const labels = { [SIDEBAR_PARENT_LABEL]: parent.id };
+  const first = { ...conversation("a", "First", new Date(3000)), sidebar_updated_at: 10, labels };
+  const next = {
+    ...conversation("b", "Next", new Date(2000)),
+    sidebar_updated_at: 5,
+    updated_at: 100,
+    labels,
+  };
+  const answered = { ...next, sidebar_updated_at: 20 };
+  const frozen = new Map<string, number>();
+  function order(branchRows: Conversation[], hold?: Map<string, number>) {
+    const ordered = sortConversations(branchRows, null, hold);
+    const children = branchChildren(ordered, parent);
+    expect(visibleBranchRows([parent], ordered, new Set([parent.id]))).toEqual([
+      parent,
+      ...children,
+    ]);
+    return children.map((item) => item.id);
+  }
+  expect(order([first, next], frozen)).toEqual(["a", "b"]);
+  expect(order([first, answered], frozen)).toEqual(["a", "b"]);
+  expect(order([first, answered])).toEqual(["b", "a"]);
+  expect(sidebarSortTime(next, null)).toBe(5);
+  expect(sidebarSortTime(next, computeNextActiveOverride(next.id, [next], null))).toBe(5);
+  expect(
+    sortConversations([first, answered], null, null, "created_at").map((row) => row.id),
+  ).toEqual(["a", "b"]);
 });
 
 // TRIUNE-FULL-AUDIT-377fb89e89027a

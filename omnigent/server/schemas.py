@@ -856,6 +856,7 @@ class ChildSessionSummary(BaseModel):
     :param created_at: Unix epoch timestamp of child creation.
     :param updated_at: Unix epoch timestamp of the child's most
         recent update.
+    :param sidebar_updated_at: Unix epoch seconds of sidebar recency, when known.
     :param agent_id: Agent id recorded on the latest task,
         e.g. ``"ag_abc123"``. ``None`` if the child has no tasks
         yet (rare — ``_spawn_one`` creates a task atomically with
@@ -925,6 +926,7 @@ class ChildSessionSummary(BaseModel):
     kind: str = "sub_agent"
     created_at: int
     updated_at: int
+    sidebar_updated_at: int | None = None
     agent_id: str | None = None
     agent_name: str | None = None
     current_task_id: str | None = None
@@ -2243,6 +2245,7 @@ class SessionResponse(BaseModel):
         so a reload can restore each shell's description/command. ``None`` when
         none are tracked (or when an older runner reported only the count).
     :param created_at: Unix epoch seconds of creation.
+    :param sidebar_updated_at: Unix epoch seconds of sidebar recency, when known.
     :param title: Optional human-readable title, e.g.
         ``"debugging auth flow"``. ``None`` when unset.
     :param labels: Session-scoped guardrails labels. Empty dict
@@ -2482,6 +2485,7 @@ class SessionResponse(BaseModel):
     background_tasks: list[BackgroundTaskInfo] | None = None
     created_at: int
     updated_at: int | None = None
+    sidebar_updated_at: int | None = None
     title: str | None = None
     labels: dict[str, str] = Field(default_factory=dict)
     runner_id: str | None = None
@@ -3067,6 +3071,7 @@ class SidebarDescendant(BaseModel):
     owned: bool
     status: Literal["idle", "running", "failed"]
     updated_at: int
+    sidebar_updated_at: int | None = None
     pending_elicitations_count: int
     viewer_last_seen: int | None = None
     viewer_unread: bool
@@ -3089,6 +3094,7 @@ class SessionListItem(BaseModel):
     :param status: Derived session lifecycle status.
     :param created_at: Unix epoch seconds of creation.
     :param updated_at: Unix epoch seconds of last update.
+    :param sidebar_updated_at: Unix epoch seconds of sidebar recency, when known.
     :param title: Optional human-readable title.
     :param labels: Session-scoped guardrails labels.
     :param runner_id: Runner currently bound to the session.
@@ -3184,6 +3190,7 @@ class SessionListItem(BaseModel):
     activity: SessionActivity | None = None
     created_at: int
     updated_at: int
+    sidebar_updated_at: int | None = None
     title: str | None = None
     labels: dict[str, str] = Field(default_factory=dict)
     runner_id: str | None = None

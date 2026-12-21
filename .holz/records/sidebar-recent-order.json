@@ -1,0 +1,26 @@
+{
+  "id": "sidebar-recent-order",
+  "type": "decision",
+  "title": "Keep sidebar Recent order steady during live work",
+  "scope": "Sidebar session rows using the existing Updated order across sidebar groupings.",
+  "status": "authorized",
+  "action": "adopt",
+  "body": "Order a chat by creation or its last completed visible final assistant answer. Start from the existing order when migrating. Tool calls and streamed deltas keep rows steady within their group, while status, badges and the selected grouping stay live. Keep the existing Updated control and labels, Created ordering, pins, manual order, hierarchy, and active-chat, rename, hover and drag holds. Search keeps its existing ordering.",
+  "source": "Owner request on 2026-12-21 against native-resume preview e678095f0.",
+  "createdAt": "2026-12-21",
+  "files": [
+    "feature-map/sessions.md",
+    "web/src/shell/Sidebar.tsx",
+    "web/src/shell/sidebarNav.ts",
+    "web/src/hooks/useConversations.ts",
+    "web/src/lib/sidebarData.ts"
+  ],
+  "links": [
+    "triune-navigation-tree",
+    "external-sidebar-row-states",
+    "external-sidebar-tree-spinner",
+    "triune-orchestration-rows",
+    "render-sidebar-recent-order"
+  ],
+  "check": { "kind": "scenario", "id": "render-sidebar-recent-order" }
+}

@@ -33,6 +33,7 @@ import {
 import { useShallowStable } from "@/hooks/useShallowStable";
 import { useStableCallback } from "@/hooks/useStableCallback";
 import { filterSessionScope } from "@/lib/sessionVisibility";
+import { retainSidebarUpdatedAt } from "@/lib/sidebarData";
 import { DragSourceOverlay } from "@/components/DragSourceOverlay";
 import { SidebarChatPaneFace } from "./SidebarChatPaneFace";
 import { SidebarDragFace } from "./SidebarDragFace";
@@ -321,6 +322,7 @@ import {
   type SidebarDropTarget,
   newProjectNameForSession,
   sortConversations,
+  sidebarSortTime,
   STATUS_BUCKETS,
   type StatusBucket,
   statusBucket,
@@ -1658,7 +1660,8 @@ function ProjectFolder({
     // instead of waiting out the PATCH + folder refetch round-trips.
     const byId = new Map<string, Conversation>();
     for (const c of query.data?.pages.flatMap((page) => page.data) ?? []) byId.set(c.id, c);
-    for (const c of windowConversations) byId.set(c.id, c);
+    for (const c of windowConversations)
+      byId.set(c.id, retainSidebarUpdatedAt(c, byId.get(c.id)?.sidebar_updated_at));
     // Pinned sessions live in the global Pinned section, not their folder.
     return sortConversations(
       [...byId.values()].filter((c) => !pinnedSet.has(c.id)),
@@ -1971,7 +1974,7 @@ function ConversationList({
     () => dedupeConversationsById([...folderRows, ...listedConversations, ...pinnedConversations]),
     [folderRows, listedConversations, pinnedConversations],
   );
-  const branches = useConversationBranches({
+  const loadedBranches = useConversationBranches({
     enabled: workbench,
     visible: branchVisible,
     ready: conversationsQuery.data !== undefined && !conversationsQuery.isLoading,
@@ -1982,7 +1985,7 @@ function ConversationList({
     sortBy,
     openIds: workbenchState?.openConversationIds,
   });
-  const allConversations = workbench ? branches.rows : listedConversations;
+  const allConversations = workbench ? loadedBranches.rows : listedConversations;
   const groupOrder = useMemo(
     () =>
       view.grouping === "harness"
@@ -2172,6 +2175,17 @@ function ConversationList({
     frozenKeysRef.current.clear();
     frozenStatusRef.current.clear();
   }, [orderFrozen]);
+  // Rendering and range selection walk the same ordered tree.
+  const branches = useMemo(
+    () =>
+      workbench
+        ? {
+            ...loadedBranches,
+            rows: sortConversations(loadedBranches.rows, activeOverride, frozenKeys, sortBy),
+          }
+        : loadedBranches,
+    [workbench, loadedBranches, activeOverride, frozenKeys, sortBy],
+  );
 
   // Build sections: Pinned and Archived are peeled off; the rest splits into
   // the viewer's own sessions (Chats) and ones shared with them. Archived
@@ -2342,8 +2356,7 @@ function ConversationList({
             : `${GROUPING_LABELS[view.grouping]} ${dateBucket(
                 view.grouping === "created"
                   ? c.created_at
-                  : (frozenKeys?.get(c.id) ??
-                      (activeOverride?.id === c.id ? activeOverride.updatedAt : c.updated_at)),
+                  : sidebarSortTime(c, activeOverride, frozenKeys),
                 now,
               )}`,
       ]),

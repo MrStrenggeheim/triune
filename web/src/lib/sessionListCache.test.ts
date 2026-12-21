@@ -337,6 +337,52 @@ describe("mergeItemsIntoPages", () => {
     expect(boundary.needsMembershipRefetch).toBe(false);
   });
 
+  it.each(["roots", "children"] as const)(
+    "orders sidebar %s by confirmed answers while keeping status and cursors live",
+    (sidebar) => {
+      const before = data([
+        conv("recent", { updated_at: 20, sidebar_updated_at: 20 }),
+        conv("working", { updated_at: 10, sidebar_updated_at: 10 }),
+        conv("tail", { updated_at: 1, sidebar_updated_at: 1 }),
+      ]);
+      before.pages[0].has_more = true;
+      before.pages[0].last_id = "opaque-cursor";
+      const apply = (current: ConversationsInfiniteData, update: SessionListWireItem) =>
+        mergeItemsIntoPages(
+          current,
+          new Map([[update.id, update]]),
+          { ...DEFAULT_FILTERS, sidebar },
+          NO_ACTIVE,
+        );
+      const streaming = apply(before, { id: "working", updated_at: 30, status: "running" });
+      expect(streaming.data!.pages[0].data.map((row) => row.id)).toEqual([
+        "recent",
+        "working",
+        "tail",
+      ]);
+      expect(streaming.data!.pages[0].data[1]).toMatchObject({ updated_at: 30, status: "running" });
+      expect(streaming.needsRefetch).toBe(false);
+
+      const answered = apply(streaming.data!, { id: "working", sidebar_updated_at: 30 });
+      expect(answered.data!.pages[0].data.map((row) => row.id)).toEqual([
+        "working",
+        "recent",
+        "tail",
+      ]);
+      expect(answered.data!.pages[0].last_id).toBe("opaque-cursor");
+      for (const late of [{ sidebar_updated_at: 10 }, { sidebar_updated_at: null }, {}]) {
+        const delayed = apply(answered.data!, { id: "working", updated_at: 29, ...late });
+        expect(delayed.data!.pages[0].data[0]).toMatchObject({
+          id: "working",
+          updated_at: 29,
+          sidebar_updated_at: 30,
+        });
+        expect(delayed.needsRefetch).toBe(false);
+      }
+      expect(apply(answered.data!, { id: "tail", sidebar_updated_at: 35 }).needsRefetch).toBe(true);
+    },
+  );
+
   // TRIUNE-FULL-AUDIT-86c9659900372b
   it.skip("preserves creation order when a known root's activity changes", () => {
     const before = data([conv("a"), conv("b")]);
