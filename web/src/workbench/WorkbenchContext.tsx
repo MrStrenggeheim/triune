@@ -58,6 +58,7 @@ export interface OpenConversationOptions {
   beside?: boolean;
   messageId?: string;
   title?: string;
+  focusComposer?: "side-chat" | false;
 }
 
 export interface ComposerFocusRequest {
@@ -65,13 +66,16 @@ export interface ComposerFocusRequest {
   conversationId: string;
   viewId: string;
   scopeKey: string;
+  waitForEditable?: boolean;
 }
 
 interface ComposerFocus {
   request: ComposerFocusRequest | null;
   consume: (id: number) => boolean;
+  capture?: () => () => boolean;
+  requestSideChat?: (id: string) => void;
 }
-const ComposerFocusContext = createContext<ComposerFocus | null>(null);
+export const ComposerFocusContext = createContext<ComposerFocus | null>(null);
 export function useWorkbenchComposerFocus() {
   return useContext(ComposerFocusContext);
 }

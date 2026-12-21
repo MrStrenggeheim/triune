@@ -4,6 +4,8 @@ import { RetainedWorkbench } from "@/workbench/RetainedWorkbench";
 import { ServerUpdatesProvider } from "@/pages/settings/ServerUpdates";
 import { useContextSearchController } from "@/hooks/useContextSearchController";
 import { WorkbenchShell } from "@/workbench/WorkbenchShell";
+import { ComposerFocusContext } from "@/workbench/WorkbenchContext";
+import { useSessionComposerFocus } from "@/workbench/useSessionComposerFocus";
 import { useShortcutHandlers } from "@/lib/shortcutDispatcher";
 import { useContextualFindHotkey } from "@/hooks/useContextualFindHotkey";
 import { ContextSearchProvider } from "./ContextSearchContext";
@@ -2884,7 +2886,13 @@ export function LegacyAppShell() {
       addWorkspaceTab("logs", "Logs", <ListIcon className="size-4" />, openMainExecutionLog);
   }
 
-  return (
+  const { value: composerFocus } = useSessionComposerFocus({
+    scopeKey: conversationId ?? "",
+    active: conversationId != null,
+    href: location.pathname + location.search + location.hash,
+    legacyRail: true,
+  });
+  const shell = (
     <MobileWorkspaceProvider
       onNewShell={
         agentSupportsShells
@@ -3450,6 +3458,9 @@ export function LegacyAppShell() {
         </NotificationLayoutProvider>
       </ContextSearchProvider>
     </MobileWorkspaceProvider>
+  );
+  return (
+    <ComposerFocusContext.Provider value={composerFocus}>{shell}</ComposerFocusContext.Provider>
   );
 }
 

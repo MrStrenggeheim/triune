@@ -677,7 +677,10 @@ function WorkbenchShellBody({
         ? dockPaneForView(current.layout, options.sourceViewId)
         : undefined;
       if (options?.sourceViewId && !sourcePane) return;
-      const focusTicket = beginComposerFocus(id);
+      const focusTicket =
+        options?.focusComposer === false
+          ? null
+          : beginComposerFocus(id, options?.focusComposer === "side-chat");
       const mode = options?.mode ?? (options?.beside ? "beside" : "layout");
       if (mode !== "layout") {
         const paneId = sourcePane?.id ?? current.layout.focusedPaneId ?? undefined;

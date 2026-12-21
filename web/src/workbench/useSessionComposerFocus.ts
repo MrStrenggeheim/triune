@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { useWorkbenchComposerFocus, type ComposerFocusRequest } from "./WorkbenchContext";
 
 /** Explicit opens create a ticket; only the latest accepted ticket reaches a composer. */
@@ -9,6 +17,7 @@ export function useSessionComposerFocus(options: {
   active: boolean;
   href: string;
   focusedViewId?: string;
+  legacyRail?: boolean;
 }) {
   const live = useRef(options);
   live.current = options;
@@ -18,10 +27,11 @@ export function useSessionComposerFocus(options: {
   );
   const [request, setRequest] = useState<ComposerFocusRequest | null>(null);
   const cancel = useCallback(() => {
+    serial.current += 1;
     pending.current = null;
     setRequest(null);
   }, []);
-  const begin = useCallback((conversationId: string) => {
+  const begin = useCallback((conversationId: string, waitForEditable = false) => {
     const ticket = {
       id: ++serial.current,
       conversationId,
@@ -29,11 +39,21 @@ export function useSessionComposerFocus(options: {
       scopeKey: live.current.scopeKey,
       source: live.current.href,
       accepted: false,
+      ...(waitForEditable ? { waitForEditable: true } : {}),
     };
     pending.current = ticket;
     setRequest(null);
     return ticket;
   }, []);
+  // Capture before the child exists and invalidate on newer input or navigation.
+  const capture = useCallback(() => {
+    cancel();
+    const revision = serial.current;
+    return () => serial.current === revision && live.current.active;
+  }, [cancel]);
+  useLayoutEffect(() => {
+    serial.current += 1;
+  }, [options.active, options.scopeKey, options.href, options.focusedViewId]);
   const accept = useCallback((ticket: ComposerFocusRequest | null) => {
     if (
       !ticket ||
@@ -45,6 +65,7 @@ export function useSessionComposerFocus(options: {
     pending.current.accepted = true;
     setRequest(ticket);
   }, []);
+  const requestSideChat = useCallback((id: string) => accept(begin(id, true)), [accept, begin]);
   const acceptConversation = useCallback(
     (id: string) => {
       if (pending.current?.conversationId === id) accept(pending.current);
@@ -70,16 +91,27 @@ export function useSessionComposerFocus(options: {
     const ticket = pending.current;
     if (!ticket) return;
     const destination = options.href.match(/^\/c\/([^/?#]+)/)?.[1];
+    const acceptedView = options.legacyRail
+      ? options.href === ticket.source
+      : options.focusedViewId === ticket.viewId;
     if (
       !options.active ||
       ticket.scopeKey !== options.scopeKey ||
       (ticket.accepted
-        ? options.focusedViewId !== ticket.viewId
+        ? !acceptedView
         : options.href !== ticket.source &&
           (!destination || decodeURIComponent(destination) !== ticket.conversationId))
     )
       cancel();
-  }, [options.active, options.scopeKey, options.href, options.focusedViewId, request, cancel]);
+  }, [
+    options.active,
+    options.scopeKey,
+    options.href,
+    options.focusedViewId,
+    options.legacyRail,
+    request,
+    cancel,
+  ]);
   useEffect(() => {
     // Capture runs before the next explicit opener creates its replacement ticket.
     document.addEventListener("pointerdown", cancel, true);
@@ -99,12 +131,16 @@ export function useSessionComposerFocus(options: {
     };
     document.addEventListener("keydown", onKeyDown, true);
     return () => {
+      serial.current += 1;
       pending.current = null;
       document.removeEventListener("pointerdown", cancel, true);
       document.removeEventListener("keydown", onKeyDown, true);
     };
   }, [cancel]);
-  const value = useMemo(() => ({ request, consume }), [request, consume]);
+  const value = useMemo(
+    () => ({ request, consume, capture, requestSideChat }),
+    [request, consume, capture, requestSideChat],
+  );
   return { begin, accept, acceptConversation, reject, hasPending, cancel, value };
 }
 
@@ -125,13 +161,14 @@ export function useRequestedComposerFocus(
   conversationId: string | null | undefined,
   input: RefObject<HTMLTextAreaElement | null>,
   eligible: boolean,
+  canWaitForEditable = false,
 ) {
   const focus = useWorkbenchComposerFocus();
   useEffect(() => {
     const request = focus?.request;
     if (!request || request.conversationId !== conversationId) return;
     if (!eligible) {
-      focus.consume(request.id);
+      if (!request.waitForEditable || !canWaitForEditable) focus.consume(request.id);
       return;
     }
     let secondFrame = 0;
@@ -153,5 +190,5 @@ export function useRequestedComposerFocus(
       cancelAnimationFrame(firstFrame);
       cancelAnimationFrame(secondFrame);
     };
-  }, [conversationId, input, eligible, focus]);
+  }, [conversationId, input, eligible, canWaitForEditable, focus]);
 }

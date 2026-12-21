@@ -75,6 +75,7 @@ import { SideChatPane } from "@/components/chat/SideChatPane";
 import { useChatStore } from "@/store/chatStore";
 import { conversationRegistry } from "@/store/conversationRegistry";
 import { openDurableSubchat, subchatBoundary } from "@/workbench/durableSubchat";
+import { useWorkbenchComposerFocus } from "@/workbench/WorkbenchContext";
 import { SIDE_CHAT_COMMAND_PREFIX, supportsSideChat, usesNativeSideChatFork } from "@/lib/sideChat";
 import { createSideChat } from "@/lib/sessionsApi";
 import { useSessionAgent } from "@/hooks/useAgents";
@@ -967,14 +968,18 @@ function WorkspacePanelImpl({
     sideChats.selected !== null;
   const activeAgentId = useChatStore((s) => s.boundAgentId);
   const parentAgentId = agentId === undefined ? activeAgentId : agentId;
+  const composerFocus = useWorkbenchComposerFocus();
   const onNewSideChat = supportsSideChat(sideChatHarness)
     ? () => {
         const blocks = conversationRegistry.peek(conversationId)?.getState().blocks ?? [];
+        const canFocus = !mobileViewport ? composerFocus?.capture?.() : undefined;
         const request = openDurableSubchat({
           sourceId: conversationId,
           boundaryId: subchatBoundary(blocks),
           draft: { text: "", files: [] },
           openConversation: (id) => {
+            if (canFocus && !canFocus()) return;
+            if (canFocus) composerFocus?.requestSideChat?.(id);
             useChatStore.getState().openSideChatWithDraft(id, "", conversationId);
           },
         });

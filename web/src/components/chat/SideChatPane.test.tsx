@@ -1,8 +1,8 @@
 // Modified for Triune; inherited notices remain applicable.
-import { clearSessionDrafts, getSessionDraft } from "@/lib/sessionDrafts";
+import { clearSessionDrafts, getSessionDraft, setSessionDraft } from "@/lib/sessionDrafts";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createPortal } from "react-dom";
-import { StrictMode } from "react";
+import { StrictMode, useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { insertQuoteDraft } from "@/lib/quoteDraftDestinations";
 import { SidebarDataProvider } from "@/hooks/useSidebarData";
@@ -23,6 +23,8 @@ import type { ConversationBranch } from "@/lib/conversationBranches";
 import { useChatStore, type ChatState } from "@/store/chatStore";
 import { conversationRegistry } from "@/store/conversationRegistry";
 import { itemsToBlocks } from "@/lib/itemsToBlocks";
+import { ComposerFocusContext } from "@/workbench/WorkbenchContext";
+import { useSessionComposerFocus } from "@/workbench/useSessionComposerFocus";
 import { SideChatPane } from "./SideChatPane";
 
 vi.mock("@/store/chatStore", async (importOriginal) => ({
@@ -176,6 +178,67 @@ it("restores a multiword side mention and sends its parent-workspace marker in p
   );
   await waitFor(() => expect(getSessionDraft(id)).toBeUndefined());
 });
+
+it.each([false, true])(
+  "focuses an explicitly opened side chat only without intervening input (%s)",
+  async (intervene) => {
+    let resolveFork!: () => void;
+    const fork = new Promise<void>((resolve) => {
+      resolveFork = resolve;
+    });
+    setSessionDraft(childId, { text: "Retained side draft", files: [] });
+    function Rail() {
+      const { value } = useSessionComposerFocus({
+        scopeKey: "conv_main",
+        active: true,
+        href: "/c/conv_main",
+        legacyRail: true,
+      });
+      const [opened, setOpened] = useState(false);
+      return (
+        <ComposerFocusContext.Provider value={value}>
+          <button
+            type="button"
+            onClick={() => {
+              const canFocus = value.capture();
+              void fork.then(() => {
+                if (!canFocus()) return;
+                value.requestSideChat(childId);
+                setOpened(true);
+              });
+            }}
+          >
+            New subchat
+          </button>
+          <input aria-label="Parent draft" defaultValue="Parent draft stays here" />
+          {opened && <SideChatPane childId={childId} />}
+        </ComposerFocusContext.Provider>
+      );
+    }
+    renderPane(<Rail />);
+    const parent = screen.getByRole("textbox", { name: "Parent draft" });
+    fireEvent.click(screen.getByRole("button", { name: "New subchat" }));
+    expect(screen.queryByTestId("side-chat-input")).toBeNull();
+    if (intervene) {
+      fireEvent.pointerDown(parent);
+      parent.focus();
+    }
+    await act(async () => resolveFork());
+    if (intervene) {
+      expect(screen.queryByTestId("side-chat-input")).toBeNull();
+    } else {
+      const side = await screen.findByTestId("side-chat-input");
+      expect(side).toHaveValue("Retained side draft");
+      await waitFor(() => expect(side).toHaveFocus());
+      parent.focus();
+    }
+    await act(async () =>
+      conversationRegistry.acquire(childId).setState({ sessionStatus: "idle" }),
+    );
+    expect(parent).toHaveFocus();
+    expect(parent).toHaveValue("Parent draft stays here");
+  },
+);
 
 describe("side-chat working indicator", () => {
   it.each([true, false])("keeps child rows after cold hydration (known boundary: %s)", (known) => {

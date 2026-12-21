@@ -1,0 +1,18 @@
+{
+  "id": "render-side-chat-composer-focus",
+  "type": "scenario",
+  "title": "Check initial side-chat focus and draft ownership",
+  "body": "Open New subchat from a parent with a draft. On desktop, type into the loaded child draft without clicking the editor. On the phone, verify the child composer stays unfocused until you tap the composer directly, then type. Move focus to the child composer's add button and deliver an unrelated transcript update. Verify that focus stays on the button and the parent draft stays intact.",
+  "files": [
+    "web/src/pages/ChatPage.tsx",
+    "web/src/workbench/WorkbenchContext.tsx",
+    "web/src/workbench/WorkbenchShell.tsx",
+    "web/src/workbench/useSessionComposerFocus.ts",
+    "tests/browser_ui/chat/test_side_chat_focus.py"
+  ],
+  "command": [
+    "heavy-job", "--", ".venv/bin/python", "-m", "pytest", "-q",
+    "tests/browser_ui/chat/test_side_chat_focus.py", "--browser-ui-skip-build"
+  ],
+  "links": ["side-chat-composer-focus"]
+}

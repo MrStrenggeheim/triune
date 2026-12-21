@@ -7,7 +7,7 @@ import {
   useDiscardComposerFocus,
   useRequestedComposerFocus,
 } from "@/workbench/useSessionComposerFocus";
-import { useWorkbenchActions } from "@/workbench/WorkbenchContext";
+import { useWorkbenchActions, useWorkbenchComposerFocus } from "@/workbench/WorkbenchContext";
 import { openDurableSubchat, subchatBoundary } from "@/workbench/durableSubchat";
 import { useScopedInitialPrompt } from "@/workbench/useScopedInitialPrompt";
 import {
@@ -2470,6 +2470,7 @@ function ComposerImpl(
 ) {
   const useChatStore = useConversationChatStore();
   const workbench = useWorkbenchActions();
+  const composerFocus = useWorkbenchComposerFocus();
   const workbenchRef = useRef(workbench);
   workbenchRef.current = workbench;
   const [subchatBusy, setSubchatBusy] = useState(false);
@@ -3722,15 +3723,31 @@ function ComposerImpl(
       );
     };
     let submitted = false;
+    const wantsFocus = !hasChildInput || seed === undefined;
+    const canFocus = wantsFocus && !isMobile ? composerFocus?.capture?.() : undefined;
     const request = openDurableSubchat({
       sourceId,
       boundaryId: subchatBoundary(useChatStore.getState().blocks),
       draft: childDraft,
-      openConversation:
-        workbench?.openConversation ??
-        ((id) => {
+      openConversation: (id, options) => {
+        const focus =
+          canFocus?.() &&
+          composerMounted.current &&
+          focusedRef.current &&
+          draftConversationIdRef.current === sourceId;
+        if (canFocus && !focus) return;
+        if (workbench) {
+          workbench.openConversation(
+            id,
+            wantsFocus && composerFocus?.capture
+              ? { ...options, focusComposer: focus ? "side-chat" : false }
+              : options,
+          );
+        } else {
+          if (focus) composerFocus?.requestSideChat?.(id);
           chatApplication.getState().openSideChatWithDraft(id, "", sourceId);
-        }),
+        }
+      },
       beforeOpen: ({ id, agentId }) => {
         if (!moveCommand || !hasChildInput || !stillHasChildDraft(id)) return;
         const text = deliverInlineMentions(childDraft.text, sessionHarness);
@@ -4298,16 +4315,12 @@ function ComposerImpl(
     dictation.noteFocus();
   };
 
+  const canWaitForEditable = focused && !isMobile && !isReadOnly && !composerLockedByBtw;
   useRequestedComposerFocus(
     conversationId,
     tailTextareaRef,
-    focused &&
-      !isMobile &&
-      !(
-        ((disabled || unreachable) && sendDisabledReason === null) ||
-        isReadOnly ||
-        composerLockedByBtw
-      ),
+    canWaitForEditable && !((disabled || unreachable) && sendDisabledReason === null),
+    canWaitForEditable,
   );
 
   return (

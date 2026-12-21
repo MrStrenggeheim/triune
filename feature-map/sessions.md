@@ -370,6 +370,7 @@ Choose **New subchat** in the composer's add tray or the Canvas and Grid Workspa
 Bare `/side` opens an empty Subchat and `/side <message>` sends the first message there after the child runner is bound.
 The Workbench opens the child beside the parent.
 On mobile, the legacy Workspace rail opens it in a drawer.
+On desktop, [New subchat focuses the child composer](../.holz/records/side-chat-composer-focus.json) when its draft opens, so typing goes directly there.
 Close a subchat tab to detach it while the parent and sibling chats keep running.
 Previously saved shared-runner side chats can still resume through their parent's runner.
 While a side chat works, typing a follow-up turns Interrupt into Send, which
@@ -682,6 +683,7 @@ plain `uv run pytest`, which starts a private server for the test.
   mobile side-chat drawer. Its stale-branch scenarios simulate a stopped parent
   runner and verify parent recovery before binding; the hosted lifecycle test
   above proves live-parent reuse with actual runner processes.
+- **Initial side-chat focus:** the [browser scenario](../.holz/records/render-side-chat-composer-focus.json) checks direct typing after desktop creation, parent draft retention and focus preservation through a later transcript update.
 - **`side-chat-quotes`, desktop Ask in side chat and Reply:**
   `tests/e2e_ui/chat/test_side_chat_entrypoints.py::test_ask_in_side_chat_opens_a_quoted_side_chat_tab`
   checks pending/live tab reuse, interleaved comments, pasted images, and replies

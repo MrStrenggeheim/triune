@@ -1,0 +1,22 @@
+{
+  "id": "side-chat-composer-focus",
+  "type": "decision",
+  "title": "Focus the composer when a new side chat opens",
+  "scope": "The first editable draft in a new side chat opened through New subchat on desktop or phone.",
+  "status": "authorized",
+  "action": "adopt",
+  "body": "On desktop, focus the new side chat composer automatically as soon as its draft opens for editing. On phones, focus the composer when the user taps it directly. Keep the parent draft intact and preserve the user's current focus through later updates.",
+  "source": "Owner request on 2026-12-21 for immediate typing in a newly opened side chat, reviewed against ae323fb44. The owner confirmed automatic desktop focus and tap-to-type on phones for new side chats.",
+  "createdAt": "2026-12-21",
+  "files": [
+    "feature-map/sessions.md",
+    "web/src/pages/ChatPage.tsx",
+    "web/src/shell/AppShell.tsx",
+    "web/src/shell/WorkspacePanel.tsx",
+    "web/src/workbench/WorkbenchContext.tsx",
+    "web/src/workbench/WorkbenchShell.tsx",
+    "web/src/workbench/useSessionComposerFocus.ts"
+  ],
+  "links": ["triune-keyboard-focus", "render-side-chat-composer-focus"],
+  "check": { "kind": "scenario", "id": "render-side-chat-composer-focus" }
+}
