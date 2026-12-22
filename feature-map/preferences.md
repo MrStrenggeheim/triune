@@ -15,7 +15,10 @@ local; automatic client sync and shared/machine scope controls remain deferred.
 - `auto-title`: General → Sessions contains only the automatic session-title preference.
 - `startup-destination`: Appearance → On startup defaults to Continue last session, using the saved layout owner on cold home launch; explicit links/New chat win and inaccessible owners fall back without state loss.
 
-- `accent-surfaces`: Stock palettes retain their existing colors, and Custom independently sets Accent, Tint and Background with a Contrast slider. [Theme settings decision](../.holz/records/appearance-custom-theme-roles.json)
+- `accent-surfaces`: In each mode, only Accent, Tint, Background and Contrast determine [Custom colors](../.holz/records/appearance-custom-theme-roles.json).
+  The starting preset initializes the controls.
+  Custom uses Muted violet’s neutral text colors as a starting point, so existing Custom text may change.
+  Stock palettes keep their colors.
 - `flat-transcript`: assistant prose stays unboxed, tool groups use compact disclosures and code has one technical frame.
 - `usage-report`: the [full Usage report](../.holz/records/settings-usage-report.json) lives in Settings on desktop and mobile when `usage_page` is enabled.
 - `conversation-usage`: the chat header shows observed provider usage independently of Notices. The composer ring owns context usage.
@@ -159,6 +162,10 @@ shared repro instance. For the linked browser/native recipes, follow their
 - In Theme settings, change Accent, Tint and Background separately and inspect the active controls, passive chrome and canvas in a chat. Repeat in Light and Dark, reload to check the saved colors, and choose a stock preset to check its original palette.
 - Move Contrast from 50 to both ends of its range and check that text remains readable while surface separation, borders and existing shadows change with fixed geometry.
 - Run the [Custom theme browser scenario](../.holz/records/render-appearance-custom-theme-roles.json) against the freshly built SPA.
+- In Light and Dark, match all four Muted violet settings from GitHub and from Muted violet itself.
+  Compare the sidebar, app bar and keyboard focus with the preset while Custom stays selected.
+  At Contrast 51, verify identical Custom text, surfaces and focus colors across both starting presets after reload.
+  Return to 50 and verify exact Muted violet colors.
 - Check the [Inbox and selection background decision](../.holz/records/inbox-and-selection-background.json) on desktop and phone in Light and Dark.
   Expand and collapse an Inbox card, select text in a file viewer, then select a chat reply and open **Send to…**.
   Change only Custom Tint and repeat.

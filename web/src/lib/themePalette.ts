@@ -796,6 +796,20 @@ export function writeThemePalette(palette: ThemeSelection): void {
   }
 }
 
+type CustomPaint = Record<"light" | "dark", "violet" | "custom">;
+
+// Keep the selection independent of data-theme, which controls all paint,
+// including descendant selectors for menus, focus and sidebar surfaces.
+const customPaint = new WeakMap<HTMLElement, CustomPaint>();
+const activeCustom = new WeakMap<HTMLElement, MutationObserver | null>();
+
+export function setCustomPaint(paint: CustomPaint): void {
+  const [scope] = getThemeRoots();
+  if (!scope) return;
+  customPaint.set(scope, paint);
+  if (activeCustom.has(scope)) applyThemePalette("custom");
+}
+
 /**
  * Apply the palette to the DOM by setting `data-theme` on the theme roots.
  * The generated `[data-theme]` blocks re-point the color tokens; the legacy
@@ -810,12 +824,26 @@ export function writeThemePalette(palette: ThemeSelection): void {
 export function applyThemePalette(palette: ThemeSelection): void {
   const roots = getThemeRoots();
   if (roots.length === 0) return;
+  const scope = roots[0];
+  activeCustom.get(scope)?.disconnect();
+  activeCustom.delete(scope);
   const next = isThemeSelection(palette) ? palette : DEFAULT_PALETTE;
-  for (const root of roots) {
-    if (next === "omni") {
-      root.removeAttribute("data-theme");
-    } else {
-      root.setAttribute("data-theme", next);
+  const paint = next === "custom" ? customPaint.get(scope) : undefined;
+  // The embed's inner wrapper owns dark mode. Both wrappers must agree
+  // so an outer Custom selector cannot leak into a violet descendant.
+  const modeRoot = roots[roots.length - 1];
+  const render = () => {
+    const mode = modeRoot.classList.contains("dark") ? "dark" : "light";
+    const resolved = paint?.[mode] ?? next;
+    for (const root of roots) {
+      if (resolved === "omni") root.removeAttribute("data-theme");
+      else if (root.dataset.theme !== resolved) root.dataset.theme = resolved;
     }
+  };
+  render();
+  if (next === "custom") {
+    const observer = paint && paint.light !== paint.dark ? new MutationObserver(render) : null;
+    observer?.observe(modeRoot, { attributes: true, attributeFilter: ["class"] });
+    activeCustom.set(scope, observer);
   }
 }

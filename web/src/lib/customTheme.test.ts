@@ -10,7 +10,13 @@ import {
   readCustomTheme,
   writeCustomTheme,
 } from "./customTheme";
-import { DEFAULT_PALETTE, PALETTES } from "./themePalette";
+import {
+  applyThemePalette,
+  DEFAULT_PALETTE,
+  PALETTES,
+  readThemePalette,
+  writeThemePalette,
+} from "./themePalette";
 import { setEmbedRoot, setEmbedScopeRoot } from "./host";
 
 const STORAGE_KEY = "omnigent:custom-theme";
@@ -27,6 +33,8 @@ function contrastRatio(first: string, second: string): number {
 }
 
 afterEach(() => {
+  applyThemePalette("omni");
+  document.documentElement.classList.remove("dark");
   localStorage.clear();
   setEmbedScopeRoot(null);
   setEmbedRoot(null);
@@ -38,6 +46,80 @@ afterEach(() => {
 });
 
 describe("customTheme", () => {
+  it.each([0, 50, 51, 100])("uses only Custom controls at contrast %i", (contrast) => {
+    const presets = structuredClone(PALETTES);
+    for (const settings of [
+      { ...DEFAULT_CUSTOM_THEME, contrast },
+      {
+        ...DEFAULT_CUSTOM_THEME,
+        accent: "#2563eb",
+        darkAccent: "#93c5fd",
+        tint: "#ddaa77",
+        darkTint: "#504060",
+        background: "#fffaf0",
+        darkBackground: "#101820",
+        contrast,
+      },
+    ]) {
+      const expected = deriveCustomTheme({ ...settings, basePalette: "violet" });
+      for (const { id } of PALETTES) {
+        const theme = { ...settings, basePalette: id };
+        expect(deriveCustomTheme(theme), id).toEqual(expected);
+        applyCustomTheme(theme);
+        applyThemePalette(id);
+        expect(document.documentElement.dataset.theme).toBe(id === "omni" ? undefined : id);
+      }
+    }
+    expect(PALETTES).toEqual(presets);
+  });
+
+  it.each(PALETTES)("renders violet independently of the saved $label base", (base) => {
+    const theme = { ...DEFAULT_CUSTOM_THEME, basePalette: base.id };
+    writeCustomTheme(theme);
+    writeThemePalette("custom");
+    applyCustomTheme(readCustomTheme());
+    applyThemePalette(readThemePalette());
+    const violet = PALETTES.find(({ id }) => id === "violet")!;
+    expect(deriveCustomTheme(theme)).toEqual(violet.tokens);
+    expect(document.documentElement.dataset.theme).toBe("violet");
+    for (const patch of [
+      { contrast: 51 },
+      { accent: "#68518c" },
+      { tint: "#68518c" },
+      { background: "#fffffe" },
+    ]) {
+      applyCustomTheme({ ...theme, ...patch });
+      expect(document.documentElement.dataset.theme).toBe("custom");
+      applyCustomTheme(theme);
+      expect(document.documentElement.dataset.theme).toBe("violet");
+    }
+    expect(readThemePalette()).toBe("custom");
+    expect(readCustomTheme()).toEqual(theme);
+  });
+
+  it("resolves mixed modes on both embed roots and stops tracking after a preset switch", async () => {
+    const scope = document.createElement("div");
+    const inner = document.createElement("div");
+    setEmbedScopeRoot(scope);
+    setEmbedRoot(inner);
+    applyThemePalette("custom");
+    applyCustomTheme({ ...DEFAULT_CUSTOM_THEME, darkBackground: "#18181c" });
+    const paint = () => [scope.dataset.theme, inner.dataset.theme];
+    expect(paint()).toEqual(["violet", "violet"]);
+    inner.classList.add("dark");
+    await Promise.resolve();
+    expect(paint()).toEqual(["custom", "custom"]);
+    applyCustomTheme({ ...DEFAULT_CUSTOM_THEME, background: "#fffffe" });
+    expect(paint()).toEqual(["violet", "violet"]);
+    inner.classList.remove("dark");
+    await Promise.resolve();
+    expect(paint()).toEqual(["custom", "custom"]);
+    applyThemePalette("github");
+    inner.classList.add("dark");
+    await Promise.resolve();
+    expect(paint()).toEqual(["github", "github"]);
+  });
+
   it("seeds an empty profile from the default palette in both modes", () => {
     const palette = PALETTES.find(({ id }) => id === DEFAULT_PALETTE)!;
     const theme = readCustomTheme();
@@ -143,7 +225,8 @@ describe("customTheme", () => {
   it.each(PALETTES)(
     "keeps $label's custom accent, passive tint, and canvas independent",
     (palette) => {
-      const theme = createCustomThemeFromPalette(palette);
+      // Exercise independent edits within Custom, away from the exact preset match.
+      const theme = { ...createCustomThemeFromPalette(palette), contrast: 49 };
       const baseline = deriveCustomTheme(theme);
       const accented = deriveCustomTheme({ ...theme, accent: "#b30d19", darkAccent: "#b30d19" });
       const tinted = deriveCustomTheme({ ...theme, tint: "#e94f00", darkTint: "#e94f00" });

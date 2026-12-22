@@ -4,6 +4,7 @@ import {
   isThemePalette,
   PALETTE_TOKEN_CSS_NAMES,
   PALETTES,
+  setCustomPaint,
   type PaletteMeta,
   type PaletteSwatch,
   type PaletteTokens,
@@ -212,9 +213,11 @@ function withAlpha(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
+const violet = PALETTES.find(({ id }) => id === "violet")!;
+const violetSettings = createCustomThemeFromPalette(violet);
+
 function deriveVariant(
   mode: ThemeMode,
-  base: PaletteTokens,
   background: string,
   primary: string,
   tint: string,
@@ -244,7 +247,8 @@ function deriveVariant(
   ].reduce((weakest, candidate) =>
     contrastRatio(ink, candidate) < contrastRatio(ink, weakest) ? candidate : weakest,
   );
-  const baseText = isHexColor(base.foreground) ? base.foreground : "#f4f4f5";
+  // The starting preset supplies initial controls only. Use the same neutral text for all Custom themes.
+  const baseText = violet.tokens[mode].foreground;
   const foreground = ensureContrast(mix(baseText, ink, contrast * 0.55), readingSurface, ink);
   const mutedForeground = ensureContrast(
     mix(foreground, paper, 0.35 - contrast * 0.18),
@@ -309,19 +313,37 @@ function deriveVariant(
   };
 }
 
-function deriveVariants(theme: CustomTheme): DerivedCustomTheme {
-  const { light, dark } = PALETTES.find(({ id }) => id === theme.basePalette)!.tokens;
+function customPaint(theme: CustomTheme) {
+  const matchesContrast = theme.contrast === violetSettings.contrast;
+  return {
+    light:
+      matchesContrast &&
+      theme.accent === violetSettings.accent &&
+      theme.tint === violetSettings.tint &&
+      theme.background === violetSettings.background
+        ? "violet"
+        : "custom",
+    dark:
+      matchesContrast &&
+      theme.darkAccent === violetSettings.darkAccent &&
+      theme.darkTint === violetSettings.darkTint &&
+      theme.darkBackground === violetSettings.darkBackground
+        ? "violet"
+        : "custom",
+  } as const;
+}
+
+function deriveVariants(theme: CustomTheme, paint = customPaint(theme)): DerivedCustomTheme {
   const contrast = theme.contrast / 100;
   return {
-    light: deriveVariant("light", light, theme.background, theme.accent, theme.tint, contrast),
-    dark: deriveVariant(
-      "dark",
-      dark,
-      theme.darkBackground,
-      theme.darkAccent,
-      theme.darkTint,
-      contrast,
-    ),
+    light:
+      paint.light === "violet"
+        ? violet.tokens.light
+        : deriveVariant("light", theme.background, theme.accent, theme.tint, contrast),
+    dark:
+      paint.dark === "violet"
+        ? violet.tokens.dark
+        : deriveVariant("dark", theme.darkBackground, theme.darkAccent, theme.darkTint, contrast),
   };
 }
 
@@ -348,7 +370,9 @@ export function applyCustomTheme(theme: CustomTheme): void {
   const styleRoot = getStyleRoot();
   if (!styleRoot) return;
   const normalized = normalizeTheme(theme) ?? DEFAULT_CUSTOM_THEME;
-  const variants = deriveVariants(normalized);
+  const paint = customPaint(normalized);
+  const variants = deriveVariants(normalized, paint);
+  setCustomPaint(paint);
   const style = styleRoot.style;
   style.setProperty("--custom-light-canvas", normalized.background);
   style.setProperty("--custom-dark-canvas", normalized.darkBackground);

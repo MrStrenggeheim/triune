@@ -48,6 +48,11 @@ def _computed_theme_tokens(page: Page) -> dict[str, str]:
         "border",
         "ring",
         "brand-accent",
+        "link",
+        "workspace-appbar",
+        "workspace-chrome",
+        "workspace-selected",
+        "workspace-content",
         "sidebar-active",
         "sidebar-active-foreground",
         "foreground",
@@ -491,6 +496,71 @@ def _assert_stronger_shadow(soft: dict, strong: dict) -> None:
     assert soft["layers"] and strong["layers"]
     for low, high in zip(soft["layers"], strong["layers"], strict=True):
         assert high[3] > low[3], (low, high)
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+def test_custom_matches_muted_violet(
+    page: Page,
+    chat_session_contract: ChatSessionContract,
+    mode: Literal["light", "dark"],
+) -> None:
+    """Both bases reproduce violet at 50 and the same Custom colors at 51."""
+    chat = chat_session_contract
+    page.emulate_media(color_scheme=mode, reduced_motion="reduce")
+    _open_appearance(page, chat.base_url)
+    roles = {
+        role: page.get_by_test_id(f"custom-theme-{role}-trigger")
+        for role in ("accent", "tint", "background")
+    }
+    colors = {role: trigger.inner_text().strip() for role, trigger in roles.items()}
+    contrast = page.get_by_test_id("custom-theme-contrast")
+    midpoint = int(contrast.input_value())
+
+    def paint() -> dict:
+        trigger = _color_theme_select(page)
+        trigger.press("Shift+Tab")
+        page.keyboard.press("Tab")
+        expect(trigger).to_be_focused()
+        outline = _surface_paint(trigger)["outline"]
+        assert outline
+        page.goto(chat.url)
+        sidebar = page.locator("aside.conversations-sidebar:visible")
+        expect(sidebar).to_be_visible()
+        return {
+            **_computed_theme_tokens(page),
+            "keyboard-focus": outline["color"],
+            "visible-sidebar": _surface_paint(sidebar)["fill"],
+            "app-bar": _surface_paint(page.locator(".workbench-app-bar"))["fill"],
+        }
+
+    assert _data_theme(page) == "violet"
+    assert _html_has_dark(page) == (mode == "dark")
+    reference = paint()
+    assert midpoint == 50
+    at_51 = {}
+    for base, palette_id in (("Muted violet", "violet"), ("GitHub", "github")):
+        _open_appearance(page, chat.base_url)
+        _pick_palette(page, base)
+        _set_contrast(page, 51)
+        for role, value in colors.items():
+            if roles[role].inner_text().strip() != value:
+                _edit_theme_color(page, role, value)
+        expect(_color_theme_select(page)).to_contain_text("Custom")
+        expect(contrast).to_have_value("51")
+        for role, value in colors.items():
+            expect(roles[role]).to_have_text(value)
+        at_51[base] = paint()
+        assert _data_theme(page) == "custom"
+        saved = _stored_custom_theme(page)
+        assert saved and saved["basePalette"] == palette_id
+
+        _open_appearance(page, chat.base_url)
+        _set_contrast(page, midpoint)
+        expect(_color_theme_select(page)).to_contain_text("Custom")
+        expect(contrast).to_have_value(str(midpoint))
+        assert paint() == reference
+        assert _stored_palette(page) == '"custom"'
+    assert at_51["Muted violet"] == at_51["GitHub"]
 
 
 @pytest.mark.parametrize("mode", ["light", "dark"])
