@@ -63,9 +63,9 @@ from omnigent.harnesses.pi_native.credentials import (
     _databricks_workspace_url_for_gateway,
     _is_databricks_ai_gateway_url,
 )
-from omnigent.harnesses.replay_budget import budget_text
 from omnigent.inner.agent_env import clean_agent_env
 from omnigent.inner.native_attachments import parse_data_uri
+from omnigent.inner.prompt_history import render_blocks, render_history
 from omnigent.inner.resume import needs_replay
 from omnigent.llms._usage_observer import notify_from_dict as _notify_usage_from_dict
 from omnigent.models import model_catalog
@@ -1598,26 +1598,29 @@ def _build_pi_prompt(messages: list[Message], *, is_first_turn: bool) -> str | l
     """
     if needs_replay("pi", prior=len(messages) > 1, live=not is_first_turn):
         if any(isinstance(msg.get("content"), list) for msg in messages):
-            blocks: list[_JsonObject] = [{"type": "input_text", "text": "Conversation so far:"}]
+            groups: list[list[_JsonObject]] = []
             for msg in messages:
-                blocks.append({"type": "input_text", "text": f"{msg.get('role', 'user')}:"})
+                blocks: list[_JsonObject] = [
+                    {"type": "input_text", "text": f"{msg.get('role', 'user')}:"}
+                ]
+                groups.append(blocks)
                 content = msg.get("content")
                 if isinstance(content, list):
                     blocks.extend(content)
                 else:
                     blocks.append({"type": "input_text", "text": _extract_text(msg)})
-            budget_text("\n".join(str(block.get("text", "")) for block in blocks))
-            return blocks
-        lines = ["Conversation so far:"]
+            return render_blocks(
+                messages,
+                groups,
+                file_text=lambda block: _split_pi_prompt([block])[0],
+                followup=False,
+            )
+        lines = []
         for msg in messages:
             role = str(msg.get("role") or "user").replace("_", " ")
             text = _extract_text(msg)
             lines.append(f"{role}: {text}")
-        lines.append("")
-        lines.append(
-            "Respond to the latest user message, using the conversation above as context."
-        )
-        return budget_text("\n".join(lines))
+        return render_history(messages, lines)
 
     return _extract_latest_user_content(messages)
 

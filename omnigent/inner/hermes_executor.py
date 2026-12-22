@@ -366,7 +366,9 @@ class HermesExecutor(Executor):
         prefix = self._prefixes.get(session_key)
         if len(messages) > 1 and (prefix is None or not prefix.matches(messages[:-1], exact=True)):
             hermes_sid = None
-        user_text = cli_prompt("hermes", messages, live=hermes_sid is not None)
+        user_text = cli_prompt(
+            "hermes", messages, live=hermes_sid is not None, system_prompt=system_prompt
+        )
         if not user_text:
             # Nothing to respond to — short-circuit
             yield TurnComplete(response=None)
@@ -375,9 +377,6 @@ class HermesExecutor(Executor):
         # Resolve model from config override, then instance default
         model = (config.model if config else None) or self._model
 
-        # Prefix instructions on the first turn only; --resume prevents re-prefixing.
-        if hermes_sid is None and system_prompt:
-            user_text = f"{system_prompt}\n\n{user_text}"
         check_prompt_argument("hermes", user_text)
 
         # Build the command-line arguments

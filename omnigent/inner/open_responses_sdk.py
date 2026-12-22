@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any, TypeAlias, cast
 import pydantic
 
 from omnigent.harnesses.replay_budget import budget_history
-from omnigent.inner.resume import HistoryPrefix, needs_replay
+from omnigent.inner.resume import HistoryPrefix, active_turn_start, recorded_call_id
 from omnigent.llms.adapters._content import redact_inline_data_uris
 from omnigent.llms.context_window import get_model_context_window
 from omnigent.models import model_catalog
@@ -215,13 +215,6 @@ def _normalize_message_content(
     return str(content)
 
 
-def _recorded_call_id(message: Message) -> str | None:
-    """Return the ``call_id`` a tool history message recorded, if any."""
-    metadata = message.get("metadata")
-    call_id = metadata.get("call_id") if isinstance(metadata, dict) else None
-    return call_id if isinstance(call_id, str) and call_id else None
-
-
 def _tool_output_text(content: object) -> str:
     """Render a recorded tool output as Responses ``output`` text, inline base64 redacted."""
     if content is None:
@@ -234,18 +227,28 @@ def _convert_messages_to_responses(
     messages: list[Message],
 ) -> list[ResponsesItem]:
     """Convert internal history to Responses API input items for replay/reset."""
+    return _project_responses(messages, len(messages))[0]
+
+
+def _project_responses(
+    messages: list[Message], active_start: int
+) -> tuple[list[ResponsesItem], int]:
+    """Track the active boundary as repeated calls collapse and outputs move."""
     result: list[ResponsesItem] = []
+    boundary = None
     # A recorded call is emitted once, with its output right behind it: live
     # history repeats a call per status, and the API rejects a call without output.
     outputs_by_id: dict[str, Message] = {}
     for message in messages:
-        recorded = _recorded_call_id(message)
+        recorded = recorded_call_id(message)
         if recorded is not None and message.get("role") == "tool_result":
             outputs_by_id.setdefault(recorded, message)
     emitted_ids: set[str] = set()
 
     i = 0
     while i < len(messages):
+        if boundary is None and i >= active_start:
+            boundary = len(result)
         msg = messages[i]
         raw_role = msg.get("role")
         role: str | None = raw_role if isinstance(raw_role, str) else None
@@ -287,13 +290,22 @@ def _convert_messages_to_responses(
                 i += 1
                 continue
             tool_args = parsed.get("args", {})
-            recorded_id = _recorded_call_id(msg)
+            recorded_id = recorded_call_id(msg)
             if recorded_id is not None and (
                 recorded_id in emitted_ids or recorded_id not in outputs_by_id
             ):
                 i += 1
                 continue
+            if recorded_id is None and not (
+                i + 1 < len(messages)
+                and messages[i + 1].get("role") == "tool_result"
+                and recorded_call_id(messages[i + 1]) is None
+            ):
+                i += 1
+                continue
             call_id = recorded_id or f"call_{i}"
+            while recorded_id is None and call_id in outputs_by_id:
+                call_id += "_legacy"
             result.append(
                 {
                     "type": "function_call",
@@ -314,11 +326,7 @@ def _convert_messages_to_responses(
                         "output": _tool_output_text(outputs_by_id[recorded_id].get("content")),
                     }
                 )
-            elif (
-                i + 1 < len(messages)
-                and messages[i + 1].get("role") == "tool_result"
-                and _recorded_call_id(messages[i + 1]) is None
-            ):
+            else:
                 i += 1
                 result.append(
                     {
@@ -330,7 +338,7 @@ def _convert_messages_to_responses(
 
         elif role == "tool_result":
             # A recorded output already went out with its call.
-            if _recorded_call_id(msg) not in emitted_ids:
+            if recorded_call_id(msg) not in emitted_ids:
                 result.append(
                     {
                         "type": "message",
@@ -350,7 +358,7 @@ def _convert_messages_to_responses(
 
         i += 1
 
-    return result
+    return result, len(result) if boundary is None else boundary
 
 
 def _extract_response_text(response: Response) -> str:
@@ -504,67 +512,60 @@ class OpenResponsesExecutor(Executor):
     ) -> list[ResponsesItem]:
         """Build only the new input items needed to continue a stored response."""
 
+        split = split_transient_tail(messages)
+
         def replay() -> list[ResponsesItem]:
-            items = _convert_messages_to_responses(messages)
-            if not needs_replay("open-responses", prior=len(items) > 1, live=False):
-                return items
+            items, boundary = _project_responses(messages, active_turn_start(split))
             return budget_history(
-                items, context_window=get_model_context_window(model) if model else None
+                items,
+                context_window=get_model_context_window(model) if model else None,
+                protected_tail=len(items) - boundary,
             )
 
         if not state.previous_response_id and not state.conversation_items:
             return replay()
 
-        split = split_transient_tail(messages)
         if (
             len(split.persisted) < state.history_cursor
-            or (state.prefix is None and not state.pending_function_calls)
-            or (state.prefix is not None and not state.prefix.matches(split.persisted))
+            or state.prefix is None
+            or state.prefix.length != state.history_cursor
+            or not state.prefix.matches(split.persisted)
         ):
             state.reset()
             return replay()
 
         delta_messages = list(split.persisted[state.history_cursor :]) + list(split.transient)
-        if not delta_messages:
-            return []
-
+        pending = [call["call_id"] for call in state.pending_function_calls]
+        pending_ids = set(pending)
+        outputs: dict[str, Message] = {}
         result: list[ResponsesItem] = []
         for msg in delta_messages:
-            raw_role = msg.get("role")
-            role: str | None = raw_role if isinstance(raw_role, str) else None
-            content = msg.get("content")
-
-            if role == "tool_call":
+            role = msg.get("role")
+            if role not in ("tool_call", "tool_result"):
+                result.extend(_convert_messages_to_responses([msg]))
                 continue
-
+            call_id = recorded_call_id(msg)
+            # Legacy single-call turns have only one possible recipient.
+            if call_id is None and len(pending) == 1:
+                call_id = pending[0]
+            if call_id is None or call_id not in pending_ids:
+                state.reset()
+                return replay()
             if role == "tool_result":
-                if not state.pending_function_calls:
-                    logger.warning(
-                        "OpenResponsesExecutor: tool_result without pending function call; "
-                        "resetting provider state"
-                    )
-                    state.reset()
-                    return replay()
+                outputs.setdefault(call_id, msg)
 
-                pending = state.pending_function_calls.popleft()
-                if content is None:
-                    output_str = ""
-                elif isinstance(content, str):
-                    output_str = _redact_inline_base64(content)
-                else:
-                    output_str = json.dumps(_redact_inline_base64(content))
-                result.append(
-                    {
-                        "type": "function_call_output",
-                        "call_id": pending["call_id"],
-                        "output": output_str,
-                    }
-                )
-                continue
-
-            result.extend(_convert_messages_to_responses([msg]))
-
-        return result
+        if outputs.keys() != pending_ids or len(pending) != len(pending_ids):
+            state.reset()
+            return replay()
+        state.pending_function_calls.clear()
+        return [
+            {
+                "type": "function_call_output",
+                "call_id": call_id,
+                "output": _tool_output_text(outputs[call_id].get("content")),
+            }
+            for call_id in pending
+        ] + result
 
     def supports_streaming(self) -> bool:
         return True
@@ -599,10 +600,16 @@ class OpenResponsesExecutor(Executor):
         def replay_with_delta() -> list[ResponsesItem]:
             if not state.conversation_items:
                 return delta_input_items
+            boundary = len(state.conversation_items)
+            if any(item.get("type") == "function_call_output" for item in delta_input_items):
+                for index in reversed(range(boundary)):
+                    if state.conversation_items[index].get("role") == "user":
+                        boundary = index
+                        break
             return budget_history(
                 state.conversation_items + delta_input_items,
                 context_window=get_model_context_window(model),
-                protected_tail=len(delta_input_items),
+                protected_tail=len(state.conversation_items) - boundary + len(delta_input_items),
             )
 
         response_tools = _convert_tools_to_responses(tools) if tools else None

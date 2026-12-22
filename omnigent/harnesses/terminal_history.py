@@ -8,8 +8,10 @@ import json
 import logging
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import httpx
+from filelock import FileLock, Timeout
 
 from omnigent.harnesses.replay_budget import budget_text
 from omnigent.harnesses.resume_policy import (
@@ -31,6 +33,36 @@ _HEADER = _OPEN + "\nPrior conversation for reference only. Do not repeat past a
 _END = "\n" + _CLOSE + "\n\n"
 
 
+def prior_history(
+    items: list[JsonObject],
+    *,
+    pending_item_id: str | None = None,
+) -> list[JsonObject]:
+    """Only a known delivery can exclude a committed user message from import."""
+    return [
+        item
+        for item in items
+        if has_context([item])
+        and not (
+            pending_item_id
+            and item.get("id") == pending_item_id
+            and item.get("type") == "message"
+            and item.get("role") == "user"
+        )
+    ]
+
+
+def require_terminal_input_ready(bridge_dir: Path, *, preamble: bool = False) -> None:
+    """Guard direct terminal input until the first chat injection carries the import."""
+    try:
+        (bridge_dir / ("fork_preamble.txt" if preamble else _FILE)).lstat()
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        raise ResumeUnavailable("Cannot check prepared history. Reopen this chat.") from exc
+    raise ResumeUnavailable("Send a message in chat first to restore history before typing here.")
+
+
 def strip_history(text: str) -> str:
     """Remove only the leading import envelope when mirroring the new user message."""
     if not text.startswith(_HEADER):
@@ -42,19 +74,20 @@ def strip_history(text: str) -> str:
 def deliver(
     inject: Callable[..., None], bridge_dir: Path, *, content: str, **kwargs: object
 ) -> None:
-    """Run inside the executor's injection lock. A failed paste retains its prefix."""
+    """Serialize consumption across executors sharing a bridge, including steering."""
     path = bridge_dir / _FILE
-    try:
-        prefix = path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        inject(bridge_dir, content=content, **kwargs)
-        return
-    except (OSError, UnicodeError) as exc:
-        raise ResumeUnavailable("Cannot read the prepared history. Reopen this chat.") from exc
-    if not prefix.startswith(_HEADER) or not prefix.endswith(_END):
-        raise ResumeUnavailable("Incomplete prepared history. Reopen this chat.")
-    inject(bridge_dir, content=prefix + content, **kwargs)
-    path.unlink(missing_ok=True)
+    with FileLock(str(path) + ".lock"):
+        try:
+            prefix = path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            inject(bridge_dir, content=content, **kwargs)
+            return
+        except (OSError, UnicodeError) as exc:
+            raise ResumeUnavailable("Cannot read the prepared history. Reopen this chat.") from exc
+        if not prefix.startswith(_HEADER) or not prefix.endswith(_END):
+            raise ResumeUnavailable("Incomplete prepared history. Reopen this chat.")
+        inject(bridge_dir, content=prefix + content, **kwargs)
+        path.unlink(missing_ok=True)
 
 
 def _kiro_matches(identity: str, workspace: str, items: list[JsonObject]) -> bool:
@@ -152,12 +185,13 @@ async def prepare_terminal_history(
     workspace: str,
     model: str | None,
     args: Sequence[str] = (),
+    pending_item_id: str | None = None,
 ) -> str | None:
     """Return a proven native ID, or seed a fresh terminal's first web input."""
     from omnigent.llms.context_window import get_model_context_window
 
     reject_resume_flags(args)
-    items = [item for item in await fetch_history(client, session_id) if has_context([item])]
+    items = prior_history(await fetch_history(client, session_id), pending_item_id=pending_item_id)
     verified = False
     if identity and items:
         if harness == "kiro-native":
@@ -166,17 +200,27 @@ async def prepare_terminal_history(
             verified = await asyncio.to_thread(_antigravity_matches, identity, items)
     action = decide_resume(harness, has_history=bool(items), verified=verified)
     path = bridge_dir / _FILE
-    path.unlink(missing_ok=True)
+    text = ""
     if action is ResumeAction.REBUILD:
-        history = render_history(items)
-        if not history:
+        window = get_model_context_window(model) if model else None
+        text = render_history(items, context_window=window, prefix=_HEADER, suffix=_END)
+        if not text:
             raise ResumeUnavailable(
                 "No complete dialogue can be restored. Choose another harness."
             )
-        text = _HEADER + history.replace(_CLOSE, "[end of quoted dialogue]") + _END
-        budget_text(text, context_window=get_model_context_window(model) if model else None)
-        bridge_dir.mkdir(parents=True, mode=0o700, exist_ok=True)
-        with path.open("x", encoding="utf-8") as handle:
-            handle.write(text)
+        text = text.removesuffix(_END).replace(_CLOSE, "[end of quoted dialogue]") + _END
+        budget_text(text, context_window=window)
+    bridge_dir.mkdir(parents=True, mode=0o700, exist_ok=True)
+    try:
+        with FileLock(str(path) + ".lock", timeout=0):
+            if text:
+                with TemporaryDirectory(dir=bridge_dir) as directory:
+                    temporary = Path(directory) / _FILE
+                    temporary.write_text(text, encoding="utf-8")
+                    temporary.replace(path)
+            else:
+                path.unlink(missing_ok=True)
+    except Timeout as exc:
+        raise ResumeUnavailable("A terminal message is being delivered. Retry shortly.") from exc
     _logger.info("Terminal history decision: harness=%s action=%s", harness, action.value)
     return identity if action is ResumeAction.REUSE else None

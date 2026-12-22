@@ -53,11 +53,11 @@ from omnigent.databricks_ai_gateway import (
     is_ug_route,
     with_gateway_attribution_lines,
 )
-from omnigent.harnesses.replay_budget import budget_messages
+from omnigent.harnesses.replay_budget import budget_history, budget_messages
 from omnigent.inner import _proc
 from omnigent.inner.bundle_skills import ensure_bundle_plugin_manifest
 from omnigent.inner.hook_scripts import subagent_router
-from omnigent.inner.resume import needs_replay
+from omnigent.inner.resume import active_turn_start, needs_replay
 from omnigent.llms._usage_observer import notify_from_dict as _notify_usage_from_dict
 from omnigent.llms.adapters._content import parse_data_uri as _parse_replay_data_uri
 from omnigent.llms.context_window import get_model_context_window
@@ -94,6 +94,7 @@ from .executor import (
     TurnRetry,
     classify_tool_result,
     describe_exception,
+    split_transient_tail,
     without_tool_history,
 )
 from .native_attachments import framework_notices, unresolved_attachment_marker
@@ -3676,21 +3677,38 @@ class ClaudeSDKExecutor(Executor):
             # The live session already holds its tool items; only a fresh one replays them.
             return ClaudeSDKExecutor._extract_trailing_user_content(without_tool_history(messages))
 
-        if not needs_replay("claude-sdk", prior=len(messages) > 1, live=resume_session) or not any(
-            msg.get("role") == "user" for msg in messages
-        ):
+        if not any(msg.get("role") == "user" for msg in messages):
+            return ClaudeSDKExecutor._extract_latest_user_content(messages)
+
+        split = split_transient_tail(messages)
+        boundary = active_turn_start(split)
+        window = get_model_context_window(model) if model else None
+        history = budget_messages(messages[:boundary], context_window=window)
+        # The SDK embeds tool exchanges in a single prompt. Reserve the complete
+        # active turn including tool payloads before reducing earlier dialogue.
+        messages = budget_history(
+            [{**msg, "type": "message"} for msg in [*history, *messages[boundary:]]],
+            context_window=window,
+            protected_tail=len(messages) - boundary,
+        )
+        if not needs_replay("claude-sdk", prior=len(messages) > 1, live=resume_session):
             return ClaudeSDKExecutor._extract_latest_user_content(messages)
 
         # Check if the latest user message is multimodal — if so,
         # serialize prior history as a text prefix but preserve the
         # latest message's content blocks for native multimodal
         # delivery to the Anthropic API.
-        latest_content = ClaudeSDKExecutor._extract_latest_user_content(messages)
-        latest_index = max(i for i, msg in enumerate(messages) if msg.get("role") == "user")
-        prior = budget_messages(
-            messages[:latest_index] + messages[latest_index + 1 :],
-            context_window=get_model_context_window(model) if model else None,
+        split = split_transient_tail(messages)
+        persisted = split.persisted
+        latest_index = max(
+            (i for i, msg in enumerate(persisted) if msg.get("role") == "user"),
+            default=len(persisted),
         )
+        pending = persisted[latest_index : latest_index + 1]
+        # Framework notices share the SDK's single user prompt.
+        pending.extend({**msg, "role": "user"} for msg in split.transient)
+        latest_content = ClaudeSDKExecutor._extract_trailing_user_content(pending)
+        prior = persisted[:latest_index] + persisted[latest_index + 1 :]
 
         prior_blocks: list[_JsonObject] = [_text_block("Conversation so far:")]
         for msg in prior:

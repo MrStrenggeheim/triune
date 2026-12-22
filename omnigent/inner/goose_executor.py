@@ -43,7 +43,6 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Any, Protocol, TypeAlias
 
-from omnigent.harnesses.replay_budget import budget_text
 from omnigent.inner import _proc
 from omnigent.inner._acp_omnigent_mcp import OmnigentAcpMcp
 from omnigent.inner.agent_env import clean_agent_env, declared_passthrough
@@ -63,6 +62,7 @@ from omnigent.inner.executor import (
     describe_exception,
 )
 from omnigent.inner.os_env import OSEnvironment, create_os_environment
+from omnigent.inner.prompt_history import acp_history_prefix
 from omnigent.inner.resume import needs_replay
 
 logger = logging.getLogger(__name__)
@@ -956,7 +956,9 @@ class GooseExecutor(Executor):
         return "\n".join(parts)
 
     @classmethod
-    def _history_prefix(cls, prior: Sequence[object]) -> str:
+    def _history_prefix(
+        cls, prior: Sequence[object], *, system_prompt: str = "", pending: str = ""
+    ) -> str:
         """Serialize prior conversation turns into a text prefix.
 
         On a *fresh* ACP session (the first turn of a newly spawned/respawned
@@ -975,26 +977,12 @@ class GooseExecutor(Executor):
         :returns: A ``"Conversation so far: …"`` text block, or ``""`` when
             there is nothing to replay.
         """
-        lines = ["Conversation so far:"]
-        for msg in prior:
-            if not isinstance(msg, dict):
-                continue
-            role = str(msg.get("role", "user")).replace("_", " ")
-            raw = msg.get("content")
-            if raw is None:
-                content = ""
-            elif isinstance(raw, str):
-                content = raw
-            elif isinstance(raw, list):
-                content = cls._text_from_blocks(raw, emit_image_marker=True)
-            else:
-                content = json.dumps(raw, ensure_ascii=True)
-            lines.append(f"{role}: {content}")
-        lines.append("")
-        lines.append(
-            "Respond to the latest user message, using the conversation above as context."
+        return acp_history_prefix(
+            prior,
+            lambda blocks: cls._text_from_blocks(blocks, emit_image_marker=True),
+            system_prompt,
+            pending,
         )
-        return budget_text("\n".join(lines))
 
     # ------------------------------------------------------------------
     # Executor interface
@@ -1146,7 +1134,11 @@ class GooseExecutor(Executor):
         if latest_user_idx is not None and needs_replay(
             "goose", prior=latest_user_idx > 0, live=not fresh_session
         ):
-            history_prefix = self._history_prefix(messages[:latest_user_idx])
+            history_prefix = self._history_prefix(
+                messages[:latest_user_idx],
+                system_prompt=system_prompt,
+                pending=user_text,
+            )
             user_text = f"{history_prefix}\n\nuser: {user_text}" if user_text else history_prefix
 
         # ACP has no system-prompt field, so fold it into the first turn. The

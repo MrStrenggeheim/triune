@@ -54,7 +54,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol, TypeAlias, TypedDict
 
-from omnigent.harnesses.replay_budget import budget_text
+from omnigent.inner.prompt_history import render_history
 from omnigent.inner.resume import needs_replay, require_text_input
 from omnigent.llms._usage_observer import notify_from_dict as _notify_usage_from_dict
 from omnigent.util.json_types import JsonObject as _JsonObject
@@ -343,17 +343,13 @@ def _build_cursor_prompt(
     # would drop that context.
     if needs_replay("cursor", prior=len(messages) > 1, live=not is_first_turn):
         require_text_input("cursor", messages)
-        lines = ["Conversation so far:"]
+        lines = []
         for msg in messages:
             role = str(msg.get("role") or "user").replace("_", " ")
             lines.append(f"{role}: {_extract_text(msg)}")
-        lines.append("")
-        lines.append(
-            "Respond to the latest user message, using the conversation above as context."
-        )
-        body = budget_text("\n".join(lines))
-    else:
-        body = _latest_user_text(messages)
+        prefix = f"{system_prompt}\n\n" if system_prompt else ""
+        return render_history(messages, lines, prefix=prefix + "Conversation so far:\n")
+    body = _latest_user_text(messages)
 
     if is_first_turn and system_prompt:
         return f"{system_prompt}\n\n{body}" if body else system_prompt

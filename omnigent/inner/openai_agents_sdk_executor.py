@@ -32,7 +32,7 @@ import httpx
 
 from omnigent._platform import IS_WINDOWS
 from omnigent.harnesses.replay_budget import budget_history
-from omnigent.inner.resume import HistoryPrefix, needs_replay
+from omnigent.inner.resume import HistoryPrefix, active_turn_start
 from omnigent.llms._usage_observer import notify_from_dict as _notify_usage_from_dict
 from omnigent.llms.context_window import get_model_context_window
 from omnigent.llms.errors import is_context_length_exceeded as _is_context_length_exceeded
@@ -64,6 +64,7 @@ from .open_responses_sdk import (
     _OPENAI_KEY_PLACEHOLDER,
     _convert_messages_to_responses,
     _databricks_openai_base_url,
+    _project_responses,
 )
 
 logger = logging.getLogger(__name__)
@@ -1455,11 +1456,15 @@ class OpenAIAgentsSDKExecutor(Executor):
 
         if not state.started:
             # A fresh SDK session (fork, restart) has no tool state, so replay the tool history.
-            items = _normalize_responses_items_for_chat(_convert_messages_to_responses(messages))
-            if not needs_replay("openai-agents", prior=len(items) > 1, live=False):
-                return items
+            split = split_transient_tail(messages)
+            projected, boundary = _project_responses(messages, active_turn_start(split))
+            # A user message can expand into several items including framework notices.
+            prior = _normalize_responses_items_for_chat(projected[:boundary])
+            tail = _normalize_responses_items_for_chat(projected[boundary:])
             return budget_history(
-                items, context_window=get_model_context_window(model) if model else None
+                prior + tail,
+                context_window=get_model_context_window(model) if model else None,
+                protected_tail=len(tail),
             )
 
         split = split_transient_tail(without_tool_history(messages))

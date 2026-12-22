@@ -119,15 +119,19 @@ def _cost(
     # never sent, and a snapshot's replacement messages are charged separately.
     kind = item.get("type")
     fields: tuple[str, ...]
+    if "encrypted_content" in item or (in_snapshot and kind == "compaction"):
+        return _estimate(json.dumps(item, ensure_ascii=False))
     if kind == "message":
         fields = ("content",)
     elif kind == "compaction":
+        if not item.get("summary") and not item.get("compacted_messages"):
+            return 0
         fields = ("summary",)
     elif kind == "function_call":
         fields = ("namespace", "name", "call_id", "arguments")
     elif kind == "function_call_output":
         fields = ("call_id", "output")
-    elif in_snapshot or (kind == "reasoning" and "encrypted_content" in item):
+    elif in_snapshot:
         # Codex passes native records (e.g. encrypted compaction state) through.
         return _estimate(json.dumps(item, ensure_ascii=False))
     else:
@@ -141,6 +145,163 @@ def _cost(
     return cost
 
 
+def _reference(item: JsonObject) -> str:
+    for key in ("item_id", "id", "call_id"):
+        value = item.get(key)
+        if isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9._:-]{1,128}", value):
+            if key == "call_id":
+                return f" (call {value})"
+            return f" (transcript around_item_id={value})"
+    return ""
+
+
+def _protected(item: JsonObject) -> bool:
+    return (
+        item.get("role") in ("system", "developer")
+        or item.get("response_id") == "branch_reference_boundary"
+    )
+
+
+def _message(role: str, text: str) -> JsonObject:
+    block = "output_text" if role == "assistant" else "input_text"
+    return {"type": "message", "role": role, "content": [{"type": block, "text": text}]}
+
+
+def _message_body(item: JsonObject) -> str:
+    content = item.get("content")
+    if isinstance(content, list):
+        return "".join(
+            block["text"]
+            for block in content
+            if isinstance(block, dict) and isinstance(block.get("text"), str)
+        )
+    return content if isinstance(content, str) else ""
+
+
+def _excerpt(item: JsonObject, allowance: int, source: JsonObject) -> JsonObject | None:
+    role = item.get("role")
+    if role not in ("user", "assistant") or "encrypted_content" in item:
+        return None
+    content = item.get("content")
+    text = _message_body(item)
+    marker = f"[Content omitted for context budget{_reference(source)}]"
+    length = min(len(text), 1024, max(0, allowance))
+    while True:
+        half = length // 2
+        body = f"{text[:half]}\n{marker}\n{text[-half:]}" if half else marker
+        replacement = dict(item)
+        replacement["content"] = (
+            body if isinstance(content, str) else _message(str(role), body)["content"]
+        )
+        if _cost(replacement) <= allowance:
+            return replacement
+        if not half:
+            return None
+        length //= 2
+
+
+def _reduce(
+    rows: list[JsonObject],
+    costs: list[int],
+    limit: int,
+    protected_tail: int,
+    *,
+    snapshot: JsonObject | None = None,
+    split: int = 0,
+) -> list[JsonObject]:
+    """Drop complete call groups, then oldest turns, with one shared omission notice."""
+    total = sum(costs)
+    protected = {
+        i for i, row in enumerate(rows) if i >= len(rows) - protected_tail or _protected(row)
+    }
+    groups: dict[str, list[int]] = {}
+    for i, row in enumerate(rows):
+        if row.get("type") in _TOOL_FIELDS:
+            groups.setdefault(str(row.get("call_id")), []).append(i)
+    omitted: set[int] = set()
+    notice: JsonObject | None = None
+    notice_cost = 0
+
+    def omit(indices: list[int]) -> bool:
+        nonlocal total, notice, notice_cost
+        for i in indices:
+            if i in protected or i in omitted:
+                continue
+            omitted.add(i)
+            total -= costs[i]
+            if notice is None:
+                source = snapshot if snapshot and i < split else rows[i]
+                text = f"[History omitted for context budget{_reference(source)}]"
+                notice = _message("assistant", text)
+                notice_cost = _cost(notice)
+        return total + notice_cost <= limit
+
+    # Opaque records cannot be excerpted or detached from their native format.
+    for i, row in enumerate(rows):
+        if total + notice_cost <= limit:
+            break
+        if row.get("type") not in _TOOL_FIELDS and (
+            "encrypted_content" in row or (i < split and row.get("type") != "message")
+        ):
+            omit([i])
+    for group in groups.values():
+        if total + notice_cost <= limit:
+            break
+        if protected.intersection(group):
+            protected.update(group)
+        elif omit(group):
+            break
+    if total + notice_cost > limit:
+        turns: list[list[int]] = []
+        for i, row in enumerate(rows):
+            if i in protected or i in omitted or not costs[i]:
+                continue
+            if not turns or row.get("role") == "user":
+                turns.append([])
+            turns[-1].append(i)
+        for turn in turns[:-1]:
+            if omit(turn):
+                break
+        if turns and total + notice_cost > limit:
+            # Keep both ends of a large final exchange when possible.
+            last = turns[-1]
+            if len(last) > 2:
+                # Prefer the request and its final answer over intermediate updates.
+                for i in last[1:-1]:
+                    if omit([i]):
+                        break
+                last = [last[0], last[-1]]
+            available = limit - total - notice_cost + sum(costs[i] for i in last)
+            for position, i in enumerate(last):
+                if total + notice_cost <= limit:
+                    break
+                allowance = available // (len(last) - position)
+                if costs[i] > allowance:
+                    source = snapshot if snapshot and i < split else rows[i]
+                    replacement = _excerpt(rows[i], allowance, source)
+                    if replacement is None:
+                        previous = notice_cost
+                        omit([i])
+                        available -= notice_cost - previous
+                        continue
+                    rows[i] = replacement
+                    total -= costs[i] - _cost(replacement)
+                available -= _cost(rows[i])
+    _check_fit(total + notice_cost, limit)
+    baseline: list[JsonObject] = []
+    result: list[JsonObject] = []
+    for i, row in enumerate(rows):
+        destination = baseline if i < split else result
+        if i not in omitted:
+            destination.append(row)
+        elif notice is not None:
+            destination.append(notice)
+            notice = None
+    if snapshot and baseline:
+        result.insert(0, {**snapshot, "compacted_messages": baseline})
+    return result
+
+
 def budget_history(
     items: list[JsonObject],
     *,
@@ -148,10 +309,7 @@ def budget_history(
     protected_tail: int = 0,
     output_transform: Callable[[str], object] | None = None,
 ) -> list[JsonObject]:
-    """Fit replay by replacing the fewest large tool bodies, oldest first on ties.
-
-    Keep the raw item shape and all IDs, including calls that finish after a
-    compaction. Only the replay copy changes. Never shorten messages or summaries.
+    """Fit a replay copy, reducing large tool bodies before whole groups and turns.
     Use protected_tail for live input appended to an existing provider transcript.
     output_transform estimates rehydrated tool blocks without changing their storage format.
     """
@@ -159,6 +317,7 @@ def budget_history(
     boundary, snapshot = latest_snapshot(items)
     records = items + snapshot
     active = list(range(boundary + 1, len(items)))
+    earlier: list[int] = []
     if snapshot:
         earlier = crossing_calls(items, boundary, snapshot)
         active = [*earlier, boundary, *range(len(items), len(records)), *active]
@@ -173,17 +332,17 @@ def budget_history(
 
     candidates: list[tuple[int, int, JsonObject]] = []
     for index, cost in costs:
-        if len(items) - protected_tail <= index < len(items):
+        if (index if index < len(items) else boundary) >= len(items) - protected_tail:
             continue
         item = records[index]
         field = _TOOL_FIELDS.get(str(item.get("type")))
-        if field is None or cost < 32:
+        if field is None or cost < 32 or "encrypted_content" in item:
             continue
-        reference = item.get("id") or item.get("call_id") or f"record {index}"
-        marker = f"{field} omitted for context budget (transcript item {reference})"
+        source = items[boundary] if index >= len(items) else item
+        marker = f"{field} omitted for context budget{_reference(source)}"
         body = json.dumps({"omitted": marker}) if field == "arguments" else f"[{marker}]"
         replacement = {**item, field: body}
-        saving = cost - _cost(replacement)
+        saving = cost - _cost(replacement, output_transform=output_transform)
         if saving > 0:
             candidates.append((saving, index, replacement))
     for saving, index, replacement in sorted(candidates, key=lambda row: row[0], reverse=True):
@@ -191,10 +350,61 @@ def budget_history(
         total -= saving
         if total <= limit:
             break
-    _check_fit(total, limit)
-    if snapshot:
+    if snapshot and records[len(items) :] != snapshot:
         records[boundary] = {**records[boundary], "compacted_messages": records[len(items) :]}
-    return records[: len(items)]
+    if total <= limit:
+        return records[: len(items)]
+
+    if not snapshot:
+        remaining = [_cost(row, output_transform=output_transform) for row in records]
+        return _reduce(records, remaining, limit, protected_tail)
+
+    if boundary >= len(items) - protected_tail:
+        _check_fit(total, limit)
+    # Budget snapshot and suffix together so late results stay paired. Rebuild only
+    # the active snapshot, without reintroducing records it superseded.
+    envelope = records[boundary]
+    baseline = records[len(items) :] + [records[i] for i in earlier]
+    rows = baseline + records[boundary + 1 : len(items)]
+    if _cost(envelope) > limit // 4 and envelope.get("summary"):
+        marker = f"[Summary omitted for context budget{_reference(envelope)}]"
+        envelope = {**envelope, "summary": marker}
+    remaining = [
+        _cost(row, in_snapshot=i < len(baseline), output_transform=output_transform)
+        for i, row in enumerate(rows)
+    ]
+    return _reduce(
+        rows,
+        remaining,
+        limit - _cost(envelope),
+        protected_tail,
+        snapshot=envelope,
+        split=len(baseline),
+    )
+
+
+def budget_dialogue(
+    rows: list[JsonObject], *, context_window: int | None, prefix: str, suffix: str
+) -> str:
+    """Reduce only the labeled, historical messages inside a text import."""
+
+    def render(messages: list[JsonObject]) -> str:
+        return (
+            prefix
+            + "\n\n".join(
+                f"{row['label']}: {_message_body(row)}" if "label" in row else _message_body(row)
+                for row in messages
+            )
+            + suffix
+        )
+
+    text = render(rows)
+    if _estimate(text) <= _limit(context_window):
+        return text
+    limit = _limit(context_window) - _estimate(prefix) - _estimate(suffix)
+    costs = [_cost(row) + _estimate(str(row["label"])) for row in rows]
+    reduced = _reduce(rows.copy(), costs, limit, 0)
+    return budget_text(render(reduced), context_window=context_window)
 
 
 def budget_messages(
@@ -202,7 +412,7 @@ def budget_messages(
 ) -> list[JsonObject]:
     """Budget SDK history while preserving each original role and metadata."""
     items: list[JsonObject] = []
-    for msg in messages:
+    for index, msg in enumerate(messages):
         content = msg.get("content")
         metadata = msg.get("metadata")
         call_id = metadata.get("call_id") if isinstance(metadata, dict) else None
@@ -212,23 +422,36 @@ def budget_messages(
             items.append(
                 {"type": "function_call", "name": tool, "arguments": args, "call_id": call_id}
             )
-        elif msg.get("role") == "tool_result" and isinstance(content, str):
+        elif msg.get("role") == "tool_result":
             items.append({"type": "function_call_output", "call_id": call_id, "output": content})
         else:
-            items.append({"type": "message", "content": content})
+            items.append({"type": "message", "role": msg.get("role"), "content": content})
+        source = metadata if isinstance(metadata, dict) else {}
+        items[-1].update(
+            _source=index,
+            id=msg.get("id") or msg.get("item_id") or source.get("item_id"),
+            response_id=msg.get("response_id") or source.get("response_id"),
+        )
     replay = budget_history(items, context_window=context_window)
     if replay is items:
         return messages
-    result = messages.copy()
-    for index, item in enumerate(replay):
+    result: list[JsonObject] = []
+    for item in replay:
+        index = item.get("_source")
+        if not isinstance(index, int):
+            result.append({"role": "assistant", "content": _message_body(item)})
+            continue
         if item is items[index]:
+            result.append(messages[index])
             continue
         msg = messages[index]
         content = msg.get("content")
         replacement: object
         if item["type"] == "function_call" and isinstance(content, dict):
             replacement = {**content, "args": json.loads(str(item["arguments"]))}
+        elif item["type"] == "message":
+            replacement = _message_body(item)
         else:
             replacement = item.get("output", item.get("arguments"))
-        result[index] = {**msg, "content": replacement}
+        result.append({**msg, "content": replacement})
     return result

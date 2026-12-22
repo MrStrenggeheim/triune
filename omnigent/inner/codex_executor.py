@@ -65,8 +65,8 @@ from omnigent.harnesses.codex_egress import (
     is_http_429_retry,
     is_retry_resumption,
 )
-from omnigent.harnesses.replay_budget import budget_text
 from omnigent.inner.agent_env import clean_agent_env, declared_passthrough
+from omnigent.inner.prompt_history import render_blocks, render_history
 from omnigent.inner.resume import needs_replay
 from omnigent.llms._usage_observer import notify_from_dict as _notify_usage_from_dict
 from omnigent.models import model_catalog
@@ -2431,10 +2431,11 @@ def _build_initial_prompt(
         for msg in messages
     )
     if has_attachments:
-        blocks: list[CodexParams] = [{"type": "input_text", "text": "Conversation so far:"}]
+        groups: list[list[CodexParams]] = []
         for msg in messages:
             role = str(msg.get("role", "user")).replace("_", " ")
-            blocks.append({"type": "input_text", "text": f"{role}:"})
+            blocks: list[CodexParams] = [{"type": "input_text", "text": f"{role}:"}]
+            groups.append(blocks)
             content = msg.get("content")
             if isinstance(content, str):
                 blocks.append({"type": "input_text", "text": content})
@@ -2458,18 +2459,16 @@ def _build_initial_prompt(
                                 "text": f"[Unavailable history content: {kind}]",
                             }
                         )
-        blocks.append(
-            {
-                "type": "input_text",
-                "text": (
-                    "Respond to the latest user message, using the conversation above as context."
-                ),
-            }
+        return render_blocks(
+            messages,
+            groups,
+            file_text=lambda block: "".join(
+                item["text"] for item in _to_codex_input_items([block])
+            ),
+            followup=True,
         )
-        budget_text("\n".join(str(block.get("text", "")) for block in blocks))
-        return blocks
 
-    lines = ["Conversation so far:"]
+    lines = []
     for msg in messages:
         role = str(msg.get("role", "user")).replace("_", " ")
         raw_content = msg.get("content")
@@ -2480,9 +2479,7 @@ def _build_initial_prompt(
         else:
             content = json.dumps(raw_content, ensure_ascii=True)
         lines.append(f"{role}: {content}")
-    lines.append("")
-    lines.append("Respond to the latest user message, using the conversation above as context.")
-    return budget_text("\n".join(lines))
+    return render_history(messages, lines)
 
 
 def _prompt_for_turn(messages: list[Message], *, is_new_thread: bool) -> str | list[CodexParams]:

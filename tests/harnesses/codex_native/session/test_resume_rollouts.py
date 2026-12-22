@@ -699,6 +699,7 @@ def _replayed_function_calls(arguments: str) -> list[dict[str, Any]]:
         cwd=Path("/workspace"),
         model_provider="omnigent_databricks",
         cli_version="0.154.0",
+        window=2_000_000,
     )
     return [
         record["payload"]
@@ -789,6 +790,7 @@ def test_rollout_records_keep_function_call_namespace() -> None:
                 "arguments": '{"command":"ls"}',
                 "call_id": "call_shell",
             },
+            {"type": "function_call_output", "call_id": "call_shell", "output": "done"},
         ],
         session_id="conv_codex",
         external_session_id="019e96aa-0be2-7343-8d3b-6f914d60936b",
@@ -1472,7 +1474,6 @@ def test_rollout_records_replay_parallel_tool_outputs_in_call_order(
         ("function_call", "call_b"),
         ("function_call_output", "call_a"),
         ("function_call_output", "call_b"),
-        ("function_call_output", "call_orphan"),
         ("message", None),
     ]
 

@@ -75,6 +75,7 @@ from omnigent.stores.conversation_store import (
     NON_TRANSCRIPT_RESPONSE_IDS,
     RETAINED_PEER_FAILURE_RESPONSE_ID,
 )
+from omnigent.stores.conversation_store.transcript_journal import TranscriptJournal
 from omnigent.stores.permission_store import PermissionStore
 
 
@@ -98,6 +99,15 @@ class RetainedPeerFailure(BaseModel):
 class StartupInputReceiptPage(BaseModel):
     data: list[Annotated[RetainedStartupInput | RetainedPeerFailure, Field(discriminator="state")]]
     has_more: bool
+
+
+class HistoryPage(PaginatedList):
+    history_revision: int
+    history_count: int
+
+
+def _history_changed() -> OmnigentError:
+    return OmnigentError("Session history changed. Restart the read.", code=ErrorCode.CONFLICT)
 
 
 def register_items_routes(
@@ -218,6 +228,7 @@ def register_items_routes(
         resolve_response_id: bool = Query(default=False),
         before_count: int = Query(default=5, ge=0, lt=MAX_HISTORY_CONTEXT_ITEMS),
         after_count: int = Query(default=5, ge=0, lt=MAX_HISTORY_CONTEXT_ITEMS),
+        history_revision: int | None = Query(default=None, ge=-1, include_in_schema=False),
     ) -> PaginatedList:
         """
         List items in a session with cursor-based pagination.
@@ -239,6 +250,7 @@ def register_items_routes(
         :param resolve_response_id: Also accept an assistant response ID as the anchor.
         :param before_count: Maximum number of items before the anchor.
         :param after_count: Maximum number of items after the anchor.
+        :param history_revision: Start a restore at -1, then echo the returned revision.
         :returns: A :class:`PaginatedList` of conversation items.
         :raises OmnigentError: 404 if no session exists.
         """
@@ -251,6 +263,25 @@ def register_items_routes(
             conversation = await asyncio.to_thread(conversation_store.get_conversation, session_id)
         if conversation is None:
             raise _session_not_found()
+        journal = getattr(conversation_store, "transcript_journal", None)
+        snapshot: tuple[TranscriptJournal, int, int] | None = None
+        through_position = None
+        if history_revision is not None:
+            if before is not None or around_item_id is not None or order != "asc":
+                raise OmnigentError(
+                    "History restore requires ascending pagination.", code=ErrorCode.INVALID_INPUT
+                )
+            if isinstance(journal, TranscriptJournal):
+                revision = await asyncio.to_thread(journal.revision, session_id)
+                if history_revision not in (-1, revision):
+                    raise _history_changed()
+                checkpoint = await asyncio.to_thread(
+                    conversation_store.item_checkpoint, session_id
+                )
+                through_position = checkpoint["last_position"]
+                snapshot = journal, revision, checkpoint["item_count"]
+            elif history_revision != -1:
+                raise _history_changed()
         if around_item_id is not None:
             if before is not None or after is not None or order != "asc":
                 raise OmnigentError(
@@ -278,6 +309,7 @@ def register_items_routes(
                 after=after,
                 before=before,
                 order=order,
+                through_position=through_position,
             )
 
         async def can_read(source_id: str) -> bool:
@@ -296,6 +328,18 @@ def register_items_routes(
         )
         items = await project_legacy_peer_delivery(conversation, items, conversation_store)
         data = [m.to_api_dict() for m in items]
+        if snapshot is not None:
+            journal, revision, item_count = snapshot
+            if await asyncio.to_thread(journal.revision, session_id) != revision:
+                raise _history_changed()
+            return HistoryPage(
+                data=data,
+                first_id=page.first_id,
+                last_id=page.last_id,
+                has_more=page.has_more,
+                history_revision=revision,
+                history_count=item_count,
+            )
         return PaginatedList(
             data=data,
             first_id=page.first_id,

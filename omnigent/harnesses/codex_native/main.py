@@ -15,7 +15,6 @@ import shutil
 import socket
 import time
 import uuid
-from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -76,7 +75,9 @@ from omnigent.harnesses.codex_native.forwarder import (
     codex_rollout_last_turn_model,
     supervise_forwarder,
 )
+from omnigent.harnesses.codex_native.resume import RolloutHistory, select_rollout_history
 from omnigent.harnesses.codex_native.state import read_launch_state, write_launch_state
+from omnigent.harnesses.replay_budget import budget_history
 from omnigent.host.daemon_launch import (
     error_text,
     launch_or_reuse_daemon_runner,
@@ -1985,102 +1986,109 @@ async def _ensure_local_codex_resume_rollout(
         else await _fetch_all_session_items_for_codex_resume(client, session_id)
     )
     from omnigent.harnesses.codex_native.resume import (
-        budget_codex_history,
         replay_settings,
         rollout_scope,
     )
     from omnigent.harnesses.resume_checkpoint import can_reuse, save_checkpoint
     from omnigent.inner.native_attachments import resolve_session_item_file_references
 
-    raw_items = items
     target = _codex_resume_rollout_path(codex_home, external_session_id)
     model, window = await asyncio.to_thread(replay_settings, codex_home, model)
     scope = rollout_scope(external_session_id, workspace, model_provider, model, window)
-    interrupted = _interrupted_response_ids_from_session_items(items)
-    # Attachment resolution rewrites message content in place. Keep the
-    # committed representation intact for the checkpoint.
-    items = [dict(item) for item in items if _session_item_response_id(item) not in interrupted]
-
-    # History stores attachments as raw file_ids; restore the files so the
-    # rebuilt thread can open local cached copies, as on a live turn.
-    items = await resolve_session_item_file_references(client, session_id=session_id, items=items)
-    items = _codex_items_with_attachment_references(items, bridge_dir=codex_home.parent)
     from omnigent.harnesses.resume_policy import ResumeAction, decide_resume, has_context
 
-    verified = (
-        not require_committed_history
-        and target.is_file()
-        and await asyncio.to_thread(
-            can_reuse, target, session_id=session_id, items=raw_items, scope=scope
+    for attempt in range(2):
+        if attempt:
+            items = await _fetch_all_session_items_for_codex_resume(client, session_id)
+            if not isinstance(items, _CodexHistory) or items.revision is None:
+                raise click.ClickException("Missing history checkpoint. Retry the session.")
+        verified = (
+            not require_committed_history
+            and target.is_file()
+            and await asyncio.to_thread(
+                can_reuse, target, session_id=session_id, items=items, scope=scope
+            )
         )
-    )
-    action = decide_resume("codex-native", has_history=has_context(raw_items), verified=verified)
-    if action is ResumeAction.REUSE:
+        action = decide_resume("codex-native", has_history=has_context(items), verified=verified)
+        # Recreate missing user files even when the rollout itself is still valid.
+        history = await asyncio.to_thread(select_rollout_history, items)
+        users = [row for row in history.tail if row.get("role") == "user"]
+        await resolve_session_item_file_references(client, session_id=session_id, items=users)
+        _codex_items_with_attachment_references(users, bridge_dir=codex_home.parent)
+        if action is ResumeAction.REUSE:
+            if not await _codex_history_current(client, session_id, items):
+                continue
+            _logger.info(
+                "Reusing verified Codex rollout: session=%s thread=%s",
+                session_id,
+                external_session_id,
+            )
+            return target
+        cli_version = None
+        if codex_path is not None:
+            from omnigent.inner.codex_executor import _codex_cli_version
+
+            version_tuple = await _codex_cli_version(codex_path)
+            if version_tuple is not None:
+                cli_version = ".".join(str(part) for part in version_tuple)
+        records = await asyncio.to_thread(
+            _codex_rollout_records_from_session_items,
+            history,
+            window=window,
+            session_id=session_id,
+            external_session_id=external_session_id,
+            cwd=workspace,
+            model_provider=model_provider,
+            model=model,
+            cli_version=cli_version or "0.0.0",
+            terminal_launch_args=terminal_launch_args,
+        )
+        if require_committed_history and len(records) == 1:
+            raise click.ClickException("Could not rebuild committed Codex history")
+        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        tmp: Path | None = None
+        try:
+            with NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=target.parent,
+                prefix=f".{target.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as handle:
+                tmp = Path(handle.name)
+                for record in records:
+                    handle.write(json.dumps(record, separators=(",", ":")) + "\n")
+            assert tmp is not None
+            if not await _codex_history_current(client, session_id, items):
+                continue
+            os.replace(tmp, target)
+            await asyncio.to_thread(
+                save_checkpoint,
+                target,
+                session_id=session_id,
+                items=items,
+                scope=scope,
+                expected_stat=target.stat(),
+            )
+        except OSError as exc:
+            raise click.ClickException(
+                f"Failed to write Codex resume rollout {target}: {exc}"
+            ) from exc
+        finally:
+            if tmp is not None:
+                with contextlib.suppress(FileNotFoundError):
+                    tmp.unlink()
         _logger.info(
-            "Reusing verified Codex rollout: session=%s thread=%s", session_id, external_session_id
+            "Refreshed Codex resume rollout from server history: "
+            "session=%s thread=%s items=%d target=%s",
+            session_id,
+            external_session_id,
+            len(items),
+            target,
         )
         return target
-    items = await asyncio.to_thread(budget_codex_history, items, window)
-    cli_version = None
-    if codex_path is not None:
-        from omnigent.inner.codex_executor import _codex_cli_version
-
-        version_tuple = await _codex_cli_version(codex_path)
-        if version_tuple is not None:
-            cli_version = ".".join(str(part) for part in version_tuple)
-    records = _codex_rollout_records_from_session_items(
-        items,
-        session_id=session_id,
-        external_session_id=external_session_id,
-        cwd=workspace,
-        model_provider=model_provider,
-        model=model,
-        cli_version=cli_version or "0.0.0",
-        terminal_launch_args=terminal_launch_args,
-    )
-    if require_committed_history and len(records) == 1:
-        raise click.ClickException("Could not rebuild committed Codex history")
-    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    tmp: Path | None = None
-    try:
-        with NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=target.parent,
-            prefix=f".{target.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as handle:
-            tmp = Path(handle.name)
-            for record in records:
-                handle.write(json.dumps(record, separators=(",", ":")) + "\n")
-        assert tmp is not None
-        os.replace(tmp, target)
-        await asyncio.to_thread(
-            save_checkpoint,
-            target,
-            session_id=session_id,
-            items=raw_items,
-            scope=scope,
-            expected_stat=target.stat(),
-        )
-    except OSError as exc:
-        raise click.ClickException(
-            f"Failed to write Codex resume rollout {target}: {exc}"
-        ) from exc
-    finally:
-        if tmp is not None:
-            with contextlib.suppress(FileNotFoundError):
-                tmp.unlink()
-    _logger.info(
-        "Refreshed Codex resume rollout from server history: "
-        "session=%s thread=%s items=%d target=%s",
-        session_id,
-        external_session_id,
-        len(items),
-        target,
-    )
-    return target
+    raise click.ClickException("History changed during restore. Retry the session.")
 
 
 def _codex_resume_rollout_path(codex_home: Path, external_session_id: str) -> Path:
@@ -2123,6 +2131,86 @@ async def _codex_history_retry_sleep(delay: float) -> None:
     await asyncio.sleep(delay)
 
 
+class _CodexHistory(list[_JsonObject]):
+    """Keep the negotiated revision with the rows across runner prefetch."""
+
+    revision: int | None = None
+
+
+async def _codex_history_page(
+    client: httpx.AsyncClient, session_id: str, params: dict[str, int | str]
+) -> _JsonObject | None:
+    """Return None only for a conflict requiring a fresh authorized read."""
+    for attempt in range(1, _CODEX_HISTORY_FETCH_ATTEMPTS + 1):
+        try:
+            resp = await client.get(
+                f"/v1/sessions/{url_component(session_id)}/items",
+                params=params,
+            )
+        except httpx.TransportError as exc:
+            raise _CodexResumeHistoryUnavailableError(
+                f"Failed to fetch history for {session_id!r}: {exc}"
+            ) from exc
+        if resp.status_code != 429 or attempt == _CODEX_HISTORY_FETCH_ATTEMPTS:
+            break
+        delay = jittered_retry_delay(
+            resp,
+            backoff=0.5 * (2 ** (attempt - 1)),
+            max_delay=_CODEX_HISTORY_RETRY_MAX_DELAY_S,
+        )
+        if delay is None:
+            break
+        _logger.warning(
+            "Session history throttled for %r (attempt %d/%d); retrying in %.2fs",
+            session_id,
+            attempt,
+            _CODEX_HISTORY_FETCH_ATTEMPTS,
+            delay,
+            extra={"session_id": session_id},
+        )
+        await _codex_history_retry_sleep(delay)
+    if resp.status_code == 409:
+        return None
+    if resp.status_code != 200:
+        message = (
+            f"Failed to fetch history for {session_id!r} ({resp.status_code}): {error_text(resp)}"
+        )
+        if resp.status_code == 429 or resp.status_code >= 500:
+            raise _CodexResumeHistoryUnavailableError(message)
+        raise click.ClickException(message)
+    try:
+        payload = resp.json()
+    except ValueError as exc:
+        raise click.ClickException(
+            f"History fetch for {session_id!r} returned non-JSON body: {exc}"
+        ) from exc
+    if not isinstance(payload, dict):
+        raise click.ClickException("History returned an invalid item list. Retry the session.")
+    return payload
+
+
+async def _codex_history_current(
+    client: httpx.AsyncClient, session_id: str, items: list[_JsonObject]
+) -> bool:
+    if not isinstance(items, _CodexHistory) or items.revision is None:
+        return True
+    # Reading beyond the captured tail checks access and revision without fetching content.
+    params: dict[str, int | str] = {"limit": 1, "order": "asc", "history_revision": items.revision}
+    if items:
+        params["after"] = str(items[-1]["id"])
+    page = await _codex_history_page(client, session_id, params)
+    if page is None:
+        return False
+    revision, count = page.get("history_revision"), page.get("history_count")
+    if type(revision) is not int or revision < 0 or type(count) is not int or count < 0:
+        raise click.ClickException("Invalid history checkpoint. Retry the session.")
+    if revision != items.revision or count != len(items):
+        return False
+    if page.get("data") != [] or page.get("has_more") is not False:
+        raise click.ClickException("Invalid history tail. Retry the session.")
+    return True
+
+
 async def _fetch_all_session_items_for_codex_resume(
     client: httpx.AsyncClient,
     session_id: str,
@@ -2139,81 +2227,38 @@ async def _fetch_all_session_items_for_codex_resume(
     :raises click.ClickException: If the server rejects the request or returns
         an invalid page.
     """
-    items: list[_JsonObject] = []
-    after: str | None = None
+    from omnigent.harnesses.resume_policy import HistoryPageGuard, ResumeUnavailable
+
+    items = _CodexHistory()
+    guard = HistoryPageGuard()
+    restarted = False
     while True:
-        params: dict[str, str | int] = {"limit": 1000, "order": "asc"}
-        if after is not None:
-            params["after"] = after
-        for attempt in range(1, _CODEX_HISTORY_FETCH_ATTEMPTS + 1):
-            try:
-                resp = await client.get(
-                    f"/v1/sessions/{url_component(session_id)}/items",
-                    params=params,
-                )
-            except httpx.TransportError as exc:
-                raise _CodexResumeHistoryUnavailableError(
-                    f"Failed to fetch history for {session_id!r}: {exc}"
-                ) from exc
-            if resp.status_code != 429 or attempt == _CODEX_HISTORY_FETCH_ATTEMPTS:
-                break
-            delay = jittered_retry_delay(
-                resp,
-                backoff=0.5 * (2 ** (attempt - 1)),
-                max_delay=_CODEX_HISTORY_RETRY_MAX_DELAY_S,
-            )
-            if delay is None:
-                break
-            _logger.warning(
-                "Session history throttled for %r (attempt %d/%d); retrying in %.2fs",
-                session_id,
-                attempt,
-                _CODEX_HISTORY_FETCH_ATTEMPTS,
-                delay,
-                extra={"session_id": session_id},
-            )
-            await _codex_history_retry_sleep(delay)
-        if resp.status_code == 429 or resp.status_code >= 500:
-            raise _CodexResumeHistoryUnavailableError(
-                f"Failed to fetch history for {session_id!r} "
-                f"({resp.status_code}): {error_text(resp)}"
-            )
-        if resp.status_code >= 400:
-            raise click.ClickException(
-                f"Failed to fetch history for {session_id!r} "
-                f"({resp.status_code}): {error_text(resp)}"
-            )
+        payload = await _codex_history_page(client, session_id, guard.params())
+        if payload is None:
+            if restarted:
+                raise click.ClickException("History changed during restore. Retry the session.")
+            items.clear()
+            guard = HistoryPageGuard()
+            restarted = True
+            continue
         try:
-            payload = resp.json()
-        except ValueError as exc:
-            raise click.ClickException(
-                f"History fetch for {session_id!r} returned non-JSON body: {exc}"
-            ) from exc
-        data = payload.get("data") if isinstance(payload, dict) else None
-        if not isinstance(data, list):
-            raise click.ClickException(
-                f"History fetch for {session_id!r} returned an invalid item list."
-            )
-        for index, item in enumerate(data):
-            if not isinstance(item, dict):
-                raise click.ClickException(
-                    f"History fetch for {session_id!r} returned a non-object "
-                    f"item at index {index}."
-                )
-            items.append(item)
-        if not payload.get("has_more"):
+            data, more = guard.accept(payload)
+        except ResumeUnavailable as exc:
+            raise click.ClickException(str(exc)) from exc
+        revision = payload.get("history_revision")
+        if isinstance(revision, int):
+            items.revision = revision
+        elif items.revision is not None:
+            raise click.ClickException("Missing history checkpoint. Retry the session.")
+        items.extend(data)
+        if not more:
             return items
-        last_id = payload.get("last_id")
-        if not isinstance(last_id, str) or not last_id:
-            raise click.ClickException(
-                f"History fetch for {session_id!r} set has_more without last_id."
-            )
-        after = last_id
 
 
 def _codex_rollout_records_from_session_items(
-    items: list[_JsonObject],
+    items: list[_JsonObject] | RolloutHistory,
     *,
+    window: int | None = None,
     session_id: str,
     external_session_id: str,
     cwd: Path,
@@ -2238,8 +2283,8 @@ def _codex_rollout_records_from_session_items(
     records codex reconstructs zero visible turns — the resume "succeeds"
     but the thread opens empty.
 
-    :param items: Flat Omnigent item dicts in chronological order, e.g.
-        ``{"type": "message", "role": "user", "content": [...]}``.
+    :param items: Committed items or selected history with local user file references.
+    :param window: Effective context window for the selected model.
     :param session_id: Omnigent conversation id, e.g. ``"conv_abc123"``.
         Used for deterministic synthetic turn ids.
     :param external_session_id: Codex thread id, e.g.
@@ -2273,86 +2318,21 @@ def _codex_rollout_records_from_session_items(
         }
     ]
     seen_turn_ids: set[str] = set()
-    open_function_calls: dict[str, _JsonObject] = {}
-    interrupted_response_ids = _interrupted_response_ids_from_session_items(items)
-    remaining_function_outputs = _codex_function_output_counts(
-        items,
-        interrupted_response_ids=interrupted_response_ids,
-    )
-    items = _codex_items_with_outputs_in_call_order(
-        [item for item in items if _session_item_response_id(item) not in interrupted_response_ids]
-    )
-    for index, item in enumerate(items):
-        item_call_id = item.get("call_id")
-        if (
-            item.get("type") == "function_call_output"
-            and isinstance(item_call_id, str)
-            and item_call_id
-        ):
-            remaining_function_outputs[item_call_id] -= 1
-            if remaining_function_outputs[item_call_id] <= 0:
-                del remaining_function_outputs[item_call_id]
-        # Compaction items carry the post-compaction context. Emit a
-        # Compacted rollout record and discard all prior records — the
-        # replacement_history replaces them.
+    history = select_rollout_history(items) if isinstance(items, list) else items
+    projected = _codex_project_history(history)
+    for index, item in enumerate(budget_history(projected, context_window=window)):
         if item.get("type") == "compaction":
-            compacted_msgs = item.get("compacted_messages")
-            if isinstance(compacted_msgs, list) and compacted_msgs:
-                replacement_history = [
-                    {
-                        **message,
-                        "content": sanitize_replayed_image_blocks(message["content"]),
-                    }
-                    if isinstance(message, dict)
-                    and message.get("type") == "message"
-                    and "content" in message
-                    else message
-                    for message in compacted_msgs
-                ]
-                replacement_call_ids = {
-                    message.get("call_id")
-                    for message in replacement_history
-                    if isinstance(message, dict)
-                    and message.get("type") == "function_call"
-                    and isinstance(message.get("call_id"), str)
-                }
-                # A tool can finish after the snapshot. Keep its open call so
-                # Codex does not discard the later output as an orphan.
-                replacement_history.extend(
-                    payload
-                    for call_id, payload in open_function_calls.items()
-                    if call_id in remaining_function_outputs
-                    and call_id not in replacement_call_ids
-                )
-                compacted_payload: _JsonObject = {
+            replacement = item.get("compacted_messages")
+            if isinstance(replacement, list) and replacement:
+                compacted: _JsonObject = {
                     "message": item.get("summary", ""),
-                    "replacement_history": replacement_history,
+                    "replacement_history": [_codex_rollout_payload(row) for row in replacement],
                 }
-                compacted_record: _JsonObject = {
-                    "timestamp": timestamp,
-                    "type": "compacted",
-                    "payload": compacted_payload,
-                }
-                w_id = item.get("window_id")
-                if w_id is not None:
-                    compacted_payload["window_id"] = w_id
-                # Replace all prior response_item records — the
-                # replacement_history is the new context baseline.
-                # Keep only session_meta; replacement_history is the new baseline.
-                records = [r for r in records if r.get("type") in ("session_meta",)]
-                records.append(compacted_record)
-                seen_turn_ids.clear()
-                open_function_calls = _codex_open_function_calls(replacement_history)
+                if item.get("window_id") is not None:
+                    compacted["window_id"] = item["window_id"]
+                records.append({"timestamp": timestamp, "type": "compacted", "payload": compacted})
             continue
-        payload = _codex_response_item_from_session_item(item)
-        if payload is None:
-            continue
-        call_id = payload.get("call_id")
-        if isinstance(call_id, str) and call_id:
-            if payload.get("type") == "function_call":
-                open_function_calls[call_id] = payload
-            elif payload.get("type") == "function_call_output":
-                open_function_calls.pop(call_id, None)
+        payload = _codex_rollout_payload(item)
         turn_id = _codex_turn_id_for_session_item(
             session_id=session_id,
             external_session_id=external_session_id,
@@ -2388,6 +2368,8 @@ def _codex_rollout_records_from_session_items(
 
 def _codex_items_with_outputs_in_call_order(
     items: list[_JsonObject],
+    *,
+    snapshot_size: int = 0,
 ) -> list[_JsonObject]:
     """
     Reorder tool outputs separated only by metadata to match their calls' order.
@@ -2396,6 +2378,7 @@ def _codex_items_with_outputs_in_call_order(
     in call order, and providers that pair outputs by position reject the swap.
 
     :param items: Flat Omnigent item dicts in chronological order.
+    :param snapshot_size: Keep late results outside the replacement history.
     :returns: Items with output slots sorted by their calls' positions, preserving
         metadata positions and all content or compaction boundaries. Unmatched
         outputs keep their relative order at the end of the run.
@@ -2422,6 +2405,8 @@ def _codex_items_with_outputs_in_call_order(
         output_positions.clear()
 
     for position, item in enumerate(items):
+        if position == snapshot_size:
+            flush_run()
         item_type = item.get("type")
         if item_type == "function_call_output":
             output_positions.append(position)
@@ -2431,36 +2416,129 @@ def _codex_items_with_outputs_in_call_order(
     return ordered
 
 
-def _codex_function_output_counts(
-    items: Sequence[_JsonObject],
-    *,
-    interrupted_response_ids: set[str],
-) -> Counter[str]:
-    """Count persisted outputs by call id, excluding interrupted responses."""
-    counts: Counter[str] = Counter()
-    for item in items:
-        if _session_item_response_id(item) in interrupted_response_ids:
-            continue
-        call_id = item.get("call_id")
-        if item.get("type") == "function_call_output" and isinstance(call_id, str) and call_id:
-            counts[call_id] += 1
-    return counts
+def _codex_rollout_payload(item: _JsonObject) -> _JsonObject:
+    """Remove budgeting metadata from the reduced record only."""
+    payload = dict(item)
+    if payload.pop("_custom_tool", False):
+        if payload["type"] == "function_call":
+            payload["type"] = "custom_tool_call"
+            payload["input"] = payload.pop("arguments")
+        else:
+            payload["type"] = "custom_tool_call_output"
+    payload.pop("response_id", None)
+    payload.pop("is_meta", None)
+    item_id = payload.pop("item_id", None)
+    if item_id:
+        payload.setdefault("id", item_id)
+    return payload
 
 
-def _codex_open_function_calls(items: Sequence[object]) -> dict[str, _JsonObject]:
-    """Return function calls in Responses history that do not yet have outputs."""
-    open_calls: dict[str, _JsonObject] = {}
-    for item in items:
-        if not isinstance(item, dict):
-            continue
-        call_id = item.get("call_id")
-        if not isinstance(call_id, str) or not call_id:
-            continue
-        if item.get("type") == "function_call":
-            open_calls[call_id] = item
-        elif item.get("type") == "function_call_output":
-            open_calls.pop(call_id, None)
-    return open_calls
+def _codex_snapshot_content(content: object) -> object:
+    """Keep remote links readable when the CLI replaces their image blocks."""
+    sanitized = sanitize_replayed_image_blocks(content)
+    if not isinstance(sanitized, list):
+        return sanitized
+    blocks: list[_JsonObject] = []
+    for block in sanitized:
+        if isinstance(block, dict) and block.get("type") == "input_image":
+            url = block.get("image_url")
+            if isinstance(url, str) and url.startswith(("https://", "http://")):
+                reference = f"[Remote image: {url}]"
+                if blocks and blocks[-1].get("type") == "input_text":
+                    text = str(blocks[-1].get("text", ""))
+                    if url not in text:
+                        blocks[-1] = {**blocks[-1], "text": f"{text}\n{reference}"}
+                else:
+                    blocks.append({"type": "input_text", "text": reference})
+        blocks.append(block)
+    return blocks
+
+
+def _codex_project_history(history: RolloutHistory) -> list[_JsonObject]:
+    """Normalize native and committed records together before sizing the exact replay."""
+    snapshot: list[_JsonObject] = []
+    for row in history.snapshot:
+        kind = row.get("type")
+        if kind == "message":
+            content = _codex_snapshot_content(row.get("content"))
+            snapshot.append({**row, "content": content})
+        elif kind in ("custom_tool_call", "custom_tool_call_output"):
+            # Use the shared pair ordering and budget, then restore the native wire shape.
+            payload = {**row, "_custom_tool": True}
+            if kind == "custom_tool_call":
+                payload["type"] = "function_call"
+                payload["arguments"] = payload.pop("input")
+            else:
+                payload["type"] = "function_call_output"
+                payload["output"] = sanitize_replayed_image_blocks(row["output"])
+            snapshot.append(payload)
+        elif kind == "function_call_output" and isinstance(row.get("output"), list):
+            snapshot.append({**row, "output": sanitize_replayed_image_blocks(row["output"])})
+        elif kind in ("function_call", "function_call_output"):
+            payload = _codex_response_item_from_session_item(row)
+            if payload is not None:
+                snapshot.append(payload)
+        else:
+            snapshot.append(dict(row))
+
+    tail: list[_JsonObject] = []
+    for row in history.tail:
+        payload = _codex_response_item_from_session_item(row)
+        if payload is not None:
+            if "id" in payload:
+                payload["item_id"] = payload.pop("id")
+            for key in ("response_id", "is_meta"):
+                if key in row:
+                    payload[key] = row[key]
+            tail.append(payload)
+
+    # Only the first result after a call can complete it. A branch may end
+    # before the result, and a delayed result may outlive an interrupted call.
+    rows = snapshot + tail
+    pending: dict[str, int] = {}
+    seen: set[str] = set()
+    drop: set[int] = set()
+    for index, row in enumerate(rows):
+        call = row.get("call_id")
+        if row.get("type") == "function_call" and isinstance(call, str):
+            if call in seen:
+                drop.add(index)
+            else:
+                pending[call] = index
+                seen.add(call)
+        elif row.get("type") == "function_call_output":
+            if not isinstance(call, str) or pending.pop(call, None) is None:
+                drop.add(index)
+    for call, index in pending.items():
+        row = rows[index]
+        reference = str(row.get("item_id") or row.get("id") or call)[:128]
+        rows[index] = {
+            "type": "message",
+            "role": "assistant",
+            "content": [
+                {
+                    "type": "output_text",
+                    "text": f"[Tool outcome unknown for item {reference}. Check before retrying.]",
+                }
+            ],
+        }
+    split = len(snapshot) - sum(index < len(snapshot) for index in drop)
+    ordered = _codex_items_with_outputs_in_call_order(
+        [row for index, row in enumerate(rows) if index not in drop], snapshot_size=split
+    )
+    if split and history.compaction is not None:
+        compaction = history.compaction
+        return [
+            {
+                "type": "compaction",
+                "id": compaction.get("id"),
+                "summary": compaction.get("summary") or "",
+                "window_id": compaction.get("window_id"),
+                "compacted_messages": ordered[:split],
+            },
+            *ordered[split:],
+        ]
+    return ordered
 
 
 def _codex_turn_context_policy_fields_from_launch_args(
@@ -2566,42 +2644,6 @@ def _codex_event_msg_record_for_message(
     return {"timestamp": timestamp, "type": "event_msg", "payload": event_payload}
 
 
-def _interrupted_response_ids_from_session_items(items: list[_JsonObject]) -> set[str]:
-    """
-    Return response ids for Omnigent turns that ended interrupted.
-
-    A Codex interrupted turn is persisted in Omnigent as visible transcript text
-    plus an ``interrupted`` assistant marker. For native resume, the whole
-    response group must be skipped so Codex does not restore the cancelled
-    user request, partial assistant answer, or any partial tool history.
-
-    :param items: Flat Omnigent item dicts in chronological order, e.g.
-        ``[{"response_id": "codex_turn_123", "interrupted": True}]``.
-    :returns: Response ids to exclude from synthesized Codex rollout
-        history, e.g. ``{"codex_turn_123"}``.
-    """
-    response_ids: set[str] = set()
-    for item in items:
-        if not _is_interrupted_assistant_session_item(item):
-            continue
-        response_id = _session_item_response_id(item)
-        if response_id is not None:
-            response_ids.add(response_id)
-    return response_ids
-
-
-def _session_item_response_id(item: _JsonObject) -> str | None:
-    """
-    Extract a non-empty Omnigent response id from a flat item.
-
-    :param item: Flat Omnigent item dict, e.g.
-        ``{"response_id": "codex_turn_123"}``.
-    :returns: Response id, e.g. ``"codex_turn_123"``, or ``None``.
-    """
-    response_id = item.get("response_id")
-    return response_id if isinstance(response_id, str) and response_id else None
-
-
 def _codex_response_item_from_session_item(item: _JsonObject) -> _JsonObject | None:
     """
     Convert one Omnigent item into one Codex ``response_item`` payload.
@@ -2618,26 +2660,6 @@ def _codex_response_item_from_session_item(item: _JsonObject) -> _JsonObject | N
     if isinstance(item_id, str) and item_id:
         payload["id"] = item_id
     return payload
-
-
-def _is_interrupted_assistant_session_item(item: _JsonObject) -> bool:
-    """
-    Return whether an Omnigent item is an interrupted assistant partial.
-
-    Omnigent persists these messages so the web transcript can show the text and
-    the interrupted label after refresh. They must not be synthesized back
-    into Codex's native rollout during resume, or Codex may treat a partial
-    answer as completed history and continue from a cancelled turn.
-
-    :param item: Flat Omnigent item dict, e.g.
-        ``{"type": "message", "role": "assistant", "interrupted": True}``.
-    :returns: ``True`` for interrupted assistant messages.
-    """
-    return (
-        item.get("type") == "message"
-        and item.get("role") == "assistant"
-        and item.get("interrupted") is True
-    )
 
 
 def _codex_response_item_payload(item: _JsonObject) -> _JsonObject | None:

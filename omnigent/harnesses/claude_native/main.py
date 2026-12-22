@@ -5352,16 +5352,12 @@ async def _resolve_cold_resume_args(
 
     Looks up the claude session id captured into
     ``conversations.external_session_id`` and injects it so the new
-    terminal reattaches to the prior claude transcript. Fails loud if
-    the conversation isn't claude-native; warns and returns empty if
-    no external session id was ever captured, or if synthesizing the
-    local transcript yields no resumable records (an empty transcript
-    would make ``claude --resume`` exit instead of start).
+    terminal reattaches to the prior claude transcript. If the id is
+    missing, rebuild the committed history under a new id.
 
     :param client: HTTP client for the Omnigent server.
     :param session_id: Omnigent conversation id, e.g. ``"conv_abc123"``.
-    :returns: ``("--resume", "<claude_sid>")`` or ``()`` when no id is
-        mapped or there is no resumable history.
+    :returns: ``("--resume", "<claude_sid>")`` or ``()`` for empty history.
     :raises click.ClickException: Conversation missing or not claude-native.
     """
     resp = await client.get(f"/v1/sessions/{url_component(session_id)}")
@@ -5391,16 +5387,7 @@ async def _resolve_cold_resume_args(
         )
     external_session_id = payload.get("external_session_id")
     if not isinstance(external_session_id, str) or not external_session_id:
-        # Omnigent conv survives; claude side starts fresh. Warn on
-        # both channels: ``click.echo`` for the foreground user,
-        # ``_logger.warning`` for log aggregation (Sentry).
-        message = (
-            f"claude session id was never captured for {session_id!r}; "
-            f"resuming with no prior claude context."
-        )
-        click.echo(f"warning: {message}", err=True)
-        _logger.warning(message)
-        return ()
+        external_session_id = str(uuid.uuid4())
     resume_session_id = _claude_resume_session_id(external_session_id, session_id=session_id)
     transcript = await _ensure_local_claude_resume_transcript(
         client,
@@ -5608,18 +5595,12 @@ async def _ensure_local_claude_resume_transcript(
         Defaults to the legacy session-id bridge when omitted.
     :param resume_copy: Mark a temporary native copy so local import excludes it.
     :param require_committed_history: Rebuild from server items for an account-bound launch.
-    :returns: Path to the local transcript that was written; ``None`` if
-        *external_session_id* is not a safe transcript stem, or if the AP
-        history yields no resumable records (an empty transcript would make
-        ``claude --resume`` exit instead of start, so the caller must launch
-        fresh).
+    :returns: Path to the transcript or ``None`` for confirmed empty history.
     :raises click.ClickException: If Omnigent history cannot be fetched or
         the transcript cannot be written.
     """
     if not _CLAUDE_SESSION_ID_RE.fullmatch(external_session_id):
-        if require_committed_history:
-            raise click.ClickException("Cannot rebuild Claude history with an invalid session ID")
-        return None
+        raise click.ClickException("Cannot rebuild Claude history with an invalid session ID")
     from omnigent.harnesses.claude_native.bridge import bridge_dir_for_conversation_id
 
     current = workspace
@@ -5627,8 +5608,13 @@ async def _ensure_local_claude_resume_transcript(
     target = target_dir / f"{external_session_id}.jsonl"
 
     items = await _fetch_all_session_items_for_claude_resume(client, session_id)
-    from omnigent.harnesses.replay_budget import budget_history
     from omnigent.harnesses.resume_checkpoint import save_checkpoint
+    from omnigent.harnesses.resume_policy import (
+        ResumeAction,
+        ResumeUnavailable,
+        decide_resume,
+        has_context,
+    )
     from omnigent.inner.native_attachments import (
         has_unresolved_file_id,
         resolve_session_item_file_references,
@@ -5637,7 +5623,7 @@ async def _ensure_local_claude_resume_transcript(
     bridge_dir = bridge_dir or bridge_dir_for_conversation_id(session_id)
     context = read_claude_context_state(bridge_dir) or {}
     window = context.get("context_window_size")
-    scope = f"claude:{current}:{window}"
+    scope = f"claude:v2:{current}:{window}"
     checkpointable = (
         not require_committed_history
         and not resume_copy
@@ -5655,7 +5641,6 @@ async def _ensure_local_claude_resume_transcript(
             for block in content
         )
     )
-    from omnigent.harnesses.resume_policy import ResumeAction, decide_resume, has_context
 
     verified = checkpointable and await asyncio.to_thread(
         _claude_resume_matches,
@@ -5668,13 +5653,15 @@ async def _ensure_local_claude_resume_transcript(
     action = decide_resume("claude-native", has_history=has_context(items), verified=verified)
     if action is ResumeAction.REUSE:
         return target
+    if action is ResumeAction.FRESH:
+        return None
     raw_items = items
-    items = await asyncio.to_thread(
-        budget_history,
-        items,
-        context_window=window if isinstance(window, int) else None,
-        output_transform=_claude_replayed_output,
-    )
+    try:
+        items = await asyncio.to_thread(
+            _claude_replay_items, items, session_id, window if isinstance(window, int) else None
+        )
+    except ResumeUnavailable as exc:
+        raise click.ClickException(str(exc)) from exc
 
     # Items are persisted with unresolved file_id attachment blocks;
     # fetch the bytes back so the rebuilt transcript can reference a
@@ -5689,23 +5676,15 @@ async def _ensure_local_claude_resume_transcript(
         if isinstance(content := item.get("content"), list)
         for block in content
     )
-    records = _claude_transcript_records_from_session_items(
+    records = _claude_records_from_replay(
         items,
         session_id=session_id,
         external_session_id=external_session_id,
         cwd=current,
         bridge_dir=bridge_dir,
     )
-    # Empty transcript → ``claude --resume`` exits fatally ("No conversation
-    # found"), killing the terminal-as-agent. Return None so the caller
-    # launches fresh instead of resuming nothing.
-    if not records:
-        if require_committed_history:
-            from omnigent.runner.native.account_profiles import account_history_has_context
-
-            if account_history_has_context(raw_items):
-                raise click.ClickException("Could not rebuild committed Claude history")
-        return None
+    if not any(record.get("message") for record in records):
+        raise click.ClickException("Could not rebuild committed Claude history")
     target_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     tmp = target.with_suffix(".jsonl.tmp")
     try:
@@ -5757,13 +5736,15 @@ async def _fetch_all_session_items_for_claude_resume(
     :raises click.ClickException: If an item page cannot be fetched or
         parsed.
     """
+    from omnigent.harnesses.resume_policy import HistoryPageGuard, ResumeUnavailable
+
     items: list[_JsonObject] = []
-    after: str | None = None
+    guard = HistoryPageGuard()
+    restarted = False
     limit = _CLAUDE_RESUME_ITEMS_PAGE_LIMIT
     while True:
-        params: dict[str, str | int] = {"limit": limit, "order": "asc"}
-        if after is not None:
-            params["after"] = after
+        params = guard.params()
+        params["limit"] = limit
         try:
             resp = await _request_with_429_retry(
                 functools.partial(
@@ -5800,6 +5781,11 @@ async def _fetch_all_session_items_for_claude_resume(
                 limit,
             )
             continue
+        if resp.status_code == 409 and not restarted:
+            guard = HistoryPageGuard()
+            items.clear()
+            restarted = True
+            continue
         if resp.status_code >= 500 or resp.status_code == 429:
             raise _ResumeHistoryUnavailableError(
                 f"Failed to fetch history for {session_id!r} "
@@ -5816,26 +5802,114 @@ async def _fetch_all_session_items_for_claude_resume(
             raise click.ClickException(
                 f"History fetch for {session_id!r} returned non-JSON body: {exc}"
             ) from exc
-        data = payload.get("data") if payload is not None else None
-        if not isinstance(data, list):
-            raise click.ClickException(
-                f"History fetch for {session_id!r} returned an invalid item list."
-            )
-        for item in data:
-            parsed_item = _json_object(item)
-            if parsed_item is not None:
-                items.append(parsed_item)
-        if payload is None or not payload.get("has_more"):
+        try:
+            data, more = guard.accept(payload)
+        except ResumeUnavailable as exc:
+            raise click.ClickException(str(exc)) from exc
+        items.extend(data)
+        if not more:
             return items
-        last_id = payload.get("last_id")
-        if not isinstance(last_id, str) or not last_id:
-            raise click.ClickException(
-                f"History fetch for {session_id!r} set has_more without last_id."
+
+
+def _claude_snapshot_supported(snapshot: list[_JsonObject]) -> bool:
+    """Reject partial projections and native tool blocks without their counterparts."""
+    pending: set[str] = set()
+    seen: set[str] = set()
+    for row in snapshot:
+        role = row.get("role")
+        if row.get("type") != "message" or role not in ("user", "assistant"):
+            return False
+        content = row.get("content")
+        if isinstance(content, str) and content and not pending:
+            continue
+        if not isinstance(content, list) or not content:
+            return False
+        api_type = "input_text" if role == "user" else "output_text"
+        for block in content:
+            if not isinstance(block, dict):
+                return False
+            kind = block.get("type")
+            if kind == "tool_use" and role == "assistant":
+                key = block.get("id")
+                if not isinstance(key, str) or not key or key in seen or not block.get("name"):
+                    return False
+                seen.add(key)
+                pending.add(key)
+            elif kind == "tool_result" and role == "user":
+                key = block.get("tool_use_id")
+                if not isinstance(key, str) or key not in pending:
+                    return False
+                pending.remove(key)
+            elif kind in ("text", api_type) and isinstance(block.get("text"), str):
+                if pending and role == "user":
+                    return False
+            elif kind != "image" or role != "user":
+                return False
+        if role == "user" and pending:
+            return False
+        if any(b.get("type") == api_type for b in content) and not all(
+            b.get("type") == api_type for b in content
+        ):
+            return False
+    return not pending
+
+
+def _claude_replay_items(
+    items: list[_JsonObject], session_id: str, window: int | None
+) -> list[_JsonObject]:
+    from omnigent.harnesses.claude_native.replay import pair_calls, select_history
+    from omnigent.harnesses.replay_budget import budget_history
+
+    marker, snapshot, tail = select_history(items, session_id, _claude_snapshot_supported)
+    rows = pair_calls(tail, adjacent=True)
+    if marker:
+        rows.insert(
+            0,
+            {
+                "type": "compaction",
+                "id": marker.get("id"),
+                "token_count": marker.get("token_count"),
+                "compacted_messages": snapshot,
+            },
+        )
+    replay = budget_history(rows, context_window=window, output_transform=_claude_replayed_output)
+    # A size reduction may split native tool blocks embedded in separate messages.
+    if replay and replay[0].get("type") == "compaction":
+        reduced = replay[0].get("compacted_messages")
+        if isinstance(reduced, list) and not _claude_snapshot_supported(reduced):
+            notice: _JsonObject = {
+                "type": "message",
+                "role": "assistant",
+                "content": [
+                    {"type": "output_text", "text": "[Snapshot omitted for context budget]"}
+                ],
+            }
+            return budget_history(
+                [notice, *replay[1:]],
+                context_window=window,
+                output_transform=_claude_replayed_output,
             )
-        after = last_id
+    return replay
 
 
 def _claude_transcript_records_from_session_items(
+    items: list[_JsonObject],
+    *,
+    session_id: str,
+    external_session_id: str,
+    cwd: Path,
+    bridge_dir: Path,
+) -> list[_JsonObject]:
+    return _claude_records_from_replay(
+        _claude_replay_items(items, session_id, None),
+        session_id=session_id,
+        external_session_id=external_session_id,
+        cwd=cwd,
+        bridge_dir=bridge_dir,
+    )
+
+
+def _claude_records_from_replay(
     items: list[_JsonObject],
     *,
     session_id: str,
@@ -5860,13 +5934,8 @@ def _claude_transcript_records_from_session_items(
     """
     records: list[_JsonObject] = []
     parent_uuid: str | None = None
-    tool_parent_by_call_id: dict[str, str] = {}
-    snapshot_item_ids: set[str] = set()
     previous_item: _JsonObject | None = None
     for index, item in enumerate(items):
-        item_id = item.get("id")
-        if isinstance(item_id, str) and item_id in snapshot_item_ids:
-            continue
         # A forwarder retry that slipped past idempotency persists as an
         # adjacent row identical in everything but the store envelope
         # (id/created_at). Drop it so store duplicates don't become
@@ -5883,10 +5952,6 @@ def _claude_transcript_records_from_session_items(
         if item.get("type") == "compaction":
             compacted_messages = item.get("compacted_messages")
             if isinstance(compacted_messages, list) and compacted_messages:
-                records.clear()
-                parent_uuid = None
-                tool_parent_by_call_id.clear()
-                snapshot_item_ids.clear()
                 # Emit a compact_boundary system record so Claude
                 # Code recognizes the compaction on resume.
                 boundary_uuid = _synthetic_claude_transcript_uuid(
@@ -5925,7 +5990,7 @@ def _claude_transcript_records_from_session_items(
                         session_id=session_id,
                         external_session_id=external_session_id,
                         item=compacted_message,
-                        index=compacted_index,
+                        index=-(compacted_index + 1),
                     )
                     cm_record = _claude_transcript_record_from_session_item(
                         compacted_message,
@@ -5939,16 +6004,6 @@ def _claude_transcript_records_from_session_items(
                     if cm_record is not None:
                         records.append(cm_record)
                         parent_uuid = cm_uuid
-                        source_ids = compacted_message.get("forwarded_source_ids")
-                        if isinstance(source_ids, list):
-                            snapshot_item_ids.update(
-                                uuid.uuid5(
-                                    uuid.NAMESPACE_URL,
-                                    f"omnigent-external-item:{session_id}:{source_id}",
-                                ).hex
-                                for source_id in source_ids
-                                if isinstance(source_id, str)
-                            )
             continue
         record_uuid = _synthetic_claude_transcript_uuid(
             session_id=session_id,
@@ -5960,17 +6015,13 @@ def _claude_transcript_records_from_session_items(
             item,
             session_id=external_session_id,
             record_uuid=record_uuid,
-            parent_uuid=tool_parent_by_call_id.get(str(item.get("call_id"))) or parent_uuid,
+            parent_uuid=parent_uuid,
             cwd=cwd,
             bridge_dir=bridge_dir,
         )
         if record is None:
             continue
         records.append(record)
-        if item.get("type") == "function_call":
-            call_id = item.get("call_id")
-            if isinstance(call_id, str) and call_id:
-                tool_parent_by_call_id[call_id] = record_uuid
         parent_uuid = record_uuid
     return records
 

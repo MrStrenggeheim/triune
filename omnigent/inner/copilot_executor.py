@@ -67,7 +67,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol, TypeAlias
 
-from omnigent.harnesses.replay_budget import budget_text
+from omnigent.inner.prompt_history import render_history
 from omnigent.inner.resume import needs_replay, require_text_input
 from omnigent.llms._usage_observer import notify_from_dict as _notify_usage_from_dict
 from omnigent.runtime.mcp_tool_result import decode_mcp_image_result
@@ -231,15 +231,11 @@ def _build_copilot_prompt(messages: list[Message], *, is_first_turn: bool) -> st
     """
     if needs_replay("copilot", prior=len(messages) > 1, live=not is_first_turn):
         require_text_input("copilot", messages)
-        lines = ["Conversation so far:"]
+        lines = []
         for msg in messages:
             role = str(msg.get("role") or "user").replace("_", " ")
             lines.append(f"{role}: {_extract_text(msg)}")
-        lines.append("")
-        lines.append(
-            "Respond to the latest user message, using the conversation above as context."
-        )
-        return budget_text("\n".join(lines))
+        return render_history(messages, lines)
     return _latest_user_text(messages)
 
 

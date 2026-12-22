@@ -47,8 +47,9 @@ from typing import cast
 
 import httpx
 
+from omnigent.harnesses.claude_native.replay import pair_calls, select_history
 from omnigent.harnesses.jsonl_resume import restore_jsonl
-from omnigent.harnesses.replay_budget import budget_history, crossing_calls, latest_snapshot
+from omnigent.harnesses.replay_budget import budget_history
 from omnigent.harnesses.resume_policy import ResumeUnavailable, fetch_history
 from omnigent.util.json_types import JsonObject as _JsonObject
 
@@ -172,37 +173,33 @@ def _pi_tool_arguments(value: object) -> _JsonObject:
     return parsed if isinstance(parsed, dict) else {}
 
 
-def _is_interrupted_assistant_item(item: _JsonObject) -> bool:
-    """Return whether an Omnigent item is an interrupted assistant partial.
-
-    Omnigent persists these so the web transcript can show the partial text and
-    the interrupted label after refresh. They must not be replayed into Pi's
-    rebuilt session, or Pi would treat a cancelled answer as completed history.
-
-    :param item: Flat Omnigent item dict.
-    :returns: ``True`` for interrupted assistant messages.
-    """
-    return (
-        item.get("type") == "message"
-        and item.get("role") == "assistant"
-        and item.get("interrupted") is True
-    )
-
-
-def _interrupted_response_ids(items: list[_JsonObject]) -> set[str]:
-    """Return response ids for Omnigent turns that ended interrupted.
-
-    :param items: Flat Omnigent item dicts in chronological order.
-    :returns: Response ids to exclude from the rebuilt Pi session.
-    """
-    response_ids: set[str] = set()
-    for item in items:
-        if not _is_interrupted_assistant_item(item):
-            continue
-        response_id = item.get("response_id")
-        if isinstance(response_id, str) and response_id:
-            response_ids.add(response_id)
-    return response_ids
+def _pi_dialogue(item: _JsonObject) -> _JsonObject:
+    """Budget attachment references as text, without copying binary data to Pi."""
+    if item.get("type") != "message":
+        return item
+    role = item.get("role")
+    if role not in ("assistant", "user"):
+        raise ResumeUnavailable("Pi cannot restore this saved message role.")
+    kind = "input_text" if role == "user" else "output_text"
+    content = item.get("content")
+    if isinstance(content, str):
+        return {**item, "content": [{"type": kind, "text": content}]}
+    if not isinstance(content, list):
+        raise ResumeUnavailable("Pi cannot read this saved message.")
+    blocks = []
+    for block in content:
+        if isinstance(block, dict):
+            if block.get("type") in (kind, "text") and isinstance(block.get("text"), str):
+                blocks.append({"type": kind, "text": block["text"]})
+                continue
+            if block.get("type") in ("input_image", "input_file", "output_file", "output_image"):
+                ref = block.get("file_id") or item.get("id")
+                if isinstance(ref, str) and re.fullmatch(r"[a-zA-Z0-9._:-]+", ref):
+                    text = f"[Triune attachment {ref}. File contents omitted from text history.]"
+                    blocks.append({"type": kind, "text": text})
+                    continue
+        raise ResumeUnavailable("Pi cannot restore a saved content block without a reference.")
+    return {**item, "content": blocks}
 
 
 def _function_call_names(items: list[_JsonObject]) -> dict[str, str]:
@@ -291,7 +288,7 @@ def pi_session_records_from_session_items(
     results: a shared ``response_id`` does not prove it preceded them. Outputs
     without an earlier call in the same user turn become labeled recovery text,
     preserving their content without inventing a tool execution. Calls missing
-    results are left for Pi to mark interrupted.
+    results become inert references.
 
     :param items: Flat Omnigent item dicts in chronological order, e.g.
         ``{"type": "message", "role": "user", "content": [...]}``.
@@ -316,29 +313,17 @@ def pi_session_records_from_session_items(
         "cwd": str(cwd),
     }
     entries: list[_JsonObject] = []
-    # Other harnesses can persist opaque compaction state. Remove those markers
-    # before both snapshot selection and budgeting so the raw prefix survives.
-    items = [
-        item
-        for item in items
-        if item.get("type") != "compaction"
-        or _pi_can_restore_snapshot(item.get("compacted_messages"))
-    ]
-    boundary, snapshot = latest_snapshot(items)
-    if snapshot:
-        pending = [items[i] for i in crossing_calls(items, boundary, snapshot)]
-        items = [*snapshot, *pending, *items[boundary + 1 :]]
-    skip_response_ids = _interrupted_response_ids(items)
+    _, snapshot, tail = select_history(items, session_id, _pi_can_restore_snapshot)
+    items = [_pi_dialogue(item) for item in [*snapshot, *tail]]
     if model and context_window is None:
         from omnigent.llms.context_window import get_model_context_window
 
         context_window = get_model_context_window(model)
     items = budget_history(
-        [item for item in items if str(item.get("response_id")) not in skip_response_ids],
+        pair_calls(items),
         context_window=context_window,
     )
     tool_names = _function_call_names(items)
-    replayed_call_ids: set[str] = set()
     group: _AssistantResponseGroup | None = None
 
     def flush_group() -> None:
@@ -361,14 +346,6 @@ def pi_session_records_from_session_items(
         response_id = item.get("response_id")
         blocks = _pi_assistant_blocks_from_item(item)
         if blocks is None:
-            if item.get("type") == "function_call_output":
-                call_id = item.get("call_id")
-                if isinstance(call_id, str) and call_id:
-                    # Replay one result per call: a repeated output would make the
-                    # next model turn fail with "each tool_use must have a single result".
-                    if call_id in replayed_call_ids:
-                        continue
-                    replayed_call_ids.add(call_id)
             entry = _pi_non_assistant_entry(
                 item,
                 session_id=session_id,
@@ -763,7 +740,7 @@ async def ensure_local_pi_resume_session(
         session_id=session_id,
         external_session_id=external_session_id,
         workspace=workspace,
-        settings=(_PI_SESSION_VERSION, provider, model, context_window),
+        settings=(_PI_SESSION_VERSION, "replay-v2", provider, model, context_window),
         build=build,
         write=lambda records: write_pi_session_records(target, records),
     )

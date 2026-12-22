@@ -2,6 +2,7 @@
 """Verify history delivery across the headless harness registry."""
 
 import json
+from copy import deepcopy
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -103,6 +104,70 @@ def test_rebuilt_pi_prompt_carries_images_once() -> None:
     assert isinstance(prompt, list)
     assert prompt.count(image) == 1
     assert [part.get("text") for part in prompt].count("describe") == 1
+
+
+@pytest.mark.parametrize(
+    "adapter", ["open_responses_sdk", "openai_agents_sdk_executor", "claude_sdk_executor"]
+)
+@pytest.mark.parametrize("with_notice", [False, True])
+def test_cold_budget_preserves_active_turn_through_tool_output(
+    adapter: str, with_notice: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from omnigent.harnesses.replay_budget import ReplayBudgetExceeded
+    from omnigent.inner.open_responses_sdk import OpenResponsesExecutor
+    from omnigent.inner.openai_agents_sdk_executor import (
+        OpenAIAgentsSDKExecutor,
+        _AgentsSessionState,
+    )
+
+    monkeypatch.setattr(f"omnigent.inner.{adapter}.get_model_context_window", lambda _: 1000)
+
+    def build(messages: list[Message]) -> str:
+        if adapter == "open_responses_sdk":
+            executor = OpenResponsesExecutor(client=Mock())
+            state = executor._get_or_create_session_state("test")
+            return json.dumps(executor._build_delta_input(state, messages, model="test"))
+        if adapter == "openai_agents_sdk_executor":
+            agents = OpenAIAgentsSDKExecutor(client=Mock())
+            return json.dumps(
+                agents._build_input_for_turn(
+                    _AgentsSessionState(sdk_session=Mock()),
+                    messages,
+                    allow_resume_without_new_input=False,
+                    model="test",
+                )
+            )
+        return str(ClaudeSDKExecutor._build_prompt(messages, resume_session=False, model="test"))
+
+    messages: list[Message] = [
+        {"role": "user", "content": "first"},
+        {"role": "assistant", "content": "X" * 3000},
+        {"role": "user", "content": "pending" * 30},
+        {
+            "role": "tool_call",
+            "content": {"tool": "read", "args": {"file": "file_marker"}},
+            "metadata": {"call_id": "read_1"},
+        },
+        {"role": "tool_result", "content": "result" * 30, "metadata": {"call_id": "read_1"}},
+    ]
+    if with_notice:
+        messages.append({"role": "user", "content": "notice", "metadata": {"framework": True}})
+    replay = build(messages)
+    assert "X" * 3000 not in replay
+    for marker in ["pending" * 30, "file_marker", "result" * 30]:
+        assert replay.count(marker) == 1
+    if with_notice:
+        assert replay.count("notice") == 1
+    for index in range(2, len(messages)):
+        oversized = deepcopy(messages)
+        if index == 3:
+            oversized[index]["content"]["args"]["file"] = "Z" * 2000
+        else:
+            oversized[index]["content"] = "Z" * 2000
+        original = deepcopy(oversized)
+        with pytest.raises(ReplayBudgetExceeded):
+            build(oversized)
+        assert oversized == original
 
 
 def test_headless_resume_inventory() -> None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 
+from omnigent.harnesses.replay_budget import budget_dialogue
 from omnigent.harnesses.resume_policy import ResumeUnavailable, has_context
 from omnigent.util.json_types import JsonObject
 
@@ -91,8 +92,10 @@ def matches_history(committed: list[JsonObject], native: list[JsonObject]) -> bo
     return True
 
 
-def _dialogue(items: list[JsonObject], user_label: str) -> list[str]:
-    lines = []
+def _dialogue(
+    items: list[JsonObject], user_label: str, *, snapshot: JsonObject | None = None
+) -> list[JsonObject]:
+    lines: list[JsonObject] = []
     for item in items:
         role = item.get("role")
         if item.get("type") not in (None, "message") or role not in ("user", "assistant"):
@@ -100,12 +103,27 @@ def _dialogue(items: list[JsonObject], user_label: str) -> list[str]:
         text = _render_message(item.get("content"))
         if text and not item.get("interrupted"):
             label = user_label if role == "user" else "Assistant"
-            lines.append(f"{label}: {text}")
+            lines.append(
+                {
+                    **item,
+                    "type": "message",
+                    "label": label,
+                    "content": text,
+                    "id": (snapshot or item).get("id"),
+                }
+            )
     return lines
 
 
-def render_history(items: list[JsonObject], *, user_label: str = "User") -> str:
-    """Render the latest usable snapshot and suffix without partial turns."""
+def render_history(
+    items: list[JsonObject],
+    *,
+    user_label: str = "User",
+    context_window: int | None = None,
+    prefix: str = "",
+    suffix: str = "",
+) -> str:
+    """Render the latest usable snapshot and suffix inside the target history budget."""
     interrupted = {
         item["response_id"]
         for item in items
@@ -116,7 +134,7 @@ def render_history(items: list[JsonObject], *, user_label: str = "User") -> str:
         for item in items
         if not item.get("interrupted") and item.get("response_id") not in interrupted
     ]
-    lines: list[str] = []
+    lines: list[JsonObject] = []
     for index in reversed(range(len(active))):
         item = active[index]
         if item.get("type") != "compaction":
@@ -124,8 +142,10 @@ def render_history(items: list[JsonObject], *, user_label: str = "User") -> str:
         # A text import must never replace a protected attachment with a
         # summary, nor treat the readable fraction of an opaque snapshot as
         # the complete replacement. Retain the original committed turns.
-        prefix = active[:index]
-        if any(row.get("type") == "message" and not _plain(row.get("content")) for row in prefix):
+        prior = active[:index]
+        if any(row.get("response_id") == "branch_reference_boundary" for row in prior):
+            continue
+        if any(row.get("type") == "message" and not _plain(row.get("content")) for row in prior):
             continue
         snapshot = item.get("compacted_messages")
         if snapshot:
@@ -138,9 +158,9 @@ def render_history(items: list[JsonObject], *, user_label: str = "User") -> str:
                 and not row.get("encrypted_content")
                 for row in snapshot
             ):
-                lines = _dialogue(snapshot, user_label)
+                lines = _dialogue(snapshot, user_label, snapshot=item)
             if not lines:
-                if not _dialogue(prefix, user_label):
+                if not _dialogue(prior, user_label):
                     raise ResumeUnavailable(
                         "No saved dialogue can replace opaque compacted history."
                     )
@@ -152,24 +172,34 @@ def render_history(items: list[JsonObject], *, user_label: str = "User") -> str:
             and summary.strip()
             and "compaction — context was compacted" not in summary
         ):
-            lines = [f"Summary: {summary.strip()}"]
+            lines = [
+                {
+                    "type": "message",
+                    "role": "assistant",
+                    "id": item.get("id"),
+                    "label": "Summary",
+                    "content": summary.strip(),
+                }
+            ]
         if lines:
             # A turn can finish between snapshot capture and persistence.
             boundary = item.get("last_item_id")
             if boundary:
                 cutoff = next(
-                    (i for i, row in enumerate(prefix) if row.get("id") == boundary), None
+                    (i for i, row in enumerate(prior) if row.get("id") == boundary), None
                 )
-                if cutoff is None and _dialogue(prefix, user_label):
+                if cutoff is None and _dialogue(prior, user_label):
                     lines = []
                     continue
                 if cutoff is not None:
-                    lines.extend(_dialogue(prefix[cutoff + 1 :], user_label))
+                    lines.extend(_dialogue(prior[cutoff + 1 :], user_label))
             active = active[index + 1 :]
             break
-        if not _dialogue(prefix, user_label):
+        if not _dialogue(prior, user_label):
             raise ResumeUnavailable("The compaction marker has no recoverable prior dialogue.")
     lines.extend(_dialogue(active, user_label))
     if not lines and has_context(active):
         raise ResumeUnavailable("The committed history has no text this session can restore.")
-    return "\n\n".join(lines)
+    if not lines:
+        return ""
+    return budget_dialogue(lines, context_window=context_window, prefix=prefix, suffix=suffix)

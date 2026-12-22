@@ -4,14 +4,10 @@
 import asyncio
 import json
 import os
-import sys
 import unittest
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 from unittest.mock import patch
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from omnigent.inner.executor import (
     ExecutorConfig,
@@ -27,6 +23,7 @@ from omnigent.inner.open_responses_sdk import (
     _databricks_openai_base_url,
     _normalize_response_output_items,
 )
+from omnigent.inner.resume import HistoryPrefix
 
 
 def _run(coro):
@@ -369,8 +366,6 @@ class TestNormalizeResponseOutput(unittest.TestCase):
 
 class TestOpenResponsesExecutor(unittest.TestCase):
     def test_changed_prefix_invalidates_previous_response_and_local_cache(self):
-        from omnigent.inner.resume import HistoryPrefix
-
         executor = OpenResponsesExecutor(client=object())
         state = executor._get_or_create_session_state("s1")
         original = [
@@ -390,6 +385,76 @@ class TestOpenResponsesExecutor(unittest.TestCase):
         self.assertIsNone(state.previous_response_id)
         self.assertEqual(state.conversation_items, [])
 
+    def test_parallel_results_match_by_id_and_prefix_includes_tool_identity(self):
+        executor = OpenResponsesExecutor(client=object())
+        state = executor._get_or_create_session_state("test")
+        original = [{"role": "user", "content": "read both"}]
+        calls = [
+            {
+                "role": "tool_call",
+                "content": {"tool": "read", "args": {}},
+                "metadata": {"call_id": key},
+            }
+            for key in ("first", "second")
+        ]
+        results = [
+            {"role": "tool_result", "content": key.upper(), "metadata": {"call_id": key}}
+            for key in ("second", "first")
+        ]
+        messages = [*original, *calls, *results]
+        cold = executor._build_delta_input(state, messages)
+        expected = [
+            {"type": "function_call_output", "call_id": key, "output": key.upper()}
+            for key in ("first", "second")
+        ]
+        self.assertEqual(cold[2::2], expected)
+        state.prefix = HistoryPrefix.capture(original)
+        state.history_cursor = 1
+        state.previous_response_id = "resp"
+        state.pending_function_calls.extend(call["metadata"] for call in calls)
+        self.assertEqual(executor._build_delta_input(state, messages), expected)
+        self.assertFalse(state.pending_function_calls)
+        self.assertEqual(state.previous_response_id, "resp")
+        for index in (1, 3):
+            state.prefix = HistoryPrefix.capture(messages)
+            state.history_cursor = len(messages)
+            state.previous_response_id = "resp"
+            revised = messages.copy()
+            revised[index] = {**revised[index], "metadata": {"call_id": "changed"}}
+            self.assertEqual(
+                executor._build_delta_input(state, revised),
+                _convert_messages_to_responses(revised),
+            )
+            self.assertIsNone(state.previous_response_id)
+
+    def test_unknown_or_ambiguous_results_force_replay_without_guessing(self):
+        executor = OpenResponsesExecutor(client=object())
+        state = executor._get_or_create_session_state("test")
+        for metadata in ({}, {"call_id": "unknown"}, {"call_id": "one"}):
+            state.prefix = HistoryPrefix.capture([])
+            state.previous_response_id = "resp"
+            state.pending_function_calls.extend([{"call_id": "one"}, {"call_id": "two"}])
+            messages = [
+                {
+                    "role": "tool_call",
+                    "content": {"tool": "read"},
+                    "metadata": {"call_id": "one"},
+                },
+                {
+                    "role": "tool_call",
+                    "content": {"tool": "write"},
+                    "metadata": {"call_id": "two"},
+                },
+                {"role": "tool_result", "content": "value", "metadata": metadata},
+            ]
+            replay = executor._build_delta_input(state, messages)
+            self.assertEqual(replay, _convert_messages_to_responses(messages))
+            if metadata.get("call_id") == "one":
+                self.assertEqual([item["call_id"] for item in replay], ["one", "one"])
+            else:
+                self.assertEqual(replay[0]["content"], "[tool result] value")
+            self.assertIsNone(state.previous_response_id)
+
     def test_rebuilt_history_bounds_tool_results_while_warm_delta_keeps_them(self):
         executor = OpenResponsesExecutor(client=FakeClient(FakeResponse()))
         state = executor._get_or_create_session_state("test")
@@ -400,6 +465,7 @@ class TestOpenResponsesExecutor(unittest.TestCase):
         ]
         self.assertIn("omitted", executor._build_delta_input(state, messages)[1]["output"])
         state.previous_response_id = "resp_1"
+        state.prefix = HistoryPrefix.capture([])
         state.pending_function_calls.append({"call_id": "id", "name": "read"})
         self.assertEqual(executor._build_delta_input(state, messages)[0]["output"], data)
 
@@ -408,6 +474,7 @@ class TestOpenResponsesExecutor(unittest.TestCase):
         executor = OpenResponsesExecutor(client=FakeClient(FakeResponse()))
         state = executor._get_or_create_session_state("session_1")
         state.previous_response_id = "resp_1"
+        state.prefix = HistoryPrefix.capture([])
         state.pending_function_calls.append(
             {"call_id": "call_1", "name": "screenshot", "arguments": "{}"}
         )

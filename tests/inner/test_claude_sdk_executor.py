@@ -132,6 +132,24 @@ class TestPromptExtraction(unittest.TestCase):
         self.assertEqual(fresh.count("Warmer than NYC?"), 1)
         self.assertEqual(executor._build_prompt(messages, resume_session=True), "Warmer than NYC?")
 
+    def test_cold_prompt_protects_active_user_and_notices(self):
+        executor = self._make_executor()
+        prior = [{"role": "assistant", "content": "history"}]
+        messages = [
+            *prior,
+            {"role": "user", "content": "pending"},
+            {"role": "user", "content": "notice", "metadata": {"framework": True}},
+        ]
+        with patch(
+            "omnigent.inner.claude_sdk_executor.budget_messages", return_value=prior
+        ) as fit:
+            prompt = executor._build_prompt(messages, resume_session=False)
+        fit.assert_called_once_with(prior, context_window=None)
+        self.assertTrue(prompt.endswith("pending\n\nnotice"))
+        notice_only = executor._build_prompt([*prior, messages[-1]], resume_session=False)
+        self.assertIn("assistant: history", notice_only)
+        self.assertTrue(notice_only.endswith("user: notice"))
+
     def test_cold_prompt_bounds_historical_tools_without_changing_user_input(self):
         executor = self._make_executor()
         payload = "Q" * 130_000

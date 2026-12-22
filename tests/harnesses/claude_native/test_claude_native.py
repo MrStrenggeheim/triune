@@ -6379,7 +6379,7 @@ async def test_ensure_local_claude_resume_transcript_repairs_stale_duplicated_im
     def handler(request: httpx.Request) -> httpx.Response:
         """Serve the AP-authoritative item page carrying the image output."""
         del request
-        return httpx.Response(200, json=_items_response_body([image_item]))
+        return httpx.Response(200, json=_items_response_body([_image_call(), image_item]))
 
     monkeypatch.setattr(claude_native, "_CLAUDE_PROJECTS_DIR", projects)
     transport = httpx.MockTransport(handler)
@@ -6394,24 +6394,18 @@ async def test_ensure_local_claude_resume_transcript_repairs_stale_duplicated_im
     assert written == transcript_path
     text = written.read_text(encoding="utf-8")
     assert text.count(b64) == 1, "rebuild must drop the duplicated toolUseResult base64"
-    record = json.loads(text.splitlines()[0])
+    record = json.loads(text.splitlines()[1])
     content = record["message"]["content"][0]["content"]
     assert content[0]["source"]["data"] == b64, "the model-visible image must survive"
     assert b64 not in record["toolUseResult"]
 
 
 @pytest.mark.asyncio
-async def test_resolve_cold_resume_args_warns_when_external_session_id_missing(
-    capsys: pytest.CaptureFixture[str],
+async def test_missing_external_id_rebuilds_committed_history(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """
-    Claude-native conv with no captured external_session_id (crashed
-    before first hook, etc.) returns ``()`` and prints a warning.
-    The Omnigent conv id still survives — the new terminal binds
-    to the same row — but Claude starts fresh. Critical: this
-    branch MUST NOT raise so the user can recover the conv even
-    when the prior claude side is unrecoverable.
-    """
+    monkeypatch.setattr(claude_native, "_CLAUDE_PROJECTS_DIR", tmp_path)
     client = await _httpx_client_with_canned_response(
         _conversation_response_body(
             labels={"omnigent.wrapper": "claude-code-native-ui"},
@@ -6421,10 +6415,9 @@ async def test_resolve_cold_resume_args_warns_when_external_session_id_missing(
     )
     async with client:
         args = await claude_native._resolve_cold_resume_args(client, "conv_abc")
-    assert args == ()
-    captured = capsys.readouterr()
-    # Warning lands on stderr (click.echo(..., err=True) in production).
-    assert "claude session id was never captured" in captured.err
+    assert args[0] == "--resume"
+    transcript = next(tmp_path.rglob(f"{args[1]}.jsonl"))
+    assert json.loads(transcript.read_text())["message"]["content"] == "hello"
 
 
 @pytest.mark.asyncio
@@ -6451,7 +6444,7 @@ async def test_resolve_cold_resume_args_rejects_non_claude_native_conv() -> None
     # Redirect hint includes the right command and conv id so the
     # user can copy-paste to recover. If this assertion fails, the
     # error becomes a dead-end.
-    assert "omnigent run --resume conv_abc" in excinfo.value.message
+    assert f"{claude_native.cli_invocation()} run --resume conv_abc" in excinfo.value.message
 
 
 @pytest.mark.asyncio
@@ -6503,6 +6496,7 @@ async def test_resolve_cold_resume_args_warning_lands_in_logger(
             external_session_id=None,
         ),
         200,
+        items=[],
     )
     async with client:
         result = await claude_native._resolve_cold_resume_args(client, "conv_abc")
@@ -9557,6 +9551,104 @@ class _capture_warnings:
         return False
 
 
+def test_oversized_claude_snapshot_keeps_suffix_without_orphans(tmp_path: Path) -> None:
+    snapshot = [
+        {"type": "message", "role": "user", "content": "summary"},
+        {
+            "type": "message",
+            "role": "assistant",
+            "content": [
+                {"type": "tool_use", "name": "Read", "id": "tool", "input": {"x": "y" * 150000}}
+            ],
+        },
+        {
+            "type": "message",
+            "role": "user",
+            "content": [{"type": "tool_result", "tool_use_id": "tool", "content": "done"}],
+        },
+    ]
+    records = claude_native._claude_transcript_records_from_session_items(
+        [
+            {"type": "compaction", "id": "cmp", "compacted_messages": snapshot},
+            {
+                "type": "message",
+                "role": "user",
+                "content": [{"type": "input_text", "text": "latest"}],
+            },
+        ],
+        session_id="conv",
+        external_session_id="sid",
+        cwd=tmp_path,
+        bridge_dir=tmp_path,
+    )
+    assert records[-1]["message"]["content"] == "latest"
+    body = json.dumps(records)
+    assert "omitted" in body and len(body) < 3000
+    assert "tool_result" not in body and "tool_use" not in body
+
+
+@pytest.mark.parametrize("opaque", [True, False])
+def test_delayed_claude_snapshot_and_crossing_result(tmp_path: Path, opaque: bool) -> None:
+    prompt = {
+        "type": "message",
+        "role": "user",
+        "content": [{"type": "input_text", "text": "old"}],
+    }
+    snapshot = [{"type": "message", "role": "user", "content": "summary"}]
+    if opaque:
+        snapshot.append({"type": "compaction", "encrypted_content": "opaque"})
+    items = [
+        {**prompt, "id": "p"},
+        {**_image_call(), "id": "call"},
+        {"type": "function_call_output", "call_id": "toolu_1", "output": "result"},
+        {**prompt, "id": "later", "content": [{"type": "input_text", "text": "between"}]},
+        {
+            "id": "snapshot",
+            "type": "compaction",
+            "last_item_id": "call",
+            "compacted_messages": snapshot,
+        },
+        {**_image_call(), "id": "unfinished", "call_id": "missing"},
+    ]
+    records = claude_native._claude_transcript_records_from_session_items(
+        items, session_id="conv", external_session_id="sid", cwd=tmp_path, bridge_dir=tmp_path
+    )
+    messages = [row["message"]["content"] for row in records if "message" in row]
+    assert messages[0] == ("old" if opaque else "summary")
+    assert messages[1][0]["id"] == messages[2][0]["tool_use_id"] == "toolu_1"
+    assert messages[3] == "between"
+    assert "Outcome unknown" in messages[4][0]["text"]
+    assert all(b["parentUuid"] == a["uuid"] for a, b in pairwise(records))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "page",
+    [
+        {"data": [None], "has_more": False},
+        {"data": [{"id": "x", "type": "message"}], "last_id": "x", "has_more": True},
+        {
+            "data": [
+                {"type": "compaction", "compacted_messages": [{"encrypted_content": "opaque"}]}
+            ]
+        },
+    ],
+)
+async def test_unknown_claude_history_cannot_start_fresh(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    page: dict[str, Any],
+) -> None:
+    monkeypatch.setattr(claude_native, "_CLAUDE_PROJECTS_DIR", tmp_path)
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json=page))
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        with pytest.raises(click.ClickException):
+            await claude_native._ensure_local_claude_resume_transcript(
+                client, session_id="conv", external_session_id="sid", workspace=tmp_path
+            )
+    assert not list(tmp_path.rglob("*.jsonl"))
+
+
 def test_claude_transcript_records_handles_compaction_item() -> None:
     """Compaction items replace prior records with compacted_messages."""
     items: list[dict[str, Any]] = [
@@ -9576,6 +9668,7 @@ def test_claude_transcript_records_handles_compaction_item() -> None:
         },
         {
             "id": "cmp_1",
+            "last_item_id": "msg_2",
             "type": "compaction",
             "summary": "compaction summary",
             "token_count": 4321,
@@ -9738,6 +9831,7 @@ def test_claude_transcript_records_handles_native_compaction_messages() -> None:
         },
         {
             "id": "cmp_native",
+            "last_item_id": "msg_before",
             "type": "compaction",
             "token_count": 1234,
             "compacted_messages": [
@@ -9841,6 +9935,13 @@ def test_claude_transcript_records_downgrades_compaction_stripped_image() -> Non
             "compacted_messages": [
                 {
                     "type": "message",
+                    "role": "assistant",
+                    "content": [
+                        {"type": "tool_use", "name": "Read", "id": "toolu_img", "input": {}}
+                    ],
+                },
+                {
+                    "type": "message",
                     "role": "user",
                     "content": [
                         {
@@ -9871,7 +9972,7 @@ def test_claude_transcript_records_downgrades_compaction_stripped_image() -> Non
         bridge_dir=Path("/tmp/test-bridge"),
     )
 
-    tool_result = records[1]["message"]["content"][0]
+    tool_result = records[2]["message"]["content"][0]
     inner = tool_result["content"][0]
     assert inner["type"] == "text", f"stripped image replayed as invalid image: {inner}"
     assert marker not in json.dumps(records)
@@ -9953,13 +10054,14 @@ def test_claude_transcript_tool_use_result_is_json_parseable(
     string the model and web UI see.
     """
     items: list[dict[str, Any]] = [
+        _image_call(),
         {
             "id": "fco_1",
             "response_id": "resp_1",
             "type": "function_call_output",
             "call_id": "toolu_1",
             "output": output,
-        }
+        },
     ]
     records = claude_native._claude_transcript_records_from_session_items(
         items,
@@ -9967,7 +10069,7 @@ def test_claude_transcript_tool_use_result_is_json_parseable(
         external_session_id="02857840-6362-408f-b41f-309e396ed7c6",
         cwd=Path("/tmp/test"),
         bridge_dir=Path("/tmp/test-bridge"),
-    )
+    )[1:]
     assert len(records) == 1
     record = records[0]
     # toolUseResult must parse without raising, and preserve the value.
@@ -10037,6 +10139,16 @@ _FAKE_IMAGE_PAYLOADS: dict[str, str] = {
 }
 
 
+def _image_call() -> dict[str, Any]:
+    return {
+        "id": "fc_1",
+        "type": "function_call",
+        "name": "Read",
+        "call_id": "toolu_1",
+        "arguments": "{}",
+    }
+
+
 def _image_output_records(output: str) -> list[dict[str, Any]]:
     """Run one ``function_call_output`` item through the shared converter.
 
@@ -10045,13 +10157,14 @@ def _image_output_records(output: str) -> list[dict[str, Any]]:
     coverage here protects both launch paths at once.
     """
     items: list[dict[str, Any]] = [
+        _image_call(),
         {
             "id": "fco_1",
             "response_id": "resp_1",
             "type": "function_call_output",
             "call_id": "toolu_1",
             "output": output,
-        }
+        },
     ]
     return claude_native._claude_transcript_records_from_session_items(
         items,
@@ -10059,7 +10172,7 @@ def _image_output_records(output: str) -> list[dict[str, Any]]:
         external_session_id="02857840-6362-408f-b41f-309e396ed7c6",
         cwd=Path("/tmp/test"),
         bridge_dir=Path("/tmp/test-bridge"),
-    )
+    )[1:]
 
 
 @pytest.mark.skipif(
@@ -10752,13 +10865,14 @@ def test_claude_transcript_image_result_sent_as_blocks_not_text() -> None:
         ]
     )
     items: list[dict[str, Any]] = [
+        _image_call(),
         {
             "id": "fco_1",
             "response_id": "resp_1",
             "type": "function_call_output",
             "call_id": "toolu_1",
             "output": output,
-        }
+        },
     ]
     records = claude_native._claude_transcript_records_from_session_items(
         items,
@@ -10766,7 +10880,7 @@ def test_claude_transcript_image_result_sent_as_blocks_not_text() -> None:
         external_session_id="02857840-6362-408f-b41f-309e396ed7c6",
         cwd=Path("/tmp/test"),
         bridge_dir=Path("/tmp/test-bridge"),
-    )
+    )[1:]
     assert len(records) == 1
     block = records[0]["message"]["content"][0]
     assert block["type"] == "tool_result"
@@ -10794,13 +10908,14 @@ def test_claude_transcript_truncated_image_result_stripped_not_leaked() -> None:
         + "…[truncated by conversation-store: item exceeded 245760B cap]"
     )
     items: list[dict[str, Any]] = [
+        _image_call(),
         {
             "id": "fco_1",
             "response_id": "resp_1",
             "type": "function_call_output",
             "call_id": "toolu_1",
             "output": truncated,
-        }
+        },
     ]
     records = claude_native._claude_transcript_records_from_session_items(
         items,
@@ -10808,7 +10923,7 @@ def test_claude_transcript_truncated_image_result_stripped_not_leaked() -> None:
         external_session_id="02857840-6362-408f-b41f-309e396ed7c6",
         cwd=Path("/tmp/test"),
         bridge_dir=Path("/tmp/test-bridge"),
-    )
+    )[1:]
     assert len(records) == 1
     # No base64 anywhere in the record — not in tool_result content, not in
     # toolUseResult metadata.
@@ -11059,13 +11174,14 @@ def test_tool_use_result_regression_old_flatten_would_crash_resume() -> None:
     # "Unrecognized token '<'" when Claude's TaskOutput renderer parsed it
     # at resume — this assertion fails if that flatten is restored.
     items: list[dict[str, Any]] = [
+        _image_call(),
         {
             "id": "fco_1",
             "response_id": "resp_1",
             "type": "function_call_output",
             "call_id": "toolu_1",
             "output": output,
-        }
+        },
     ]
     records = claude_native._claude_transcript_records_from_session_items(
         items,
@@ -11073,7 +11189,7 @@ def test_tool_use_result_regression_old_flatten_would_crash_resume() -> None:
         external_session_id="02857840-6362-408f-b41f-309e396ed7c6",
         cwd=Path("/tmp/test"),
         bridge_dir=Path("/tmp/test-bridge"),
-    )
+    )[1:]
     assert len(records) == 1
     assert json.loads(records[0]["toolUseResult"]) == output
 

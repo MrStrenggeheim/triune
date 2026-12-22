@@ -22,6 +22,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from omnigent.harnesses.replay_budget import ReplayBudgetExceeded, budget_text
+from omnigent.harnesses.resume_policy import ResumeUnavailable
 from omnigent.inner.executor import (
     ExecutorConfig,
     ExecutorError,
@@ -501,6 +503,62 @@ def _sent_message(call_args: tuple) -> str:
     """Return the ``-q <message>`` argument value from captured argv."""
     args = list(call_args)
     return args[args.index("-q") + 1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("instructions", "history", "reduce"),
+    [
+        ("rules", "before", False),
+        ("rules " * 3000, "short words " * 10_000, True),
+        ("s" * 20_000, "x" * 80_000, True),
+    ],
+    ids=["exact", "argument-bytes", "estimated-tokens"],
+)
+async def test_budget_complete_replay_argument(
+    executor: HermesExecutor, instructions: str, history: str, reduce: bool
+) -> None:
+    process = MagicMock(returncode=0)
+    process.communicate = AsyncMock(return_value=(b"answer", b""))
+    pending = "continue\nunchanged"
+    messages = [
+        {"role": "assistant", "content": history},
+        {"role": "user", "content": pending},
+    ]
+    with patch.object(asyncio, "create_subprocess_exec", return_value=process) as spawn:
+        _events = [event async for event in executor.run_turn(messages, [], instructions)]
+    spawn.assert_awaited_once()
+    argument = _sent_message(spawn.call_args.args)
+    prefix = f"{instructions}\n\nConversation so far:\n"
+    suffix = f"\nuser: {pending}"
+    if reduce:
+        assert argument.startswith(prefix) and argument.endswith(suffix)
+        assert "omitted for context budget" in argument
+        assert argument.count(pending) == 1
+    else:
+        assert argument == f"{prefix}assistant: {history}{suffix}"
+    assert len(argument.encode()) < 128 * 1024
+    budget_text(argument)
+    assert messages[0]["content"] == history and messages[1]["content"] == pending
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("instructions", "pending", "error"),
+    [
+        ("rules " * 12_000, "short words " * 6000, ResumeUnavailable),
+        ("s" * 50_000, "x" * 50_000, ReplayBudgetExceeded),
+    ],
+    ids=["argument-bytes", "estimated-tokens"],
+)
+async def test_oversized_first_argument_never_spawns(
+    executor: HermesExecutor, instructions: str, pending: str, error: type[Exception]
+) -> None:
+    messages = [{"role": "user", "content": pending}]
+    with patch.object(asyncio, "create_subprocess_exec") as spawn, pytest.raises(error):
+        _events = [event async for event in executor.run_turn(messages, [], instructions)]
+    spawn.assert_not_called()
+    assert messages[0]["content"] == pending
 
 
 @pytest.mark.asyncio

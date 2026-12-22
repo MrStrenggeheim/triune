@@ -53,7 +53,7 @@ from dataclasses import dataclass, field
 from types import ModuleType
 from typing import Any, TypeAlias
 
-from omnigent.harnesses.replay_budget import budget_text
+from omnigent.inner.prompt_history import render_history
 from omnigent.inner.resume import needs_replay, require_text_input
 from omnigent.llms._usage_observer import notify_from_dict as _notify_usage_from_dict
 from omnigent.spec.types import RetryPolicy
@@ -186,7 +186,7 @@ def _content_to_text(content: Any) -> str:  # type: ignore[explicit-any]
     return json.dumps(content)
 
 
-def _render_prior_history(prior: list[Message]) -> str:
+def _render_prior_history(prior: list[Message], *, suffix: str = "") -> str:
     """Render prior conversation turns as a plain-text transcript prefix.
 
     Used to seed a FRESH SDK conversation (a new ``session_key`` or a
@@ -209,6 +209,7 @@ def _render_prior_history(prior: list[Message]) -> str:
         assistant: …"``, or ``""`` when no prior user/assistant text exists.
     """
     lines: list[str] = []
+    replay: list[Message] = []
     for message in prior:
         role = str(message.get("role", "")).strip()
         # Only user/assistant turns carry replayable conversational text;
@@ -219,9 +220,10 @@ def _render_prior_history(prior: list[Message]) -> str:
         if not text:
             continue
         lines.append(f"{role}: {text}")
+        replay.append(message)
     if not lines:
         return ""
-    return "Conversation so far:\n" + "\n".join(lines)
+    return render_history(replay, lines, prior_only=True, suffix=suffix)
 
 
 def _seed_prompt(prior: list[Message], latest_user_text: str) -> str:
@@ -237,10 +239,8 @@ def _seed_prompt(prior: list[Message], latest_user_text: str) -> str:
         history; otherwise the transcript prefix followed by the latest input
         under a ``user:`` label so the model can tell them apart.
     """
-    prefix = budget_text(_render_prior_history(prior))
-    if not prefix:
-        return latest_user_text
-    return f"{prefix}\n\nRespond to the latest user message:\nuser: {latest_user_text}"
+    suffix = f"\n\nRespond to the latest user message:\nuser: {latest_user_text}"
+    return _render_prior_history(prior, suffix=suffix) or latest_user_text
 
 
 def _tool_name(raw_name: Any) -> str:  # type: ignore[explicit-any]

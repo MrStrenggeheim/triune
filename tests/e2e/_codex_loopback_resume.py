@@ -44,7 +44,19 @@ async def write_cold_resume_rollout(
 
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == f"/v1/sessions/{session_id}/items", request.url
-        return httpx.Response(200, json={"data": items, "has_more": False})
+        after = request.url.params.get("after")
+        start = 0
+        if after:
+            start = next(i + 1 for i, row in enumerate(items) if row.get("id") == after)
+        page = items[start : start + int(request.url.params.get("limit", 1000))]
+        return httpx.Response(
+            200,
+            json={
+                "data": page,
+                "last_id": page[-1].get("id") if page else None,
+                "has_more": start + len(page) < len(items),
+            },
+        )
 
     async with httpx.AsyncClient(
         base_url="http://omnigent-server.invalid",
