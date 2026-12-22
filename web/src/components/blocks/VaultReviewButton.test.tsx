@@ -24,8 +24,49 @@ const request = {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.useRealTimers();
   fetchRequest.mockReset();
+});
+
+it("keeps checking a running chat in the background without allowing a hidden decision", async () => {
+  vi.useFakeTimers();
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  fetchRequest.mockImplementation(async () => Response.json({ requests: [request] }));
+  render(<VaultRequests sessionId="chat" working />);
+  await act(() => vi.advanceTimersByTimeAsync(5000));
+  expect(fetchRequest.mock.calls.length).toBeGreaterThan(1);
+  fireEvent.click(screen.getByRole("button", { name: "Allow once" }));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(fetchRequest.mock.calls.some(([, init]) => init.method === "POST")).toBe(false);
+  hidden.mockReturnValue(false);
+  fireEvent(document, new Event("visibilitychange"));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(screen.getByRole("button", { name: "Allow once" })).toBeEnabled();
+});
+
+it.each(["focus", "pageshow"])("rechecks an idle chat immediately on %s", async (event) => {
+  vi.useFakeTimers();
+  fetchRequest
+    .mockResolvedValueOnce(Response.json({ requests: [] }))
+    .mockResolvedValueOnce(Response.json({ requests: [request] }));
+  render(<VaultRequests sessionId="chat" working={false} />);
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  fireEvent(window, new Event(event));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(screen.getByRole("button", { name: "Allow once" })).toBeEnabled();
+});
+
+it("recovers from a stalled read and a temporarily unavailable chat without reloading", async () => {
+  vi.useFakeTimers();
+  fetchRequest
+    .mockReturnValueOnce(new Promise(() => {}))
+    .mockResolvedValueOnce(new Response(null, { status: 404 }))
+    .mockImplementation(async () => Response.json({ requests: [request] }));
+  render(<VaultRequests sessionId="chat" working />);
+  await act(() => vi.advanceTimersByTimeAsync(10000));
+  expect(fetchRequest.mock.calls[0][1].signal.aborted).toBe(true);
+  expect(screen.getByRole("button", { name: "Allow once" })).toBeEnabled();
 });
 
 it("polls until a running request appears even when no tool call renders", async () => {

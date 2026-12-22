@@ -30,34 +30,44 @@ function PendingReviews({ sessionId, working }: Props) {
 
   useEffect(() => {
     if (submitting) return;
-    const controller = new AbortController();
+    let active: AbortController | undefined;
     let timer: number;
-    let loading = false;
     async function refresh() {
-      if (loading || document.hidden) return;
       window.clearTimeout(timer);
-      loading = true;
+      active?.abort();
+      if (document.hidden && !working) return;
+      const controller = new AbortController();
+      active = controller;
+      // Replace a stalled read even if the transport never settles.
+      timer = window.setTimeout(() => {
+        setFailed(true);
+        void refresh();
+      }, 5000);
       try {
         const pending = await listVaultRequests(sessionId, controller.signal);
         if (controller.signal.aborted) return;
+        window.clearTimeout(timer);
         setFailed(false);
         setRequests(pending ?? []);
-        if (pending === null) return;
-        timer = window.setTimeout(refresh, working || pending.length ? 1500 : 5000);
+        if (pending === null && !working) return;
+        timer = window.setTimeout(refresh, working || pending?.length ? 1500 : 5000);
       } catch {
         if (controller.signal.aborted) return;
+        window.clearTimeout(timer);
         setFailed(true);
         timer = window.setTimeout(refresh, 5000);
-      } finally {
-        loading = false;
       }
     }
     void refresh();
     document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    window.addEventListener("pageshow", refresh);
     return () => {
-      controller.abort();
+      active?.abort();
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("pageshow", refresh);
     };
   }, [sessionId, working, submitting]);
 

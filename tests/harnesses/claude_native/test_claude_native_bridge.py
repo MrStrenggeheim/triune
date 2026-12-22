@@ -2406,6 +2406,48 @@ def test_scheduled_wake_not_marked_for_post_compaction_output(tmp_path: Path) ->
     assert result.current_response_id == "resp_prev_turn"
 
 
+@pytest.mark.parametrize("split_poll", [False, True])
+def test_native_task_completion_after_settlement_opens_unmarked_turn(
+    tmp_path: Path, split_poll: bool
+) -> None:
+    transcript = tmp_path / "session.jsonl"
+    notification = _transcript_line(
+        {
+            "type": "user",
+            "uuid": "background-result",
+            "origin": {"kind": "task-notification"},
+            "message": {"role": "user", "content": _TASK_COMPLETION},
+        }
+    )
+    answer = _transcript_line(_assistant_text_entry("next-turn", "Result received"))
+    transcript.write_text(notification + ("" if split_poll else answer), encoding="utf-8")
+    result = read_transcript_items_from_offset(
+        transcript,
+        0,
+        start_line=0,
+        agent_name="Claude",
+        current_response_id="settled",
+        settled_response_id="settled",
+    )
+    items = list(result.items)
+    if split_poll:
+        transcript.write_text(notification + answer, encoding="utf-8")
+        items.extend(
+            read_transcript_items_from_offset(
+                transcript,
+                result.byte_offset,
+                start_line=result.line_cursor,
+                agent_name="Claude",
+                current_response_id=result.current_response_id,
+                settled_response_id="settled",
+            ).items
+        )
+    completion, reply = items
+    assert completion.data["is_meta"] is True
+    assert reply.data["role"] == "assistant"
+    assert reply.response_id != "settled"
+
+
 def test_scheduled_wake_skips_tool_results_and_real_prompts(tmp_path: Path) -> None:
     """
     Only assistant output triggers the wake; other entries behave as before.

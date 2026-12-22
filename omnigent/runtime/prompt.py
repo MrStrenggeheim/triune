@@ -113,7 +113,10 @@ def native_connector_instructions(spec: AgentSpec | None) -> str | None:
         instructions.append(
             "To use a saved login or API key, look for sys_vault_request in the "
             "mcp__omnigent namespace, including deferred tools. Request the exact operation "
-            "once. The owner selects the item and approves in chat. The tool waits for the "
+            "once. For HTTP, include the non-secret JSON fields needed to answer the user "
+            'in operation.fields (e.g. ["authenticated"] for Postman Echo Basic Auth). '
+            "Omitting fields returns only the HTTP status. "
+            "The owner selects the item and approves in chat. The tool waits for the "
             "result. Never request an unlock, ask for secrets, or put credentials in a shell, "
             "prompt or tool arguments."
         )

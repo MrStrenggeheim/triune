@@ -9257,6 +9257,17 @@ def _transcript_items_from_entry(
             agent_name=agent_name,
             current_response_id=current_response_id,
         )
+        # A native task notification explains why Claude resumed after Stop.
+        # Keep the notification hidden and let the reply open its own turn.
+        origin = entry.get("origin")
+        if (
+            items
+            and response_id is not None
+            and response_id == settled_response_id
+            and isinstance(origin, dict)
+            and origin.get("kind") == "task-notification"
+        ):
+            response_id = None
         prompt_id, session_id = entry.get("promptId"), entry.get("sessionId")
         if isinstance(prompt_id, str) and isinstance(session_id, str):
             items = [

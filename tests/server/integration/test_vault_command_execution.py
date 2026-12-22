@@ -19,9 +19,18 @@ from tests.server.test_vault_commands import isolated_commands as isolated_comma
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", ["https_get", "git_ls_remote", "http"])
+@pytest.mark.parametrize(
+    ("kind", "auth", "fields"),
+    [
+        ("https_get", "bearer", ["count"]),
+        ("https_get", "basic", ["authenticated"]),
+        ("https_get", "basic", []),
+        ("git_ls_remote", "basic", []),
+        ("http", "bearer", ["count"]),
+    ],
+)
 async def test_native_approval_runs_once_without_returning_secrets(
-    env, isolated_commands, caplog, kind
+    env, isolated_commands, caplog, kind, auth, fields
 ):
     # Replace only the systemd boundary. Revalidate exactly what the worker would receive.
     async def dispatch(operation, token, *, username=None):
@@ -32,22 +41,14 @@ async def test_native_approval_runs_once_without_returning_secrets(
 
     env.run.side_effect = dispatch
     encoded = base64.b64encode(f"fixture:{_TOKEN}".encode()).decode()
+    isolated_commands["reply"]["authenticated"] = True
+    operation = {"kind": kind, "auth": auth, "target": _URL}
+    if fields:
+        operation["fields"] = fields
     if kind == "http":
-        operation = {
-            "kind": kind,
-            "method": "PATCH",
-            "target": _URL,
-            "fields": ["count"],
-            "body": {"fixed": True, "number": 42},
-        }
-    elif kind == "https_get":
-        operation = {"kind": kind, "auth": "bearer", "target": _URL, "fields": ["count"]}
-    else:
-        operation = {
-            "kind": kind,
-            "auth": "basic",
-            "target": "https://docs.example.test/owner/repo.git",
-        }
+        operation.update(method="PATCH", body={"fixed": True, "number": 42})
+    elif kind == "git_ls_remote":
+        operation["target"] = "https://docs.example.test/owner/repo.git"
 
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=env.app), base_url=env.http.base_url, headers=RUNNER
@@ -66,15 +67,22 @@ async def test_native_approval_runs_once_without_returning_secrets(
                 assert not task.done(), task.result()
                 await asyncio.sleep(0.05)
             (review,) = reviews
+            assert review["operation"]["fields"] == fields
             (item,) = review["items"]
             assert isolated_commands["received"] == []
             decision = await env.decide(review["id"], {"approved": True, "item_id": item["id"]})
             assert decision.status_code == 200
+            assert decision.json() == {"ok": True}
             output = await task
 
     if kind == "git_ls_remote":
         expected = {"status": 200, "branches": [{"name": "main", "sha": "a" * 40}]}
         received = ("/owner/repo.git/info/refs?service=git-upload-pack", "Basic " + encoded)
+    elif auth == "basic":
+        expected = {"status": 200}
+        if fields:
+            expected["fields"] = {"authenticated": True}
+        received = ("/summary", "Basic " + encoded)
     else:
         expected = {"status": 200, "fields": {"count": 5}}
         received = ("/summary", "Bearer " + _TOKEN)
