@@ -6657,10 +6657,31 @@ describe("Composer — queued-message flush gating", () => {
     useChatStore.setState({ queuedMessages: [] });
   });
 
-  // Regression (Polly review 3a): the level-triggered flush effect must NOT
-  // drain the queue while the session is unreachable — flushing would POST
-  // into a void, bypassing onSend's reconnect dialog. It must drain once
-  // reachable again.
+  it("drains an idle follow-up once the initial draft is released", () => {
+    const send = vi.fn().mockResolvedValue(undefined);
+    useChatStore.setState({
+      conversationId: "conv_test",
+      boundAgentId: "agent_xyz",
+      status: "idle",
+      sessionStatus: "idle",
+      workspaceSwitching: false,
+      pendingUserMessages: [
+        {
+          tempId: "pending-first",
+          content: [{ type: "input_text", text: "First" }],
+          initialDraft: { text: "First", files: [] },
+        },
+      ],
+      send,
+      queuedMessages: [{ queueId: "q_1", text: "Next", conversationId: "conv_test" }],
+    });
+    renderWithTooltips(<Composer {...composerProps()} />);
+    expect(send).not.toHaveBeenCalled();
+    act(() => useChatStore.setState({ pendingUserMessages: [] }));
+    expect(send).toHaveBeenCalledOnce();
+    expect(useChatStore.getState().queuedMessages).toHaveLength(0);
+  });
+
   it("holds the queue while unreachable, then flushes when reachable", async () => {
     const sendSpy = vi.fn().mockResolvedValue(undefined);
     useChatStore.setState({
@@ -6681,9 +6702,11 @@ describe("Composer — queued-message flush gating", () => {
 
     // Becomes reachable → the effect re-fires and drains the head.
     rerender(
-      <TooltipProvider>
-        <Composer {...composerProps({ unreachable: false })} />
-      </TooltipProvider>,
+      <MemoryRouter>
+        <TooltipProvider>
+          <Composer {...composerProps({ unreachable: false })} />
+        </TooltipProvider>
+      </MemoryRouter>,
     );
     await waitFor(() => expect(sendSpy).toHaveBeenCalledTimes(1));
     expect(sendSpy.mock.calls[0]!.slice(0, 2)).toEqual(["held", "agent_xyz"]);

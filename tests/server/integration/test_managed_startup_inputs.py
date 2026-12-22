@@ -567,6 +567,63 @@ async def test_cancelled_worker_leaves_unsent_input_for_restart(startup_env: _En
     assert env.conv_store.list_pending_inputs(session_id)[0].status == "in_progress"
 
 
+async def test_interrupt_losing_turn_during_runner_lookup_preserves_startup(
+    startup_env: _Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from omnigent.server.routes.sessions import _session_active_response_cache
+    from omnigent.server.session_orchestration import PEER_STOP_LABEL
+
+    env = startup_env
+    sid = await _create(env, name=CODEX_NATIVE_CODING_AGENT.agent_name)
+    saved = _bind(env, sid)
+    env.conv_store.set_runner_id(sid, uuid4().hex)
+
+    async def changed_turn(*args: Any, **kwargs: Any) -> Mock:
+        monkeypatch.setitem(_session_active_response_cache, sid, "codex_successor")
+        return Mock()
+
+    monkeypatch.setattr("omnigent.server.routes.sessions._get_runner_client", changed_turn)
+    response = await env.client.post(f"/v1/sessions/{sid}/events", json={"type": "interrupt"})
+    assert response.status_code == 409, response.text
+    assert [row.id for row in env.conv_store.list_pending_inputs(sid)] == [saved.id]
+    assert PEER_STOP_LABEL not in env.conv_store.get_conversation(sid).labels
+
+
+async def test_saved_user_after_child_wake_waits_for_idle(
+    startup_env: _Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from omnigent.server.routes.sessions import _session_status_cache
+
+    env = startup_env
+    sid = await _create(env, name=CODEX_NATIVE_CODING_AGENT.agent_name, initial_input=None)
+    env.conv_store.set_labels(
+        sid, {STARTUP_LABEL: "ready", "omnigent.codex_native.child_completion_wake": uuid4().hex}
+    )
+    startup = env.app.state.startup_inputs
+    saved = await startup.enqueue(
+        sid, SessionEventInput.model_validate(_INPUT), user_id=None, headers=Headers(), first=False
+    )
+    sent = []
+
+    async def dispatch(context, target, event):
+        if await context.claim(env.conv_store, target):
+            sent.append(event.data["stable_id"])
+        return {"pending_id": saved.id}
+
+    startup.dispatch = AsyncMock(side_effect=dispatch)
+    for status in ("running", "waiting"):
+        monkeypatch.setitem(_session_status_cache, sid, status)
+        await startup._deliver(env.app, sid, saved)
+        startup.dispatch.assert_not_awaited()
+    monkeypatch.setitem(_session_status_cache, sid, "idle")
+    parent = env.conv_store.get_conversation(sid)
+    await startup.resume_framework_head(env.app, parent, idle_edge=True)
+    await poll_until_async(lambda: not startup._deliveries, timeout_s=5)
+    await startup.resume_framework_head(env.app, parent, idle_edge=True)
+    startup.dispatch.assert_awaited_once()
+    assert sent == [saved.id]
+
+
 @pytest.mark.parametrize("control", ["interrupt", "stop_session"])
 async def test_stop_before_host_ready_cancels_all_saved_inputs(
     startup_env: _Env, control: str, monkeypatch: pytest.MonkeyPatch

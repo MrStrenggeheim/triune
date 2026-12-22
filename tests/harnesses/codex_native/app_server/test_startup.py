@@ -135,6 +135,61 @@ async def test_start_defaults_native_plan_tool_after_profile_without_overwriting
         await server.close()
 
 
+@pytest.mark.parametrize(
+    "version,base,profile,resume,expected",
+    [
+        ((0, 158, 0), None, None, False, None),
+        (None, None, None, False, None),
+        ((0, 159, 0), None, None, False, False),
+        ((0, 177, 4), None, None, True, False),
+        ((0, 177, 4), True, None, False, True),
+        ((0, 177, 4), False, True, False, True),
+        ((0, 177, 4), True, False, True, False),
+        ((0, 177, 4), True, None, True, True),
+    ],
+)
+async def test_start_defaults_steering_after_step(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    version: tuple[int, int, int] | None,
+    base: bool | None,
+    profile: bool | None,
+    resume: bool,
+    expected: bool | None,
+) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    private = tmp_path / "private"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    config = "[features]\nweb_search_request = false\n"
+    if base is not None:
+        config += f"instant_interrupt = {str(base).lower()}\n"
+    (source / "config.toml").write_text(config)
+    if resume:
+        private.mkdir()
+        (private / "config.toml").write_text(config)
+    if profile is not None:
+        (source / "custom.config.toml").write_text(
+            f"[features]\ninstant_interrupt = {str(profile).lower()}\n"
+        )
+    monkeypatch.setenv("CODEX_HOME", str(source))
+    _set_codex_version(monkeypatch, version)
+    _disable_codex_startup_rpc(monkeypatch)
+    server = _test_app_server(tmp_path, private, tmp_path / "bridge", workspace)
+    server.config_profile = "custom" if profile is not None else None
+    server.config_overrides = ["features.instant_interrupt=true"]
+    await server.start()
+    try:
+        features = tomlkit.parse((private / "config.toml").read_text()).unwrap()["features"]
+        assert features.get("instant_interrupt") is expected
+        assert features["web_search_request"] is False
+        assert server.config_overrides == ["features.instant_interrupt=true"]
+        assert (source / "config.toml").read_text() == config
+    finally:
+        await server.close()
+
+
 @dataclass
 class _RespawnHarness:
     """A start()-ready server whose spawn, readiness and teardown are mocked."""

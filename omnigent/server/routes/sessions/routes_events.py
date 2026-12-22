@@ -2481,9 +2481,8 @@ def register_events_routes(
                     "Refresh the active Codex turn before interrupting.",
                     code=ErrorCode.CONFLICT,
                 )
-        if body.type == _STOP_SESSION_TYPE or (
-            body.type == _INTERRUPT_TYPE and requested_id is None
-        ):
+
+        async def cancel_saved_inputs() -> None:
             from omnigent.server.session_orchestration import PEER_STOP_LABEL
 
             await asyncio.to_thread(
@@ -2494,6 +2493,9 @@ def register_events_routes(
                 await startup.cancel(
                     session_id, "interrupt" if body.type == _INTERRUPT_TYPE else "stop"
                 )
+
+        if body.type == _STOP_SESSION_TYPE:
+            await cancel_saved_inputs()
         stop_codex_side_chat = (
             body.type == _STOP_SESSION_TYPE
             and _is_codex_native_subagent(conv)
@@ -2572,10 +2574,7 @@ def register_events_routes(
             outcome = None
             if runner_client is not None:
                 if not codex_child and _session_active_response_cache.get(session_id) != active_id:
-                    # Unscoped Stop may already have cancelled startup inputs.
-                    if requested_id:
-                        raise DispatchRefused("The active turn changed.", code=ErrorCode.CONFLICT)
-                    raise OmnigentError("The active turn changed.", code=ErrorCode.CONFLICT)
+                    raise DispatchRefused("The active turn changed.", code=ErrorCode.CONFLICT)
                 outcome = await _forward_interrupt(
                     runner_client, target_session_id, interrupt_payload
                 )
@@ -2619,10 +2618,19 @@ def register_events_routes(
                     if (
                         latest is not None
                         and not latest.runner_id
-                        and latest.labels.get(STARTUP_LABEL) == "cancelled"
                         and not _session_active_response_cache.get(session_id)
                     ):
-                        return {"queued": False, "startup_cancelled": True}
+                        await cancel_saved_inputs()
+                        latest = await asyncio.to_thread(
+                            conversation_store.get_conversation, session_id
+                        )
+                        if (
+                            latest is not None
+                            and not latest.runner_id
+                            and latest.labels.get(STARTUP_LABEL) == "cancelled"
+                            and not _session_active_response_cache.get(session_id)
+                        ):
+                            return {"queued": False, "startup_cancelled": True}
                 if codex_child:
                     raise OmnigentError(
                         "Couldn't interrupt the side chat. Please try again.",
@@ -2632,6 +2640,13 @@ def register_events_routes(
                     "Runner did not confirm the interrupt. Check the active turn before retrying.",
                     code=ErrorCode.RUNNER_UNAVAILABLE,
                 )
+            # A rejected interrupt must leave saved inputs and peer delivery intact.
+            if (
+                body.type == _INTERRUPT_TYPE
+                and requested_id is None
+                and _session_active_response_cache.get(session_id) == active_id
+            ):
+                await cancel_saved_inputs()
             if not codex_child:
                 current_id = _session_active_response_cache.get(session_id)
                 same_turn = current_id == active_id

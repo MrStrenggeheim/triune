@@ -4420,23 +4420,35 @@ def test_populate_codex_home_config_partial_files(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "user_agent,direct_tools",
+    "user_agent,direct_tools,settings,steering_default",
     [
-        ("omnigent/0.141.0 (macOS 15.6.1)", False),
-        ("omnigent/0.142.0", True),
-        ("codex_cli_rs/0.154.0", True),
-        ("custom-client/0.154.0-alpha.1 (client/0.1)", True),
-        ("unknown (client/0.154.0)", False),
-        (None, False),
+        ("omnigent/0.141.0 (macOS 15.6.1)", False, None, None),
+        ("omnigent/0.142.0", True, None, None),
+        ("codex_cli_rs/0.154.0", True, None, None),
+        ("custom-client/0.154.0-alpha.1 (client/0.1)", True, None, None),
+        ("unknown (client/0.154.0)", False, None, None),
+        (None, False, None, None),
+        ("codex_cli_rs/0.158.0", True, None, None),
+        ("codex_cli_rs/0.159.0", True, {}, False),
+        ("codex_cli_rs/0.164.0", True, {"features": {"instant_interrupt": True}}, None),
+        ("codex_cli_rs/0.164.0", True, {"features": {"instant_interrupt": False}}, None),
+        (
+            "codex_cli_rs/0.164.0",
+            True,
+            {"profile": "dev", "profiles": {"dev": {"features": {"instant_interrupt": True}}}},
+            None,
+        ),
     ],
 )
-def test_app_server_negotiates_direct_tools_from_server_version(
+def test_app_server_negotiates_thread_defaults_from_server_version(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     user_agent: str | None,
     direct_tools: bool,
+    settings: dict[str, object] | None,
+    steering_default: bool | None,
 ) -> None:
-    """Only compatible servers receive the direct dynamic-tool setting."""
+    """Apply supported defaults without overriding user or profile steering choices."""
     monkeypatch.setattr(
         "omnigent.inner.codex_executor._codex_home_config_source_from_env",
         lambda: tmp_path / "empty-config",
@@ -4453,6 +4465,7 @@ def test_app_server_negotiates_direct_tools_from_server_version(
         session._request = AsyncMock(
             side_effect=[
                 {"result": {"userAgent": user_agent}},
+                *([{"result": {"config": settings}}] if settings is not None else []),
                 {"result": {"thread": {"id": "thread-1"}}},
                 {"result": {"turn": {"id": "turn-1"}}},
             ]
@@ -4483,7 +4496,15 @@ def test_app_server_negotiates_direct_tools_from_server_version(
                     sandbox="workspace-write",
                 ):
                     pass
-                config = session._request.await_args_list[1].args[1]["config"]
+                calls = session._request.await_args_list
+                if settings is not None:
+                    assert calls[1].args == (
+                        "config/read",
+                        {"includeLayers": False, "cwd": str(tmp_path)},
+                    )
+                assert calls[-2].args[0] == "thread/start"
+                config = calls[-2].args[1]["config"]
+                assert config.get("features.instant_interrupt") is steering_default
                 assert config["features.unified_exec"] is False
                 key = "features.code_mode.direct_only_tool_namespaces"
                 assert config.get(key) == (["functions"] if direct_tools else None)

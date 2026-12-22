@@ -100,7 +100,7 @@ and steers messages while the agent is busy.
 - `single-surface-controls`: both composers place workspace selection between machine and permissions inside the input card; context usage sits between model selection and Send, with no top workspace shelf.
 - `retained-status`: workspace and PR controls remain inside the composer; shell/agent/plan attention uses the original conditional shelf, while the goal control remains beside the model selector.
 
-- `empty-enter-steer`: the configured send key with an empty composer sends the next queued item immediately, preserving FIFO data and existing newline/permission behavior.
+- `empty-enter-steer` requests the first queued item when the composer is empty and the chat is idle or allows steering.
 - `selection-menu`: chat Reply and Ask in side chat share the file-preview selection-menu surface; file menus offer Add comment and Ask in chat.
 - `selected-queue-send`: sending one selected draft reserves its per-chat admission; an old idle edge cannot send remaining drafts.
 - Editing a queued draft restores its attachments and protects text or file references already in the composer.
@@ -240,9 +240,8 @@ and steers messages while the agent is busy.
 - `new-session-hotkey`: ⌘+Shift+O on macOS or Ctrl+Shift+O on Windows/Linux
   opens and focuses the new-session composer in browsers. Native shells retain
   ⌘/Ctrl+Alt+N. Embedded apps require focus inside the app.
-- `queue-and-steer`: messages sent while the agent is busy wait in a queue and
-  can be steered into the running turn. Side-chat composers queue and steer the
-  same way, with their own queue strip.
+- `queue-and-steer` follows the [follow-up policy](#queued-follow-ups-and-steering) for ordinary messages.
+  Side chats have their own queue strip.
 - `reopen-status`: reopening a chat with a retained busy turn checks live status
   without waiting for transcript history. Confirmed idle clears the busy gate,
   and a newer turn takes precedence over a delayed snapshot.
@@ -278,6 +277,33 @@ and steers messages while the agent is busy.
   Apply the choice with **Use workspace** or dismiss the dialog to keep the previous choice.
 - `mobile-labels`: on narrow screens labels collapse to icons without
   overlapping the stop button.
+
+### Queued follow-ups and steering
+
+**Settings → General → Composer → Always steer** is [off by default](../web/src/lib/alwaysSteerPreferences.ts) and saved on this device.
+This is the only preference for steering ordinary follow-ups.
+With it off, a busy ordinary chat shows “Send a follow-up (queued)” and adds the sent draft to the queue shelf.
+With it on and the queue empty, a direct send creates no shelf row.
+The [composer](../web/src/pages/ChatPage.tsx) gives an explicit native child capability precedence over this preference.
+
+| Action | Intended behavior during a running turn |
+| --- | --- |
+| Leave a draft queued | Wait for turn completion, then submit the first draft once if eligible. |
+| Always steer | Request steering when no earlier draft is waiting. Preserve existing FIFO order. |
+| Send queued message now | Prioritize the selected draft where steering is supported. Other drafts wait for completion. |
+| Stop (Interrupt) | Request cancellation of the active turn, including after steering. Keep unsent drafts. |
+
+**Steering policy.** A turn may contain several model steps.
+Where reliable, let the current step finish before applying a steer.
+Other steering-capable harnesses may steer immediately, which can cut off a reply.
+Harnesses without steering should use the [ordinary queue](../docs/session-continuity.md#queued-follow-ups).
+Explicit reordering changes priority, and failed batch sends return ahead of newer drafts in batch order.
+A draft awaiting manual retry blocks automatic delivery at the head.
+
+**Verified scope.** The isolated Codex test observed a complete streamed response before the selected follow-up reached the next step of the same turn.
+The [native launch defaults](../omnigent/harnesses/codex_native/launch_args.py) set `features.instant_interrupt` to `false` for newly launched Codex versions 0.159.0 and later when unset.
+Explicit settings, older or unidentified versions and already running processes can behave differently.
+The test does not establish steering timing or fallback behavior for other harnesses.
 
 ## How to get to it (user POV)
 
@@ -325,7 +351,7 @@ and steers messages while the agent is busy.
   namespaced suggestion. The vendor terminal owns its own completion menu.
 - Click the microphone button, or press ⌘/Ctrl+Alt+V, to dictate into the
   message box; press Enter to keep the text or Escape to discard it.
-- Send while the agent is working to queue a message, then steer it.
+- With Always steer off, send while an ordinary chat is busy to see its queue shelf.
 - Type `/n`, press Tab to complete `/new`, then Enter to open the new-session
   page in the same project. Selecting **/new** in Commands also opens it.
 
@@ -334,8 +360,7 @@ and steers messages while the agent is busy.
 - Choose **+ → Browser** to open a Browser soft tab, navigate to a page, enable
   Design mode, and click an element. Type an instruction in the floating popup
   and use Send or Enter.
-- Change Settings → Always steer to choose whether busy-session follow-ups
-  queue or send immediately. Existing queued messages retain FIFO ordering.
+- Find Always steer in Settings → General → Composer.
 
 **New-session composer** (landing page, or New session):
 
@@ -786,6 +811,13 @@ Tests under `tests/browser_ui/` stub every backend call and need no instance:
 - Empty-composer queue submission after reload with original attachment bytes: `tests/browser_ui/chat/test_queued_attachment_chips.py::test_queue_send_controls_preserve_restored_fifo_and_attachment`.
 - An accepted mid-turn message leaves the awaiting-agent section when its saved queue receipt arrives through heartbeat recovery, even if the consume event was missed: `tests/browser_ui/chat/test_queued_input_receipts.py::test_awaiting_agent_message_settles_after_heartbeat`.
 - Queue recovery, attachment restoration, deletion and ordered dispatch through a real reload: `tests/e2e_ui/chat/test_queued_message_reload.py::test_queued_messages_survive_reload_with_attachment_and_delete`; identity races, write ordering and unavailable storage: `web/src/lib/queuedMessagePersistence.test.ts`.
+
+### Follow-up checks
+
+- [Browser fallback](../tests/browser_ui/chat/test_final_answer_queue.py) queues during streaming with the capability absent and counts session event submissions after completion, steering and a workspace change.
+- [Client state](../web/src/store/finalAnswerQueue.test.ts) checks repeated completion signals, stale status and a newer turn overtaking a read.
+- [Server queue](../tests/server/integration/test_message_queue.py) exercises the queue API directly, including missed completion, selected steering and repeated idle events.
+- [Native steering](../tests/e2e/test_codex_native_steer_interrupt_e2e.py) checks the full streamed answer precedes the follow-up in the next model request, then targets Stop at the same turn.
 
 ### Integration7 persistence and queued-input candidate
 

@@ -2771,6 +2771,7 @@ async def test_native_child_completion_coalesces_replays_and_yields_to_new_user_
     [pending] = store.list_pending_inputs(parent.id)
     assert pending.created_by is None and not pending.data.user_authored
     assert pending.data.communication.kind == "system"
+    assert not await startup.accepts(store.get_conversation(parent.id), auth_app)
     refs = pending.data.communication.child_results
     assert refs is not None
     results = {
@@ -2827,6 +2828,7 @@ async def test_native_child_completion_coalesces_replays_and_yields_to_new_user_
     assert (await finish(children[0], "one", replay=True)).status_code == 202
     assert _session_status_cache[children[0].id] == "running"
     assert store.list_pending_inputs(parent.id)[0].status == "incomplete"
+    assert not await startup.accepts(store.get_conversation(parent.id), auth_app)
     assert len(submitted) == 1
 
     # A sibling finishes after the first wake was claimed, before its native echo.

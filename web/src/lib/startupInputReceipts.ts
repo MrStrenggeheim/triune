@@ -8,6 +8,8 @@ import { mergePlacedPendingBubbles, type Bubble } from "./renderItems";
 import type { PendingUserMessage } from "@/store/chatStore";
 
 export interface StartupInputReceipt {
+  communication?: { kind: "system" };
+  user_authored?: false;
   item_id: string;
   position: number;
   created_at: number;
@@ -36,7 +38,11 @@ export async function fetchStartupInputReceipts(
   before: number | undefined,
   signal: AbortSignal,
 ) {
-  const params = new URLSearchParams({ limit: "100", include_peer_failures: "true" });
+  const params = new URLSearchParams({
+    limit: "100",
+    include_peer_failures: "true",
+    include_system_receipts: "true",
+  });
   if (before !== undefined) params.set("before_position", String(before));
   const response = await authenticatedFetch(
     `/v1/sessions/${encodeURIComponent(id)}/startup-input-receipts?${params}`,
@@ -80,7 +86,13 @@ export function mergeStartupInputReceipts(
     }
     return !ids.some((id) => id && byId.has(id));
   });
-  const retained: Bubble[] = Array.from(byId.values(), (receipt) => ({
+  // Cancelled system wakes retire their pending previews but have no recoverable draft.
+  const recoverable = [...byId.values()].filter(
+    (receipt) =>
+      receipt.state === "failed_before_submission" ||
+      (receipt.communication?.kind !== "system" && receipt.user_authored !== false),
+  );
+  const retained: Bubble[] = recoverable.map((receipt) => ({
     kind: "user",
     itemId: receipt.item_id,
     content: receipt.content,

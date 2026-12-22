@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from starlette.datastructures import Headers
 
 from omnigent.db.db_models import current_workspace_id, workspace_scope
-from omnigent.entities.conversation import Conversation
+from omnigent.entities.conversation import Conversation, ConversationItem, MessageData
 from omnigent.errors import OmnigentError
 from omnigent.release_admission import defer_during_update
 from omnigent.runtime import pending_elicitations, session_stream
@@ -118,26 +118,53 @@ class DurableMessageQueue:
 
         await asyncio.to_thread(self.store.mutate, session_id, "enqueue", accept)
         self.watch(app, session_id)
-        turn = _session_active_response_cache.get(session_id)
-        if (
-            turn
-            and turn.startswith("codex_")
-            and turn != "codex_native"
-            and conv.runner_id
-            and conv.kind == "default"
-            and _session_status_cache.get(session_id) == "running"
-            and await self._check_native_completion(app, conv, turn)
-        ):
-            return
+        if _session_active_response_cache.get(session_id):
+            state = await asyncio.to_thread(self.store.read, session_id)
+            await self._check_native_completion(app, conv, state)
         await self.recover(app, session_id)
 
-    async def _check_native_completion(self, app: Any, conv: Conversation, turn: str) -> bool:
-        """Check the latest native turn once on enqueue if its terminal edge was lost."""
+    async def _check_native_completion(
+        self, app: Any, conv: Conversation, state: dict[str, Any]
+    ) -> bool:
+        """Recover only a confirmed completion for the durable queue's current turn."""
         from omnigent.server.routes._sessions.common import (
             _session_active_response_cache,
             _session_status_cache,
         )
-        from omnigent.server.routes._sessions.helpers import _get_runner_client, _publish_status
+        from omnigent.server.routes._sessions.helpers import (
+            _get_runner_client,
+            _publish_status,
+            _session_turn_retry,
+        )
+        from omnigent.server.routes._sessions.orchestration import _is_codex_turn_response
+
+        turn = state.get("turn")
+        if not _is_codex_turn_response(turn) or not conv.runner_id or conv.kind != "default":
+            return False
+        key = (current_workspace_id(), conv.id)
+        active = _session_active_response_cache.get(conv.id)
+
+        def eligible(row: dict[str, Any]) -> bool:
+            return bool(
+                not self._closing
+                and key not in self._status_generations
+                and row.get("turn") == turn
+                and row["messages"]
+                and not row["messages"][0].get("error")
+                and not row.get("ended")
+                and not row.get("ready")
+                and not row.get("inflight")
+                and not row.get("selected_turn")
+                and not row.get("control_turn")
+                and active in (None, turn)
+                and _session_active_response_cache.get(conv.id) == active
+                and _session_status_cache.get(conv.id, conv.live_status)
+                in (None, "running", "idle")
+                and _session_turn_retry(conv.id) is None
+            )
+
+        if not eligible(state) or self.has_blocking_elicitation(conv):
+            return False
 
         try:
             async with asyncio.timeout(2):
@@ -169,14 +196,71 @@ class DurableMessageQueue:
         if (
             latest is None
             or latest.runner_id != conv.runner_id
-            or _session_active_response_cache.get(conv.id) != turn
-            or _session_status_cache.get(conv.id) != "running"
             or self.has_blocking_elicitation(latest)
+            or _session_status_cache.get(conv.id, latest.live_status) in ("waiting", "failed")
         ):
             return False
-        _publish_status(conv.id, "idle", response_id=turn)
-        await self.status(app, conv.id, "idle", turn)
-        return True
+
+        def complete(row: dict[str, Any], _: Session) -> bool:
+            if not eligible(row):
+                return False
+            row["ended"] = row["ready"] = True
+            return True
+
+        applied = await asyncio.to_thread(
+            self.store.mutate, conv.id, "native_completion", complete, create=False
+        )
+        if applied and active == turn and eligible(state):
+            _publish_status(conv.id, "idle", response_id=turn)
+        return bool(applied)
+
+    def _replacement_receipt(self, session_id: str, stable: str) -> ConversationItem | None:
+        """Native mirrors can replace the pending row under a different item and turn ID."""
+        after = None
+        while True:
+            page = self.startup.conversations.list_items(
+                session_id, type="message", order="desc", after=after
+            )
+            for row in page.data:
+                data = row.data
+                if (
+                    isinstance(data, MessageData)
+                    and data.role == "user"
+                    and stable in (data.input_stable_id, data.settled_input_id)
+                ):
+                    return row
+            if not page.has_more or not page.last_id:
+                return None
+            after = page.last_id
+
+    async def _settle_receipt(
+        self, session_id: str, state: dict[str, Any]
+    ) -> tuple[dict[str, Any], ConversationItem | None]:
+        from omnigent.server.routes._sessions.orchestration import _is_codex_turn_response
+
+        stable = state.get("inflight")
+        if not stable:
+            return state, None
+        item = await asyncio.to_thread(self.startup.conversations.get_item, session_id, stable)
+        if item is None:
+            item = await asyncio.to_thread(self._replacement_receipt, session_id, stable)
+        if item is None or item.response_id in (
+            PENDING_INPUT_RESPONSE_ID,
+            RETAINED_STARTUP_RESPONSE_ID,
+        ):
+            return state, item
+        turn = item.response_id
+
+        def settle(row: dict[str, Any], _: Session) -> None:
+            if row["inflight"] == stable:
+                row["messages"] = [m for m in row["messages"] if m["stableId"] != stable]
+                row["inflight"] = None
+                # Only a same-turn Codex receipt proves the selected input steered this turn.
+                if _is_codex_turn_response(turn) and turn == row.get("selected_turn"):
+                    row.pop("selected_turn", None)
+
+        await asyncio.to_thread(self.store.mutate, session_id, "receipt", settle)
+        return await asyncio.to_thread(self.store.read, session_id), None
 
     async def status(
         self,
@@ -239,6 +323,10 @@ class DurableMessageQueue:
             return True
 
         try:
+            if status in ("idle", "failed") and response_id and response_id.startswith("codex_"):
+                state = await asyncio.to_thread(self.store.read, session_id)
+                if state.get("selected_turn") == response_id:
+                    await self._settle_receipt(session_id, state)
             applied = await asyncio.to_thread(
                 self.store.mutate, session_id, "turn_status", observe, create=False
             )
@@ -255,7 +343,9 @@ class DurableMessageQueue:
 
         async def observe() -> None:
             try:
-                async for event in session_stream.subscribe(session_id, internal=True):
+                async for event in session_stream.subscribe(
+                    session_id, internal=True, heartbeat_interval_s=15
+                ):
                     kind = event.get("type")
                     if not isinstance(kind, str):
                         continue
@@ -268,11 +358,24 @@ class DurableMessageQueue:
                         "response.completed",
                         "response.failed",
                         "session.status",
+                        "session.heartbeat",
                     }:
                         continue
                     state = await asyncio.to_thread(self.store.read, session_id)
                     if not state["messages"] and not state.get("control_turn"):
                         return
+                    if kind == "session.heartbeat":
+                        if not (state.get("turn") or "").startswith("codex_"):
+                            continue
+                        state, _ = await self._settle_receipt(session_id, state)
+                        if not state["messages"] and not state.get("control_turn"):
+                            return
+                        conv = await asyncio.to_thread(
+                            self.startup.conversations.get_conversation, session_id
+                        )
+                        if conv and await self._check_native_completion(app, conv, state):
+                            await self.recover(app, session_id)
+                        continue
                     if compaction:
                         await self.compaction_status(app, session_id, kind.rsplit(".", 1)[-1])
                         state = await asyncio.to_thread(self.store.read, session_id)
@@ -366,31 +469,18 @@ class DurableMessageQueue:
             await self.retire_if_empty(app, session_id)
             return
         self.watch(app, session_id)
+        state, pending = await self._settle_receipt(session_id, state)
         inflight = state.get("inflight")
-        if inflight:
-            item = await asyncio.to_thread(
-                self.startup.conversations.get_item, session_id, inflight
-            )
-            if item is not None and item.response_id == RETAINED_STARTUP_RESPONSE_ID:
+        if inflight and pending is not None:
+            if pending.response_id == RETAINED_STARTUP_RESPONSE_ID:
                 await self.hold(
                     session_id,
                     inflight,
                     "Startup stopped. Restore the saved input to send it again.",
                 )
                 return
-            if item is not None and item.response_id != PENDING_INPUT_RESPONSE_ID:
-
-                def consumed(state: dict[str, Any], _: Any) -> None:
-                    if state["inflight"] == inflight:
-                        state["messages"] = [
-                            m for m in state["messages"] if m["stableId"] != inflight
-                        ]
-                        state["inflight"] = None
-
-                await asyncio.to_thread(self.store.mutate, session_id, "receipt", consumed)
-                state = await asyncio.to_thread(self.store.read, session_id)
-            elif item is not None and item.status in {"incomplete", "failed"}:
-                if item.status == "failed":
+            if pending.status in {"incomplete", "failed"}:
+                if pending.status == "failed":
                     await self.hold(
                         session_id, inflight, "Delivery failed. Review and retry this message."
                     )
@@ -414,7 +504,7 @@ class DurableMessageQueue:
 
         def claim(state: dict[str, Any], _: Any) -> bool:
             if state.get("inflight"):
-                return state["inflight"] == message["stableId"]
+                return state["inflight"] == inflight == message["stableId"]
             if (
                 not state.get("ready")
                 or not state["messages"]
@@ -437,6 +527,10 @@ class DurableMessageQueue:
             item = await asyncio.to_thread(
                 self.startup.conversations.get_item, session_id, message["stableId"]
             )
+            if item is None and pending is not None:
+                # The pending row disappeared during preflight. Reconcile its native echo.
+                await self.recover(app, session_id)
+                return
             if item is None:
                 try:
                     item = await self.startup.enqueue(
@@ -547,8 +641,11 @@ class QueuedStartupInputs(ManagedStartupInputs):
                 return None
         if queued and queued.get("command") == "compact":
             return await self._deliver_compact(app, session_id, item, queued)
-        result = await super()._deliver(app, session_id, item)
-        if queued:
+        result = await self._deliver_input(
+            app, session_id, item, selected=bool(queued and state.get("selected_turn"))
+        )
+        # A deferred head waits for the next lifecycle event or host sweep.
+        if queued and result is not None:
             await self.message_queue.recover(app, session_id)
         return result
 

@@ -1,4 +1,4 @@
-"""Stop after a native steer, then deliver a stale Stop during the next turn."""
+"""Finish streaming before steering, then exercise targeted and stale Stop."""
 
 import asyncio
 import json
@@ -27,9 +27,12 @@ def test_stop_after_native_steer(
 ) -> None:
     client, workspace, runner_id, provider = codex_wake_rig
     base = str(client.base_url).rstrip("/")
+    answer = "Streaming " + "more words " * 20 + "ORIGINAL_FINAL_MARKER"
+    follow_up = "continue-after-step"
     configure_mock_llm(
         provider,
         [
+            {"stream": True, "chunk_delay": 0.1, "text": answer},
             {"block": True, "text": "never finish"},
             {"block": True, "text": "successor finished"},
         ],
@@ -63,9 +66,31 @@ def test_stop_after_native_steer(
         assert receipt["response_id"] == target
         return receipt["interrupt_outcome"]
 
-    send_user_text(client, session_id=session_id, text="begin-first")
-    poll_until(lambda: received("begin-first"), timeout_s=45)
-    first = snapshot()["active_response_id"]
+    with client.stream("GET", f"{url}/stream", timeout=60) as stream:
+        stream.raise_for_status()
+        lines = stream.iter_lines()
+        assert any(line.startswith("event:") for line in lines)
+        send_user_text(client, session_id=session_id, text="begin-first")
+        assert any(line.strip() == "event: response.output_text.delta" for line in lines)
+        first = snapshot()["active_response_id"]
+        send_user_text(client, session_id=session_id, text=follow_up)
+    poll_until(lambda: received(follow_up))
+    steps = [
+        req["input"]
+        for req in get_mock_requests(provider, key=_PARENT_MODEL)
+        if req.get("tools") and "begin-first" in json.dumps(req["input"])
+    ]
+    assert len(steps) == 2
+    # Codex must finish this model step before consuming the pending input.
+    messages = [
+        (item.get("role"), part.get("text"))
+        for item in steps[1]
+        if item.get("type") == "message"
+        for part in item["content"]
+    ]
+    assert messages.count(("user", follow_up)) == 1
+    assert ("assistant", answer) in messages[: messages.index(("user", follow_up))]
+    poll_until(lambda: answer in json.dumps(snapshot()["items"]))
     bridge = workspace.parent / "home/.omnigent/codex-native"
     state = read_bridge_state(next(bridge.glob("*/state.json")).parent)
     assert state and first == f"codex_{state.active_turn_id}"
@@ -88,14 +113,14 @@ def test_stop_after_native_steer(
     def steer_count() -> int:
         return sum(path.read_text().count(accepted) for path in logs.glob("*.log"))
 
-    for expected in (1, 2):
+    for expected in (2, 3):
         send_user_text(client, session_id=session_id, text="steer-first")
         poll_until(lambda expected=expected: steer_count() == expected)
         assert snapshot()["active_response_id"] == first
     assert stop(first, lose_ack=True) == "interrupted"
     interrupted = asyncio.run(latest())
     assert interrupted["status"] == "interrupted" and first == f"codex_{interrupted['id']}"
-    assert steer_count() == 2
+    assert steer_count() == 3
     release_mock_gate(provider)
     send_user_text(client, session_id=session_id, text="begin-successor")
     poll_until(lambda: received("begin-successor"))

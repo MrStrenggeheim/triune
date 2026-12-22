@@ -18,7 +18,7 @@ Keep authorization, committed history, runner selection and delivery decisions o
 | Send | Allocate a fresh `data.stable_id` per intention, even for equal text, and reuse it as `Idempotency-Key` on retry. |
 | Reconcile | Match saved `input_stable_id` to the send independently of the saved item ID and queue identity. |
 | Lost acknowledgement | An unknown outcome blocks automatic resubmission. |
-| Follow-up | A final answer can precede more work. Recheck the same turn before releasing queued input. |
+| Follow-up | Recheck the current turn when a final answer arrives without a matching completion signal. |
 | Host switch | Keep the observed host with each pending input. Recheck the binding before retrying on another host. |
 | Branch | Capture a committed parent item or completed response and use child-local item IDs after copying. |
 | Empty branch | Use `empty_history: true` for a known empty prefix and wait when the boundary is unknown. |
@@ -28,6 +28,33 @@ Successful recovery and history reduction produce no banner, confirmation, chat 
 Keep internal references in working context only.
 Preserve the committed transcript and unsent input.
 Surface an error only for a real blocker.
+
+## Queued follow-ups
+
+The web client uses the server queue only when `GET /v1/info` explicitly returns `durable_message_queue: true`.
+In release `415e30c12` and preview `4f2d5b551`, [ServerInfoResponse](../omnigent/server/app.py) omits this field.
+The [composer](../web/src/store/chatStore.ts) therefore holds drafts locally and submits them through the session’s `/events` endpoint.
+Automatic dispatch requires a running client.
+
+| Signal | Client action |
+| --- | --- |
+| Final text appears | Keep waiting while the turn is running. |
+| Status readings disagree | Recheck the session and ignore an older result if a newer turn starts. |
+| Turn ends and the chat is ready | If the first draft is eligible, remove it before submitting it once. |
+| The head needs a retry or a host check | Keep the queue in order and wait for resolution. |
+| Input accepted | Match the saved input receipt separately from turn completion. |
+
+Removing the draft first prevents repeated completion signals from triggering another request for it.
+
+The [follow-up decision](../.holz/records/composer-queued-follow-up.json) keeps automatic dispatch in FIFO order within each chat.
+Always steer cannot skip an existing queue.
+Explicit reordering or sending a selected draft changes priority.
+The client restores failed batch sends in their original order ahead of newer drafts.
+An entry marked for manual retry blocks automatic dispatch at the head.
+
+Steering and Stop are separate requests.
+The intended steering policy prefers delivery after the current model step where reliable, permits immediate steering elsewhere on capable harnesses and uses the ordinary queue when steering is unavailable.
+See [composer controls and verification](../feature-map/composer.md#queued-follow-ups-and-steering) for the limits of the evidence.
 
 ## Current coverage
 

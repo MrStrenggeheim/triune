@@ -2893,6 +2893,7 @@ class _CodexAppServerSession:
         # tool-call responses don't interleave bytes on the pipe.
         self._stdin_lock = asyncio.Lock()
         self._supports_direct_tool_namespaces = False
+        self._supports_instant_interrupt = False
 
     async def start(self) -> None:
         """Start signer and worker transactionally."""
@@ -3141,13 +3142,10 @@ class _CodexAppServerSession:
                 if isinstance(user_agent, str)
                 else None
             )
-            self._supports_direct_tool_namespaces = version is not None and tuple(
-                int(part) for part in version.groups()
-            ) >= (0, 142, 0)
-            self._observe_first_429_backoff = bool(
-                version is not None
-                and tuple(int(part) for part in version.groups()) == FIRST_429_CODEX_VERSION
-            )
+            server_version = tuple(map(int, version.groups())) if version else ()
+            self._supports_direct_tool_namespaces = server_version >= (0, 142, 0)
+            self._supports_instant_interrupt = server_version >= (0, 159, 0)
+            self._observe_first_429_backoff = server_version == FIRST_429_CODEX_VERSION
             self._containment_confirmed = self._worker_launch.sandboxed
             self._started = True
             if router_bridge_dir is not None:
@@ -3681,17 +3679,27 @@ class _CodexAppServerSession:
                 params["modelProvider"] = self._thread_model_provider
             if system_prompt:
                 params["developerInstructions"] = system_prompt
+            thread_config: CodexParams = {}
+            if self._supports_instant_interrupt:
+                # Let turn/steer finish the current model step unless explicitly configured.
+                response = await self._request("config/read", {"includeLayers": False, "cwd": cwd})
+                config = response["result"]["config"]
+                profile = config.get("profiles", {}).get(config.get("profile"), {})
+                if all(
+                    "instant_interrupt" not in layer.get("features", {})
+                    for layer in (config, profile)
+                ):
+                    thread_config["features.instant_interrupt"] = False
             if tools:
                 params["dynamicTools"] = _dynamic_tool_specs(tools)
-                tool_config: CodexParams = {
-                    "features.unified_exec": False,
-                }
+                thread_config["features.unified_exec"] = False
                 if self._supports_direct_tool_namespaces:
                     # Code Mode flattens dynamic image results into strings.
-                    tool_config["features.code_mode.direct_only_tool_namespaces"] = ["functions"]
+                    thread_config["features.code_mode.direct_only_tool_namespaces"] = ["functions"]
                 if self._disable_native_tools:
-                    tool_config["features.shell_tool"] = False
-                params["config"] = tool_config
+                    thread_config["features.shell_tool"] = False
+            if thread_config:
+                params["config"] = thread_config
             response = await self._request("thread/start", params)
             thread = response.get("result", {}).get("thread", {})
             raw_thread_id = thread.get("id")

@@ -2121,6 +2121,7 @@ export function serverOwnsMessageQueue(): boolean {
 let waitForQueueSnapshot: () => Promise<void> = () => Promise.resolve();
 const queueOperations = new Map<string, Promise<void>>();
 const queueRefreshes = new Map<string, Promise<void>>();
+const pendingQueueRefreshes = new Set<string>();
 
 async function queueRequest(
   conversationId: string,
@@ -2147,30 +2148,32 @@ async function queueRequest(
 
 function applyServerQueue(conversationId: string, messages: QueuedMessage[]): void {
   const current = useChatStore.getState().queuedMessages;
-  const prior = new Map(
-    current.filter((m) => m.conversationId === conversationId).map((m) => [m.stableId, m]),
-  );
+  const own = current.filter((m) => m.conversationId === conversationId);
+  const prior = new Map(own.map((m) => [m.stableId, m]));
   const ids = new Set(messages.map((m) => m.stableId));
-  const pending = current.filter(
-    (m) =>
-      m.conversationId === conversationId && m.serverState !== "accepted" && !ids.has(m.stableId),
-  );
+  const pending = own.filter((m) => m.serverState !== "accepted" && !ids.has(m.stableId));
   const next: QueuedMessage[] = [
-    ...current.filter((m) => m.conversationId !== conversationId),
     ...messages.map((m) => ({
       ...m,
       ...(prior.get(m.stableId)?.files ? { files: prior.get(m.stableId)!.files } : {}),
     })),
     ...pending,
   ];
-  if (JSON.stringify(next) !== JSON.stringify(current))
-    useChatStore.setState({ queuedMessages: next });
+  // An unchanged read must not rotate queues and trigger another refresh in every chat.
+  if (JSON.stringify(next) !== JSON.stringify(own))
+    useChatStore.setState({
+      queuedMessages: [...current.filter((m) => m.conversationId !== conversationId), ...next],
+    });
 }
 
 async function refreshServerQueue(conversationId: string): Promise<void> {
   if (!serverOwnsMessageQueue() || isTempConvId(conversationId)) return;
   const existing = queueRefreshes.get(conversationId);
-  if (existing) return existing;
+  if (existing) {
+    // An idle read can predate input consumption. Coalesce later signals into one fresh read.
+    pendingQueueRefreshes.add(conversationId);
+    return existing;
+  }
   const owner = draftPersistenceScope();
   const operation = queueRequest(conversationId)
     .then((messages) => {
@@ -2183,6 +2186,9 @@ async function refreshServerQueue(conversationId: string): Promise<void> {
     })
     .finally(() => {
       queueRefreshes.delete(conversationId);
+      return pendingQueueRefreshes.delete(conversationId)
+        ? refreshServerQueue(conversationId)
+        : undefined;
     });
   queueRefreshes.set(conversationId, operation);
   return operation;
@@ -2577,7 +2583,16 @@ const createChatState = (get: () => ChatState): ChatState => ({
     if (target === null) return;
     const { conversationId, boundAgentId, sessionHarness, startupPending } = target.state;
     if (conversationId === null) return;
-    if (startupPending && boundAgentId && !isCompactControl(sessionHarness, text, files)) {
+    // Child wakes also populate startup inputs. Only the initial launch bypasses the shelf.
+    if (
+      startupPending &&
+      boundAgentId &&
+      !target.state.activeResponse &&
+      !target.state.queuedMessages.some((message) => message.conversationId === conversationId) &&
+      !target.state.blocks.some((block) => block.type === "text_done") &&
+      !queryClient?.getQueryData<Session>(["session", conversationId])?.activeResponseId &&
+      !isCompactControl(sessionHarness, text, files)
+    ) {
       void get().send(text, boundAgentId, files, {
         replyDraft,
         pinnedConversationId: conversationId,
@@ -2943,7 +2958,9 @@ const createChatState = (get: () => ChatState): ChatState => ({
     }
     const snapshot = queryClient?.getQueryData<Session>(["session", s.conversationId]);
     // A cold projection can still be idle after the session read confirms a running turn.
-    if (s.sessionStatus === "idle" && s.activeResponse === null && snapshot?.status === "running") {
+    if (queueBlockedBySnapshot(s, snapshot)) {
+      if (s.queuedMessages.some((m) => m.conversationId === s.conversationId))
+        scheduleTurnStatusCheck(s.conversationId);
       return;
     }
     if (s.status === "streaming") {
@@ -2965,7 +2982,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
     // so an undrained message from another conversation can sit at index 0; a
     // head-only guard would let it block this conversation's messages forever.
     const head = s.queuedMessages.find((m) => m.conversationId === s.conversationId);
-    if (head === undefined || head.requiresRetry || head.waitingForHost) return;
+    if (head === undefined || head.serverState || head.requiresRetry || head.waitingForHost) return;
     if (queueContextChanged(head, snapshot)) {
       holdQueueForWorkspace(head);
       return;
@@ -3052,7 +3069,8 @@ const createChatState = (get: () => ChatState): ChatState => ({
       const cooldownUntil = backgroundFlushCooldownUntil.get(conversationId);
       if (cooldownUntil !== undefined && cooldownUntil > now) continue;
       const head = get().queuedMessages.find((m) => m.conversationId === conversationId);
-      if (head === undefined || head.requiresRetry || head.waitingForHost) continue;
+      if (head === undefined || head.serverState || head.requiresRetry || head.waitingForHost)
+        continue;
       if (queueContextChanged(head, contextById.get(conversationId))) {
         holdQueueForWorkspace(head);
         continue;
@@ -5655,7 +5673,9 @@ function sessionStartupPending(session: Session): boolean {
     session.labels?.["omnigent.startup"] === "pending" ||
     (session.labels?.["omnigent.startup"] === "ready" &&
       (session.pendingInputs ?? []).some(
-        (input) => input.communication?.delivery_state !== "failed",
+        (input) =>
+          input.communication?.kind !== "system" &&
+          input.communication?.delivery_state !== "failed",
       ))
   );
 }
@@ -6746,6 +6766,16 @@ async function reconcileLaunchStatus(id: string, set: Setter, get: Getter): Prom
   set((s) => (s.sandboxStatus === before ? launchSnapshotPatch(session, s) : {}));
 }
 
+export function queueBlockedBySnapshot(state: ConversationState, snapshot?: Session): boolean {
+  return (
+    state.sessionStatus === "idle" &&
+    snapshot?.status === "running" &&
+    (!state.activeResponse ||
+      (!!snapshot.activeResponseId &&
+        snapshot.activeResponseId !== state.activeResponse.responseId))
+  );
+}
+
 function hasRetainedBusyTurn(state: ConversationState): boolean {
   return (
     state.sessionStatus === "running" ||
@@ -6787,8 +6817,13 @@ function scheduleTurnStatusCheck(id: string): void {
     if (
       turnStatusChecks.get(controller) !== job ||
       state.abortController !== controller ||
-      state.activeResponse?.responseId !== responseId ||
-      !hasRetainedBusyTurn(state)
+      state.activeResponse?.responseId !== responseId
+    )
+      return;
+    if (
+      !hasRetainedBusyTurn(state) &&
+      (!useChatStore.getState().queuedMessages.some((m) => m.conversationId === id) ||
+        !queueBlockedBySnapshot(state, queryClient?.getQueryData<Session>(["session", id])))
     )
       return;
     void reconcileActiveSessionStatus(id, controller, entrySetter(entry), entryGetter(entry));
@@ -6877,11 +6912,16 @@ async function reconcileActiveSessionStatus(
   const turnEnded =
     session.status === "idle" || session.status === "waiting" || session.status === "failed";
   // A launch or incomplete snapshot cannot release a busy conversation.
-  if (current.sessionStatus === "running" && session.status !== "running" && !turnEnded) return;
+  if (
+    (current.sessionStatus === "running" || queueBlockedBySnapshot(current, cachedSession)) &&
+    session.status !== "running" &&
+    !turnEnded
+  )
+    return;
   // An unscoped running event can leave the cold queue gate holding an old
   // running snapshot even after the store settles. Preserve newer cache writes.
   if (
-    !current.activeResponse &&
+    (!current.activeResponse || queueBlockedBySnapshot(current, cachedSession)) &&
     cachedSession?.status === "running" &&
     turnEnded &&
     queryClient.getQueryData(["session", id]) === cachedSession
@@ -8342,7 +8382,16 @@ function recycleStreamIfStale(): void {
 if (typeof document !== "undefined") {
   document.addEventListener("visibilitychange", () => {
     presenceIdle.handleVisibilityChange(document.hidden);
-    if (!document.hidden) recycleStreamIfStale();
+    if (!document.hidden) {
+      recycleStreamIfStale();
+      const { conversationId, queuedMessages } = useChatStore.getState();
+      if (
+        conversationId &&
+        serverOwnsMessageQueue() &&
+        queuedMessages.some((message) => message.conversationId === conversationId)
+      )
+        void refreshServerQueue(conversationId);
+    }
   });
 }
 if (typeof window !== "undefined") {

@@ -140,12 +140,15 @@ async def test_enqueue_observes_turn_change_before_insert(queue_env, monkeypatch
         await runner.aclose()
 
 
-@pytest.mark.parametrize("reported", ["completed", "inProgress", "failed", "unknown", "newer"])
+@pytest.mark.parametrize(
+    "reported", ["completed", "inProgress", "failed", "unknown", "newer", "retry", "approval"]
+)
 async def test_queue_rechecks_only_matching_completed_native_turn(
     queue_env, monkeypatch, reported
 ):
     from omnigent._wrapper_labels import CODEX_NATIVE_WRAPPER_VALUE, WRAPPER_LABEL_KEY
     from omnigent.server.routes._sessions.common import _session_active_response_cache
+    from omnigent.server.routes._sessions.helpers import _publish_turn_retry
 
     env = queue_env
     session_id = await session(env)
@@ -158,6 +161,12 @@ async def test_queue_rechecks_only_matching_completed_native_turn(
         data = {"response_id": "codex_current", "interrupt_outcome": "already_ended"}
         if reported == "newer":
             _session_active_response_cache[session_id] = "codex_next"
+            data["turn_status"] = "completed"
+        elif reported == "retry":
+            _publish_turn_retry(session_id, "codex_current", "rate_limit")
+            data["turn_status"] = "completed"
+        elif reported == "approval":
+            _session_status_cache[session_id] = "waiting"
             data["turn_status"] = "completed"
         elif reported != "unknown":
             data["turn_status"] = reported
@@ -180,11 +189,61 @@ async def test_queue_rechecks_only_matching_completed_native_turn(
             )
             assert session_id not in _session_active_response_cache
         else:
-            assert _session_status_cache[session_id] == "running"
+            expected = "waiting" if reported == "approval" else "running"
+            assert _session_status_cache[session_id] == expected
             assert not env.app.state.startup_inputs.message_queue.store.read(session_id)["ready"]
             assert not forwarded
     finally:
+        if reported == "retry":
+            _publish_turn_retry(session_id, "codex_current", None)
         _session_active_response_cache.pop(session_id, None)
+        await runner.aclose()
+
+
+@pytest.mark.parametrize("restart", [False, True])
+async def test_missing_native_completion_after_enqueue(queue_env, monkeypatch, restart):
+    from omnigent.server.routes._sessions.common import _session_active_response_cache
+
+    env = queue_env
+    sid = await session(env)
+    startup = env.app.state.startup_inputs
+    turn = "codex_current"
+    monkeypatch.setitem(_session_active_response_cache, sid, turn)
+    forwarded = []
+    runner = _stub_runner(monkeypatch, forwarded)
+    completed = httpx.Response(
+        200,
+        json={
+            "response_id": turn,
+            "turn_status": "completed",
+            "interrupt_outcome": "already_ended",
+        },
+    )
+    read = AsyncMock(return_value=httpx.Response(503))
+    monkeypatch.setattr(runner, "get", read)
+    try:
+        path = f"/v1/sessions/{sid}/queued-messages"
+        assert (await env.client.post(path, json=message("after lost edge"))).status_code == 201
+        assert not forwarded
+        if restart:
+            await startup.shutdown()
+            _session_active_response_cache.pop(sid)
+            _session_status_cache.pop(sid)
+            resumed = QueuedStartupInputs(env.conv_store, env.app.state.host_registry)
+            resumed.message_queue.authorize = startup.message_queue.authorize
+            resumed.dispatch = startup.dispatch
+            startup = resumed
+            env.app.state.startup_inputs = startup
+            await startup.message_queue.recover(env.app, sid)
+        read.return_value = completed
+        await poll_until_async(lambda: bool(session_stream._subscribers.get(sid)), timeout_s=2)
+        session_stream.publish(sid, {"type": "session.heartbeat"})
+        await poll_until_async(lambda: bool(forwarded), timeout_s=2)
+        await startup.message_queue.status(env.app, sid, "idle", turn)
+        assert len(forwarded) == 1
+    finally:
+        if restart:
+            await startup.shutdown()
         await runner.aclose()
 
 
@@ -880,6 +939,158 @@ async def test_empty_native_queue_retires_observer_and_reenqueue_restores_it(que
     await queue.shutdown()
     queue.watch(env.app, session_id)
     assert not queue._observers
+
+
+@pytest.mark.parametrize("alias", ["input_stable_id", "settled_input_id"])
+async def test_refresh_after_native_replacement_does_not_resubmit(queue_env, alias):
+    from omnigent.server.routes.sessions import _build_new_item
+    from omnigent.server.schemas import SessionEventInput
+
+    env = queue_env
+    sid = await session(env)
+    startup = env.app.state.startup_inputs
+    queue = startup.message_queue
+    path = f"/v1/sessions/{sid}/queued-messages"
+    body = message("ordinary follow-up")
+    stable = body["stableId"]
+    sent = []
+
+    async def dispatch(context, target, event):
+        assert await context.claim(env.conv_store, target)
+        sent.append(event.data["stable_id"])
+        return {"pending_id": context.input_id}
+
+    startup.dispatch = dispatch
+    assert (await env.client.post(path, json=body)).status_code == 201
+    await queue.status(env.app, sid, "idle", "codex_previous")
+    await poll_until_async(lambda: sent and not startup._deliveries, timeout_s=5)
+    receipt = _build_new_item(SessionEventInput.model_validate(body["event"]), "codex_next")
+    receipt = receipt.model_copy(
+        update={
+            "stable_id": uuid4().hex,
+            "replaces_pending_id": stable,
+            "data": receipt.data.model_copy(update={alias: stable}),
+        }
+    )
+    env.conv_store.append(sid, [receipt])
+    assert env.conv_store.get_item(sid, stable) is None
+    for result in await asyncio.gather(env.client.get(path), env.client.get(path)):
+        assert result.json()["data"] == []
+    assert env.conv_store.get_item(sid, stable) is None
+    assert sent == [stable]
+
+
+@pytest.mark.parametrize("completion", ["idle", "heartbeat", "held"])
+async def test_delete_failed_selection_restores_turn_guard(queue_env, monkeypatch, completion):
+    from omnigent.server.routes._sessions.common import _session_active_response_cache
+
+    env = queue_env
+    sid = await session(env)
+    startup = env.app.state.startup_inputs
+    queue = startup.message_queue
+    path = f"/v1/sessions/{sid}/queued-messages"
+    turn = "codex_running"
+    monkeypatch.setitem(_session_active_response_cache, sid, turn)
+    runner = _stub_runner(monkeypatch)
+    probe = AsyncMock(return_value=httpx.Response(503))
+    monkeypatch.setattr(runner, "get", probe)
+    monkeypatch.setattr(startup, "schedule_delivery", lambda *args: None)
+    first, selected = message("wait for completion"), message("failed selection")
+    if completion == "held":
+        first["requiresRetry"] = True
+    try:
+        for body in (first, selected):
+            assert (await env.client.post(path, json=body)).status_code == 201
+        url = f"{path}/{selected['queueId']}"
+        assert (await env.client.post(f"{url}/send")).status_code == 200
+        assert (await env.client.delete(url)).status_code == 409
+        assert env.conv_store.transition_pending_input(
+            sid, selected["stableId"], expected="in_progress", status="failed"
+        )
+        await queue.recover(env.app, sid)
+        assert (await env.client.delete(url)).status_code == 200
+        await queue.recover(env.app, sid)
+        assert not env.conv_store.list_pending_inputs(sid)
+        if completion in ("idle", "held"):
+            await queue.status(env.app, sid, "idle", turn)
+            if completion == "held":
+                assert (await env.client.get(path)).json()["data"][0]["requiresRetry"]
+                assert not env.conv_store.list_pending_inputs(sid)
+                return
+        else:
+            probe.return_value = httpx.Response(
+                200, json={"response_id": turn, "turn_status": "completed"}
+            )
+            session_stream.publish(sid, {"type": "session.heartbeat"})
+        await poll_until_async(lambda: bool(env.conv_store.list_pending_inputs(sid)), timeout_s=2)
+        assert [row.id for row in env.conv_store.list_pending_inputs(sid)] == [first["stableId"]]
+    finally:
+        await runner.aclose()
+
+
+@pytest.mark.parametrize("terminal", ["idle", "missing", "failed", "interrupted"])
+async def test_selected_native_steer_waits_for_same_turn(queue_env, monkeypatch, terminal):
+    from omnigent.server.routes._sessions.common import _session_active_response_cache
+    from omnigent.server.routes.sessions import _build_new_item
+    from omnigent.server.schemas import SessionEventInput
+
+    env = queue_env
+    sid = await session(env)
+    startup = env.app.state.startup_inputs
+    queue = startup.message_queue
+    path = f"/v1/sessions/{sid}/queued-messages"
+    turn = "codex_steered"
+    monkeypatch.setitem(_session_active_response_cache, sid, turn)
+    runner = _stub_runner(monkeypatch)
+    probe = AsyncMock(return_value=httpx.Response(503))
+    monkeypatch.setattr(runner, "get", probe)
+    sent = []
+
+    async def dispatch(context, target, event):
+        assert await context.claim(env.conv_store, target)
+        sent.append(event.data["stable_id"])
+        return {"pending_id": context.input_id}
+
+    startup.dispatch = dispatch
+    first, selected = message("after completion"), message("steer this turn")
+    try:
+        for body in (first, selected):
+            assert (await env.client.post(path, json=body)).status_code == 201
+        assert (await env.client.post(f"{path}/{selected['queueId']}/send")).status_code == 200
+        await poll_until_async(lambda: sent and not startup._deliveries, timeout_s=5)
+        receipt = _build_new_item(SessionEventInput.model_validate(selected["event"]), turn)
+        stable = selected["stableId"]
+        receipt = receipt.model_copy(
+            update={
+                "stable_id": uuid4().hex,
+                "replaces_pending_id": stable,
+                "data": receipt.data.model_copy(update={"input_stable_id": stable}),
+            }
+        )
+        env.conv_store.append(sid, [receipt])
+        await queue.recover(env.app, sid)
+        assert sent == [stable]
+        assert not queue.store.read(sid)["ready"]
+        if terminal in ("idle", "failed"):
+            await queue.status(env.app, sid, terminal, turn)
+        else:
+            outcome = "completed" if terminal == "missing" else terminal
+            probe.reset_mock()
+            probe.return_value = httpx.Response(
+                200, json={"response_id": turn, "turn_status": outcome}
+            )
+            session_stream.publish(sid, {"type": "session.heartbeat"})
+            await poll_until_async(lambda: probe.await_count > 0, timeout_s=3)
+        if terminal in ("idle", "missing"):
+            await poll_until_async(lambda: len(sent) == 2, timeout_s=3)
+            await queue.status(env.app, sid, "idle", turn)
+            assert sent == [stable, first["stableId"]]
+        else:
+            await queue.recover(env.app, sid)
+            assert sent == [stable]
+            assert not queue.store.read(sid)["ready"]
+    finally:
+        await runner.aclose()
 
 
 async def test_selected_send_keeps_other_drafts_behind_the_selected_turn(queue_env, monkeypatch):

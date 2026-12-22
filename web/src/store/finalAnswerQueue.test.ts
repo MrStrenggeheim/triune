@@ -145,6 +145,34 @@ it("rechecks an unscoped busy queue even when the answer was lost", async () => 
   expect(send).toHaveBeenCalledTimes(1);
 });
 
+it.each(["idle", "running", "overtaken"])(
+  "rechecks an idle local queue blocked by a running snapshot (%s)",
+  async (edge) => {
+    const { client, get, set, send, read, status } = openTurn();
+    set({ activeResponse: null });
+    client.setQueryData(["session", id], running);
+    get().enqueueMessage("Next");
+    await status("idle");
+    let resolve!: (session: Session) => void;
+    read.mockReturnValueOnce(
+      new Promise<Session>((done) => {
+        resolve = done;
+      }),
+    );
+    get().maybeFlushQueuedHead();
+    expect(send).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(read).toHaveBeenCalledOnce();
+    if (edge === "overtaken") await status("running", "next");
+    resolve(edge === "running" ? running : idle);
+    await vi.advanceTimersByTimeAsync(5);
+    get().maybeFlushQueuedHead();
+    get().maybeFlushQueuedHead();
+    expect(send).toHaveBeenCalledTimes(edge === "idle" ? 1 : 0);
+    expect(get().queuedMessages).toHaveLength(edge === "idle" ? 0 : 1);
+  },
+);
+
 it("preserves the queue through an unavailable read and a runner launch", async () => {
   const { get, read, send, set } = openTurn();
   set({ activeResponse: null, status: "idle" });

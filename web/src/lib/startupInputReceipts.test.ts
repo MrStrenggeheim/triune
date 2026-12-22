@@ -48,6 +48,36 @@ it("keeps stopped and unknown inputs at their original positions until an exact 
   ]);
 });
 
+it("retires a cancelled wake and keeps one recoverable user draft", () => {
+  const content = [{ type: "input_text" as const, text: "Next" }];
+  const user: StartupInputReceipt = {
+    item_id: "human",
+    position: 2,
+    created_at: 5,
+    cancelled_at: 7,
+    reason: "interrupt",
+    state: "cancelled_before_sending",
+    content,
+  };
+  const wake: StartupInputReceipt = {
+    ...user,
+    item_id: "system",
+    position: 1,
+    communication: { kind: "system" },
+    user_authored: false,
+    content: [],
+  };
+  const view = mergeStartupInputReceipts(
+    [
+      { kind: "user", itemId: "local", pending: true, content },
+      { kind: "user", itemId: "human", pending: true, content },
+    ],
+    [wake, user, user],
+    [{ tempId: "local", itemId: "system", content }],
+  );
+  expect(view).toMatchObject([{ itemId: "human", userAuthored: true, startupReceipt: user }]);
+});
+
 it("parses the scoped receipt change without treating it as confirmation", () => {
   expect(parseEvent("session.startup_inputs.changed", { conversation_id: "child" })).toEqual({
     type: "startup_input_receipts_changed",

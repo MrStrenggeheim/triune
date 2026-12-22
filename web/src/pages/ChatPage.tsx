@@ -133,6 +133,7 @@ import {
   consumePendingInitialPrompt,
   holdsInitialDraft,
   isCodexTurn,
+  queueBlockedBySnapshot,
   serverOwnsMessageQueue,
   isStaleTempConvId,
   isTempConvId,
@@ -1087,11 +1088,12 @@ const ChatPageContent = memo(function ChatPageContent({
       // routes /side through send; generic /side is intercepted in the composer.
       const opensSideChat =
         usesNativeSideChatFork(chat.sessionHarness) && isSideChatCommand(text.trim());
+      const snapshot = queryClient.getQueryData<Session>(["session", chat.conversationId]);
       if (
         shouldQueueSend(
           chat.conversationId,
           chat.status,
-          chat.sessionStatus,
+          queueBlockedBySnapshot(chat, snapshot) ? "running" : chat.sessionStatus,
           chat.queuedMessages,
           nativeCapabilities?.can_steer ?? readAlwaysSteer(),
           opensSideChat,
@@ -2685,10 +2687,18 @@ function ComposerImpl(
   useEffect(() => {
     if (unreachable) return;
     maybeFlushQueuedHead();
+    if (!queuedMessages.some((message) => message.conversationId === conversationId)) return;
+    const onVisible = () => {
+      if (!document.hidden) maybeFlushQueuedHead();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
   }, [
     status,
     sessionStatus,
     loadingConversation,
+    workspaceSwitching,
+    hasPendingInitialMessage,
     composerSession?.status,
     queuedMessages,
     conversationId,

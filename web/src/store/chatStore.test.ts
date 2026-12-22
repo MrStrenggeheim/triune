@@ -21271,6 +21271,53 @@ describe("chatStore — client-side message queue", () => {
     expect(sendSpy).not.toHaveBeenCalled();
   });
 
+  it.each(["live turn", "retained history", "new snapshot", "system input"])(
+    "keeps ordinary follow-ups on the shelf during a child wake (%s)",
+    async (edge) => {
+      const id = "conv_wake";
+      seedSession(id, edge === "retained history" ? [assistantMessage("old", "Previous")] : []);
+      sessionLabels.set(id, { "omnigent.startup": "ready" });
+      seedPendingInputs(id, [
+        {
+          pending_id: "wake",
+          content: [{ type: "input_text", text: "Child finished" }],
+          communication:
+            edge === "system input"
+              ? {
+                  kind: "system",
+                  message_id: "child-result",
+                  destination_conversation_id: id,
+                  delivery_state: "queued",
+                }
+              : undefined,
+        },
+      ]);
+      await useChatStore.getState().switchTo(id);
+      if (edge === "new snapshot") {
+        client.setQueryData(["session", id], { id, status: "running", activeResponseId: "new" });
+      } else {
+        handleSessionEvent({
+          type: "session_status",
+          conversationId: id,
+          status: "running",
+          ...(edge === "live turn" ? { responseId: "turn" } : {}),
+        });
+      }
+      const chat = useChatStore.getState();
+      expect(chat.startupPending).toBe(edge !== "system input");
+      const drafts = ["one", "two", "three", "four"];
+      for (const text of drafts) chat.enqueueMessage(text);
+      await tick();
+      expect(useChatStore.getState().queuedMessages.map((row) => row.text)).toEqual(drafts);
+      expect(useChatStore.getState().pendingUserMessages).toEqual(chat.pendingUserMessages);
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) => String(url).endsWith("/events") && init?.method === "POST",
+        ),
+      ).toBe(false);
+    },
+  );
+
   it("posts startup follow-ups in order while the native model is still loading", async () => {
     useChatStore.setState({
       conversationId: "conv_startup",
@@ -25030,6 +25077,48 @@ describe("chatStore — durable server queue", () => {
     expect(ordinaryPosts).toEqual([]);
     expect(useChatStore.getState().queuedMessages[0]?.text).toBe("full queued text");
   });
+
+  it.each(["visibility", "overlapping refresh"])(
+    "retires a delivered durable row on %s recovery without resending",
+    async (edge) => {
+      enable();
+      const id = "conv_durable_recovery";
+      seedSession(id);
+      await useChatStore.getState().switchTo(id);
+      await tick();
+      const base = fetchMock.getMockImplementation()!;
+      let release!: () => void;
+      let reads = 0;
+      const posts: string[] = [];
+      fetchMock.mockImplementation((url, init) => {
+        if (init?.method === "POST") posts.push(String(url));
+        if (!String(url).endsWith("/queued-messages")) return base(url, init);
+        if (init?.method === "POST")
+          return mockResponse({ data: [JSON.parse(init.body as string)] });
+        if (++reads === 1 && edge === "overlapping refresh") {
+          const row = useChatStore.getState().queuedMessages[0];
+          return new Promise<Response>((resolve) => {
+            release = () => resolve(mockResponse({ data: [row] }));
+          });
+        }
+        return mockResponse({ data: [] });
+      });
+      const store = useChatStore.getState();
+      await store.enqueueMessage("Next");
+      expect(useChatStore.getState().queuedMessages[0]?.serverState).toBe("accepted");
+      if (edge === "visibility") document.dispatchEvent(new Event("visibilitychange"));
+      else {
+        store.flushBackgroundQueues();
+        store.flushBackgroundQueues();
+        store.flushBackgroundQueues();
+        release();
+      }
+      await tick();
+      expect(useChatStore.getState().queuedMessages).toEqual([]);
+      expect(reads).toBe(edge === "overlapping refresh" ? 2 : 1);
+      expect(posts).toEqual([`/v1/sessions/${id}/queued-messages`]);
+    },
+  );
 
   it("reuses the stable queue id after a lost acceptance instead of submitting a second row", async () => {
     enable();

@@ -224,6 +224,8 @@ def create_message_queue_router(
 
             if receipt_id is not None:
                 state["inflight"] = None
+                if action == "delete":
+                    state.pop("selected_turn", None)
             return receipt_id
 
         await asyncio.to_thread(queue.store.change_message, session_id, action, change)

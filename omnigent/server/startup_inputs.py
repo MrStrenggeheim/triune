@@ -75,6 +75,24 @@ def _is_peer_input(item: ConversationItem) -> bool:
     )
 
 
+def _is_native_child_wake(item: ConversationItem) -> bool:
+    return (
+        isinstance(item.data, MessageData)
+        and item.data.communication is not None
+        and item.data.communication.kind == "system"
+        and item.data.communication.task_id == "native_child_completion"
+    )
+
+
+def _ordinary_wake_successor(conv: Conversation, item: ConversationItem) -> bool:
+    return (
+        "omnigent.codex_native.child_completion_wake" in conv.labels
+        and isinstance(item.data, MessageData)
+        and item.data.role == "user"
+        and item.data.communication is None
+    )
+
+
 def native_wake_must_wait(parent: Conversation, *, own_pending_id: str | None = None) -> bool:
     from omnigent.server.routes._sessions.helpers import _read_session_live_status
 
@@ -147,14 +165,23 @@ class StartupInputContext:
     submitted: bool = False
     peer_item: ConversationItem | None = None
     native_child_wake: bool = False
+    wait_for_idle: bool = False
 
     async def is_disconnected(self) -> bool:
         return False
 
+    def must_wait(self, parent: Conversation) -> bool:
+        if self.wait_for_idle:
+            from omnigent.server.message_queue import DurableMessageQueue
+
+            if DurableMessageQueue.has_blocking_elicitation(parent):
+                return True
+        return (self.native_child_wake or self.wait_for_idle) and native_wake_must_wait(parent)
+
     async def claim(self, store: ConversationStore, session_id: str) -> bool:
-        if self.native_child_wake:
+        if self.native_child_wake or self.wait_for_idle:
             parent = await asyncio.to_thread(store.get_conversation, session_id)
-            if parent is None or native_wake_must_wait(parent):
+            if parent is None or self.must_wait(parent):
                 return False
         # Leave the row queued throughout launch, authorization and policy checks.
         # A submitted native input is never replayed without its transcript receipt.
@@ -338,6 +365,8 @@ class ManagedStartupInputs:
             return False
         if any(
             item.status in ("in_progress", "incomplete")
+            # Child results share durable storage but do not provision the parent.
+            and (state == "pending" or not _is_native_child_wake(item))
             for item in await asyncio.to_thread(self.conversations.list_pending_inputs, conv.id)
         ):
             return True
@@ -512,7 +541,7 @@ class ManagedStartupInputs:
     async def resume_framework_head(
         self, app: Any, conv: Conversation, *, idle_edge: bool = False
     ) -> None:
-        """Recover an accepted child wake that never reached the runner's input claim."""
+        """Resume a pending wake or its unsent successor on a runner without a host sweep."""
         key = (current_workspace_id(), conv.id)
         if idle_edge and key in self._native_wake_idle_edges:
             self._native_wake_idle_edges[key] = True
@@ -533,8 +562,10 @@ class ManagedStartupInputs:
             head is not None
             and head.status == "in_progress"
             and isinstance(head.data, MessageData)
-            and head.data.communication is not None
-            and head.data.communication.kind == "system"
+            and (
+                (head.data.communication is not None and head.data.communication.kind == "system")
+                or (idle_edge and _ordinary_wake_successor(conv, head))
+            )
         ):
             self.schedule_delivery(app, conv.id, head)
 
@@ -545,6 +576,11 @@ class ManagedStartupInputs:
 
     async def _deliver(
         self, app: Any, session_id: str, item: ConversationItem
+    ) -> dict[str, Any] | None:
+        return await self._deliver_input(app, session_id, item, selected=False)
+
+    async def _deliver_input(
+        self, app: Any, session_id: str, item: ConversationItem, *, selected: bool
     ) -> dict[str, Any] | None:
         if self._closing or self.dispatch is None:
             return None
@@ -557,12 +593,7 @@ class ManagedStartupInputs:
         context: StartupInputContext | None = None
         deferred = False
         peer_delivery = _is_peer_input(item)
-        native_wake = (
-            isinstance(item.data, MessageData)
-            and item.data.communication is not None
-            and item.data.communication.kind == "system"
-            and item.data.communication.task_id == "native_child_completion"
-        )
+        native_wake = _is_native_child_wake(item)
         if native_wake:
             self._native_wake_idle_edges[key] = False
         try:
@@ -572,7 +603,6 @@ class ManagedStartupInputs:
             current = next((row for row in rows if row.status != "failed"), None)
             if (
                 conv is None
-                or (native_wake and native_wake_must_wait(conv))
                 or conv.labels.get(STARTUP_LABEL) == "cancelled"
                 or current is None
                 or current.id != item.id
@@ -597,7 +627,11 @@ class ManagedStartupInputs:
                 item.id,
                 peer_item=item if peer_delivery else None,
                 native_child_wake=native_wake,
+                # A child wake can start a turn between queue admission and delivery.
+                wait_for_idle=not selected and _ordinary_wake_successor(conv, item),
             )
+            if context.must_wait(conv):
+                return None
             event = SessionEventInput(
                 type=item.type,
                 data={**item.data.model_dump(exclude={"startup_options"}), "stable_id": item.id},

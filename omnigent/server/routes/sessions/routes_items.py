@@ -17,7 +17,12 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from omnigent.entities.communication import MessageCommunication
-from omnigent.entities.conversation import MessageData, SlashCommandData, StartupInputReceipt
+from omnigent.entities.conversation import (
+    ConversationItem,
+    MessageData,
+    SlashCommandData,
+    StartupInputReceipt,
+)
 from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.runtime.policies.approval import _ELICITATION_MODE
 from omnigent.server._elicitation_registry import (
@@ -79,11 +84,25 @@ from omnigent.stores.conversation_store.transcript_journal import TranscriptJour
 from omnigent.stores.permission_store import PermissionStore
 
 
+class SystemReceiptOrigin(BaseModel):
+    kind: Literal["system"] = "system"
+
+
+def _is_system_input(row: ConversationItem) -> bool:
+    return (
+        isinstance(row.data, MessageData)
+        and row.data.communication is not None
+        and row.data.communication.kind == "system"
+    )
+
+
 class RetainedStartupInput(StartupInputReceipt):
     item_id: str
     position: int
     created_at: int
     content: list[dict[str, Any]]
+    communication: SystemReceiptOrigin | None = Field(default=None, exclude_if=lambda v: v is None)
+    user_authored: Literal[False] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class RetainedPeerFailure(BaseModel):
@@ -136,6 +155,7 @@ def register_items_routes(
         before_position: int | None = Query(default=None, ge=0),
         limit: int = Query(default=100, ge=1, le=100),
         include_peer_failures: bool = False,
+        include_system_receipts: bool = False,
     ) -> StartupInputReceiptPage:
         """Return retained startup messages in descending position order for this session."""
         from omnigent.server.startup_inputs import input_content
@@ -149,13 +169,25 @@ def register_items_routes(
             and await asyncio.to_thread(conversation_store.get_conversation, session_id) is None
         ):
             raise _session_not_found()
-        rows = await asyncio.to_thread(
-            conversation_store.list_startup_receipts,
-            session_id,
-            before=before_position,
-            limit=limit + 1,
-            include_peer_failures=include_peer_failures,
-        )
+        # Older clients turn every cancellation into a restorable user bubble.
+        # Count only visible rows so hidden wakes cannot strand an older draft.
+        rows: list[ConversationItem] = []
+        while len(rows) <= limit:
+            batch = await asyncio.to_thread(
+                conversation_store.list_startup_receipts,
+                session_id,
+                before=before_position,
+                limit=limit + 1,
+                include_peer_failures=include_peer_failures,
+            )
+            rows.extend(
+                row for row in batch if include_system_receipts or not _is_system_input(row)
+            )
+            if len(batch) <= limit:
+                break
+            before_position = batch[-1].position
+            if before_position is None:
+                raise ValueError("Retained startup input is missing its position")
         data: list[RetainedStartupInput | RetainedPeerFailure] = []
         for row in rows[:limit]:
             options = (
@@ -183,13 +215,16 @@ def register_items_routes(
                 continue
             if options is None or options.receipt is None:
                 raise ValueError("Retained startup input is missing its receipt")
+            system = _is_system_input(row)
             data.append(
                 RetainedStartupInput(
                     item_id=row.id,
                     position=row.position,
                     created_at=row.created_at,
                     **options.receipt.model_dump(),
-                    content=input_content(row),
+                    content=[] if system else input_content(row),
+                    communication=SystemReceiptOrigin() if system else None,
+                    user_authored=False if system else None,
                 )
             )
         return StartupInputReceiptPage(data=data, has_more=len(rows) > limit)

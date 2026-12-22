@@ -508,22 +508,34 @@ def materialize_codex_config_profile(
     _write_private_config(state_path, final_state)
 
 
-def enable_codex_plan_tool_default(codex_home: Path) -> None:
-    """Enable native task plans in a private home unless explicitly configured."""
+def apply_codex_launch_defaults(
+    codex_home: Path, *, codex_version: tuple[int, int, int] | None
+) -> None:
+    """Fill missing settings in the private home after applying the selected profile."""
+    if codex_version is None or codex_version < (0, 159, 0):
+        return
     config_path = codex_home / "config.toml"
     document = (
         tomlkit.parse(config_path.read_text(encoding="utf-8"))
         if config_path.exists()
         else tomlkit.document()
     )
-    tools = document.setdefault("tools", tomlkit.table())
-    if not isinstance(tools, MutableMapping):
-        return
-    plan = tools.setdefault("update_plan", tomlkit.table())
-    if not isinstance(plan, MutableMapping) or "enabled" in plan:
-        return
-    plan["enabled"] = True
-    _write_private_config(config_path, tomlkit.dumps(document))
+    # Since 0.159 this controls whether a steer cuts off the current model
+    # response. Stop uses turn/interrupt independently of this feature.
+    changed = False
+    features = document.setdefault("features", tomlkit.table())
+    if isinstance(features, MutableMapping) and "instant_interrupt" not in features:
+        features["instant_interrupt"] = False
+        changed = True
+    if codex_version >= (0, 164, 0):
+        tools = document.setdefault("tools", tomlkit.table())
+        if isinstance(tools, MutableMapping):
+            plan = tools.setdefault("update_plan", tomlkit.table())
+            if isinstance(plan, MutableMapping) and "enabled" not in plan:
+                plan["enabled"] = True
+                changed = True
+    if changed:
+        _write_private_config(config_path, tomlkit.dumps(document))
 
 
 def redact_codex_launch_args(args: Sequence[str]) -> list[str]:
