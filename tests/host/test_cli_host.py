@@ -1192,6 +1192,63 @@ def test_recycled_pid_record_is_pruned_and_host_claims(
     assert current is not None and current.pid == fresh.pid
 
 
+@pytest.mark.parametrize("legacy_matches", [True, False])
+def test_installation_stop_prunes_only_recycled_registration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, legacy_matches: bool
+) -> None:
+    pytest.importorskip("fcntl")
+    pidfile = tmp_path / "host.pid"
+    monkeypatch.setattr(cli_module, "_HOST_PID_PATH", pidfile)
+    monkeypatch.setattr(
+        cli_module, "systemd_stop_hint", lambda pid: "systemctl stop other.service"
+    )
+    record = replace(_record_for("https://example.test"), pid=os.getpid())
+    cli_module._write_daemon_record(record)
+    legacy_pid = record.pid if legacy_matches else record.pid + 1
+    pidfile.write_text(f"{legacy_pid}\n{record.target}\n")
+    with patch.object(cli_module, "_terminate_daemon") as terminate:
+        assert not cli_module._stop_installation_daemon(record, force=True)
+        terminate.assert_not_called()
+    assert not cli_module._daemon_record_path(record.target).exists()
+    if legacy_matches:
+        assert not pidfile.exists()
+    else:
+        assert cli_module._read_host_pid_file() == (legacy_pid, record.target)
+
+
+@pytest.mark.parametrize("case", ["locked", "replaced", "unverified", "systemd"])
+def test_installation_stop_preserves_protected_registration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    from omnigent.host.daemon_lifecycle import DaemonLifecycleLock
+
+    pidfile = tmp_path / "host.pid"
+    monkeypatch.setattr(cli_module, "_HOST_PID_PATH", pidfile)
+    hint = "systemctl stop host.service" if case == "systemd" else None
+    monkeypatch.setattr(cli_module, "systemd_stop_hint", lambda pid: hint)
+    record = replace(_record_for("https://example.test"), pid=os.getpid())
+    if case == "unverified":
+        record = replace(record, started_at=0)
+    elif case == "systemd":
+        record = replace(record, started_at=int(time.time()))
+    current = replace(record, started_at=int(time.time())) if case == "replaced" else record
+    cli_module._write_daemon_record(current)
+    pidfile.write_text(f"{current.pid}\n{current.target}\n")
+    lock = DaemonLifecycleLock.for_target(record.target, base_dir=tmp_path)
+    if case == "locked":
+        pytest.importorskip("fcntl")
+        assert lock.acquire()
+    try:
+        with patch.object(cli_module, "_terminate_daemon") as terminate:
+            assert not cli_module._stop_installation_daemon(record, force=True)
+            terminate.assert_not_called()
+        path = cli_module._daemon_record_path(record.target)
+        assert cli_module._read_daemon_record(path) == current
+        assert cli_module._read_host_pid_file() == (current.pid, current.target)
+    finally:
+        lock.release()
+
+
 def test_terminate_daemon_recycled_pid_discards_record_without_signalling(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

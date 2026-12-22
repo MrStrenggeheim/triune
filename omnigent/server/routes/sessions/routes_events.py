@@ -1037,8 +1037,13 @@ def register_events_routes(
             )
         return user_id, conv
 
-    async def ack_with_position(session_id: str, ack: dict[str, Any]) -> dict[str, Any]:
+    async def ack_with_position(
+        session_id: str, event_type: str, ack: dict[str, Any]
+    ) -> dict[str, Any]:
         """Expose an existing receipt's order without minting another sequence."""
+        if event_type == "function_call_output":
+            # The acknowledgement echoes the caller's opaque call ID, even if it is a UUID.
+            return ack
         if not ack.get("queued") and "delivery_state" not in ack:
             # Runner transcript batches already carry canonical items on the
             # stream; keep their bulk acknowledgement free of per-item reads.
@@ -1141,7 +1146,10 @@ def register_events_routes(
                         session_id, list(run), conversation_store
                     )
                     acks.extend({"queued": False, "item_id": item_id} for item_id in item_ids)
-                return [await ack_with_position(session_id, ack) for ack in acks]
+                return [
+                    await ack_with_position(session_id, event.type, ack)
+                    for event, ack in zip(body, acks, strict=True)
+                ]
 
             async def dispatch() -> dict[str, Any]:
                 submitted = body
@@ -1160,7 +1168,7 @@ def register_events_routes(
                     submitted,
                     in_flight=in_flight if body.type in dispatch_event_types else None,
                 )
-                return await ack_with_position(session_id, ack)
+                return await ack_with_position(session_id, submitted.type, ack)
 
             key = request.headers.get("Idempotency-Key")
             if key is None:

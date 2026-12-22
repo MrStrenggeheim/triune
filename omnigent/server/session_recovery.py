@@ -19,6 +19,7 @@ from omnigent.runtime import inflight_text, session_stream
 from omnigent.runtime.stream_queue import MAX_STREAM_BYTES
 from omnigent.stores.conversation_store import NON_TRANSCRIPT_RESPONSE_IDS, ConversationStore
 from omnigent.stores.conversation_store.transcript_journal import TranscriptJournal
+from omnigent.util.uuid import InvalidUuidError, uuid_to_bytes
 
 
 class SnapshotPage(BaseModel):
@@ -473,14 +474,20 @@ class SessionRecovery:
         item_id = payload.get("item_id" if consumed else "id")
         if not isinstance(item_id, str):
             return event
-        # Sequence before reading the body: a later amendment can never hide behind an
-        # earlier payload. Its own revision remains independently resumable.
-        change_revision, recorded_ms = (
-            await asyncio.to_thread(self.journal.item_version, self.session_id, item_id)
-            if self.journal is not None
-            else (0, 0)
-        )
-        saved = await asyncio.to_thread(self.store.get_item, self.session_id, item_id)
+        change_revision, recorded_ms = 0, 0
+        try:
+            item_id = uuid_to_bytes(item_id).hex()
+        except InvalidUuidError:
+            # Live tool calls can carry short fc_ IDs. Keep their wire identity
+            # and apply the same replay rules as for any other unsaved item.
+            saved = None
+        else:
+            # Read the revision first so a later amendment remains resumable.
+            if self.journal is not None:
+                change_revision, recorded_ms = await asyncio.to_thread(
+                    self.journal.item_version, self.session_id, item_id
+                )
+            saved = await asyncio.to_thread(self.store.get_item, self.session_id, item_id)
         if saved is not None and saved.response_id in NON_TRANSCRIPT_RESPONSE_IDS:
             return None
         if change_revision:

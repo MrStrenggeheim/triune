@@ -290,7 +290,7 @@ def _on_session_known(
 
     Called the moment the session id is known — before the turn runs — so a
     headless wrapper can surface the session link immediately. Always prints
-    the stable ``Omnigent session: <url>`` line; additionally opens the
+    the stable ``Triune session: <url>`` line; additionally opens the
     browser when the user opted in.
 
     :param base_url: Omnigent server base URL.

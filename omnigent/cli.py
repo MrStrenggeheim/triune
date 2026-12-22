@@ -5168,12 +5168,42 @@ def _stop_local_server_and_daemon(*, force: bool) -> bool:
     return stopped or orphan_pid is not None
 
 
+def _prune_recycled_daemon_record(record: _HostDaemonRecord) -> None:
+    """Remove only the stale registration, without signalling the current PID owner."""
+    from omnigent.host.daemon_lifecycle import DaemonLifecycleLock
+
+    path = _daemon_record_path(record.target)
+    if not path.is_file():
+        return
+    lock = DaemonLifecycleLock.for_target(record.target, base_dir=_HOST_PID_PATH.parent)
+    if not lock.acquire():
+        click.echo(f"Could not lock stale daemon record for pid {record.pid}.", err=True)
+        return
+    try:
+        # A new host may have claimed this target since stop listed its records.
+        if _read_daemon_record(path) != record:
+            return
+        if _read_host_pid_file() == (record.pid, record.target):
+            _HOST_PID_PATH.unlink(missing_ok=True)
+        path.unlink(missing_ok=True)
+        click.echo(f"Removed stale daemon record for recycled pid {record.pid}.", err=True)
+    except OSError as exc:
+        raise click.ClickException(f"Could not remove stale daemon record: {exc}") from exc
+    finally:
+        lock.release()
+
+
 def _stop_installation_daemon(record: _HostDaemonRecord, *, force: bool) -> bool:
+    # A recycled PID may now belong to an unrelated systemd unit.
+    alive = _pid_alive(record.pid)
+    if alive and not _pid_is_recorded_daemon(record):
+        _prune_recycled_daemon_record(record)
+        return False
     hint = systemd_stop_hint(record.pid)
     if hint is not None:
         click.echo(f"A host is managed by systemd (pid {record.pid}). Use {hint}.", err=True)
         return False
-    if _pid_alive(record.pid):
+    if alive:
         try:
             process = psutil.Process(record.pid)
             matches = (
