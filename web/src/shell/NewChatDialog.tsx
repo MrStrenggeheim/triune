@@ -169,6 +169,7 @@ import { markSessionCreated } from "@/store/interactionTelemetry";
 import { appendPromptHistoryEntry } from "@/hooks/usePromptHistory";
 import { useIsCoarsePointer } from "@/hooks/useIsCoarsePointer";
 import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
+import { useDraftSpeed } from "@/hooks/useComposerSpeed";
 import { useModelPickerHotkey } from "@/hooks/useModelPickerHotkey";
 import { renderTextWithInlineCode } from "./CliCommandBlock";
 import { createWorktreeBranchName, isHostAbsolutePath, isNavigablePath } from "./WorkspacePicker";
@@ -1407,7 +1408,6 @@ export function AgentHarnessPicker({
   // Tracks the last-applied openNonce so the imperative-open effect (below,
   // after the drill-in state it drives) skips the initial value.
   const appliedOpenNonce = useRef(0);
-  const pendingConfigAgentId = useRef<string | null>(null);
   const queryClient = useQueryClient();
   const info = useServerInfo();
   // Feature ON → single "needs setup" badge; OFF → per-reason original text.
@@ -1466,9 +1466,12 @@ export function AgentHarnessPicker({
   ]
     .filter(Boolean)
     .join(", ");
+  const accountAlias = triggerDetails.find((detail) => detail.label === "Account")?.value;
   const triggerText = triggerSdk
     ? agentLabel
-    : visibleModelText ||
+    : (visibleModelText && accountAlias
+        ? `${visibleModelText} · ${accountAlias}`
+        : visibleModelText) ||
       (triggerModel === undefined ? (hasAgents ? agentLabel : "No agents") : "");
   const triggerSecondaryText = triggerSdk
     ? compactModelTriggerLabel(triggerSdk.value)
@@ -1508,53 +1511,21 @@ export function AgentHarnessPicker({
   }, [cacheKey, loading, resolvedPreview]);
 
   const isMobile = useIsMobileViewport();
-  const hasSelectedConfig = selectedConfigContent != null;
+  const hasSelectedConfig =
+    selectedConfigContent != null &&
+    !autoHarnessActive &&
+    !selectedUnavailable &&
+    !blockedReasons?.has(effectiveAgentId ?? "");
   const [menuPage, setMenuPage] = useState<"more" | "custom" | "config" | null>(null);
-  const [configAgentId, setConfigAgentId] = useState<string | null>(null);
-  const [focusConfigAgentId, setFocusConfigAgentId] = useState<string | null>(null);
-  const [inlineHarnessId, setInlineHarnessId] = useState(effectiveAgentId);
-  // Keep desktop rows anchored while a config flyout is open; promote on reopen.
-  useEffect(() => {
-    if (!open) setInlineHarnessId(autoHarnessActive ? null : effectiveAgentId);
-  }, [open, autoHarnessActive, effectiveAgentId]);
-  const promotedHarnessId = isMobile
-    ? autoHarnessActive
-      ? null
-      : effectiveAgentId
-    : inlineHarnessId;
-  // Reset to the main list whenever the menu closes so it never reopens on a
-  // stale drill-in page.
-  useEffect(() => {
-    if (!open) {
-      setMenuPage(null);
-      setConfigAgentId(null);
-    }
-  }, [open]);
+  const promotedHarnessId = autoHarnessActive ? null : effectiveAgentId;
 
-  // The landing's model-picker hotkey (Ctrl+Shift+M) bumps openNonce. Open the menu and
-  // drill straight into the selected harness's edit submenu (Models / Effort),
-  // the same jump the row's Edit affordance performs, so the chord lands on the
-  // model list rather than the harness list. Falls back to the list when the
-  // selected entry has no config to edit.
   useEffect(() => {
     if (!openNonce || openNonce === appliedOpenNonce.current) return;
     appliedOpenNonce.current = openNonce;
-    pendingConfigAgentId.current = null;
-    setFocusConfigAgentId(null);
-    if (effectiveAgentId && hasSelectedConfig) {
-      if (isMobile) {
-        setConfigAgentId(effectiveAgentId);
-        setMenuPage("config");
-      } else if (open) {
-        setFocusConfigAgentId(effectiveAgentId);
-        setConfigAgentId(effectiveAgentId);
-      } else {
-        setFocusConfigAgentId(effectiveAgentId);
-        pendingConfigAgentId.current = effectiveAgentId;
-      }
-    }
+    if (previewOnly || disabledLabel !== undefined || !hasAgents) return;
+    setMenuPage(hasSelectedConfig ? "config" : null);
     setOpen(true);
-  }, [openNonce, effectiveAgentId, hasSelectedConfig, isMobile, open]);
+  }, [openNonce, hasSelectedConfig, previewOnly, disabledLabel, hasAgents]);
 
   const renderEntry = (agent: AvailableAgent): ReactNode => {
     const active = !autoHarnessActive && agent.id === effectiveAgentId;
@@ -1582,22 +1553,13 @@ export function AgentHarnessPicker({
     return (
       <HarnessPickerEntry
         key={agent.id}
-        open={configAgentId === agent.id}
+        open={false}
         onOpenChange={(next) => {
-          if (next) {
-            onSelectAgent(agent);
-            setConfigAgentId(agent.id);
-            if (isMobile) setMenuPage("config");
-          } else {
-            setConfigAgentId((current) => (current === agent.id ? null : current));
-          }
+          if (!next) return;
+          onSelectAgent(agent);
+          setMenuPage("config");
         }}
         onSelect={() => onSelectAgent(agent)}
-        configContent={active ? selectedConfigContent : null}
-        focusConfig={focusConfigAgentId === agent.id}
-        onConfigFocused={() => {
-          setFocusConfigAgentId((current) => (current === agent.id ? null : current));
-        }}
         testId={`new-chat-landing-agent-${agent.id}`}
         icon={<ComposerAgentIcon agent={agent} />}
         label={agent.display_name}
@@ -1605,7 +1567,7 @@ export function AgentHarnessPicker({
         description={blurb}
         active={active}
         editable={editable && !unavailable}
-        isMobile={isMobile}
+        isMobile
         disabled={unavailable}
         tooltip={unavailable ? warningMessage : undefined}
         tooltipTestId={unavailable ? `new-chat-landing-agent-tooltip-${agent.id}` : undefined}
@@ -1742,7 +1704,7 @@ export function AgentHarnessPicker({
   );
   const showMore = isMobile && menuPage === "more" && moreHarnessEntries.length > 0;
   const showCustom = isMobile && menuPage === "custom" && hasCustomGroup;
-  const showConfig = isMobile && menuPage === "config" && selectedConfigContent != null;
+  const showConfig = menuPage === "config" && hasSelectedConfig;
   // If the open page's group disappears (or the viewport grows to desktop),
   // fall back to the main list so a reopened menu never lands on an empty page.
   useEffect(() => {
@@ -1778,10 +1740,7 @@ export function AgentHarnessPicker({
       onDismissCyclePreview={onDismissCyclePreview}
       open={open}
       onOpenChange={(next) => {
-        if (!next) {
-          pendingConfigAgentId.current = null;
-          setFocusConfigAgentId(null);
-        }
+        setMenuPage(next && hasSelectedConfig ? "config" : null);
         setOpen(next);
         onOpenChange?.(next);
         if (next) {
@@ -1841,26 +1800,30 @@ export function AgentHarnessPicker({
       contentAlign={contentAlign}
       contentSide="bottom"
       contentSideOffset={6}
-      contentClassName={cn(showConfig && "composer-agent-config-menu", contentClassName)}
-      configOpen={configAgentId !== null}
-      onInitialSelectionFocus={
-        focusConfigAgentId === null
-          ? undefined
-          : () => {
-              const agentId = pendingConfigAgentId.current;
-              if (!agentId) return;
-              pendingConfigAgentId.current = null;
-              setConfigAgentId(agentId);
-            }
-      }
+      contentClassName={showConfig ? "composer-agent-config-menu" : contentClassName}
+      columns={showConfig}
     >
-      {showConfig ? (
+      {showConfig && isMobile ? (
         <HarnessPickerConfigPage
           backTestId="new-chat-landing-page-back"
           onBack={() => setMenuPage(null)}
         >
           {selectedConfigContent}
         </HarnessPickerConfigPage>
+      ) : showConfig ? (
+        <>
+          <DropdownMenuItem
+            data-testid="new-chat-landing-page-back"
+            onSelect={(event) => {
+              event.preventDefault();
+              setMenuPage(null);
+            }}
+          >
+            <ChevronLeftIcon className="size-4 shrink-0 opacity-70" />
+            Change harness
+          </DropdownMenuItem>
+          {selectedConfigContent}
+        </>
       ) : showMore ? (
         // Mobile drill-in page for the remaining harnesses.
         <div className="animate-in fade-in-0 slide-in-from-right-2 duration-150">
@@ -3783,6 +3746,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     pickedHarness,
     selectedNativeHarness,
   ]);
+  const accountAlias = namedAccounts.find(({ id }) => id === harnessAccountId)?.name;
   const harnessTriggerDetails = configSummary.filter(
     (row) =>
       row.label === "SDK" ||
@@ -3790,6 +3754,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       row.label === "Effort" ||
       row.label === "Thinking level",
   );
+  if (accountAlias) harnessTriggerDetails.push({ label: "Account", value: accountAlias });
   const permissionControl = smartRoutingHarnessSelected
     ? null
     : supportsPermissionMode
@@ -4157,16 +4122,17 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
                     {sandboxModels.data.provider_label}
                   </div>
                 )}
-              {selectedNativeHarness === "pi-native" && (
-                <Input
-                  aria-label="Search models"
-                  placeholder="Search models…"
-                  value={pickerModelSearch}
-                  onChange={(event) => setPickerModelSearch(event.target.value)}
-                  onKeyDown={(event) => event.stopPropagation()}
-                  data-testid="new-chat-landing-agent-model-search"
-                />
-              )}
+
+              <Input
+                aria-label="Search models"
+                placeholder="Search models…"
+                value={pickerModelSearch}
+                onChange={(event) => setPickerModelSearch(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key !== "Escape") event.stopPropagation();
+                }}
+                data-testid="new-chat-landing-agent-model-search"
+              />
               {pickerModelsLoading && pickerModelOptions.length === 0 && (
                 <ContentSkeleton label="Loading models…" rows={3} />
               )}
@@ -4319,9 +4285,94 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
         ],
       }
     : undefined;
+  const selectDirectMode = (mode: string) => {
+    if (!selectedNativeHarness || !directModeOptions.some((option) => option.value === mode))
+      return;
+    // Choosing permissions commits to the displayed agent, including when
+    // it was a fallback. A host change must not silently switch harnesses.
+    agentExplicitlySelectedRef.current = true;
+    agentFromConfigRef.current = false;
+    setPickedAgentId(effectiveAgentId);
+    if (supportsPermissionMode) setPermissionMode(mode);
+    else if (supportsApprovalMode)
+      setCodexSelection(applyCodexApprovalSelection(mode, approvalMode));
+    else if (supportsCursorMode) setCursorExecMode(mode);
+    else if (supportsAgySkipPermissions) setAgySkipMode(mode);
+    else if (supportsDevinPermission) setDevinPermissionMode(mode);
+    rememberPickerOptions(selectedNativeHarness, { mode });
+  };
+  const approvalControl = noExecutionTargetSelected ? (
+    <ComposerPermissionPicker
+      label="Permission mode"
+      value="No host selected"
+      harness={selectedNativeHarness}
+      disabled
+      iconOnly
+      options={directModeOptions}
+      onSelect={selectDirectMode}
+      testIdPrefix="new-chat-landing"
+    />
+  ) : pickerLoading && !interactiveWhileLoading && cachedPermission === null ? (
+    <NewChatPickerLoading
+      label="Loading permissions"
+      testId="new-chat-landing-permission-loading"
+    />
+  ) : visiblePermissionRow ? (
+    <ComposerPermissionPicker
+      label={visiblePermissionRow.label}
+      value={visiblePermissionRow.value}
+      harness={smartRoutingHarnessSelected ? null : selectedNativeHarness}
+      description={selectedMode?.description}
+      selectedValue={selectedMode?.value}
+      disabled={creating || smartRoutingHarnessSelected}
+      disabledReason={smartRoutingHarnessSelected ? AUTO_PERMISSION_MODE.description : undefined}
+      loading={pickerLoading}
+      interactiveWhileLoading={interactiveWhileLoading}
+      options={directModeOptions}
+      onSelect={selectDirectMode}
+      testIdPrefix="new-chat-landing"
+    />
+  ) : null;
+  const showPickerApproval =
+    !!selectedAgent &&
+    isEntryConfigurable(selectedAgent) &&
+    !smartRoutingHarnessSelected &&
+    !noExecutionTargetSelected &&
+    (!pickerLoading || pickerInteractiveWhileLoading) &&
+    !(sandboxSelected && sandboxBlockedReasons.has(selectedAgent.id)) &&
+    (!harnessUnconfiguredOnHost(selectedAgent.harness, harnessWarningHost) ||
+      (harnessReadinessOnHost(selectedAgent.harness, harnessWarningHost).reason === "needs-auth" &&
+        accountHarnesses.has(selectedNativeHarness ?? "")));
+  const { speedChoice, speed } = useDraftSpeed({
+    model:
+      selectedNativeHarness === "codex-native" &&
+      !sandboxSelected &&
+      !routingOn &&
+      !smartRoutingHarnessSelected &&
+      !harnessAccountId &&
+      !checkingAccountIdentity &&
+      !accountSelectionError &&
+      !pickerModelsLoading &&
+      !pickerModelsError &&
+      modelCatalogLookupEnabled
+        ? hostCodexModelOptions?.find((option) =>
+            pickedModel ? option.id === pickedModel : option.isDefault,
+          )
+        : null,
+    disabled: creating || pickerLoading,
+    scopeKey: JSON.stringify([
+      selectedHostId,
+      selectedNativeHarness,
+      harnessAccountId,
+      effectiveAgentId,
+    ]),
+  });
   const selectedConfigContent =
     selectedAgent && isEntryConfigurable(selectedAgent) ? (
       <ComposerConfigSections
+        columns
+        speed={speedChoice}
+        approval={showPickerApproval ? approvalControl : undefined}
         sdk={
           selectedAgentHasAdvancedSettings && selectedAgent
             ? {
@@ -4434,22 +4485,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       return [agent.id, [compactModelTriggerLabel(label), effort].filter(Boolean).join(" ")];
     }),
   );
-  const selectDirectMode = (mode: string) => {
-    if (!selectedNativeHarness || !directModeOptions.some((option) => option.value === mode))
-      return;
-    // Choosing permissions commits to the displayed agent, including when
-    // it was a fallback. A host change must not silently switch harnesses.
-    agentExplicitlySelectedRef.current = true;
-    agentFromConfigRef.current = false;
-    setPickedAgentId(effectiveAgentId);
-    if (supportsPermissionMode) setPermissionMode(mode);
-    else if (supportsApprovalMode)
-      setCodexSelection(applyCodexApprovalSelection(mode, approvalMode));
-    else if (supportsCursorMode) setCursorExecMode(mode);
-    else if (supportsAgySkipPermissions) setAgySkipMode(mode);
-    else if (supportsDevinPermission) setDevinPermissionMode(mode);
-    rememberPickerOptions(selectedNativeHarness, { mode });
-  };
   // Clear shared state on agent changes; the harness seed restores its own
   // saved options. Initial agent resolution must preserve the landing draft.
   const prevAgentIdRef = useRef<string | null | undefined>(undefined);
@@ -5915,6 +5950,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
         const bundle = await buildAgentBundle(pendingAgent);
         const metadata: Record<string, unknown> = { labels: createLabels };
         if (harnessAccountId) metadata.harness_account_id = harnessAccountId;
+        if (speed) metadata.codex_service_tier = speed;
         if (terminalLaunchArgs) metadata.terminal_launch_args = terminalLaunchArgs;
         if (serverOwnsInitialInput) metadata.initial_input = initialInput;
         if ((serverOwnsInitialInput || harnessAccountId) && !sandboxSelected) {
@@ -6010,6 +6046,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
         const createPayload = JSON.stringify({
           ...(serverOwnsInitialInput ? { initial_input: initialInput } : {}),
           harness_account_id: harnessAccountId,
+          codex_service_tier: speed,
           // Config-seeded agent on a `project_id` create: omitted so the
           // server default-fills it from the project config.
           ...(agentFromProjectConfig ? {} : { agent_id: effectiveAgentId }),
@@ -6906,40 +6943,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
                       </div>
                     )}
 
-                    {noExecutionTargetSelected ? (
-                      <ComposerPermissionPicker
-                        label="Permission mode"
-                        value="No host selected"
-                        harness={selectedNativeHarness}
-                        disabled
-                        iconOnly
-                        options={directModeOptions}
-                        onSelect={selectDirectMode}
-                        testIdPrefix="new-chat-landing"
-                      />
-                    ) : pickerLoading && !interactiveWhileLoading && cachedPermission === null ? (
-                      <NewChatPickerLoading
-                        label="Loading permissions"
-                        testId="new-chat-landing-permission-loading"
-                      />
-                    ) : visiblePermissionRow ? (
-                      <ComposerPermissionPicker
-                        label={visiblePermissionRow.label}
-                        value={visiblePermissionRow.value}
-                        harness={smartRoutingHarnessSelected ? null : selectedNativeHarness}
-                        description={selectedMode?.description}
-                        selectedValue={selectedMode?.value}
-                        disabled={creating || smartRoutingHarnessSelected}
-                        disabledReason={
-                          smartRoutingHarnessSelected ? AUTO_PERMISSION_MODE.description : undefined
-                        }
-                        loading={pickerLoading}
-                        interactiveWhileLoading={interactiveWhileLoading}
-                        options={directModeOptions}
-                        onSelect={selectDirectMode}
-                        testIdPrefix="new-chat-landing"
-                      />
-                    ) : null}
+                    {!showPickerApproval && approvalControl}
 
                     {/* The session's project membership (from a `?project=` landing)
                 is shown in the hero heading instead of a tray chip; filing on
@@ -6949,10 +6953,11 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
                 trailing: (
                   <>
                     <div className="flex min-w-0 items-center rounded-lg">
-                      {/* One trigger combines the harness glyph with model / effort;
-                    the selected entry's submenu owns run configuration. */}
                       <AgentHarnessPicker
                         openNonce={modelPickerOpenNonce}
+                        onOpenChange={(open) => {
+                          if (!open) setPickerModelSearch("");
+                        }}
                         cyclePreview={
                           preview === "models"
                             ? modelSection

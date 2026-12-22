@@ -47,6 +47,7 @@ from tests._helpers.async_thread import run_in_fresh_loop as _run_in_fresh_loop
 from tests._helpers.picker_routes import OWN_AGENTS
 from tests.e2e_ui.start_session.helpers import (
     commit_landing_workspace_picker,
+    open_landing_harness_list,
     open_landing_workspace_picker,
 )
 
@@ -273,7 +274,7 @@ async def _open_picker_on_host(page: Any, base_url: str, host_id: str) -> None:
     await open_landing_workspace_picker(page)
     await page.get_by_test_id(f"workspace-selection-host-{host_id}").click()
     await commit_landing_workspace_picker(page)
-    await page.get_by_test_id("new-chat-landing-agent-select").click()
+    await open_landing_harness_list(page)
 
 
 async def _reveal_claude_row(page: Any) -> Any:

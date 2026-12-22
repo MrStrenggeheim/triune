@@ -1,0 +1,25 @@
+{
+  "id": "shared-dropdown-rows",
+  "type": "decision",
+  "title": "Use neutral hover and checkmarks in shared dropdowns",
+  "status": "active",
+  "action": "adopt",
+  "createdAt": "2026-12-22",
+  "source": "Owner correction on 2026-12-22 against preview/current 186f4f8734ff55b05d7b07f5f8cd5bf5916c530a.",
+  "scope": "Shared DropdownMenu items, checkbox and radio rows and submenu triggers, including both composer model menus and their permission choices.",
+  "aliases": ["unified dropdown", "dropdown pointer hover", "mouse open", "neutral checkmark"],
+  "body": "Use only the shared dropdown’s neutral gray hover background for pointer hover and mouse-open feedback. Opening a menu or submenu with the mouse must not introduce an outline or accent color on its rows. Mark ordinary selected choices with a neutral checkmark and no selection fill. Hovering a checked row adds the same gray background as hovering an unchecked row. Keep keyboard navigation visibly focused and distinct from selection in light, dark and Custom themes.",
+  "exceptions": [
+    "Preserve disabled behavior and destructive styling and semantics.",
+    "Leave standalone buttons, segmented controls, search fields and MenuItem uses outside dropdowns unchanged."
+  ],
+  "files": [
+    "web/src/components/ui/dropdown-menu.tsx",
+    "web/src/components/ui/menu-item.tsx",
+    "web/src/components/composer/ComposerConfigSections.tsx",
+    "web/src/components/composer/HarnessPicker.tsx",
+    "feature-map/composer.md",
+    "feature-map/workspace-explorer.md"
+  ],
+  "links": ["composer-model-menu", "triune-keyboard-focus", "triune-theme-states"]
+}

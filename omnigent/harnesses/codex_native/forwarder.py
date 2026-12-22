@@ -58,6 +58,7 @@ from omnigent.harnesses.codex_native.bridge import (
     clear_certificate_failure,
     codex_config_revision,
     codex_home_for_bridge_dir,
+    note_thread_service_tier,
     pending_mcp_servers,
     read_bridge_state,
     read_certificate_failure,
@@ -3153,6 +3154,9 @@ async def _subscribe_until_ready_inner(
             return
         if forwarder_state is not None:
             forwarder_state.note_resume_response(response)
+            await asyncio.to_thread(
+                note_thread_service_tier, bridge_dir, thread_id, response.get("result")
+            )
             # Source of truth for the cost policy is config.toml's model (what
             # /model writes). Read it now so model_override reflects it from
             # the first tool call, not a turn later. Falls back to the resume
@@ -4548,6 +4552,13 @@ async def _maybe_handle_turn_event(
     if method == "thread/settings/updated":
         if forwarder_state is not None:
             forwarder_state.note_thread_settings_updated(params)
+            if bridge_dir is not None:
+                await asyncio.to_thread(
+                    note_thread_service_tier,
+                    bridge_dir,
+                    params.get("threadId"),
+                    params.get("threadSettings"),
+                )
             await _sync_model_change(
                 client, session_id=session_id, forwarder_state=forwarder_state
             )

@@ -12,7 +12,9 @@ import pytest
 from playwright.sync_api import Page, Request, expect
 
 from tests._helpers.picker_routes import OWN_AGENTS
-from tests.browser_ui.chat.session_contract import ChatSessionContract
+from tests.browser_ui.chat._geometry_helpers import TOLERANCE, box
+from tests.browser_ui.chat.session_contract import ChatSessionContract, model_option
+from tests.browser_ui.chat.test_unified_workspace import _capture
 
 
 def _open_picker(
@@ -20,6 +22,7 @@ def _open_picker(
     chat: ChatSessionContract,
     harness: str,
     *,
+    models: list[dict] | None = None,
     sdk_kimi: bool = False,
     second_harness: str | None = None,
 ) -> list[dict[str, Any]]:
@@ -64,7 +67,8 @@ def _open_picker(
         },
     )
     contract.json(
-        re.compile(r"/v1/hosts/[^/]+/harnesses/[^/]+/model-options(?:\?.*)?$"), {"models": []}
+        re.compile(r"/v1/hosts/[^/]+/harnesses/[^/]+/model-options(?:\?.*)?$"),
+        {"models": models or []},
     )
     contract.json(
         re.compile(r"/v1/sandbox-providers/[^/]+/harnesses/[^/]+/model-options(?:\?.*)?$"),
@@ -146,15 +150,11 @@ def test_native_approvals_follow_the_harness_through_launch(
     menu = page.get_by_test_id("new-chat-landing-permission-menu")
 
     def switch_to(harness: str) -> None:
-        picker.click()
-        page.get_by_test_id(f"new-chat-landing-agent-ag_{harness}_browser").click()
-        # A configurable row can open a submenu alongside the root menu.
-        for _ in range(2):
-            if picker.get_attribute("aria-expanded") == "true":
-                page.keyboard.press("Escape")
-        expect(picker).to_have_attribute("aria-expanded", "false")
-        expect(page.get_by_role("menu")).to_have_count(0)
+        page.get_by_test_id("new-chat-landing-page-back").click()
+        page.get_by_test_id(f"new-chat-landing-agent-config-ag_{harness}_browser").click()
+        expect(chip).to_be_visible()
 
+    picker.click()
     chip.click()
     page.get_by_role("menuitemradio", name="Plan", exact=True).click()
     expect(menu).to_have_count(0)
@@ -179,6 +179,7 @@ def test_native_approvals_follow_the_harness_through_launch(
     )
     page.keyboard.press("Escape")
     expect(menu).to_have_count(0)
+    page.keyboard.press("Escape")
     page.get_by_test_id("new-chat-landing-input").fill("Inspect the repository")
     with page.expect_response(
         lambda response: (
@@ -200,6 +201,133 @@ def test_native_approvals_follow_the_harness_through_launch(
         "-c",
         'approvals_reviewer="user"',
     ]
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+@pytest.mark.parametrize("surface", ["new", "chat"])
+def test_codex_speed_and_reasoning(
+    page: Page,
+    chat_session_contract: ChatSessionContract,
+    surface: str,
+    width: int,
+    output_path: str,
+    record_property,
+) -> None:
+    chat = chat_session_contract
+    page.set_viewport_size({"width": width, "height": 844 if width == 390 else 1000})
+    page.emulate_media(reduced_motion="reduce")
+    primary = model_option("primary", display_name="Primary", is_default=True)
+    primary.update(
+        codex_service_tier_default="default",
+        defaultReasoningEffort="medium",
+        supportedReasoningEfforts=[
+            {"reasoningEffort": level, "description": level.title()}
+            for level in ("low", "medium", "high")
+        ],
+    )
+    limited = model_option("limited", display_name="Limited")
+    limited.update(supportedReasoningEfforts=primary["supportedReasoningEfforts"][:2])
+    models = [primary, limited]
+    chat.set_catalog(harness="codex-native", models=models, selected_model="primary")
+    chat.update_session(labels={"omnigent.wrapper": "codex-native-ui"})
+    chat.contract.json(f"/v1/sessions/{chat.session_id}/codex_goal", {"goal": None})
+    if surface == "new":
+        creates = _open_picker(page, chat, "codex-native", models=models)
+        page.get_by_test_id("new-chat-landing-agent-select").click()
+        prefix = "new-chat-landing"
+    else:
+        page.goto(chat.url)
+        page.get_by_test_id("composer-config-gear").click()
+        if width == 390:
+            page.get_by_test_id("composer-agent-edit").click()
+        prefix = "composer"
+
+    footer = page.locator("[data-config-footer]")
+    fast = footer.get_by_role("button", name="Fast", exact=True)
+    standard = footer.get_by_role("button", name="Standard", exact=True)
+    approval = footer.get_by_test_id(f"{prefix}-permission-chip")
+    high = page.get_by_test_id(f"{prefix}-agent-effort-high")
+    expect(fast).to_have_accessible_description("Fast increases usage")
+    expect(standard).to_have_attribute("aria-pressed", "true")
+    expect(approval).to_be_in_viewport()
+    assert box(fast)["x"] + box(fast)["width"] <= box(approval)["x"] + TOLERANCE
+    approval.click()
+    options = page.get_by_test_id(f"{prefix}-permission-menu")
+    expect(options).to_be_visible()
+    _capture(page, output_path, "approvals")
+    if surface == "new":
+        options.get_by_role("menuitemradio", name="Ask for approval", exact=True).click()
+        expect(approval).to_contain_text("Ask for approval")
+        fast.click()
+        expect(fast).to_have_attribute("aria-pressed", "true")
+        page.get_by_test_id("new-chat-landing-agent-model-limited").click()
+        expect(fast).to_have_count(0)
+        expect(high).to_have_count(0)
+        expect(page.get_by_test_id("new-chat-landing-agent-effort-low")).to_be_visible()
+        page.get_by_test_id("new-chat-landing-agent-model-primary").click()
+        expect(standard).to_have_attribute("aria-pressed", "true")
+    else:
+        expect(options.get_by_test_id("composer-permission-option-read-only")).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(options).to_be_hidden()
+        assert chat.session_patches == []
+
+    high.click()
+    expect(high).to_have_attribute("aria-checked", "true")
+    fast.click()
+    expect(fast).to_have_attribute("aria-pressed", "true")
+    _capture(page, output_path, "fast-high")
+    # A two-model catalog should end within one row of the next section.
+    last = page.locator("[data-model-list]").get_by_role("menuitemcheckbox").last
+    reasoning = page.locator('[data-config-column="reasoning"]')
+    following = reasoning if width == 390 else footer
+    bottom = box(last)["y"] + box(last)["height"]
+    if width == 1440:
+        final_effort = reasoning.get_by_role("menuitemcheckbox").last
+        bottom = max(bottom, box(final_effort)["y"] + box(final_effort)["height"])
+    gap = box(following)["y"] - bottom
+    record_property(
+        "compact", json.dumps({"gap": gap, "menu": box(page.locator("[data-config-columns]"))})
+    )
+    assert 0 <= gap <= box(last)["height"], gap
+    if surface == "new":
+        page.keyboard.press("Escape")
+        page.get_by_test_id("new-chat-landing-input").fill("Inspect the repository")
+        with page.expect_response(
+            lambda response: (
+                response.request.method == "POST" and response.url.endswith("/v1/sessions")
+            )
+        ):
+            page.get_by_test_id("new-chat-landing-submit").click()
+        assert len(creates) == 1
+        assert creates[0]["codex_service_tier"] == "priority"
+        assert creates[0]["reasoning_effort"] == "high"
+        assert "on-request" in creates[0]["terminal_launch_args"]
+    else:
+        standard.click()
+        expect(standard).to_have_attribute("aria-pressed", "true")
+        assert chat.session_patches == [
+            {"reasoning_effort": "high"},
+            {"codex_service_tier": "priority"},
+            {"codex_service_tier": "default"},
+        ]
+
+
+def test_editor_cannot_change_codex_speed_or_permissions(
+    page: Page, chat_session_contract: ChatSessionContract
+) -> None:
+    chat = chat_session_contract
+    model = model_option("primary", display_name="Primary", is_default=True)
+    model["codex_service_tier_default"] = "default"
+    chat.set_catalog(harness="codex-native", models=[model], selected_model="primary")
+    chat.update_session(permission_level=2, labels={"omnigent.wrapper": "codex-native-ui"})
+    chat.contract.json(f"/v1/sessions/{chat.session_id}/codex_goal", {"goal": None})
+    page.goto(chat.url)
+    page.get_by_test_id("composer-config-gear").click()
+    expect(page.get_by_test_id("composer-agent-models")).to_be_visible()
+    expect(page.get_by_test_id("composer-permission-chip")).to_be_disabled()
+    expect(page.get_by_role("group", name="Speed")).to_have_count(0)
+    assert chat.session_patches == []
 
 
 def test_native_picker_hides_sdk_kimi(

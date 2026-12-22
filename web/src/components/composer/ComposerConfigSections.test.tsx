@@ -2,7 +2,9 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ComposerConfigSections, type ComposerConfigSection } from "./ComposerConfigSections";
 import { DropdownMenu, DropdownMenuContent } from "@/components/ui/dropdown-menu";
-import { HarnessPickerConfigPage } from "./HarnessPicker";
+import { HarnessPicker, HarnessPickerConfigPage } from "./HarnessPicker";
+import { ComposerPermissionPicker } from "./ComposerControls";
+import { useState } from "react";
 
 afterEach(() => {
   cleanup();
@@ -76,6 +78,161 @@ const accountSection = (onSelect = vi.fn()): ComposerConfigSection => ({
 });
 
 describe("ComposerConfigSections", () => {
+  it("restores keyboard focus styling when Escape follows a mouse pick that replaced the focused row", async () => {
+    function Picker() {
+      const [open, setOpen] = useState(false);
+      const [model, setModel] = useState("Default");
+      return (
+        <HarnessPicker
+          columns
+          open={open}
+          onOpenChange={setOpen}
+          trigger={{ label: "Configure", model }}
+        >
+          <ComposerConfigSections
+            columns
+            models={{
+              testId: "models",
+              header: "Model",
+              choices: [
+                {
+                  key: model,
+                  label: "Sonnet",
+                  checked: model === "Sonnet",
+                  onSelect: () => setModel("Sonnet"),
+                },
+              ],
+            }}
+          />
+        </HarnessPicker>
+      );
+    }
+    render(<Picker />);
+    const trigger = screen.getByRole("button", { name: "Configure" });
+    fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" });
+    const row = screen.getByRole("menuitemcheckbox", { name: "Sonnet" });
+    const menu = screen.getByRole("menu");
+    expect(menu).toHaveAttribute("data-input-method", "pointer");
+    expect(menu).not.toHaveAttribute("data-initial-selection");
+    fireEvent.keyDown(menu, { key: "ArrowDown" });
+    expect(menu).toHaveAttribute("data-input-method", "keyboard");
+    fireEvent.pointerMove(row, { pointerType: "mouse" });
+    expect(menu).toHaveAttribute("data-input-method", "pointer");
+    expect(row).toHaveFocus();
+    fireEvent.pointerDown(row, { button: 0, pointerType: "mouse" });
+    fireEvent.click(row);
+    expect(row).not.toBeInTheDocument();
+    expect(trigger).toHaveAttribute("data-pointer-interaction", "true");
+    expect(document.body).toHaveFocus();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(trigger).not.toHaveAttribute("data-pointer-interaction");
+  });
+
+  it("keeps search outside the scrolling model choices and navigates independent columns", () => {
+    render(
+      <HarnessPicker
+        columns
+        open
+        onOpenChange={vi.fn()}
+        trigger={{ label: "Configure", model: "Default" }}
+      >
+        <ComposerConfigSections
+          columns
+          account={accountSection()}
+          models={{ ...modelsSection("models"), leading: <input aria-label="Search models" /> }}
+          efforts={{
+            testId: "efforts",
+            header: "Effort",
+            choices: [{ key: "low", label: "Low", checked: true }],
+          }}
+        />
+      </HarnessPicker>,
+    );
+    const search = screen.getByLabelText("Search models");
+    const model = screen.getByTestId("models-default");
+    const list = model.closest("[data-model-list]");
+    expect(list).toContainElement(model);
+    expect(list).not.toContainElement(search);
+    expect(screen.queryByRole("group", { name: "Speed" })).toBeNull();
+    search.focus();
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    expect(model).toHaveFocus();
+    fireEvent.keyDown(model, { key: "ArrowLeft" });
+    expect(screen.getByTestId("account-work")).toHaveFocus();
+    fireEvent.keyDown(screen.getByTestId("account-work"), { key: "Tab" });
+    expect(search).toHaveFocus();
+    fireEvent.keyDown(search, { key: "ArrowUp" });
+    expect(screen.getByTestId("models-opus")).toHaveFocus();
+    fireEvent.keyDown(screen.getByTestId("models-opus"), { key: "ArrowRight" });
+    expect(screen.getByText("Low")).toHaveFocus();
+  });
+
+  it.each([true, false])(
+    "uses a single speed toggle and preserves approval callbacks (Fusion %s)",
+    async (fusion) => {
+      const approve = vi.fn();
+      const close = vi.fn();
+      const toggle = vi.fn();
+      function Picker() {
+        const [checked, setChecked] = useState(false);
+        const speed = {
+          key: "__fast__",
+          label: "Fast",
+          checked,
+          onSelect: () => {
+            toggle();
+            setChecked(!checked);
+          },
+        };
+        return (
+          <HarnessPicker
+            columns
+            open
+            onOpenChange={close}
+            trigger={{ label: "Configure", model: "Default" }}
+          >
+            <ComposerConfigSections
+              columns
+              models={modelsSection("models")}
+              extra={
+                fusion ? [{ testId: "fusion", header: "Effort", choices: [speed] }] : undefined
+              }
+              speed={fusion ? undefined : speed}
+              approval={
+                <ComposerPermissionPicker
+                  label="Approval"
+                  value="Ask"
+                  options={[
+                    { value: "ask", label: "Ask" },
+                    { value: "read", label: "Read only" },
+                  ]}
+                  onSelect={approve}
+                />
+              }
+            />
+          </HarnessPicker>
+        );
+      }
+      render(<Picker />);
+      const fast = screen.getByRole("button", { name: "Fast" });
+      expect(fast).toHaveAccessibleDescription("Fast increases usage");
+      expect(screen.queryByRole("menuitemcheckbox", { name: "Fast" })).toBeNull();
+      fireEvent.click(fast);
+      fireEvent.click(fast);
+      expect(fast).toHaveAttribute("aria-pressed", "true");
+      expect(toggle).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole("button", { name: "Standard" }));
+      expect(fast).toHaveAttribute("aria-pressed", "false");
+      expect(toggle).toHaveBeenCalledTimes(2);
+      const approval = screen.getByRole("button", { name: "Approval: Ask" });
+      fireEvent.pointerDown(approval, { button: 0 });
+      fireEvent.click(await screen.findByText("Read only"));
+      expect(approve).toHaveBeenCalledWith("read");
+      expect(close).not.toHaveBeenCalled();
+    },
+  );
+
   it("opens a keyboard submenu outside HarnessPicker and restores focus after selection", async () => {
     const selectCurrent = vi.fn();
     renderSections({

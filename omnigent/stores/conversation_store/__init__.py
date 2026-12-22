@@ -595,6 +595,8 @@ class ConversationStore(ABC):
         cost_control_mode_override: str | None = None,
         subagent_routing_override: str | None = None,
         harness_override: str | None = None,
+        *,
+        codex_service_tier: str | None = None,
     ) -> Conversation:
         """
         Create a new conversation. Generates a unique
@@ -1340,6 +1342,9 @@ class ConversationStore(ABC):
         terminal_launch_args: list[str] | None = None,
         archived: bool | None = None,
         reported_model: str | None = None,
+        *,
+        codex_service_tier: str | None = None,
+        _unset_codex_service_tier: bool = False,
     ) -> Conversation | None:
         """
         Update mutable fields on a conversation.
@@ -1422,6 +1427,8 @@ class ConversationStore(ABC):
         *,
         archive_operation: str | None = None,
         can_archive_root: Callable[[str], bool] | None = None,
+        codex_service_tier: str | None = None,
+        _unset_codex_service_tier: bool = False,
     ) -> ConversationUpdateResult | None:
         """Update a conversation and report requested model-setting changes.
 
@@ -2272,6 +2279,7 @@ class ConversationStore(ABC):
         host_id: str | None = None,
         inference_snapshot: dict[str, Any] | None = None,
         created_by: str | None = None,
+        codex_service_tier: str | None = None,
     ) -> CreatedSession:
         """
         Atomically create a session and its session-scoped agent.

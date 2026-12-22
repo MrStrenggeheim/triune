@@ -1,3 +1,4 @@
+// Modified for Triune.
 /**
  * Devin Fusion mode: turn the server's flat combo table into dependent
  * Lead / Effort / Sidekick selectors (plus Fast / Priority checkboxes).
@@ -23,7 +24,17 @@ export interface FusionSelection {
 
 /** The Fusion option in a native model list, or `undefined` when absent. */
 export function fusionOption(options: readonly NativeModelOption[]): NativeModelOption | undefined {
-  return options.find((option) => option.fusion !== undefined);
+  const option = options.find((row) => row.fusion !== undefined);
+  const descriptor = option?.fusion;
+  if (!option || !descriptor) return;
+  const standard = standardDefault(descriptor);
+  if (!standard || standard.modelUid === descriptor.default) return option;
+  return { ...option, fusion: { ...descriptor, default: standard.modelUid } };
+}
+
+function standardDefault(descriptor: FusionDescriptor) {
+  const standard = descriptor.combos.filter((combo) => !combo.fast && !combo.priority);
+  return standard.find((combo) => combo.modelUid === descriptor.default) ?? standard[0];
 }
 
 /** Whether `modelUid` names a Fusion pairing (a combo id or the bare family). */
@@ -47,7 +58,7 @@ export function fusionModelLabel(descriptor: FusionDescriptor, modelUid: string)
 export function currentFusionCombo(descriptor: FusionDescriptor, modelUid: string): FusionCombo {
   const match = descriptor.combos.find((combo) => combo.modelUid === modelUid);
   if (match !== undefined) return match;
-  const fallback = descriptor.combos.find((combo) => combo.modelUid === descriptor.default);
+  const fallback = standardDefault(descriptor);
   // A descriptor always has at least one combo (the server drops empty ones).
   return fallback ?? descriptor.combos[0];
 }
@@ -98,15 +109,14 @@ export function fusionSidekickChoices(
   );
 }
 
-/** Whether a `-fast` lead pairing exists for this lead+effort. */
+/** Only offer a toggle when both speeds are available. */
 export function fusionFastAvailable(
   descriptor: FusionDescriptor,
   lead: string,
   effort: string,
 ): boolean {
-  return descriptor.combos.some(
-    (combo) => combo.lead === lead && combo.effort === effort && combo.fast,
-  );
+  const rows = descriptor.combos.filter((combo) => combo.lead === lead && combo.effort === effort);
+  return rows.some((combo) => combo.fast) && rows.some((combo) => !combo.fast);
 }
 
 /** Whether a `-priority` sidekick exists for this lead/effort/fast/sidekick. */
@@ -142,8 +152,12 @@ function pickBest(available: readonly string[], wanted: string, order: readonly 
  * @returns The `modelUid` of a combo that exists, always.
  */
 export function resolveFusionModelUid(descriptor: FusionDescriptor, want: FusionSelection): string {
-  const byLead = descriptor.combos.filter((combo) => combo.lead === want.lead);
-  if (byLead.length === 0) return descriptor.default;
+  // Repair a missing variant only within the tiers the user selected.
+  const byLead = descriptor.combos.filter(
+    (combo) =>
+      combo.lead === want.lead && (!combo.fast || want.fast) && (!combo.priority || want.priority),
+  );
+  if (byLead.length === 0) return standardDefault(descriptor)?.modelUid ?? descriptor.default;
 
   const effort = pickBest(
     byLead.map((combo) => combo.effort),
@@ -152,11 +166,7 @@ export function resolveFusionModelUid(descriptor: FusionDescriptor, want: Fusion
   );
   const byEffort = byLead.filter((combo) => combo.effort === effort);
 
-  // Want fast: take it if this lead+effort has a fast pairing. Want non-fast:
-  // stay non-fast unless every pairing here is fast (then it is forced).
-  const fast = want.fast
-    ? byEffort.some((combo) => combo.fast)
-    : byEffort.every((combo) => combo.fast);
+  const fast = want.fast && byEffort.some((combo) => combo.fast);
   const byFast = byEffort.filter((combo) => combo.fast === fast);
 
   const sidekick = pickBest(

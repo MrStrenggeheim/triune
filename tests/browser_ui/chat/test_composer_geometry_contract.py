@@ -285,10 +285,9 @@ def test_content_and_action_controls_follow_shared_inset_lines(
     if surface == "landing":
         labels = _action_row(page, surface).locator(
             '[data-testid="new-chat-landing-workspace-chip"] [data-workspace-collapse-label], '
-            '[data-testid="new-chat-landing-permission-chip"] > span.truncate, '
             '[data-testid="new-chat-landing-agent-model-value"]'
         )
-        expect(labels).to_have_count(3)
+        expect(labels).to_have_count(2)
         lines = labels.evaluate_all("""labels => labels.map(label => {
             const range = document.createRange();
             range.selectNodeContents(label);
@@ -296,12 +295,11 @@ def test_content_and_action_controls_follow_shared_inset_lines(
             return [label.getBoundingClientRect().height, text.top, text.height];
         })""")
         assert lines[0][0] == 20
-        assert lines[0] == lines[1] == lines[2]
+        assert lines[0] == lines[1]
         error = box(page.get_by_test_id("new-chat-landing-attachment-error"))
         leading = box(page.get_by_test_id("new-chat-landing-attach"))
         controls = [
             leading,
-            box(page.get_by_test_id("new-chat-landing-permission-chip")),
             box(page.get_by_test_id("new-chat-landing-agent-select")),
             box(_submit(page, surface)),
         ]
@@ -794,6 +792,7 @@ def test_picker_rows_follow_the_row_grid(
     _surface(page, chat, surface, viewport)
     if surface == "landing":
         page.get_by_test_id("new-chat-landing-agent-select").click()
+        page.get_by_test_id("new-chat-landing-page-back").click()
         rows = page.locator(".composer-agent-menu .composer-agent-row")
         expect(rows.first).to_be_visible()
         _settle_menu(page.locator(".composer-agent-menu").first)
@@ -811,14 +810,11 @@ def test_picker_rows_follow_the_row_grid(
             summaries[1]["x"] + summaries[1]["width"], abs=TOLERANCE
         )
     else:
-        # The session picker has one config row; its submenu holds the model and
-        # effort rows, which share one grid across the section break.
         page.get_by_test_id("composer-config-gear").click()
-        page.get_by_test_id("composer-agent-edit").click()
+        if viewport == PHONE:
+            page.get_by_test_id("composer-agent-edit").click()
         submenu = page.get_by_test_id("composer-agent-config-menu")
         expect(submenu).to_be_visible()
-        # The phone layout swaps the submenu in as a page of the menu itself, so
-        # settle the menu root as well as the desktop sub-content portal.
         _settle_menu(page.locator(".composer-agent-menu").first)
         _settle_menu(submenu)
         model_rows = submenu.get_by_test_id("composer-agent-models").get_by_role(
@@ -831,9 +827,14 @@ def test_picker_rows_follow_the_row_grid(
         effort_boxes = [box(effort_rows.nth(index)) for index in range(effort_rows.count())]
         assert len(model_boxes) >= 2 and len(effort_boxes) >= 2
         assert_row_grid(model_boxes)
-        assert_row_grid(effort_boxes)
-        for key in ("x", "width", "height"):
-            assert effort_boxes[0][key] == pytest.approx(model_boxes[0][key], abs=TOLERANCE)
+        if viewport == PHONE:
+            assert effort_boxes[0]["y"] >= model_boxes[-1]["y"] + model_boxes[-1]["height"]
+            assert_row_grid(effort_boxes[::2])
+            assert_row_grid(effort_boxes[1::2])
+        else:
+            assert_row_grid(effort_boxes)
+            assert effort_boxes[0]["x"] >= model_boxes[0]["x"] + model_boxes[0]["width"]
+        assert effort_boxes[0]["height"] == pytest.approx(model_boxes[0]["height"], abs=TOLERANCE)
     if surface == "landing":
         menu = page.locator(".composer-agent-menu").first
         smart_routing = page.get_by_test_id("new-chat-landing-harness-smart-routing")

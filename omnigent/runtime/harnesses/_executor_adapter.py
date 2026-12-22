@@ -258,6 +258,8 @@ class ExecutorAdapter(HarnessApp):
             effort = request.reasoning.get("effort")
             if effort:
                 extra["reasoning_effort"] = effort
+        if request.codex_service_tier is not None:
+            extra["codex_service_tier"] = request.codex_service_tier
         if request.max_output_tokens is not None:
             extra["max_tokens"] = int(request.max_output_tokens)
         # model_override is the per-request override; takes precedence over the spec default.

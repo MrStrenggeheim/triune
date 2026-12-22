@@ -7,6 +7,7 @@ import re
 import time
 from email.utils import formatdate
 from functools import partial
+from itertools import pairwise
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -230,96 +231,167 @@ def _activate_account_row(row: Locator, touch: bool) -> None:
 
 
 def _assert_account_summary(trigger: Locator, models: Locator, name: str) -> None:
-    expect(trigger).to_have_count(1)
+    expect(models).to_be_visible()
+    if trigger.get_attribute("data-config-column") == "account":
+        checked = trigger.locator('[aria-checked="true"]')
+        if name == "Unavailable":
+            expect(checked).to_have_count(0)
+        else:
+            expect(checked).to_have_text(name)
+        return
     expect(trigger).to_have_text(f"Account: {name}")
     expect(trigger).to_have_attribute("aria-expanded", "false")
-    expect(models).to_be_visible()
-    account_bounds = box(trigger)
-    model_bounds = box(models)
-    assert account_bounds["y"] + account_bounds["height"] <= model_bounds["y"], (
-        account_bounds,
-        model_bounds,
-    )
+    assert box(trigger)["y"] + box(trigger)["height"] <= box(models)["y"]
 
 
-def _open_account_choices(
-    trigger: Locator, models: Locator, choice: Locator, touch: bool, *, mouse: bool = False
-) -> Locator:
-    expect(choice).to_be_hidden()
-    model_menu = models.locator("xpath=ancestor::*[@role='menu'][1]")
+def _open_account_choices(trigger: Locator, models: Locator, choice: Locator, touch: bool) -> None:
     if touch:
         trigger.tap()
-    else:
-        original_menu = box(model_menu)
-        original_models = box(models)
-        original_trigger = box(trigger)
-        if mouse:
-            trigger.hover()
-        else:
-            trigger.press("ArrowRight")
-    expect(choice).to_be_visible()
-    account_menu = choice.locator("xpath=ancestor::*[@role='menu'][1]")
-    if touch:
         expect(models).to_be_hidden()
-        expect(account_menu.get_by_role("menuitem", name="Back", exact=True)).to_be_visible()
-    else:
-        assert box(model_menu) == pytest.approx(original_menu, abs=TOLERANCE)
-        assert box(models) == pytest.approx(original_models, abs=TOLERANCE)
-        assert box(trigger) == pytest.approx(original_trigger, abs=TOLERANCE)
-        flyout_bounds = box(account_menu)
-        assert flyout_bounds["x"] < original_menu["x"]
-        # The pane edges may overlap at the seam. Choice rows stay left of the trigger.
-        choice_bounds = box(choice)
-        assert choice_bounds["x"] + choice_bounds["width"] <= original_trigger["x"] + TOLERANCE
-    return account_menu
+    expect(choice).to_be_visible()
 
 
-def _return_from_account_choices(account_menu: Locator, choice: Locator, touch: bool) -> None:
-    if touch:
-        account_menu.get_by_role("menuitem", name="Back", exact=True).tap()
-    else:
-        choice.press("ArrowLeft")
+def _check_back(trigger: Locator, choice: Locator) -> None:
+    choice.locator("xpath=ancestor::*[@role='menu'][1]").get_by_role(
+        "menuitem", name="Back", exact=True
+    ).tap()
     expect(choice).to_be_hidden()
+    expect(trigger).to_be_focused()
 
 
-def _flyout_offset(menu: Locator, trigger: Locator) -> float:
-    menu_bounds = box(menu)
-    trigger_bounds = box(trigger)
-    if menu.get_attribute("data-side") == "left":
-        return trigger_bounds["x"] - (menu_bounds["x"] + menu_bounds["width"])
-    expect(menu).to_have_attribute("data-side", "right")
-    return menu_bounds["x"] - (trigger_bounds["x"] + trigger_bounds["width"])
-
-
-def _row_paint(row: Locator) -> dict[str, str]:
-    return row.evaluate(
-        """async row => {
-            await Promise.allSettled(row.getAnimations().map(animation => animation.finished));
-            const style = getComputedStyle(row);
-            return {background: style.backgroundColor, foreground: style.color};
-        }"""
+def _check_pointer_rows(page: Page, surface: str, output_path: str, record_property) -> None:
+    pill = page.get_by_test_id(
+        "new-chat-landing-agent-select" if surface == "new" else "composer-config-gear"
     )
+    page.keyboard.press("Escape")
+    expect(pill).to_have_attribute("aria-expanded", "false")
+    pill.click()
+    menu = page.locator("[data-config-columns]")
+    expect(menu).to_be_visible()
+    account = menu.locator('[data-config-column="account"]')
+    expect(account.get_by_text("Research", exact=True)).to_be_visible()
+    rows = menu.locator('[role="menuitem"], [role="menuitemcheckbox"]')
+    selected = menu.get_by_role("menuitemcheckbox", checked=True)
+    expect(selected).to_have_count(3)
+    initial = selected.all_text_contents()
+    indicator = selected.locator('[data-slot="dropdown-menu-checkbox-item-indicator"] svg')
+
+    def check(stage: str) -> None:
+        styles = rows.evaluate_all("""async rows => {
+            const animations = rows.flatMap(row => row.getAnimations());
+            await Promise.allSettled(animations.map(a => a.finished));
+            return rows.map(row => {
+                const s = getComputedStyle(row);
+                return {label: row.textContent, hover: row.matches(':hover'),
+                    fill: s.backgroundColor, outline: s.outlineStyle,
+                    outlineColor: s.outlineColor, shadow: s.boxShadow};
+            });
+        }""")
+        hovered = [row for row in styles if row["hover"]]
+        record_property(f"{surface}_{stage}", json.dumps({"first": styles[0], "hover": hovered}))
+        expect(selected).to_have_text(initial)
+        expect(indicator).to_have_count(3)
+        for icon in indicator.all():
+            expect(icon).to_be_in_viewport()
+        for row in styles:
+            assert row["outline"] == "none" or row["outlineColor"] == "rgba(0, 0, 0, 0)", row
+            assert row["shadow"] == "none", row
+            if not row["hover"]:
+                assert row["fill"] == "rgba(0, 0, 0, 0)", row
+        if stage != "open":
+            assert len(hovered) == 1, hovered
+        for row in hovered:
+            color = re.fullmatch(r"rgb\((\d+), (\d+), (\d+)\)", row["fill"])
+            assert color, row
+            channels = [int(value) for value in color.groups()]
+            assert max(channels) - min(channels) <= 12, row
+
+    check("open")
+    _capture(page, output_path, f"{surface}-pointer-open")
+    for section, label in (
+        ("account", "Default"),
+        ("model", "Alternate model"),
+        ("reasoning", "High"),
+    ):
+        target = menu.locator(f'[data-config-column="{section}"]').get_by_text(label, exact=True)
+        target.hover()
+        expect(target).to_be_in_viewport()
+        assert target.evaluate("row => row.matches(':hover')")
+        check(section)
+        _capture(page, output_path, f"{surface}-hover-{section}")
 
 
-def _measure_flyout_row(menu: Locator, trigger: Locator, row: Locator) -> dict:
-    expect(row).to_have_attribute("aria-checked", "false")
-    idle = _row_paint(row)
-    row.hover()
-    assert row.evaluate("row => row.matches(':hover')")
-    hovered = _row_paint(row)
-    expect(row).to_have_attribute("aria-checked", "false")
-    return {"offset": _flyout_offset(menu, trigger), "idle": idle, "hovered": hovered}
-
-
-def _assert_models_after_account_selection(
-    page: Page, trigger: Locator, models: Locator, choice: Locator, name: str, touch: bool
+def _assert_picker_layout(
+    page: Page, models: Locator, touch: bool, surface: str, output_path: str, record_property
 ) -> None:
-    expect(choice).to_be_hidden()
-    _assert_account_summary(trigger, models, name)
+    menu = page.locator("[data-config-columns]")
+    expect(menu).to_have_count(1)
+    search = models.get_by_label("Search models")
+    footer = menu.locator("[data-config-footer]")
+    rows = models.locator("[data-model-list]")
+    last = rows.get_by_text("Model 31", exact=True)
+    expect(search).to_be_in_viewport()
+    expect(footer).to_be_in_viewport()
     if not touch:
-        expect(trigger).to_be_focused()
-        page.keyboard.press("ArrowDown")
-        expect(models.locator(":focus")).to_be_visible()
+        bounds = [
+            box(menu.locator(f'[data-config-column="{name}"]'))
+            for name in ("account", "model", "reasoning")
+        ]
+        for left, right in pairwise(bounds):
+            assert left["x"] + left["width"] <= right["x"] + TOLERANCE
+            assert left["y"] == pytest.approx(right["y"], abs=TOLERANCE)
+        assert bounds[0]["y"] + bounds[0]["height"] <= box(footer)["y"]
+        record_property(f"{surface}_columns", json.dumps(bounds))
+    _capture(page, output_path, f"{surface}-top")
+    # The shared overlay thumb grows to 10px on hover and sits 2px from the edge.
+    check = rows.locator(
+        '[aria-checked="true"] [data-slot="dropdown-menu-checkbox-item-indicator"] svg'
+    )
+    check_bounds = box(check)
+    clearance = box(rows)["x"] + box(rows)["width"] - check_bounds["x"] - check_bounds["width"]
+    overflow = menu.evaluate("""menu => [menu, ...menu.querySelectorAll(
+        '[data-config-page], [data-config-content], .config-panel, .config-columns, ' +
+        '[data-config-column], [data-model-list], [data-config-footer]'
+    )].map(el => el.scrollWidth - el.clientWidth)""")
+    fixed = {
+        "search": search,
+        "footer": footer,
+        "model_header": models.get_by_text("Model", exact=True),
+        "reasoning_header": menu.get_by_text("Reasoning", exact=True),
+    }
+    before = {name: box(element) for name, element in fixed.items()}
+    assert before["search"]["y"] + before["search"]["height"] <= box(rows)["y"]
+    expect(last).not_to_be_in_viewport()
+    last.scroll_into_view_if_needed()
+    expect(last).to_be_in_viewport()
+    scroll = rows.evaluate("list => list.scrollTop")
+    assert scroll > 0
+    for name, element in fixed.items():
+        assert box(element) == pytest.approx(before[name], abs=TOLERANCE)
+        expect(element).to_be_in_viewport()
+    record_property(
+        surface,
+        json.dumps(
+            {
+                **before,
+                "menu": box(menu),
+                "scroll": scroll,
+                "overflow": overflow,
+                "clearance": clearance,
+            }
+        ),
+    )
+    _capture(page, output_path, f"{surface}-bottom")
+    assert max(overflow) == 0, overflow
+    assert clearance >= 12, clearance
+    search.fill("Model 31")
+    expect(rows.get_by_role("menuitemcheckbox")).to_have_count(1)
+    search.press("ArrowDown")
+    expect(last).to_be_focused()
+    search.fill("")
+    expect(rows.get_by_text("Fixture model", exact=True)).to_be_visible()
+    if not touch:
+        _check_pointer_rows(page, surface, output_path, record_property)
 
 
 def _launch_account_picker(page: Page, touch: bool, agent_id: str) -> tuple[Locator, Locator]:
@@ -328,9 +400,15 @@ def _launch_account_picker(page: Page, touch: bool, agent_id: str) -> tuple[Loca
     models = page.get_by_test_id("new-chat-landing-agent-models")
     card = page.locator("[data-composer-card]").filter(has=picker)
     expect(card).to_be_visible()
-    expect(card.get_by_role("button", name=re.compile(r"\baccount\b", re.I))).to_have_count(0)
+    account_buttons = card.get_by_role("button", name=re.compile(r"\baccount\b", re.I))
+    expect(
+        account_buttons.and_(page.locator(':not([data-testid="new-chat-landing-agent-select"])'))
+    ).to_have_count(0)
     _activate(picker, touch)
+    _activate(page.get_by_test_id("new-chat-landing-page-back"), touch)
     _activate(page.get_by_test_id(f"new-chat-landing-agent-config-{agent_id}"), touch)
+    if not touch:
+        trigger = page.locator('[data-config-column="account"]')
     expect(trigger).to_be_visible()
     return trigger, models
 
@@ -371,11 +449,22 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
     other_agent_id = "ag_claude_native_browser"
     model = model_option("fixture-model", display_name="Fixture model", is_default=True)
     alternate_model = model_option("alternate-model", display_name="Alternate model")
+    model.update(
+        codex_service_tier_default="default",
+        defaultReasoningEffort="medium",
+        supportedReasoningEfforts=[
+            {"reasoningEffort": level, "description": level.title()}
+            for level in ("low", "medium", "high")
+        ],
+    )
+    catalog = [model, alternate_model, *(model_option(f"Model {i:02}") for i in range(32))]
     for chat in (first, second):
         chat.agent_id = agent_id
-        chat.set_catalog(
-            harness=harness, models=[model, alternate_model], selected_model=model["id"]
+        chat.update_session(
+            labels={"omnigent.wrapper": "codex-native-ui"}, reasoning_effort="medium"
         )
+        contract.json(f"/v1/sessions/{chat.session_id}/codex_goal", {"goal": None})
+        chat.set_catalog(harness=harness, models=catalog, selected_model=model["id"])
 
     contract.json("/v1/info", {"single_user": True, "durable_host_initial_input": True})
     contract.json(
@@ -413,7 +502,7 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
         (host_id, target_harness): [RESEARCH, REVIEW] for host_id, target_harness, _ in preferences
     }
     for host_id, target_harness, _ in preferences:
-        _settings_routes(contract, host_id, target_harness, model, alternate_model)
+        _settings_routes(contract, host_id, target_harness, *catalog)
         contract.json(
             _account_path(host_id, target_harness),
             {"accounts": inventories[host_id, target_harness]},
@@ -564,44 +653,37 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
         mouse: bool = False,
     ) -> None:
         choice = launch_choice(profile_id)
-        _open_account_choices(trigger, models, choice, touch, mouse=mouse)
+        _open_account_choices(trigger, models, choice, touch)
         if mouse:
             choice.hover()
             choice.click()
         else:
             _activate_account_row(choice, touch)
-        _assert_models_after_account_selection(page, trigger, models, choice, name, touch)
+        _assert_account_summary(trigger, models, name)
+        if touch:
+            expect(trigger).to_be_focused()
+        else:
+            expect(choice).to_have_attribute("aria-checked", "true")
+            choice.press("ArrowRight")
+            expect(models.locator(":focus")).to_be_visible()
 
     page.goto(first.base_url)
     select_host(first.host_id)
     trigger, models = _launch_account_picker(page, touch, agent_id)
     _assert_account_summary(trigger, models, RESEARCH["name"])
-    compare_flyouts = not touch and override_name == "Review"
-    flyout_measurements: dict[str, tuple[dict, dict]] = {}
-    if compare_flyouts:
-        model_menu = models.locator("xpath=ancestor::*[@role='menu'][1]")
-        new_model_measurement = _measure_flyout_row(
-            model_menu,
-            page.get_by_test_id(f"new-chat-landing-agent-{agent_id}"),
-            models.get_by_test_id("new-chat-landing-agent-model-alternate-model"),
-        )
     research_choice = launch_choice(RESEARCH["id"])
-    account_menu = _open_account_choices(
-        trigger, models, research_choice, touch, mouse=compare_flyouts
-    )
+    _open_account_choices(trigger, models, research_choice, touch)
     expect(research_choice).to_have_attribute("aria-checked", "true")
-    _capture(page, output_path, "new-flyout")
-    if compare_flyouts:
-        flyout_measurements["new"] = (
-            new_model_measurement,
-            _measure_flyout_row(account_menu, trigger, launch_choice(None)),
-        )
-        _capture(page, output_path, "new-hover")
-    _return_from_account_choices(account_menu, research_choice, touch)
-    _assert_account_summary(trigger, models, RESEARCH["name"])
+    _capture(page, output_path, "new-accounts")
+    if touch:
+        _check_back(trigger, research_choice)
+        _assert_account_summary(trigger, models, RESEARCH["name"])
+    expect(page.get_by_role("group", name="Speed")).to_have_count(0)
     select_launch_account(
         trigger, models, "Default", None, mouse=not touch and override_name == "Review"
     )
+    if override_name == "Review":
+        _assert_picker_layout(page, models, touch, "new", output_path, record_property)
     _dismiss_account_picker(page)
     trigger, models = _launch_account_picker(page, touch, other_agent_id)
     _assert_account_summary(trigger, models, REVIEW["name"])
@@ -622,7 +704,7 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
         draft = page.get_by_test_id("new-chat-landing-input")
         draft.fill("Use the default account when the preferred profile is unavailable")
         trigger, models = _launch_account_picker(page, touch, agent_id)
-        expect(trigger).to_have_text("Account: Unavailable")
+        _assert_account_summary(trigger, models, "Unavailable")
         expect(
             page.get_by_role("status").filter(has_text="The selected account is unavailable.")
         ).to_be_visible()
@@ -652,6 +734,11 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
         _assert_account_summary(trigger, models, RESEARCH["name"])
         if chat is second:
             select_launch_account(trigger, models, profile_name, profile_id)
+        if chat is second and profile_id is None:
+            _activate(page.get_by_test_id("codex-service-tier-fast"), touch)
+            expect(page.get_by_test_id("codex-service-tier-fast")).to_have_attribute(
+                "aria-pressed", "true"
+            )
         _capture(page, output_path, f"picker-{profile_name.lower()}")
         _dismiss_account_picker(page)
 
@@ -676,8 +763,10 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
         assert wire_format == content_type
         assert body["host_id"] == chat.host_id
         if profile_id is None:
+            assert body["codex_service_tier"] == "priority"
             assert "harness_account_id" not in body
         else:
+            assert "codex_service_tier" not in body
             assert body["harness_account_id"] == profile_id
         assert body["initial_input"]["data"]["content"] == [{"type": "input_text", "text": prompt}]
 
@@ -703,43 +792,32 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
     _activate(page.get_by_role("button", name="Usage", exact=True), touch)
     expect(usage).to_be_hidden()
     gear = page.get_by_test_id("composer-config-gear")
-    if compare_flyouts:
-        gear.click()
-    else:
-        _activate_account_row(gear, touch)
-    edit = page.get_by_test_id("composer-agent-edit")
+    _activate_account_row(gear, touch)
     if touch:
-        edit.tap()
-    elif compare_flyouts:
-        edit.hover()
-    else:
-        edit.press("ArrowRight")
-    trigger = page.get_by_test_id("chat-accounts-trigger")
+        page.get_by_test_id("composer-agent-edit").tap()
+    trigger = (
+        page.get_by_test_id("chat-accounts-trigger")
+        if touch
+        else page.locator('[data-config-column="account"]')
+    )
     models = page.get_by_test_id("composer-agent-models")
     _assert_account_summary(trigger, models, REVIEW["name"])
     default = page.get_by_test_id("chat-account-default")
-    if compare_flyouts:
-        model_menu = models.locator("xpath=ancestor::*[@role='menu'][1]")
-        chat_model_measurement = _measure_flyout_row(
-            model_menu, edit, models.get_by_test_id("composer-agent-model-alternate-model")
-        )
-    account_menu = _open_account_choices(trigger, models, default, touch, mouse=compare_flyouts)
+    _open_account_choices(trigger, models, default, touch)
     expect(page.get_by_test_id(f"chat-account-{REVIEW['id']}")).to_have_attribute(
         "aria-checked", "true"
     )
-    _capture(page, output_path, "chat-flyout")
-    if compare_flyouts:
-        flyout_measurements["chat"] = (
-            chat_model_measurement,
-            _measure_flyout_row(account_menu, trigger, default),
-        )
-        _capture(page, output_path, "chat-hover")
+    _capture(page, output_path, "chat-accounts")
     if touch:
-        _return_from_account_choices(account_menu, default, touch)
+        _check_back(trigger, default)
         _assert_account_summary(trigger, models, REVIEW["name"])
         _open_account_choices(trigger, models, default, touch)
     _activate_account_row(default, touch)
-    _assert_models_after_account_selection(page, trigger, models, default, "Default", touch)
+    _assert_account_summary(trigger, models, "Default")
+    if touch:
+        expect(trigger).to_be_focused()
+    if override_name == "Review":
+        _assert_picker_layout(page, models, touch, "chat", output_path, record_property)
     page.keyboard.press("Escape")
     expect(page.get_by_test_id("composer-agent-menu")).to_be_hidden()
 
@@ -766,16 +844,6 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
         (first.session_id, {"harness_account_id": REVIEW["id"]}),
         (first.session_id, {"harness_account_id": None}),
     ]
-    for surface, (model_flyout, account_flyout) in flyout_measurements.items():
-        record_property(
-            f"{surface}_flyouts", json.dumps({"model": model_flyout, "account": account_flyout})
-        )
-        assert model_flyout["hovered"]["background"] != model_flyout["idle"]["background"], surface
-        assert account_flyout["offset"] == pytest.approx(model_flyout["offset"], abs=TOLERANCE), (
-            surface
-        )
-        assert account_flyout["idle"] == model_flyout["idle"], surface
-        assert account_flyout["hovered"] == model_flyout["hovered"], surface
 
 
 def test_conditional_host_actions_use_the_same_list(
@@ -858,7 +926,6 @@ def test_legacy_host_keeps_model_picker_launch_and_usage(
     page.reload()
     picker = page.get_by_test_id("new-chat-landing-agent-select")
     _activate(picker, touch)
-    _activate(page.get_by_test_id("new-chat-landing-agent-config-ag_codex-native_browser"), touch)
     expect(page.get_by_test_id("new-chat-landing-agent-models")).to_be_visible()
     expect(page.get_by_test_id("new-chat-landing-accounts-trigger")).to_have_count(0)
     _capture(page, output_path, "legacy-picker")

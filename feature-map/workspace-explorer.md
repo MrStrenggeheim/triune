@@ -43,6 +43,11 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 - Desktop web and desktop app: open **Finder**, then choose **Changes** to review that pane’s comparison.
 - Point at an entry or focus it with the keyboard to reveal its menu in place of the size; touch users can tap the trailing menu directly.
 - Combined path/header: Up, current folder, comparison, New file, New folder, Refresh, Search folder contents, Collapse all folders, More file actions.
+- Open **More file actions** by mouse and compare [shared dropdown rows](../.holz/records/shared-dropdown-rows.json) with the composer model menu.
+  Hover an enabled folder action and **Show agent changes** where available.
+  Expect only neutral gray hover feedback, without an outline or accent on mouse open or hover.
+  When checked, **Show agent changes** keeps a neutral checkmark without a selection fill after the pointer leaves.
+  Use arrow keys to verify visible focus and check that disabled actions stay unavailable and destructive actions retain their warning treatment where present.
 - Files and Changes each expose their comparison dropdown in the path row; filter and dot-file toggles stay beside quick search.
 - Changes lists Git deletions for review; file comparisons use the shared [workspace diffs](workspace-diffs.md) viewer.
 - Rows: right-click a file/folder for its actions; use the row action menu on touch devices.

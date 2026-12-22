@@ -84,21 +84,25 @@ async def _drive(base_url: str, session_id: str) -> None:
             chip = page.get_by_test_id("new-chat-landing-permission-chip")
 
             await select_landing_agent(page, "ag_codex_e2e")
+            await page.get_by_test_id("new-chat-landing-agent-select").click()
             await expect(chip).to_contain_text("Default")
             await chip.click()
             await page.get_by_test_id("new-chat-landing-permission-option-bypass").click()
             await expect(chip).to_contain_text("Bypass approvals & sandbox")
 
             await select_landing_agent(page, "ag_claude_e2e")
+            await page.get_by_test_id("new-chat-landing-agent-select").click()
             await expect(chip).to_be_visible()
             await chip.click()
             await page.get_by_test_id("new-chat-landing-permission-option-plan").click()
             await expect(chip).to_contain_text("Plan")
 
             await select_landing_agent(page, "ag_codex_e2e")
+            await page.get_by_test_id("new-chat-landing-agent-select").click()
             await expect(chip).to_contain_text("Bypass approvals & sandbox")
 
             await select_landing_agent(page, "ag_claude_e2e")
+            await page.get_by_test_id("new-chat-landing-agent-select").click()
             await expect(chip).to_contain_text("Plan")
         finally:
             # Close the context before the browser so a recording context

@@ -9,6 +9,7 @@ from typing import Any
 from playwright.async_api import Route, async_playwright, expect
 
 from tests._helpers.async_thread import run_in_fresh_loop as _run_in_fresh_loop
+from tests.e2e_ui.start_session.helpers import open_landing_harness_list
 
 _HOST_ID = "host_e2e_windows"
 _WINDOWS_NATIVE_HARNESS_AVAILABLE: bool = False
@@ -139,7 +140,7 @@ async def _drive_windows_host_picker_warning(base_url: str, session_id: str) -> 
                 state="visible", timeout=30_000
             )
 
-            await page.get_by_test_id("new-chat-landing-agent-select").click()
+            await open_landing_harness_list(page)
 
             native_row = page.get_by_test_id("new-chat-landing-agent-ag_claude_native_e2e")
             await expect(native_row).to_be_visible()

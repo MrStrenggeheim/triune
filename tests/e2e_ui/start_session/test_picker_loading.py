@@ -59,10 +59,15 @@ async def _expect_pending(
         await expect(permissions_loading).to_be_visible()
         await expect(permissions).to_have_count(0)
     else:
+        opened = await picker.get_attribute("aria-expanded") != "true"
+        if opened:
+            await picker.click()
         await expect(permissions).to_have_text(permission)
         await expect(permissions).to_be_enabled()
         await expect(permissions).to_have_attribute("aria-busy", "true")
         await expect(permissions_loading).to_have_count(0)
+        if opened:
+            await page.keyboard.press("Escape")
     workspace_loading = page.get_by_role("status", name="Loading working directory")
     workspace = page.get_by_test_id("new-chat-landing-workspace-chip")
     if workspace_pending and cached_label is None:
@@ -242,9 +247,6 @@ async def _drive(
                     expected_permission = "Manual" if visit == "reload" else "Plan"
                     permission_mode = "default" if visit == "reload" else "plan"
                     await picker.click()
-                    await page.get_by_test_id(
-                        "new-chat-landing-agent-config-ag_claude_e2e"
-                    ).click()
                     await expect(
                         page.get_by_test_id("new-chat-landing-agent-models")
                     ).to_be_visible()
@@ -257,8 +259,6 @@ async def _drive(
                     await page.get_by_test_id(
                         f"new-chat-landing-agent-effort-{expected_effort.lower()}"
                     ).click()
-                    await page.keyboard.press("Escape")
-                    await page.keyboard.press("Escape")
                     await page.get_by_test_id("new-chat-landing-permission-chip").click()
                     await page.screenshot(
                         path=output / f"{visit}-cached-permission-menu.png", animations="disabled"
@@ -270,10 +270,7 @@ async def _drive(
                     await page.get_by_test_id("new-chat-landing-composer").dispatch_event("submit")
                     assert not creates
                     # Keep the model menu open through the handoff to live data.
-                    await picker.click()
-                    await page.get_by_test_id(
-                        "new-chat-landing-agent-config-ag_claude_e2e"
-                    ).click()
+                    await expect(picker).to_have_attribute("aria-expanded", "true")
 
                 gates[first_response].set()
                 await asyncio.wait_for(served[first_response].wait(), timeout=10)
@@ -312,8 +309,8 @@ async def _drive(
                     choice = page.get_by_test_id(f"new-chat-landing-agent-model-{chosen_model}")
                     await expect(choice).to_be_visible()
                     await expect(choice).to_have_attribute("aria-checked", "true")
-                    await page.keyboard.press("Escape")
-                    await page.keyboard.press("Escape")
+                else:
+                    await picker.click()
                 await expect(picker).to_be_enabled()
                 await expect(loading).to_have_count(0)
                 await expect(composer).to_have_value("I can type while configuration loads")
@@ -324,6 +321,7 @@ async def _drive(
                 await expect(page.get_by_test_id("new-chat-landing-permission-chip")).to_have_text(
                     expected_permission
                 )
+                await page.keyboard.press("Escape")
                 await _paint_frames(page)
                 await page.get_by_test_id("new-chat-landing").screenshot(
                     path=output / f"{visit}-ready.png", animations="disabled"

@@ -13,6 +13,7 @@ SESSION_OVERRIDES_MAX_LENGTH = 512
 # JSON blob. Order is fixed so the encoded object is stable across writes.
 _SESSION_OVERRIDE_KEYS = (
     "reasoning_effort",
+    "codex_service_tier",
     "model_override",
     "reported_model",
     "cost_control_mode_override",

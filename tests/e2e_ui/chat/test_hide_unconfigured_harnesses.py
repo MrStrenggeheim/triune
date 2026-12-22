@@ -31,7 +31,10 @@ from playwright.async_api import Route, async_playwright, expect
 
 from tests._helpers.async_thread import run_in_fresh_loop as _run_in_fresh_loop
 from tests._helpers.picker_routes import OWN_AGENTS
-from tests.e2e_ui.start_session.helpers import stub_empty_host_picker_data
+from tests.e2e_ui.start_session.helpers import (
+    open_landing_harness_list,
+    stub_empty_host_picker_data,
+)
 
 # Stubbed host the composer auto-selects (the tunneled runner registers no
 # host). Keyed identically in the recent-workspaces localStorage seed.
@@ -156,7 +159,7 @@ async def _register_routes(page, hosts_body=_hosts_body) -> None:
 
 async def _open_picker(page) -> None:
     """Open the landing agent/harness picker dropdown."""
-    await page.get_by_test_id("new-chat-landing-agent-select").click()
+    await open_landing_harness_list(page)
 
 
 def test_hide_unconfigured_harnesses_filters_the_picker(

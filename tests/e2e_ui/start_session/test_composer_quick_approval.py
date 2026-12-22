@@ -38,6 +38,7 @@ async def _drive(base_url: str, session_id: str, output: Path) -> None:
                 f"JSON.stringify({{{_HOST_ID}: ['/work/repo']}}))"
             )
             await page.goto(base_url)
+            await page.get_by_test_id("new-chat-landing-agent-select").click()
             chip = page.get_by_test_id("new-chat-landing-permission-chip")
             await expect(chip).to_be_visible(timeout=30_000)
             await chip.click()
@@ -48,9 +49,10 @@ async def _drive(base_url: str, session_id: str, output: Path) -> None:
                 "menuitemradio", name="Bypass approvals & sandbox", exact=True
             ).click()
             await expect(chip).to_contain_text("Bypass approvals & sandbox")
-            await page.locator("[data-composer-card]").screenshot(
+            await page.locator("[data-config-footer]").screenshot(
                 path=output / "quick-bypass-selected.png", animations="disabled"
             )
+            await page.keyboard.press("Escape")
             await page.get_by_test_id("new-chat-landing-input").fill("Check quick approval")
             async with page.expect_request(
                 lambda request: request.method == "POST" and request.url.endswith("/v1/sessions")

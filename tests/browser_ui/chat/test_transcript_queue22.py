@@ -48,7 +48,15 @@ def test_pending_group_receipts_and_permission_copy(
     expect(composer).to_be_visible(timeout=30_000)
     chat.wait_for_stream()
     chip = page.get_by_test_id("composer-permission-chip")
-    expect(chip).to_have_text("Full Access")
+
+    def open_permissions() -> None:
+        page.get_by_test_id("composer-config-gear").click()
+        if width == 390:
+            page.get_by_test_id("composer-agent-edit").click()
+        expect(chip).to_have_text("Full Access")
+
+    open_permissions()
+    page.keyboard.press("Escape")
     goal = page.get_by_test_id("composer-goal-mode")
     expect(goal).to_be_visible()
     shelf = page.get_by_test_id("composer-attention-shelf")
@@ -67,10 +75,11 @@ def test_pending_group_receipts_and_permission_copy(
     chat.emit_busy("busy-turn")
     working = page.get_by_test_id("working-indicator")
     expect(working).to_be_visible()
-    expect(chip).to_have_text("Full Access")
+    open_permissions()
     chip.click()
     menu = page.get_by_test_id("composer-permission-menu")
     expect(menu.get_by_text("Only applies next turn", exact=True)).to_be_visible()
+    page.keyboard.press("Escape")
     page.keyboard.press("Escape")
     stable_ids = []
     for index in (1, 2):
@@ -148,9 +157,10 @@ def test_pending_group_receipts_and_permission_copy(
     expect(hint).to_have_count(0)
     chat.emit_idle("busy-turn")
     expect(working).to_have_count(0)
-    expect(chip).to_have_text("Full Access")
+    open_permissions()
     chip.click()
     expect(menu.get_by_text("Only applies next turn", exact=True)).to_have_count(0)
+    page.keyboard.press("Escape")
     page.keyboard.press("Escape")
     page.screenshot(path=str(artifacts / "consumed.png"), full_page=True)
 

@@ -10,6 +10,7 @@ import { isSingleUserMode } from "@/lib/capabilities";
 import { LEVEL_OWNER } from "@/lib/permissionsApi";
 import { useConversationChatStore } from "@/workbench/ScopedChatStore";
 import { sessionMetadataAuthority } from "@/lib/sessionsApi";
+import type { Session } from "@/lib/types";
 import {
   fetchSessionHarnessAccount,
   harnessAccountObservationKey,
@@ -75,6 +76,18 @@ export function useSessionHarnessAccount({
   const mutationKey = ["switch-session-harness-account", authority, conversationId] as const;
   const mutationFilter = { mutationKey, exact: true } as const;
   const pending = useIsMutating(mutationFilter) > 0;
+  const refreshCodexAccount = async () => {
+    if (harness !== "codex-native" || !conversationId) return;
+    const queryKey = ["session", conversationId];
+    await queryClient.cancelQueries({ queryKey, exact: true });
+    if (sessionMetadataAuthority() !== authority) return;
+    // Hide the previous account's tier until the new catalog arrives.
+    queryClient.setQueryData<Session>(
+      queryKey,
+      (session) => session && { ...session, codexModelOptions: [], codexServiceTier: null },
+    );
+    await useChatStore.getState().refreshSessionState(conversationId);
+  };
   const noticesKey = ["runtime-notices", scope, conversationId] as const;
   useEffect(() => {
     if (!observeStorage || !accountTarget || !conversationId) return;
@@ -120,6 +133,7 @@ export function useSessionHarnessAccount({
     }
     queryClient.setQueryData(harnessAccountUsageBoundaryKey(authority, conversationId), usageAfter);
     if (changed) void queryClient.resetQueries({ queryKey: noticesKey, exact: true });
+    return changed;
   };
   const accounts = useHarnessAccounts(hostId, harness, accountEnabled, {
     observeStorage: observeStorage && accountTarget,
@@ -132,7 +146,7 @@ export function useSessionHarnessAccount({
       const confirmed = await fetchSessionHarnessAccount(conversationId, signal);
       signal.throwIfAborted();
       if (sessionMetadataAuthority() !== authority) throw new Error("Chat identity changed.");
-      rememberAccount(confirmed);
+      if (rememberAccount(confirmed)) await refreshCodexAccount();
       return confirmed.id;
     },
     enabled: accountEnabled,
@@ -155,6 +169,7 @@ export function useSessionHarnessAccount({
       if (sessionMetadataAuthority() !== authority) return;
       rememberAccount(confirmed, true);
       queryClient.setQueryData(accountKey, confirmed.id);
+      await refreshCodexAccount();
     },
     onSettled: async (_, failure) => {
       if (sessionMetadataAuthority() !== authority) return;

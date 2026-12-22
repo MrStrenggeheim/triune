@@ -373,7 +373,7 @@ async function applyWorktree(): Promise<void> {
  * drill in when the row isn't already listed.
  */
 function selectAgent(agentId: string): void {
-  fireEvent.pointerDown(screen.getByTestId("new-chat-landing-agent-select"), { button: 0 });
+  openHarnessList();
   if (screen.queryByTestId(`new-chat-landing-agent-${agentId}`) == null) {
     fireEvent.click(screen.getByTestId("new-chat-landing-harness-more"));
   }
@@ -382,19 +382,26 @@ function selectAgent(agentId: string): void {
 
 /** Select <agentId> and open its model and effort submenu. */
 function openAgentModels(agentId: string): void {
-  const picker = screen.getByTestId("new-chat-landing-agent-select");
-  fireEvent.pointerDown(picker, { button: 0 });
+  openHarnessList();
   if (screen.queryByTestId(`new-chat-landing-agent-${agentId}`) == null) {
     fireEvent.click(screen.getByTestId("new-chat-landing-harness-more"));
   }
   if (screen.queryByTestId(`new-chat-landing-agent-config-${agentId}`) == null) {
     fireEvent.click(screen.getByTestId(`new-chat-landing-agent-${agentId}`));
-    fireEvent.pointerDown(picker, { button: 0 });
+    openHarnessList();
     if (screen.queryByTestId(`new-chat-landing-agent-${agentId}`) == null) {
       fireEvent.click(screen.getByTestId("new-chat-landing-harness-more"));
     }
   }
   fireEvent.click(screen.getByTestId(`new-chat-landing-agent-config-${agentId}`));
+}
+
+function openHarnessList(): void {
+  if (!screen.queryByRole("menu")) {
+    fireEvent.pointerDown(screen.getByTestId("new-chat-landing-agent-select"), { button: 0 });
+  }
+  const back = screen.queryByTestId("new-chat-landing-page-back");
+  if (back) fireEvent.click(back);
 }
 
 /** Open a configurable agent's advanced brain-harness settings. */
@@ -403,6 +410,9 @@ function openAgentConfig(agentId: string): void {
 }
 
 function pickPermissionOption(value: string): void {
+  if (!screen.queryByTestId("new-chat-landing-permission-chip")) {
+    fireEvent.pointerDown(screen.getByTestId("new-chat-landing-agent-select"), { button: 0 });
+  }
   fireEvent.pointerDown(screen.getByTestId("new-chat-landing-permission-chip"), { button: 0 });
   fireEvent.click(screen.getByTestId(`new-chat-landing-permission-option-${value}`));
 }
@@ -515,8 +525,6 @@ describe("NewChatLandingScreen create flow", () => {
       if (choice === "removed") {
         expect(await screen.findAllByText(/selected account is unavailable/i)).not.toHaveLength(0);
         expect(screen.getByTestId("new-chat-landing-submit")).toBeDisabled();
-      } else {
-        fireEvent.click(await screen.findByTestId("new-chat-landing-accounts-trigger"));
       }
       fireEvent.click(await screen.findByTestId("new-chat-landing-account-default"));
     }
@@ -572,30 +580,11 @@ describe("NewChatLandingScreen create flow", () => {
       expect(
         accounts.compareDocumentPosition(models) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
-      const accountTrigger = screen.getByTestId("new-chat-landing-accounts-trigger");
-      expect(accountTrigger).toHaveTextContent("Account: Default");
-      expect(screen.queryByTestId(`new-chat-landing-account-${accountId}`)).toBeNull();
-      fireEvent.click(accountTrigger);
-      const accountMenu = await screen.findByTestId("new-chat-landing-accounts-menu");
-      const modelMenu = accountTrigger.closest('[role="menu"]') as HTMLElement;
-      expect(modelMenu).not.toContainElement(accountMenu);
-      expect(accountMenu).toHaveClass(modelMenu.className, { exact: true });
-      expect(accountMenu.style.width).toBe(modelMenu.style.width);
-      fireEvent.pointerMove(accountMenu);
-      expect(accountMenu).toHaveAttribute("data-input-method", "pointer");
-      expect(modelMenu).toHaveAttribute("data-input-method", "pointer");
-      modelMenu.focus();
-      expect(accountTrigger).toHaveAttribute("aria-expanded", "true");
-      expect(models).toBeVisible();
-      fireEvent.keyDown(accountMenu, { key: "Escape" });
-      expect(accountTrigger).toHaveAttribute("aria-expanded", "false");
-      expect(accountTrigger).toHaveFocus();
-      expect(models).toBeVisible();
-      fireEvent.click(accountTrigger);
-      fireEvent.click(await screen.findByTestId(`new-chat-landing-account-${accountId}`));
-      expect(accountTrigger).toHaveTextContent("Account: Work profile");
-      expect(accountTrigger).toHaveAttribute("aria-expanded", "false");
-      expect(accountTrigger).toHaveFocus();
+      const named = await screen.findByTestId(`new-chat-landing-account-${accountId}`);
+      expect(named).toHaveAttribute("aria-checked", "false");
+      fireEvent.click(named);
+      expect(named).toHaveAttribute("aria-checked", "true");
+      expect(screen.getByTestId("new-chat-landing-agent-select")).toHaveTextContent("Work profile");
       expect(models).toBeVisible();
       typeMessage("use the selected account");
       if (multipart) {
@@ -2083,6 +2072,7 @@ describe("NewChatLandingScreen create flow", () => {
     cleanup();
     renderLanding();
     await waitForWorkspaceSeed();
+    fireEvent.pointerDown(screen.getByTestId("new-chat-landing-agent-select"), { button: 0 });
     expect(screen.getByTestId("new-chat-landing-permission-chip")).toHaveAccessibleName(
       "Permission mode: Bypass approvals & sandbox",
     );
@@ -2100,6 +2090,7 @@ describe("NewChatLandingScreen create flow", () => {
     renderLanding();
     await waitForWorkspaceSeed();
     // Claude's hand menu stays on Manual and never offers Codex approval presets.
+    fireEvent.pointerDown(screen.getByTestId("new-chat-landing-agent-select"), { button: 0 });
     expect(screen.getByTestId("new-chat-landing-permission-chip")).toHaveAccessibleName(
       "Permission mode: Manual",
     );
@@ -2995,7 +2986,7 @@ describe("NewChatLandingScreen create flow", () => {
     await waitForWorkspaceSeed();
     // Pick the non-default agent (Radix opens on pointerdown). "second_agent"
     // is a custom agent, so it lives in the "Other..." submenu.
-    fireEvent.pointerDown(screen.getByTestId("new-chat-landing-agent-select"), { button: 0 });
+    openHarnessList();
     fireEvent.click(screen.getByTestId("new-chat-landing-custom-agents"));
     fireEvent.click(screen.getByTestId("new-chat-landing-agent-ag_two"));
     expect(localStorage.getItem("omnigent:last-agent-id")).toBeNull();

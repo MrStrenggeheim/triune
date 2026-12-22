@@ -491,6 +491,7 @@ def install_chat_session_routes(handle: ChatSessionContract) -> None:
         allowed_fields = {
             "approval_mode",
             "archived",
+            "codex_service_tier",
             "collaboration_mode",
             "cost_control_mode_override",
             "external_session_id",

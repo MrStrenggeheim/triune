@@ -5462,6 +5462,9 @@ def create_runner_app(
         _model_override = msg_body.get("model_override")
         if isinstance(_model_override, str) and _model_override:
             harness_body["model_override"] = _model_override
+        tier = msg_body.get("codex_service_tier")
+        if harness_name == _CODEX_NATIVE_HARNESS and tier in ("default", "priority"):
+            harness_body["codex_service_tier"] = tier
         # The web's stable id for this message: stamped on the turn's failure
         # so the server can settle exactly this queued entry, not the oldest.
         _stable_id = msg_body.get("stable_id")

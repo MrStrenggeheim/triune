@@ -26,6 +26,7 @@ from omnigent.harnesses.codex_native.app_server import (
     CodexMessage,
     CodexParams,
     client_for_transport,
+    codex_turn_tier,
     is_compaction_steer_refusal,
     is_server_draining_error,
     is_stale_active_turn_error,
@@ -347,6 +348,7 @@ async def _start_codex_turn(
     state: CodexNativeBridgeState,
     input_items: list[dict[str, object]],
     settings_overrides: Mapping[str, object],
+    service_tier: object = None,
 ) -> None:
     """Apply optional settings and start one Codex turn on an idle thread."""
     settings_overrides = dict(settings_overrides)
@@ -398,6 +400,7 @@ async def _start_codex_turn(
         client,
         "turn/start",
         {
+            **await codex_turn_tier(client, state.thread_id, model, service_tier),
             "threadId": state.thread_id,
             "input": input_items,
             "environments": [
@@ -452,6 +455,7 @@ async def _inject_codex_turn(
     state: CodexNativeBridgeState,
     input_items: list[dict[str, object]],
     settings_overrides: Mapping[str, object],
+    service_tier: object = None,
 ) -> None:
     """Retain explicitly refused input while an active compaction settles."""
     try:
@@ -461,6 +465,7 @@ async def _inject_codex_turn(
             state=state,
             input_items=input_items,
             settings_overrides=settings_overrides,
+            service_tier=service_tier,
         )
         return
     except CodexAppServerResponseError as error:
@@ -474,6 +479,7 @@ async def _inject_codex_turn(
             state=recovered_state,
             input_items=input_items,
             settings_overrides=settings_overrides,
+            service_tier=service_tier,
         )
     except (CodexAppServerResponseError, _CodexNativeInputUndelivered):
         raise
@@ -544,6 +550,7 @@ async def _inject_codex_turn_once(
     state: CodexNativeBridgeState,
     input_items: list[dict[str, object]],
     settings_overrides: Mapping[str, object],
+    service_tier: object = None,
 ) -> None:
     """Steer an active turn or start one, recovering one proven stale steer."""
     if state.active_turn_id is None:
@@ -553,6 +560,7 @@ async def _inject_codex_turn_once(
             state=state,
             input_items=input_items,
             settings_overrides=settings_overrides,
+            service_tier=service_tier,
         )
         return
 
@@ -595,6 +603,7 @@ async def _inject_codex_turn_once(
         state=recovered_state,
         input_items=input_items,
         settings_overrides=settings_overrides,
+        service_tier=service_tier,
     )
 
 
@@ -782,8 +791,8 @@ class CodexNativeExecutor(Executor):
         :param config: Per-turn executor config. Its ``model`` and
             ``extra["reasoning_effort"]`` (carrying the Omnigent web
             ``/model`` pick) are applied via a ``thread/settings/update``
-            request ahead of ``turn/start``; everything else is ignored
-            by this bridge.
+            request ahead of ``turn/start``. An explicit speed applies only
+            to a new turn, never to thread settings or a steer.
         :returns: Async iterator yielding one terminal event.
         """
         del tools, system_prompt
@@ -941,6 +950,9 @@ class CodexNativeExecutor(Executor):
                                 state=state,
                                 input_items=input_items,
                                 settings_overrides=settings_overrides,
+                                service_tier=config.extra.get("codex_service_tier")
+                                if config
+                                else None,
                             )
                     except Exception as exc:
                         if isinstance(exc, _CodexNativeInputUndelivered):

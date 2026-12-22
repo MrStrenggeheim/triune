@@ -41,6 +41,7 @@ from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page, expect
 
 from tests._helpers.live_server import find_free_port
+from tests.e2e_ui.start_session.helpers import show_landing_harness_list
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -500,6 +501,7 @@ def _open_agent_menu(page: Page) -> None:
 
 def _pick_agent(page: Page, label: str) -> None:
     _open_agent_menu(page)
+    show_landing_harness_list(page)
     for item in page.get_by_role("menuitem").all():
         if label.lower() in item.inner_text().lower():
             item.click()

@@ -1425,6 +1425,11 @@ async def test_codex_native_model_options_returns_503_until_bridge_state_exists(
 
     conv_id = "d2f0a2d856bc03c1674d3d634b4f250c"
     monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "codex-bridge")
+    # Keep the bridge absent without starting an actual terminal or probing a login.
+    monkeypatch.setattr(
+        "omnigent.runner.native.orchestration._auto_create_codex_terminal",
+        AsyncMock(return_value=None),
+    )
 
     def _client_for_transport(
         transport: str,

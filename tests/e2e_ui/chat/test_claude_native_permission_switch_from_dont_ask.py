@@ -129,6 +129,7 @@ def test_permission_picker_switches_out_of_dont_ask(
 
     page: Page = request.getfixturevalue("page")
     page.goto(f"{base_url}/c/{session_id}")
+    page.get_by_test_id("composer-config-gear").click()
     chip = page.get_by_test_id("composer-permission-chip")
     expect(chip).to_be_visible(timeout=60_000)
     expect(chip).to_have_text("Don't ask")
@@ -201,9 +202,11 @@ def test_shift_tab_cycles_permission_mode_from_composer(
 
     page: Page = request.getfixturevalue("page")
     page.goto(f"{base_url}/c/{session_id}")
+    page.get_by_test_id("composer-config-gear").click()
     chip = page.get_by_test_id("composer-permission-chip")
     expect(chip).to_be_visible(timeout=60_000)
     expect(chip).to_have_text("Manual")
+    page.keyboard.press("Escape")
     composer = page.get_by_placeholder(_COMPOSER_PLACEHOLDER)
     composer.click()
     composer.press_sequentially("draft survives the mode switch")
@@ -221,9 +224,12 @@ def test_shift_tab_cycles_permission_mode_from_composer(
         if response.status != 200:
             pytest.fail(f"Shift+Tab switch to {mode} rejected: {response.text()}")
         assert json.loads(response.request.post_data or "{}") == {"permission_mode": mode}
-        expect(chip).to_have_text(label)
         expect(composer).to_be_focused()
         expect(composer).to_have_value("draft survives the mode switch")
+        page.get_by_test_id("composer-config-gear").click()
+        expect(chip).to_have_text(label)
+        page.keyboard.press("Escape")
+        composer.click()
         _wait_for_footer(base_url, session_id, footer, timeout_s=15.0)
 
     # End on Claude's own pane so the footer the chip promised is on screen.

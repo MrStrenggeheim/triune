@@ -29,6 +29,7 @@ import pytest
 from playwright.async_api import Route, async_playwright, expect
 
 from tests._helpers.polling import poll_until_async
+from tests.e2e_ui.start_session.helpers import open_landing_harness_list
 from tests.e2e_ui.start_session.test_start_session import (
     _HOST_ID,
     _agents_body,
@@ -67,6 +68,16 @@ _FUSION_OPTION = {
                 "leadLabel": "Claude Fable 5.1",
                 "effort": "medium",
                 "fast": False,
+                "sidekick": "swe-2-high",
+                "sidekickLabel": "SWE-2 High",
+                "priority": False,
+            },
+            {
+                "modelUid": "fusion-claude-fable-5-1-medium-fast-sidekick-swe-2-high",
+                "lead": "claude-fable-5.1",
+                "leadLabel": "Claude Fable 5.1",
+                "effort": "medium",
+                "fast": True,
                 "sidekick": "swe-2-high",
                 "sidekickLabel": "SWE-2 High",
                 "priority": False,
@@ -233,7 +244,7 @@ async def _drive(base_url: str, session_id: str, *, initially_ready: bool) -> No
             )
             await assert_devin_idle(0)
 
-            await page.get_by_test_id("new-chat-landing-agent-select").click()
+            await open_landing_harness_list(page)
             await page.get_by_test_id("new-chat-landing-harness-more").click()
             await expect(
                 page.get_by_test_id(f"new-chat-landing-agent-summary-{_DEVIN_AGENT_ID}")
@@ -304,6 +315,7 @@ async def _drive(base_url: str, session_id: str, *, initially_ready: bool) -> No
                 "aria-expanded", "false"
             )
             await page.get_by_test_id("new-chat-landing-agent-select").press("ArrowDown")
+            await page.get_by_test_id("new-chat-landing-page-back").click()
             await page.get_by_test_id("new-chat-landing-agent-ag_claude_e2e").click()
             await expect(page.get_by_test_id("new-chat-landing-agent-select")).to_have_attribute(
                 "aria-label", re.compile(r"^Claude Code,")
@@ -386,11 +398,21 @@ async def _drive_fusion(base_url: str, session_id: str) -> None:
                 page.get_by_test_id("new-chat-landing-agent-fusion-sidekick-swe-2-high")
             ).to_have_attribute("data-state", "checked")
 
+            footer = page.locator("[data-config-footer]")
+            fast = footer.get_by_test_id("new-chat-landing-agent-fusion-fast")
+            await expect(fast).to_have_accessible_description("Fast increases usage")
+            await expect(footer.get_by_role("button", name="Standard")).to_have_attribute(
+                "aria-pressed", "true"
+            )
+            await fast.click()
+            await expect(fast).to_have_attribute("aria-pressed", "true")
+            await page.keyboard.press("Escape")
             await page.get_by_test_id("new-chat-landing-input").fill("build it with fusion")
             await page.get_by_test_id("new-chat-landing-submit").click()
             await poll_until_async(lambda: len(create_bodies) == 1)
             body = create_bodies[0]
-            expected_uid = "fusion-claude-fable-5-1-medium-sidekick-swe-2-high"
+            assert "codex_service_tier" not in body
+            expected_uid = "fusion-claude-fable-5-1-medium-fast-sidekick-swe-2-high"
             assert body["model_override"] == expected_uid, body
             # The lead effort is baked into the id, so no separate effort is sent.
             assert "reasoning_effort" not in body, body

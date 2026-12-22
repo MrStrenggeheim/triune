@@ -19,7 +19,10 @@ from playwright.async_api import Route, async_playwright, expect
 
 from tests._helpers.async_thread import run_in_fresh_loop as _run_in_fresh_loop
 from tests._helpers.picker_routes import OWN_AGENTS
-from tests.e2e_ui.start_session.helpers import stub_empty_host_picker_data
+from tests.e2e_ui.start_session.helpers import (
+    open_landing_harness_list,
+    stub_empty_host_picker_data,
+)
 
 _HOST_ID = "host_e2e"
 # The stub host reports codex installed-but-not-configured; the credential POST
@@ -210,8 +213,7 @@ async def _drive_add_key(base_url: str) -> None:
                 state="visible", timeout=30_000
             )
 
-            picker = page.get_by_test_id("new-chat-landing-agent-select")
-            await picker.click()
+            await open_landing_harness_list(page)
             codex_option = page.get_by_test_id("new-chat-landing-agent-ag_codex_e2e")
             await expect(codex_option).to_be_visible(timeout=60_000)
             await expect(codex_option).to_have_attribute("aria-disabled", "true")

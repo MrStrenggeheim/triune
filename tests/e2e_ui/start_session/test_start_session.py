@@ -59,6 +59,7 @@ from tests._helpers.picker_routes import OWN_AGENTS
 from tests._helpers.polling import poll_until_async
 from tests.e2e_ui.start_session.helpers import (
     commit_landing_workspace_picker,
+    open_landing_harness_list,
     open_landing_workspace_picker,
     stub_empty_host_picker_data,
 )
@@ -395,7 +396,7 @@ async def _register_common_routes(
 async def _open_entry_models(page, agent_id: str) -> None:
     """Select a harness and open its primary model and effort picker."""
     picker = page.get_by_test_id("new-chat-landing-agent-select")
-    await picker.click()
+    await open_landing_harness_list(page)
     await expect(picker).to_have_attribute("aria-expanded", "true")
     await expect(page.get_by_role("menu").first).to_be_visible()
     row = page.get_by_test_id(f"new-chat-landing-agent-{agent_id}")
@@ -431,7 +432,7 @@ async def _expect_model_menu_without_advanced_settings(page) -> None:
 async def _open_entry_config(page, agent_id: str) -> None:
     """Select a configurable agent and open Edit > Advanced settings."""
     picker = page.get_by_test_id("new-chat-landing-agent-select")
-    await picker.click()
+    await open_landing_harness_list(page)
     await expect(picker).to_have_attribute("aria-expanded", "true")
     await expect(page.get_by_role("menu").first).to_be_visible()
     row = page.get_by_test_id(f"new-chat-landing-agent-{agent_id}")
@@ -501,6 +502,7 @@ async def _drive_permission_mode(base_url: str, session_id: str) -> None:
                 state="visible", timeout=30_000
             )
             # Claude Code auto-selects; the hand menu offers all six permission modes.
+            await page.get_by_test_id("new-chat-landing-agent-select").click()
             perm = page.get_by_test_id("new-chat-landing-permission-chip")
             await expect(perm).to_be_visible()
             await perm.click()
@@ -518,6 +520,7 @@ async def _drive_permission_mode(base_url: str, session_id: str) -> None:
                 ).to_be_visible()
             await page.get_by_test_id("new-chat-landing-permission-option-acceptEdits").click()
             await expect(perm).to_contain_text("Accept edits")
+            await _close_entry_models(page)
 
             await page.get_by_test_id("new-chat-landing-input").fill("set up the project")
             await page.get_by_test_id("new-chat-landing-submit").click()
@@ -533,6 +536,7 @@ async def _drive_permission_mode(base_url: str, session_id: str) -> None:
             await page.get_by_test_id("new-chat-landing-input").wait_for(
                 state="visible", timeout=30_000
             )
+            await page.get_by_test_id("new-chat-landing-agent-select").click()
             await expect(perm).to_contain_text("Accept edits")
         finally:
             await browser.close()
@@ -2147,7 +2151,7 @@ async def _drive_agent_picker_pagination_dedupe(base_url: str, session_id: str) 
 
             picker = page.get_by_test_id("new-chat-landing-agent-select")
             await expect(picker).to_have_attribute("aria-label", re.compile("Codex"))
-            await picker.click()
+            await open_landing_harness_list(page)
 
             await expect(
                 page.get_by_test_id("new-chat-landing-agent-ag_codex_e2e")
@@ -2208,6 +2212,7 @@ async def _drive_approval_mode(base_url: str, session_id: str) -> None:
                 state="visible", timeout=30_000
             )
             # Codex auto-selects; permissions are changed directly in the hand menu.
+            await page.get_by_test_id("new-chat-landing-agent-select").click()
             approval = page.get_by_test_id("new-chat-landing-permission-chip")
             await expect(approval).to_be_visible()
             await approval.click()
@@ -2223,6 +2228,7 @@ async def _drive_approval_mode(base_url: str, session_id: str) -> None:
             await approval.click()
             await page.get_by_role("menuitemradio", name="Full Access", exact=True).click()
             await expect(approval).to_contain_text("Full Access")
+            await _close_entry_models(page)
 
             await page.get_by_test_id("new-chat-landing-input").fill("set up the project")
             await page.get_by_test_id("new-chat-landing-submit").click()
@@ -2300,6 +2306,7 @@ async def _drive_bypass_sandbox(base_url: str, session_id: str) -> None:
             await _expect_model_menu_without_advanced_settings(page)
             await _close_entry_models(page)
 
+            await page.get_by_test_id("new-chat-landing-agent-select").click()
             approval = page.get_by_test_id("new-chat-landing-permission-chip")
             await expect(approval).to_contain_text("Default")
             await approval.click()
@@ -2308,6 +2315,7 @@ async def _drive_bypass_sandbox(base_url: str, session_id: str) -> None:
             await bypass.click()
             await expect(approval).to_contain_text("Bypass approvals & sandbox")
             await expect(page.get_by_test_id("new-chat-landing-permission-menu")).to_have_count(0)
+            await _close_entry_models(page)
 
             await page.get_by_test_id("new-chat-landing-input").fill("set up the project")
             await page.get_by_test_id("new-chat-landing-submit").click()
@@ -2326,6 +2334,7 @@ async def _drive_bypass_sandbox(base_url: str, session_id: str) -> None:
             await page.get_by_test_id("new-chat-landing-input").wait_for(
                 state="visible", timeout=30_000
             )
+            await page.get_by_test_id("new-chat-landing-agent-select").click()
             await expect(approval).to_contain_text("Bypass approvals & sandbox")
             await approval.click()
             await expect(bypass).to_be_visible()
@@ -3162,7 +3171,7 @@ async def _drive_fork_of_fork_dedup(base_url: str, session_id: str) -> None:
             )
 
             # Open the agent picker dropdown.
-            await page.get_by_test_id("new-chat-landing-agent-select").click()
+            await open_landing_harness_list(page)
 
             # The real built-in Claude Code is offered inline...
             await expect(

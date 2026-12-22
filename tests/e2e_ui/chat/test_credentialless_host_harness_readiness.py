@@ -76,6 +76,7 @@ from tests.e2e_ui.chat._claude_oauth_refresh_proxy import (
     ClaudeOAuthRefreshRejectingProxy,
 )
 from tests.e2e_ui.conftest import _register_agent_yaml
+from tests.e2e_ui.start_session.helpers import open_landing_harness_list
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -159,8 +160,7 @@ async def _reveal_agent_row(page: Any, agent_id: str) -> Any:
     (advisory SDK ``needs-auth``) or disabled with a warning badge (blocking
     CLI ``needs-auth``, #7882) is itself part of what the tests observe.
     """
-    picker = page.get_by_test_id("new-chat-landing-agent-select")
-    await picker.click()
+    await open_landing_harness_list(page)
     await expect(page.get_by_role("menu").first).to_be_visible()
     row = page.get_by_test_id(f"new-chat-landing-agent-{agent_id}")
     if await row.count() == 0:

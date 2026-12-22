@@ -6,7 +6,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, ZapIcon } from "lucide-react";
+import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 import {
   DropdownMenuCheckboxItem,
   DropdownMenuItem,
@@ -268,14 +269,11 @@ function AccountConfigSection({
  * the two surfaces render the same composed menu instead of drifting into
  * separate page-local copies. Pass a section as undefined to omit it.
  */
-export function ComposerConfigSections({
-  sdk,
-  account,
-  models,
-  efforts,
-  extra,
-  trailing,
-}: {
+interface ConfigProps {
+  columns?: boolean;
+  testId?: string;
+  speed?: ComposerConfigChoice;
+  approval?: ReactNode;
   sdk?: ComposerConfigSection;
   account?: ComposerConfigSection;
   models?: ComposerConfigSection;
@@ -284,7 +282,11 @@ export function ComposerConfigSections({
   // Lead / Effort / Sidekick selectors. Each gets its own separator + header.
   extra?: readonly ComposerConfigSection[];
   trailing?: ReactNode;
-}) {
+}
+
+export function ComposerConfigSections(props: ConfigProps) {
+  if (props.columns) return <ConfigColumns {...props} />;
+  const { account, models, sdk, efforts, extra, trailing } = props;
   const sections = [
     ...(!account && sdk ? [sdk] : []),
     ...(models ? [models] : []),
@@ -306,4 +308,115 @@ export function ComposerConfigSections({
     </>
   );
   return <AccountConfigSection section={account}>{config}</AccountConfigSection>;
+}
+
+function ConfigColumns({
+  testId,
+  account,
+  sdk,
+  models,
+  efforts,
+  extra,
+  speed,
+  approval,
+  trailing,
+}: ConfigProps) {
+  const mobile = useIsMobileViewport();
+  const inlineAccount = mobile ? undefined : account;
+  const [searchHeight, setSearchHeight] = useState<number>();
+  const reasoning = [...(efforts ? [{ ...efforts, header: "Reasoning" }] : []), ...(extra ?? [])];
+  const fast =
+    reasoning.flatMap((section) => section.choices).find((choice) => choice.key === "__fast__") ??
+    speed;
+
+  return (
+    <AccountConfigSection section={mobile ? account : undefined}>
+      <div data-testid={testId} className="config-panel">
+        <div
+          className="config-columns"
+          style={{ height: searchHeight }}
+          onInputCapture={(event) => {
+            const input = event.target;
+            if (
+              !(input instanceof HTMLInputElement) ||
+              !input.closest('[data-config-column="model"]')
+            )
+              return;
+            // Measure before the controlled search filters its rows, after any catalog load.
+            setSearchHeight(
+              input.value ? (searchHeight ?? event.currentTarget.offsetHeight) : undefined,
+            );
+          }}
+        >
+          {(inlineAccount || sdk) && (
+            <div data-config-column="account">
+              {[inlineAccount, sdk].map(
+                (section) =>
+                  section && (
+                    <div key={section.testId} data-testid={section.testId}>
+                      <PickerSectionHeader>{section.header}</PickerSectionHeader>
+                      {section.leading}
+                      <ConfigChoices choices={section.choices} />
+                    </div>
+                  ),
+              )}
+            </div>
+          )}
+          {models && (
+            <div data-config-column="model" data-testid={models.testId}>
+              <PickerSectionHeader>Model</PickerSectionHeader>
+              {models.leading}
+              <div data-model-list="">
+                <ConfigChoices choices={models.choices} />
+              </div>
+            </div>
+          )}
+          {reasoning.length > 0 && (
+            <div data-config-column="reasoning">
+              {reasoning.map((section) => (
+                <div key={section.testId} data-testid={section.testId}>
+                  <PickerSectionHeader>{section.header}</PickerSectionHeader>
+                  {section.leading}
+                  <ConfigChoices
+                    choices={section.choices.filter((choice) => choice.key !== "__fast__")}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        {trailing}
+        {(fast || approval) && (
+          <div data-config-footer="">
+            {fast && (
+              <SegmentedControl aria-label="Speed" className="h-auto">
+                {["Standard", "Fast"].map((label) => {
+                  const isFast = label === "Fast";
+                  return (
+                    <SegmentedControlItem
+                      key={label}
+                      label={isFast ? (fast.title ?? "Fast increases usage") : label}
+                      aria-label={label}
+                      aria-description={isFast ? "Fast increases usage" : undefined}
+                      active={fast.checked === isFast}
+                      disabled={fast.disabled || !fast.onSelect}
+                      onClick={() => {
+                        if (fast.checked !== isFast) fast.onSelect?.();
+                      }}
+                      data-testid={isFast ? fast.testId : undefined}
+                      className="h-8"
+                    >
+                      {isFast && <ZapIcon aria-hidden className="size-3.5" />}
+                      {label}
+                    </SegmentedControlItem>
+                  );
+                })}
+              </SegmentedControl>
+            )}
+            {approval && <div className="ml-auto flex min-w-0">{approval}</div>}
+          </div>
+        )}
+      </div>
+    </AccountConfigSection>
+  );
 }

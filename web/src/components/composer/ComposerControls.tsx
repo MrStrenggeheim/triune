@@ -209,10 +209,12 @@ export function ComposerPermissionPicker({
             aria-label={help}
             tooltip={disabled && disabledReason ? disabledReason : help}
             tooltipDescription={
-              <span className="flex flex-col gap-1">
-                {appliesNextTurn && <span>Only applies next turn</span>}
-                {description && <span>{description}</span>}
-              </span>
+              (appliesNextTurn || description) && (
+                <span className="flex flex-col gap-1">
+                  {appliesNextTurn && <span>Only applies next turn</span>}
+                  {description && <span>{description}</span>}
+                </span>
+              )
             }
             data-testid={`${testIdPrefix}-permission-chip`}
             data-permission-concept={permissionModeConcept(harness, selectedValue)}

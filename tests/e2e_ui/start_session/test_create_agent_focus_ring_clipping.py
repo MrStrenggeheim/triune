@@ -28,7 +28,10 @@ from playwright.async_api import Route, async_playwright, expect
 
 from tests._helpers.async_thread import run_in_fresh_loop as _run_in_fresh_loop
 from tests._helpers.picker_routes import OWN_AGENTS
-from tests.e2e_ui.start_session.helpers import stub_empty_host_picker_data
+from tests.e2e_ui.start_session.helpers import (
+    open_landing_harness_list,
+    stub_empty_host_picker_data,
+)
 
 # Stubbed host the composer auto-selects.
 _HOST_ID = "host_e2e"
@@ -225,7 +228,7 @@ async def _drive_focus_ring(base_url: str) -> None:
             )
 
             # Open the agent picker and click "Create custom agent".
-            await page.get_by_test_id("new-chat-landing-agent-select").click()
+            await open_landing_harness_list(page)
             await page.get_by_test_id("new-chat-landing-custom-agents").click()
             await page.get_by_test_id("new-chat-landing-create-agent").click()
 

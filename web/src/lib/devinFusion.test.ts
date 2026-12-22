@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { describe, expect, it } from "vitest";
 
 import {
@@ -6,6 +7,7 @@ import {
   fusionEffortChoices,
   fusionFastAvailable,
   fusionLeadChoices,
+  fusionOption,
   fusionPriorityAvailable,
   fusionSidekickChoices,
   isFusionModelUid,
@@ -193,6 +195,28 @@ describe("resolveFusionModelUid repair", () => {
 });
 
 describe("applyFusionChange", () => {
+  it("only switches to Fast on explicit selection and resolves both real model ids", () => {
+    const standard = "fusion-fable-high-swe2medium";
+    const fast = "fusion-fable-high-fast-swe2medium";
+    expect(fusionFastAvailable(DESC, "claude-fable-5.1", "high")).toBe(true);
+    expect(applyFusionChange(DESC, standard, { fast: true })).toBe(fast);
+    expect(applyFusionChange(DESC, fast, { fast: false })).toBe(standard);
+  });
+
+  it("does not promote a stale pick or an effort change to a Fast-only variant", () => {
+    const descriptor = {
+      default: "fast",
+      combos: [
+        combo({ modelUid: "fast", effort: "high", fast: true }),
+        combo({ modelUid: "standard" }),
+      ],
+    };
+    expect(fusionOption([{ id: "fusion", fusion: descriptor }])?.fusion?.default).toBe("standard");
+    expect(currentFusionCombo(descriptor, "retired").modelUid).toBe("standard");
+    expect(fusionFastAvailable(descriptor, "claude-fable-5.1", "high")).toBe(false);
+    expect(applyFusionChange(descriptor, "standard", { effort: "high" })).toBe("standard");
+  });
+
   // TRIUNE-FULL-AUDIT-8846e4406ab835
   it.skip("switches lead and repairs the rest", () => {
     // From a fable-medium combo, switching to opus repairs effort medium->high.

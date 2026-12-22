@@ -1400,6 +1400,8 @@ async def list_codex_model_options(
         for raw_model in data:
             if not isinstance(raw_model, dict):
                 raise ValueError("Codex model/list item must be an object")
+            # Only Triune may mark support after checking the actual runtime.
+            raw_model.pop("codex_service_tier_default", None)
             options.append(raw_model)
         next_cursor = result.get("nextCursor")
         if next_cursor is None:
@@ -1631,7 +1633,7 @@ def _codex_picker_config(source_home: Path) -> dict[str, str]:
         return {}
     picker = {
         key: str(value)
-        for key in ("model", "model_catalog_json", "profile")
+        for key in ("model", "model_catalog_json", "profile", "service_tier")
         if isinstance(value := config.get(key), str) and value
     }
     if catalog := picker.get("model_catalog_json"):
@@ -1812,8 +1814,9 @@ async def probe_codex_model_options(
         )
         await client.connect()
         rows = await list_codex_model_options(client)
-        if pinned_model is None:
-            pinned_model = await _read_codex_probe_default(client)
+        if pinned_model is None or _supports_turn_tier(client):
+            configured = await _read_codex_probe_default(client, rows)
+            pinned_model = pinned_model or configured
     finally:
         if client is not None:
             with contextlib.suppress(Exception):
@@ -1822,7 +1825,98 @@ async def probe_codex_model_options(
     return mark_launch_default(rows, pinned_model)
 
 
-async def _read_codex_probe_default(client: CodexAppServerClient) -> str | None:
+def _supports_turn_tier(client: CodexAppServerClient) -> bool:
+    """Conservative floor verified against turn/start in the installed protocol."""
+    agent = getattr(client, "server_user_agent", None)
+    if not isinstance(agent, str):
+        return False
+    version = re.match(r"^[^/\s]+/(\d+)\.(\d+)\.(\d+)(?:\s|$)", agent)
+    return version is not None and tuple(map(int, version.groups())) >= (0, 177, 4)
+
+
+def _mark_codex_tiers(rows: list[_JsonObject], config: _JsonObject) -> None:
+    """Only advertise the two choices when Codex actually offers priority."""
+    if config.get("model_provider") not in (None, "openai"):
+        return
+    features = config.get("features")
+    if isinstance(features, dict) and features.get("fast_mode") is False:
+        return
+    for row in rows:
+        tiers = row.get("serviceTiers")
+        if not isinstance(tiers, list) or not any(
+            isinstance(tier, dict) and tier.get("id") == "priority" for tier in tiers
+        ):
+            continue
+        # A catalog default describes an offer, not the thread's actual tier.
+        default = config.get("service_tier")
+        if default in ("fast", "priority"):
+            row["codex_service_tier_default"] = "priority"
+        elif default in (None, "default", "standard"):
+            row["codex_service_tier_default"] = "default"
+
+
+async def mark_live_codex_tiers(
+    client: CodexAppServerClient,
+    thread_id: str,
+    rows: list[_JsonObject],
+    thread_tier: str | None = None,
+) -> None:
+    """Check the loaded thread as provider overrides can differ from host defaults."""
+    if not _supports_turn_tier(client) or not any(row.get("serviceTiers") for row in rows):
+        return
+    try:
+        async with asyncio.timeout(_EFFORT_CATALOG_TIMEOUT_SECONDS):
+            response = await client.request(
+                "thread/read", {"threadId": thread_id, "includeTurns": False}
+            )
+            result = response.get("result")
+            thread = result.get("thread") if isinstance(result, dict) else None
+            if (
+                not isinstance(thread, dict)
+                or thread.get("id") != thread_id
+                or thread.get("modelProvider") != "openai"
+            ):
+                return
+            await _read_codex_probe_default(client, rows)
+            if thread_tier in ("default", "priority"):
+                for row in rows:
+                    if "codex_service_tier_default" in row:
+                        row["codex_service_tier_default"] = thread_tier
+    except (TimeoutError, CodexAppServerResponseError):
+        _logger.warning("Codex speed capabilities unavailable", exc_info=True)
+
+
+async def codex_turn_tier(
+    client: CodexAppServerClient, thread_id: str, model: object, tier: object
+) -> CodexParams:
+    """Revalidate against this login before applying any explicit turn override."""
+    if tier not in ("priority", "default") or not _supports_turn_tier(client):
+        return {}
+    # Omission inherits the thread's tier, which may be paid. Standard needs
+    # protocol support only and must survive an unavailable model catalog.
+    if tier == "default":
+        return {"serviceTierForTurn": "default"}
+    try:
+        rows = await asyncio.wait_for(
+            list_codex_model_options(client), _EFFORT_CATALOG_TIMEOUT_SECONDS
+        )
+        await mark_live_codex_tiers(client, thread_id, rows)
+    except (TimeoutError, CodexAppServerResponseError, ValueError):
+        _logger.warning("Could not verify Codex speed for this turn", exc_info=True)
+        return {}
+    row = (
+        _codex_model_catalog_entry(rows, model)
+        if isinstance(model, str)
+        else next((row for row in rows if row.get("isDefault") is True), None)
+    )
+    if row and row.get("codex_service_tier_default"):
+        return {"serviceTierForTurn": tier}
+    return {}
+
+
+async def _read_codex_probe_default(
+    client: CodexAppServerClient, rows: list[_JsonObject] | None = None
+) -> str | None:
     """Read Codex's effective explicit default; older servers defer to catalog shaping."""
     try:
         try:
@@ -1840,6 +1934,8 @@ async def _read_codex_probe_default(client: CodexAppServerClient) -> str | None:
         return None
     result = response.get("result")
     config = result.get("config") if isinstance(result, dict) else None
+    if rows is not None and isinstance(config, dict) and _supports_turn_tier(client):
+        _mark_codex_tiers(rows, config)
     model = config.get("model") if isinstance(config, dict) else None
     return model if isinstance(model, str) and model else None
 
@@ -1868,7 +1964,7 @@ def codex_catalog_fingerprint(launch: NativeCodexLaunch, *, codex_path: str | No
     profile_host = _read_databrickscfg_host(launch.profile) if launch.profile is not None else None
     return fingerprint_of(
         "codex-native",
-        "isolated-picker-v4",
+        "isolated-picker-v5",
         _codex_config_identity(_codex_home_config_source_from_env()),
         (launch.profile, (profile_host or "").rstrip("/")) if launch.profile is not None else None,
         launch.model,

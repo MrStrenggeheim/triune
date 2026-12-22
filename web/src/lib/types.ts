@@ -394,6 +394,7 @@ export interface Session {
   queuedItems?: SessionEventInput[];
   /** Per-session reasoning-effort override, e.g. ``"high"``. */
   reasoningEffort?: string | null;
+  codexServiceTier?: CodexServiceTier | null;
   /** LLM model identifier from the bound agent's spec. */
   llmModel?: string | null;
   /**
@@ -672,8 +673,12 @@ export interface FusionDescriptor {
   default: string;
 }
 
+export type CodexServiceTier = "default" | "priority";
+
 /** One runner-owned native model-picker row. */
 export interface NativeModelOption {
+  /** Absent or null when the runner cannot switch tiers on this model. */
+  codex_service_tier_default?: CodexServiceTier | null;
   /** Native picker id (a Claude alias or Codex model id). */
   id: string;
   /** Provider-facing model id the native harness will run. */

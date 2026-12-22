@@ -1167,6 +1167,7 @@ class CreateResponseRequest(BaseModel):
     # Per-request LLM model override (distinct from ``model``, which
     # carries the agent name). See class docstring for semantics.
     model_override: str | None = None
+    codex_service_tier: Literal["default", "priority"] | None = None
     # Compaction strategy objects, e.g. [{"type": "compaction", ...}]
     context_management: list[dict[str, Any]] | None = None
     # Ignored fields — agent controls these; silently dropped.
@@ -1744,6 +1745,7 @@ class _SessionCreateRequestBase(BaseModel):
     terminal_launch_args: list[str] | None = None
     model_override: str | None = None
     reasoning_effort: str | None = None
+    codex_service_tier: Literal["default", "priority"] | None = None
     cost_control_mode_override: str | None = None
     subagent_routing_override: str | None = None
     harness_override: str | None = None
@@ -1986,6 +1988,7 @@ class SessionCreateMetadata(BaseModel):
     project_id: str | None = None
     labels: dict[str, str] = Field(default_factory=dict)
     reasoning_effort: str | None = None
+    codex_service_tier: Literal["default", "priority"] | None = None
     host_id: str | None = None
     workspace: str | None = None
     terminal_launch_args: list[str] | None = None
@@ -2507,6 +2510,7 @@ class SessionResponse(BaseModel):
     host_online: bool | None = None
     host_resumable: bool = False
     reasoning_effort: str | None = None
+    codex_service_tier: Literal["default", "priority"] | None = None
     items: list[ConversationItem] = Field(default_factory=list)
     permission_level: int | None = None
     sub_agent_name: str | None = None
@@ -2682,6 +2686,7 @@ class UpdateSessionRequest(BaseModel):
     title: str | None = Field(default=None, max_length=USER_SESSION_TITLE_MAX_CHARS)
     labels: dict[str, str] | None = None
     reasoning_effort: str | None = None
+    codex_service_tier: Literal["default", "priority"] | None = None
     model_override: str | None = None
     collaboration_mode: str | None = None
     permission_mode: str | None = None
@@ -3220,6 +3225,7 @@ class SessionListItem(BaseModel):
     runner_online: bool | None = None
     host_online: bool | None = None
     reasoning_effort: str | None = None
+    codex_service_tier: Literal["default", "priority"] | None = None
     permission_level: int | None = None
     owner: str | None = None
     external_session_id: str | None = None

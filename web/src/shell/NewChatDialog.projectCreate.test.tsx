@@ -263,6 +263,8 @@ function renderLanding(infoOverrides: Partial<ServerInfo> = {}): {
 /** Open the picker and commit (select + close) an agent by clicking its row. */
 function selectAgent(agentId: string): void {
   fireEvent.pointerDown(screen.getByTestId("new-chat-landing-agent-select"), { button: 0 });
+  const back = screen.queryByTestId("new-chat-landing-page-back");
+  if (back) fireEvent.click(back);
   if (screen.queryByTestId(`new-chat-landing-agent-${agentId}`) == null) {
     fireEvent.click(screen.getByTestId("new-chat-landing-custom-agents"));
   }

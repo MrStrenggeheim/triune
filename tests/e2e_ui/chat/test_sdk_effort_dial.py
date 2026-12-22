@@ -98,7 +98,6 @@ def test_claude_sdk_session_offers_the_effort_dial(
             expect(gear).to_be_visible(timeout=30_000)
             expect(gear).to_be_enabled(timeout=30_000)
             gear.click()
-            page.get_by_test_id("composer-agent-edit").click()
             expect(page.get_by_test_id("composer-agent-config-menu")).to_be_visible()
             expect(page.get_by_test_id("composer-agent-efforts")).to_be_visible()
 
@@ -114,7 +113,6 @@ def test_claude_sdk_session_offers_the_effort_dial(
             expect(page.get_by_placeholder(_COMPOSER_PLACEHOLDER)).to_be_visible(timeout=30_000)
             expect(gear).to_be_enabled(timeout=30_000)
             gear.click()
-            page.get_by_test_id("composer-agent-edit").click()
             expect(max_effort).to_have_attribute("aria-checked", "true")
         finally:
             httpx.delete(f"{live_server}/v1/sessions/{session_id}", timeout=10.0)

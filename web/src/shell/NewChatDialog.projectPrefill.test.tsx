@@ -294,6 +294,8 @@ function renderRoutingLanding(): { rerender: (ui: ReactNode) => void; unmount: (
  */
 function selectAgent(agentId: string): void {
   fireEvent.pointerDown(screen.getByTestId("new-chat-landing-agent-select"), { button: 0 });
+  const back = screen.queryByTestId("new-chat-landing-page-back");
+  if (back) fireEvent.click(back);
   if (screen.queryByTestId(`new-chat-landing-agent-${agentId}`) == null) {
     fireEvent.click(screen.getByTestId("new-chat-landing-custom-agents"));
   }
@@ -1191,8 +1193,6 @@ describe("NewChatLandingScreen project prefill", () => {
 
     // Commit "Sonnet" through the agent-config modal (the user's explicit pick).
     fireEvent.pointerDown(screen.getByTestId("new-chat-landing-agent-select"), { button: 0 });
-    fireEvent.click(screen.getByTestId("new-chat-landing-agent-select"));
-    fireEvent.click(screen.getByTestId(`new-chat-landing-agent-config-${CLAUDE_AGENT_ID}`));
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Sonnet" }));
     fireEvent.keyDown(screen.getByTestId("new-chat-landing-agent-models"), { key: "Escape" });
 
@@ -1223,8 +1223,6 @@ describe("NewChatLandingScreen project prefill", () => {
     // Turn Smart Routing on via the config modal, then park the draft by
     // unmounting (submittedRef stays false → landingDraft keeps routing "on").
     fireEvent.pointerDown(screen.getByTestId("new-chat-landing-agent-select"), { button: 0 });
-    fireEvent.click(screen.getByTestId("new-chat-landing-agent-select"));
-    fireEvent.click(screen.getByTestId(`new-chat-landing-agent-config-${CLAUDE_AGENT_ID}`));
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Smart Routing" }));
     fireEvent.keyDown(screen.getByTestId("new-chat-landing-agent-models"), { key: "Escape" });
     unmount();
@@ -1247,10 +1245,9 @@ describe("NewChatLandingScreen project prefill", () => {
   // ── Project default effort ── the stored `effort` seeds the composer's effort
   // pick (→ create-body reasoning_effort) on the project's configured agent,
   // validated against that harness's ladder like the model.
-  function openAgentConfig(agentId: string): void {
+  function openAgentConfig(): void {
     fireEvent.pointerDown(screen.getByTestId("new-chat-landing-agent-select"), { button: 0 });
-    fireEvent.click(screen.getByTestId("new-chat-landing-agent-select"));
-    fireEvent.click(screen.getByTestId(`new-chat-landing-agent-config-${agentId}`));
+    expect(screen.getByTestId("new-chat-landing-agent-models")).toBeVisible();
   }
 
   function closeAgentConfig(): void {
@@ -1337,7 +1334,7 @@ describe("NewChatLandingScreen project prefill", () => {
     const { rerender } = renderLanding();
     await waitForClaudeAgent();
 
-    openAgentConfig(CLAUDE_AGENT_ID);
+    openAgentConfig();
     fireEvent.click(screen.getByTestId("new-chat-landing-agent-effort-medium"));
     closeAgentConfig();
 
@@ -1375,7 +1372,7 @@ describe("NewChatLandingScreen project prefill", () => {
     renderRoutingLanding();
     await waitForClaudeAgent();
 
-    openAgentConfig(CLAUDE_AGENT_ID);
+    openAgentConfig();
     fireEvent.click(screen.getByTestId("new-chat-landing-agent-effort-medium"));
     closeAgentConfig();
 
@@ -1390,7 +1387,7 @@ describe("NewChatLandingScreen project prefill", () => {
     setProjectConfig({ host_id: "host_1", agent_id: CLAUDE_AGENT_ID });
     const { unmount } = renderRoutingLanding();
     await waitForClaudeAgent();
-    openAgentConfig(CLAUDE_AGENT_ID);
+    openAgentConfig();
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Smart Routing" }));
     closeAgentConfig();
     unmount();
@@ -1414,7 +1411,7 @@ describe("NewChatLandingScreen project prefill", () => {
       setProjectConfig({ host_id: "host_1", agent_id: CLAUDE_AGENT_ID });
       const { rerender } = renderRoutingLanding();
       await waitForClaudeAgent();
-      openAgentConfig(CLAUDE_AGENT_ID);
+      openAgentConfig();
       fireEvent.click(screen.getByRole("menuitemcheckbox", { name: pick }));
       closeAgentConfig();
 
@@ -1490,7 +1487,7 @@ describe("NewChatLandingScreen project prefill", () => {
     setProjectConfig({ host_id: "host_1", agent_id: CODEX_AGENT_ID });
     const { unmount } = renderRoutingLanding();
     await waitForCodexAgent();
-    openAgentConfig(CODEX_AGENT_ID);
+    openAgentConfig();
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Smart Routing" }));
     closeAgentConfig();
     unmount();

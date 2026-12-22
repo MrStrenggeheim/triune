@@ -918,6 +918,25 @@ describe("runner binding", () => {
     await expect(bindOnlyOnlineRunner("conv_abc")).rejects.toThrow(/2 runners are online/);
   });
 
+  it.each(["priority", "default", null] as const)("round-trips Codex tier %s", async (tier) => {
+    fetchMock.mockResolvedValueOnce(
+      mockJsonResponse({
+        id: "conv_abc",
+        agent_id: "agent_xyz",
+        status: "idle",
+        created_at: 1704067200,
+        items: [],
+        codex_service_tier: tier,
+        model_options: [{ id: "model", codex_service_tier_default: "default" }],
+      }),
+    );
+    const session = await updateSession("conv_abc", { codexServiceTier: tier });
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({ codex_service_tier: tier });
+    expect(session.codexServiceTier).toBe(tier);
+    expect(session.codexModelOptions?.[0].codex_service_tier_default).toBe("default");
+  });
+
   it("PATCHes reasoning_effort without runner_id", async () => {
     fetchMock.mockResolvedValueOnce(
       mockJsonResponse({

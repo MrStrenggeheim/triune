@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from playwright.async_api import Page, expect
+from playwright.sync_api import Page as SyncPage
 
 
 async def stub_empty_host_picker_data(page: Page, host_id: str) -> None:
@@ -33,17 +34,33 @@ async def commit_landing_workspace_picker(page: Page) -> None:
     await expect(dialog).to_be_hidden()
 
 
+def show_landing_harness_list(page: SyncPage) -> None:
+    """Return from an open configuration page to the harness list."""
+    menu = page.get_by_role("menu").first
+    menu.wait_for(state="visible")
+    if menu.get_attribute("data-config-columns") is not None:
+        page.get_by_test_id("new-chat-landing-page-back").click()
+
+
+async def open_landing_harness_list(page: Page) -> None:
+    """Open the harness list, including when a configured model opens first."""
+    trigger = page.get_by_test_id("new-chat-landing-agent-select")
+    if await trigger.get_attribute("aria-expanded") != "true":
+        await trigger.click()
+    menu = page.get_by_role("menu").first
+    await expect(menu).to_be_visible()
+    if await menu.get_attribute("data-config-columns") is not None:
+        await page.get_by_test_id("new-chat-landing-page-back").click()
+
+
 async def select_landing_agent(page: Page, agent_id: str) -> None:
     """Select an agent and dismiss its integrated configuration menu layer."""
     trigger = page.get_by_test_id("new-chat-landing-agent-select")
-    await trigger.click()
+    await open_landing_harness_list(page)
     option = page.get_by_test_id(f"new-chat-landing-agent-{agent_id}")
     await expect(option).to_be_visible(timeout=60_000)
     await option.click()
 
-    # The selected row becomes the integrated model/effort/config submenu.
-    # Radix can preserve the root layer across that rerender, so close it before
-    # interacting with composer controls behind the modal overlay.
     if await trigger.get_attribute("aria-expanded") == "true":
         await page.keyboard.press("Escape")
     await expect(trigger).to_have_attribute("aria-expanded", "false")

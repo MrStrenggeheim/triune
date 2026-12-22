@@ -41,6 +41,7 @@ def execution_scope(conv: Conversation) -> dict[str, Any]:
         "workspace": conv.workspace,
         "workspace_revision": (conv.workspace_transition or {}).get("id"),
         "reasoning_effort": conv.reasoning_effort,
+        **({"codex_service_tier": conv.codex_service_tier} if conv.codex_service_tier else {}),
         "model_override": conv.model_override,
         "harness_override": conv.harness_override,
     }

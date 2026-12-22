@@ -1,5 +1,7 @@
 // Modified for Triune; inherited notices remain applicable.
 import { useMenuInputIntent } from "@/hooks/useMenuInputIntent";
+import "./HarnessPicker.css";
+import { navigateConfigColumns } from "./HarnessPickerNavigation";
 import {
   type ComponentProps,
   type ReactElement,
@@ -51,6 +53,7 @@ function usePickerInteraction() {
 }
 
 function HarnessPickerContent({
+  columns,
   configOpen,
   menuOpen,
   onInitialSelectionFocus,
@@ -58,12 +61,13 @@ function HarnessPickerContent({
   ...props
 }: ComponentProps<typeof DropdownMenuContent> & {
   configOpen: boolean;
+  columns: boolean;
   menuOpen: boolean;
   onInitialSelectionFocus?: () => void;
   // ponytail: Radix forwards this callback but omits it from its dropdown types.
   onOpenAutoFocus?: (event: Event) => void;
 }) {
-  const interactionProps = useMenuInteractionProps(configOpen);
+  const interactionProps = useMenuInteractionProps(configOpen && !columns);
   const initialFocusHandled = useRef(false);
   useEffect(() => {
     if (!menuOpen) initialFocusHandled.current = false;
@@ -72,6 +76,12 @@ function HarnessPickerContent({
     <DropdownMenuContent
       {...props}
       {...interactionProps}
+      data-config-columns={columns || undefined}
+      onKeyDownCapture={(event) => {
+        if (columns && !event.currentTarget.contains(event.target as Node)) return;
+        interactionProps.onKeyDownCapture?.(event);
+        if (columns && !event.defaultPrevented) navigateConfigColumns(event);
+      }}
       onFocus={(event) => {
         onFocus?.(event);
         if (
@@ -105,7 +115,7 @@ function CyclePreview({ section, hint }: { section: ComposerConfigSection; hint?
     content.current?.querySelector('[aria-checked="true"]')?.scrollIntoView?.({ block: "nearest" });
   }, [selected?.key]);
   return (
-    <div ref={content} data-cycle-preview className="[&_[aria-checked=true]]:bg-muted">
+    <div ref={content} data-cycle-preview>
       <span role="status" className="sr-only">
         {section.header}: {selected?.label}
       </span>
@@ -131,6 +141,7 @@ export function HarnessPicker({
   contentSideOffset,
   testId,
   configOpen = false,
+  columns = false,
   onInitialSelectionFocus,
   cyclePreview,
   cyclePreviewHint,
@@ -150,6 +161,7 @@ export function HarnessPicker({
   contentSideOffset?: number;
   testId?: string;
   configOpen?: boolean;
+  columns?: boolean;
   onInitialSelectionFocus?: () => void;
   cyclePreview?: ComposerConfigSection;
   cyclePreviewHint?: string;
@@ -172,6 +184,8 @@ export function HarnessPicker({
       pointerInteraction,
       showInitialSelection: open && pointerInteraction && !hasMenuInteraction,
       onPointerInteraction: () => {
+        // A pointer leaving the closing menu must not undo keyboard dismissal.
+        if (!open) return;
         setPointerInteraction(true);
         setHasMenuInteraction(true);
       },
@@ -254,6 +268,7 @@ export function HarnessPicker({
         )}
         <HarnessPickerContent
           key={previewOnly ? "preview" : "menu"}
+          columns={columns && !previewOnly}
           configOpen={configOpen}
           menuOpen={menuOpen}
           side={contentSide}
@@ -286,7 +301,11 @@ export function HarnessPicker({
               previewFocus.current?.focus();
           }}
           onEscapeKeyDown={(event) => {
-            if (!previewOnly) return;
+            if (!previewOnly) {
+              // Radix receives Escape on document even if the focused model row was replaced.
+              setPointerInteraction(false);
+              return;
+            }
             event.preventDefault();
             event.stopPropagation();
             onDismissCyclePreview?.();
@@ -595,7 +614,7 @@ export function HarnessPickerConfigPage({
   const [nestedPage, setNestedPage] = useState(false);
   return (
     <NestedConfigPageContext.Provider value={setNestedPage}>
-      <div className="animate-in fade-in-0 slide-in-from-right-2 duration-150">
+      <div data-config-page="" className="animate-in fade-in-0 slide-in-from-right-2 duration-150">
         {!nestedPage && (
           <>
             <DropdownMenuItem
@@ -611,7 +630,9 @@ export function HarnessPickerConfigPage({
             <DropdownMenuSeparator />
           </>
         )}
-        <div data-testid={testId}>{children}</div>
+        <div data-config-content="" data-testid={testId}>
+          {children}
+        </div>
       </div>
     </NestedConfigPageContext.Provider>
   );

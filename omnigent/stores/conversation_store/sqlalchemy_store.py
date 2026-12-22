@@ -391,6 +391,7 @@ def _to_conversation(
     if include_execution_state and meta and meta.session_usage:
         session_usage = json.loads(meta.session_usage)
     overrides = _decode_session_overrides(row.session_overrides)
+    tier = overrides["codex_service_tier"]
     return Conversation(
         id=row.id,
         created_at=row.created_at,
@@ -417,6 +418,7 @@ def _to_conversation(
             else {}
         ),
         reasoning_effort=overrides["reasoning_effort"],
+        codex_service_tier=tier if tier == "default" or tier == "priority" else None,
         model_override=overrides["model_override"],
         inference_snapshot=(
             json.loads(meta.inference_snapshot)
@@ -1290,6 +1292,8 @@ class SqlAlchemyConversationStore(ConversationStore):
         cost_control_mode_override: str | None = None,
         subagent_routing_override: str | None = None,
         harness_override: str | None = None,
+        *,
+        codex_service_tier: str | None = None,
     ) -> Conversation:
         """
         Create a new conversation in the database.
@@ -1366,6 +1370,7 @@ class SqlAlchemyConversationStore(ConversationStore):
         encoded_overrides = _encode_session_overrides(
             {
                 "reasoning_effort": reasoning_effort,
+                "codex_service_tier": codex_service_tier,
                 "model_override": model_override,
                 "cost_control_mode_override": cost_control_mode_override,
                 "subagent_routing_override": subagent_routing_override,
@@ -5922,6 +5927,8 @@ class SqlAlchemyConversationStore(ConversationStore):
         *,
         archive_operation: str | None = None,
         can_archive_root: Callable[[str], bool] | None = None,
+        codex_service_tier: str | None = None,
+        _unset_codex_service_tier: bool = False,
     ) -> ConversationUpdateResult | None:
         """
         Update mutable fields on a conversation.
@@ -5999,6 +6006,12 @@ class SqlAlchemyConversationStore(ConversationStore):
             overrides_changed = False
             reasoning_effort_changed = False
             model_override_changed = False
+            previous_model = overrides["model_override"] or overrides["reported_model"]
+            if _unset_codex_service_tier or codex_service_tier is not None:
+                overrides["codex_service_tier"] = (
+                    None if _unset_codex_service_tier else codex_service_tier
+                )
+                overrides_changed = True
             if _unset_reasoning_effort:
                 reasoning_effort_changed = overrides["reasoning_effort"] is not None
                 overrides["reasoning_effort"] = None
@@ -6016,8 +6029,23 @@ class SqlAlchemyConversationStore(ConversationStore):
                 overrides["model_override"] = model_override
                 overrides_changed = True
             if reported_model is not None:
+                # The first native report can confirm a launch-time selection.
+                # Later reports also cover switches made directly in the terminal.
+                prior_report = overrides["reported_model"] or previous_model
+                if (
+                    overrides["codex_service_tier"] == "priority"
+                    and prior_report
+                    and prior_report != reported_model
+                ):
+                    overrides["codex_service_tier"] = "default"
                 overrides["reported_model"] = reported_model
                 overrides_changed = True
+            if (
+                model_override_changed
+                and overrides["codex_service_tier"] == "priority"
+                and (_unset_model_override or model_override != previous_model)
+            ):
+                overrides["codex_service_tier"] = "default"
             if _unset_cost_control_mode_override:
                 overrides["cost_control_mode_override"] = None
                 overrides_changed = True
@@ -6154,6 +6182,9 @@ class SqlAlchemyConversationStore(ConversationStore):
         terminal_launch_args: list[str] | None = None,
         archived: bool | None = None,
         reported_model: str | None = None,
+        *,
+        codex_service_tier: str | None = None,
+        _unset_codex_service_tier: bool = False,
     ) -> Conversation | None:
         """Update a conversation, preserving the legacy return contract."""
         result = self.update_conversation_with_changes(
@@ -6161,6 +6192,8 @@ class SqlAlchemyConversationStore(ConversationStore):
             title=title,
             reasoning_effort=reasoning_effort,
             _unset_reasoning_effort=_unset_reasoning_effort,
+            codex_service_tier=codex_service_tier,
+            _unset_codex_service_tier=_unset_codex_service_tier,
             model_override=model_override,
             _unset_model_override=_unset_model_override,
             cost_control_mode_override=cost_control_mode_override,
@@ -6236,6 +6269,8 @@ class SqlAlchemyConversationStore(ConversationStore):
             if overrides.get("model_override") != expected_model_override:
                 return False
             del overrides["model_override"]
+            if overrides.get("codex_service_tier") == "priority":
+                overrides["codex_service_tier"] = "default"
             encoded = json.dumps(overrides, separators=(",", ":")) if overrides else None
             unchanged = SqlConversation.session_overrides == original
             if self._conv_engine.dialect.name == "mysql":
@@ -7217,6 +7252,7 @@ class SqlAlchemyConversationStore(ConversationStore):
         host_id: str | None = None,
         inference_snapshot: dict[str, Any] | None = None,
         created_by: str | None = None,
+        codex_service_tier: str | None = None,
     ) -> CreatedSession:
         """
         Insert a conversation row and session-scoped agent.
@@ -7283,6 +7319,7 @@ class SqlAlchemyConversationStore(ConversationStore):
             title=title,
             labels=labels,
             reasoning_effort=reasoning_effort,
+            codex_service_tier=codex_service_tier,
             model_override=model_override,
             workspace=workspace,
             terminal_launch_args=terminal_launch_args,
@@ -7314,6 +7351,7 @@ class SqlAlchemyConversationStore(ConversationStore):
         host_id: str | None = None,
         inference_snapshot: dict[str, Any] | None = None,
         created_by: str | None = None,
+        codex_service_tier: str | None = None,
     ) -> CreatedSession:
         """Body of :meth:`create_session_with_agent` under a caller-supplied
         ``conversation_id``. The public method generates a fresh id; this seam
@@ -7324,6 +7362,7 @@ class SqlAlchemyConversationStore(ConversationStore):
         encoded_overrides = _encode_session_overrides(
             {
                 "reasoning_effort": reasoning_effort,
+                "codex_service_tier": codex_service_tier,
                 "model_override": model_override,
             }
         )

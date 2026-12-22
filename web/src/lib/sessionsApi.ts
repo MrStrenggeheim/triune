@@ -35,6 +35,7 @@ import { parseBackgroundTasks } from "./sse";
 import { readMessageCommunication } from "./messageCommunication";
 import type {
   BackgroundTaskInfo,
+  CodexServiceTier,
   ModelUsage,
   NativeModelOption,
   NestedSessionItem,
@@ -192,6 +193,7 @@ interface SessionResponseWire {
   // optional so we read it forward-compatibly when added.
   queued_items?: SessionEventInput[];
   reasoning_effort?: string | null;
+  codex_service_tier?: CodexServiceTier | null;
   llm_model?: string | null;
   /** Effective brain harness (override-aware), e.g. ``"claude-sdk"``. */
   harness?: string | null;
@@ -378,6 +380,7 @@ function sessionFromWire(wire: SessionResponseWire, recordRouting = true): Sessi
     items: wire.items ?? [],
     queuedItems: wire.queued_items,
     reasoningEffort: wire.reasoning_effort,
+    codexServiceTier: wire.codex_service_tier,
     llmModel: wire.llm_model,
     harness: wire.harness ?? null,
     modelOverride: wire.model_override,
@@ -809,6 +812,7 @@ export async function createBundledSession(
     git?: { branch_name: string; base_branch?: string };
     mcp_registry_services?: string[];
     harness_account_id?: string;
+    codex_service_tier?: CodexServiceTier;
     initial_input?: SessionEventInput;
   } = {},
   initialFiles: File[] = [],
@@ -1142,6 +1146,7 @@ export async function updateSession(
   sessionId: string,
   updates: {
     reasoningEffort?: string | null;
+    codexServiceTier?: CodexServiceTier | null;
     modelOverride?: string | null;
     codexPlanMode?: boolean;
     /**
@@ -1174,6 +1179,9 @@ export async function updateSession(
   },
 ): Promise<Session> {
   const body: Record<string, string | boolean | null | Record<string, string>> = {};
+  if (updates.codexServiceTier !== undefined) {
+    body.codex_service_tier = updates.codexServiceTier;
+  }
   if ("reasoningEffort" in updates) {
     body.reasoning_effort = updates.reasoningEffort ?? "default";
   }

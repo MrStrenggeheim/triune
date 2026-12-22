@@ -1006,6 +1006,7 @@ def build_native_controls(
             client_for_transport,
             list_codex_model_options,
             mark_launch_default,
+            mark_live_codex_tiers,
         )
         from omnigent.harnesses.codex_native.bridge import read_codex_home_config_model
 
@@ -1024,6 +1025,10 @@ def build_native_controls(
         try:
             await codex_client.connect()
             rows = await list_codex_model_options(codex_client)
+            live_rows = [dict(row) for row in rows]
+            await mark_live_codex_tiers(
+                codex_client, state.thread_id, live_rows, state.thread_service_tier
+            )
         finally:
             with contextlib.suppress(Exception):
                 await codex_client.close()
@@ -1031,7 +1036,7 @@ def build_native_controls(
             read_codex_home_config_model,
             Path(state.codex_home),
         )
-        marked = mark_launch_default(rows, active_model)
+        marked = mark_launch_default(live_rows, active_model)
         # Write the live account rows back to the shared catalog store so the
         # pre-launch picker converges to account truth after the first
         # session — keeping the SHAPE's stored default (a session's own pin
@@ -1056,6 +1061,15 @@ def build_native_controls(
             launch = await asyncio.to_thread(resolve_native_codex_launch, model=None, spec=spec)
             fingerprint = codex_catalog_fingerprint(launch)
             stored = model_catalog_store.read_catalog("codex-native", fingerprint)
+            # Never copy a session's tier or login-specific availability to host drafts.
+            stored_tiers = {
+                row["id"]: row["codex_service_tier_default"]
+                for row in stored or []
+                if isinstance(row.get("id"), str) and row.get("codex_service_tier_default")
+            }
+            for row in rows:
+                if row.get("id") in stored_tiers and row.get("serviceTiers"):
+                    row["codex_service_tier_default"] = stored_tiers[row["id"]]
             stored_default = next(
                 (row.get("id") for row in stored or [] if row.get("isDefault") is True),
                 None,

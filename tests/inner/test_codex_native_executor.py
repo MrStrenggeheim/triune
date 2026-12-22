@@ -2135,6 +2135,92 @@ async def test_concurrent_steering_during_turn_start_is_not_dropped(
     assert methods.count("turn/start") == 1, f"expected exactly one turn/start; got {methods}"
 
 
+@pytest.mark.parametrize(
+    ("tier", "version", "provider", "supported", "expected"),
+    [
+        ("priority", "0.177.4", "openai", True, "priority"),
+        ("default", "0.177.4", "openai", True, "default"),
+        ("default", "0.177.4", "openai", False, "default"),
+        ("default", "0.160.0", "openai", False, None),
+        (None, "0.177.4", "openai", True, None),
+        ("priority", "0.177.4", "openai", False, None),
+        ("priority", "0.177.4", "other", True, None),
+        ("priority", "0.160.0", "openai", True, None),
+    ],
+)
+def test_codex_speed_only_on_supported_new_turns(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tier: str | None,
+    version: str,
+    provider: str,
+    supported: bool,
+    expected: str | None,
+) -> None:
+    class SpeedClient(_FakeCodexNativeClient):
+        requests: list[tuple[str, dict[str, Any]]] = []
+        server_user_agent = f"triune/{version}"
+
+        async def request(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+            if method == "model/list":
+                if tier == "default" and not supported:
+                    raise TimeoutError("catalog offline")
+                return {
+                    "result": {
+                        "data": [
+                            {"id": "other", "serviceTiers": [{"id": "priority"}]},
+                            {
+                                "id": "sample",
+                                "serviceTiers": [{"id": "priority"}] if supported else [],
+                                "defaultServiceTier": "priority",
+                            },
+                        ]
+                    }
+                }
+            if method == "thread/read":
+                return {"result": {"thread": {"id": "thread_123", "modelProvider": provider}}}
+            if method == "config/read":
+                return {"result": {"config": {"service_tier": "fast"}}}
+            return await super().request(method, params)
+
+    monkeypatch.setattr(
+        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient", SpeedClient
+    )
+    _start_state(tmp_path)
+    home = tmp_path / "codex-home"
+    home.mkdir()
+    config = home / "config.toml"
+    original = 'model = "sample"\nservice_tier = "fast"\n'
+    config.write_text(original)
+    executor = CodexNativeExecutor(bridge_dir=tmp_path)
+    settings = ExecutorConfig(extra={"codex_service_tier": tier})
+    _run_turn_with_config(executor, "first", settings)
+    _run_turn_with_config(executor, "second", settings)
+    start, steer = SpeedClient.requests
+    assert start[0] == "turn/start" and start[1].get("serviceTierForTurn") == expected
+    assert "serviceTier" not in start[1]
+    assert steer[0] == "turn/steer" and "serviceTierForTurn" not in steer[1]
+    assert config.read_text() == original
+
+
+def test_observed_speed_stays_with_its_thread(tmp_path: Path) -> None:
+    from omnigent.harnesses.codex_native import bridge
+
+    _start_state(tmp_path)
+    bridge.note_thread_service_tier(tmp_path, "thread_123", {"serviceTier": "priority"})
+    bridge.update_active_turn_id(tmp_path, "turn")
+    bridge.clear_active_turn_id_if_matches(tmp_path, "turn")
+    state = read_bridge_state(tmp_path)
+    assert state and state.thread_service_tier == "priority"
+    bridge.note_thread_service_tier(tmp_path, "thread_123", {"serviceTier": None})
+    state = read_bridge_state(tmp_path)
+    assert state and state.thread_service_tier == "default"
+    bridge.update_thread_id(tmp_path, "new")
+    bridge.note_thread_service_tier(tmp_path, "thread_123", {"serviceTier": "priority"})
+    state = read_bridge_state(tmp_path)
+    assert state and state.thread_service_tier is None
+
+
 def _start_state(tmp_path: Path) -> None:
     """
     Write bridge state with no active turn so run_turn takes turn/start.

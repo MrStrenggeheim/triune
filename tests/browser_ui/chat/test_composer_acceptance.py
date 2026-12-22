@@ -414,6 +414,7 @@ def test_claude_permission_failure_uses_safe_transient_notification(
 
     page.route(f"**/v1/sessions/{chat.session_id}", switch_mode)
     page.goto(chat.url)
+    page.get_by_test_id("composer-config-gear").click()
     permission = page.get_by_test_id("composer-permission-chip")
     auto = page.get_by_test_id("composer-permission-option-auto")
     expect(permission).to_contain_text("Manual")
@@ -431,7 +432,9 @@ def test_claude_permission_failure_uses_safe_transient_notification(
         page.locator("[data-composer-card]").get_by_text(notification, exact=True)
     ).to_have_count(0)
     page.screenshot(path=Path(output_path) / "safe-notification.png", animations="disabled")
-    expect(notice).to_be_hidden(timeout=15_000)
+    # Error notifications count down for 15 seconds before the exit animation.
+    page.mouse.move(0, 0)
+    expect(notice).to_be_hidden(timeout=18_000)
 
     permission.click()
     auto.click()
@@ -465,39 +468,29 @@ def test_long_model_and_permission_remain_single_row(
     page.goto(chat.url)
     label = page.get_by_test_id("composer-agent-config-value")
     expect(label).to_contain_text("Opus 4.8 1M", timeout=30_000)
-    permission = page.get_by_test_id("composer-permission-chip")
-    expect(permission).to_be_visible()
+    pill = page.get_by_test_id("composer-config-gear")
+    expect(pill).to_be_visible()
     if width == 3200:
-        for text in (
-            page.get_by_test_id("composer-agent-model-value"),
-            permission.locator("span"),
-        ):
-            assert text.evaluate("element => element.scrollWidth <= element.clientWidth + 1")
+        assert label.evaluate("element => element.scrollWidth <= element.clientWidth + 1")
     page.screenshot(path=tmp_path / f"long-model-{width}.png", animations="disabled")
-    permission_bounds = permission.bounding_box()
+    pill_bounds = pill.bounding_box()
     send_bounds = page.get_by_role("button", name="Send", exact=True).bounding_box()
-    assert permission_bounds is not None and send_bounds is not None
-    page.get_by_test_id("composer-config-gear").click()
-    summary = page.get_by_test_id("composer-agent-model-summary")
-    expect(summary).to_contain_text(display_name)
-    page.get_by_test_id("composer-agent-menu").screenshot(
-        path=tmp_path / f"harness-row-{width}.png", animations="disabled"
-    )
-    summary_dimensions = summary.evaluate("""element => {
-      const range = document.createRange(); range.selectNodeContents(element);
-      const rects = [...range.getClientRects()].filter(rect => rect.width > 0);
-      return {lines: [...new Set(rects.map(rect => Math.round(rect.top)))],
-        width: element.clientWidth, scrollWidth: element.scrollWidth};
-    }""")
-    results = {
-        "toolbar_single_row": abs(permission_bounds["y"] - send_bounds["y"]) < 10,
-        "harness_summary_single_line": len(summary_dimensions["lines"]) == 1,
-        "send_on_screen": send_bounds["x"] + send_bounds["width"] <= width,
-    }
-    expect(page.get_by_test_id("composer-agent-model-value")).to_have_attribute(
-        "title", "Opus 4.8 1M"
-    )
-    expect(summary).to_have_attribute("title", display_name)
-    page.get_by_test_id("composer-agent-edit").click()
+    assert pill_bounds is not None and send_bounds is not None
+    assert abs(pill_bounds["y"] - send_bounds["y"]) < 10
+    assert send_bounds["x"] + send_bounds["width"] <= width
+    expect(page.get_by_test_id("composer-agent-model-value")).to_have_text("Opus 4.8 1M")
+    expect(pill).to_have_accessible_name("Configure session")
+    pill.click()
+    if width == 390:
+        summary = page.get_by_test_id("composer-agent-model-summary")
+        expect(summary).to_have_attribute("title", display_name)
+        expect(summary).to_contain_text(display_name)
+        page.get_by_test_id("composer-agent-edit").click()
     expect(page.get_by_role("menuitemcheckbox", name=display_name, exact=True)).to_be_visible()
-    assert all(results.values()), results
+    permission = page.get_by_test_id("composer-permission-chip")
+    expect(permission).to_be_in_viewport()
+    text = permission.locator("span.truncate")
+    assert text.evaluate("element => element.scrollHeight <= element.clientHeight + 1")
+    page.get_by_test_id("composer-agent-menu").screenshot(
+        path=tmp_path / f"menu-{width}.png", animations="disabled"
+    )

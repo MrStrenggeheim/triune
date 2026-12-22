@@ -261,6 +261,7 @@ class Conversation:
     session_usage: dict[str, Any] = field(default_factory=dict)
     session_todos: list[dict[str, Any]] = field(default_factory=list)
     reasoning_effort: str | None = None
+    codex_service_tier: Literal["default", "priority"] | None = field(default=None, kw_only=True)
     model_override: str | None = None
     inference_snapshot: dict[str, Any] | None = None
     reported_model: str | None = None

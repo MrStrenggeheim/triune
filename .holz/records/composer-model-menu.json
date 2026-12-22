@@ -1,0 +1,41 @@
+{
+  "id": "composer-model-menu",
+  "type": "decision",
+  "title": "Choose account, model and reasoning from the composer model pill",
+  "status": "active",
+  "action": "adopt",
+  "createdAt": "2026-12-22",
+  "source": "Owner approval on 2026-12-22 for preview/current based on 186f4f8734ff55b05d7b07f5f8cd5bf5916c530a.",
+  "scope": "New-chat and existing-chat composer model pills in Triune.",
+  "aliases": [
+    "model picker",
+    "model pill",
+    "Search models",
+    "Standard / Fast"
+  ],
+  "body": "Open one compact desktop menu with one column each for Account, Model and Reasoning in that order. Show models available to the selected account and only reasoning levels supported by the selected model. Keep Search models pinned above the scrolling model list. Fix the footer below the columns with the Standard / Fast segmented control on the left and the permission mode dropdown on the right. Use existing eligibility, disabled states and confirmations for each control. Apply choices without a separate Apply action. Preserve keyboard shortcuts and use shared Triune tokens for light, dark and Custom themes.",
+  "exceptions": [
+    "Use shared-dropdown-rows for Account, Model, Reasoning and permission choices. Keep the existing segmented speed control and search field treatments.",
+    "Keep the phone page flow and Back behavior.",
+    "Only the composer account flyout changes. Usage, Settings and comparison menus retain their existing interactions."
+  ],
+  "files": [
+    "web/src/shell/NewChatDialog.tsx",
+    "web/src/pages/ChatPage.tsx",
+    "web/src/components/composer/HarnessPicker.tsx",
+    "web/src/components/composer/ComposerConfigSections.tsx",
+    "feature-map/composer.md"
+  ],
+  "links": [
+    "shared-dropdown-rows",
+    "harness-account-selection",
+    "triune-composer-selectors",
+    "triune-theme-states",
+    "appearance-custom-theme-roles",
+    "render-harness-accounts"
+  ],
+  "check": {
+    "kind": "scenario",
+    "id": "render-harness-accounts"
+  }
+}

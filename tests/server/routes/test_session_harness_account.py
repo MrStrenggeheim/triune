@@ -98,6 +98,58 @@ def account_app(
     return app, conversations, session.id, host_id
 
 
+async def test_codex_speed_is_owner_only_and_clears_on_account_change(
+    account_app: tuple[FastAPI, SqlAlchemyConversationStore, str, str],
+) -> None:
+    from omnigent.server.routes._sessions.common import _model_options_cache
+
+    app, store, session_id, _ = account_app
+    path = f"/v1/sessions/{session_id}"
+    fast = {"codex_service_tier": "priority"}
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        assert (await client.patch(path, headers=_EDITOR, json=fast)).status_code == 403
+        assert (
+            await client.patch(path, headers=_OWNER, json={"codex_service_tier": "fast"})
+        ).status_code == 422
+        store.update_conversation(session_id, codex_service_tier="priority")
+        store.update_conversation(session_id, reasoning_effort="high")
+        original = store.get_conversation(session_id)
+        assert original and original.codex_service_tier == "priority"
+        _model_options_cache[session_id] = [
+            {"id": "test", "codex_service_tier_default": "priority"}
+        ]
+        switched = await client.put(
+            f"{path}/harness-account", headers=_OWNER, json={"harness_account_id": _ACCOUNT_ID}
+        )
+        assert switched.status_code == 200, switched.text
+        assert session_id not in _model_options_cache
+        current = store.get_conversation(session_id)
+        assert current and current.codex_service_tier == "default"
+        assert current.reasoning_effort == "high"
+
+
+def test_model_change_downgrades_explicit_fast(
+    account_app: tuple[FastAPI, SqlAlchemyConversationStore, str, str],
+) -> None:
+    _, store, session_id, _ = account_app
+    store.update_conversation(session_id, model_override="first")
+    store.update_conversation(session_id, codex_service_tier="priority")
+    same = store.update_conversation(session_id, reported_model="first")
+    assert same and same.codex_service_tier == "priority"
+    switched = store.update_conversation(session_id, model_override="second")
+    assert switched and switched.codex_service_tier == "default"
+    store.update_conversation(session_id, reported_model="second")
+    store.update_conversation(session_id, codex_service_tier="priority")
+    terminal = store.update_conversation(session_id, reported_model="third")
+    assert terminal and terminal.codex_service_tier == "default"
+    store.update_conversation(session_id, codex_service_tier="priority")
+    assert store.clear_model_override_if_matches(session_id, "second")
+    current = store.get_conversation(session_id)
+    assert current and current.codex_service_tier == "default"
+
+
 async def test_switch_retires_runner_and_keeps_chat_private(
     account_app: tuple[FastAPI, SqlAlchemyConversationStore, str, str],
     monkeypatch: pytest.MonkeyPatch,

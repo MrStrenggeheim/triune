@@ -18,6 +18,7 @@ from playwright.sync_api import Page, expect
 
 from tests._helpers.compat import apply_server_env, compat_server_cwd, server_executable
 from tests.e2e_ui.conftest import _BUILD_OUTPUT, _HEALTH_TIMEOUT_S, _REPO_ROOT, _find_free_port
+from tests.e2e_ui.start_session.helpers import show_landing_harness_list
 
 SANDBOX_PROVIDER = "islo"
 SANDBOX_LABEL = "Islo Sandbox"
@@ -183,6 +184,7 @@ def _open_harness_picker(page: Page) -> None:
     expect(picker).not_to_have_attribute("aria-busy", "true")
     expect(page.locator("[data-radix-popper-content-wrapper]")).to_have_count(0)
     picker.click()
+    show_landing_harness_list(page)
     expect(picker).to_have_attribute("aria-expanded", "true")
 
 

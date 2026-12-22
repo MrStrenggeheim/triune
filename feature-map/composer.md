@@ -129,8 +129,18 @@ and steers messages while the agent is busy.
   Connection rows (plus effort when the harness has it).
 - `pill-tooltip-suppressed`: the tooltip stays hidden while the model picker is
   open and does not reappear when the picker closes.
-- `pill-opens-config`: clicking anywhere on the highlighted pill label opens the
-  configuration menu.
+- `pill-opens-config`: in a new or existing chat, click the model pill to open the [composer model menu](../.holz/records/composer-model-menu.json).
+  On desktop, check **Account → Model → Reasoning** in adjacent columns where available.
+  Choose an [eligible account](harness-accounts.md), search its models, then select a model and check that only supported reasoning levels appear.
+  Scroll a long catalog and verify **Search models** stays visible above the list and the footer stays fixed.
+  Where supported, switch **Standard / Fast** on the left and open the permission mode dropdown on the right.
+  Cancel a required confirmation and verify the applied setting remains selected.
+  Complete a permitted change and reopen the menu to verify it persisted without an **Apply** step.
+  In light, dark and Custom themes, open the pill and permission dropdown by mouse and compare [shared dropdown rows](../.holz/records/shared-dropdown-rows.json).
+  Hover checked and unchecked choices in each available column and the permission list.
+  Expect only the same neutral gray hover background, with no outline or accent on hover or mouse open.
+  Move away and verify a neutral checkmark identifies the selected choice without a special fill.
+  Navigate by keyboard and verify focus stays visible independently of the checkmark and disabled choices remain unavailable.
 - `host-tooltip`: hovering the host chip shows a tooltip styled like the pill's
   with Host and Status rows, hidden while the host menu is open. States:
   connected, disconnected, asleep (resumable managed host), unknown, no host,
@@ -319,8 +329,7 @@ The test does not establish steering timing or fallback behavior for other harne
 - Hover the model/effort pill to see the tooltip; click it to open configuration.
 - Hover the host chip (status dot and machine icon) to see the host and whether
   it is connected; click it to open the host menu.
-- In configuration, open the model picker, the effort picker, or the permission
-  mode menu.
+- In the model menu, choose a model, adjust reasoning where supported or change permission mode.
 - With focus in the prompt, press Shift+Tab to step the permission mode without
   opening the menu; the draft and focus stay put.
 - For a custom `claude-sdk` or `codex` agent session, open configuration and

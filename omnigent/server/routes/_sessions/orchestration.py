@@ -1368,6 +1368,7 @@ def _build_session_list_item(
         runner_id=conv.runner_id,
         host_id=conv.host_id,
         reasoning_effort=conv.reasoning_effort,
+        codex_service_tier=conv.codex_service_tier,
         permission_level=level,
         owner=owner,
         external_session_id=conv.external_session_id,
@@ -1624,6 +1625,7 @@ def _build_session_response(
         host_online=host_online,
         host_resumable=host_resumable,
         reasoning_effort=conv.reasoning_effort,
+        codex_service_tier=conv.codex_service_tier,
         items=items,
         permission_level=permission_level,
         sub_agent_name=conv.sub_agent_name,
@@ -8261,6 +8263,16 @@ async def _forward_event_to_runner(
     # raw dict (extra keys ignored) and the value never changes after create.
     if conv.reasoning_effort is not None:
         runner_body["reasoning"] = {"effort": conv.reasoning_effort}
+    if conv.codex_service_tier is not None:
+        # An event override or a routing decision may change this turn's model
+        # without updating the conversation snapshot used for dispatch.
+        selected_model = conv.model_override or conv.reported_model
+        runner_body["codex_service_tier"] = (
+            "default"
+            if effective_runner_override is not None
+            and effective_runner_override != selected_model
+            else conv.codex_service_tier
+        )
     # Per-session brain-harness override — create-time only, so no
     # per-event value exists; the persisted column is the source.
     # _routed_harness is non-None when the child routing path resolved one
@@ -12872,6 +12884,10 @@ async def _create_session_from_existing_agent(
         host_store=getattr(request.app.state, "host_store", None),
         parent=_parent_for_routing,
     )
+    if body.codex_service_tier is not None and (
+        selected_harness != "codex-native" or body.harness_override == "auto"
+    ):
+        raise OmnigentError("Speed requires Codex native", code=ErrorCode.INVALID_INPUT)
     if body.harness_account_id is not None:
         from omnigent.server.session_harness_accounts import validate_session_harness_account
 
@@ -13081,6 +13097,7 @@ async def _create_session_from_existing_agent(
         encode_session_overrides(
             {
                 "reasoning_effort": reasoning_effort,
+                "codex_service_tier": body.codex_service_tier,
                 "model_override": model_override,
                 "cost_control_mode_override": cost_control_mode_override,
                 "subagent_routing_override": subagent_routing_override,
@@ -13103,6 +13120,7 @@ async def _create_session_from_existing_agent(
                 labels=initial_labels or None,
                 model_override=model_override,
                 reasoning_effort=reasoning_effort,
+                codex_service_tier=body.codex_service_tier,
                 cost_control_mode_override=cost_control_mode_override,
                 subagent_routing_override=subagent_routing_override,
                 harness_override=harness_override,

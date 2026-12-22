@@ -28,6 +28,37 @@ from tests.harnesses.codex_native.app_server._support import (
 )
 
 
+@pytest.mark.parametrize(
+    ("configured", "observed", "expected"),
+    [
+        (None, None, "default"),
+        ("fast", None, "priority"),
+        ("priority", "default", "default"),
+        (None, "priority", "priority"),
+    ],
+)
+async def test_codex_speed_uses_thread_then_config_never_catalog_default(
+    configured: str | None,
+    observed: str | None,
+    expected: str,
+) -> None:
+    from omnigent.harnesses.codex_native.app_server import mark_live_codex_tiers
+
+    client = AsyncMock(spec=CodexAppServerClient)
+    client.server_user_agent = "triune/0.177.4"
+    client.request.side_effect = [
+        {"result": {"thread": {"id": "test", "modelProvider": "openai"}}},
+        {"result": {"config": {"service_tier": configured}}},
+    ]
+    rows: list[dict[str, object]] = [
+        {"id": "a", "serviceTiers": [{"id": "priority"}], "defaultServiceTier": "priority"},
+        {"id": "b", "serviceTiers": [{"id": "priority"}], "defaultServiceTier": None},
+        {"id": "c", "additionalSpeedTiers": ["fast"]},
+    ]
+    await mark_live_codex_tiers(client, "test", rows, observed)
+    assert [row.get("codex_service_tier_default") for row in rows] == [expected, expected, None]
+
+
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bf8d4db0f29827"
 )
@@ -680,6 +711,7 @@ def test_codex_probe_home_preserves_configured_catalog(
     catalog_setting = catalog.name if relative else str(catalog)
     (source / "config.toml").write_text(
         f'model = "gateway-model"\nmodel_catalog_json = {json.dumps(catalog_setting)}\n'
+        'service_tier = "fast"\n'
         'model_provider = "gateway"\n'
         '[model_providers.gateway]\nname = "Gateway"\n'
         '[mcp_servers.unrelated]\ncommand = "must-not-start"\n'
@@ -691,6 +723,7 @@ def test_codex_probe_home_preserves_configured_catalog(
     config = tomllib.loads((home / "config.toml").read_text())
     assert config["model_catalog_json"] == str(catalog)
     assert config["model"] == "gateway-model"
+    assert config["service_tier"] == "fast"
     assert config["model_provider"] == "gateway"
     assert "mcp_servers" not in config
 

@@ -131,6 +131,17 @@ label.sidebar-row > input:focus {
 
 /* A menu can programmatically return focus after a pointer dismissal. */
 [data-pointer-interaction="true"]:focus-visible,
+[role="menu"][data-dropdown-pointer] .dropdown-menu-row:focus-visible,
 [data-input-method="pointer"] [role^="menuitem"]:focus-visible {
   outline: none;
+}
+
+/* Keyboard navigation follows focus even when the pointer rests over a different row. */
+[role="menu"]:not([data-dropdown-pointer], [data-input-method="pointer"])
+  .dropdown-menu-row:focus-visible:not(
+    [data-disabled],
+    [aria-disabled="true"],
+    [data-variant="destructive"]
+  ) {
+  background-color: var(--muted);
 }

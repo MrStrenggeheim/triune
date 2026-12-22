@@ -28,7 +28,6 @@ export function useMenuInteractionProps(configOpen = false) {
   if (!interaction) return {};
   return {
     "data-input-method": interaction.pointerInteraction ? "pointer" : "keyboard",
-    "data-initial-selection": interaction.showInitialSelection || undefined,
     onPointerEnter: interaction.onPointerInteraction,
     onPointerLeave: interaction.onPointerInteraction,
     onPointerDownCapture: interaction.onPointerInteraction,

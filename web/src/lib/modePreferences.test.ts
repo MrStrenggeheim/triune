@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readHarnessOptions, writeHarnessOption } from "./modePreferences";
 
@@ -9,6 +10,18 @@ afterEach(() => {
 });
 
 describe("modePreferences (per-harness options)", () => {
+  it("preserves each harness's approval mode across model and effort edits", () => {
+    writeHarnessOption("codex-native", { mode: "read-only" });
+    writeHarnessOption("claude-native", { mode: "plan" });
+    writeHarnessOption("codex-native", { model: "sample", effort: "high" });
+    expect(readHarnessOptions("codex-native")).toEqual({
+      mode: "read-only",
+      model: "sample",
+      effort: "high",
+    });
+    expect(readHarnessOptions("claude-native")).toEqual({ mode: "plan" });
+  });
+
   // TRIUNE-FULL-AUDIT-b03e673fd0aad6
   it.skip("returns an empty object when nothing is stored for a harness", () => {
     // A first-time visitor has no picks on record — read says so ({}) so the

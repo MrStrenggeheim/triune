@@ -27,8 +27,15 @@ import {
   type RenderOptions,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createRef, StrictMode, type ComponentRef, type ReactElement, type ReactNode } from "react";
-import { MemoryRouter, useLocation } from "react-router-dom";
+import {
+  createRef,
+  forwardRef,
+  StrictMode,
+  type ComponentRef,
+  type ReactElement,
+  type ReactNode,
+} from "react";
+import { MemoryRouter, useInRouterContext, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { setSessionHost } from "@/lib/sessionHost";
 import { SideChatPane } from "@/components/chat/SideChatPane";
@@ -225,7 +232,7 @@ vi.mock("@/lib/goalApi", async (importOriginal) => ({
 import type { ElicitationBlock, UserMessageBlock } from "@/lib/blocks";
 import { getGoal } from "@/lib/goalApi";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { Composer, computeIsWorking } from "./ChatPage";
+import { Composer as ChatComposer, computeIsWorking } from "./ChatPage";
 import { readAlwaysSteer, writeAlwaysSteer } from "@/lib/alwaysSteerPreferences";
 import { appendPromptHistoryEntry } from "@/hooks/usePromptHistory";
 import {
@@ -241,6 +248,14 @@ import {
 // scrolled into view as the user navigates. Both regressed because the menu
 // previously opened with nothing pre-selected (menuIndex === -1), so Tab fell
 // through to the browser's default focus move and Enter sent the message.
+
+// Bare composer fixtures and rerenders need the router used by workspace navigation.
+const Composer = forwardRef<ComponentRef<typeof ChatComposer>, Parameters<typeof ChatComposer>[0]>(
+  function Composer(props, ref) {
+    const composer = <ChatComposer {...props} ref={ref} />;
+    return useInRouterContext() ? composer : <MemoryRouter>{composer}</MemoryRouter>;
+  },
+);
 
 /** Minimal ComposerProps for an interactive (writable, idle) composer. */
 function composerProps(overrides: Partial<Parameters<typeof Composer>[0]> = {}) {
@@ -268,13 +283,11 @@ function composerProps(overrides: Partial<Parameters<typeof Composer>[0]> = {}) 
 
 async function openSessionModels() {
   if (!screen.queryByTestId("composer-agent-menu")) openSessionConfig();
-  fireEvent.click(screen.getByTestId("composer-agent-edit"));
   await screen.findByTestId("composer-agent-config-menu");
 }
 
 async function openSessionEfforts() {
   if (!screen.queryByTestId("composer-agent-menu")) openSessionConfig();
-  fireEvent.click(screen.getByTestId("composer-agent-edit"));
   await screen.findByTestId("composer-agent-efforts");
 }
 
@@ -1947,17 +1960,17 @@ describe("Composer cached model labels", () => {
     expect(tooltip).toHaveTextContent("Team model");
     expect(tooltip).not.toHaveTextContent(model);
     openSessionConfig();
-    expect(screen.getByTestId("composer-agent-model-summary")).toHaveTextContent("Team model");
-    fireEvent.click(screen.getByTestId("composer-agent-edit"));
     expect(await screen.findByTestId("composer-agent-model-alias-a")).toBeEnabled();
 
     view.rerender(
-      <TooltipProvider>
-        <Composer
-          {...props()}
-          modelLabelOptions={[{ ...catalog[0], displayName: "Session name" }]}
-        />
-      </TooltipProvider>,
+      <MemoryRouter>
+        <TooltipProvider>
+          <Composer
+            {...props()}
+            modelLabelOptions={[{ ...catalog[0], displayName: "Session name" }]}
+          />
+        </TooltipProvider>
+      </MemoryRouter>,
     );
     expect(screen.queryByTestId("composer-model-loading")).toBeNull();
     expect(trigger).toHaveTextContent("Session name");
@@ -2062,7 +2075,7 @@ describe("Composer model/effort label", () => {
 
   const label = () => screen.getByTestId("composer-agent-config-value");
 
-  it("opens directly to one config row whose submenu holds Models and Effort", () => {
+  it("opens directly to the current model and reasoning choices", () => {
     useChatStore.setState({
       llmModel: "system.ai.claude-opus-4-6",
       sessionHarness: "claude-native",
@@ -2084,11 +2097,7 @@ describe("Composer model/effort label", () => {
     const menu = within(screen.getByTestId("composer-agent-menu"));
     expect(menu.queryByText("Harnesses")).toBeNull();
     expect(menu.queryByText("Edit")).toBeNull();
-    expect(menu.getAllByRole("menuitem")).toHaveLength(1);
-    const row = menu.getByRole("menuitem", { name: "Claude Code: Opus" });
-    expect(within(row).getByText("Opus")).toHaveClass("text-right");
-    expect(screen.queryByRole("menuitemcheckbox")).toBeNull();
-    fireEvent.keyDown(row, { key: "ArrowRight" });
+    expect(menu.getByTestId("composer-agent-model-opus")).toHaveAttribute("aria-checked", "true");
     expect(screen.getByTestId("composer-agent-model-opus")).toHaveTextContent("Opus");
     expect(screen.getByTestId("composer-agent-model-opus")).toHaveAttribute(
       "title",
@@ -2490,10 +2499,7 @@ describe("Composer model/effort label", () => {
     expect(label()).toHaveTextContent("High");
   });
 
-  // TRIUNE-FULL-AUDIT-b865e5b0d7be92
-  it.skip("opens model configuration from Edit in the shared picker", async () => {
-    // The pill-wide hover highlight advertises one clickable control, so the
-    // label half must perform the same action as the gear beside it.
+  it("filters models without mutating the session or hiding search", async () => {
     useChatStore.setState({ llmModel: "opus", sessionReasoningEffort: "high" });
     renderWithTooltips(
       <Composer
@@ -2508,9 +2514,14 @@ describe("Composer model/effort label", () => {
     );
 
     openSessionConfig();
-    fireEvent.click(screen.getByTestId("composer-agent-edit"));
+
     expect(await screen.findByTestId("composer-agent-config-menu")).toBeTruthy();
-    expect(screen.getByTestId("composer-agent-model-opus")).toBeInTheDocument();
+    const search = screen.getByRole("textbox", { name: "Search models" });
+    expect(search.closest("[data-model-list]")).toBeNull();
+    fireEvent.change(search, { target: { value: "sonnet 4.6" } });
+    expect(screen.queryByTestId("composer-agent-model-opus")).toBeNull();
+    expect(screen.getByTestId("composer-agent-model-sonnet")).toBeVisible();
+    expect(useChatStore.getState().llmModel).toBe("opus");
   });
 
   // TRIUNE-FULL-AUDIT-ae97c1d567476a
@@ -2645,12 +2656,9 @@ describe("Composer shared visible controls", () => {
     expect(card).not.toContainElement(document.querySelector(".composer-workspace-surface"));
     expect(workspace).not.toHaveClass("border", "rounded-t-2xl");
     const hostControl = screen.getByTestId("composer-host-select");
-    const permission = screen.getByTestId("composer-permission-chip");
+    expect(screen.queryByTestId("composer-permission-chip")).toBeNull();
     expect(
       hostControl.compareDocumentPosition(workspace) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).not.toBe(0);
-    expect(
-      workspace.compareDocumentPosition(permission) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).not.toBe(0);
     expect(textarea().closest("form")).toHaveClass(
       "px-6",
@@ -2659,7 +2667,6 @@ describe("Composer shared visible controls", () => {
     // A normal working directory has no empty worktree affordance.
     expect(within(workspace).queryByTestId("composer-git-branch")).toBeNull();
     expect(screen.getByTestId("composer-host-select")).toHaveClass("w-11", "md:h-7");
-    expect(screen.getByTestId("composer-permission-chip")).toHaveTextContent("Ask for approval");
     const trigger = screen.getByTestId("composer-config-gear");
     expect(trigger.querySelector("img")).toBeTruthy();
     expect(trigger.querySelector(".lucide-settings")).toBeNull();
@@ -2902,6 +2909,11 @@ describe("Composer shared visible controls", () => {
     });
     const setApproval = spyComposerAction("setCodexApprovalMode").mockResolvedValue(undefined);
     renderWithTooltips(<Composer {...composerProps({ showCodexApprovalMode: true })} />);
+    expect(screen.queryByTestId("composer-permission-chip")).toBeNull();
+    openSessionConfig();
+    expect(
+      screen.getByTestId("composer-permission-chip").closest("[data-config-footer]"),
+    ).toBeTruthy();
     fireEvent.keyDown(screen.getByTestId("composer-permission-chip"), { key: "ArrowDown" });
     fireEvent.click(screen.getByTestId("composer-permission-option-full-access"));
     await waitFor(() => expect(setApproval).toHaveBeenCalledWith("full-access"));
@@ -2922,6 +2934,7 @@ describe("Composer shared visible controls", () => {
       renderWithTooltips(
         <Composer {...composerProps({ showCodexApprovalMode: true, permissionLevel })} />,
       );
+      openSessionConfig();
       const chip = screen.getByTestId("composer-permission-chip");
       if (enabled) {
         expect(chip).toBeEnabled();
@@ -2947,6 +2960,7 @@ describe("Composer shared visible controls", () => {
       codexApprovalMode: "read-only",
     });
     renderWithTooltips(<Composer {...composerProps({ showCodexApprovalMode: true })} />);
+    openSessionConfig();
     const chip = screen.getByTestId("composer-permission-chip");
     // A session launched read-only still shows its live mode on the chip.
     expect(chip).toHaveTextContent("Read Only");
@@ -3016,7 +3030,9 @@ describe("Composer permission-mode shortcut", () => {
       sessionHarness: harness,
       claudePermissionMode: mode,
     });
-    renderWithTooltips(<Composer {...composerProps({ showClaudePermissionMode: true })} />);
+    renderWithTooltips(
+      <Composer {...composerProps({ showEffort: false, showClaudePermissionMode: true })} />,
+    );
     return textarea();
   }
   const chip = () => screen.getByTestId("composer-permission-chip");
@@ -3227,7 +3243,9 @@ describe("Composer permission-mode shortcut", () => {
         useChatStore.setState({ codexApprovalMode: mode });
       },
     );
-    renderWithTooltips(<Composer {...composerProps({ showCodexApprovalMode: true })} />);
+    renderWithTooltips(
+      <Composer {...composerProps({ showEffort: false, showCodexApprovalMode: true })} />,
+    );
 
     await cycleTo("Full Access");
     await cycleTo("Read Only");
@@ -3254,7 +3272,9 @@ describe("Composer permission-mode shortcut", () => {
         useChatStore.setState({ codexApprovalMode: mode });
       },
     );
-    renderWithTooltips(<Composer {...composerProps({ showCodexApprovalMode: true })} />);
+    renderWithTooltips(
+      <Composer {...composerProps({ showEffort: false, showCodexApprovalMode: true })} />,
+    );
 
     pressShiftTab(textarea());
     await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith(genericFailure));
@@ -3298,7 +3318,13 @@ describe("Composer permission-mode shortcut", () => {
     });
     const setMode = spyClaudeSetter();
     renderWithTooltips(
-      <Composer {...composerProps({ showClaudePermissionMode: true, modelPickerKind: "devin" })} />,
+      <Composer
+        {...composerProps({
+          showEffort: false,
+          showClaudePermissionMode: true,
+          modelPickerKind: "devin",
+        })}
+      />,
     );
 
     await cycleTo("Dangerous");
@@ -4944,6 +4970,7 @@ describe("Composer pending elicitation", () => {
       onTestFinished(() => useChatStore.setState({ blockedOn: null }));
       const setMode = spyComposerAction("setClaudePermissionMode").mockResolvedValue(undefined);
       renderWithTooltips(<Composer {...composerProps({ showClaudePermissionMode: true })} />);
+      openSessionConfig();
       const chip = () => screen.getByTestId("composer-permission-chip");
       const input = textarea();
       fireEvent.keyDown(chip(), { key: "ArrowDown" });
@@ -7290,42 +7317,33 @@ describe("Composer config gear", () => {
         })}
       />,
     );
-    openSessionConfig();
-    await act(async () => {});
     expect(accountCalls()).toHaveLength(0);
-    fireEvent.keyDown(screen.getByTestId("composer-agent-edit"), { key: "ArrowRight" });
+    openSessionConfig();
     expect(await screen.findByTestId("composer-agent-models")).toBeVisible();
     if (permission !== 4) {
-      expect(screen.queryByTestId("chat-accounts-trigger")).toBeNull();
+      expect(screen.queryByTestId("chat-accounts")).toBeNull();
       expect(accountCalls()).toHaveLength(0);
       return;
     }
-
-    const trigger = await screen.findByTestId("chat-accounts-trigger");
-    await waitFor(() => expect(trigger).toHaveTextContent("Account: Default"));
-    await user.click(trigger);
-    const accountMenu = screen.getByTestId("chat-accounts-menu");
-    expect(trigger.closest('[role="menu"]')).not.toContainElement(accountMenu);
-    expect(screen.getByTestId("composer-agent-models")).toBeVisible();
-    const work = screen.getByTestId(`chat-account-${accountId}`);
+    const work = await screen.findByTestId(`chat-account-${accountId}`);
+    const defaultAccount = screen.getByTestId("chat-account-default");
+    expect(defaultAccount).toHaveAttribute("aria-checked", "true");
     expect(work).toHaveAttribute("data-disabled");
     expect(switchCalls()).toHaveLength(0);
     act(() => useChatStore.setState({ sessionStatus: "idle" }));
     await waitFor(() => expect(work).not.toHaveAttribute("data-disabled"));
-
-    await user.click(screen.getByTestId("chat-account-default"));
-    expect(trigger).toHaveAttribute("aria-expanded", "false");
-    expect(trigger).toHaveFocus();
+    await user.click(defaultAccount);
     expect(switchCalls()).toHaveLength(0);
-    await user.click(trigger);
-    await user.click(screen.getByTestId(`chat-account-${accountId}`));
+    await user.hover(work);
+    expect(switchCalls()).toHaveLength(0);
+    await user.click(work);
     expect(switchCalls()).toHaveLength(1);
-    expect(trigger).toHaveTextContent("Account: Default");
+    expect(defaultAccount).toHaveAttribute("aria-checked", "true");
     expect(screen.getByText("Confirming account…")).toBeVisible();
-    await user.click(trigger);
-    expect(screen.getByTestId(`chat-account-${accountId}`)).toHaveAttribute("data-disabled");
+    expect(work).toHaveAttribute("data-disabled");
     await act(async () => confirm());
-    await waitFor(() => expect(trigger).toHaveTextContent("Account: Work"));
+    await waitFor(() => expect(work).toHaveAttribute("aria-checked", "true"));
+    expect(screen.getByTestId("composer-config-gear")).toHaveTextContent("Work");
     expect(screen.getByTestId("composer-agent-models")).toBeVisible();
   });
 
@@ -7662,14 +7680,12 @@ describe("Composer config gear", () => {
       await openSessionModels();
       expect(screen.queryByRole("menuitem", { name: "Smart Routing" })).toBeNull();
       const configMenu = within(screen.getByTestId("composer-agent-config-menu"));
-      // Only the Models | Effort divider remains.
-      expect(configMenu.queryAllByRole("separator")).toHaveLength(showModels ? 1 : 0);
       expect(configMenu.getByTestId("composer-agent-efforts")).toBeVisible();
     },
   );
 
   it.each(["off", "on"] as const)(
-    "shows available Smart Routing only in the Model submenu when routing is %s",
+    "shows available Smart Routing in the Model column when routing is %s",
     async (costControlModeOverride) => {
       useChatStore.setState({ costControlModeOverride });
       renderWithTooltips(
@@ -7681,17 +7697,11 @@ describe("Composer config gear", () => {
           })}
         />,
       );
-      openSessionConfig();
-      const rootMenu = within(screen.getByTestId("composer-agent-menu"));
-      expect(rootMenu.queryByRole("menuitem", { name: "Smart Routing" })).toBeNull();
-      expect(rootMenu.queryByRole("separator")).toBeNull();
       await openSessionModels();
       const menu = within(screen.getByTestId("composer-agent-config-menu"));
       expect(menu.getByRole("menuitem", { name: "Smart Routing" })).not.toHaveAttribute(
         "data-disabled",
       );
-      // Smart Routing | Models, then Models | Effort.
-      expect(menu.getAllByRole("separator")).toHaveLength(2);
       expect(useChatStore.getState().costControlModeOverride).toBe(costControlModeOverride);
       if (costControlModeOverride === "on") {
         for (const choice of menu.getAllByRole("menuitemcheckbox")) {
@@ -7714,18 +7724,16 @@ describe("Composer config gear", () => {
     expect(screen.queryByTestId("composer-advanced-settings")).toBeNull();
     expect(screen.queryByText("Advanced settings…")).toBeNull();
     const menu = screen.getByTestId("composer-agent-menu");
-    expect(menu.lastElementChild).toBe(screen.getByTestId("composer-agent-edit"));
-    expect(within(menu).queryByRole("separator")).toBeNull();
+    expect(within(menu).getByTestId("composer-agent-models")).toBeVisible();
   });
 
   // TRIUNE-FULL-AUDIT-458a855fe0db66
-  it.skip("opens the combined Model and Effort flyout on hover and returns to typing on outside click", async () => {
+  it.skip("opens the combined Model and Effort menu on click and returns to typing on outside click", async () => {
     const user = userEvent.setup();
     renderWithTooltips(
       <Composer {...composerProps({ showModels: true, modelPickerKind: "claude" })} />,
     );
     await user.click(screen.getByTestId("composer-config-gear"));
-    await user.hover(screen.getByTestId("composer-agent-edit"));
     expect(await screen.findByTestId("composer-agent-models")).toBeVisible();
     expect(screen.getByTestId("composer-agent-efforts")).toBeVisible();
     await user.click(textarea());
@@ -7785,7 +7793,6 @@ describe("Composer config gear", () => {
       />,
     );
     fireEvent.keyDown(screen.getByTestId("composer-config-gear"), { key: "ArrowDown" });
-    fireEvent.keyDown(screen.getByTestId("composer-agent-edit"), { key: "ArrowRight" });
     expect(await screen.findByTestId("composer-agent-models")).toBeVisible();
     expect(await screen.findByTestId("composer-agent-effort-xhigh")).toHaveAttribute(
       "aria-checked",
@@ -8147,8 +8154,8 @@ describe("Composer config gear", () => {
     fireEvent.click(
       document.querySelector('[data-testid="composer-agent-model-sonnet"]') as Element,
     );
-    const configRow = screen.getByTestId("composer-agent-edit");
-    expect(configRow).toHaveAttribute("data-disabled");
+    const modelRow = screen.getByTestId("composer-agent-model-sonnet");
+    expect(modelRow).toHaveAttribute("data-disabled");
     for (const choice of screen.queryAllByRole("menuitemcheckbox")) {
       if (choice.getAttribute("data-effort-level")) expect(choice).toHaveAttribute("data-disabled");
     }
@@ -8162,7 +8169,9 @@ describe("Composer config gear", () => {
     expect(setEffort).not.toHaveBeenCalled();
     resolveModel();
     await waitFor(() =>
-      expect(screen.getByTestId("composer-agent-edit")).not.toHaveAttribute("data-disabled"),
+      expect(screen.getByTestId("composer-agent-model-sonnet")).not.toHaveAttribute(
+        "data-disabled",
+      ),
     );
     await openSessionEfforts();
     fireEvent.click(screen.getByTestId("composer-agent-effort-low"));
@@ -8215,7 +8224,9 @@ describe("Composer config gear", () => {
 
       act(() => resolveModel());
       await waitFor(() =>
-        expect(screen.getByTestId("composer-agent-edit")).not.toHaveAttribute("data-disabled"),
+        expect(screen.getByTestId("composer-agent-model-sonnet")).not.toHaveAttribute(
+          "data-disabled",
+        ),
       );
       expect(screen.queryByTestId("composer-agent-starting-session")).toBeNull();
     },
@@ -8258,7 +8269,9 @@ describe("Composer config gear", () => {
       expect(setModel).toHaveBeenCalledWith("sonnet", { expectConfirmation: true });
       if (entry === "menu") {
         await waitFor(() =>
-          expect(screen.getByTestId("composer-agent-edit")).not.toHaveAttribute("data-disabled"),
+          expect(screen.getByTestId("composer-agent-model-sonnet")).not.toHaveAttribute(
+            "data-disabled",
+          ),
         );
       } else {
         expect(screen.getByTestId("composer-agent-model-opus")).toHaveAttribute(
@@ -8740,6 +8753,66 @@ describe("full composer in independent conversation panes", () => {
     expect(useChatStore.getState().conversationId).toBe("elsewhere");
   });
 
+  it.each(["default", "priority"] as const)(
+    "changes the live Codex tier from %s only on selection",
+    async (tier) => {
+      const id = "pane-second";
+      const next = tier === "default" ? "priority" : "default";
+      const options = [{ id: "codex-live", codex_service_tier_default: tier }];
+      const session = {
+        ...scopedSessionSnapshots.get(id)!,
+        harness: "codex-native",
+        codexModelOptions: options,
+        codexServiceTier: tier,
+      };
+      scopedSessionSnapshots.set(id, session);
+      client.setQueryData(["session", id], session);
+      conversationRegistry.peek(id)!.setState({
+        sessionHarness: session.harness,
+        llmModel: options[0].id,
+        codexModelOptions: options,
+      });
+      const request = vi
+        .spyOn(identity, "authenticatedFetch")
+        .mockImplementation(async () => Response.json({ id, codex_service_tier: next }));
+      render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter>
+            <TooltipProvider>
+              <ScopedChatStoreProvider conversationId={id} focused>
+                <Composer
+                  {...composerProps({
+                    showModels: true,
+                    modelPickerKind: "codex",
+                    codexModelOptions: options,
+                  })}
+                />
+              </ScopedChatStoreProvider>
+            </TooltipProvider>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+      openSessionConfig();
+      const fast = screen.getByTestId("codex-service-tier-fast");
+      expect(fast).toHaveAccessibleDescription(/increases usage/i);
+      expect(fast).toHaveAttribute("aria-pressed", String(tier === "priority"));
+      const target = next === "priority" ? fast : screen.getByRole("button", { name: "Standard" });
+      fireEvent.pointerMove(target);
+      expect(request.mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(false);
+      fireEvent.click(target);
+      await waitFor(() =>
+        expect(client.getQueryData(["session", id])).toMatchObject({ codexServiceTier: next }),
+      );
+      expect(request).toHaveBeenCalledWith(
+        `/v1/sessions/${id}`,
+        expect.objectContaining({
+          method: "PATCH",
+          body: JSON.stringify({ codex_service_tier: next }),
+        }),
+      );
+    },
+  );
+
   it("targets the second pane for model, effort and permission controls", async () => {
     const model = spyComposerAction("setModel").mockImplementation(async (value, _options, id) => {
       conversationRegistry.peek(id!)!.setState({ sessionModelOverride: value });
@@ -8757,18 +8830,13 @@ describe("full composer in independent conversation panes", () => {
       within(screen.getByTestId("pane-second")).getByTestId("composer-config-gear"),
       { key: "ArrowDown" },
     );
-    fireEvent.click(screen.getByTestId("composer-agent-edit"));
     fireEvent.click(await screen.findByTestId("composer-agent-model-opus"));
     await waitFor(() =>
       expect(model).toHaveBeenCalledWith("opus", { expectConfirmation: true }, "pane-second"),
     );
     fireEvent.click(screen.getByTestId("composer-agent-effort-high"));
     await waitFor(() => expect(effort).toHaveBeenCalledWith("high", "pane-second"));
-    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
-    fireEvent.keyDown(
-      within(screen.getByTestId("pane-second")).getByTestId("composer-permission-chip"),
-      { key: "ArrowDown" },
-    );
+    fireEvent.keyDown(screen.getByTestId("composer-permission-chip"), { key: "ArrowDown" });
     fireEvent.click(await screen.findByTestId("composer-permission-option-acceptEdits"));
     await waitFor(() => expect(permissions).toHaveBeenCalledWith("acceptEdits", "pane-second"));
     expect(conversationRegistry.peek("pane-first")?.getState()).toMatchObject({

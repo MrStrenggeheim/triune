@@ -11270,6 +11270,7 @@ def _persist_stored_session_bundle(
             title=metadata.title,
             labels=metadata.labels,
             reasoning_effort=metadata.reasoning_effort,
+            codex_service_tier=metadata.codex_service_tier,
             workspace=metadata.workspace,
             terminal_launch_args=metadata.terminal_launch_args,
             parent_conversation_id=metadata.parent_session_id,
@@ -11356,6 +11357,7 @@ def _persist_session_for_uploaded_agent(
             inference_snapshot=inference_snapshot,
             labels=metadata.labels,
             reasoning_effort=metadata.reasoning_effort,
+            codex_service_tier=metadata.codex_service_tier,
             model_override=inference_model,
         )
     except IntegrityError as exc:

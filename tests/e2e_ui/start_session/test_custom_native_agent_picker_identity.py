@@ -34,6 +34,7 @@ from tests.e2e_ui.conftest import (
     _REPO_ROOT,
     _find_free_port,
 )
+from tests.e2e_ui.start_session.helpers import show_landing_harness_list
 
 TEMPLATE_AGENT_NAME = "autoresearch"
 SEEDED_AGENT_NAME = "teamresearch"
@@ -231,6 +232,7 @@ def open_landing_picker(page: Page, base_url: str) -> None:
     expect(trigger).to_be_visible(timeout=30_000)
     expect(trigger).to_be_enabled(timeout=60_000)
     trigger.click()
+    show_landing_harness_list(page)
     expect(page.get_by_text("Harnesses", exact=True)).to_be_visible(timeout=30_000)
 
 

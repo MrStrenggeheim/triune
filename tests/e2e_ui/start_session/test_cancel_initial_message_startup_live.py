@@ -20,6 +20,7 @@ from urllib.parse import urlparse
 import pytest
 from playwright.sync_api import Page, Request, Response, expect
 
+from tests.e2e_ui.start_session.helpers import show_landing_harness_list
 from tests.e2e_ui.start_session.test_cancel_initial_message_live import (
     _ASSISTANT,
     _USER,
@@ -47,6 +48,7 @@ def _choose_workspace_and_haiku(page: Page, workspace: Path) -> None:
     expect(page.get_by_test_id("workspace-picker")).to_be_hidden()
 
     picker.click()
+    show_landing_harness_list(page)
     claude = page.get_by_role("menuitem", name="Claude Code", exact=True)
     expect(claude).to_be_visible()
     claude.hover()

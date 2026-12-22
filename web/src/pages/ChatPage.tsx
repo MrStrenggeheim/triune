@@ -66,6 +66,8 @@ import {
 } from "@/components/KeyboardShortcut";
 import { useLocation, useNavigate, useParams, useRebasePath } from "@/lib/routing";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { useSessionSpeed } from "@/hooks/useComposerSpeed";
 import {
   ChatComposer,
   type ComposerKeyIntent,
@@ -84,7 +86,7 @@ import {
   ComposerPermissionPicker,
   ComposerConfigTooltipRows,
 } from "@/components/composer/ComposerControls";
-import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useAppName } from "@/lib/branding";
 import { hasPendingOwnElicitation } from "@/lib/blocks";
 import { cn } from "@/lib/utils";
@@ -4396,6 +4398,31 @@ function ComposerImpl(
     canWaitForEditable,
   );
 
+  const approvalInPicker = hasSessionConfig({ showModels, showEffort });
+  const approvalControl = (showClaudePermissionMode || showCodexApprovalMode) && (
+    <ComposerPermissionPicker
+      label="Permission mode"
+      value={permissionLabel || "Permission mode"}
+      description={
+        permissionOptions.find((option) => option.value === selectedPermissionMode)?.description
+      }
+      appliesNextTurn={showCodexApprovalMode && isWorking}
+      harness={sessionHarness}
+      selectedValue={selectedPermissionMode}
+      options={permissionOptions}
+      disabled={!permissionControlInteractive || permissionPromptPending || configBusy}
+      loading={permissionRequestPending}
+      disabledReason={
+        !isOwnerLevel(permissionLevel)
+          ? "Only the session owner can change the permission mode"
+          : permissionPromptPending
+            ? "Answer the pending prompt to change permission mode"
+            : undefined
+      }
+      onSelect={(mode) => void changePermission(mode)}
+    />
+  );
+
   return (
     <form
       onSubmit={handleSubmit}
@@ -4794,30 +4821,7 @@ function ComposerImpl(
                   showWorktree={composerGit.isWorktree === true}
                 />
               </div>
-              {(showClaudePermissionMode || showCodexApprovalMode) && (
-                <ComposerPermissionPicker
-                  label="Permission mode"
-                  value={permissionLabel || "Permission mode"}
-                  description={
-                    permissionOptions.find((option) => option.value === selectedPermissionMode)
-                      ?.description
-                  }
-                  appliesNextTurn={showCodexApprovalMode && isWorking}
-                  harness={sessionHarness}
-                  selectedValue={selectedPermissionMode}
-                  options={permissionOptions}
-                  disabled={!permissionControlInteractive || permissionPromptPending || configBusy}
-                  loading={permissionRequestPending}
-                  disabledReason={
-                    !isOwnerLevel(permissionLevel)
-                      ? "Only the session owner can change the permission mode"
-                      : permissionPromptPending
-                        ? "Answer the pending prompt to change permission mode"
-                        : undefined
-                  }
-                  onSelect={(mode) => void changePermission(mode)}
-                />
-              )}
+              {!approvalInPicker && approvalControl}
             </>
           ),
           trailing: (
@@ -4828,6 +4832,7 @@ function ComposerImpl(
               ></div>
               <div className="flex min-w-0 items-center rounded-lg">
                 <SessionHarnessPicker
+                  approval={approvalInPicker ? approvalControl : null}
                   busy={configBusy}
                   busyRef={configBusyRef}
                   setBusy={setConfigBusy}
@@ -5495,6 +5500,7 @@ function hasSessionConfig({
 }
 
 function SessionHarnessPicker({
+  approval,
   busy,
   busyRef,
   setBusy,
@@ -5519,6 +5525,7 @@ function SessionHarnessPicker({
   openNonce = 0,
 }: {
   busy: boolean;
+  approval: React.ReactNode;
   busyRef: { current: boolean };
   setBusy: (busy: boolean) => void;
   agentName: string | null;
@@ -5548,13 +5555,14 @@ function SessionHarnessPicker({
   const isMobile = useIsMobileViewport();
   const [menuOpen, setMenuOpen] = useState(false);
   const [configOpen, setConfigOpen] = useState(false);
+  const [modelSearch, setModelSearch] = useState("");
   const account = useSessionHarnessAccount({
     conversationId: accountSession?.id ?? null,
     harness: accountSession?.harness ?? accountSession?.labels?.["omnigent.wrapper"],
     hostId:
       accountSession?.archived || accountSession?.parentSessionId ? null : accountSession?.hostId,
     permissionLevel: accountSession?.permissionLevel ?? permissionLevel,
-    requested: visible && menuOpen && configOpen && !disabled,
+    requested: visible && menuOpen && (!isMobile || configOpen) && !disabled,
   });
   const [startingSession, setStartingSession] = useState(false);
   const [cycleDraft, setCycleDraft] = useState<{
@@ -5638,13 +5646,14 @@ function SessionHarnessPicker({
     if (!disabled && configurable) {
       cancelCycle();
       setMenuOpen(true);
-      setConfigOpen(true);
+      setConfigOpen(isMobile);
     }
-  }, [openNonce, disabled, configurable, cancelCycle]);
+  }, [openNonce, disabled, configurable, cancelCycle, isMobile]);
   useEffect(() => {
     cancelCycle();
     setMenuOpen(false);
     setConfigOpen(false);
+    setModelSearch("");
   }, [conversationId, cancelCycle]);
   const apply = async (change: () => Promise<unknown>, wakesSession = false) => {
     if (disabled || busyRef.current || pendingModelChange !== null) return;
@@ -5956,6 +5965,24 @@ function SessionHarnessPicker({
       {SMART_ROUTING_LABEL}
     </DropdownMenuItem>
   );
+  const accountName = account.namedAccounts.find(({ id }) => id === account.confirmedAccount)?.name;
+  const terms = modelSearch.trim().toLowerCase().split(/\s+/);
+  const filteredModels = modelSection?.choices.filter((choice) =>
+    terms.every((term) => `${choice.key} ${choice.label}`.toLowerCase().includes(term)),
+  );
+  const speedChoice = useSessionSpeed({
+    model:
+      sessionHarness === "codex-native" &&
+      showModels &&
+      !modelsFromLaunchPreview &&
+      !routingOn &&
+      !account.pending &&
+      !(account.showAccount && (account.loading || account.error || unavailableAccount))
+        ? codexModelOptions.find(({ id }) => id === pickerSelectedModel)
+        : null,
+    disabled: disabled || busy || pendingModelChange !== null,
+    apply,
+  });
   const configContent = (
     <>
       {startingSession && (
@@ -5968,31 +5995,45 @@ function SessionHarnessPicker({
           </OperationStatus>
         </div>
       )}
-      {!accountSection && routingControl && (
-        <>
-          {routingControl}
-          <DropdownMenuSeparator />
-        </>
-      )}
       <ComposerConfigSections
+        columns
+        testId={isMobile ? undefined : "composer-agent-config-menu"}
+        speed={speedChoice}
+        approval={approval}
         account={accountSection}
-        models={modelSection}
+        models={
+          modelSection &&
+          filteredModels && {
+            ...modelSection,
+            leading: (
+              <>
+                <Input
+                  aria-label="Search models"
+                  placeholder="Search models…"
+                  value={modelSearch}
+                  onChange={(event) => setModelSearch(event.target.value)}
+                  data-testid="composer-agent-model-search"
+                />
+                {routingControl}
+                {modelSection.leading}
+                {!modelSection.leading && !filteredModels.length && (
+                  <div role="status" className="px-2 py-1 text-xs text-muted-foreground">
+                    No matching models
+                  </div>
+                )}
+              </>
+            ),
+            choices: filteredModels,
+          }
+        }
         efforts={effortSection}
         extra={fusionSections}
-        trailing={
-          accountSection &&
-          routingControl && (
-            <>
-              <DropdownMenuSeparator />
-              {routingControl}
-            </>
-          )
-        }
       />
     </>
   );
   return (
     <HarnessPicker
+      columns={!isMobile || configOpen}
       cyclePreview={
         preview === "models"
           ? cycleModelSection
@@ -6007,12 +6048,15 @@ function SessionHarnessPicker({
       open={menuOpen}
       onOpenChange={(next) => {
         if (!next || (!disabled && !busy && configurable)) setMenuOpen(next);
-        if (!next) setConfigOpen(false);
+        if (!next) {
+          setConfigOpen(false);
+          setModelSearch("");
+        }
       }}
       trigger={{
         label: "Configure session",
         menuFeedback: "composer",
-        model: label,
+        model: accountName && label ? `${label} · ${accountName}` : label,
         effort: effortLabel ?? undefined,
         icon: <ComposerAgentIcon agent={iconAgent} />,
         disabled: busy || !configurable,
@@ -6029,11 +6073,16 @@ function SessionHarnessPicker({
       tooltipTestId="composer-config-gear-tooltip"
       testId="composer-agent-menu"
     >
-      {isMobile && configOpen ? (
+      {!isMobile ? (
+        configContent
+      ) : configOpen ? (
         <HarnessPickerConfigPage
           backTestId="composer-agent-config-back"
           testId="composer-agent-config-menu"
-          onBack={() => setConfigOpen(false)}
+          onBack={() => {
+            setConfigOpen(false);
+            setModelSearch("");
+          }}
         >
           {configContent}
         </HarnessPickerConfigPage>

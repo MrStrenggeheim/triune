@@ -38,6 +38,7 @@ from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page, expect
 
 from omnigent.onboarding.ambient import claude_managed_gateway_routes
+from tests.e2e_ui.start_session.helpers import show_landing_harness_list
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -483,6 +484,7 @@ def _open_agent_menu(page: Page) -> None:
 
 def _pick_agent(page: Page, label: str) -> None:
     _open_agent_menu(page)
+    show_landing_harness_list(page)
     for item in page.get_by_role("menuitem").all():
         if label.lower() in item.inner_text().lower():
             item.click()
@@ -556,9 +558,8 @@ def _session_model_rows(page: Page, rig: ClaudeParityRig) -> list[dict[str, str]
         gear = page.get_by_test_id("composer-config-gear")
         expect(gear).to_be_visible(timeout=30_000)
         with contextlib.suppress(AssertionError, PlaywrightError):
-            if not page.get_by_test_id("composer-agent-edit").is_visible():
+            if not page.get_by_test_id("composer-agent-config-menu").is_visible():
                 gear.click()
-            page.get_by_test_id("composer-agent-edit").click(timeout=5_000)
         page.wait_for_timeout(500)
         rows: list[dict[str, str]] = []
         for option in page.locator('[role="menuitemcheckbox"][data-model-id]').all():

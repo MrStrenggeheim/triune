@@ -113,6 +113,10 @@ def _open_landing(page: Page, chat: ChatSessionContract) -> None:
 
 def _open_picker(page: Page) -> None:
     page.get_by_test_id("new-chat-landing-agent-select").click()
+    menu = page.get_by_role("menu").first
+    expect(menu).to_be_visible()
+    if menu.get_attribute("data-config-columns") is not None:
+        page.get_by_test_id("new-chat-landing-page-back").click()
 
 
 def _agent_row(page: Page, agent_id: str):
@@ -286,7 +290,7 @@ def test_missing_harness_is_disabled_with_repair_tooltip(
     _open_landing(page, chat)
     picker = page.get_by_test_id("new-chat-landing-agent-select")
     expect(picker).to_have_attribute("aria-label", re.compile(r"^Claude Code,"))
-    picker.click()
+    _open_picker(page)
     page.get_by_test_id("new-chat-landing-harness-more").click()
     codex_option = _agent_row(page, _CODEX_AGENT_ID)
     expect(codex_option).to_be_visible(timeout=60_000)
@@ -347,7 +351,7 @@ def test_harness_picker_not_blocked_by_slow_session_scan(
         )
 
         # Journey sanity: once enabled, the picker really offers the catalog harnesses.
-        picker.click()
+        _open_picker(page)
         expect(_agent_row(page, _CLAUDE_AGENT_ID)).to_be_visible(timeout=10_000)
         expect(_agent_row(page, _CODEX_AGENT_ID)).to_be_visible(timeout=10_000)
 

@@ -30,7 +30,10 @@ from playwright.async_api import Route, async_playwright, expect
 from tests._helpers.async_thread import run_in_fresh_loop as _run_in_fresh_loop
 from tests._helpers.picker_routes import OWN_AGENTS
 from tests._helpers.polling import poll_until_async
-from tests.e2e_ui.start_session.helpers import stub_empty_host_picker_data
+from tests.e2e_ui.start_session.helpers import (
+    open_landing_harness_list,
+    stub_empty_host_picker_data,
+)
 
 _HOST_ID = "host_e2e"
 _SESSIONS_RE = re.compile(r"/v1/sessions(\?.*)?$")
@@ -190,7 +193,7 @@ async def _drive(base_url: str, created_session_id: str) -> None:
             )
 
             # Open the agent dropdown.
-            await page.get_by_test_id("new-chat-landing-agent-select").click()
+            await open_landing_harness_list(page)
 
             def option(agent_id: str):
                 return page.get_by_test_id(f"new-chat-landing-agent-{agent_id}")

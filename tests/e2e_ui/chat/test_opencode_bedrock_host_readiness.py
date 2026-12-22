@@ -32,6 +32,7 @@ from tests.e2e_ui.chat.test_credentialless_host_harness_readiness import (
     _register_harness_agent,
     _seed_recent_workspace,
 )
+from tests.e2e_ui.start_session.helpers import open_landing_harness_list
 
 _HOST_ONLINE_TIMEOUT_S = 180.0
 _HARNESS = "opencode-native"
@@ -159,7 +160,7 @@ async def _drive_opencode_readiness(base_url: str, host: dict[str, Any]) -> None
             await page.get_by_test_id("new-chat-landing-input").wait_for(
                 state="visible", timeout=30_000
             )
-            await page.get_by_test_id("new-chat-landing-agent-select").click()
+            await open_landing_harness_list(page)
             await expect(page.get_by_role("menu").first).to_be_visible()
             # OpenCode is a secondary harness: its row lives behind the "Other..." flyout.
             more = page.get_by_test_id("new-chat-landing-harness-more")

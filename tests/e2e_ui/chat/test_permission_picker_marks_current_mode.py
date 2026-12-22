@@ -87,6 +87,7 @@ def test_permission_picker_marks_current_mode(
     page.goto(f"{base_url}/c/{session_id}")
 
     # Control: the composer chip resolves and shows the current mode.
+    page.get_by_test_id("composer-config-gear").click()
     chip = page.get_by_test_id("composer-permission-chip")
     expect(chip).to_be_visible(timeout=15_000)
     expect(chip).to_contain_text(_CURRENT_MODE_LABEL)

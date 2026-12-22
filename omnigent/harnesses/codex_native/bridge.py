@@ -15,7 +15,7 @@ import tempfile
 import time
 import tomllib
 from collections.abc import Callable, Iterator, Mapping, MutableMapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -194,6 +194,7 @@ class CodexNativeBridgeState:
     codex_home: str
     active_turn_id: str | None = None
     cwd: str | None = None
+    thread_service_tier: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1058,6 +1059,7 @@ def _write_bridge_state_unlocked(bridge_dir: Path, state: CodexNativeBridgeState
                     "codex_home": state.codex_home,
                     "active_turn_id": state.active_turn_id,
                     "cwd": state.cwd,
+                    "thread_service_tier": state.thread_service_tier,
                 },
                 handle,
                 sort_keys=True,
@@ -1571,6 +1573,7 @@ def read_bridge_state_result(bridge_dir: Path) -> CodexNativeBridgeStateRead:
     codex_home = raw.get("codex_home")
     active_turn_id = raw.get("active_turn_id")
     cwd = raw.get("cwd")
+    tier = raw.get("thread_service_tier")
     if (
         not isinstance(session_id, str)
         or not session_id
@@ -1593,6 +1596,7 @@ def read_bridge_state_result(bridge_dir: Path) -> CodexNativeBridgeStateRead:
             codex_home=codex_home,
             active_turn_id=parsed_active_turn_id,
             cwd=cwd if isinstance(cwd, str) and cwd else None,
+            thread_service_tier=tier if tier in ("default", "priority") else None,
         ),
         "ready",
     )
@@ -1632,15 +1636,20 @@ def update_active_turn_id(bridge_dir: Path, active_turn_id: str | None) -> None:
             return
         _write_bridge_state_unlocked(
             bridge_dir,
-            CodexNativeBridgeState(
-                session_id=state.session_id,
-                socket_path=state.socket_path,
-                thread_id=state.thread_id,
-                codex_home=state.codex_home,
-                active_turn_id=active_turn_id,
-                cwd=state.cwd,
-            ),
+            replace(state, active_turn_id=active_turn_id),
         )
+
+
+def note_thread_service_tier(bridge_dir: Path, thread_id: object, settings: object) -> None:
+    """Observe the inherited tier without applying a picker override to the thread."""
+    if not isinstance(settings, dict) or "serviceTier" not in settings:
+        return
+    raw = settings["serviceTier"]
+    tier = "priority" if raw in ("priority", "fast") else "default"
+    with _bridge_state_lock(bridge_dir):
+        state = read_bridge_state(bridge_dir)
+        if state and state.thread_id == thread_id and state.thread_service_tier != tier:
+            _write_bridge_state_unlocked(bridge_dir, replace(state, thread_service_tier=tier))
 
 
 def update_thread_id(bridge_dir: Path, thread_id: str, active_turn_id: str | None = None) -> None:
@@ -1735,14 +1744,7 @@ def clear_active_turn_id_if_matches(
             return False
         _write_bridge_state_unlocked(
             bridge_dir,
-            CodexNativeBridgeState(
-                session_id=state.session_id,
-                socket_path=state.socket_path,
-                thread_id=state.thread_id,
-                codex_home=state.codex_home,
-                active_turn_id=None,
-                cwd=state.cwd,
-            ),
+            replace(state, active_turn_id=None),
         )
         _run_on_cleared()
         return True

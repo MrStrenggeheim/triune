@@ -7,6 +7,7 @@ import re
 
 from playwright.async_api import async_playwright, expect
 
+from tests.e2e_ui.start_session.helpers import open_landing_harness_list
 from tests.e2e_ui.start_session.test_start_session import (
     _agents_body,
     _bundle_agents_body,
@@ -50,7 +51,7 @@ async def _drive_diagonal_path(base_url: str, session_id: str) -> None:
                 lambda route: route.fulfill(json={"data": [], "has_more": False}),
             )
             await page.goto(f"{base_url}/")
-            await page.get_by_test_id("new-chat-landing-agent-select").click()
+            await open_landing_harness_list(page)
             other = page.get_by_test_id("new-chat-landing-harness-more")
             await other.hover()
             await expect(other).to_have_attribute("data-state", "open")

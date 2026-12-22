@@ -75,6 +75,7 @@ async def test_named_account_for_bundle_and_json_create(
         include_llm=False,
     )
     metadata = {"host_id": _HOST_ID, "workspace": _WORKSPACE, "harness_account_id": _ACCOUNT_ID}
+    metadata["codex_service_tier"] = "default"
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
@@ -88,6 +89,12 @@ async def test_named_account_for_bundle_and_json_create(
         created = await client.post("/v1/sessions", json={**metadata, "agent_id": agent_id})
         assert created.status_code == 201, created.text
         assert HARNESS_ACCOUNT_LABEL not in created.json().get("labels", {})
+        assert created.json()["codex_service_tier"] == "default"
+        path = f"/v1/sessions/{created.json()['id']}"
+        for tier in ("priority", None, "default"):
+            response = await client.patch(path, json={"codex_service_tier": tier})
+            assert response.status_code == 200, response.text
+            assert response.json()["codex_service_tier"] == tier
         account_check = {"action": "check", "harness": "codex-native", "account_id": _ACCOUNT_ID}
         assert [frame.params for frame in captured.account_checks] == [account_check] * 4
 
@@ -104,6 +111,7 @@ async def test_named_account_for_bundle_and_json_create(
     for session_id in session_ids:
         conv = conv_store.get_conversation(session_id)
         assert conv is not None and conv.labels[HARNESS_ACCOUNT_LABEL] == _ACCOUNT_ID
+        assert conv.codex_service_tier == "default"
     assert [frame.harness_account_id for frame in captured.launch] == [_ACCOUNT_ID, _ACCOUNT_ID]
     assert [frame.params for frame in captured.account_checks] == [account_check] * 6
 

@@ -1596,6 +1596,8 @@ def register_core_routes(
             host_store=getattr(request.app.state, "host_store", None),
             parent=parent_conv,
         )
+        if parsed_metadata.codex_service_tier is not None and spec_harness(spec) != "codex-native":
+            raise OmnigentError("Speed requires Codex native", code=ErrorCode.INVALID_INPUT)
         if parsed_metadata.harness_account_id is not None:
             from omnigent.server.session_harness_accounts import (
                 HARNESS_ACCOUNT_LABEL,
@@ -1989,6 +1991,7 @@ def register_core_routes(
     ) -> SessionHarnessAccount:
         """Select an account between turns and retire the previous runner."""
         from omnigent.server.routes._sessions.helpers import (
+            _invalidate_runner_backed_snapshot_state,
             _query_host_runner_status,
             _relaunch_locks,
             _session_active_response_cache,
@@ -2105,6 +2108,9 @@ def register_core_routes(
                     if registry.get(conn.host_id) is not conn:
                         raise OmnigentError("Machine connection changed", code=ErrorCode.CONFLICT)
                     await asyncio.to_thread(persist_selection)
+                    _invalidate_runner_backed_snapshot_state(
+                        session_id, cancel_inflight=True, drop_model_options=True
+                    )
                     session_stream.publish(
                         session_id,
                         {"type": "session.runtime_notices", "conversation_id": session_id},
@@ -2122,6 +2128,11 @@ def register_core_routes(
                 await require_same_binding(conv)
 
                 def persist_selection() -> None:
+                    # A paid override belongs to the login that opted in.
+                    if conv.codex_service_tier == "priority":
+                        conversation_store.update_conversation(
+                            session_id, codex_service_tier="default"
+                        )
                     # The next turn must resolve a new runner on the same host.
                     if conv.runner_id is not None:
                         conversation_store.clear_runner_id(session_id)
@@ -3769,6 +3780,22 @@ def register_core_routes(
             # A live effort/model change must read the settings its predecessor confirmed
             # or restored; otherwise a refusal can restore a value Codex never applied.
             with contextlib.ExitStack() as in_flight:
+                if "codex_service_tier" in body.model_fields_set:
+                    from omnigent.server.routes._sessions.helpers import _relaunch_locks
+
+                    # Serialize with account retirement. Never queue a paid selection
+                    # behind a switch to a different login.
+                    lock = _relaunch_locks.setdefault(session_id, asyncio.Lock())
+                    if lock.locked():
+                        raise OmnigentError("Chat binding is changing", code=ErrorCode.CONFLICT)
+                    if body.model_fields_set != {"codex_service_tier"}:
+                        raise OmnigentError(
+                            "Update speed separately", code=ErrorCode.INVALID_INPUT
+                        )
+                    async with lock:
+                        return await _update_session(
+                            request, session_id, body, include_usage, in_flight
+                        )
                 if (
                     not body.silent
                     and {"reasoning_effort", "model_override"} & body.model_fields_set
@@ -3907,7 +3934,12 @@ def register_core_routes(
         }
         if pin_only:
             required_level = LEVEL_READ
-        elif body.archived is not None or set_project or set_launch_args:
+        elif (
+            body.archived is not None
+            or set_project
+            or set_launch_args
+            or "codex_service_tier" in body.model_fields_set
+        ):
             required_level = LEVEL_OWNER
         elif set_share_workspace:
             required_level = LEVEL_MANAGE
@@ -4143,6 +4175,7 @@ def register_core_routes(
             "runner_id",
             "model_override",
             "reasoning_effort",
+            "codex_service_tier",
             "terminal_launch_args",
         }:
             from omnigent.server.session_harness_accounts import (
@@ -4162,6 +4195,12 @@ def register_core_routes(
                     "Resume the chat on its configured account or select the host default first",
                     code=ErrorCode.CONFLICT,
                 )
+        if "codex_service_tier" in body.model_fields_set:
+            harness = await asyncio.to_thread(
+                _resolve_harness, conv, agent_store=agent_store, agent_cache=agent_cache
+            )
+            if harness != "codex-native":
+                raise OmnigentError("Speed requires Codex native", code=ErrorCode.INVALID_INPUT)
         previous_runner_id = conv.runner_id
         if body.runner_id is not None:
             # Empty string is the clear sentinel (None = leave unchanged);
@@ -4356,6 +4395,9 @@ def register_core_routes(
             title=body.title,
             reasoning_effort=None if clear_effort else effort,
             _unset_reasoning_effort=clear_effort,
+            codex_service_tier=body.codex_service_tier,
+            _unset_codex_service_tier="codex_service_tier" in body.model_fields_set
+            and body.codex_service_tier is None,
             model_override=None if clear_model else model_override,
             _unset_model_override=clear_model,
             cost_control_mode_override=None if clear_cost_control else cost_control_mode_override,

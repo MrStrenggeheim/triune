@@ -68,6 +68,7 @@ async def _drive(
             )
             await page.goto(base_url)
             await select_landing_agent(page, "ag_codex_e2e")
+            await page.get_by_test_id("new-chat-landing-agent-select").click()
             chip = page.get_by_test_id("new-chat-landing-permission-chip")
             # Start from another choice so Default must overwrite a saved value too.
             await chip.click()
@@ -78,15 +79,20 @@ async def _drive(
             await expect(chip).to_have_accessible_name(f"Permission mode: {label}")
 
             await page.reload()
+            await page.get_by_test_id("new-chat-landing-agent-select").click()
             await expect(chip).to_have_accessible_name(f"Permission mode: {label}")
             await select_landing_agent(page, "ag_claude_e2e")
+            await page.get_by_test_id("new-chat-landing-agent-select").click()
             await chip.click()
             await page.get_by_test_id("new-chat-landing-permission-option-plan").click()
             await select_landing_agent(page, "ag_codex_e2e")
+            await page.get_by_test_id("new-chat-landing-agent-select").click()
             await expect(chip).to_have_accessible_name(f"Permission mode: {label}")
             await page.reload()
+            await page.get_by_test_id("new-chat-landing-agent-select").click()
             await expect(chip).to_have_accessible_name(f"Permission mode: {label}")
 
+            await page.keyboard.press("Escape")
             await page.get_by_test_id("new-chat-landing-input").fill("Check saved permissions")
             async with page.expect_request(
                 lambda request: request.method == "POST" and request.url.endswith("/v1/sessions")
