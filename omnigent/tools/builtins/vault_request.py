@@ -81,7 +81,11 @@ class VaultRequestTool(Tool):
                     "items": {"type": "string"},
                     "maxItems": 8,
                     "uniqueItems": True,
-                    "description": "Non-secret top-level response fields for https_get or http.",
+                    "description": (
+                        "For https_get or http, list the non-secret top-level JSON fields "
+                        'needed for the answer, e.g. ["authenticated"] to check Postman Echo '
+                        "Basic Auth. Omit only when the HTTP status alone answers the request."
+                    ),
                 },
             },
         }

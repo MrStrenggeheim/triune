@@ -74,7 +74,11 @@ def test_vault_relay_exposes_only_the_owner_request(harness: str) -> None:
     assert vault["name"] == "sys_vault_request"
     assert vault["parameters"]["required"] == ["operation"]
     assert set(vault["parameters"]["properties"]) == {"operation", "item_hint"}
-    assert "sys_vault_request" in (native_connector_instructions(spec) or "")
+    instructions = native_connector_instructions(spec) or ""
+    assert "sys_vault_request" in instructions
+    fields = vault["parameters"]["properties"]["operation"]["properties"]["fields"]
+    assert '["authenticated"]' in fields["description"]
+    assert "operation.fields" in instructions
     assert native_connector_instructions(_spec(_ALL_OFF)) is None
 
 

@@ -16,7 +16,7 @@ the two in sync, so releases are cut by bumping pyproject alone (via
 
 import importlib.metadata
 
-VERSION = "0.1.6"
+VERSION = "0.1.7"
 
 
 def installed_distribution() -> importlib.metadata.Distribution | None:

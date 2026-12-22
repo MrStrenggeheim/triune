@@ -378,7 +378,10 @@ Keep screenshots, analytics, traces and logs free of credentials.
 
 Save a test login with its HTTPS address and open a private chat.
 Ask the agent to read the authenticated field from the saved site.
-Check that the chat shows the exact destination, action and returned fields before the credential leaves the browser.
+Check that the approval appears above the composer without a reload, including after switching tabs and returning.
+Verify the destination, action and returned fields before approving.
+For a JSON authentication check, confirm that **Visible in chat** lists both HTTP status and `authenticated`.
+HTTP status alone cannot confirm the value of a response field.
 Deny the first request and check that the destination receives nothing.
 Approve a new request and verify that the agent receives only the selected result.
 Confirm the request cannot run twice and a login for another origin cannot be used.
