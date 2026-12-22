@@ -253,8 +253,7 @@ it.skip("keeps child prompt disclosure in its own checkpoint while reparenting",
   }
 });
 
-// TRIUNE-FULL-AUDIT-23bc704305dad1
-it.skip.each([false, true])(
+it.each([false, true])(
   "groups unread inputs and promotes exact receipts (native find: %s)",
   (nativeFind) => {
     const previous = useChatStore.getState();
@@ -306,12 +305,32 @@ it.skip.each([false, true])(
       ).toBeTruthy();
       expect(screen.getAllByTestId("message-awaiting-agent")).toHaveLength(1);
       expect(group.querySelectorAll('[data-role="user"]')).toHaveLength(2);
+      act(() => useChatStore.setState({ sessionStatus: "idle" }));
+      expect(screen.queryByTestId("message-awaiting-agent")).toBeNull();
+      expect(screen.getByTestId("message-delivery-unconfirmed")).toBeVisible();
+      const older = { ...pending[0]!, sentMidTurn: false, deliveryUnconfirmed: true, position: 0 };
+      act(() =>
+        useChatStore.setState({
+          sessionStatus: "running",
+          pendingUserMessages: [older, pending[1]!],
+        }),
+      );
+      expect(screen.getByTestId("message-delivery-unconfirmed").nextElementSibling).toHaveAttribute(
+        "data-message-id",
+        "first",
+      );
+      expect(screen.getByTestId("message-awaiting-agent").nextElementSibling).toHaveAttribute(
+        "data-message-id",
+        "second",
+      );
       act(() =>
         useChatStore.setState({
           blocks: [committed("second")],
-          pendingUserMessages: [pending[0]!],
+          pendingUserMessages: [older],
         }),
       );
+      expect(screen.queryByTestId("message-awaiting-agent")).toBeNull();
+      expect(screen.getByTestId("message-delivery-unconfirmed")).toBeVisible();
       expect(
         document.querySelector('[data-message-id="second"]')!.compareDocumentPosition(indicator) &
           Node.DOCUMENT_POSITION_FOLLOWING,

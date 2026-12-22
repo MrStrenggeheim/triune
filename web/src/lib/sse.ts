@@ -1108,6 +1108,27 @@ function parseEventPayload(rawType: string, data: Record<string, unknown>): Stre
   if (eventType === "session.startup_inputs.changed" && typeof data.conversation_id === "string") {
     return { type: "startup_input_receipts_changed", conversationId: data.conversation_id };
   }
+  if (eventType === "session.input.resolved") {
+    const { pending_id, input_stable_id, response_id, delivery_state } = data;
+    if (
+      typeof pending_id !== "string" ||
+      !pending_id ||
+      typeof input_stable_id !== "string" ||
+      !input_stable_id ||
+      typeof response_id !== "string" ||
+      (delivery_state !== "unknown" &&
+        delivery_state !== "interrupted" &&
+        delivery_state !== "consumed")
+    )
+      return null;
+    return {
+      type: "session_input_resolved",
+      pendingId: pending_id,
+      stableId: input_stable_id,
+      responseId: response_id,
+      deliveryState: delivery_state,
+    };
+  }
   if (eventType === "session.input.consumed") {
     // Nested envelope: `{type, data: {item_id, type, data}}`.
     const inner = data.data;

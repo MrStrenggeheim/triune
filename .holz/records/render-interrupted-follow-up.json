@@ -1,0 +1,20 @@
+{
+  "id": "render-interrupted-follow-up",
+  "type": "scenario",
+  "title": "Recover an interrupted follow-up without resending it",
+  "source": "Chromium desktop and phone reproduction on 3141b8848, 2026-12-22, artifacts/followup-stop/baseline.xml and baseline/*/idle.png.",
+  "body": "On 3141b8848 the idle transcript still promised the agent would read the follow-up after its current step, even after three later turns and a reload.\nIn test_stopped_followup, check that only a confirmed interruption before consumption exposes Edit and Discard on the shelf.\nUnconfirmed delivery must stay labeled across later turns until an exact receipt arrives.\nIn test_interrupted_attachment_recall_across_tabs, check that just one tab can edit the original text and attachment and that only explicit submission sends them.\nIn test_edited_draft_survives_lost_recall_response, retry the same claim after a lost response and preserve the newer draft.",
+  "files": [
+    "web/src/components/chat/Transcript.tsx",
+    "web/src/components/chat/chatBubbleParts.tsx",
+    "web/src/pages/ChatPage.tsx",
+    "web/src/pages/QueuedMessagesStrip.tsx",
+    "web/src/store/chatStore.ts",
+    "tests/browser_ui/chat/test_queued_input_receipts.py"
+  ],
+  "command": [
+    "heavy-job", "--", ".venv/bin/python", "-m", "pytest", "-q", "--browser-ui-skip-build",
+    "tests/browser_ui/chat/test_queued_input_receipts.py"
+  ],
+  "links": ["composer-queued-follow-up", "composer-exact-turn-stop"]
+}

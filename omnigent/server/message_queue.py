@@ -96,6 +96,10 @@ class DurableMessageQueue:
             message = entry(session, conv) if callable(entry) else entry
             if message is None:
                 return
+            if message["stableId"] in state.get("followups", {}) or message[
+                "stableId"
+            ] in state.get("recalls", {}):
+                raise ValueError("This input has already been submitted")
             existing = next(
                 (m for m in state["messages"] if m["stableId"] == message["stableId"]), None
             )

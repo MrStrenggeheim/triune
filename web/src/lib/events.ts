@@ -1128,6 +1128,13 @@ export type StreamEvent = (
   | SessionSandboxStatusEvent
   | SessionMcpStartupEvent
   | { type: "startup_input_receipts_changed"; conversationId: string }
+  | {
+      type: "session_input_resolved";
+      pendingId: string;
+      stableId: string;
+      responseId: string;
+      deliveryState: "unknown" | "interrupted" | "consumed";
+    }
   | SessionInputConsumedEvent
   | SessionInterruptedEvent
   | SessionCreatedEvent

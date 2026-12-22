@@ -699,6 +699,52 @@ async def test_two_users_keep_queued_drafts_private_and_cannot_mutate_each_other
     await auth_app.state.startup_inputs.shutdown()
 
 
+async def test_followup_snapshot_and_recall_are_private(
+    auth_app, auth_client, startup_permissions
+):
+    from omnigent.server import native_followups
+    from omnigent.server.auth import LEVEL_EDIT
+
+    auth_client.headers["X-Forwarded-Email"] = "alice"
+    agent = await create_test_agent(auth_client)
+    created = await auth_client.post("/v1/sessions", json={"agent_id": agent["id"]})
+    sid = created.json()["id"]
+    store = auth_app.state.startup_inputs.conversations
+    store.update_conversation(sid, harness_override="codex-native")
+    startup_permissions.grant("bob", sid, LEVEL_EDIT)
+    reader = {"X-Forwarded-Email": "bob"}
+    path = f"/v1/sessions/{sid}"
+    queue = path + "/queued-messages"
+    content = [{"type": "input_text", "text": "Alice's steer"}]
+    stable = uuid4().hex
+    native_followups.track(store, sid, stable, content, "alice", "codex_first", False)
+    pending_inputs.record(
+        sid,
+        content,
+        stable_id=stable,
+        created_by="alice",
+        sent_mid_turn=True,
+        exact_receipt_only=True,
+    )
+    for restart in (False, True):
+        if restart:
+            pending_inputs.reset_for_tests()
+        assert not (await auth_client.get(path, headers=reader)).json()["pending_inputs"]
+        [owned] = (await auth_client.get(path)).json()["pending_inputs"]
+        assert owned["content"] == content
+        if restart:
+            assert owned["delivery_state"] == "unknown"
+    await native_followups.settle(
+        store, sid, "codex_first", accepted={stable}, unconsumed={stable}
+    )
+    assert not (await auth_client.get(queue, headers=reader)).json()["recovered"]
+    [draft] = (await auth_client.get(queue)).json()["recovered"]
+    url = f"{queue}/{draft['queueId']}?recall_id={uuid4().hex}"
+    assert (await auth_client.delete(url, headers=reader)).status_code == 403
+    assert (await auth_client.delete(url)).status_code == 200
+    assert (await auth_client.delete(url, headers=reader)).status_code == 409
+
+
 async def test_private_queued_files_stay_hidden_until_original_author_dispatches(
     auth_app,
     auth_client,
@@ -1028,7 +1074,186 @@ async def test_delete_failed_selection_restores_turn_guard(queue_env, monkeypatc
         await runner.aclose()
 
 
-@pytest.mark.parametrize("terminal", ["idle", "missing", "failed", "interrupted"])
+@pytest.mark.parametrize("status", [400, 503, "rejected", "other"])
+async def test_codex_followup_forward_failure(queue_env, monkeypatch, status):
+    from omnigent.errors import OmnigentError
+    from omnigent.server import native_followups
+    from omnigent.server.routes._sessions import orchestration
+    from omnigent.server.routes._sessions.common import _session_active_response_cache
+    from omnigent.server.schemas import SessionEventInput
+
+    env = queue_env
+    sid = await session(env)
+    env.conv_store.update_conversation(sid, harness_override="codex-native")
+    conv = env.conv_store.get_conversation(sid)
+    monkeypatch.setitem(_session_active_response_cache, sid, "codex_first")
+    stable = uuid4().hex
+    event = SessionEventInput.model_validate(message("private", stable_id=stable)["event"])
+    owner = "author@example.com"
+    async with _stub_runner(
+        monkeypatch, status=status if isinstance(status, int) else 200
+    ) as runner:
+        if isinstance(status, str):
+            failure = {
+                "type": "response.failed",
+                "response": {"error": {"undelivered": True}},
+                "input_stable_id": stable if status == "rejected" else uuid4().hex,
+            }
+            monkeypatch.setattr(
+                runner,
+                "post",
+                AsyncMock(
+                    return_value=httpx.Response(200, text=f"data: {json.dumps(failure)}\n\n")
+                ),
+            )
+        with pytest.raises(OmnigentError):
+            await orchestration._dispatch_session_event_to_runner_impl(
+                sid,
+                conv,
+                event,
+                env.conv_store,
+                runner,
+                agent_name=None,
+                file_store=None,
+                artifact_store=None,
+                native_terminal_ready=True,
+                created_by=owner,
+            )
+    state = env.app.state.startup_inputs.message_queue.store.read(sid)
+    ambiguous = status in (503, "other")
+    assert (stable in state.get("followups", {})) == ambiguous
+    assert not pending_inputs.snapshot_for(sid)
+    assert not native_followups.project_pending(sid, [], state, "codex_next", "reader")
+    pending = native_followups.project_pending(sid, [], state, "codex_next", owner)
+    if ambiguous:
+        assert pending[0]["delivery_state"] == "unknown"
+        assert pending[0]["content"] == event.data["content"]
+        assert not pending[0].get("sent_mid_turn")
+        await orchestration._settle_undelivered_native_input(
+            env.conv_store, sid, "codex_first", stable
+        )
+        state = env.app.state.startup_inputs.message_queue.store.read(sid)
+        assert stable not in state["followups"]
+    else:
+        assert not pending
+
+
+async def test_codex_interrupted_steer_receipts(queue_env, db_uri, monkeypatch):
+    from omnigent.server.routes._sessions import orchestration
+    from omnigent.server.routes._sessions.common import _session_active_response_cache
+    from omnigent.server.schemas import SessionEventInput
+
+    env = queue_env
+    sid = await session(env)
+    env.conv_store.update_conversation(sid, harness_override="codex-native")
+    env.conv_store.clear_runner_id(sid)
+    headers = _bind_runner(db_uri, sid)
+    conv = env.conv_store.get_conversation(sid)
+    turn = "codex_steered"
+    monkeypatch.setitem(_session_active_response_cache, sid, turn)
+    url = f"/v1/sessions/{sid}"
+    events = url + "/events"
+    path = url + "/queued-messages"
+    forwarded = []
+    runner = _stub_runner(monkeypatch, forwarded)
+    ids = [uuid4().hex for _ in range(4)]
+    seen, late, held, unknown = ids
+    content = [{"type": "input_text", "text": "same text"}]
+
+    async def echo(stable):
+        event = {
+            "type": "external_conversation_item",
+            "data": {
+                "item_type": "message",
+                "item_data": {"role": "user", "content": content},
+                "response_id": turn,
+                "source_id": "mirror-" + stable,
+                "input_stable_id": stable,
+            },
+        }
+        posted = await env.client.post(events, json=event, headers=headers)
+        assert posted.status_code == 202, posted.text
+
+    try:
+        for stable in ids:
+            await orchestration._dispatch_session_event_to_runner_impl(
+                sid,
+                conv,
+                SessionEventInput.model_validate(message("same text", stable_id=stable)["event"]),
+                env.conv_store,
+                runner,
+                agent_name=None,
+                file_store=None,
+                artifact_store=None,
+                native_terminal_ready=True,
+            )
+        assert len(forwarded) == 4
+        assert pending_inputs.resolve_matching_text(sid, "same text").matched is None
+        await echo(seen)
+        terminal = {
+            "type": "external_session_status",
+            "data": {
+                "status": "idle",
+                "response_id": turn,
+                "turn_outcome": "cancelled",
+                "accepted_steer_ids": ids,
+                "unconsumed_steer_ids": [seen, late, held],
+            },
+        }
+        assert (await env.client.post(events, json=terminal)).status_code == 403
+        monkeypatch.setattr(
+            runner,
+            "post",
+            AsyncMock(
+                return_value=httpx.Response(
+                    200, json={"response_id": turn, "interrupt_outcome": "interrupted"}
+                )
+            ),
+        )
+        for _ in range(2):
+            stopped = await env.client.post(
+                events, json={"type": "interrupt", "data": {"response_id": turn}}
+            )
+            assert stopped.status_code == 202, stopped.text
+        assert (await env.client.get(path)).json()["recovered"] == []
+        assert [p["delivery_state"] for p in pending_inputs.snapshot_for(sid)] == ["unknown"] * 3
+        for _ in range(2):
+            posted = await env.client.post(events, json=terminal, headers=headers)
+            assert posted.status_code == 202, posted.text
+        pending_inputs.reset_for_tests()
+        _session_active_response_cache[sid] = "codex_next"
+        _session_status_cache[sid] = "running"
+        [unconfirmed] = (await env.client.get(url)).json()["pending_inputs"]
+        assert unconfirmed["item_id"] == unknown
+        assert unconfirmed["delivery_state"] == "unknown" and not unconfirmed.get("sent_mid_turn")
+        result = (await env.client.get(path)).json()
+        assert not result["data"]
+        assert [r["stableId"] for r in result["recovered"]] == [late, held]
+        assert all(r["requiresRetry"] and r["interrupted"] for r in result["recovered"])
+        await echo(late)
+        await echo(late)
+        await echo(unknown)
+        assert (await env.client.delete(f"{path}/interrupted_{late}")).status_code == 409
+        draft = f"{path}/interrupted_{held}"
+        assert (await env.client.post(draft + "/send")).status_code == 409
+        claim = {"recall_id": uuid4().hex}
+        for _ in range(2):
+            assert (await env.client.delete(draft, params=claim)).status_code == 200
+        assert (
+            await env.client.delete(draft, params={"recall_id": uuid4().hex})
+        ).status_code == 409
+        assert (await env.client.delete(draft)).status_code == 409
+        await env.client.post(events, json=terminal, headers=headers)
+        assert _session_active_response_cache[sid] == "codex_next"
+        assert _session_status_cache[sid] == "running"
+        assert not (await env.client.get(path)).json()["recovered"]
+        assert not (await env.client.get(url)).json()["pending_inputs"]
+        assert len(env.conv_store.list_items(sid).data) == 3
+    finally:
+        await runner.aclose()
+
+
+@pytest.mark.parametrize("terminal", ["idle", "missing", "failed", "interrupted", "recovered"])
 async def test_selected_native_steer_waits_for_same_turn(queue_env, monkeypatch, terminal):
     from omnigent.server.routes._sessions.common import _session_active_response_cache
     from omnigent.server.routes.sessions import _build_new_item
@@ -1049,6 +1274,12 @@ async def test_selected_native_steer_waits_for_same_turn(queue_env, monkeypatch,
     async def dispatch(context, target, event):
         assert await context.claim(env.conv_store, target)
         sent.append(event.data["stable_id"])
+        if terminal == "recovered":
+            from omnigent.server import native_followups
+
+            native_followups.track(
+                env.conv_store, target, context.input_id, event.data["content"], None, turn, True
+            )
         return {"pending_id": context.input_id}
 
     startup.dispatch = dispatch
@@ -1060,6 +1291,21 @@ async def test_selected_native_steer_waits_for_same_turn(queue_env, monkeypatch,
         await poll_until_async(lambda: sent and not startup._deliveries, timeout_s=5)
         receipt = _build_new_item(SessionEventInput.model_validate(selected["event"]), turn)
         stable = selected["stableId"]
+        if terminal == "recovered":
+            from omnigent.server import native_followups
+            from omnigent.server.startup_inputs import restore_pending_inputs
+
+            await restore_pending_inputs(env.conv_store, sid)
+            assert pending_inputs.resolve_matching_text(sid, selected["text"]).matched is None
+            await native_followups.settle(
+                env.conv_store, sid, turn, accepted={stable}, unconsumed={stable}
+            )
+            result = (await env.client.get(path)).json()
+            assert [r["stableId"] for r in result["recovered"]] == [stable]
+            assert [r["stableId"] for r in result["data"]] == [first["stableId"]]
+            assert not env.conv_store.list_pending_inputs(sid)
+            assert sent == [stable]
+            return
         receipt = receipt.model_copy(
             update={
                 "stable_id": uuid4().hex,

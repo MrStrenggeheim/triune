@@ -6868,6 +6868,103 @@ describe("Composer — editing queued messages", () => {
     });
   }
 
+  function seedInterruptedRow() {
+    seedServerOnlyRow();
+    vi.mocked(capabilities.getCachedServerInfo).mockReturnValue(null);
+    const row = useChatStore.getState().queuedMessages[0]!;
+    useChatStore.setState({
+      queuedMessages: [],
+      recoveredMessages: [
+        { ...row, queueId: "interrupted_stable_1", interrupted: true, requiresRetry: true },
+      ],
+    });
+    onTestFinished(() => useChatStore.setState({ recoveredMessages: [] }));
+  }
+
+  async function openRecovery() {
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Interrupted follow-up actions" }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    return screen.findByRole("menuitem", { name: "Edit in composer" });
+  }
+
+  it.each([200, 409, "lost response"] as const)(
+    "claims an interrupted upload before editing without durable queue support (DELETE %s)",
+    async (status) => {
+      seedInterruptedRow();
+      const claims: string[] = [];
+      const fetch = vi
+        .spyOn(identity, "authenticatedFetch")
+        .mockImplementation(async (url, init) => {
+          if (String(url).endsWith("/content")) return new Response("contents");
+          if (init?.method === "DELETE") {
+            claims.push(String(url));
+            if (status === "lost response" && claims.length === 1) throw new TypeError("Offline");
+          }
+          return Response.json(
+            { data: [], recovered: [] },
+            { status: init?.method === "DELETE" && status === 409 ? 409 : 200 },
+          );
+        });
+      const props = composerProps();
+      renderWithTooltips(<Composer {...props} />);
+      fireEvent.keyDown(textarea(), { key: "Enter" });
+      expect(fetch).not.toHaveBeenCalled();
+      expect(screen.queryByRole("button", { name: "Retry queued message" })).toBeNull();
+      expect(screen.getByTestId("queued-message-attachments")).toHaveTextContent("notes.txt");
+      fireEvent.click(await openRecovery());
+      await waitFor(() =>
+        expect(fetch).toHaveBeenCalledWith(
+          expect.stringMatching(
+            new RegExp(
+              `^/v1/sessions/${CONV}/queued-messages/interrupted_stable_1[?]recall_id=[a-f0-9]{32}$`,
+            ),
+          ),
+          expect.objectContaining({ method: "DELETE" }),
+        ),
+      );
+      expect(props.onSend).not.toHaveBeenCalled();
+      if (status === 409) {
+        await waitFor(() => expect(useChatStore.getState().recoveredMessages).toHaveLength(0));
+        expect(claims).toHaveLength(1);
+        expect(textarea()).toHaveValue("");
+        return;
+      }
+      await waitFor(() => expect(textarea()).toHaveValue(QUEUED_TEXT));
+      if (status === "lost response") expect(claims).toEqual([claims[0], claims[0]]);
+      expect(useChatStore.getState().recoveredMessages).toHaveLength(0);
+      fireEvent.keyDown(textarea(), { key: "Enter" });
+      expect(props.onSend).toHaveBeenCalledExactlyOnceWith(QUEUED_TEXT, [
+        expect.objectContaining({ name: "notes.txt", size: 8 }),
+      ]);
+    },
+  );
+
+  it("keeps an interrupted upload outside the FIFO if typing overlaps the claim", async () => {
+    seedInterruptedRow();
+    let finish!: (response: Response) => void;
+    vi.spyOn(identity, "authenticatedFetch").mockImplementation(async (url) =>
+      String(url).endsWith("/content")
+        ? new Response("contents")
+        : new Promise<Response>((resolve) => {
+            finish = resolve;
+          }),
+    );
+    renderWithTooltips(<Composer {...composerProps()} />);
+    fireEvent.click(await openRecovery());
+    await waitFor(() => expect(finish).toBeDefined());
+    fireEvent.change(textarea(), { target: { value: "my draft" } });
+    await act(async () => finish(Response.json({ data: [], recovered: [] })));
+    expect(textarea()).toHaveValue("my draft");
+    expect(useChatStore.getState().queuedMessages).toHaveLength(0);
+    expect(useChatStore.getState().recoveredMessages[0]).toMatchObject({
+      stableId: "stable_1",
+      files: [expect.objectContaining({ name: "notes.txt" })],
+    });
+    expect(await openRecovery()).toHaveAttribute("aria-disabled", "true");
+  });
+
   it.each(["Edit", "ArrowUp"])(
     "recovers a server-only file before deleting the row via %s",
     async (entry) => {

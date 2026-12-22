@@ -459,6 +459,7 @@ def install_chat_session_routes(handle: ChatSessionContract) -> None:
     contract.json("/v1/sessions/projects", [])
     contract.json("/v1/sessions", lambda _request: list_payload([handle._session()]))
     session_api = f"/v1/sessions/{handle.session_id}"
+    contract.json(f"{session_api}/queued-messages", {"data": [], "recovered": []})
     contract.json(session_api, lambda _request: handle._session())
     # This chat-rendering fixture uses the session-authorized resource path.
     contract.route(

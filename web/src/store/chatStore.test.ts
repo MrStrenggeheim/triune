@@ -358,6 +358,8 @@ function defaultFetchHandler(input: RequestInfo | URL, init?: RequestInit): Resp
   // ?include_items=false&include_liveness=false, which must not leak into
   // the matched session id below.
   const path = url.split("?")[0]!;
+  if (path.endsWith("/queued-messages") && !init?.method)
+    return mockResponse({ data: [], recovered: [] });
   if (url.match(/\/v1\/sessions\/[^/]+\/stream$/)) return streamResponse();
   const itemsMatch = url.match(/^\/v1\/sessions\/([^/]+)\/items(?:\?.*)?$/);
   if (itemsMatch) {
@@ -601,6 +603,7 @@ beforeEach(() => {
     pendingUserMessages: [],
     settledShellInputs: [],
     queuedMessages: [],
+    recoveredMessages: [],
     activeResponse: null,
     status: "idle",
     sessionStatus: "idle",
@@ -24984,6 +24987,165 @@ it.each(["idle", "running"] as const)(
     expect(fetchMock).not.toHaveBeenCalled();
   },
 );
+
+describe("native follow-ups with a local FIFO", () => {
+  const id = "conv_steer_stop";
+  const content = [{ type: "input_text", text: "same" }];
+  const row = (stableId: string) => ({
+    stableId,
+    queueId: "interrupted_" + stableId,
+    pendingId: "p_" + stableId,
+    interrupted: true,
+    text: "same",
+    event: {
+      data: {
+        content: [{ type: "input_file", file_id: "file", filename: "note.txt" }, ...content],
+      },
+    },
+  });
+  const running = (responseId: string) =>
+    handleSessionEvent({
+      type: "session_status",
+      conversationId: id,
+      responseId,
+      status: "running",
+    });
+  beforeEach(() => {
+    seedSession(id);
+    sessionLabels.set(id, { "omnigent.wrapper": "codex-native-ui" });
+  });
+
+  it("keeps an idle legacy steer and an unknown receipt distinct from equal history across later turns", async () => {
+    seedSession(id, [userMessage("r", "same")]);
+    const inputs = [
+      { pending_id: "p_old", sent_mid_turn: true, content },
+      { pending_id: "p_other", item_id: "other", delivery_state: "unknown", content },
+    ];
+    seedPendingInputs(id, inputs);
+    await useChatStore.getState().switchTo(id);
+    running("later");
+    expect(useChatStore.getState().pendingUserMessages.map((p) => p.deliveryUnconfirmed)).toEqual([
+      true,
+      true,
+    ]);
+    handleSessionEvent({
+      type: "session_input_consumed",
+      itemId: "native",
+      itemType: "message",
+      data: { role: "user", user_authored: true, input_stable_id: "other", content },
+    });
+    expect(useChatStore.getState().pendingUserMessages.map((p) => p.tempId)).toEqual(["p_old"]);
+  });
+
+  it("holds only the confirmed steer through repeated Stop and a delayed mirror during a newer turn", async () => {
+    let recovered: ReturnType<typeof row>[] = [];
+    fetchMock.mockImplementation((url, init) =>
+      String(url).endsWith("/queued-messages")
+        ? mockResponse({ data: [], recovered })
+        : defaultFetchHandler(url, init),
+    );
+    await useChatStore.getState().switchTo(id);
+    running("old");
+    await useChatStore.getState().send("same", "agent_xyz");
+    const stableId = useChatStore.getState().pendingUserMessages[0]!.stableId!;
+    const stop = () =>
+      handleSessionEvent({ type: "session_interrupted", responseId: "old", requestedAt: 1 });
+    stop();
+    expect(useChatStore.getState().pendingUserMessages[0]?.deliveryUnconfirmed).toBe(true);
+    running("new");
+    await useChatStore.getState().send("same", "agent_xyz");
+    const newer = useChatStore.getState().pendingUserMessages[1]!;
+    recovered = [row(stableId), row("other")];
+    handleSessionEvent({
+      type: "session_input_resolved",
+      stableId,
+      pendingId: "p_" + stableId,
+      responseId: "old",
+      deliveryState: "interrupted",
+    });
+    stop();
+    handleSessionEvent({
+      type: "session_status",
+      conversationId: id,
+      responseId: "old",
+      status: "idle",
+    });
+    await vi.waitFor(() => expect(useChatStore.getState().recoveredMessages).toHaveLength(2));
+    useChatStore.getState().steerAllQueuedMessages(id);
+    useChatStore.getState().maybeFlushQueuedHead();
+    expect(useChatStore.getState().queuedMessages).toEqual([]);
+    recovered = [row("other")];
+    handleSessionEvent({
+      type: "session_input_consumed",
+      itemId: "native",
+      itemType: "message",
+      data: { role: "user", user_authored: true, input_stable_id: stableId, content },
+    });
+    await tick();
+    const state = useChatStore.getState();
+    expect(state.activeResponse).toMatchObject({ responseId: "new", state: "streaming" });
+    expect(state.pendingUserMessages).toEqual([newer]);
+    expect(newer.sentMidTurn).toBe(true);
+    expect(state.recoveredMessages.map((m) => m.stableId)).toEqual(["other"]);
+    expect(state.blocks.find((block) => block.ctx.itemId === "native")).toMatchObject({
+      content: expect.arrayContaining([
+        { type: "input_file", file_id: "file", filename: "note.txt" },
+      ]),
+    });
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url, init]) => String(url).endsWith("/events") && init?.method === "POST",
+      ),
+    ).toHaveLength(2);
+  });
+
+  it.each(["lost", "offline", "conflict"])(
+    "restores held files without automatic submission after %s",
+    async (outcome) => {
+      const won = outcome !== "conflict";
+      let recovered = [row("held")];
+      const deletes: string[] = [];
+      fetchMock.mockImplementation((url, init) => {
+        if (String(url).endsWith("/resources/files/file/content")) return new Response("bytes");
+        if (String(url).includes("/queued-messages")) {
+          if (init?.method === "DELETE") {
+            deletes.push(String(url));
+            recovered = [];
+            if (!won) return new Response("claimed", { status: 409 });
+            if (deletes.length <= (outcome === "lost" ? 1 : 2))
+              throw new TypeError("response lost after successful DELETE");
+          }
+          return mockResponse({ data: [], recovered });
+        }
+        return defaultFetchHandler(url, init);
+      });
+      await useChatStore.getState().switchTo(id);
+      await vi.waitFor(() => expect(useChatStore.getState().recoveredMessages).toHaveLength(1));
+      const state = useChatStore.getState();
+      const held = state.recoveredMessages[0]!;
+      const draft = await state.loadQueuedMessageDraft(held.queueId);
+      expect(draft?.files[0]).toMatchObject({ name: "note.txt", size: 5 });
+      const result = await state.deleteQueuedMessage(held.queueId, draft);
+      if (outcome === "offline") {
+        expect(result).toBe(false);
+        await tick();
+        const retained = await state.loadQueuedMessageDraft(held.queueId);
+        expect(retained?.files[0]).toBe(draft!.files[0]);
+        expect(await state.deleteQueuedMessage(held.queueId, retained)).toBe(true);
+      } else expect(result).toBe(won);
+      if (won) {
+        state.restoreQueuedMessages([{ ...held, serverState: undefined, files: draft!.files }]);
+        expect(useChatStore.getState().queuedMessages).toEqual([]);
+        expect(await state.deleteQueuedMessage(held.queueId)).toBe(true);
+      }
+      await vi.waitFor(() => expect(useChatStore.getState().recoveredMessages).toEqual([]));
+      expect(deletes).toHaveLength(outcome === "offline" ? 3 : won ? 2 : 1);
+      expect(new Set(deletes).size).toBe(1);
+      expect(deletes[0]).toMatch(/interrupted_held\?recall_id=[a-f0-9]{32}$/);
+      expect(fetchMock.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+    },
+  );
+});
 
 describe("chatStore — durable server queue", () => {
   const enable = () => {

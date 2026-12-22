@@ -28,6 +28,35 @@ afterEach(() => {
 });
 
 describe("QueuedMessagesStrip", () => {
+  it("keeps held follow-ups separate from identical ordinary messages", async () => {
+    const onDelete = vi.fn();
+    const onSteer = vi.fn();
+    render(
+      <TooltipProvider>
+        <QueuedMessagesStrip
+          messages={[msg("ordinary", "same text")]}
+          recoveredMessages={[
+            { ...msg("held", "same text"), interrupted: true, requiresRetry: true },
+          ]}
+          onDelete={onDelete}
+          onEdit={vi.fn()}
+          onReorder={vi.fn()}
+          onSteer={onSteer}
+        />
+      </TooltipProvider>,
+    );
+    expect(screen.getAllByRole("button", { name: "Reorder queued message" })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Send queued message now" }));
+    expect(onSteer).toHaveBeenCalledExactlyOnceWith("ordinary");
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Interrupted follow-up actions" }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Discard follow-up" }));
+    expect(onDelete).toHaveBeenCalledExactlyOnceWith("held");
+    expect(onSteer).toHaveBeenCalledTimes(1);
+  });
+
   // TRIUNE-FULL-AUDIT-46b1b67000abf1
   it.skip("previews only the first quote line and preserves inline source and reply links", async () => {
     const replyDraft: StoredReplyDraft = {

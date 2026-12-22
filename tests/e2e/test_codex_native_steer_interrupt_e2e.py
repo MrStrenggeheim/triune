@@ -34,7 +34,8 @@ def test_stop_after_native_steer(
         [
             {"stream": True, "chunk_delay": 0.1, "text": answer},
             {"block": True, "text": "never finish"},
-            {"block": True, "text": "successor finished"},
+            {"block": True, "text": "successor step"},
+            {"text": "successor finished"},
         ],
         key=_PARENT_MODEL,
         required_tools=["exec_command"],
@@ -47,6 +48,14 @@ def test_stop_after_native_steer(
 
     def snapshot():
         return client.get(url).raise_for_status().json()
+
+    def steer(index: int, text: str):
+        data = {
+            "role": "user",
+            "content": [{"type": "input_text", "text": text}],
+            "stable_id": f"{index:032x}",
+        }
+        client.post(f"{url}/events", json={"type": "message", "data": data}).raise_for_status()
 
     def received(marker: str) -> bool:
         return any(
@@ -73,7 +82,7 @@ def test_stop_after_native_steer(
         send_user_text(client, session_id=session_id, text="begin-first")
         assert any(line.strip() == "event: response.output_text.delta" for line in lines)
         first = snapshot()["active_response_id"]
-        send_user_text(client, session_id=session_id, text=follow_up)
+        steer(1, follow_up)
     poll_until(lambda: received(follow_up))
     steps = [
         req["input"]
@@ -100,7 +109,7 @@ def test_stop_after_native_steer(
         await peer.connect()
         try:
             result = await peer.request(
-                "thread/turns/list", {"threadId": state.thread_id, "limit": 1}
+                "thread/turns/list", {"threadId": state.thread_id, "limit": 1, "itemsView": "full"}
             )
             return result["result"]["data"][0]
         finally:
@@ -110,26 +119,59 @@ def test_stop_after_native_steer(
     logs = bridge.parent / "logs/harness"
     accepted = f"Codex native steered active turn: turn_id={state.active_turn_id}"
 
-    def steer_count() -> int:
-        return sum(path.read_text().count(accepted) for path in logs.glob("*.log"))
+    def steer_count(marker: str = accepted) -> int:
+        return sum(path.read_text().count(marker) for path in logs.glob("*.log"))
 
     for expected in (2, 3):
-        send_user_text(client, session_id=session_id, text="steer-first")
+        steer(expected, "steer-first")
         poll_until(lambda expected=expected: steer_count() == expected)
         assert snapshot()["active_response_id"] == first
+    steer(3, "steer-first")
+    pending = snapshot()["pending_inputs"]
+    assert [row["item_id"] for row in pending] == [f"{i:032x}" for i in (2, 3)]
+    assert all(row["sent_mid_turn"] for row in pending)
     assert stop(first, lose_ack=True) == "interrupted"
     interrupted = asyncio.run(latest())
+    assert interrupted["itemsView"] == "full"
+    assert [
+        item["clientId"] for item in interrupted["items"] if item["type"] == "userMessage"
+    ] == [None, f"omnigent-input:{1:032x}"]
     assert interrupted["status"] == "interrupted" and first == f"codex_{interrupted['id']}"
     assert steer_count() == 3
+
+    def recovery():
+        queue = client.get(f"{url}/queued-messages").raise_for_status().json()
+        assert queue["data"] == []
+        return [(row["stableId"], row["pendingId"]) for row in queue["recovered"]]
+
+    expected_recovery = [(row["item_id"], row["pending_id"]) for row in pending]
+    poll_until(lambda: recovery() == expected_recovery, timeout_s=10)
+    assert not snapshot()["pending_inputs"]
     release_mock_gate(provider)
     send_user_text(client, session_id=session_id, text="begin-successor")
     poll_until(lambda: received("begin-successor"))
     successor = snapshot()["active_response_id"]
     assert successor and successor != first
     assert stop(first) == "superseded"
+    assert not snapshot()["pending_inputs"]
+    assert recovery() == expected_recovery
     active = asyncio.run(latest())
     assert active["status"] == "inProgress" and successor == f"codex_{active['id']}"
+    # A late retry must not inject the interrupted draft into the successor.
+    steer(2, "steer-first")
+    steer(4, "finish-successor")
+    successor_ack = f"Codex native steered active turn: turn_id={active['id']}"
+    poll_until(lambda: steer_count(successor_ack) == 1)
     release_mock_gate(provider)
     poll_until(lambda: "successor finished" in json.dumps(snapshot()["items"]))
     completed = asyncio.run(latest())
+    assert received("finish-successor")
+    assert [item["clientId"] for item in completed["items"] if item["type"] == "userMessage"] == [
+        None,
+        f"omnigent-input:{4:032x}",
+    ]
+    assert steer_count(successor_ack) == 1
+    assert not received("steer-first")
+    assert recovery() == expected_recovery
+    assert not snapshot()["pending_inputs"]
     assert completed["status"] == "completed" and successor == f"codex_{completed['id']}"

@@ -3,6 +3,8 @@ import { IDBFactory } from "fake-indexeddb";
 import { createStore } from "zustand/vanilla";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
+  finishRecall,
+  recallScope,
   persistMessageQueue,
   readQueuedMessages,
   writeQueuedMessages,
@@ -33,6 +35,31 @@ function contents(file: File): Promise<string> {
     reader.readAsText(file);
   });
 }
+
+it("restores a pending recall separately across reload and grants one take to duplicated tabs", async () => {
+  const scope = recallScope("owner");
+  const held = {
+    ...message("held"),
+    interrupted: true,
+    recallId: "op",
+    pendingId: "p",
+    files: [new File(["bytes"], "note.txt")],
+  };
+  await writeQueuedMessages(scope, [held], []);
+  expect(await readQueuedMessages("owner")).toEqual([]);
+  const [restored] = await readQueuedMessages(recallScope("owner"));
+  expect(restored).toMatchObject({
+    recallId: "op",
+    interrupted: true,
+    pendingId: "p",
+    text: "held",
+  });
+  expect(await contents(restored!.files![0]!)).toBe("bytes");
+  expect(
+    (await Promise.all([finishRecall(scope, "op"), finishRecall(scope, "op")])).sort(),
+  ).toEqual([false, true]);
+  expect(await readQueuedMessages(scope)).toEqual([]);
+});
 
 it("restores FIFO, files, reply context and retry flags after a fresh client boot", async () => {
   const errors = vi.fn();

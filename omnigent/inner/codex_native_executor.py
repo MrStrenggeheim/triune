@@ -52,6 +52,7 @@ from omnigent.harnesses.codex_native.bridge import (
     read_codex_config_model,
     read_mcp_startup,
     read_unmirrored_codex_settings,
+    record_accepted_steer,
     update_active_turn_id,
 )
 from omnigent.inner.codex_goal_command import (
@@ -444,7 +445,14 @@ async def _steer_codex_turn(
     result = _json_object(response.get("result"))
     turn_id = result.get("turnId") if result is not None else None
     if isinstance(turn_id, str) and turn_id:
-        update_active_turn_id(bridge_dir, turn_id)
+        stable_id = current_input_attributes().get("input_stable_id")
+        try:
+            record_accepted_steer(
+                bridge_dir, state, turn_id, stable_id if isinstance(stable_id, str) else None
+            )
+        except OSError:
+            # The RPC succeeded. A missing receipt must never trigger resubmission.
+            _logger.warning("Could not save Codex steer receipt", exc_info=True)
         _logger.info("Codex native steered active turn: turn_id=%s", turn_id)
 
 

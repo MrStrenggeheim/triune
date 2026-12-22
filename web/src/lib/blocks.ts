@@ -258,6 +258,7 @@ export interface UserMessageBlock {
   /** Render-only provisional projection; send state remains in pendingUserMessages. */
   pending?: boolean;
   awaitingAgent?: boolean;
+  deliveryUnconfirmed?: boolean;
   userAuthored?: boolean;
   isMeta?: boolean;
   communication?: MessageCommunication;

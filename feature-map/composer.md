@@ -316,6 +316,26 @@ The [native launch defaults](../omnigent/harnesses/codex_native/launch_args.py) 
 Explicit settings, older or unidentified versions and already running processes can behave differently.
 The test does not establish steering timing or fallback behavior for other harnesses.
 
+#### Interrupted Codex follow-ups
+
+Accepting a follow-up during a turn does not prove Codex read it.
+On desktop and phone, check the same chat after three later turns and a reload.
+
+| Evidence | Expected result |
+| --- | --- |
+| Turn ended without a delivery receipt | Delivery stays unconfirmed during later work. |
+| Codex confirmed interruption before reading the message | The **Interrupted** row stays on the shelf until you choose an action. |
+| A delayed receipt identifies the message | Only the matching submission clears, even when two messages have identical text. |
+
+Check the conversation before resending any message whose delivery remains unconfirmed.
+For a held message, open **Interrupted follow-up actions** with an empty composer and choose **Edit in composer**.
+Check the text and attachments before pressing Send.
+Editing alone sends nothing, and only one of two open tabs can reclaim the same follow-up.
+With a draft present, editing stays disabled and a pending approval remains available.
+Choose **Discard follow-up** to remove the held message without sending it.
+Pressing Enter in an empty composer skips held messages.
+Ordinary drafts still send in order, including on clients that keep their queue locally.
+
 ## How to get to it (user POV)
 
 - In a readable saved chat, watch **Usage** in the header during a turn, then open it for reported limits, reset times and session totals.
@@ -830,6 +850,7 @@ Tests under `tests/browser_ui/` stub every backend call and need no instance:
 
 - Empty-composer queue submission after reload with original attachment bytes: `tests/browser_ui/chat/test_queued_attachment_chips.py::test_queue_send_controls_preserve_restored_fifo_and_attachment`.
 - An accepted mid-turn message leaves the awaiting-agent section when its saved queue receipt arrives through heartbeat recovery, even if the consume event was missed: `tests/browser_ui/chat/test_queued_input_receipts.py::test_awaiting_agent_message_settles_after_heartbeat`.
+- [Interrupted follow-up checks](../tests/browser_ui/chat/test_queued_input_receipts.py) cover later turns, reload, delayed receipts, matching text, pending approval, ordinary queue delivery and two tabs recalling one attachment.
 - Queue recovery, attachment restoration, deletion and ordered dispatch through a real reload: `tests/e2e_ui/chat/test_queued_message_reload.py::test_queued_messages_survive_reload_with_attachment_and_delete`; identity races, write ordering and unavailable storage: `web/src/lib/queuedMessagePersistence.test.ts`.
 
 ### Follow-up checks

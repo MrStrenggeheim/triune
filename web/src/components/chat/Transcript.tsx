@@ -773,7 +773,10 @@ function TranscriptImpl({
                     {readyLabel}
                   </p>
                 )}
-                <AwaitingAgentMessages bubbles={awaitingAgentBubbles} />
+                <AwaitingAgentMessages
+                  bubbles={awaitingAgentBubbles}
+                  running={sessionStatus === "running"}
+                />
                 {terminalOnlySideChat && (
                   <p role="status" className="text-center text-sm text-muted-foreground">
                     {TERMINAL_ONLY_SIDE_CHAT_LABEL}

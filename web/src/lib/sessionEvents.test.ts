@@ -131,6 +131,25 @@ describe("session.status (FLAT envelope)", () => {
   });
 });
 
+it("requires both receipt identities before resolving a steer", () => {
+  const data = {
+    pending_id: "p",
+    input_stable_id: "s",
+    response_id: "r",
+    delivery_state: "interrupted",
+  };
+  expect(parse("session.input.resolved", data)).toEqual([
+    {
+      type: "session_input_resolved",
+      pendingId: "p",
+      stableId: "s",
+      responseId: "r",
+      deliveryState: "interrupted",
+    },
+  ]);
+  expect(parse("session.input.resolved", { ...data, input_stable_id: null })).toEqual([]);
+});
+
 describe("session.input.consumed (NESTED envelope)", () => {
   it("lifts item_id, type, and inner data from the nested payload", () => {
     const out = parse("session.input.consumed", {

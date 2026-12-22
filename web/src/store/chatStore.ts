@@ -37,7 +37,13 @@ import {
 } from "@/lib/transcriptOrder";
 import { reconcileQuestionBatches } from "@/lib/questionBatches";
 import { getCachedServerInfo } from "@/lib/capabilities";
-import { persistMessageQueue } from "@/lib/queuedMessagePersistence";
+import {
+  finishRecall,
+  persistMessageQueue,
+  readQueuedMessages,
+  recallScope,
+  writeQueuedMessages,
+} from "@/lib/queuedMessagePersistence";
 import {
   messageInputKind,
   readMessageCommunication,
@@ -672,10 +678,16 @@ export interface PendingUserMessage {
    * it. Unset on snapshot-replayed entries.
    */
   sentMidTurn?: boolean;
+  deliveryUnconfirmed?: boolean;
+  steerResponseId?: string;
 }
 
 /** A follow-up waiting for after-turn admission; IndexedDB retains unsynced payloads. */
 export interface QueuedMessage {
+  interrupted?: boolean;
+  recallId?: string;
+  pendingId?: string;
+  author?: string;
   hostId?: string;
   serverState?: "saving" | "accepted" | "error";
   deliveryError?: string;
@@ -1256,6 +1268,7 @@ export interface AppChatState {
    * away from.
    */
   queuedMessages: QueuedMessage[];
+  recoveredMessages: QueuedMessage[];
   /**
    * True when this tab could not take an origin-wide stream slot for a
    * conversation it needed to open: every slot is held by other tabs and this
@@ -1308,7 +1321,7 @@ export interface ChatActions {
   /** Remove a queued message by id (the strip's per-row delete). */
   dequeueMessage: (queueId: string) => void;
   /** Await remote deletion before consuming the source of an edited queue item. */
-  deleteQueuedMessage: (queueId: string) => Promise<boolean>;
+  deleteQueuedMessage: (queueId: string, loaded?: SessionDraft) => Promise<boolean>;
   loadQueuedMessageDraft: (queueId: string) => Promise<SessionDraft | undefined>;
   /**
    * Reorder a queued message within its own conversation (the strip's
@@ -2123,11 +2136,26 @@ const queueOperations = new Map<string, Promise<void>>();
 const queueRefreshes = new Map<string, Promise<void>>();
 const pendingQueueRefreshes = new Set<string>();
 
+type QueueRow = QueuedMessage & { event: { data: { content: ContentBlock[] } } };
+interface QueueSnapshot {
+  messages: QueuedMessage[];
+  recovered: QueuedMessage[];
+}
+
+function matchesSubmission(
+  pending: PendingUserMessage,
+  row: { stableId?: string; pendingId?: string },
+) {
+  if (row.stableId && (pending.stableId || pending.itemId))
+    return (pending.stableId ?? pending.itemId) === row.stableId;
+  return !!row.pendingId && (pending.pendingId ?? pending.tempId) === row.pendingId;
+}
+
 async function queueRequest(
   conversationId: string,
   suffix = "",
   init?: RequestInit,
-): Promise<QueuedMessage[]> {
+): Promise<QueueSnapshot> {
   const owner = draftPersistenceScope();
   const response = await authenticatedFetch(
     `/v1/sessions/${encodeURIComponent(conversationId)}/queued-messages${suffix}`,
@@ -2135,18 +2163,42 @@ async function queueRequest(
   );
   if (!response.ok) throw await apiErrorFromResponse(response);
   if (owner !== draftPersistenceScope()) throw new Error("Queue identity changed");
-  const { data } = (await response.json()) as {
-    data: (QueuedMessage & { event: { data: { content: ContentBlock[] } } })[];
+  const { data, recovered = [] } = (await response.json()) as {
+    data: QueueRow[];
+    recovered?: QueueRow[];
   };
-  return data.map((message) => ({
+  if (owner !== draftPersistenceScope()) throw new Error("Queue identity changed");
+  const decode = (message: QueueRow): QueuedMessage => ({
     ...message,
     conversationId,
     serverState: "accepted",
     serverContent: message.event.data.content,
-  }));
+  });
+  return {
+    messages: data.filter((row) => !row.interrupted).map(decode),
+    recovered: recovered.map((row) => ({ ...decode(row), interrupted: true, requiresRetry: true })),
+  };
 }
 
-function applyServerQueue(conversationId: string, messages: QueuedMessage[]): void {
+function applyServerQueue(conversationId: string, { messages, recovered }: QueueSnapshot): void {
+  // A local FIFO and the server's private recovery shelf can coexist.
+  const held = useChatStore.getState().recoveredMessages;
+  const local = held.filter(
+    (row) => row.conversationId !== conversationId || !row.serverState || row.recallId,
+  );
+  const nextHeld = [
+    ...local,
+    ...recovered.filter((row) => !local.some((m) => m.queueId === row.queueId)),
+  ];
+  if (JSON.stringify(held) !== JSON.stringify(nextHeld))
+    useChatStore.setState({ recoveredMessages: nextHeld });
+  if (recovered.length)
+    setterFor(conversationId)((state) => ({
+      pendingUserMessages: state.pendingUserMessages.filter(
+        (pending) => !recovered.some((row) => matchesSubmission(pending, row)),
+      ),
+    }));
+  if (!serverOwnsMessageQueue()) return;
   const current = useChatStore.getState().queuedMessages;
   const own = current.filter((m) => m.conversationId === conversationId);
   const prior = new Map(own.map((m) => [m.stableId, m]));
@@ -2167,7 +2219,7 @@ function applyServerQueue(conversationId: string, messages: QueuedMessage[]): vo
 }
 
 async function refreshServerQueue(conversationId: string): Promise<void> {
-  if (!serverOwnsMessageQueue() || isTempConvId(conversationId)) return;
+  if (isTempConvId(conversationId)) return;
   const existing = queueRefreshes.get(conversationId);
   if (existing) {
     // An idle read can predate input consumption. Coalesce later signals into one fresh read.
@@ -2177,7 +2229,8 @@ async function refreshServerQueue(conversationId: string): Promise<void> {
   const owner = draftPersistenceScope();
   const operation = queueRequest(conversationId)
     .then((messages) => {
-      if (owner === draftPersistenceScope()) applyServerQueue(conversationId, messages);
+      if (owner === draftPersistenceScope() && !pendingQueueRefreshes.has(conversationId))
+        applyServerQueue(conversationId, messages);
     })
     .catch((error) => {
       toast.error(
@@ -2285,15 +2338,33 @@ function acceptServerQueuedMessage(message: QueuedMessage): Promise<void> {
   });
 }
 
+async function restoreRecalls(owner: string) {
+  try {
+    const held = await readQueuedMessages(recallScope(owner));
+    if (owner === draftPersistenceScope() && held.length)
+      useChatStore.getState().restoreQueuedMessages(held);
+  } catch (error) {
+    toast.error(`Could not restore interrupted drafts: ${String(error)}`);
+  }
+}
+
 export function initChatStore(client: QueryClient): void {
   stopQueuedMessagePersistence?.();
   stopQueuedMessagePersistence = null;
   waitForQueueSnapshot = () => Promise.resolve();
   if (typeof indexedDB !== "undefined") {
-    const refreshComposerScope = () =>
-      initializeSessionDraftPersistence(draftPersistenceScope(), () =>
+    let previousOwner: string | null = null;
+    const refreshComposerScope = () => {
+      const owner = draftPersistenceScope();
+      if (previousOwner !== owner) {
+        useChatStore.setState({ recoveredMessages: [] });
+        previousOwner = owner;
+        if (owner) void restoreRecalls(owner);
+      }
+      initializeSessionDraftPersistence(owner, () =>
         toast.error("Composer draft could not be saved completely. Keep this draft open."),
       );
+    };
     refreshComposerScope();
     const persistence = persistMessageQueue({
       store: useChatStore,
@@ -2511,6 +2582,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
   settledShellInputs: [],
   btwSidechat: null,
   queuedMessages: [],
+  recoveredMessages: [],
   activeResponse: null,
   interruptRequest: null,
   interruptedResponseIds: [],
@@ -2674,23 +2746,77 @@ const createChatState = (get: () => ChatState): ChatState => ({
     } else get().maybeFlushQueuedHead(targetId);
   },
 
-  deleteQueuedMessage: async (queueId) => {
-    const message = get().queuedMessages.find((m) => m.queueId === queueId);
+  deleteQueuedMessage: async (queueId, loaded) => {
+    const message = [...get().queuedMessages, ...get().recoveredMessages].find(
+      (m) => m.queueId === queueId,
+    );
     if (!message) return false;
-    if (serverOwnsMessageQueue() && !isTempConvId(message.conversationId)) {
+    if (message.interrupted && !message.serverState) {
+      setActive((s) => ({
+        recoveredMessages: s.recoveredMessages.filter((m) => m.queueId !== queueId),
+      }));
+      return true;
+    }
+    if (
+      (message.interrupted || serverOwnsMessageQueue()) &&
+      !isTempConvId(message.conversationId)
+    ) {
       try {
         await queueOperation(message.conversationId, async () => {
-          const rows = await queueRequest(
-            message.conversationId,
-            `/${encodeURIComponent(queueId)}`,
-            { method: "DELETE" },
-          );
-          const current = get().queuedMessages.filter((m) => m.queueId !== queueId);
-          setActive({ queuedMessages: current });
+          const owner = draftPersistenceScope();
+          const recallId =
+            message.recallId ??
+            (message.interrupted && loaded ? randomUUID().replace(/-/g, "") : undefined);
+          const scope =
+            recallId && owner && typeof indexedDB !== "undefined" ? recallScope(owner) : null;
+          if (recallId && !message.recallId) {
+            const held = { ...message, recallId, files: loaded!.files };
+            if (scope) await writeQueuedMessages(scope, [held], []);
+            if (owner !== draftPersistenceScope()) throw new Error("Queue identity changed");
+            get().restoreQueuedMessages([held]);
+          }
+          const forget = async () => {
+            if (!recallId) return true;
+            const claimed = !scope || (await finishRecall(scope, recallId));
+            setActive((s) => ({
+              recoveredMessages: s.recoveredMessages.filter((m) => m.recallId !== recallId),
+            }));
+            return claimed;
+          };
+          const remove = () =>
+            queueRequest(
+              message.conversationId,
+              `/${encodeURIComponent(queueId)}` + (recallId ? `?recall_id=${recallId}` : ""),
+              { method: "DELETE" },
+            );
+          let rows: QueueSnapshot;
+          try {
+            rows = await remove().catch((error) => {
+              if (
+                !recallId ||
+                owner !== draftPersistenceScope() ||
+                (error instanceof ApiError && error.status < 500)
+              )
+                throw error;
+              return remove();
+            });
+          } catch (error) {
+            if (error instanceof ApiError && error.status === 409) await forget();
+            throw error;
+          }
+          if (!(await forget())) throw new Error("Another tab already recalled this draft");
+          if (owner !== draftPersistenceScope()) throw new Error("Queue identity changed");
+          if (queueRefreshes.has(message.conversationId))
+            pendingQueueRefreshes.add(message.conversationId);
+          if (!message.interrupted)
+            setActive({
+              queuedMessages: get().queuedMessages.filter((m) => m.queueId !== queueId),
+            });
           applyServerQueue(message.conversationId, rows);
         });
         return true;
       } catch (error) {
+        if (message.interrupted) void refreshServerQueue(message.conversationId);
         queueFailure(queueId, error);
         return false;
       }
@@ -2701,7 +2827,9 @@ const createChatState = (get: () => ChatState): ChatState => ({
 
   loadQueuedMessageDraft: async (queueId) => {
     const owner = draftPersistenceScope();
-    const message = get().queuedMessages.find((m) => m.queueId === queueId);
+    const message = [...get().queuedMessages, ...get().recoveredMessages].find(
+      (m) => m.queueId === queueId,
+    );
     if (!message) return undefined;
     let files = message.files ?? [];
     if (!files.length && message.serverContent) {
@@ -2724,6 +2852,8 @@ const createChatState = (get: () => ChatState): ChatState => ({
       );
     }
     if (owner !== draftPersistenceScope()) return undefined;
+    if (message.interrupted && !get().recoveredMessages.some((row) => row.queueId === queueId))
+      return undefined;
     const { conversationId, stableId, replyDraft } = message;
     if (!replyDraft || !stableId) return { text: message.text, replyDraft, files };
     const quotes = replyDraft.quotes.map((quote, index) => {
@@ -2895,7 +3025,17 @@ const createChatState = (get: () => ChatState): ChatState => ({
     return removed;
   },
 
-  restoreQueuedMessages: (messages) => {
+  restoreQueuedMessages: (rows) => {
+    const held = rows.filter((row) => row.interrupted);
+    if (held.length) {
+      setActive((s) => ({
+        recoveredMessages: [
+          ...held,
+          ...s.recoveredMessages.filter((row) => !held.some((m) => m.queueId === row.queueId)),
+        ],
+      }));
+    }
+    const messages = held.length ? rows.filter((row) => !row.interrupted) : rows;
     const conversationId = messages[0]?.conversationId;
     if (conversationId === undefined) return;
     setActive((s) => {
@@ -3377,7 +3517,9 @@ const createChatState = (get: () => ChatState): ChatState => ({
                 ...(initialDraft ? { initialDraft } : {}),
                 createdAtS: Math.floor(Date.now() / 1000),
                 ...(selfAuthor !== null ? { author: selfAuthor } : {}),
-                ...(sentMidTurn ? { sentMidTurn } : {}),
+                ...(sentMidTurn
+                  ? { sentMidTurn, steerResponseId: targetState?.activeResponse?.responseId }
+                  : {}),
               },
             ],
         // A new turn does NOT supersede the background-shell tally: shells
@@ -5136,6 +5278,33 @@ function entrySetter(entry: ConversationEntry): Setter {
   const set: Setter = (partial) => {
     const state = entryGetter(entry)();
     let patch = typeof partial === "function" ? partial(state) : partial;
+    // A terminal edge (including Stop) ends the timing promise, never proves delivery.
+    const response = patch.activeResponse;
+    if (
+      patch.status === "idle" ||
+      (patch.sessionStatus && patch.sessionStatus !== "running") ||
+      response
+    ) {
+      const pending = patch.pendingUserMessages ?? state.pendingUserMessages;
+      const ended = pending.filter(
+        (message) =>
+          message.sentMidTurn &&
+          (patch.status === "idle" ||
+            (patch.sessionStatus && patch.sessionStatus !== "running") ||
+            (response &&
+              (response.state !== "streaming" ||
+                (message.steerResponseId && message.steerResponseId !== response.responseId)))),
+      );
+      if (ended.length)
+        patch = {
+          ...patch,
+          pendingUserMessages: pending.map((message) =>
+            ended.includes(message)
+              ? { ...message, sentMidTurn: undefined, deliveryUnconfirmed: true }
+              : message,
+          ),
+        };
+    }
     if (
       (patch.blocks || patch.pendingUserMessages) &&
       (sessionUpdatesSocket.supportsTranscripts() ||
@@ -5676,6 +5845,8 @@ function sessionStartupPending(session: Session): boolean {
     (session.labels?.["omnigent.startup"] === "ready" &&
       (session.pendingInputs ?? []).some(
         (input) =>
+          !input.deliveryUnconfirmed &&
+          !input.sentMidTurn &&
           input.communication?.kind !== "system" &&
           input.communication?.delivery_state !== "failed",
       ))
@@ -6277,6 +6448,7 @@ async function bindStream(
       // keeping both would double-render and strand one of them.
       const toPending = (p: PendingInput): PendingUserMessage => ({
         tempId: p.pendingId,
+        ...(p.deliveryUnconfirmed ? { deliveryUnconfirmed: true } : {}),
         ...(p.sentMidTurn ? { sentMidTurn: true } : {}),
         ...(p.itemId ? { itemId: p.itemId } : {}),
         ...(p.position !== undefined ? { position: p.position } : {}),
@@ -6301,7 +6473,11 @@ async function bindStream(
               (candidate.itemId !== undefined &&
                 [p.itemId, p.stableId].includes(candidate.itemId)) ||
               (!candidate.itemId &&
+                !candidate.sentMidTurn &&
+                !candidate.deliveryUnconfirmed &&
                 !p.itemId &&
+                !p.sentMidTurn &&
+                !p.deliveryUnconfirmed &&
                 (!p.stableId || p.serverOwnedInitial) &&
                 !candidate.communication &&
                 !p.communication &&
@@ -6369,6 +6545,7 @@ async function bindStream(
     });
     if (current() && !canonicalReplayWon && items[0]?.position !== undefined)
       recordTranscriptLoadedRange(id, items[0].position, items[0].id, readerScope);
+    if (current() && get().isNativeTerminalSession) void refreshServerQueue(id);
     if (session.usageIncluded === false) void hydrateSessionUsage(id);
     racedNativeModelOptions.delete(id);
   } catch (err) {
@@ -7350,19 +7527,29 @@ function reconcilePendingMessages(
         : unmatched.findIndex(
             (message) =>
               !message.itemId &&
+              !message.deliveryUnconfirmed &&
+              !message.sentMidTurn &&
+              !input.deliveryUnconfirmed &&
+              !input.sentMidTurn &&
               (!message.stableId || message.serverOwnedInitial) &&
               !input.itemId &&
               !message.communication &&
               !input.communication &&
               pendingContentsMatch(message, input.content),
           );
+    const delivery =
+      input.deliveryUnconfirmed || (input.sentMidTurn && session.status !== "running")
+        ? { deliveryUnconfirmed: true, sentMidTurn: undefined }
+        : input.sentMidTurn
+          ? { sentMidTurn: true, steerResponseId: session.activeResponseId ?? undefined }
+          : {};
     if (matching !== -1) {
       const [message] = unmatched.splice(matching, 1);
       const at = candidates.indexOf(message!);
       candidates[at] = {
         ...message!,
         pendingId: input.pendingId,
-        ...(input.sentMidTurn ? { sentMidTurn: true } : {}),
+        ...(message!.deliveryUnconfirmed ? {} : delivery),
         ...(input.itemId ? { itemId: input.itemId } : {}),
         ...(input.position !== undefined ? { position: input.position } : {}),
         content: input.content,
@@ -7372,7 +7559,7 @@ function reconcilePendingMessages(
     } else {
       candidates.push({
         tempId: input.pendingId,
-        ...(input.sentMidTurn ? { sentMidTurn: true } : {}),
+        ...delivery,
         pendingId: input.pendingId,
         ...(input.itemId ? { itemId: input.itemId } : {}),
         ...(input.position !== undefined ? { position: input.position } : {}),
@@ -7396,7 +7583,7 @@ function reconcilePendingMessages(
     const match = receipts.findIndex((receipt) => {
       const receiptIds = receipt.settledInputId
         ? [receipt.settledInputId]
-        : [receipt.ctx.itemId, ...(receipt.ctx.aliases ?? [])];
+        : [receipt.inputStableId, receipt.ctx.itemId, ...(receipt.ctx.aliases ?? [])];
       if (
         receiptIds.some(
           (id) =>
@@ -7417,7 +7604,14 @@ function reconcilePendingMessages(
             message.communication.destination_conversation_id
         );
       }
-      if (message.itemId || message.stableId || receipt.inputStableId || receipt.settledInputId)
+      if (
+        message.sentMidTurn ||
+        message.deliveryUnconfirmed ||
+        message.itemId ||
+        message.stableId ||
+        receipt.inputStableId ||
+        receipt.settledInputId
+      )
         return false;
       if (messageInputKind(receipt.communication, receipt.userAuthored, receipt.isMeta) !== "human")
         return false;
@@ -7831,6 +8025,7 @@ async function backfillOnReconnect(
       ),
     };
   });
+  if (!itemsOnly && get().isNativeTerminalSession) void refreshServerQueue(id);
 }
 
 // Presence uses a small socket message on the shared transport.
@@ -8397,11 +8592,12 @@ if (typeof document !== "undefined") {
     presenceIdle.handleVisibilityChange(document.hidden);
     if (!document.hidden) {
       recycleStreamIfStale();
-      const { conversationId, queuedMessages } = useChatStore.getState();
+      const { conversationId, queuedMessages, recoveredMessages } = useChatStore.getState();
       if (
         conversationId &&
-        serverOwnsMessageQueue() &&
-        queuedMessages.some((message) => message.conversationId === conversationId)
+        (recoveredMessages.some((row) => row.conversationId === conversationId) ||
+          (serverOwnsMessageQueue() &&
+            queuedMessages.some((message) => message.conversationId === conversationId)))
       )
         void refreshServerQueue(conversationId);
     }
@@ -10564,7 +10760,7 @@ function reconcileExactPendingInputs(
       consumed.add(pending.tempId);
       return { ...block, stableKey: block.stableKey ?? pending.tempId };
     }
-    const pending = [block.ctx.itemId, ...(block.ctx.aliases ?? [])]
+    const pending = [block.inputStableId, block.ctx.itemId, ...(block.ctx.aliases ?? [])]
       .map((id) => (id ? pendingById.get(id) : undefined))
       .find((candidate) => candidate && !consumed.has(candidate.tempId));
     if (!pending) return block;
@@ -11546,7 +11742,13 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
       });
       return;
     case "session_status": {
-      if (serverOwnsMessageQueue() && sourceConversationId)
+      if (
+        sourceConversationId &&
+        sourceConversationId === event.conversationId &&
+        (serverOwnsMessageQueue() ||
+          (event.status !== "running" &&
+            setterForState(sourceConversationId)?.isNativeTerminalSession))
+      )
         void refreshServerQueue(sourceConversationId);
       // Captured BEFORE the patch below adopts event.responseId, so a
       // running/waiting status carrying an unseen id marks a new turn.
@@ -11840,11 +12042,47 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
       applyToConversation({ hasStartupInputReceipts: true });
       refreshStartupInputReceipts(event.conversationId);
       return;
-    case "session_input_consumed":
+    case "session_input_resolved":
+      if (!sourceConversationId) return;
+      applyToConversation((state) => ({
+        pendingUserMessages: state.pendingUserMessages.flatMap((pending) => {
+          if (!matchesSubmission(pending, event)) return [pending];
+          return event.deliveryState === "unknown"
+            ? [{ ...pending, sentMidTurn: undefined, deliveryUnconfirmed: true }]
+            : [];
+        }),
+        ...(event.deliveryState === "consumed"
+          ? {
+              recoveredMessages: state.recoveredMessages.filter(
+                (row) =>
+                  row.conversationId !== sourceConversationId || row.stableId !== event.stableId,
+              ),
+            }
+          : {}),
+      }));
+      void refreshServerQueue(sourceConversationId);
+      return;
+    case "session_input_consumed": {
       if (sourceConversationId) {
         refreshStartupInputReceipts(sourceConversationId);
       }
-      if (serverOwnsMessageQueue() && sourceConversationId)
+      const receiptId = event.data.settled_input_id ?? event.data.input_stable_id;
+      const recovered = useChatStore
+        .getState()
+        .recoveredMessages.find(
+          (row) =>
+            row.conversationId === sourceConversationId &&
+            (typeof receiptId === "string"
+              ? row.stableId === receiptId
+              : row.stableId === event.itemId ||
+                (!!event.clearedPendingId && row.pendingId === event.clearedPendingId)),
+        );
+      if (recovered) {
+        useChatStore.setState((state) => ({
+          recoveredMessages: state.recoveredMessages.filter((row) => row !== recovered),
+        }));
+      }
+      if ((serverOwnsMessageQueue() || recovered) && sourceConversationId)
         void refreshServerQueue(sourceConversationId);
       if (readMessageCommunication(event.data.communication)) {
         const communication = readMessageCommunication(event.data.communication)!;
@@ -11983,7 +12221,13 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
           (pending) => !pending.communication,
         );
         const pendingHead = s.pendingUserMessages[pendingHeadIndex];
-        const canPromoteHead = isHumanAuthoredInput(event) && !isMetaInput(event);
+        const canPromoteHead =
+          !recovered &&
+          !pendingHead?.deliveryUnconfirmed &&
+          !pendingHead?.sentMidTurn &&
+          !event.data.input_stable_id &&
+          isHumanAuthoredInput(event) &&
+          !isMetaInput(event);
         // An older server's skip receipt names a `!cmd` bubble its shell input already
         // cleared: it owns no bubble, and the FIFO head belongs to a later message.
         const named = event.clearedPendingId;
@@ -11998,7 +12242,7 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
                 entry.contentKey === contentKeyOf(eventContent)),
           );
         const matchedIndex = s.pendingUserMessages.findIndex((pending) =>
-          [pending.tempId, pending.pendingId, pending.stableId].some(
+          [pending.tempId, pending.pendingId, pending.stableId, pending.itemId].some(
             (id) =>
               id !== undefined &&
               (id === named || id === event.itemId || id === event.data.input_stable_id),
@@ -12019,7 +12263,13 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
               ),
             };
           }
-          const blocks = reconcileCommittedInput(s.blocks, event);
+          const blocks = reconcileCommittedInput(
+            s.blocks,
+            event,
+            recovered?.serverContent
+              ? { tempId: recovered.queueId, content: recovered.serverContent }
+              : undefined,
+          );
           if (settledShell) return { blocks };
           if (
             !canPromoteHead ||
@@ -12092,13 +12342,16 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
 
         // 3. Nothing pending (or a marker that owns no bubble) — render the
         //    event payload fresh.
-        if (eventContent === null) return {};
+        const content = recovered
+          ? committedContentFor(event, recovered.serverContent ?? null)
+          : eventContent;
+        if (content === null) return {};
         return {
           blocks: [
             ...s.blocks,
             committedUserBlock(
               event.itemId,
-              eventContent,
+              content,
               undefined,
               event.createdBy,
               undefined,
@@ -12109,6 +12362,7 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
         };
       });
       return;
+    }
     case "slash_command":
       // Claude-native: a `/skill-name` or surfaced CLI command typed
       // in the web composer round-trips through tmux → Claude TUI →
@@ -12191,6 +12445,8 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
         });
       }
       finalizeCurrentActive("cancelled", event.responseId, sourceConversationId);
+      if (sourceConversationId && setterForState(sourceConversationId)?.isNativeTerminalSession)
+        void refreshServerQueue(sourceConversationId);
       // Stopping the turn stops its compaction, and the idle that follows a
       // native stop may name no turn, so the stop itself retires the spinner.
       applyToConversation((s) => {

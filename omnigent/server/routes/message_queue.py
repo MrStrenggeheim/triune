@@ -9,13 +9,18 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from omnigent.server.auth import LEVEL_EDIT, LEVEL_READ
 from omnigent.server.message_queue import DurableMessageQueue, execution_scope
+from omnigent.server.native_followups import recovered_messages
 from omnigent.server.queue_attachments import require_queue_file_visible
-from omnigent.server.routes._auth_helpers import require_access_and_level, require_user
+from omnigent.server.routes._auth_helpers import (
+    attribution_user,
+    require_access_and_level,
+    require_user,
+)
 from omnigent.server.schemas import SessionEventInput
 
 
@@ -64,6 +69,7 @@ def create_message_queue_router(
     async def response(session_id: str, user: str | None) -> dict[str, Any]:
         state = await asyncio.to_thread(queue.store.read, session_id)
         return {
+            "recovered": recovered_messages(state, session_id, attribution_user(user)),
             "data": [
                 {
                     **{k: v for k, v in item.items() if k not in {"headers", "scope"}},
@@ -74,7 +80,7 @@ def create_message_queue_router(
                 }
                 for item in state["messages"]
                 if item["author"] == user
-            ]
+            ],
         }
 
     @router.get("")
@@ -87,6 +93,8 @@ def create_message_queue_router(
         request: Request, session_id: str, body: QueuedInput, author: str | None
     ) -> dict[str, Any]:
         event = body.event
+        if body.queueId.startswith("interrupted_"):
+            raise HTTPException(409, "Reserved recovery identity")
         if (
             event.type != "message"
             or event.data.get("role") != "user"
@@ -177,10 +185,29 @@ def create_message_queue_router(
         action: str,
         before: str | None = None,
         replacement: dict[str, Any] | None = None,
+        recall_id: str | None = None,
     ) -> dict[str, Any]:
         user = await actor(request, session_id)
 
         def change(state: dict[str, Any]) -> str | None:
+            if queue_id.startswith("interrupted_"):
+                stable = queue_id.removeprefix("interrupted_")
+                row = state.get("followups", {}).get(stable)
+                receipt = [attribution_user(user), recall_id]
+                if (
+                    recall_id
+                    and action == "delete"
+                    and row is None
+                    and state.get("recalls", {}).get(stable) == receipt
+                ):
+                    return None
+                if action != "delete" or not row or row["state"] != "interrupted":
+                    raise HTTPException(409, "Interrupted message unavailable")
+                if row["author"] != attribution_user(user):
+                    raise HTTPException(403, "Only the original author can remove this message")
+                state.setdefault("recalls", {})[stable] = receipt
+                del state["followups"][stable]
+                return None
             item = next((m for m in state["messages"] if m["queueId"] == queue_id), None)
             if item is None:
                 if action == "delete":
@@ -228,7 +255,15 @@ def create_message_queue_router(
                     state.pop("selected_turn", None)
             return receipt_id
 
-        await asyncio.to_thread(queue.store.change_message, session_id, action, change)
+        if queue_id.startswith("interrupted_"):
+            from omnigent.server.routes._sessions.orchestration import _persist_native_mirror
+
+            await _persist_native_mirror(
+                session_id,
+                lambda: asyncio.to_thread(queue.store.change_message, session_id, action, change),
+            )
+        else:
+            await asyncio.to_thread(queue.store.change_message, session_id, action, change)
         if action == "send":
             await queue.recover(request.app, session_id)
         elif action == "delete":
@@ -236,8 +271,13 @@ def create_message_queue_router(
         return await response(session_id, user)
 
     @router.delete("/{queue_id}")
-    async def remove(request: Request, session_id: str, queue_id: str) -> dict[str, Any]:
-        return await mutate(request, session_id, queue_id, "delete")
+    async def remove(
+        request: Request,
+        session_id: str,
+        queue_id: str,
+        recall_id: str | None = Query(None, pattern=r"^[a-f0-9]{32}$"),
+    ) -> dict[str, Any]:
+        return await mutate(request, session_id, queue_id, "delete", recall_id=recall_id)
 
     @router.patch("/{queue_id}")
     async def edit(

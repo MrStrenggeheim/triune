@@ -496,18 +496,12 @@ Fields:
     on cold load, since the live SSE stream has no replay buffer.
 
   pending_inputs (array, default `[]`)
-    Un-consumed web-composer user messages on native-terminal
-    (claude-native / codex-native) sessions at snapshot build time,
-    each `{pending_id, content}`. Native sessions don't persist a web
-    message at POST time (the transcript forwarder is the single
-    writer), so the Omnigent server holds these in-memory and replays them
-    here — the client re-hydrates the optimistic "queued message"
-    bubble so it survives navigation / an SSE rebind. Drained when the
-    message round-trips back (the matching `session.input.consumed`
-    carries `cleared_pending_id`). Messages still queued when an
-    `interrupt` cancelled the turn are left out, so a reload does not
-    redraw a bubble the person stopped. Empty for non-native sessions,
-    which already carry the message in `items`.
+    Authoritative list of pending inputs at snapshot time, including an empty list.
+    Entries carry `pending_id`, `content` and, when available, the submission identity in `item_id`.
+    A native transcript mirror clears its entry via `session.input.consumed` with `cleared_pending_id`.
+    Identified Codex follow-ups persist privately for the author across reconnects.
+    An unconfirmed entry has `delivery_state: "unknown"` and omits `sent_mid_turn`.
+    Clients must never automatically retry it or promise delivery on a later turn.
 
   todos (array, default `[]`)
     Current native Plan/TODO list reported by a harness.
@@ -1170,6 +1164,20 @@ For runtime-managed loops, `response.incomplete` (reason `"user_interrupt"`) clo
 the response stream and `session.interrupted` carries the cancellation to session-aware clients.
 For Codex-native, the route emits `session.interrupted` only for a confirmed interruption
 that still matches the active turn on the same runner.
+Stop alone cannot establish whether Codex consumed a follow-up.
+The bound runner reports `accepted_steer_ids` and `unconsumed_steer_ids` on the terminal `external_session_status` for the actual response.
+Only a cancelled turn with the same stable ID in both lists can move a tracked follow-up to the interrupted shelf.
+An exact user-message mirror supersedes recovery even when it arrives late.
+
+The session's `GET /queued-messages` returns the author's interrupted drafts in `recovered`, separately from the dispatchable FIFO in `data`.
+Each recovered draft retains the original `stableId`, `pendingId` and `event.data.content`.
+For Edit, hold a local copy and use `DELETE /queued-messages/{queue_id}?recall_id={32 lowercase hex digits}`.
+Retry a lost acknowledgement with the same operation ID.
+Only the winning author and operation can replay the acknowledgement.
+A competing claim or an already consumed draft returns 409.
+Discard may omit the operation ID.
+Explicit resubmission uses a new stable ID.
+
 On other native-terminal sessions an `interrupt` the runner accepted
 also settles the web messages still queued at that moment: they leave
 `pending_inputs`, and a later transcript mirror that jumps over one
@@ -1413,6 +1421,7 @@ stream and surface queue/interrupt semantics.
 | `session.collaboration_mode` | `SessionCollaborationModeEvent` | `{type, conversation_id, mode: string}` |
 | `session.codex_approval_mode` | `SessionCodexApprovalModeEvent` | `{type, conversation_id, approval_mode: "ask-for-approval" \| "approve-for-me" \| "full-access" \| "read-only"}` |
 | `session.input.consumed` | `SessionInputConsumedEvent` | `{type, data: {queued_item_id, type, data, position}}` (nested envelope) |
+| `session.input.resolved` | `SessionInputResolvedEvent` | Author-only `{type, pending_id, input_stable_id, response_id, delivery_state}` with `unknown`, `interrupted` or `consumed` |
 | `session.interrupted` | `SessionInterruptedEvent` | `{type, data: {requested_at, queued_item_id?: null}}` (nested envelope) |
 | `session.created` | `SessionCreatedEvent` | `{type, conversation_id: <parent>, child_conversation_id, agent_id, ...}` — emitted on the PARENT session's stream when a sub-agent is spawned. |
 

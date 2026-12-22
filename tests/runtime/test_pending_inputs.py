@@ -1101,6 +1101,129 @@ def test_peer_input_is_not_settled_by_literal_human_text(hold):
     assert pending_inputs.pending_id_for_stable_id("conv", peer_id) == peer
 
 
+@pytest.mark.parametrize("restored", [False, True])
+def test_stopped_followup_waits_for_exact_receipt_after_refresh(restored: bool) -> None:
+    stable_id = "a" * 32
+    content = [_text_block("continue")]
+    if restored:
+        pending_inputs.record("conv", content, "alice", stable_id)
+    first = pending_inputs.record(
+        "conv", content, "alice", stable_id, sent_mid_turn=True, exact_receipt_only=True
+    )
+    assert pending_inputs.resolve_matching_text("conv", "continue").matched is None
+    at_stop = pending_inputs.pending_ids("conv")
+    second = pending_inputs.record("conv", content, "bob", "b" * 32)
+    pending_inputs.mark_interrupted("conv", at_stop)
+    pending_inputs.mark_interrupted("conv", at_stop)
+    match = pending_inputs.resolve_matching_text("conv", "continue")
+    assert match.matched is not None and match.matched.pending_id == second
+    assert match.skipped == match.uncertain == []
+    assert pending_inputs.resolve_oldest("conv") is None
+    assert not pending_inputs.has_pending("conv")
+    assert pending_inputs.pending_id_for_stable_id("conv", stable_id) == first
+    [snapshot] = pending_inputs.snapshot_for("conv")
+    assert snapshot == {
+        "pending_id": first,
+        "item_id": stable_id,
+        "content": content,
+        "created_by": "alice",
+        "delivery_state": "unknown",
+    }
+    receipt = pending_inputs.hold_matching_submission("conv", stable_id).matched
+    assert receipt is not None and receipt.pending_id == first
+    pending_inputs.restore("conv", receipt)
+    assert pending_inputs.snapshot_for("conv") == [snapshot]
+    retry = pending_inputs.hold_matching_submission("conv", stable_id).matched
+    assert retry is not None
+    pending_inputs.release("conv", retry)
+    assert pending_inputs.snapshot_for("conv") == []
+
+
+def test_recovery_requires_exact_turn_and_confirmed_input_even_for_identical_text() -> None:
+    first, second, later, ordinary = (letter * 32 for letter in "abcd")
+    for stable_id in (first, second, later, ordinary):
+        pending_inputs.record(
+            "conv",
+            [_text_block("again")],
+            stable_id=stable_id,
+            sent_mid_turn=stable_id != ordinary,
+        )
+        pending_inputs.mark_lifecycle(
+            "conv",
+            stable_id,
+            stage="native_turn_accepted",
+            lifecycle_response_id="new" if stable_id == later else "old",
+            native_turn_id="turn",
+        )
+    assert (
+        pending_inputs.mark_lifecycle(
+            "conv", later, stage="native_turn_cancelled", lifecycle_response_id="old"
+        )
+        is None
+    )
+    assert (
+        pending_inputs.mark_delivery_unconfirmed("conv", later, lifecycle_response_id="old")
+        is None
+    )
+    unknown = pending_inputs.mark_delivery_unconfirmed("conv", second, lifecycle_response_id="old")
+    assert unknown is not None and unknown.stable_id == second
+
+    def recover(turn: str = "turn") -> list[pending_inputs.DrainedInput]:
+        return pending_inputs.hold_interrupted_followups(
+            "conv",
+            lifecycle_response_id="old",
+            native_turn_id=turn,
+            stable_ids=[first, first, later, ordinary],
+        )
+
+    assert recover("wrong") == []
+    [held] = recover()
+    assert held.stable_id == first
+    assert recover() == []
+    pending_inputs.restore("conv", held)
+    assert pending_inputs.snapshot_for("conv")[0]["delivery_state"] == "unknown"
+    [retry] = recover()
+    pending_inputs.release("conv", retry)
+    assert recover() == []
+    assert [row["item_id"] for row in pending_inputs.snapshot_for("conv")] == [
+        second,
+        later,
+        ordinary,
+    ]
+    receipt = pending_inputs.hold_matching_submission("conv", second).matched
+    assert receipt is not None
+    assert not pending_inputs.hold_interrupted_followups(
+        "conv", lifecycle_response_id="old", stable_ids=[second]
+    )
+    pending_inputs.release("conv", receipt)
+    assert not pending_inputs.hold_interrupted_followups(
+        "conv", lifecycle_response_id="old", stable_ids=[second]
+    )
+
+
+def test_exact_mirror_reservation_survives_stop_and_ttl(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = 0.0
+    monkeypatch.setattr(pending_inputs, "_now", lambda: now)
+    stable = "a" * 32
+    pending_id = pending_inputs.record(
+        "conv",
+        [_text_block("continue")],
+        stable_id=stable,
+        sent_mid_turn=True,
+        exact_receipt_only=True,
+    )
+    at_stop = pending_inputs.pending_ids("conv")
+    receipt = pending_inputs.hold_matching_submission("conv", stable).matched
+    assert receipt is not None
+    pending_inputs.mark_interrupted("conv", at_stop)
+    now += pending_inputs._TTL_S + 1
+    assert pending_inputs.pending_id_for_stable_id("conv", stable) == pending_id
+    assert pending_inputs.snapshot_for("conv")[0]["delivery_state"] == "unknown"
+    assert pending_inputs.hold_matching_submission("conv", stable).matched is None
+    pending_inputs.release("conv", receipt)
+    assert pending_inputs.snapshot_for("conv") == []
+
+
 def test_snapshot_preserves_canonical_input_identity_for_equal_text_sends() -> None:
     first = pending_inputs.record("repeat", [_text_block("continue")], stable_id="a" * 32)
     content = [

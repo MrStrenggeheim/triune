@@ -155,6 +155,14 @@ class _ConversationStore:
         """Return the conversation or None."""
         return self._conversations.get(conversation_id)
 
+    def rename_conversation_if_title_matches(
+        self, conversation_id: str, expected: str, title: str
+    ) -> Conversation | None:
+        conv = self.get_conversation(conversation_id)
+        if conv is None or (conv.title or "") != expected:
+            return None
+        return self.update_conversation(conversation_id, title=title)
+
     def get_item(self, conversation_id: str, item_id: str) -> Any:
         """Return an appended item by stable id or fake id, else ``None``."""
         del conversation_id

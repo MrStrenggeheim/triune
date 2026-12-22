@@ -42,6 +42,33 @@ def _reset_presence_and_subscribers() -> Any:
     session_stream._subscribers.clear()
 
 
+async def test_followup_delivery_events_are_author_only():
+    from omnigent.server.routes._sessions.helpers import _iter_live_events
+
+    stream = _iter_live_events(
+        _ConnectedRequest(), SESSION_ID, viewer_user_id=USER_ID, presence_root_id=SESSION_ID
+    )
+    try:
+        await anext(stream)
+        for author in ("other@example.com", USER_ID):
+            session_stream.publish(
+                SESSION_ID,
+                {
+                    "type": "session.input.resolved",
+                    "_author": author,
+                    "pending_id": "pending_" + author,
+                    "input_stable_id": "a" * 32,
+                    "response_id": "codex_turn",
+                    "delivery_state": "unknown",
+                },
+            )
+        event = await asyncio.wait_for(anext(stream), timeout=2)
+        assert event["pending_id"] == "pending_" + USER_ID
+        assert "_author" not in event
+    finally:
+        await stream.aclose()
+
+
 async def test_aclose_cleans_presence_and_subscribers_without_runtime_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

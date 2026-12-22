@@ -4754,6 +4754,54 @@ async def _handle_terminal_turn_boundary(
         )
 
 
+async def _unconsumed_steers(
+    client: CodexAppServerClient, state: CodexNativeBridgeState
+) -> tuple[str, ...]:
+    """Only a full, interrupted native turn can rule out a delayed web mirror."""
+    from omnigent.native.communication import native_input_stable_id
+
+    try:
+        # Summary omits even consumed steers. Never infer absence across a turn change.
+        async with asyncio.timeout(3):
+            response = await client.request(
+                "thread/turns/list",
+                {"threadId": state.thread_id, "limit": 1, "itemsView": "full"},
+            )
+    except Exception:
+        _logger.warning("Codex interrupted steer history unavailable", exc_info=True)
+        return ()
+    result = response.get("result")
+    turns = result.get("data") if isinstance(result, dict) else None
+    if not isinstance(turns, list) or len(turns) != 1:
+        return ()
+    turn = turns[0]
+    if (
+        not isinstance(turn, dict)
+        or turn.get("id") != state.active_turn_id
+        or turn.get("status") != "interrupted"
+        or turn.get("itemsView") != "full"
+        or not isinstance(turn.get("items"), list)
+    ):
+        return ()
+    consumed: set[str] = set()
+    saw_user = False
+    for item in turn["items"]:
+        if not isinstance(item, dict) or not isinstance(item.get("type"), str):
+            return ()
+        if item["type"] != "userMessage":
+            continue
+        stable_id = native_input_stable_id(item.get("clientId"))
+        if stable_id:
+            consumed.add(stable_id)
+        elif saw_user:
+            # An unattributed follow-up makes exclusion by identity inconclusive.
+            return ()
+        saw_user = True
+    if not saw_user:
+        return ()
+    return tuple(value for value in state.accepted_steer_ids if value not in consumed)
+
+
 async def _handle_terminal_turn_boundary_inner(
     client: httpx.AsyncClient,
     *,
@@ -4788,6 +4836,7 @@ async def _handle_terminal_turn_boundary_inner(
     # Reconcile control state before any network-backed output flush. Transcript
     # and status posts retain their original order below, but a slow consumer
     # can no longer leave a completed Codex turn steerable in bridge state.
+    bridge = read_bridge_state(bridge_dir) if bridge_dir else None
     terminal = _prepare_terminal_turn_event(
         bridge_dir,
         method,
@@ -4818,8 +4867,25 @@ async def _handle_terminal_turn_boundary_inner(
     )
     handled = terminal.handled
     if terminal.edge is not None:
+        accepted: tuple[str, ...] = ()
+        unconsumed: tuple[str, ...] = ()
+        if (
+            bridge
+            and bridge.session_id == session_id
+            and bridge.thread_id == params.get("threadId")
+            and bridge.active_turn_id == terminal.edge.turn_id
+            and bridge.accepted_steer_ids
+        ):
+            accepted = bridge.accepted_steer_ids
+            if terminal.edge.turn_outcome == "cancelled" and codex_client is not None:
+                unconsumed = await _unconsumed_steers(codex_client, bridge)
         await _post_turn_status_edge(
-            client, session_id, terminal.edge, native_child_completion=native_child_completion
+            client,
+            session_id,
+            terminal.edge,
+            native_child_completion=native_child_completion,
+            accepted_steer_ids=accepted,
+            unconsumed_steer_ids=unconsumed,
         )
     if handled:
         await elicitation_tracker.resolve_by_terminal_turn_event(
@@ -8135,6 +8201,8 @@ async def _post_status(
     compaction_model: str | None = None,
     selected_model: str | None = None,
     turn_outcome: str | None = None,
+    accepted_steer_ids: tuple[str, ...] = (),
+    unconsumed_steer_ids: tuple[str, ...] = (),
     native_child_completion: ChildCompletion | None = None,
 ) -> None:
     """
@@ -8169,6 +8237,9 @@ async def _post_status(
         data["output"] = output
     if turn_outcome is not None:
         data["turn_outcome"] = turn_outcome
+    if accepted_steer_ids:
+        data["accepted_steer_ids"] = list(accepted_steer_ids)
+        data["unconsumed_steer_ids"] = list(unconsumed_steer_ids)
     if reauth_required:
         data["reauth_required"] = True
     if compaction_model is not None and selected_model is not None:
@@ -8190,6 +8261,8 @@ async def _post_turn_status_edge(
     session_id: str,
     edge: _CodexTurnStatusEdge | None,
     *,
+    accepted_steer_ids: tuple[str, ...] = (),
+    unconsumed_steer_ids: tuple[str, ...] = (),
     native_child_completion: ChildCompletion | None = None,
 ) -> None:
     """
@@ -8250,6 +8323,8 @@ async def _post_turn_status_edge(
         compaction_model=edge.compaction_model,
         selected_model=edge.selected_model,
         turn_outcome=edge.turn_outcome,
+        accepted_steer_ids=accepted_steer_ids,
+        unconsumed_steer_ids=unconsumed_steer_ids,
         native_child_completion=native_child_completion,
     )
 

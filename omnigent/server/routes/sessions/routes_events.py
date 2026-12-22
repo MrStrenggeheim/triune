@@ -83,7 +83,7 @@ from omnigent.runtime import (
 from omnigent.runtime.agent_cache import AgentCache
 from omnigent.runtime.claude_questions import CLAUDE_QUESTION_EVENT
 from omnigent.runtime.policies.approval import _ELICITATION_MODE
-from omnigent.server import presence
+from omnigent.server import native_followups, presence
 from omnigent.server._elicitation_registry import (
     _harness_elicitation_owners,
     _harness_elicitation_registry,
@@ -2518,6 +2518,15 @@ def register_events_routes(
             response_id = None
             active_id = _session_active_response_cache.get(session_id)
             queued_pending_ids: list[str] = []
+            stop_candidates = (
+                {
+                    item["item_id"]
+                    for item in pending_inputs.snapshot_for(session_id)
+                    if item.get("sent_mid_turn") and item.get("item_id")
+                }
+                if explicit_codex_interrupt
+                else set()
+            )
             if codex_child:
                 # Native child boundaries come from the Codex forwarder.
                 child_thread_id = (conv.labels or {}).get(
@@ -2588,6 +2597,15 @@ def register_events_routes(
                 )
                 if explicit_codex_interrupt and outcome is not None:
                     assert isinstance(response_id, str)
+                    if stop_candidates and outcome == "interrupted":
+                        await native_followups.settle(
+                            conversation_store,
+                            session_id,
+                            response_id,
+                            accepted=set(),
+                            unconsumed=set(),
+                            candidates=stop_candidates,
+                        )
                     # A legacy 202/204 only acknowledges dispatch. Even a confirmed
                     # terminal result cannot fence the next turn or discard its input.
                     if outcome != "accepted":
@@ -3166,6 +3184,27 @@ def register_events_routes(
                 )
             completion_parent = None
             if body.type == _EXTERNAL_SESSION_STATUS_TYPE:
+                if "accepted_steer_ids" in body.data or "unconsumed_steer_ids" in body.data:
+                    if not _has_bound_runner_authority(request, conv):
+                        raise OmnigentError(
+                            "Steer receipts require the bound runner", code=ErrorCode.FORBIDDEN
+                        )
+                if (
+                    status in ("idle", "failed")
+                    and _is_codex_turn_response(response_id)
+                    and _has_bound_runner_authority(request, conv)
+                ):
+                    await native_followups.settle(
+                        conversation_store,
+                        session_id,
+                        response_id,
+                        accepted=native_followups.identities(body.data.get("accepted_steer_ids")),
+                        unconsumed=native_followups.identities(
+                            body.data.get("unconsumed_steer_ids")
+                        )
+                        if status == "idle" and body.data.get("turn_outcome") == "cancelled"
+                        else set(),
+                    )
                 if "native_child_completion" in body.data:
                     if not _has_bound_runner_authority(request, conv):
                         raise OmnigentError(
@@ -3345,8 +3384,19 @@ def register_events_routes(
                     turn_outcome=data.get("turn_outcome"),
                     turn_completed=data.get("turn_completed"),
                 )
-                if status == "running" or outcome is not None:
-                    queue_generation = message_queue.begin_status(session_id)
+            # A late terminal report may settle its own inputs, but cannot end
+            # a successor or release that successor's ordinary queue.
+            active_turn = _session_active_response_cache.get(session_id)
+            if (
+                conv.kind == "default"
+                and status in ("idle", "failed")
+                and _is_codex_turn_response(response_id)
+                and _is_codex_turn_response(active_turn)
+                and active_turn != response_id
+            ):
+                return {"queued": False}
+            if message_queue is not None and (status == "running" or outcome is not None):
+                queue_generation = message_queue.begin_status(session_id)
             _publish_status(
                 session_id,
                 status,

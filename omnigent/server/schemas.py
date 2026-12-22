@@ -4025,6 +4025,16 @@ class SessionInputConsumedPayload(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
 
+class SessionInputResolvedEvent(_SSEEventBase):
+    """Author-scoped delivery update for a native follow-up."""
+
+    type: Literal["session.input.resolved"]
+    pending_id: str
+    input_stable_id: str
+    response_id: str | None
+    delivery_state: Literal["interrupted", "unknown", "consumed"]
+
+
 class SessionInputConsumedEvent(_SSEEventBase):
     """
     A queued input item was materialized into conversation history.
@@ -5298,6 +5308,7 @@ ServerStreamEvent = Annotated[
     | SessionMcpStartupEvent
     | SessionModelOptionsEvent
     | SessionInputConsumedEvent
+    | SessionInputResolvedEvent
     | SessionInterruptedEvent
     | SessionCreatedEvent
     | SessionSupersededEvent

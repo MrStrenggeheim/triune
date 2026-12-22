@@ -119,6 +119,7 @@ export function projectPendingTranscript(
     createdAtS?: number;
     communication?: MessageCommunication;
     sentMidTurn?: boolean;
+    deliveryUnconfirmed?: boolean;
   })[],
   selfAuthor: string | null,
 ): AnyBlock[] {
@@ -132,7 +133,8 @@ export function projectPendingTranscript(
       {
         type: "user_message",
         pending: true,
-        awaitingAgent: input.sentMidTurn,
+        awaitingAgent: input.deliveryUnconfirmed ? undefined : input.sentMidTurn,
+        ...(input.deliveryUnconfirmed ? { deliveryUnconfirmed: true } : {}),
         userAuthored: !input.communication,
         content: input.content,
         stableKey: input.tempId,

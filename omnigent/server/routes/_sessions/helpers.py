@@ -7436,9 +7436,9 @@ async def _persist_native_policy_notice(
         _publish_error_event(session_id, error)
 
 
-def _extract_claude_native_runner_failure(resp: httpx.Response) -> str | None:
+def _native_runner_failure_event(resp: httpx.Response) -> dict[str, Any] | None:
     """
-    Return a harness failure message from a runner SSE response.
+    Return a harness failure event from a runner SSE response.
 
     Runner ``POST /v1/sessions/{id}/events`` returns HTTP 200 for a
     syntactically valid harness stream even when the harness emits
@@ -7447,7 +7447,7 @@ def _extract_claude_native_runner_failure(resp: httpx.Response) -> str | None:
     reached the terminal when ``tmux send-keys`` actually failed.
 
     :param resp: Completed runner response.
-    :returns: Failure message, or ``None`` when no failure event is
+    :returns: Failure event, or ``None`` when no failure event is
         present.
     """
     content_type = resp.headers.get("content-type", "")
@@ -7466,18 +7466,24 @@ def _extract_claude_native_runner_failure(resp: httpx.Response) -> str | None:
             payload = json.loads("\n".join(data_lines))
         except json.JSONDecodeError:
             continue
-        if not isinstance(payload, dict) or payload.get("type") != "response.failed":
-            continue
-        error = payload.get("error")
-        if isinstance(error, dict):
-            message = error.get("message") or error.get("detail")
-            if isinstance(message, str) and message:
-                return message
-            return json.dumps(error, sort_keys=True)
-        if isinstance(error, str) and error:
-            return error
-        return "runner reported response.failed"
+        if isinstance(payload, dict) and payload.get("type") == "response.failed":
+            return payload
     return None
+
+
+def _extract_claude_native_runner_failure(resp: httpx.Response) -> str | None:
+    payload = _native_runner_failure_event(resp)
+    if payload is None:
+        return None
+    error = payload.get("error")
+    if isinstance(error, dict):
+        message = error.get("message") or error.get("detail")
+        if isinstance(message, str) and message:
+            return message
+        return json.dumps(error, sort_keys=True)
+    if isinstance(error, str) and error:
+        return error
+    return "runner reported response.failed"
 
 
 async def _forward_session_change_to_runner(
@@ -10160,6 +10166,10 @@ async def _iter_live_events(
                         event_type = event.get("type")
                         if not isinstance(event_type, str):
                             raise ValueError("session stream event missing string type")
+                        if event_type == "session.input.resolved" and (
+                            "_author" not in event or event["_author"] != viewer_user_id
+                        ):
+                            continue
                         validated = (
                             SnapshotPage.model_validate(event)
                             if is_snapshot_page(event)

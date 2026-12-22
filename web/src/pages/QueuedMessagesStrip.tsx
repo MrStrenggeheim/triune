@@ -18,6 +18,7 @@ import {
 import {
   ArrowUpIcon,
   ClockIcon,
+  EllipsisIcon,
   GripVerticalIcon,
   ImageIcon,
   PaperclipIcon,
@@ -27,6 +28,13 @@ import {
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { QueuedMessage } from "@/store/chatStore";
 import { attachmentFilename } from "@/lib/attachments";
@@ -34,6 +42,8 @@ import { cn } from "@/lib/utils";
 import { ComposerShelf } from "@/components/composer/ComposerShelf";
 import { QuoteExcerpt } from "@/components/chat/QuoteBand";
 import { FilePathAwareMessageResponse } from "@/components/blocks/ChatMarkdown";
+
+const EMPTY_RECOVERED_MESSAGES: QueuedMessage[] = [];
 
 /** Keep touch targets large without enlarging the visible glyphs. */
 const ACTION_BUTTON_CLASS =
@@ -72,6 +82,8 @@ interface QueuedMessagesStripProps {
   conversationId?: string | null;
   /** Messages waiting to be flushed, in FIFO order (head first). */
   messages: QueuedMessage[];
+  /** Held outside the draggable FIFO until the author edits or discards them. */
+  recoveredMessages?: QueuedMessage[];
   /** Remove a queued message by id (per-row delete). */
   onDelete: (queueId: string) => void;
   /** Pull a queued message back into the composer for editing. */
@@ -137,13 +149,19 @@ function QueuedRow({
     : message.text;
   const showReplyLinks = replyText.includes("](<") && replyText.includes("/c/");
   const files = message.files ?? [];
+  const uploads = message.interrupted
+    ? message.serverContent?.filter((block) => block.type !== "input_text")
+    : undefined;
+  const attachmentTypes = files.length ? files : (message.fileMetadata ?? []);
   const attachmentNames = files.length
     ? files.map(attachmentFilename)
-    : (message.fileMetadata?.map((file) => file.name || "image.png") ?? []);
-  const attachmentTypes = files.length ? files : (message.fileMetadata ?? []);
-  const AttachmentIcon = attachmentTypes.every((file) => file.type.startsWith("image/"))
-    ? ImageIcon
-    : PaperclipIcon;
+    : message.fileMetadata?.length
+      ? message.fileMetadata.map((file) => file.name || "image.png")
+      : (uploads?.map((block) => block.filename || block.file_id) ?? []);
+  const imagesOnly = attachmentTypes.length
+    ? attachmentTypes.every((file) => file.type.startsWith("image/"))
+    : uploads?.every((block) => block.type === "input_image");
+  const AttachmentIcon = imagesOnly ? ImageIcon : PaperclipIcon;
 
   return (
     <div
@@ -229,6 +247,53 @@ function QueuedRow({
           </Badge>
         )}
       </div>
+      {message.interrupted ? (
+        <>
+          <span className="shrink-0 text-xs text-muted-foreground" role="status">
+            {message.deliveryError ? "Recovery failed" : "Interrupted"}
+          </span>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label="Interrupted follow-up actions"
+                className={ACTION_BUTTON_CLASS}
+              >
+                <EllipsisIcon className={ACTION_ICON_CLASS} aria-hidden />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" side="top">
+              <DropdownMenuLabel>
+                {onEdit ? "Review before sending" : "Clear the composer to edit"}
+              </DropdownMenuLabel>
+              <DropdownMenuItem disabled={!onEdit} onSelect={() => onEdit?.(message.queueId)}>
+                <PencilIcon aria-hidden />
+                Edit in composer
+              </DropdownMenuItem>
+              <DropdownMenuItem variant="destructive" onSelect={() => onDelete(message.queueId)}>
+                <XIcon aria-hidden />
+                Discard follow-up
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </>
+      ) : (
+        <QueueActions message={message} onDelete={onDelete} onEdit={onEdit} onSteer={onSteer} />
+      )}
+    </div>
+  );
+}
+
+function QueueActions({
+  message,
+  onDelete,
+  onEdit,
+  onSteer,
+}: Pick<QueuedMessagesStripProps, "onDelete" | "onEdit" | "onSteer"> & { message: QueuedMessage }) {
+  return (
+    <>
       {message.serverState === "saving" && (
         <OperationStatus className="shrink-0 text-xs">Saving…</OperationStatus>
       )}
@@ -298,7 +363,7 @@ function QueuedRow({
           <XIcon className="size-4 max-md:size-4" aria-hidden="true" />
         </Button>
       </span>
-    </div>
+    </>
   );
 }
 
@@ -314,6 +379,7 @@ function QueuedRow({
 export function QueuedMessagesStrip({
   conversationId,
   messages,
+  recoveredMessages = EMPTY_RECOVERED_MESSAGES,
   onDelete,
   onEdit,
   onSteer,
@@ -355,7 +421,7 @@ export function QueuedMessagesStrip({
 
   // Match the composer's outer edges and its responsive content padding.
   return (
-    <ComposerShelf key={conversationId} present={messages.length > 0}>
+    <ComposerShelf key={conversationId} present={messages.length + recoveredMessages.length > 0}>
       <div
         data-testid="composer-queued-strip"
         className={cn(
@@ -370,6 +436,15 @@ export function QueuedMessagesStrip({
           aria-label="Queued messages"
           className="composer-queue-list flex max-h-32 flex-col overflow-y-auto overscroll-contain"
         >
+          {recoveredMessages.map((message) => (
+            <QueuedRow
+              key={message.queueId}
+              message={message}
+              onDelete={onDelete}
+              onEdit={onEdit}
+              reorderable={false}
+            />
+          ))}
           {onReorder === undefined ? (
             rows
           ) : (

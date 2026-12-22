@@ -31,7 +31,11 @@ sender can adopt it and dedupe cleanly), and draining needs to run at
 the persist site so the ``session.input.consumed`` event can carry the
 cleared id. Both are caller-driven, so the access is explicit.
 
-Draining matches the mirrored text to its entry first and falls back to
+Structured receipts settle only their named stable ID. A follow-up marked
+exact_receipt_only stays outside legacy drains even after Stop. Until a
+receipt arrives or recovery is confirmed, its delivery remains unknown.
+
+Legacy draining matches the mirrored text to its entry first and falls back to
 FIFO order (oldest first). Native gives no id channel back through the
 TUI to correlate the forwarded POST with the mirrored transcript item.
 Position alone is not safe either: a pasted message the TUI never
@@ -239,6 +243,8 @@ class DrainedInput:
     background_titles_enabled: bool = True
     sent_mid_turn: bool = False
     interrupted: bool = False
+    exact_receipt_only: bool = False
+    delivery_unconfirmed: bool = False
     # Reconstructed entries without original delivery metadata must remain unknown.
     input_enqueued_at_ms: int | None = None
     delivery_attempt_id: str | None = None
@@ -318,6 +324,8 @@ class _Entry:
     held: bool = False
     uncertain: bool = False
     interrupted: bool = False
+    exact_receipt_only: bool = False
+    delivery_unconfirmed: bool = False
     input_enqueued_at_ms: int | None = field(default_factory=lambda: int(time.time() * 1000))
     delivery_attempt_id: str | None = field(default_factory=lambda: uuid.uuid4().hex)
     last_delivery_stage: str = "server_queued"
@@ -350,7 +358,11 @@ def _evict_stale_locked(conversation_id: str, now: float) -> None:
     entries = _pending.get(conversation_id)
     if entries is None:
         return
-    stale = [pid for pid, entry in entries.items() if now - entry.created_at > _TTL_S]
+    stale = [
+        pid
+        for pid, entry in entries.items()
+        if now - entry.created_at > _TTL_S and not (entry.held and entry.exact_receipt_only)
+    ]
     for pid in stale:
         entries.pop(pid, None)
     if not entries:
@@ -375,6 +387,7 @@ def record(
     *,
     background_titles_enabled: bool = True,
     sent_mid_turn: bool = False,
+    exact_receipt_only: bool = False,
 ) -> str:
     """
     Record an un-consumed web-composer user message.
@@ -398,6 +411,7 @@ def record(
         directly as the persisted item's id so the store-level append is
         idempotent across client retries. ``None`` for clients that do not
         send one.
+    :param exact_receipt_only: Exclude identified submissions from text and FIFO matching.
     :returns: The index-assigned pending id, e.g. ``"pending_a1b2c3"``.
 
     Beyond :data:`_MAX_ENTRIES_PER_CONVERSATION` unheld entries the oldest
@@ -413,6 +427,11 @@ def record(
         if stable_id is not None:
             for existing in _pending.get(conversation_id, {}).values():
                 if existing.stable_id == stable_id:
+                    # Startup restoration can precede the durable steer lookup.
+                    # Upgrade receipt matching without replacing the original payload.
+                    if exact_receipt_only:
+                        existing.exact_receipt_only = True
+                        existing.sent_mid_turn |= sent_mid_turn
                     return existing.pending_id
         pending_id = make_pending_id(conversation_id, stable_id)
         entry = _Entry(
@@ -422,6 +441,7 @@ def record(
             stable_id=stable_id,
             background_titles_enabled=background_titles_enabled,
             sent_mid_turn=sent_mid_turn,
+            exact_receipt_only=exact_receipt_only and stable_id is not None,
         )
         entries = _pending.setdefault(conversation_id, {})
         entries[pending_id] = entry
@@ -555,6 +575,16 @@ def mark_lifecycle(
         for entry in _pending.get(conversation_id, {}).values():
             if entry.stable_id != stable:
                 continue
+            if entry.sent_mid_turn and (
+                (native_turn_id and entry.native_turn_id not in (None, native_turn_id))
+                or (
+                    lifecycle_response_id
+                    and entry.lifecycle_response_id not in (None, lifecycle_response_id)
+                )
+            ):
+                return None
+            if entry.sent_mid_turn and stage == "native_turn_accepted":
+                entry.exact_receipt_only = True
             entry.last_delivery_stage = stage
             if cause_class is not None:
                 entry.cause_class = cause_class
@@ -566,6 +596,65 @@ def mark_lifecycle(
                 entry.lifecycle_response_id = lifecycle_response_id
             return entry.pending_id
     return None
+
+
+def mark_delivery_unconfirmed(
+    conversation_id: str, stable_id: str, *, lifecycle_response_id: str
+) -> DrainedInput | None:
+    """Keep an unresolved follow-up visible without attributing it to a later turn."""
+    if not lifecycle_response_id:
+        return None
+    with _lock:
+        _evict_stale_locked(conversation_id, _now())
+        pending_id = make_pending_id(conversation_id, stable_id)
+        entry = _pending.get(conversation_id, {}).get(pending_id)
+        if (
+            entry is None
+            or entry.stable_id != stable_id
+            or not entry.sent_mid_turn
+            or entry.lifecycle_response_id != lifecycle_response_id
+            or entry.delivery_unconfirmed
+        ):
+            return None
+        entry.exact_receipt_only = True
+        entry.delivery_unconfirmed = True
+        return _drained_input(entry)
+
+
+def hold_interrupted_followups(
+    conversation_id: str,
+    *,
+    lifecycle_response_id: str,
+    stable_ids: Iterable[str],
+    native_turn_id: str | None = None,
+) -> list[DrainedInput]:
+    """Reserve only inputs the runner confirmed unconsumed on this interrupted turn.
+
+    The caller serializes recovery with mirror persistence and releases each
+    reservation after saving it. A failed save restores an unknown delivery
+    so neither a refresh nor a later turn implies it will be delivered.
+    """
+    if not lifecycle_response_id:
+        return []
+    confirmed = set(stable_ids)
+    held = []
+    with _lock:
+        _evict_stale_locked(conversation_id, _now())
+        for entry in _pending.get(conversation_id, {}).values():
+            if (
+                entry.held
+                or not entry.sent_mid_turn
+                or not entry.stable_id
+                or entry.stable_id not in confirmed
+                or entry.lifecycle_response_id != lifecycle_response_id
+                or (native_turn_id is not None and entry.native_turn_id != native_turn_id)
+            ):
+                continue
+            entry.exact_receipt_only = True
+            entry.delivery_unconfirmed = True
+            entry.held = True
+            held.append(_drained_input(entry))
+    return held
 
 
 def classify_missing_native_record(entry: DrainedInput) -> DrainedInput:
@@ -684,6 +773,7 @@ def resolve_oldest(
                 for pid, entry in entries.items()
                 if not entry.held
                 and not entry.interrupted
+                and not entry.exact_receipt_only
                 and entry.stable_id not in (exclude_stable_ids or set())
             ),
             None,
@@ -714,7 +804,7 @@ def mark_uncertain(conversation_id: str) -> None:
     """
     with _lock:
         for entry in _pending.get(conversation_id, {}).values():
-            if not entry.held:
+            if not entry.held and not entry.exact_receipt_only:
                 entry.uncertain = True
 
 
@@ -744,9 +834,9 @@ def mark_interrupted(conversation_id: str, ids: Iterable[str]) -> None:
 
     The agent may never record a message cancelled before it reached the
     transcript, so a later match that jumps over one drains it quietly instead
-    of recording it as undelivered. Only entries still queued and unheld are
-    flagged: one a mirror already took is settled, and one recorded after the
-    ids were read (a message sent right after Stop) is not a cancelled one.
+    of recording it as undelivered. Legacy entries reserved by a mirror
+    are skipped. For an exact follow-up Stop establishes only uncertainty,
+    including when a concurrent mirror might still roll back.
     Marking is per process, like the entries themselves.
 
     :param conversation_id: Conversation/session id, e.g. ``"conv_abc123"``.
@@ -757,7 +847,11 @@ def mark_interrupted(conversation_id: str, ids: Iterable[str]) -> None:
         entries = _pending.get(conversation_id, {})
         for pending_id in ids:
             entry = entries.get(pending_id)
-            if entry is not None and not entry.held:
+            if entry is None:
+                continue
+            if entry.sent_mid_turn and entry.exact_receipt_only:
+                entry.delivery_unconfirmed = True
+            elif not entry.held:
                 entry.interrupted = True
 
 
@@ -787,6 +881,8 @@ def restore(conversation_id: str, drained: DrainedInput) -> None:
         background_titles_enabled=drained.background_titles_enabled,
         sent_mid_turn=drained.sent_mid_turn,
         interrupted=drained.interrupted,
+        exact_receipt_only=drained.exact_receipt_only,
+        delivery_unconfirmed=drained.delivery_unconfirmed,
         input_enqueued_at_ms=drained.input_enqueued_at_ms,
         delivery_attempt_id=drained.delivery_attempt_id,
         last_delivery_stage=drained.last_delivery_stage,
@@ -875,7 +971,9 @@ def resolve_matching_text(
         ordered = [
             (pid, entry)
             for pid, entry in entries.items()
-            if not entry.held and entry.stable_id not in (exclude_stable_ids or set())
+            if not entry.held
+            and not entry.exact_receipt_only
+            and entry.stable_id not in (exclude_stable_ids or set())
         ]
         texts = [
             _shell_command_text(entry.content)
@@ -954,7 +1052,9 @@ def has_pending(conversation_id: str, *, except_id: str | None = None) -> bool:
     with _lock:
         _evict_stale_locked(conversation_id, _now())
         return any(
-            not entry.interrupted and entry.pending_id != except_id
+            not entry.interrupted
+            and not entry.delivery_unconfirmed
+            and entry.pending_id != except_id
             for entry in _pending.get(conversation_id, {}).values()
         )
 
@@ -970,7 +1070,9 @@ def snapshot_for(conversation_id: str) -> list[dict[str, Any]]:
     the transcript round-trip persists the message.
 
     Returns deep copies of the stored content so a caller mutating the
-    replayed entry cannot poison the index. Entries the person cancelled by
+    replayed entry cannot poison the index. Unconfirmed follow-ups retain
+    their identity and content without the mid-turn delivery promise.
+    Legacy entries the person cancelled by
     interrupting (see :func:`mark_interrupted`) are left out, so a reload does
     not redraw a bubble the web client already cleared. The native request-phase
     policy hook (``routes_hooks``) also reads this as "a web prompt is in
@@ -999,11 +1101,17 @@ def snapshot_for(conversation_id: str) -> list[dict[str, Any]]:
                 "pending_id": entry.pending_id,
                 **({"item_id": entry.stable_id} if entry.stable_id is not None else {}),
                 "content": copy.deepcopy(entry.content),
-                **({"sent_mid_turn": True} if entry.sent_mid_turn else {}),
+                **(
+                    {"delivery_state": "unknown"}
+                    if entry.delivery_unconfirmed
+                    else {"sent_mid_turn": True}
+                    if entry.sent_mid_turn
+                    else {}
+                ),
                 **({"created_by": entry.created_by} if entry.created_by is not None else {}),
             }
             for entry in entries.values()
-            if not entry.interrupted
+            if not entry.interrupted or entry.delivery_unconfirmed
         ]
 
 
@@ -1017,6 +1125,8 @@ def _drained_input(entry: _Entry) -> DrainedInput:
         background_titles_enabled=entry.background_titles_enabled,
         sent_mid_turn=entry.sent_mid_turn,
         interrupted=entry.interrupted,
+        exact_receipt_only=entry.exact_receipt_only,
+        delivery_unconfirmed=entry.delivery_unconfirmed,
         input_enqueued_at_ms=entry.input_enqueued_at_ms,
         delivery_attempt_id=entry.delivery_attempt_id,
         last_delivery_stage=entry.last_delivery_stage,

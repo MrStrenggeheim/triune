@@ -188,6 +188,9 @@ export async function readQueuedMessages(scope: string): Promise<QueuedMessage[]
       ...(typeof message.workspaceRevision === "string"
         ? { workspaceRevision: message.workspaceRevision }
         : {}),
+      ...(message.recallId
+        ? { recallId: message.recallId, interrupted: true, pendingId: message.pendingId }
+        : {}),
       ...(message.serverState ? { serverState: message.serverState } : {}),
       ...(message.serverContent ? { serverContent: message.serverContent } : {}),
       ...(message.fileMetadata ? { fileMetadata: message.fileMetadata } : {}),
@@ -199,6 +202,26 @@ export async function readQueuedMessages(scope: string): Promise<QueuedMessage[]
       ...(message.waitingForHost ? { waitingForHost: true } : {}),
     };
   });
+}
+
+// Keep claims outside the FIFO database key, including for older clients.
+export function recallScope(owner: string): string {
+  const key = "triune.followup-recall-tab";
+  const tab = sessionStorage.getItem(key) ?? randomUUID();
+  sessionStorage.setItem(key, tab);
+  return JSON.stringify(["followup-recall", owner, tab]);
+}
+
+/** A duplicated tab can inherit sessionStorage. Only one can take the claimed draft. */
+export async function finishRecall(scope: string, recallId: string): Promise<boolean> {
+  let found = false;
+  await transaction(scope, (saved) => {
+    const rows = savedMessages(saved);
+    const messages = rows.filter((row) => row.recallId !== recallId);
+    found = messages.length !== rows.length;
+    return { version: 1, messages };
+  });
+  return found;
 }
 
 /** Install once at app boot; identity changes never restore another user's queue. */

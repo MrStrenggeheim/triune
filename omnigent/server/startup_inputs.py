@@ -124,6 +124,9 @@ def _transition_delivery(
 
 async def restore_pending_inputs(store: ConversationStore, session_id: str) -> None:
     """Restore native receipt matching after an AP restart, without submitting again."""
+    from omnigent.server.message_queue_store import MessageQueueStore
+
+    followups = None
     for item in await asyncio.to_thread(store.list_pending_inputs, session_id):
         if (
             item.status == "incomplete"
@@ -134,6 +137,12 @@ async def restore_pending_inputs(store: ConversationStore, session_id: str) -> N
                 if isinstance(item.data, (MessageData, SlashCommandData))
                 else None
             )
+            if followups is None:
+                state = await asyncio.to_thread(MessageQueueStore(store).read, session_id)
+                followups = state.get("followups", {})
+            if item.id in followups:
+                # Only a structured mirror can restore and consume a tracked steer.
+                continue
             pending_id = pending_inputs.record(
                 session_id,
                 input_content(item),

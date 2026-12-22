@@ -136,7 +136,7 @@ from omnigent.runtime.policies.builder import (
 )
 from omnigent.runtime.policies.engine import PolicyEngine
 from omnigent.runtime.workflow import _find_spec_by_name
-from omnigent.server import session_live_state, shutdown_state
+from omnigent.server import native_followups, session_live_state, shutdown_state
 from omnigent.server._elicitation_registry import (
     _harness_elicitation_owners,
     _harness_elicitation_registry,
@@ -319,6 +319,7 @@ from omnigent.server.routes._sessions.helpers import (
     _message_text,
     _model_usage_bucket,
     _native_coding_agent_for_session,
+    _native_runner_failure_event,
     _native_subagent_wrapper_labels_from_spec,
     _native_terminal_ensure_transport_error,
     _native_terminal_failure_from_runner_response,
@@ -1673,7 +1674,12 @@ def _build_session_response(
         # so a client that posted then navigated away / rebound re-
         # hydrates the optimistic bubble. Empty for non-native sessions
         # (their message is already persisted into ``items``).
-        pending_inputs=pending_inputs.snapshot_for(conv.id),
+        pending_inputs=[
+            item
+            for item in pending_inputs.snapshot_for(conv.id)
+            if not (item.get("sent_mid_turn") or item.get("delivery_state") == "unknown")
+            or item.get("created_by") == _attribution_user(viewer_id)
+        ],
         workspace=conv.workspace,
         workspace_switching=bool(
             conv.workspace_transition and conv.workspace_transition.get("blocked")
@@ -3551,6 +3557,10 @@ async def _confirm_native_echo(
             echoed_input,
             persisted.id,
         )
+        if persisted.data.input_stable_id == echoed_input:
+            await native_followups.forget(
+                store, session_id, echoed_input, consumed_turn=persisted.response_id
+            )
 
 
 async def _persist_external_conversation_item_unlocked(
@@ -3713,6 +3723,10 @@ async def _persist_external_conversation_item_unlocked(
             matched = pending_inputs.MatchedDrain(matched=None, skipped=[])
         else:
             matched = pending_inputs.hold_matching_submission(session_id, echoed_id)
+            if matched.matched is None:
+                matched = await native_followups.restore_exact(
+                    conversation_store, session_id, echoed_id
+                )
         drained = matched.matched
         match_method = matched.match_method
         if agent_message_candidate:
@@ -4235,6 +4249,8 @@ async def _settle_undelivered_native_input(
         await restore_pending_inputs(conversation_store, session_id)
         pending_id = pending_inputs.pending_id_for_stable_id(session_id, input_stable_id)
     if pending_id is None:
+        # The request may already have timed out and released its in-memory entry.
+        await native_followups.forget(conversation_store, session_id, input_stable_id)
         return
     drained = pending_inputs.resolve(session_id, pending_id)
     if drained is None:
@@ -4268,6 +4284,8 @@ async def _settle_undelivered_native_input(
             response_id=persisted[0].response_id,
             match_method="input_stable_id",
         )
+    if drained.exact_receipt_only:
+        await native_followups.forget(conversation_store, session_id, input_stable_id)
     _publish_input_consumed(session_id, persisted[0], cleared_pending_id=drained.pending_id)
 
 
@@ -7074,6 +7092,10 @@ def _build_native_terminal_message_event(
     return event
 
 
+class _NativeMessageRefused(HTTPException):
+    """The runner explicitly refused the request before delivery."""
+
+
 async def _forward_native_terminal_message(
     runner_client: httpx.AsyncClient,
     session_id: str,
@@ -7218,7 +7240,12 @@ async def _forward_native_terminal_message(
             resp.text,
             extra={"session_id": session_id},
         )
-        raise HTTPException(
+        error = (
+            _NativeMessageRefused
+            if resp.status_code in {400, 401, 403, 404, 405, 422, 501}
+            else HTTPException
+        )
+        raise error(
             status_code=502,
             detail=f"{display_name} terminal message delivery failed ({resp.status_code})",
         )
@@ -7231,7 +7258,15 @@ async def _forward_native_terminal_message(
             failure,
             extra={"session_id": session_id},
         )
-        raise HTTPException(
+        failed = _native_runner_failure_event(resp)
+        refused = (
+            failed is not None
+            and _failed_event_undelivered(failed)
+            and isinstance(failed.get("input_stable_id"), str)
+            and failed["input_stable_id"] == (input_delivery or {}).get("input_stable_id")
+        )
+        error = _NativeMessageRefused if refused else HTTPException
+        raise error(
             status_code=502,
             detail=f"{display_name} terminal message delivery failed: {failure}",
         )
@@ -8931,13 +8966,9 @@ async def _dispatch_session_event_to_runner_impl(
     duplicate items in the chat panel as soon as the transcript
     forwarder mirrors the same prompt back.
 
-    The pending-input entry recorded on the native path bridges the
-    transcript round-trip: until the forwarder mirrors the message
-    back, it lives nowhere durable, so a client that navigates away /
-    rebinds would lose the optimistic bubble. The entry is replayed
-    into the snapshot and drained when the message persists (see
-    :mod:`omnigent.runtime.pending_inputs`). It is rolled back if the
-    forward fails, so a never-delivered message leaves no ghost.
+    The pending index bridges the native transcript round-trip.
+    Identified Codex follow-ups also retain the original input durably
+    until an exact mirror, definitive rejection or explicit shelf removal.
 
     :param session_id: Session/conversation identifier.
     :param conv: Conversation row for *session_id*.
@@ -9234,6 +9265,19 @@ async def _dispatch_session_event_to_runner_impl(
                 conversation_store, session_id
             ):
                 return {}
+            mid_turn = _session_status_cache.get(session_id, conv.live_status) == "running"
+            observed_turn = _session_active_response_cache.get(session_id)
+            steer = (
+                mid_turn
+                and queues_message
+                and web_stable_id is not None
+                and body.type == "message"
+                and body.data.get("role", "user") == "user"
+                and not body.data.get("communication")
+                and not body.data.get("origin")
+                and not _extract_user_text_for_routing(body).lstrip().startswith("/")
+                and _native_pane_harness(conv) == "codex-native"
+            )
             pending_id: str | None = (
                 pending_inputs.record(
                     session_id,
@@ -9241,8 +9285,8 @@ async def _dispatch_session_event_to_runner_impl(
                     created_by=created_by,
                     stable_id=web_stable_id,
                     background_titles_enabled=background_titles_enabled,
-                    sent_mid_turn=_session_status_cache.get(session_id, conv.live_status)
-                    == "running",
+                    sent_mid_turn=mid_turn,
+                    exact_receipt_only=steer,
                 )
                 if queues_message
                 else None
@@ -9260,6 +9304,17 @@ async def _dispatch_session_event_to_runner_impl(
                     attributes=input_delivery,
                 )
             try:
+                if steer and web_stable_id is not None and isinstance(content, list):
+                    await asyncio.to_thread(
+                        native_followups.track,
+                        conversation_store,
+                        session_id,
+                        web_stable_id,
+                        content,
+                        created_by,
+                        observed_turn,
+                        startup_input is not None,
+                    )
                 if pending_id is not None:
                     pending_inputs.mark_delivery_stage(session_id, pending_id, "forward_requested")
                 await _forward_native_terminal_message(
@@ -9298,6 +9353,24 @@ async def _dispatch_session_event_to_runner_impl(
                     outcome="cancelled" if isinstance(exc, asyncio.CancelledError) else "error",
                     exception_type=type(exc).__name__,
                 )
+                if steer and web_stable_id is not None:
+                    if isinstance(exc, (DispatchRefused, _NativeMessageRefused)):
+                        await native_followups.forget(
+                            conversation_store, session_id, web_stable_id
+                        )
+                        if isinstance(exc, _NativeMessageRefused):
+                            raise DispatchRefused(
+                                str(exc.detail), code=ErrorCode.INVALID_INPUT
+                            ) from exc
+                    elif observed_turn:
+                        await native_followups.settle(
+                            conversation_store,
+                            session_id,
+                            observed_turn,
+                            accepted=set(),
+                            unconsumed=set(),
+                            candidates={web_stable_id},
+                        )
                 raise
             finally:
                 if not forwarded and pending_id is not None:
@@ -15051,6 +15124,15 @@ async def _get_session_snapshot(
             pending["created_at"] = saved.created_at
             if saved.status == "incomplete":
                 pending["delivery_state"] = "unknown"
+    if harness == "codex-native" and getattr(startup, "message_queue", None) is not None:
+        state = await asyncio.to_thread(startup.message_queue.store.read, session_id)
+        response.pending_inputs = native_followups.project_pending(
+            session_id,
+            response.pending_inputs,
+            state,
+            response.active_response_id if status == "running" else None,
+            _attribution_user(viewer_id),
+        )
     return response
 
 

@@ -2662,6 +2662,7 @@ function ComposerImpl(
   const conversationId = useChatStore((s) => s.conversationId);
   const dictation = useReplyDictation(conversationId, draft, activeTextId, editText, textareaRef);
   const queuedMessages = useChatStore((s) => s.queuedMessages);
+  const recoveredMessages = useChatStore((s) => s.recoveredMessages);
   const sessionStatus = useChatStore((s) => s.sessionStatus);
   const loadingConversation = useChatStore((s) => s.loadingConversation);
   const boundAgentId = useChatStore((s) => s.boundAgentId);
@@ -2792,6 +2793,9 @@ function ComposerImpl(
     (message) => message.conversationId === conversationId,
   );
   const hasQueuedComposerMessages = composerQueuedMessages.length > 0;
+  const composerRecoveries = recoveredMessages.filter(
+    (message) => message.conversationId === conversationId,
+  );
   const composerContextWindow = useChatStore((s) => s.contextWindow);
   const composerTokensUsed = useChatStore((s) => s.tokensUsed);
   const openComposerGithubTab = useOpenGithubTab();
@@ -4200,7 +4204,9 @@ function ComposerImpl(
 
   const recallQueuedMessage = async (queueId: string, fromHistory = false) => {
     const chat = useChatStore.getState();
-    const row = chat.queuedMessages.find((message) => message.queueId === queueId);
+    const row =
+      chat.queuedMessages.find((message) => message.queueId === queueId) ??
+      chat.recoveredMessages.find((message) => message.queueId === queueId);
     if (
       !row ||
       row.conversationId !== conversationId ||
@@ -4208,16 +4214,21 @@ function ComposerImpl(
     )
       return;
     const canRestore = () =>
-      composerMounted.current &&
+      isCurrentComposer(conversationId) &&
       draftConversationIdRef.current === conversationId &&
       emptyForRecallRef.current;
     if (!canRestore()) return;
     pendingQueueRecalls.current.add(conversationId);
     try {
       let recalled: SessionDraft;
-      if (serverOwnsMessageQueue()) {
+      // Interrupted follow-ups require an exclusive server claim even with a local FIFO.
+      if (row.interrupted || serverOwnsMessageQueue()) {
         const loaded = await chat.loadQueuedMessageDraft(queueId);
-        if (!loaded || !canRestore() || !(await chat.deleteQueuedMessage(queueId))) return;
+        if (!loaded || !canRestore()) return;
+        const claimed = row.interrupted
+          ? await chat.deleteQueuedMessage(queueId, loaded)
+          : await chat.deleteQueuedMessage(queueId);
+        if (!claimed) return;
         if (!canRestore()) {
           // A new draft or navigation won the race with DELETE. Hold the original for review.
           chat.restoreQueuedMessages([
@@ -4451,7 +4462,13 @@ function ComposerImpl(
         <QueuedMessagesStrip
           conversationId={conversationId}
           messages={composerQueuedMessages}
-          onDelete={dequeueMessage}
+          recoveredMessages={composerRecoveries}
+          onDelete={(queueId) => {
+            if (composerRecoveries.some((row) => row.queueId === queueId)) {
+              if (!conversationId || pendingQueueRecalls.current.has(conversationId)) return;
+              void useChatStore.getState().deleteQueuedMessage(queueId);
+            } else dequeueMessage(queueId);
+          }}
           onEdit={composerEmptyForRecall ? recallQueuedMessage : undefined}
           onSteer={canSteer === false && isWorking ? undefined : steerMessage}
           onReorder={reorderQueuedMessage}

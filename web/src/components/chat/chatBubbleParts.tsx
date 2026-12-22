@@ -32,6 +32,7 @@ import { ChatSearchRevealContext } from "@/lib/chatSearchHighlights";
 // existing importers (tests + components) and imports back the few it renders.
 import {
   createContext,
+  Fragment,
   memo,
   useCallback,
   useContext,
@@ -373,6 +374,7 @@ export function buildPendingBubbles(
       pending: true,
       ...(p.communication ? { communication: p.communication } : {}),
       ...(p.sentMidTurn ? { awaitingAgent: true } : {}),
+      ...(p.deliveryUnconfirmed ? { deliveryUnconfirmed: true } : {}),
       content: p.content,
       ...(author !== null ? { createdBy: author } : {}),
       // Stamped once at send time; absent for snapshot-replayed entries,
@@ -716,7 +718,7 @@ export function partitionAwaitingAgentBubbles(bubbles: Bubble[]) {
     const awaiting =
       bubble.kind === "user" &&
       bubble.pending &&
-      bubble.awaitingAgent &&
+      (bubble.awaitingAgent || bubble.deliveryUnconfirmed) &&
       messageInputKind(
         bubble.communication,
         bubble.userAuthored || bubble.shellCommand !== undefined,
@@ -727,20 +729,38 @@ export function partitionAwaitingAgentBubbles(bubbles: Bubble[]) {
   return { streamBubbles, awaitingAgentBubbles };
 }
 
-export function AwaitingAgentMessages({ bubbles }: { bubbles: Bubble[] }) {
+export function AwaitingAgentMessages({
+  bubbles,
+  running = false,
+}: {
+  bubbles: Bubble[];
+  running?: boolean;
+}) {
   if (!bubbles.length) return null;
+  const unconfirmed = (bubble: Bubble) =>
+    !running || (bubble.kind === "user" && !!bubble.deliveryUnconfirmed);
   return (
     <div className="flex w-full flex-col gap-2" data-testid="awaiting-agent-messages">
-      <div
-        className="ml-auto flex max-w-[95%] items-center gap-1 text-[11px] leading-4 text-muted-foreground"
-        data-testid="message-awaiting-agent"
-      >
-        <ClockIcon size={12} className="shrink-0" aria-hidden />
-        The agent will read this after its current step
-      </div>
-      {bubbles.map((bubble) => (
-        <BubbleView key={bubbleKey(bubble)} bubble={bubble} />
-      ))}
+      {bubbles.map((bubble, index) => {
+        const unknown = unconfirmed(bubble);
+        return (
+          <Fragment key={bubbleKey(bubble)}>
+            {(index === 0 || unknown !== unconfirmed(bubbles[index - 1]!)) && (
+              <div
+                role="status"
+                className="ml-auto flex max-w-[95%] items-center gap-1 text-[11px] leading-4 text-muted-foreground"
+                data-testid={unknown ? "message-delivery-unconfirmed" : "message-awaiting-agent"}
+              >
+                <ClockIcon size={12} className="shrink-0" aria-hidden />
+                {unknown
+                  ? "Delivery unconfirmed. Check the conversation before resending."
+                  : "Waiting for the agent to read this"}
+              </div>
+            )}
+            <BubbleView bubble={bubble} />
+          </Fragment>
+        );
+      })}
     </div>
   );
 }
