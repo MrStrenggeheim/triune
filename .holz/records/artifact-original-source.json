@@ -3,17 +3,18 @@
   "type": "rule",
   "status": "active",
   "createdAt": "2026-12-20",
-  "source": "Owner instruction, 2026-12-20, Triune private preview baseline 0c5a4e895.",
-  "title": "Show source, Copy source and Download preserve the original artifact",
-  "aliases": ["Show source", "Copy source", "Download artifact", "Download file", "HTML artifact source", "ArtifactFrame", "triune-svg", "vega-lite"],
+  "source": "Owner instruction on original files, 2026-12-20 at 0c5a4e895. Owner correction for embedded SVG clipboard images, 2026-12-22 at 415e30c12.",
+  "title": "Use the original artifact for source, image copy and download",
+  "aliases": ["Show source", "Copy source", "Copy image", "SVG clipboard", "Download artifact", "Download file", "HTML artifact source", "ArtifactFrame", "triune-svg", "vega-lite"],
   "scope": "Artifact actions in inline, attachment and expanded previews, including touch menus, plus code and Mermaid source actions.",
-  "body": "Show and copy the original text. Download the original file bytes for uploads. For inline figures preserve the authored SVG or JSON fence body, including formatting. For code fences, Copy Code and Download file retain the original body. Keep renderer wrappers, injected kit assets, scripts, theme, restored state and temporary SVG repairs confined to the preview.",
+  "body": "Show source and Copy source preserve the original text. Download the original file bytes for uploads. For inline figures preserve the authored SVG or JSON fence body, including formatting. On a completed triune-svg preview, right-click or long-press the drawing to use the browser’s native Copy image action. The image must come from the same authored SVG as Download. Keep the HTML viewer off the clipboard. For code fences, Copy Code and Download file retain the original body. Keep renderer wrappers, injected kit assets, scripts, theme, restored state and temporary SVG repairs confined to the preview.",
   "exceptions": [
     "For triune-artifact the original is the authorized HTML upload. The fence only identifies it.",
     "Only an explicit conversion choice requests a derived file. Mermaid Copy Code and Download diagram → MMD preserve the source. SVG and PNG request images."
   ],
   "files": [
     "web/src/artifacts/ArtifactFrame.tsx",
+    "web/src/artifacts/inlineSvg.ts",
     "web/src/artifacts/artifactProtocol.ts",
     "web/src/artifacts/UploadedArtifact.tsx",
     "web/src/artifacts/VegaLiteFigure.tsx",

@@ -46,6 +46,10 @@ See `tests/runtime/test_ui_contract.py` for startup/catalog coverage.
 Use **Show source**, **Copy source** and **Download artifact** to recover the [original artifact](../.holz/records/artifact-original-source.json).
 On touch screens, open **More** for the available actions.
 
+Right-click a completed `triune-svg` drawing or long-press it on touch screens.
+Choose **Copy image** from the browser menu where available and paste into an image editor.
+To paste the markup into a text editor, switch to source view and choose **Copy source**.
+
 | Input | Expected source and download |
 |---|---|
 | `triune-artifact` or HTML attachment | Original uploaded HTML, including authored scripts |
@@ -123,6 +127,7 @@ Preconditions: follow the [verification skill](skills/verify-omnigent/SKILL.md),
 - Upload a 740KiB+ HTML tool and render its fence; interact near its tail, then change Appearance and density.
 - Hide/reveal, reload and inspect restored state; inspect source/downloads, then try its file ID from another chat and expect access denial.
 - On desktop and touch, compare displayed source, clipboard text and downloads against each [original input](#original-source-and-downloads) after interacting and changing Appearance.
+- Use the browser menu on an inline SVG and check that the pasted image matches the drawing and excludes the HTML viewer.
 - For the [live SVG check](../.holz/records/render-inline-svg-streaming.json), stream a rectangle and then a circle in one open `triune-svg` fence, pausing between shapes and midway through an attribute.
   Verify both stages appear before completion, the last image stays visible between shapes and the chat still scrolls during bursts.
   Use `web/src/artifacts/StreamingSvg.test.tsx` to check parsing and image preparation work across token boundaries.

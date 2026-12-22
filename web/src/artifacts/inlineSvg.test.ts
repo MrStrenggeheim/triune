@@ -12,6 +12,24 @@ const imageSource = (doc: Document) => {
 };
 
 describe("renderInlineSvg", () => {
+  it.each([
+    ['viewBox="-1 2 20 10"', 1024, 512, true],
+    ['width="100%" viewBox="0,0,800,1200"', 800, 1200, true],
+    ['viewBox="0 0 30000 60000"', 2048, 4096, true],
+    ['width="640px" viewBox="0 0 4 3"', 640, 480, false],
+    ['height="180" viewBox="0 0 4 3"', 240, 180, false],
+    ['width="400" height="100" viewBox="0 0 4 3"', 400, 100, false],
+  ] as const)(
+    "gives native image copy a usable intrinsic size for %s",
+    (attrs, width, height, fluid) => {
+      const doc = parse(`<svg ${attrs}><circle r="2"/></svg>`);
+      const root = imageSource(doc).documentElement;
+      expect(parseFloat(root.getAttribute("width")!)).toBe(width);
+      expect(parseFloat(root.getAttribute("height")!)).toBe(height);
+      expect(doc.querySelector("img")!.classList.contains("svg-fluid")).toBe(fluid);
+    },
+  );
+
   it("preserves SVG dimensions, internal references and Unicode in an image", () => {
     const doc = parse(`<?xml version="1.0"?><svg xmlns="${namespace}" viewBox="0 0 200 100">
       <defs><linearGradient id="paint"><stop stop-color="#abc"/></linearGradient></defs>

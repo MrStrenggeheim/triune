@@ -14,6 +14,41 @@ export function encodeSvg(svg: string) {
   }
 }
 
+// Native Copy image uses the SVG's intrinsic dimensions, even when CSS sizes the <img>.
+// Supply missing dimensions on the preview copy only and keep fluid layout in the wrapper.
+function sizePreview(root: Element): boolean {
+  const box = root
+    .getAttribute("viewBox")
+    ?.trim()
+    .split(/[\s,]+/)
+    .map(Number);
+  if (box?.length !== 4 || !box.every(Number.isFinite)) return false;
+  const [, , width, height] = box;
+  if (width <= 0 || height <= 0) return false;
+
+  const fixedPixels = (name: string) => {
+    const value = root.getAttribute(name)?.trim();
+    if (!value || value === "auto" || value.endsWith("%")) return undefined;
+    return Number(value.replace(/px$/i, ""));
+  };
+  const fixedWidth = fixedPixels("width");
+  const fixedHeight = fixedPixels("height");
+  if (fixedWidth !== undefined && fixedHeight !== undefined) return false;
+
+  // Keep small diagrams legible when pasted and bound the bitmap for large coordinate spaces.
+  const longest = Math.max(width, height);
+  const scale =
+    fixedWidth !== undefined
+      ? fixedWidth / width
+      : fixedHeight !== undefined
+        ? fixedHeight / height
+        : Math.min(4096, Math.max(1024, longest)) / longest;
+  if (!Number.isFinite(scale) || scale <= 0 || scale * longest > 4096) return false;
+  if (fixedWidth === undefined) root.setAttribute("width", String(Math.max(1, width * scale)));
+  if (fixedHeight === undefined) root.setAttribute("height", String(Math.max(1, height * scale)));
+  return fixedWidth === undefined && fixedHeight === undefined;
+}
+
 /** Wrap SVG in a non-interactive image document, never insert it into the HTML DOM. */
 export function renderInlineSvg(raw: string): string | null {
   if (raw.length > MAX_SVG_LENGTH || /<!DOCTYPE/i.test(raw)) return null;
@@ -31,8 +66,7 @@ export function renderInlineSvg(raw: string): string | null {
     .replaceAll('"', "&quot;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;");
-  const fullWidth =
-    root.hasAttribute("viewBox") && !root.hasAttribute("width") && !root.hasAttribute("height");
+  const fullWidth = sizePreview(root);
 
   // Accept ordinary SVG snippets that omit the namespace declaration.
   let svg = new XMLSerializer().serializeToString(root);

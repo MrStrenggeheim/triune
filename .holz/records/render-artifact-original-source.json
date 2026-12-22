@@ -2,9 +2,11 @@
   "id": "render-artifact-original-source",
   "type": "scenario",
   "title": "Recover original artifact source after preview interaction",
-  "body": "Compare displayed source, clipboard text and downloaded files with authored SVG, Vega-Lite JSON and uploaded HTML. Check the touch menu with a distinct display title and original filename. Compare inline and attachment downloads after changing state and Appearance.",
+  "body": "Check the image under the pointer or touch on an embedded SVG. Right-click or long-press, choose the browser’s Copy image action and verify the pasted drawing. Compare displayed source, clipboard text and downloaded files with authored SVG, Vega-Lite JSON and uploaded HTML. Check the touch menu with a distinct display title and original filename. Compare inline and attachment downloads after changing state and Appearance.",
   "files": [
     "web/src/artifacts/ArtifactFrame.tsx",
+    "web/src/artifacts/inlineSvg.ts",
+    "web/src/artifacts/inlineSvg.test.ts",
     "web/src/artifacts/UploadedArtifact.tsx",
     "web/src/artifacts/VegaLiteFigure.tsx",
     "web/src/artifacts/artifactProtocol.ts",

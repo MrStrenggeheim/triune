@@ -70,6 +70,18 @@ def test_original_artifact_actions(
     page.goto(chat.url)
     artifact = page.locator("[data-inline-preview]")
     expect(artifact.locator("iframe")).to_be_visible()
+    if language == "triune-svg":
+        # Native Copy image needs intrinsic SVG dimensions even when CSS fills the preview.
+        image = artifact.frame_locator("iframe").frame_locator("iframe").locator("img")
+        dimensions = image.evaluate("""async img => {
+            await img.decode();
+            const svg = new DOMParser().parseFromString(
+                decodeURIComponent(img.currentSrc.split(",")[1]), "image/svg+xml"
+            ).documentElement;
+            return [svg.localName, Number(svg.getAttribute("width")),
+                Number(svg.getAttribute("height")), img.naturalWidth, img.naturalHeight];
+        }""")
+        assert dimensions == ["svg", 1024, 512, 1024, 512]
     if touch:
         more = artifact.get_by_role("button", name="More", exact=True)
         more.tap()
