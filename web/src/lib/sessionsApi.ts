@@ -1573,7 +1573,12 @@ const HOST_OFFLINE_HOLD_HEADER = "x-omnigent-hold-when-host-offline";
 export async function postEvent(
   sessionId: string,
   event: SessionEventInput,
-  opts?: { holdWhenHostOffline?: boolean; requestId?: string; expectedHostId?: string },
+  opts?: {
+    holdWhenHostOffline?: boolean;
+    requestId?: string;
+    expectedHostId?: string;
+    signal?: AbortSignal;
+  },
 ): Promise<PostEventResponse> {
   const expectedHostId =
     opts?.expectedHostId ??
@@ -1598,6 +1603,7 @@ export async function postEvent(
       ...(opts?.holdWhenHostOffline ? { [HOST_OFFLINE_HOLD_HEADER]: "on" } : {}),
     },
     body: JSON.stringify(event),
+    signal: opts?.signal,
   });
   // Throw a typed ApiError (not the bare status line) so callers can branch
   // on `code` — e.g. surface a friendly "runner didn't come online" message
@@ -1663,7 +1669,7 @@ export function interrupt(
   return postEvent(
     sessionId,
     { type: "interrupt", data: responseId ? { response_id: responseId } : {} },
-    { requestId },
+    { requestId, signal: AbortSignal.timeout(15_000) },
   );
 }
 

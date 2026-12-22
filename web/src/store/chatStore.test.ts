@@ -5386,7 +5386,7 @@ describe("chatStore — sending during a model switch", () => {
     await sending;
 
     expect(useChatStore.getState()).toMatchObject({
-      status: "idle",
+      status: "streaming",
       sessionStatus: "running",
       pendingUserMessages: [],
       activeResponse: { responseId: "response_active", state: "streaming" },
@@ -7462,7 +7462,7 @@ describe("chatStore — stop", () => {
     expect(get().sessionStatus).toBe("running");
   });
 
-  it("shows an ambiguous stop only in its original chat and reconciles before another attempt", async () => {
+  it("retires a lost receipt when the stream has already moved to another turn", async () => {
     let rejectAck!: (error: Error) => void;
     fetchMock.mockReturnValueOnce(
       new Promise<Response>((_, reject) => {
@@ -7479,16 +7479,82 @@ describe("chatStore — stop", () => {
     rejectAck(new Error("connection lost"));
     await request;
     expect(other.get().interruptRequest).toBeNull();
-    expect(get().interruptRequest?.phase).toBe("unconfirmed");
+    expect(get().interruptRequest).toBeNull();
     expect(get().sessionStatus).toBe("running");
     expect(get().activeResponse?.responseId).toBe("newer");
-    fetchMock.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({ id: "conv_a", status: "running", active_response_id: "newer" }),
-        { headers: { "Content-Type": "application/json" } },
-      ),
-    );
-    await useChatStore.getState().stop("conv_a");
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/events"))).toHaveLength(1);
+  });
+
+  it.each(["discover", undefined] as const)(
+    "recovers a proxy-only Codex target without posting until the next gesture (%s)",
+    async (mode) => {
+      const id = "conv_missing";
+      const { get } = bindConversationForTest(id, {
+        sessionHarness: "codex-native",
+        activeResponse: { responseId: "resp_proxy", state: "streaming", error: null },
+        sessionStatus: "running",
+      });
+      fetchMock.mockResolvedValueOnce(
+        mockResponse({ id, status: "running", active_response_id: "codex_found" }),
+      );
+      await useChatStore.getState().stop(id, false, mode);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock.mock.calls[0][0]).toContain("refresh_state=true");
+      expect(get().activeResponse?.responseId).toBe("codex_found");
+      expect(get().interruptRequest?.phase).toBe(mode ? undefined : "ready");
+      fetchMock.mockResolvedValueOnce(mockResponse({ queued: false }));
+      await useChatStore.getState().stop(id);
+      expect(JSON.parse(fetchMock.mock.calls[1][1].body).data.response_id).toBe("codex_found");
+    },
+  );
+
+  it("leaves Stop available without a warning after failed background discovery", async () => {
+    const id = "conv_undiscovered";
+    const { get } = bindConversationForTest(id, {
+      sessionHarness: "codex-native",
+      sessionStatus: "running",
+    });
+    fetchMock.mockRejectedValue(new Error("offline"));
+    await useChatStore.getState().stop(id, false, "discover");
+    expect(get().interruptRequest).toBeNull();
+    expect(get().sessionStatus).toBe("running");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("never replays a rejected Stop against the successor returned by a status read", async () => {
+    const id = "conv_successor";
+    const { get } = bindConversationForTest(id, {
+      sessionStatus: "running",
+      status: "streaming",
+      activeResponse: { responseId: "codex_old", state: "streaming", error: null },
+    });
+    fetchMock
+      .mockResolvedValueOnce(mockResponse({}, { ok: false, status: 409 }))
+      .mockResolvedValueOnce(
+        mockResponse({ id, status: "running", active_response_id: "codex_next" }),
+      );
+    await useChatStore.getState().stop(id);
+    expect(get().activeResponse?.responseId).toBe("codex_next");
+    expect(get().interruptRequest).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("recovers a delayed terminal after a dropped acknowledgement without replaying Stop", async () => {
+    const id = "conv_late";
+    const { get } = bindConversationForTest(id, {
+      sessionStatus: "running",
+      status: "streaming",
+      activeResponse: { responseId: "codex_active", state: "streaming", error: null },
+    });
+    fetchMock
+      .mockRejectedValueOnce(new Error("lost receipt"))
+      .mockResolvedValueOnce(
+        mockResponse({ id, status: "running", active_response_id: "codex_active" }),
+      )
+      .mockResolvedValueOnce(mockResponse({ id, status: "idle" }));
+    await useChatStore.getState().stop(id);
+    expect(get().sessionStatus).toBe("idle");
+    expect(get().interruptRequest).toBeNull();
     expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/events"))).toHaveLength(1);
   });
 
@@ -13542,6 +13608,67 @@ describe("chatStore — pumpStreamEvents frame batching", () => {
     expect(useChatStore.getState().status).toBe("idle");
 
     controller.abort();
+  });
+
+  it("keeps the native Stop target through a steer and bounds repeated 409 recovery", async () => {
+    const id = "conv_steered";
+    const { set, get } = bindConversationForTest(id, {
+      sessionHarness: "codex-native",
+      isNativeTerminalSession: true,
+      sessionStatus: "running",
+      status: "streaming",
+      activeResponse: { responseId: "codex_original", state: "streaming", error: null },
+    });
+    useChatStore.getState().enqueueMessage("keep queued");
+    const queued = get().queuedMessages;
+    expect(queued).toHaveLength(1);
+    const sink = pushableStream();
+    const controller = new AbortController();
+    void pumpStreamEvents(id, sink.stream, controller, set, get, manualScheduler().scheduler);
+    sink.push(sse("response.created", { id: "resp_steer", status: "in_progress", output: [] }));
+    await tick();
+    handleSessionEvent({
+      type: "session_status",
+      conversationId: id,
+      status: "running",
+      responseId: "resp_steer",
+    });
+    sink.push(sse("response.completed", { id: "resp_steer", status: "completed", output: [] }));
+    await tick();
+    expect(get().activeResponse?.responseId).toBe("codex_original");
+    const running = () =>
+      mockResponse({ id, status: "running", active_response_id: "codex_original" });
+    const conflict = () => mockResponse({}, { ok: false, status: 409 });
+    fetchMock
+      .mockResolvedValueOnce(conflict())
+      .mockResolvedValueOnce(running())
+      .mockResolvedValueOnce(conflict())
+      .mockResolvedValueOnce(running())
+      .mockResolvedValueOnce(running());
+    await useChatStore.getState().stop(id);
+    expect(get().interruptRequest?.phase).toBe("unconfirmed");
+    expect(get().status).toBe("streaming");
+    expect(get().queuedMessages).toEqual(queued);
+    const posts = fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/events"));
+    const keys = posts.map(([, init]) => new Headers(init.headers).get("Idempotency-Key"));
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+    expect(posts.map(([, init]) => JSON.parse(init.body).data.response_id)).toEqual([
+      "codex_original",
+      "codex_original",
+    ]);
+    handleSessionEvent({
+      type: "session_status",
+      conversationId: id,
+      status: "running",
+      responseId: "codex_next",
+    });
+    expect(get().interruptRequest).toBeNull();
+    await useChatStore.getState().stop(id, false, "check");
+    expect(get().activeResponse?.responseId).toBe("codex_next");
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    controller.abort();
+    sink.close();
   });
 
   it("a stale wrapper response_end does NOT downgrade a newer turn's activeResponse", async () => {

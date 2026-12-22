@@ -45,7 +45,8 @@ export function createScopedChatStore(conversationId: string): BoundChatStore {
       // The provider establishes observation after its previous visibility lease
       // is released; a child's route effect must not bind ahead of that cleanup.
     },
-    stop: (_target, requireObservedTurn) => root().stop(conversationId, requireObservedTurn),
+    stop: (_target, requireObservedTurn, readOnly) =>
+      root().stop(conversationId, requireObservedTurn, readOnly),
     setEffort: (effort) => root().setEffort(effort, conversationId),
     setModel: (model, options) => root().setModel(model, options, conversationId),
     setCostControlMode: (mode) => root().setCostControlMode(mode, conversationId),

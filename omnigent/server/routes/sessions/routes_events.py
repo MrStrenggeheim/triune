@@ -266,6 +266,7 @@ from omnigent.server.routes._sessions.orchestration import (
     _evaluate_input_policy,
     _evaluate_tool_call_policy,
     _heal_subagent_runner_binding_via_parent,
+    _is_codex_turn_response,
     _is_native_terminal_session,
     _mark_dispatch_in_flight,
     _maybe_relaunch_managed_sandbox,
@@ -300,6 +301,7 @@ from omnigent.server.schemas import (
     SessionEventInput,
     SessionPeerDeliveryChangedEvent,
 )
+from omnigent.server.session_command_receipts import DispatchRefused
 from omnigent.server.session_live_state import last_liveness_stamp
 from omnigent.server.session_metadata_logging import log_session_metadata
 from omnigent.server.session_orchestration import (
@@ -867,7 +869,21 @@ async def _forward_interrupt(
     """Send Stop once, then read the native outcome if its acknowledgement was lost."""
     url = f"/v1/sessions/{session_id}"
     target = payload.get("response_id")
-    scoped = isinstance(target, str) and target.startswith("codex_")
+    scoped = _is_codex_turn_response(target)
+
+    def confirmed_outcome(reply: httpx.Response) -> str | None:
+        if reply.status_code != 200:
+            return None
+        try:
+            result = reply.json()
+        except ValueError:
+            return None
+        if isinstance(result, dict) and result.get("response_id") == target:
+            outcome = result.get("interrupt_outcome")
+            if outcome in ("already_ended", "superseded", "interrupted"):
+                return outcome
+        return None
+
     response = None
     try:
         # The WebSocket tunnel waits for a response frame outside HTTPX's socket timeout.
@@ -876,29 +892,23 @@ async def _forward_interrupt(
     except (httpx.HTTPError, ConnectionError, TimeoutError):
         _logger.warning("Interrupt acknowledgement lost for %s", session_id, exc_info=True)
     if response is not None and response.is_success:
-        if not scoped or response.status_code != 200:
+        if not scoped or response.status_code in (202, 204):
             return "accepted"
-    elif scoped and (response is None or response.is_server_error):
-        try:
-            async with asyncio.timeout(5):
-                response = await runner.get(
-                    f"{url}/codex/interrupt-status", params={"response_id": target}, timeout=5.0
-                )
-        except (httpx.HTTPError, ConnectionError, TimeoutError):
-            _logger.warning("Interrupt status unavailable for %s", session_id, exc_info=True)
-            return None
-    else:
+        if outcome := confirmed_outcome(response):
+            return outcome
+    elif not scoped or (
+        response is not None and not response.is_server_error and response.status_code != 409
+    ):
         return None
-    if response.status_code == 200:
-        try:
-            result = response.json()
-        except ValueError:
-            return None
-        if isinstance(result, dict) and result.get("response_id") == target:
-            outcome = result.get("interrupt_outcome")
-            if outcome in ("already_ended", "superseded", "interrupted"):
-                return outcome
-    return None
+    try:
+        async with asyncio.timeout(5):
+            response = await runner.get(
+                f"{url}/codex/interrupt-status", params={"response_id": target}, timeout=5.0
+            )
+    except (httpx.HTTPError, ConnectionError, TimeoutError):
+        _logger.warning("Interrupt status unavailable for %s", session_id, exc_info=True)
+        return None
+    return confirmed_outcome(response)
 
 
 def register_events_routes(
@@ -1527,7 +1537,6 @@ def register_events_routes(
             ),
         )
         if in_flight is not None:
-            from omnigent.server.session_command_receipts import DispatchRefused
             from omnigent.server.workspace_transition import require_workspace_ready
 
             source_host = conv.host_id
@@ -2443,12 +2452,38 @@ def register_events_routes(
                 if dispatch.item_id is not None:
                     child_response["item_id"] = dispatch.item_id
                 return child_response
-        explicit_codex_interrupt = (
-            body.type == _INTERRUPT_TYPE
-            and isinstance(body.data.get("response_id"), str)
-            and body.data["response_id"].startswith("codex_")
-        )
-        if body.type in (_INTERRUPT_TYPE, _STOP_SESSION_TYPE) and not explicit_codex_interrupt:
+        requested_id = body.data.get("response_id") if body.type == _INTERRUPT_TYPE else None
+        explicit_codex_interrupt = _is_codex_turn_response(requested_id)
+        interrupt_harness = None
+        if body.type == _INTERRUPT_TYPE:
+            if requested_id is not None and (
+                not isinstance(requested_id, str) or not requested_id.strip()
+            ):
+                raise OmnigentError("Invalid interrupt response ID.", code=ErrorCode.INVALID_INPUT)
+            interrupt_harness = await asyncio.to_thread(
+                _native_pane_harness, conv, agent_store=agent_store, agent_cache=agent_cache
+            )
+            active_id = _session_active_response_cache.get(session_id)
+            if not explicit_codex_interrupt and (
+                _is_codex_turn_response(active_id)
+                or (isinstance(requested_id, str) and requested_id.startswith("codex_"))
+                or (
+                    interrupt_harness == "codex-native"
+                    and (
+                        requested_id is not None
+                        or active_id
+                        or _session_status_cache.get(session_id, conv.live_status)
+                        in ("running", "waiting")
+                    )
+                )
+            ):
+                raise DispatchRefused(
+                    "Refresh the active Codex turn before interrupting.",
+                    code=ErrorCode.CONFLICT,
+                )
+        if body.type == _STOP_SESSION_TYPE or (
+            body.type == _INTERRUPT_TYPE and requested_id is None
+        ):
             from omnigent.server.session_orchestration import PEER_STOP_LABEL
 
             await asyncio.to_thread(
@@ -2512,19 +2547,24 @@ def register_events_routes(
                     codex_side_turn_id=response_id.removeprefix("codex_"),
                 )
             else:
-                requested_id = body.data.get("response_id")
-                if requested_id is not None and (
-                    not isinstance(requested_id, str) or not requested_id
-                ):
-                    raise OmnigentError(
-                        "Invalid interrupt response ID.", code=ErrorCode.INVALID_INPUT
-                    )
-                if requested_id and active_id and requested_id != active_id:
+                if requested_id is None and _is_codex_turn_response(active_id):
                     raise OmnigentError("The active turn changed.", code=ErrorCode.CONFLICT)
+                if requested_id and active_id and requested_id != active_id:
+                    if explicit_codex_interrupt and _is_codex_turn_response(active_id):
+                        return {
+                            "queued": False,
+                            "response_id": requested_id,
+                            "interrupt_outcome": "superseded",
+                        }
+                    # The runner checks the exact native thread and turn atomically.
+                    # A cached delivery ID cannot invalidate that target.
+                    if not explicit_codex_interrupt or interrupt_harness != "codex-native":
+                        raise DispatchRefused("The active turn changed.", code=ErrorCode.CONFLICT)
                 response_id = requested_id or active_id
                 if response_id:
                     interrupt_payload["response_id"] = response_id
-                queued_pending_ids = pending_inputs.pending_ids(session_id)
+                if not explicit_codex_interrupt:
+                    queued_pending_ids = pending_inputs.pending_ids(session_id)
             runner_client = await _get_runner_client(
                 target_session_id,
                 runner_router,
@@ -2532,14 +2572,36 @@ def register_events_routes(
             outcome = None
             if runner_client is not None:
                 if not codex_child and _session_active_response_cache.get(session_id) != active_id:
+                    # Unscoped Stop may already have cancelled startup inputs.
+                    if requested_id:
+                        raise DispatchRefused("The active turn changed.", code=ErrorCode.CONFLICT)
                     raise OmnigentError("The active turn changed.", code=ErrorCode.CONFLICT)
                 outcome = await _forward_interrupt(
                     runner_client, target_session_id, interrupt_payload
                 )
-                if outcome in ("already_ended", "superseded"):
+                if explicit_codex_interrupt and outcome is not None:
+                    assert isinstance(response_id, str)
+                    # A legacy 202/204 only acknowledges dispatch. Even a confirmed
+                    # terminal result cannot fence the next turn or discard its input.
+                    if outcome != "accepted":
+                        latest = await asyncio.to_thread(
+                            conversation_store.get_conversation, session_id
+                        )
+                        if (
+                            latest is not None
+                            and latest.runner_id == conv.runner_id
+                            and _session_active_response_cache.get(session_id) == response_id
+                        ):
+                            if outcome == "superseded":
+                                _session_active_response_cache.pop(session_id, None)
+                            else:
+                                if outcome == "interrupted":
+                                    _publish_interrupted(session_id, response_id=response_id)
+                                if _session_status_cache.get(session_id) == "running":
+                                    _publish_status(session_id, "idle", response_id=response_id)
                     return {
                         "queued": False,
-                        "response_id": body.data["response_id"],
+                        "response_id": response_id,
                         "interrupt_outcome": outcome,
                     }
             if outcome is None:
@@ -2571,14 +2633,15 @@ def register_events_routes(
                     code=ErrorCode.RUNNER_UNAVAILABLE,
                 )
             if not codex_child:
-                pending_inputs.mark_interrupted(session_id, queued_pending_ids)
                 current_id = _session_active_response_cache.get(session_id)
-                same_turn = current_id == (response_id if explicit_codex_interrupt else active_id)
+                same_turn = current_id == active_id
                 if same_turn:
+                    if queued_pending_ids:
+                        pending_inputs.mark_interrupted(session_id, queued_pending_ids)
                     _interrupt_fenced_sessions.add(session_id)
                 if response_id or current_id == active_id:
                     _publish_interrupted(session_id, response_id=response_id)
-                if explicit_codex_interrupt and same_turn:
+                if requested_id and same_turn:
                     from omnigent.server.session_orchestration import PEER_STOP_LABEL
 
                     await asyncio.to_thread(
@@ -2592,12 +2655,6 @@ def register_events_routes(
                     session_id,
                     {CLOSED_LABEL_KEY: CLOSED_LABEL_VALUE},
                 )
-            if explicit_codex_interrupt:
-                return {
-                    "queued": False,
-                    "response_id": body.data["response_id"],
-                    "interrupt_outcome": outcome,
-                }
             return {"queued": False}
         if body.type == _STOP_SESSION_TYPE:
             active_id = _session_active_response_cache.get(session_id)

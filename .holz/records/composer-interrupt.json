@@ -1,0 +1,10 @@
+{
+  "id": "composer-interrupt",
+  "type": "component",
+  "title": "Composer Interrupt button",
+  "role": "Stop the active response in this chat",
+  "file": "web/src/pages/ChatPage.tsx",
+  "selector": "[data-composer-action-row] button[aria-label='Interrupt']",
+  "files": ["web/src/components/composer/ChatComposer.tsx"],
+  "links": ["composer-exact-turn-stop", "triune-theme-states", "triune-keyboard-focus"]
+}

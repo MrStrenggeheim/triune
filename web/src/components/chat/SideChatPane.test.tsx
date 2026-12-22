@@ -1088,32 +1088,67 @@ describe("side-chat interrupt", () => {
     expect(sessionsApi.interrupt).not.toHaveBeenCalled();
   });
 
+  it("allows explicit recovery during silent discovery and targets the recovered turn on tap", async () => {
+    const child = conversationRegistry.acquire(childId);
+    child.setState({ activeResponse: null });
+    const found = {
+      id: childId,
+      status: "running",
+      activeResponseId: "codex_found",
+    } as Awaited<ReturnType<typeof sessionsApi.getSessionSlim>>;
+    let finishDiscovery!: (value: typeof found) => void;
+    const refresh = vi
+      .spyOn(sessionsApi, "getSessionSlim")
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishDiscovery = resolve;
+          }),
+      )
+      .mockResolvedValue(found);
+    renderPane(<SideChatPane childId={childId} />);
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    const stop = screen.getByTestId("side-chat-interrupt");
+    expect(stop).toBeEnabled();
+    fireEvent.click(stop);
+    const retry = await screen.findByRole("button", { name: "Retry Stop" });
+    await act(async () => finishDiscovery({ ...found, activeResponseId: "codex_stale" }));
+    expect(sessionsApi.interrupt).not.toHaveBeenCalled();
+    fireEvent.click(retry);
+    expect(sessionsApi.interrupt).toHaveBeenCalledExactlyOnceWith(
+      childId,
+      "codex_found",
+      expect.any(String),
+    );
+  });
+
   it("reports a failed interrupt and allows retry without clearing the draft", async () => {
     vi.mocked(sessionsApi.interrupt).mockRejectedValueOnce(new Error("Host unavailable"));
+    const refresh = vi.spyOn(sessionsApi, "getSessionSlim").mockRejectedValue(new Error("Offline"));
     renderPane(<SideChatPane childId={childId} />);
     const input = screen.getByTestId("side-chat-input");
     fireEvent.change(input, { target: { value: "Keep this draft" } });
     fireEvent.keyDown(input, { key: "Escape" });
 
-    await waitFor(() =>
-      expect(conversationRegistry.peek(childId)?.getState().interruptRequest?.phase).toBe(
-        "unconfirmed",
-      ),
+    await waitFor(
+      () =>
+        expect(conversationRegistry.peek(childId)?.getState().interruptRequest?.phase).toBe(
+          "unconfirmed",
+        ),
+      { timeout: 3000 },
     );
     expect(screen.getByText(/Interrupt could not be confirmed/)).toBeVisible();
     await act(async () => {});
     expect(input).toHaveValue("Keep this draft");
     expect(send).not.toHaveBeenCalled();
 
-    vi.spyOn(sessionsApi, "getSessionSlim").mockResolvedValueOnce({
+    refresh.mockResolvedValueOnce({
       id: childId,
       status: "running",
       activeResponseId: "codex_turn_side",
     } as Awaited<ReturnType<typeof sessionsApi.getSessionSlim>>);
-    fireEvent.keyDown(input, { key: "Escape" });
-    await waitFor(() =>
-      expect(conversationRegistry.peek(childId)?.getState().interruptRequest).toBeNull(),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Check active turn" }));
+    expect(await screen.findByRole("button", { name: "Retry Stop" })).toBeVisible();
     expect(sessionsApi.interrupt).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(input, { key: "Escape" });
     await waitFor(() => expect(sessionsApi.interrupt).toHaveBeenCalledTimes(2));

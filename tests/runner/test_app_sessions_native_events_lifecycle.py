@@ -108,6 +108,8 @@ class _RecordingCodexAppServerClient:
         self.requests.append((method, params))
         if method == "model/list" and self.model_list_responses:
             return self.model_list_responses.pop(0)
+        if method == "thread/turns/list" and params["threadId"] == "thread_codex":
+            return {"result": {"data": [{"id": "turn_codex", "status": "interrupted"}]}}
         return {"result": {}}
 
     async def close(self) -> None:
@@ -2467,6 +2469,15 @@ async def test_events_codex_native_plan_mode_requires_loaded_bridge(
     assert "loaded Codex bridge" in resp.text
 
 
+def _isolate_codex_interrupt_bridge(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Keep session creation from launching a terminal or replacing the test bridge."""
+    monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "codex-bridge")
+    monkeypatch.setattr(
+        "omnigent.runner.native.orchestration._auto_create_codex_terminal",
+        AsyncMock(return_value=None),
+    )
+
+
 @pytest.mark.asyncio
 async def test_events_interrupt_on_codex_native_uses_turn_interrupt_without_marker(
     monkeypatch: pytest.MonkeyPatch,
@@ -2493,7 +2504,7 @@ async def test_events_interrupt_on_codex_native_uses_turn_interrupt_without_mark
     from omnigent.runner.app import _session_histories_ref
 
     conv_id = "83d1472d16e3e635c84ca44f29624fca"
-    monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "codex-bridge")
+    _isolate_codex_interrupt_bridge(monkeypatch, tmp_path)
     bridge_dir = codex_native_bridge.bridge_dir_for_bridge_id(conv_id)
     codex_native_bridge.write_bridge_state(
         bridge_dir,
@@ -2560,15 +2571,14 @@ async def test_events_interrupt_on_codex_native_uses_turn_interrupt_without_mark
 
         int_resp = await client.post(
             f"/v1/sessions/{conv_id}/events",
-            json={"type": "interrupt"},
+            json={"type": "interrupt", "response_id": "codex_turn_codex"},
         )
 
         captured_history = list(_session_histories_ref.get(conv_id, []))
         flagged = conv_id in app.state.interrupted_sessions
 
-    assert int_resp.status_code == 204, (
-        f"codex-native interrupt must return 204; got {int_resp.status_code}: {int_resp.text}"
-    )
+    assert int_resp.status_code == 200
+    assert int_resp.json()["interrupt_outcome"] == "interrupted"
 
     # 1) The runner reached Codex app-server's structured interrupt path. If
     # this is empty, the handler regressed to a terminal-only or no-op cancel.
@@ -2581,7 +2591,8 @@ async def test_events_interrupt_on_codex_native_uses_turn_interrupt_without_mark
                 "threadId": "thread_codex",
                 "turnId": "turn_codex",
             },
-        )
+        ),
+        ("thread/turns/list", {"threadId": "thread_codex", "limit": 1, "itemsView": "summary"}),
     ], (
         f"codex-native interrupt must call turn/interrupt with the active "
         f"thread/turn ids; got {fake_client.requests!r}."
@@ -2657,7 +2668,7 @@ async def test_events_stop_session_on_codex_native_uses_turn_interrupt_without_m
     from omnigent.runner.app import _session_histories_ref
 
     conv_id = "fa87fda193a47e99e6a2599e44032807"
-    monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "codex-bridge")
+    _isolate_codex_interrupt_bridge(monkeypatch, tmp_path)
     bridge_dir = codex_native_bridge.bridge_dir_for_bridge_id(conv_id)
     codex_native_bridge.write_bridge_state(
         bridge_dir,
@@ -2798,19 +2809,7 @@ async def test_events_stop_on_codex_native_cancels_mcp_startup_without_active_tu
     from omnigent.harnesses.codex_native import app_server as codex_native_app_server
 
     conv_id = f"36ea25fd09df4a2d85136100fbecd3e9{event_type}"
-    monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "codex-bridge")
-    # Abort the session-create auto-terminal path before it reaches
-    # ``clear_bridge_state`` — otherwise the seeded bridge state below is
-    # wiped on hosts where the codex CLI/provider config exist (in CI the
-    # auto-create aborts on its own before the clear).
-    from omnigent.runner import app as runner_app_module
-
-    async def _fail_launch_config(**kwargs: Any) -> None:
-        """Abort codex auto-create before it clears bridge state."""
-        del kwargs
-        raise RuntimeError("launch config disabled in test")
-
-    monkeypatch.setattr(runner_app_module, "_codex_native_launch_config", _fail_launch_config)
+    _isolate_codex_interrupt_bridge(monkeypatch, tmp_path)
     bridge_dir = codex_native_bridge.bridge_dir_for_bridge_id(conv_id)
     codex_native_bridge.write_bridge_state(
         bridge_dir,
@@ -2912,7 +2911,7 @@ async def test_events_stop_on_codex_native_cancels_mcp_startup_without_active_tu
 
 
 @pytest.mark.asyncio
-async def test_events_interrupt_on_codex_native_with_turn_and_mcp_stops_both(
+async def test_events_stop_session_on_codex_native_with_turn_and_mcp_stops_both(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -2929,17 +2928,7 @@ async def test_events_interrupt_on_codex_native_with_turn_and_mcp_stops_both(
     from omnigent.harnesses.codex_native import app_server as codex_native_app_server
 
     conv_id = "14fb6a0dde97fc0f7a58a84e1be2c538"
-    monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "codex-bridge")
-    # Keep the seeded bridge state alive through session create (see the
-    # sister startup-cancel test for why auto-create must abort early).
-    from omnigent.runner import app as runner_app_module
-
-    async def _fail_launch_config(**kwargs: Any) -> None:
-        """Abort codex auto-create before it clears bridge state."""
-        del kwargs
-        raise RuntimeError("launch config disabled in test")
-
-    monkeypatch.setattr(runner_app_module, "_codex_native_launch_config", _fail_launch_config)
+    _isolate_codex_interrupt_bridge(monkeypatch, tmp_path)
     bridge_dir = codex_native_bridge.bridge_dir_for_bridge_id(conv_id)
     codex_native_bridge.write_bridge_state(
         bridge_dir,
@@ -3006,7 +2995,7 @@ async def test_events_interrupt_on_codex_native_with_turn_and_mcp_stops_both(
 
         int_resp = await client.post(
             f"/v1/sessions/{conv_id}/events",
-            json={"type": "interrupt"},
+            json={"type": "stop_session"},
         )
 
     assert int_resp.status_code == 204, int_resp.text
@@ -3026,12 +3015,12 @@ async def test_events_interrupt_on_codex_native_with_turn_and_mcp_stops_both(
 
 
 @pytest.mark.asyncio
-async def test_events_interrupt_on_codex_native_without_turn_or_mcp_is_noop(
+async def test_events_interrupt_on_codex_native_without_turn_or_mcp_requires_target(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
     """
-    Stop with no active turn and no pending MCP startup stays a 204 no-op.
+    An unscoped interrupt with no pending startup requires an observed turn.
 
     An idle codex-native session must not send spurious ``turn/interrupt``
     requests to the app-server on every Stop press.
@@ -3039,17 +3028,7 @@ async def test_events_interrupt_on_codex_native_without_turn_or_mcp_is_noop(
     from omnigent.harnesses.codex_native import app_server as codex_native_app_server
 
     conv_id = "5cb0fd92163581dee07e5462a93d5021"
-    monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "codex-bridge")
-    # Keep the seeded bridge state alive through session create (see the
-    # sister startup-cancel test for why auto-create must abort early).
-    from omnigent.runner import app as runner_app_module
-
-    async def _fail_launch_config(**kwargs: Any) -> None:
-        """Abort codex auto-create before it clears bridge state."""
-        del kwargs
-        raise RuntimeError("launch config disabled in test")
-
-    monkeypatch.setattr(runner_app_module, "_codex_native_launch_config", _fail_launch_config)
+    _isolate_codex_interrupt_bridge(monkeypatch, tmp_path)
     bridge_dir = codex_native_bridge.bridge_dir_for_bridge_id(conv_id)
     codex_native_bridge.write_bridge_state(
         bridge_dir,
@@ -3106,7 +3085,7 @@ async def test_events_interrupt_on_codex_native_without_turn_or_mcp_is_noop(
             json={"type": "interrupt"},
         )
 
-    assert int_resp.status_code == 204, int_resp.text
+    assert int_resp.status_code == 409, int_resp.text
 
 
 class _StaleTurnCodexAppServerClient(_RecordingCodexAppServerClient):
@@ -3160,14 +3139,7 @@ def _build_codex_native_runner_for_stale_turn(
     from omnigent.harnesses.codex_native import app_server as codex_native_app_server
     from omnigent.runner import app as runner_app_module
 
-    monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "codex-bridge")
-
-    async def _fail_launch_config(**kwargs: Any) -> None:
-        """Abort codex auto-create before it clears bridge state."""
-        del kwargs
-        raise RuntimeError("launch config disabled in test")
-
-    monkeypatch.setattr(runner_app_module, "_codex_native_launch_config", _fail_launch_config)
+    _isolate_codex_interrupt_bridge(monkeypatch, tmp_path)
     if bridge_id is not None:
         # A fresh Codex CLI session bridges under a non-default id; make the
         # label lookup resolve to it so state and directory stay consistent.
@@ -3233,6 +3205,13 @@ async def test_scoped_codex_interrupt_uses_only_requested_parent_turn(
 
     async def request(method: str, params: dict[str, Any]) -> dict[str, Any]:
         native.requests.append((method, params))
+        if method == "turn/steer":
+            assert active[params["threadId"]] == params["expectedTurnId"]
+            return {"result": {"turnId": "target"}}
+        if method == "thread/turns/list":
+            assert params["threadId"] == "parent"
+            status = "inProgress" if "parent" in active else "interrupted"
+            return {"result": {"data": [{"id": "target", "status": status}]}}
         assert method == "turn/interrupt"
         assert active[params["threadId"]] == params["turnId"]
         del active[params["threadId"]]
@@ -3254,14 +3233,34 @@ async def test_scoped_codex_interrupt_uses_only_requested_parent_turn(
             json={"session_id": conv_id, "agent_id": "880b5afda28ad55ff74cbeb9b5fc67fb"},
         )
         assert created.status_code == 201
-        app.state.live_response_id[conv_id] = "proxy_response"
+        await native.request("turn/steer", {"threadId": "parent", "expectedTurnId": "target"})
+        app.state.live_response_id[conv_id] = "resp_steer"
+        for _ in range(2):
+            rejected = await client.post(
+                f"/v1/sessions/{conv_id}/events",
+                json={"type": "interrupt", "response_id": "resp_steer"},
+            )
+            assert rejected.status_code == 409
+        discovery = await client.get(
+            f"/v1/sessions/{conv_id}/codex/interrupt-status",
+            params={"response_id": "codex_native"},
+        )
+        assert discovery.json() == {"response_id": "codex_target", "interrupt_outcome": "active"}
+        assert active["parent"] == "target"
         codex_native_bridge.update_mcp_server_startup(directory, "tools", "starting")
         response = await client.post(
             f"/v1/sessions/{conv_id}/events",
             json={"type": "interrupt", "response_id": "codex_target"},
         )
-    assert response.status_code == 204
-    assert native.requests == [("turn/interrupt", {"threadId": "parent", "turnId": "target"})]
+    assert response.status_code == 200
+    assert response.json()["interrupt_outcome"] == "interrupted"
+    assert [method for method, _ in native.requests] == [
+        "turn/steer",
+        "thread/turns/list",
+        "turn/interrupt",
+        "thread/turns/list",
+    ]
+    assert native.requests[2][1] == {"threadId": "parent", "turnId": "target"}
     assert active == {"child-a": "turn-a", "child-b": "turn-b"}
     assert codex_native_bridge.read_mcp_startup(directory)["tools"]["status"] == "starting"
 
@@ -3273,13 +3272,13 @@ async def test_events_codex_native_stop_after_completed_turn_is_noop_not_503(
     tmp_path: Path,
     event_type: str,
 ) -> None:
-    """Stop/Interrupt on an already-ended Codex turn is a 204 no-op, not a 503.
+    """Reconcile a stale turn without claiming the interrupt stopped it.
 
     Codex finished the recorded turn but its completion was delayed or dropped,
     so the session still has it recorded as active and ``turn/interrupt`` is
     rejected with ``-32600 "no active turn to interrupt"``. The handler drops the
     stale turn, publishes a ``session.status: idle`` edge so the spinner clears,
-    and returns 204 instead of a 503 that leaves the session stuck running.
+    and reports the native outcome for an exact target.
     """
     from omnigent.harnesses.codex_native.app_server import CodexAppServerResponseError
 
@@ -3314,7 +3313,9 @@ async def test_events_codex_native_stop_after_completed_turn_is_noop_not_503(
 
         stop_resp = await client.post(
             f"/v1/sessions/{conv_id}/events",
-            json={"type": event_type},
+            json={"type": event_type, "response_id": "codex_turn_codex_ended"}
+            if event_type == "interrupt"
+            else {"type": event_type},
         )
 
         flagged = conv_id in app.state.interrupted_sessions
@@ -3330,11 +3331,10 @@ async def test_events_codex_native_stop_after_completed_turn_is_noop_not_503(
             if isinstance(item, dict):
                 queued_events.append(item)
 
-    # 1) An already-ended turn reconciles to 204, never a 503.
-    assert stop_resp.status_code == 204, (
-        f"codex-native {event_type} on an already-ended turn must be a 204 "
-        f"no-op; got {stop_resp.status_code}: {stop_resp.text}"
-    )
+    # 1) An already-ended turn reconciles successfully.
+    assert stop_resp.status_code == (200 if event_type == "interrupt" else 204)
+    if event_type == "interrupt":
+        assert stop_resp.json()["interrupt_outcome"] == "already_ended"
     # 2) The runner actually attempted the recorded-turn interrupt (so this is
     # the stale-turn reconcile path, not an idle no-op short-circuit).
     assert fake_client.requests == [
@@ -3357,6 +3357,7 @@ async def test_events_codex_native_stop_after_completed_turn_is_noop_not_503(
         f"stale-turn reconcile must publish exactly one session.status: idle; "
         f"got {len(status_idle)} in {queued_events!r}."
     )
+    assert status_idle[0]["response_id"] == "codex_turn_codex_ended"
     # 5) No interrupted marker is synthesized and the session is not flagged.
     assert not flagged
     marker_texts = [
@@ -3411,7 +3412,7 @@ async def test_events_codex_native_interrupt_genuine_app_server_error_still_503(
 
         stop_resp = await client.post(
             f"/v1/sessions/{conv_id}/events",
-            json={"type": "interrupt"},
+            json={"type": "interrupt", "response_id": "codex_turn_codex_live"},
         )
 
     assert stop_resp.status_code == 503, (
@@ -3480,7 +3481,7 @@ async def test_events_codex_native_stop_preserves_newer_turn_without_false_idle(
 
         stop_resp = await client.post(
             f"/v1/sessions/{conv_id}/events",
-            json={"type": "interrupt"},
+            json={"type": "interrupt", "response_id": "codex_turn_codex_old"},
         )
 
         turn_is_active = app.state.session_resource_registry.session_turn_is_active(conv_id)
@@ -3495,10 +3496,8 @@ async def test_events_codex_native_stop_preserves_newer_turn_without_false_idle(
             if isinstance(item, dict):
                 queued_events.append(item)
 
-    assert stop_resp.status_code == 204, (
-        f"a superseded-turn rejection must be a 204 no-op; "
-        f"got {stop_resp.status_code}: {stop_resp.text}"
-    )
+    assert stop_resp.status_code == 200
+    assert stop_resp.json()["interrupt_outcome"] == "superseded"
     # The newer turn id survives; the stale clear only matches the old id.
     state = codex_native_bridge.read_bridge_state(bridge_dir)
     assert state is not None and state.active_turn_id == "turn_codex_newer", (
@@ -3559,7 +3558,7 @@ async def test_events_codex_native_stop_superseded_turn_posts_no_idle_despite_st
 
         stop_resp = await client.post(
             f"/v1/sessions/{conv_id}/events",
-            json={"type": "interrupt"},
+            json={"type": "interrupt", "response_id": "codex_turn_codex_old"},
         )
 
         turn_is_active = app.state.session_resource_registry.session_turn_is_active(conv_id)
@@ -3574,10 +3573,8 @@ async def test_events_codex_native_stop_superseded_turn_posts_no_idle_despite_st
             if isinstance(item, dict):
                 queued_events.append(item)
 
-    assert stop_resp.status_code == 204, (
-        f"a superseded-turn rejection must be a 204 no-op; "
-        f"got {stop_resp.status_code}: {stop_resp.text}"
-    )
+    assert stop_resp.status_code == 200
+    assert stop_resp.json()["interrupt_outcome"] == "superseded"
     # The stale old id is left for the forwarder to supersede; the handler must
     # not clear it and claim idle while a newer turn is live.
     state = codex_native_bridge.read_bridge_state(bridge_dir)
@@ -3640,7 +3637,9 @@ async def test_events_codex_native_stop_clears_resolved_bridge_not_conv_default(
 
         stop_resp = await client.post(
             f"/v1/sessions/{conv_id}/events",
-            json={"type": event_type},
+            json={"type": event_type, "response_id": "codex_turn_codex_nondefault"}
+            if event_type == "interrupt"
+            else {"type": event_type},
         )
 
         turn_is_active = app.state.session_resource_registry.session_turn_is_active(conv_id)
@@ -3655,10 +3654,9 @@ async def test_events_codex_native_stop_clears_resolved_bridge_not_conv_default(
             if isinstance(item, dict):
                 queued_events.append(item)
 
-    assert stop_resp.status_code == 204, (
-        f"codex-native {event_type} on an already-ended turn must be a 204 "
-        f"no-op; got {stop_resp.status_code}: {stop_resp.text}"
-    )
+    assert stop_resp.status_code == (200 if event_type == "interrupt" else 204)
+    if event_type == "interrupt":
+        assert stop_resp.json()["interrupt_outcome"] == "already_ended"
     # The stale turn is cleared in the bridge the state was read from, proving
     # the directory was resolved together with the state and not separately.
     state = codex_native_bridge.read_bridge_state(bridge_dir)
@@ -3763,6 +3761,10 @@ async def test_events_interrupt_and_stop_on_pi_native_enqueue_bridge_interrupt(
 
     conv_id = uuid.uuid4().hex
     monkeypatch.setattr(pi_native_bridge, "_BRIDGE_ROOT", tmp_path / "pi-bridge")
+    monkeypatch.setattr(
+        "omnigent.runner.native.orchestration._auto_create_pi_terminal",
+        AsyncMock(return_value=None),
+    )
 
     pi_native_spec = _harness_spec("pi-native")
 
@@ -5298,8 +5300,18 @@ async def test_events_effort_change_on_native_session_types_slash_command(
     )
 
 
+def _isolate_kiro_interrupt_bridge(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Keep interrupt tests independent of the installed Kiro terminal and bridge."""
+    monkeypatch.setattr(kiro_native_bridge, "_BRIDGE_ROOT", tmp_path / "kiro-bridge")
+    monkeypatch.setattr(
+        "omnigent.runner.native.orchestration._auto_create_kiro_terminal",
+        AsyncMock(return_value=None),
+    )
+
+
 async def test_events_interrupt_on_kiro_native_routes_to_escape(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     """interrupt on a kiro-native session sends Escape via the kiro bridge.
 
@@ -5310,6 +5322,7 @@ async def test_events_interrupt_on_kiro_native_routes_to_escape(
     ``kiro_native_bridge.inject_interrupt`` with the snappy 1.0s timeout.
     """
 
+    _isolate_kiro_interrupt_bridge(monkeypatch, tmp_path)
     captured: list[Any] = []
     monkeypatch.setattr(
         kiro_native_bridge,
@@ -5409,6 +5422,7 @@ async def test_events_stop_session_on_kiro_native_kills_tmux_and_publishes_idle(
 
 async def test_events_interrupt_on_kiro_native_503_skips_idle_when_inject_fails(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     """interrupt returns 503 and publishes no idle when Escape can't reach tmux.
 
@@ -5426,6 +5440,7 @@ async def test_events_interrupt_on_kiro_native_503_skips_idle_when_inject_fails(
         del bridge_dir, timeout_s
         raise RuntimeError("tmux target is not advertised")
 
+    _isolate_kiro_interrupt_bridge(monkeypatch, tmp_path)
     monkeypatch.setattr(kiro_native_bridge, "inject_interrupt", _fake_inject)
 
     native_spec = _harness_spec("kiro-native")

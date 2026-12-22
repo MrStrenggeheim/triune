@@ -198,7 +198,7 @@ class NativeChildControls:
         if action in {"stop", "steer"} and (not isinstance(turn_id, str) or not turn_id):
             return JSONResponse(status_code=409, content={"detail": "active_turn_unknown"})
         expected = body.get("expected_turn_id")
-        if expected is not None and expected != turn_id:
+        if (action == "stop" or expected is not None) and expected != turn_id:
             return JSONResponse(status_code=409, content={"detail": "native_turn_changed"})
         if action == "stop":
             await client.request("turn/interrupt", {"threadId": thread_id, "turnId": turn_id})

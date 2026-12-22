@@ -90,7 +90,7 @@ async def test_browser_child_event_uses_native_parent_with_truthful_receipts(
             },
         }
         if action != "stop"
-        else {"type": "stop_session"}
+        else {"type": "stop_session", "data": {"response_id": "codex_child-turn"}}
     )
     async with _runner_client(runner) as runner_client:
         monkeypatch.setattr(sessions, "_get_runner_client", AsyncMock(return_value=runner_client))
@@ -106,6 +106,12 @@ async def test_browser_child_event_uses_native_parent_with_truthful_receipts(
         assert capability_response.json()["can_stop"] == (action in {"steer", "stop", "v2"})
         initialize.assert_not_awaited()
         stop_parent.assert_not_awaited()
+        if action == "stop":
+            assert [
+                call.args[1]
+                for call in native.request.await_args_list
+                if call.args[0] == "turn/interrupt"
+            ] == [{"threadId": "native-child", "turnId": "child-turn"}]
         assert not store.list_items(child.id).data
         if action in {"reply", "steer"}:
             pending = pending_inputs.snapshot_for(child.id)

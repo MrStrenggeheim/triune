@@ -821,3 +821,18 @@ Retry a send after a lost HTTP acknowledgement: its original receipt returns and
 Continue on a saved failed response; repeating the same acknowledged command must not create a second turn.
 An uncertain downstream outcome stays visible until reconciled.
 Interrupt a child while the parent continues and verify that a stale stop cannot cancel the next child turn.
+
+In a running Codex-native chat, steer the agent and wait for the steering message to arrive while the answer continues.
+Keep a follow-up queued.
+On desktop, type a draft and press Escape in the composer.
+On a phone, tap **Interrupt** with the composer empty and type a draft while waiting.
+Verify that the original turn stops and Interrupt leaves the draft and queue intact.
+An accepted request alone must leave the working indicator visible until the turn ends.
+If another answer starts, a late receipt or stale idle update must leave it running until it finishes or you interrupt it separately.
+
+Disconnect before the receipt arrives and check that the composer shows an unconfirmed outcome if it cannot establish the result.
+Reconnect and choose **Check active turn** to refresh without sending another interrupt.
+If the same turn is still running, choose **Retry Stop** to interrupt it.
+If the turn has ended, verify that the warning clears and the composer reflects current activity.
+
+See the [composer Interrupt decision](../.holz/records/composer-exact-turn-stop.json) and [desktop and phone receipt scenarios](../tests/browser_ui/chat/test_exact_turn_stop.py).

@@ -132,6 +132,7 @@ import {
   composerAttachmentKey,
   consumePendingInitialPrompt,
   holdsInitialDraft,
+  isCodexTurn,
   serverOwnsMessageQueue,
   isStaleTempConvId,
   isTempConvId,
@@ -2616,13 +2617,20 @@ function ComposerImpl(
   // from the composer's read-only model/effort label.
   const sessionHarness = useChatStore((s) => s.sessionHarness);
   const interruptPhase = useChatStore((s) => s.interruptRequest?.phase);
+  const needsNativeTurn = useChatStore(
+    (s) =>
+      s.sessionHarness === "codex-native" &&
+      s.sessionStatus === "running" &&
+      (s.activeResponse?.state !== "streaming" || !isCodexTurn(s.activeResponse.responseId)),
+  );
   const interruptUnavailable = useChatStore(
     (s) =>
       s.interruptRequest?.phase === "sending" ||
       Boolean(
         embedded?.subchat &&
         usesNativeSideChatFork(s.sessionHarness) &&
-        s.activeResponse?.state !== "streaming",
+        s.activeResponse?.state !== "streaming" &&
+        (s.sessionStatus !== "running" || s.activeResponse !== null),
       ),
   );
   const nativeTerminalSession = useChatStore((s) => s.isNativeTerminalSession);
@@ -2660,6 +2668,10 @@ function ComposerImpl(
   const reorderQueuedMessage = useChatStore((s) => s.reorderQueuedMessage);
   // No server session behind a temp id: the create window skips session queries.
   const composerSessionId = isTempConvId(conversationId) ? null : conversationId;
+  useEffect(() => {
+    if (needsNativeTurn && composerSessionId && !loadingConversation)
+      void useChatStore.getState().stop(composerSessionId, false, "discover");
+  }, [needsNativeTurn, composerSessionId, loadingConversation, useChatStore]);
   const { session: composerSession } = useSession(composerSessionId);
   // Drain the queue whenever idle with a waiting head — level-triggered so a
   // message queued right after the turn ended (or after an SSE reconnect that
@@ -4640,11 +4652,28 @@ function ComposerImpl(
               />
               {/* Inline slash-command feedback: errors and /help output */}
               {commandError !== null && <ComposerFeedbackRow>{commandError}</ComposerFeedbackRow>}
-              {interruptPhase === "unconfirmed" && (
+              {interruptPhase === "unconfirmed" && conversationId && (
                 <ComposerFeedbackRow tone="error">
-                  Interrupt could not be confirmed.{" "}
-                  <Button type="button" variant="link" size="sm" onClick={onStop}>
+                  {needsNativeTurn
+                    ? "Active turn unavailable."
+                    : "Interrupt could not be confirmed."}{" "}
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    onClick={() =>
+                      void useChatStore.getState().stop(conversationId, false, "check")
+                    }
+                  >
                     Check active turn
+                  </Button>
+                </ComposerFeedbackRow>
+              )}
+              {interruptPhase === "ready" && (
+                <ComposerFeedbackRow>
+                  Active turn found.{" "}
+                  <Button type="button" variant="link" size="sm" onClick={onStop}>
+                    Retry Stop
                   </Button>
                 </ComposerFeedbackRow>
               )}

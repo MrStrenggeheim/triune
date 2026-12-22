@@ -281,6 +281,31 @@ class _ScriptedRunnerClient:
         return _ScriptedStreamResponse(self._release, self._events)
 
 
+@pytest.mark.asyncio
+async def test_steer_preserves_native_stop_target(db_uri: str) -> None:
+    from omnigent.server.routes import sessions as sessions_module
+    from omnigent.server.routes._sessions.orchestration import _relay_runner_stream_once
+
+    store = SqlAlchemyConversationStore(db_uri)
+    session_id = store.create_conversation(harness_override="codex-native").id
+    release = asyncio.Event()
+    release.set()
+    events = [
+        {"type": "session.status", "status": "running", "response_id": "codex_original"},
+        {"type": "response.in_progress", "response": {"id": "resp_delivery"}},
+        {"type": "response.output_text.delta", "delta": "Steer"},
+        {"type": "response.completed", "response": {"id": "resp_delivery"}},
+        {"type": "session.status", "status": "idle", "response_id": "codex_previous"},
+    ]
+    try:
+        await _relay_runner_stream_once(session_id, _ScriptedRunnerClient(release, events), store)
+        assert sessions_module._session_active_response_cache[session_id] == "codex_original"
+        assert store.list_items(session_id).data[-1].response_id == "resp_delivery"
+    finally:
+        sessions_module._session_active_response_cache.pop(session_id, None)
+        sessions_module._session_status_cache.pop(session_id, None)
+
+
 @pytest.mark.parametrize("outcome", ["completed", "failed", "cancelled"])
 @pytest.mark.asyncio
 async def test_subagent_activity_waits_for_final_idle_after_buffered_turns(

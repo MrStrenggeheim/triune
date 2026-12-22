@@ -93,6 +93,7 @@ import {
   interrupt as interruptSession,
   openSessionStream,
   postEvent,
+  type PostEventResponse,
   type SessionItemsPage,
   updateSession,
   setCodexNextTurnPermissions,
@@ -779,7 +780,7 @@ export interface ConversationState {
   interruptRequest: {
     requestId: string;
     responseId: string | null;
-    phase: "sending" | "unconfirmed";
+    phase: "sending" | "unconfirmed" | "ready";
   } | null;
   /**
    * Response ids whose assistant bubbles should remain labelled cancelled.
@@ -1376,7 +1377,11 @@ export interface ChatActions {
     agentId: string,
     opts?: SendOptions,
   ) => Promise<void>;
-  stop: (conversationId?: string, requireObservedTurn?: boolean) => Promise<void>;
+  stop: (
+    conversationId?: string,
+    requireObservedTurn?: boolean,
+    readOnly?: "discover" | "check",
+  ) => Promise<void>;
   switchTo: (conversationId: string | null, options?: { observe?: boolean }) => Promise<void>;
   submitApproval: (
     elicitationId: string,
@@ -3879,19 +3884,22 @@ const createChatState = (get: () => ChatState): ChatState => ({
     }
   },
 
-  stop: async (targetId, requireObservedTurn = false) => {
+  stop: async (targetId, requireObservedTurn = false, readOnly) => {
     const target = actionTarget(get, targetId);
     const state = target.state;
     const sessionId = state.conversationId;
     if (!sessionId) return;
+    const prior = state.interruptRequest;
+    if (prior?.phase === "sending" || (readOnly === "check" && !prior)) return;
     const initialDraft = state.pendingUserMessages.find((p) => p.initialDraft)?.initialDraft;
-    if (initialDraft) {
+    if (initialDraft && !prior && !readOnly) {
       const draft = getSessionDraft(sessionId) ?? initialDraft;
       setSessionDraft(sessionId, draft);
       target.write({
-        pendingUserMessages: [],
-        status: "idle",
-        sendLatchedAt: null,
+        pendingUserMessages: state.pendingUserMessages.filter((message) => !message.initialDraft),
+        ...(state.activeResponse?.state === "streaming" || state.sessionStatus === "running"
+          ? {}
+          : { status: "idle", sendLatchedAt: null }),
         failedSendDraft: { ...draft, conversationId: sessionId },
       });
       // What was queued behind it must not go first; it waits for an explicit retry.
@@ -3916,72 +3924,94 @@ const createChatState = (get: () => ChatState): ChatState => ({
       reader().conversationId === sessionId;
     const responseId =
       state.activeResponse?.state === "streaming" ? state.activeResponse.responseId : null;
-    if (
-      (requireObservedTurn && !responseId && !state.interruptRequest) ||
-      state.interruptRequest?.phase === "sending"
-    )
-      return;
-    const prior = state.interruptRequest;
+    const codex = state.sessionHarness === "codex-native" || isCodexTurn(responseId);
+    const needsTarget = codex && !isCodexTurn(responseId);
+    const discovering = readOnly === "discover";
+    if (discovering && (!needsTarget || prior || state.sessionStatus !== "running")) return;
+    if (requireObservedTurn && !responseId && !prior && state.sessionStatus !== "running") return;
     const request = {
-      requestId: prior?.requestId ?? crypto.randomUUID(),
+      requestId: crypto.randomUUID(),
       responseId,
       phase: "sending" as const,
     };
-    write({ interruptRequest: request });
-    const stillPending = () => owns() && reader().interruptRequest === request;
-    const reconcile = async (ackLost: boolean) => {
-      if (!stillPending()) return;
-      const fresh = await getSessionSlim(sessionId, {
-        refreshState: true,
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (!stillPending()) return;
+    // Background discovery is silent and never locks out an explicit Stop.
+    if (!discovering) write({ interruptRequest: request });
+    const stillPending = () => {
+      if (!owns() || reader().interruptRequest !== (discovering ? null : request)) return false;
       const current = reader();
-      // A stream transition during the POST or the read owns the newer state.
       if (
-        current.activeResponse !== state.activeResponse ||
-        current.sessionStatus !== state.sessionStatus
+        current.activeResponse?.responseId !== state.activeResponse?.responseId ||
+        current.activeResponse?.state !== state.activeResponse?.state ||
+        current.sessionStatus !== state.sessionStatus ||
+        current.sendLatchedAt !== state.sendLatchedAt
       ) {
-        write({ interruptRequest: null });
-        return;
+        if (!discovering) write({ interruptRequest: null });
+        return false;
       }
-      const unresolved =
-        ackLost &&
-        !["idle", "failed", "waiting"].includes(fresh.status) &&
-        (!fresh.activeResponseId || fresh.activeResponseId === responseId);
+      return true;
+    };
+    // Never replay an ambiguous delivery. Only a rejected, exact native turn
+    // can be retried, once, after a fresh read confirms that same identity.
+    let retryConflict = false;
+    const dispatch = async (): Promise<PostEventResponse["interruptOutcome"]> => {
+      try {
+        const ack = await interruptSession(sessionId, responseId ?? undefined, request.requestId);
+        if (!ack?.interruptOutcome && stillPending()) write({ interruptRequest: null });
+        return ack?.interruptOutcome;
+      } catch (error) {
+        retryConflict = codex && error instanceof ApiError && error.status === 409;
+        return undefined;
+      }
+    };
+    const canDispatch = !readOnly && !needsTarget && (!prior || prior.responseId === responseId);
+    const outcome = canDispatch ? await dispatch() : undefined;
+    const signal = AbortSignal.timeout(8_000);
+    // Give accepted requests time to settle on the stream. Read-only checks
+    // after a lost receipt also cover a late idle edge or a transient outage.
+    /* oxlint-disable no-await-in-loop */
+    for (const delay of [outcome === "accepted" ? 300 : 0, 300, 700]) {
+      // Refresh server state on supersession even if the stream won the race.
+      // The response can only update the original, still-pending turn.
+      if (!(delay === 0 && outcome === "superseded" && owns()) && !stillPending()) return;
+      if (delay) await abortableDelay(delay, signal);
+      if (delay && !stillPending()) return;
+      if (signal.aborted) break;
+      let fresh: Session;
+      try {
+        fresh = await getSessionSlim(sessionId, { refreshState: true, signal });
+      } catch {
+        continue;
+      }
+      if (!stillPending()) return;
+      if (fresh.id !== sessionId || signal.aborted) continue;
+      const ended = ["idle", "failed", "waiting"].includes(fresh.status);
+      const active = fresh.activeResponseId;
+      if (!ended && (fresh.status !== "running" || !active || (codex && !isCodexTurn(active))))
+        continue;
+      if (discovering && ended) return;
+      if (!ended && active === responseId && !readOnly) {
+        if (retryConflict) {
+          await dispatch();
+          retryConflict = false;
+        }
+        continue;
+      }
+      const current = reader();
       write({
         ...reconnectStatusPatch(fresh, current, state.mcpStartupLaunch, state.todos),
         ...(current.turnRetry !== state.turnRetry && fresh.status === "running"
           ? { turnRetry: current.turnRetry }
           : {}),
-        interruptRequest: unresolved ? { ...request, phase: "unconfirmed" } : null,
+        interruptRequest:
+          !ended && !discovering && (needsTarget || (readOnly === "check" && active === responseId))
+            ? { ...request, responseId: active ?? null, phase: "ready" }
+            : null,
       });
-    };
-    try {
-      if (prior?.phase === "unconfirmed") {
-        await reconcile(false);
-        return;
-      }
-      let ack;
-      try {
-        ack = await interruptSession(sessionId, responseId ?? undefined, request.requestId);
-      } catch (error) {
-        if (!requireObservedTurn && responseId?.startsWith("codex_")) {
-          await reconcile(true);
-          return;
-        }
-        throw error;
-      }
-      if (
-        ack?.responseId === responseId &&
-        ack?.interruptOutcome &&
-        ack.interruptOutcome !== "accepted"
-      ) {
-        await reconcile(false);
-      } else if (stillPending()) write({ interruptRequest: null });
-    } catch {
-      if (stillPending()) write({ interruptRequest: { ...request, phase: "unconfirmed" } });
+      return;
     }
+    /* oxlint-enable no-await-in-loop */
+    if (!discovering && stillPending())
+      write({ interruptRequest: { ...request, phase: "unconfirmed" } });
   },
 
   switchTo: async (conversationId, { observe = true } = {}) => {
@@ -5104,6 +5134,17 @@ function entrySetter(entry: ConversationEntry): Setter {
         }),
       };
     }
+    if (
+      state.interruptRequest &&
+      patch.interruptRequest === undefined &&
+      ((patch.activeResponse !== undefined &&
+        (patch.activeResponse?.state !== "streaming" ||
+          patch.activeResponse.responseId !== state.interruptRequest.responseId)) ||
+        patch.sessionStatus === "idle" ||
+        patch.sessionStatus === "failed" ||
+        patch.sessionStatus === "waiting")
+    )
+      patch = { ...patch, interruptRequest: null };
     const conversationPatch: Record<string, unknown> = {};
     const appPatch: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(patch)) {
@@ -6265,7 +6306,8 @@ async function bindStream(
           : null;
       return {
         ...effectiveBindingPatch,
-        ...(!recheckingTurn || sameTurnState(stateBeforeFetch, state)
+        // Even a cold bind can receive a live turn while history is loading.
+        ...(sameTurnState(stateBeforeFetch, state)
           ? reconnectStatusPatch(session, state, launchBeforeFetch, stateBeforeFetch.todos)
           : {}),
         ...reconcileExactPendingInputs(
@@ -6540,6 +6582,20 @@ function launchSnapshotPatch(
     : { sandboxStatus, sandboxActionDismissed };
 }
 
+export function isCodexTurn(id: string | null | undefined): boolean {
+  return Boolean(id?.startsWith("codex_") && id !== "codex_" && id !== "codex_native");
+}
+
+// A steer creates a delivery response inside the native turn. Its wrapper
+// must not take over Stop or settle the turn when delivery completes.
+function isSteerWrapper(state: ChatState, id: string | null | undefined): boolean {
+  return Boolean(
+    id?.startsWith("resp_") &&
+    state.activeResponse?.state === "streaming" &&
+    isCodexTurn(state.activeResponse.responseId),
+  );
+}
+
 /**
  * Session-snapshot state every reconnect path recovers: `sessionStatus`,
  * token/context/cost counters, the MCP startup band, and — when the turn
@@ -6561,8 +6617,9 @@ function reconnectStatusPatch(
   launchBeforeFetch: ConversationState["mcpStartupLaunch"] | undefined,
   todosBeforeFetch: ConversationState["todos"],
 ): Partial<ChatState> {
+  const steerWrapper = isSteerWrapper(s, session.activeResponseId);
   if (s.conversationId !== null) {
-    if (session.status === "running" && session.activeResponseId) {
+    if (session.status === "running" && session.activeResponseId && !steerWrapper) {
       selectedQueueTurn(s.conversationId, session.activeResponseId);
     } else if (
       session.status === "idle" ||
@@ -6645,6 +6702,7 @@ function reconnectStatusPatch(
   } else if (
     session.status === "running" &&
     session.activeResponseId != null &&
+    !steerWrapper &&
     (s.activeResponse?.responseId !== session.activeResponseId || isStaleCompletedResponse(s))
   ) {
     // Mid-turn (re)connect: reopen the streaming lifecycle from the snapshot.
@@ -9774,6 +9832,10 @@ export async function pumpStreamEvents(
       if (isConversationDisposed(id)) return "switched";
 
       if (block.type === "response_start") {
+        if (isSteerWrapper(get(), block.responseId)) {
+          flush(block);
+          continue;
+        }
         if (!get().isNativeTerminalSession) selectedQueueTurn(id, block.responseId);
         // New response: force-flush whatever is buffered, then land the
         // marker + lifecycle in one commit. Reset the first-paint latch.
@@ -11431,6 +11493,7 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
       // sub-agent's status still refreshes its parent's rail).
       let staleTerminal = false;
       applyToNamedConversation(event.conversationId, (s) => {
+        if (event.status === "running" && isSteerWrapper(s, event.responseId)) return {};
         if (
           event.responseId !== undefined &&
           s.activeResponse?.state === "streaming" &&

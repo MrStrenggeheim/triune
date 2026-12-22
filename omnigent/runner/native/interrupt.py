@@ -51,6 +51,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from omnigent.harness_plugins import NativeCodingAgent
+    from omnigent.harnesses.codex_native.app_server import CodexAppServerClient
     from omnigent.harnesses.codex_native.bridge import CodexNativeBridgeState
 
 
@@ -278,14 +279,50 @@ _UNIFORM_STOP: dict[str, _UniformStop] = {
 }
 
 
+_CODEX_INTERRUPT_TIMEOUT_S = 4.0  # Leave room for the server's five-second tunnel budget.
+
+
 def _codex_turn_id(response_id: object) -> str | None:
     if (
         not isinstance(response_id, str)
         or not response_id.startswith("codex_")
         or response_id == "codex_native"
+        or any(char.isspace() or not char.isprintable() for char in response_id)
     ):
         return None
     return response_id.removeprefix("codex_") or None
+
+
+async def _codex_turn_status(
+    client: CodexAppServerClient, thread_id: str, target: str | None
+) -> JSONResponse | None:
+    """Only discovery may expose a different target, for a subsequent user gesture."""
+    reply = await client.request(
+        "thread/turns/list", {"threadId": thread_id, "limit": 1, "itemsView": "summary"}
+    )
+    result = reply.get("result")
+    turns = result.get("data") if isinstance(result, dict) else None
+    if not isinstance(turns, list) or len(turns) != 1 or not isinstance(turns[0], dict):
+        return None
+    turn_id, status = turns[0].get("id"), turns[0].get("status")
+    if not isinstance(turn_id, str) or not _codex_turn_id(f"codex_{turn_id}"):
+        return None
+    if status == "inProgress":
+        if target is None:
+            return JSONResponse({"response_id": f"codex_{turn_id}", "interrupt_outcome": "active"})
+        if target != turn_id:
+            return JSONResponse(
+                {"response_id": f"codex_{target}", "interrupt_outcome": "superseded"}
+            )
+    elif target == turn_id and status in ("interrupted", "completed", "failed"):
+        return JSONResponse(
+            {
+                "response_id": f"codex_{target}",
+                "interrupt_outcome": "interrupted" if status == "interrupted" else "already_ended",
+                "turn_status": status,
+            }
+        )
+    return None
 
 
 def native_agent_for_cancel(wrapper_label: str | None) -> NativeCodingAgent | None:
@@ -402,8 +439,8 @@ class NativeInterruptRunner:
     async def stop(self, harness_name: str | None, conv_id: str) -> Response | None:
         """Dispatch a stop_session to the harness's bridge.
 
-        codex/pi have no distinct stop — they route to their interrupt handler,
-        exactly as the original dispatch chain did.
+        Codex session teardown may interrupt the recorded turn and pending startup.
+        Pi uses its ordinary interrupt handler.
 
         :returns: A response when this harness has a stop handler, else ``None``
             so the caller falls through to the in-process turn cancel.
@@ -414,7 +451,9 @@ class NativeInterruptRunner:
         key = agent.key
         if key == "claude":
             return await self._claude_stop(conv_id)
-        if key in ("codex", "pi"):
+        if key == "codex":
+            return await self._codex_interrupt(conv_id, stop_session=True)
+        if key == "pi":
             return await self.interrupt(harness_name, conv_id)
         spec = _UNIFORM_STOP.get(key)
         if spec is None:
@@ -716,56 +755,61 @@ class NativeInterruptRunner:
         return Response(status_code=204)
 
     async def codex_interrupt_status(self, conv_id: str, response_id: object) -> Response:
-        """Read the parent thread after an ambiguous delivery without repeating the interrupt."""
+        """Discover an active native target or reconcile a specific lost acknowledgement."""
         from omnigent.harnesses.codex_native.app_server import client_for_transport
 
         target = _codex_turn_id(response_id)
-        if not target:
+        if not target and response_id != "codex_native":
             return Response(status_code=400)
-        state, _ = await self._codex_bridge_state_for_session(conv_id, action="interrupt status")
-        if state is None:
-            return Response(status_code=409)
-        client = client_for_transport(
-            state.socket_path, client_name="omnigent-codex-native-runner"
-        )
         try:
-            await client.connect()
-            reply = await client.request(
-                "thread/turns/list",
-                {"threadId": state.thread_id, "limit": 1, "itemsView": "summary"},
-            )
-            result = reply.get("result")
-            turns = result.get("data") if isinstance(result, dict) else None
-            if isinstance(turns, list) and len(turns) == 1:
-                turn = turns[0]
-                if target == turn["id"] and turn.get("status") in {
-                    "interrupted",
-                    "completed",
-                    "failed",
-                }:
-                    outcome = "interrupted" if turn["status"] == "interrupted" else "already_ended"
-                    return JSONResponse(
-                        {
-                            "response_id": response_id,
-                            "interrupt_outcome": outcome,
-                            "turn_status": turn["status"],
-                        }
-                    )
-                if target != turn["id"] and turn["id"] and turn.get("status") == "inProgress":
-                    return JSONResponse(
-                        {"response_id": response_id, "interrupt_outcome": "superseded"}
-                    )
+            async with asyncio.timeout(_CODEX_INTERRUPT_TIMEOUT_S):
+                state, _ = await self._codex_bridge_state_for_session(
+                    conv_id, action="interrupt status"
+                )
+                if state is None:
+                    return Response(status_code=503)
+                client = client_for_transport(
+                    state.socket_path, client_name="omnigent-codex-native-runner"
+                )
+                try:
+                    await client.connect()
+                    outcome = await _codex_turn_status(client, state.thread_id, target)
+                    if outcome is not None:
+                        return outcome
+                finally:
+                    with contextlib.suppress(Exception):
+                        async with asyncio.timeout(0.25):
+                            await client.close()
         except Exception:
             self._logger.warning(
                 "Codex interrupt status unavailable for %s", conv_id, exc_info=True
             )
-        finally:
-            with contextlib.suppress(Exception):
-                await client.close()
         return Response(status_code=503)
 
     async def _codex_interrupt(
-        self, conv_id: str, expected_response_id: str | None = None
+        self, conv_id: str, expected_response_id: str | None = None, *, stop_session: bool = False
+    ) -> Response:
+        if expected_response_id is not None and not _codex_turn_id(expected_response_id):
+            return JSONResponse(status_code=409, content={"error": "active_turn_changed"})
+        try:
+            async with asyncio.timeout(_CODEX_INTERRUPT_TIMEOUT_S):
+                return await self._send_codex_interrupt(
+                    conv_id, expected_response_id, stop_session
+                )
+        except Exception as exc:
+            self._logger.warning("Codex-native interrupt failed for %s", conv_id, exc_info=True)
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "error": "codex_native_interrupt_failed",
+                    "detail": self._client_safe_error_detail(
+                        exc, context="codex-native interrupt"
+                    ),
+                },
+            )
+
+    async def _send_codex_interrupt(
+        self, conv_id: str, expected_response_id: str | None, stop_session: bool
     ) -> Response:
         from omnigent.harnesses.codex_native.app_server import (
             CodexAppServerResponseError,
@@ -776,31 +820,29 @@ class NativeInterruptRunner:
         from omnigent.harnesses.codex_native.bridge import (
             cancel_pending_mcp_startup,
             clear_active_turn_id_if_matches,
+            read_bridge_state,
             read_mcp_startup,
         )
 
-        state, bridge_dir = await self._codex_bridge_state_for_session(conv_id, action="interrupt")
-        if expected_response_id is not None and (
-            state is None or not _codex_turn_id(expected_response_id)
-        ):
-            return JSONResponse(status_code=409, content={"error": "active_turn_changed"})
-        if state is None:
-            return Response(status_code=204)
-        # Codex checks the requested turn on this thread atomically.
-        turn_id = (
-            _codex_turn_id(expected_response_id)
-            if expected_response_id is not None
-            else state.active_turn_id
+        # A child can be reused while teardown waits for the bridge or the RPC.
+        work_id = (
+            self._subagent_work_id_for_session(conv_id)
+            if stop_session and self._subagent_work_id_for_session is not None
+            else None
         )
+        state, bridge_dir = await self._codex_bridge_state_for_session(conv_id, action="interrupt")
+        if state is None:
+            return Response(status_code=204 if stop_session else 503)
+        # A proxy response after a steer cannot authorize cancelling whichever turn
+        # happens to be live now. Only session teardown owns an unscoped turn.
+        turn_id = state.active_turn_id if stop_session else _codex_turn_id(expected_response_id)
+        if not stop_session and turn_id is None and state.active_turn_id:
+            return JSONResponse(status_code=409, content={"error": "active_turn_changed"})
         pending_mcp = (
             cancel_pending_mcp_startup(bridge_dir) if expected_response_id is None else []
         )
         if turn_id is None and not pending_mcp:
-            self._logger.info(
-                "Codex-native interrupt skipped for %s: no active turn or MCP startup.",
-                conv_id,
-            )
-            return Response(status_code=204)
+            return Response(status_code=204 if stop_session else 409)
         if pending_mcp:
             self._logger.info(
                 "Codex-native interrupt for %s cancels MCP startup: %s",
@@ -862,7 +904,12 @@ class NativeInterruptRunner:
                             # touch bridge state, and never raise (the clear is done).
                             try:
                                 self._publish_event(
-                                    conv_id, {"type": "session.status", "status": "idle"}
+                                    conv_id,
+                                    {
+                                        "type": "session.status",
+                                        "status": "idle",
+                                        "response_id": f"codex_{turn_id}",
+                                    },
                                 )
                                 self._resource_registry.note_external_session_status(
                                     conv_id, "idle"
@@ -874,7 +921,11 @@ class NativeInterruptRunner:
                                     exc_info=True,
                                 )
 
-                        cleared = clear_active_turn_id_if_matches(
+                        # The clear helper also fires on a missing file. A lost
+                        # or replaced bridge gives us no authority to post idle.
+                        cleared = read_bridge_state(
+                            bridge_dir
+                        ) == state and clear_active_turn_id_if_matches(
                             bridge_dir, turn_id, on_cleared=_publish_idle
                         )
                         self._logger.info(
@@ -898,36 +949,32 @@ class NativeInterruptRunner:
                             turn_id,
                             exc.message,
                         )
-                    # The targeted turn ended or was superseded, so skip the
-                    # deferred parent-wake cancel. A dropped sub-agent completion
-                    # can still leave its parent waiting; reconciled separately.
                     if expected_response_id is not None:
                         outcome = "already_ended" if is_no_active_turn_error(exc) else "superseded"
                         return JSONResponse(
                             {"interrupt_outcome": outcome, "response_id": expected_response_id}
                         )
                     return Response(status_code=204)
-        except Exception as exc:  # surface active-turn interrupt failures.
-            self._logger.warning(
-                "Codex-native turn/interrupt failed for session=%s thread=%s turn=%s",
-                conv_id,
-                state.thread_id,
-                turn_id,
-                exc_info=True,
-            )
-            return JSONResponse(
-                status_code=503,
-                content={
-                    "error": "codex_native_interrupt_failed",
-                    "detail": self._client_safe_error_detail(
-                        exc, context="codex-native interrupt"
-                    ),
-                },
-            )
+                if expected_response_id is not None:
+                    # An empty RPC acknowledgement does not establish how the turn ended.
+                    # Never send another interrupt while waiting for native persistence.
+                    for delay in (0, 0.05, 0.15, 0.3, 0.5):
+                        if delay:
+                            await asyncio.sleep(delay)
+                        outcome = await _codex_turn_status(codex_client, state.thread_id, turn_id)
+                        if outcome is not None:
+                            return outcome
+                    return Response(status_code=503)
         finally:
             with contextlib.suppress(Exception):
-                await codex_client.close()
-        self._defer_parent_wake_after_native_interrupt(conv_id)
+                async with asyncio.timeout(0.25):
+                    await codex_client.close()
+        if (
+            work_id is not None
+            and self._subagent_work_id_for_session is not None
+            and self._subagent_work_id_for_session(conv_id) == work_id
+        ):
+            self._defer_parent_wake_after_native_interrupt(conv_id)
         return Response(status_code=204)
 
     async def _opencode_interrupt(self, conv_id: str) -> Response | None:

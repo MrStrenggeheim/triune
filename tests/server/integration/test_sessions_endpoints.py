@@ -10953,17 +10953,20 @@ async def test_interrupt_codex_side_chat_targets_its_turn_on_parent_runner(
             503
             if case == "failure"
             else 409
-            if case in {"idle", "request_idle", "missing", "invalid"}
+            if case in {"idle", "request_idle", "missing", "invalid", "cache"}
             else 202
         )
         assert response.status_code == expected_status, response.text
         assert get_runner.await_args.args[0] == parent["id"]
-        payload = {"action": "stop"}
-        if "response_id" in data:
-            payload["expected_turn_id"] = data["response_id"].removeprefix("codex_")
-        assert forwarded == [
-            (f"/v1/sessions/{parent['id']}/native-children/{child_id}/control", payload)
-        ]
+        if case in {"request", "request_idle", "failure"}:
+            assert forwarded == [
+                (
+                    f"/v1/sessions/{parent['id']}/native-children/{child_id}/control",
+                    {"action": "stop", "expected_turn_id": "turn_side"},
+                )
+            ]
+        else:
+            assert forwarded == []
         assert parent["id"] not in _interrupt_fenced_sessions
         assert child_id not in _interrupt_fenced_sessions
         child = (await client.get(f"/v1/sessions/{child_id}")).json()
@@ -11030,19 +11033,164 @@ async def test_codex_side_chat_message_drives_parent_thread_without_child_init(
     ]
 
 
+@pytest.mark.parametrize(
+    ("observed", "race"),
+    [
+        ("resp_steer", None),
+        ("codex_native", None),
+        (None, None),
+        ("resp_steer", "runner"),
+        ("resp_steer", "successor"),
+        ("resp_steer", "idle"),
+        ("resp_steer", "offline"),
+        ("resp_steer", "waiting"),
+    ],
+)
+async def test_codex_stop_after_steer_needs_a_fresh_native_target(
+    client: httpx.AsyncClient,
+    db_uri: str,
+    monkeypatch: pytest.MonkeyPatch,
+    observed: str | None,
+    race: str | None,
+) -> None:
+    from omnigent.runtime import pending_inputs
+    from omnigent.server.routes import sessions
+
+    agent = await create_test_agent(
+        client, executor={"type": "omnigent", "config": {"harness": "codex-native"}}
+    )
+    sid = (await _create_session(client, agent["id"]))["id"]
+    url = f"/v1/sessions/{sid}"
+    store = SqlAlchemyConversationStore(db_uri)
+    store.replace_runner_id(sid, "runner")
+    sessions._session_status_cache[sid] = "waiting" if race == "waiting" else "running"
+    if observed:
+        sessions._session_active_response_cache[sid] = observed
+    queued = pending_inputs.record(sid, [{"type": "input_text", "text": "later"}])
+    calls = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        if request.url.path == f"{url}/events":
+            calls.append(json.loads(request.content))
+            return httpx.Response(204)
+        if request.url.path != f"{url}/codex/interrupt-status":
+            return httpx.Response(404)
+        calls.append(request.url.params["response_id"])
+        if race == "runner":
+            store.replace_runner_id(sid, "replacement")
+        elif race == "successor":
+            sessions._session_active_response_cache[sid] = "codex_successor"
+        elif race == "idle":
+            sessions._session_status_cache[sid] = "idle"
+            sessions._session_active_response_cache.pop(sid, None)
+        elif race == "offline":
+            raise httpx.ConnectError("offline")
+        return httpx.Response(
+            200, json={"response_id": "codex_original", "interrupt_outcome": "active"}
+        )
+
+    try:
+        async with _runtime_runner(reply) as runner:
+            _route_to_runner(monkeypatch, runner)
+            event = {"type": "interrupt", "data": {"response_id": observed} if observed else {}}
+            for _ in range(2):
+                assert (await client.post(f"{url}/events", json=event)).status_code == 409
+            slim = f"{url}?include_items=false"
+            await client.get(slim)
+            await client.get(f"{slim}&refresh_state=true&include_live_status=false")
+            assert calls == []
+            fresh = (await client.get(f"{slim}&refresh_state=true")).json()
+            assert calls == ["codex_native"]
+            if race == "waiting":
+                assert fresh["active_response_id"] == "codex_original"
+                assert sessions._session_status_cache[sid] == "waiting"
+                return
+            if race:
+                assert fresh.get("active_response_id") != "codex_original"
+                if race == "successor":
+                    assert fresh["active_response_id"] == "codex_successor"
+                if race == "idle":
+                    assert fresh["status"] == "idle"
+                return
+            assert fresh["active_response_id"] == "codex_original"
+            await client.get(f"{slim}&refresh_state=true")
+            event["data"] = {"response_id": "codex_original"}
+            headers = {"Idempotency-Key": "stop-original"}
+            for _ in range(2):
+                sent = await client.post(f"{url}/events", json=event, headers=headers)
+                assert sent.status_code == 202, sent.text
+            assert calls == [
+                "codex_native",
+                {"type": "interrupt", "response_id": "codex_original"},
+            ]
+            assert [item["pending_id"] for item in pending_inputs.snapshot_for(sid)] == [queued]
+    finally:
+        pending_inputs.resolve(sid, queued)
+        sessions._session_active_response_cache.pop(sid, None)
+        sessions._session_status_cache.pop(sid, None)
+        sessions._interrupt_fenced_sessions.discard(sid)
+
+
+@pytest.mark.parametrize("status", [202, 204])
+async def test_exact_codex_stop_with_cached_steer_only_acknowledges_dispatch(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    from omnigent.server.routes import sessions
+
+    agent = await create_test_agent(
+        client, executor={"type": "omnigent", "config": {"harness": "codex-native"}}
+    )
+    sid = (await _create_session(client, agent["id"]))["id"]
+    sessions._session_status_cache[sid] = "running"
+    sessions._session_active_response_cache[sid] = "resp_steer"
+    published = []
+    _capture_published(monkeypatch, published)
+    calls = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        calls.append(json.loads(request.content))
+        return httpx.Response(status)
+
+    try:
+        async with _runtime_runner(reply) as runner:
+            _route_to_runner(monkeypatch, runner)
+            sent = await client.post(
+                f"/v1/sessions/{sid}/events",
+                json={"type": "interrupt", "data": {"response_id": "codex_original"}},
+            )
+        assert sent.status_code == 202, sent.text
+        assert sent.json()["interrupt_outcome"] == "accepted"
+        assert calls == [{"type": "interrupt", "response_id": "codex_original"}]
+        assert sessions._session_status_cache[sid] == "running"
+        assert sid not in sessions._interrupt_fenced_sessions
+        assert not any(
+            e["type"] in ("session.status", "session.interrupted") for _, e in published
+        )
+    finally:
+        sessions._session_status_cache.pop(sid, None)
+        sessions._session_active_response_cache.pop(sid, None)
+        sessions._interrupt_fenced_sessions.discard(sid)
+
+
 @pytest.mark.parametrize("outcome", ["interrupted", "already_ended", "superseded", None])
+@pytest.mark.parametrize("lookup_conflict", [False, True])
 async def test_scoped_codex_interrupt_reconciles_lost_runner_ack(
-    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, outcome: str | None
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    outcome: str | None,
+    lookup_conflict: bool,
 ) -> None:
     from omnigent.server.routes.sessions import (
         _interrupt_fenced_sessions,
         _session_active_response_cache,
+        _session_status_cache,
     )
 
     agent = await create_test_agent(client)
     session_id = (await _create_session(client, agent["id"]))["id"]
     target = "codex_observed"
     _session_active_response_cache[session_id] = target
+    _session_status_cache[session_id] = "running"
     published = []
     _capture_published(monkeypatch, published)
     calls = []
@@ -11066,6 +11214,20 @@ async def test_scoped_codex_interrupt_reconciles_lost_runner_ack(
             url = f"/v1/sessions/{session_id}/events"
             event = {"type": "interrupt", "data": {"response_id": target}}
             headers = {"Idempotency-Key": "one-stop"}
+            if lookup_conflict:
+                # The steer changes the cache during lookup, before any runner POST.
+                async def steer_during_lookup(*args: Any, **kwargs: Any) -> httpx.AsyncClient:
+                    _session_active_response_cache[session_id] = "resp_steer"
+                    return runner
+
+                with monkeypatch.context() as scoped:
+                    scoped.setattr(
+                        "omnigent.server.routes.sessions._get_runner_client", steer_during_lookup
+                    )
+                    refused = await client.post(url, json=event, headers=headers)
+                assert refused.status_code == 409
+                assert calls == []
+                _session_active_response_cache[session_id] = target
             response = await client.post(url, json=event, headers=headers)
             replay = await client.post(url, json=event, headers=headers)
             assert replay.status_code == response.status_code
@@ -11080,7 +11242,12 @@ async def test_scoped_codex_interrupt_reconciles_lost_runner_ack(
         assert any(event["type"] == "session.interrupted" for _, event in published) == (
             outcome == "interrupted"
         )
+        assert session_id not in _interrupt_fenced_sessions
+        assert _session_status_cache[session_id] == (
+            "idle" if outcome in ("interrupted", "already_ended") else "running"
+        )
     finally:
+        _session_status_cache.pop(session_id, None)
         _session_active_response_cache.pop(session_id, None)
         _interrupt_fenced_sessions.discard(session_id)
 

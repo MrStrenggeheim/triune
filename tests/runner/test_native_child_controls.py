@@ -124,7 +124,19 @@ async def test_child_input_uses_recorded_version_when_native_capability_is_absen
 
 
 @pytest.mark.parametrize(
-    "case", ["reply", "steer", "stop", "changed", "unrelated", "mapping", "offline", "refusal"]
+    "case",
+    [
+        "reply",
+        "steer",
+        "stop",
+        "unscoped",
+        "stale",
+        "changed",
+        "unrelated",
+        "mapping",
+        "offline",
+        "refusal",
+    ],
 )
 async def test_mapped_http_controls_preserve_parent_and_report_acceptance(
     monkeypatch: pytest.MonkeyPatch,
@@ -186,11 +198,12 @@ async def test_mapped_http_controls_preserve_parent_and_report_acceptance(
                 path + "/control",
                 headers={"Authorization": "Bearer runner-token"},
                 json={
-                    "action": "stop" if case == "stop" else "message",
+                    "action": "stop" if case in {"stop", "unscoped", "stale"} else "message",
                     "content": [{"type": "input_text", "text": "  Keep indentation\n"}],
                     "preserve_text": case == "steer",
                     "stable_id": "c" * 32,
-                    **({"expected_turn_id": "old-turn"} if case == "changed" else {}),
+                    **({"expected_turn_id": "child-turn"} if case == "stop" else {}),
+                    **({"expected_turn_id": "old-turn"} if case in {"changed", "stale"} else {}),
                 },
             )
     assert response.status_code == {
@@ -198,6 +211,8 @@ async def test_mapped_http_controls_preserve_parent_and_report_acceptance(
         "offline": 409,
         "unrelated": 409,
         "changed": 409,
+        "unscoped": 409,
+        "stale": 409,
         "refusal": 409,
     }.get(case, 202), response.text
     writes = [

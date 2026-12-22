@@ -787,6 +787,11 @@ Contract" below.
     instead of served from AP-process memory. Browser reload/bind
     requests use this so a page refresh pierces stale capability
     caches after a server-side bug fix.
+    For a running Codex-native session, a slim refresh (`include_items=false`
+    with live status enabled) also asks the runner for a missing native turn ID.
+    A delivery ID such as `resp_…` or the placeholder `codex_native` cannot identify a turn.
+    Discovery sends no interrupt and updates `active_response_id` only if the
+    runner binding, running state and observed response ID still match.
 
 When runner liveness is wired (and not skipped via
 `include_liveness=false`), the snapshot includes:
@@ -1116,7 +1121,8 @@ Request body matches `SessionEventInput`:
 
   data (object, required)
     Type-specific payload. For `"message"`, `{role, content: [...]}`.
-    For `"interrupt"`, typically `{}`. The route also validates `data`
+    For a running Codex-native turn, send `{"response_id":"codex_<turn-id>"}`
+    with `"interrupt"`. Other sessions typically use `{}`. The route also validates `data`
     against the item-type's Pydantic data class for non-interrupt
     types (400 on schema mismatch).
 
@@ -1145,16 +1151,26 @@ dedupe; the first-party web client deliberately does NOT (it keeps a
 client temp id for React-key stability and relies on a stable key +
 FIFO matching), so adoption is optional, not required.
 
-**Interrupt is dual-path on purpose.** Posting `{"type": "interrupt"}`
-is exposed as an event for API uniformity, but it does NOT enter the
-queue — the route invokes the loop's `cancel_loop` directly so the
-interrupt can preempt items already queued in front of it. On every
-user-triggered cancel the server emits BOTH `response.incomplete`
-(reason `"user_interrupt"`, from the runtime) AND
-`session.interrupted` (from the route). Co-emitting the
-Responses-style event lets off-the-shelf parsers close cleanly while
-the session-scoped event carries the cancel intent for session-aware
-clients. On native-terminal sessions an `interrupt` the runner accepted
+**Codex-native Stop** targets the native turn observed by the caller.
+Steering a turn preserves its native ID while the delivery keeps its own response ID.
+If the native ID is missing, refresh the slim snapshot and require a new Stop gesture.
+The server rejects proxy and placeholder targets with 409 and never redirects Stop to a successor.
+Reuse the same `Idempotency-Key` for retries of one command.
+The 202 receipt echoes `response_id` and reports `interrupt_outcome` as
+`accepted` (dispatch only), `interrupted`, `already_ended` or `superseded`.
+After an ambiguous acknowledgement the server checks that exact turn without repeating the interrupt.
+An unreachable runner or inconclusive check returns 503 and does not imply idle.
+Turn-scoped Codex Stop preserves queued inputs.
+Older runners may only acknowledge dispatch with 202 or 204 and lack turn discovery.
+In that case clients must wait for the native lifecycle or a later verified status.
+
+**Interrupt bypasses the message queue.**
+The server forwards the command directly so it can preempt queued work.
+For runtime-managed loops, `response.incomplete` (reason `"user_interrupt"`) closes
+the response stream and `session.interrupted` carries the cancellation to session-aware clients.
+For Codex-native, the route emits `session.interrupted` only for a confirmed interruption
+that still matches the active turn on the same runner.
+On other native-terminal sessions an `interrupt` the runner accepted
 also settles the web messages still queued at that moment: they leave
 `pending_inputs`, and a later transcript mirror that jumps over one
 drains it without persisting a `native_prompt_not_recorded` error (an

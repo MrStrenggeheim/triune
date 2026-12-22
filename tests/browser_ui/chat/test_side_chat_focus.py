@@ -54,6 +54,7 @@ def test_new_subchat_focuses_its_loaded_draft_without_later_focus_stealing(
 
     page.goto(parent.url)
     parent_view = page.locator(f'[data-dock-view="conversation:{parent.session_id}"]')
+    expect(parent_view.get_by_text("Answer from Chat A", exact=True)).to_be_visible()
     parent_input = parent_view.get_by_role("textbox", name="Message the agent", exact=True)
     parent_draft = "Keep the main draft."
     parent_input.fill(parent_draft)

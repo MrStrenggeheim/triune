@@ -23,7 +23,7 @@ from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from functools import partial
 from types import EllipsisType
-from typing import Any, Literal, cast
+from typing import Any, Literal, TypeGuard, cast
 
 import httpx
 from fastapi import (
@@ -7520,6 +7520,15 @@ def _unavailable_routing_card(reason: str) -> tuple[str, dict[str, Any]]:
     return _UNAVAILABLE_ROUTED_MODEL, {"rationale": reason, "applied": False}
 
 
+def _is_codex_turn_response(value: object) -> TypeGuard[str]:
+    return (
+        isinstance(value, str)
+        and value.startswith("codex_")
+        and value not in ("codex_", "codex_native")
+        and all(char.isprintable() and not char.isspace() for char in value)
+    )
+
+
 def _native_pane_harness(
     conv: Conversation,
     *,
@@ -8655,6 +8664,13 @@ async def _forward_native_child_event(
     content = body.data.get("content")
     model_content = content
     is_message = body.type == "message"
+    response_id = body.data.get("response_id")
+    if (
+        not is_message
+        and _is_codex_native_subagent(conv)
+        and not _is_codex_turn_response(response_id)
+    ):
+        raise OmnigentError("native_turn_required", code=ErrorCode.CONFLICT)
     peer = startup_input.peer_item if startup_input else None
     if is_message and (
         body.data.get("role", "user") != "user"
@@ -8744,7 +8760,6 @@ async def _forward_native_child_event(
             payload.update(content=model_content, stable_id=stable_id)
             if peer is not None:
                 payload["preserve_text"] = True
-        response_id = body.data.get("response_id")
         if isinstance(response_id, str):
             payload["expected_turn_id"] = response_id.removeprefix("codex_")
         accepted = False
@@ -10284,6 +10299,14 @@ async def _relay_runner_stream_once(
                             # would deliver a premature, lock-out completion.
                             raw_blocked_on = event.get("blocked_on")
                             raw_response_id = event.get("response_id")
+                            # The next turn can start before a reconciled idle reaches the relay.
+                            if (
+                                status == "idle"
+                                and _is_codex_turn_response(raw_response_id)
+                                and _session_active_response_cache.get(session_id)
+                                != raw_response_id
+                            ):
+                                continue
                             # The runner finishing a turn the server had written
                             # off as a runner drop proves the drop was transient:
                             # honor the completion and clear the disconnect cause.
@@ -10391,8 +10414,12 @@ async def _relay_runner_stream_once(
                         _rid = resp_obj.get("id")
                         if isinstance(_rid, str) and _rid:
                             current_response_id = _rid
-                            # Keep the turn identity across transport retries until final status.
-                            _session_active_response_cache[session_id] = _rid
+                            # A steer has its own delivery ID. Keep it for persistence,
+                            # but only native status can replace a live Codex turn.
+                            if not _is_codex_turn_response(
+                                _session_active_response_cache.get(session_id)
+                            ):
+                                _session_active_response_cache[session_id] = _rid
                         _model = resp_obj.get("model")
                         failure_agent_name = _model if isinstance(_model, str) and _model else None
                         if isinstance(_model, str) and _model:
@@ -14582,6 +14609,44 @@ async def _run_runner_status_probe(
         _runner_status_probe_inflight.pop(session_id, None)
 
 
+async def _refresh_codex_turn(
+    runner: httpx.AsyncClient, conv: Conversation, store: ConversationStore
+) -> None:
+    """Recover a missed native start without translating a pending Stop to another turn."""
+    observed = _session_active_response_cache.get(conv.id)
+    if _is_codex_turn_response(observed) or (
+        _session_status_cache.get(conv.id, conv.live_status) not in _MID_TURN_STATUSES
+    ):
+        return
+    try:
+        async with asyncio.timeout(5):
+            reply = await runner.get(
+                f"/v1/sessions/{conv.id}/codex/interrupt-status",
+                params={"response_id": "codex_native"},
+                timeout=5.0,
+            )
+            if reply.status_code != 200:
+                return
+            data = reply.json()
+            if not isinstance(data, dict) or data.get("interrupt_outcome") != "active":
+                return
+            target = data.get("response_id")
+            if not _is_codex_turn_response(target) or target == observed:
+                return
+            latest = await asyncio.to_thread(store.get_conversation, conv.id)
+    except (httpx.HTTPError, ConnectionError, TimeoutError, ValueError):
+        _logger.warning("Codex turn discovery unavailable for %s", conv.id, exc_info=True)
+        return
+    if (
+        latest is not None
+        and latest.runner_id == conv.runner_id
+        and _session_active_response_cache.get(conv.id) == observed
+        and _session_status_cache.get(conv.id, latest.live_status) in _MID_TURN_STATUSES
+    ):
+        # Discovery supplies only an identity. Preserve any pending approval and its reason.
+        _session_active_response_cache[conv.id] = target
+
+
 async def _get_session_snapshot(
     conv_store: ConversationStore,
     session_id: str,
@@ -14901,6 +14966,17 @@ async def _get_session_snapshot(
         host_for_resume = await asyncio.to_thread(host_store.get_host, conv.host_id)
         if host_for_resume is not None:
             host_resumable = host_resume_supported(host_for_resume, sandbox_config)
+    if (
+        refresh_state
+        and not include_items
+        and include_live_status
+        and runner_client is not None
+        and status == "running"
+        and conv.kind == "default"
+        and harness == "codex-native"
+    ):
+        await _refresh_codex_turn(runner_client, conv, conv_store)
+        status = _session_status_from_cache(session_id, conv.live_status)
     response = _build_session_response(
         conv,
         items,

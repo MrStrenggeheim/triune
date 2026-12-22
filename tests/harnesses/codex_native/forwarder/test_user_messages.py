@@ -3,12 +3,103 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+from unittest.mock import AsyncMock
+
 import pytest
 
 from omnigent.harnesses.codex_native import forwarder as fwd
+from omnigent.harnesses.codex_native.bridge import (
+    CodexNativeBridgeState,
+    read_bridge_state,
+    write_bridge_state,
+)
 from tests.harnesses.codex_native.forwarder._support import (
     _RecordingClient,
 )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("drop_start", [False, True])
+async def test_steer_restores_native_status_once_per_live_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, drop_start: bool
+) -> None:
+    client = _RecordingClient()
+    state = fwd._CodexForwarderState()
+    write_bridge_state(
+        tmp_path,
+        CodexNativeBridgeState(
+            session_id="conv_x",
+            socket_path="ws://127.0.0.1:1234",
+            thread_id="thread",
+            codex_home=str(tmp_path / "home"),
+        ),
+    )
+    with monkeypatch.context() as patch:
+        if drop_start:
+            patch.setattr(fwd, "_post_session_event", AsyncMock(return_value=None))
+        await fwd._handle_turn_started(client, "conv_x", tmp_path, {"turn": {"id": "turn"}})
+    assert len(client.posts) == int(not drop_start)
+    client.posts.clear()
+
+    # The proxy delivery has finished. No second turn/started arrives.
+    for item_id in ("steer-1", "steer-2"):
+        assert state.expect_native_input_echo(
+            correlation_id=item_id, native_item_id=item_id, native_turn_id="turn"
+        )
+        for _ in range(2):
+            await fwd._handle_completed_item(
+                client,
+                "conv_x",
+                {
+                    "threadId": "thread",
+                    "turnId": "turn",
+                    "item": {"type": "userMessage", "id": item_id},
+                },
+                forwarder_state=state,
+                bridge_dir=tmp_path,
+            )
+    assert [body for _, body in client.posts] == [
+        {
+            "type": "external_session_status",
+            "data": {"status": "running", "response_id": "codex_turn"},
+        }
+    ] * 2
+    assert not state.pending_native_input_echoes
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["idle", "newer-turn", "other-thread", "other-session", "replay"])
+async def test_user_item_cannot_reopen_or_replace_active_turn(tmp_path: Path, case: str) -> None:
+    client = _RecordingClient()
+    bridge = CodexNativeBridgeState(
+        session_id="other" if case == "other-session" else "conv_x",
+        socket_path="ws://127.0.0.1:1234",
+        thread_id="other" if case == "other-thread" else "thread",
+        codex_home=str(tmp_path / "home"),
+        active_turn_id={"idle": None, "newer-turn": "new"}.get(case, "turn"),
+    )
+    write_bridge_state(tmp_path, bridge)
+    item = {"type": "userMessage", "id": "input", "content": [{"type": "text", "text": "hi"}]}
+    tracker = fwd._CodexElicitationTaskTracker()
+    try:
+        await fwd._handle_event(
+            client,
+            session_id="conv_x",
+            bridge_dir=tmp_path,
+            event={
+                "method": "item/completed",
+                "params": {"threadId": "thread", "turnId": "turn", "item": item},
+            },
+            usage_coalescer=fwd._SessionUsageCoalescer(client, "conv_x"),
+            elicitation_tracker=tracker,
+            forwarder_state=fwd._CodexForwarderState(),
+            replaying=case == "replay",
+        )
+    finally:
+        await tracker.close()
+    assert [body["type"] for _, body in client.posts] == ["external_conversation_item"]
+    assert read_bridge_state(tmp_path) == bridge
 
 
 @pytest.mark.parametrize(

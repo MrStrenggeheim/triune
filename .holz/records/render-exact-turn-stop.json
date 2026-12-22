@@ -1,0 +1,17 @@
+{
+  "id": "render-exact-turn-stop",
+  "type": "scenario",
+  "title": "Interrupt a running turn and reconcile delayed or lost receipts",
+  "body": "Press Escape with a draft on desktop or tap Interrupt on a phone and type while waiting.\nCheck the target and draft across accepted, ended, interrupted, superseded and lost receipts.\nCheck active turn must refresh without sending another interrupt.\nA successor stays active until a separate gesture targets it.",
+  "files": [
+    "web/src/pages/ChatPage.tsx",
+    "web/src/store/chatStore.ts",
+    "web/src/lib/sessionsApi.ts",
+    "tests/browser_ui/chat/test_exact_turn_stop.py"
+  ],
+  "command": [
+    "heavy-job", "--", ".venv/bin/python", "-m", "pytest", "-q", "--browser-ui-skip-build",
+    "tests/browser_ui/chat/test_exact_turn_stop.py"
+  ],
+  "links": ["composer-interrupt", "composer-exact-turn-stop"]
+}

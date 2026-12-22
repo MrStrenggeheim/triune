@@ -586,11 +586,11 @@ async def test_codex_and_pi_stop_route_to_interrupt(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8542299de66378"
 )
-async def test_codex_interrupt_noop_when_no_bridge_state() -> None:
-    """codex interrupt returns 204 when there is no live bridge state."""
+async def test_codex_interrupt_unavailable_when_no_bridge_state() -> None:
+    """A missing bridge cannot confirm cancellation."""
     runner, _ = _make_runner()  # default codex_bridge_state returns None
     resp = await runner.interrupt("codex-native", "conv_cx")
-    assert isinstance(resp, Response) and resp.status_code == 204
+    assert isinstance(resp, Response) and resp.status_code == 503
 
 
 @pytest.mark.parametrize(
@@ -637,14 +637,15 @@ async def test_codex_interrupt_status_only_reads_parent_thread(
 
 
 @pytest.mark.parametrize(
-    ("reason", "outcome"),
+    ("reason", "outcome", "bridge_lost"),
     [
-        ("no active turn to interrupt", "already_ended"),
-        ("expected active turn id target but found newer", "superseded"),
+        ("no active turn to interrupt", "already_ended", False),
+        ("no active turn to interrupt", "already_ended", True),
+        ("expected active turn id target but found newer", "superseded", False),
     ],
 )
 async def test_scoped_interrupt_returns_native_stale_outcome(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, reason: str, outcome: str
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, reason: str, outcome: str, bridge_lost: bool
 ) -> None:
     from unittest.mock import AsyncMock
 
@@ -655,16 +656,20 @@ async def test_scoped_interrupt_returns_native_stale_outcome(
         thread_id="parent",
         socket_path="unused",
         codex_home="unused",
-        active_turn_id="newer",
+        active_turn_id="target" if bridge_lost else "newer",
     )
     bridge.write_bridge_state(tmp_path, state)
     runner, captured = _make_runner(
         codex_bridge_state_for_session=AsyncMock(return_value=(state, tmp_path))
     )
     native = AsyncMock()
-    native.request.side_effect = app_server.CodexAppServerResponseError(
-        {"code": -32600, "message": reason}
-    )
+
+    async def reject(method: str, params: dict[str, str]) -> None:
+        if bridge_lost:
+            bridge.clear_bridge_state(tmp_path)
+        raise app_server.CodexAppServerResponseError({"code": -32600, "message": reason})
+
+    native.request.side_effect = reject
     monkeypatch.setattr(app_server, "client_for_transport", lambda *args, **kwargs: native)
     response = await runner.interrupt(
         "codex-native", "session", expected_response_id="codex_target"
@@ -676,7 +681,76 @@ async def test_scoped_interrupt_returns_native_stale_outcome(
     native.request.assert_awaited_once_with(
         "turn/interrupt", {"threadId": "parent", "turnId": "target"}
     )
-    assert bridge.read_bridge_state(tmp_path) == state
+    assert bridge.read_bridge_state(tmp_path) == (None if bridge_lost else state)
+    assert captured["published"] == captured["wakes"] == []
+
+
+@pytest.mark.parametrize(
+    ("native_id", "status", "outcome"),
+    [
+        ("target", "interrupted", "interrupted"),
+        ("target", "completed", "already_ended"),
+        ("successor", "inProgress", "superseded"),
+        ("target", "inProgress", None),
+    ],
+)
+async def test_codex_interrupt_waits_for_exact_native_outcome(
+    monkeypatch: pytest.MonkeyPatch, native_id: str, status: str, outcome: str | None
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from omnigent.harnesses.codex_native import app_server
+
+    state = SimpleNamespace(thread_id="parent", socket_path="unused", active_turn_id=None)
+    runner, captured = _make_runner(
+        codex_bridge_state_for_session=AsyncMock(return_value=(state, Path("unused")))
+    )
+    native = AsyncMock()
+    native.request.side_effect = [
+        {"result": {}},
+        {"result": {"data": [{"id": "target", "status": "inProgress"}]}},
+        *[{"result": {"data": [{"id": native_id, "status": status}]}}] * 4,
+    ]
+    monkeypatch.setattr(app_server, "client_for_transport", lambda *args, **kwargs: native)
+    response = await runner.interrupt(
+        "codex-native", "session", expected_response_id="codex_target"
+    )
+    assert response is not None
+    if outcome is None:
+        assert response.status_code == 503
+    else:
+        assert json.loads(bytes(response.body))["interrupt_outcome"] == outcome
+    methods = [call.args[0] for call in native.request.await_args_list]
+    assert methods == ["turn/interrupt"] + ["thread/turns/list"] * (2 if outcome else 5)
+    assert captured["published"] == captured["wakes"] == []
+    assert runner.take_pending_interrupt("session") == (False, None)
+    native.close.assert_awaited_once()
+
+
+async def test_codex_interrupt_timeout_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from omnigent.harnesses.codex_native import app_server
+    from omnigent.runner.native import interrupt
+
+    state = SimpleNamespace(thread_id="parent", socket_path="unused", active_turn_id="newer")
+    runner, captured = _make_runner(
+        codex_bridge_state_for_session=AsyncMock(return_value=(state, Path("unused")))
+    )
+    native = AsyncMock()
+    native.connect.side_effect = asyncio.Event().wait
+    monkeypatch.setattr(app_server, "client_for_transport", lambda *args, **kwargs: native)
+    monkeypatch.setattr(interrupt, "_CODEX_INTERRUPT_TIMEOUT_S", 0.02)
+    for target in (None, "resp_steer", "codex_native", "codex_", "codex_ "):
+        response = await runner.interrupt("codex-native", "session", target)
+        assert response is not None and response.status_code == 409
+    native.connect.assert_not_awaited()
+    async with asyncio.timeout(1):
+        response = await runner.interrupt("codex-native", "session", "codex_target")
+    assert response is not None and response.status_code == 503
+    native.request.assert_not_awaited()
+    native.close.assert_awaited_once()
     assert captured["published"] == captured["wakes"] == []
 
 
@@ -686,7 +760,7 @@ async def test_codex_interrupt_with_old_turn_requires_matching_bridge_state() ->
         "codex-native", "conversation", expected_response_id="codex_old"
     )
     assert response is not None
-    assert response.status_code == 409
+    assert response.status_code == 503
 
 
 @pytest.mark.asyncio

@@ -1,0 +1,27 @@
+{
+  "id": "composer-exact-turn-stop",
+  "type": "decision",
+  "title": "Composer Interrupt targets the same native turn after steering",
+  "status": "authorized",
+  "action": "adopt",
+  "createdAt": "2026-12-22",
+  "source": "Owner direction on 2026-12-22 at 425ddd079: “stopping an agent has to always work”.",
+  "scope": "Desktop and phone composer Interrupt and its Escape shortcut during a running Codex-native turn in the selected chat, including after steering.",
+  "aliases": ["composer Interrupt", "exact turn stop", "stop after steering", "Retry Stop"],
+  "body": "Target the native turn observed when the user asks to stop.\nSteering delivers another input without changing the native turn ID or ending the turn.\nPreserve the unsent draft and queued inputs.\nAn accepted request confirms dispatch only.\nClear the working indicator only when a live event or current session check confirms work has ended.\nIf the turn already ended, clear the warning without crediting Interrupt for the result.\nIf another turn starts, keep it working and independently interruptible despite late receipts or stale idle snapshots.\nWhen the target or outcome is unknown, show the uncertainty and offer Check active turn.\nChecking is read-only. Require a deliberate stop after discovery or an inconclusive delivery.",
+  "exceptions": [
+    "Offline or unreachable runners can leave the outcome unknown. Never report success from a timeout or replay an ambiguous interrupt.",
+    "Session menu Stop session, resource controls and other chats remain outside this decision."
+  ],
+  "files": [
+    "feature-map/sessions.md",
+    "web/src/pages/ChatPage.tsx",
+    "web/src/store/chatStore.ts",
+    "web/src/lib/sessionsApi.ts",
+    "web/src/workbench/ScopedChatStore.tsx",
+    "omnigent/harnesses/codex_native/forwarder.py",
+    "omnigent/runner/native/interrupt.py"
+  ],
+  "links": ["composer-interrupt", "triune-queue-attention-shelves", "render-exact-turn-stop"],
+  "check": { "kind": "scenario", "id": "render-exact-turn-stop" }
+}

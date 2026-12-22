@@ -2,9 +2,9 @@
 """Verify follow-up delivery when the transcript and live status diverge."""
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, Route, expect
 
-from tests.browser_ui.chat.session_contract import ChatSessionContract, message_item
+from tests.browser_ui.chat.session_contract import ChatSessionContract, list_payload, message_item
 
 
 @pytest.mark.parametrize("edge", ["normal", "lost-idle", "lost-both", "late-running", "busy"])
@@ -12,9 +12,17 @@ def test_final_answer_follow_up(
     page: Page, chat_session_contract: ChatSessionContract, edge: str
 ) -> None:
     chat = chat_session_contract
-    page.goto(chat.url)
+    # Let the live running edge arrive before the idle bootstrap finishes.
+    held: list[Route] = []
+    items = f"{chat.base_url}/v1/sessions/{chat.session_id}/items*"
+    page.route(items, lambda route: held.append(route), times=1)
+    with page.expect_request(items):
+        page.goto(chat.url)
     chat.wait_for_stream()
     chat.emit_busy()
+    expect(page.get_by_role("img", name="Session running").first).to_be_visible(timeout=15_000)
+    held.pop().fulfill(json=list_payload([]))
+    expect(page.get_by_label("Message the agent", exact=True)).to_be_visible(timeout=15_000)
     interrupt = page.get_by_role("button", name="Interrupt", exact=True)
     expect(interrupt).to_be_visible()
     answer = {

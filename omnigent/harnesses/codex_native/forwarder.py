@@ -3310,6 +3310,7 @@ async def _replay_resume_response(
                     elicitation_tracker=elicitation_tracker,
                     expected_thread_id=thread_id,
                     forwarder_state=forwarder_state,
+                    replaying=True,
                 )
     await _post_resume_terminal_status(
         client,
@@ -3448,6 +3449,7 @@ async def _handle_event(
     expected_thread_id: str | None = None,
     codex_client: CodexAppServerClient | None = None,
     forwarder_state: _CodexForwarderState | None = None,
+    replaying: bool = False,
 ) -> None:
     """
     Forward one Codex app-server notification.
@@ -3468,6 +3470,7 @@ async def _handle_event(
         JSON-RPC response.
     :param forwarder_state: Optional mutable state for Plan-mode prompt
         synthesis and thread setting tracking.
+    :param replaying: Whether this item comes from thread history.
     :returns: None.
     """
     method = event.get("method")
@@ -3778,6 +3781,10 @@ async def _handle_event(
             in {_CODEX_COLLAB_AGENT_ITEM_TYPE, _CODEX_SUBAGENT_ACTIVITY_ITEM_TYPE}
             else event_state
         )
+        # A resumed user item can belong to a turn whose terminal edge
+        # has yet to clear the bridge. Only live input confirms activity.
+        if replaying and isinstance(item, dict) and item.get("type") == "userMessage":
+            event_bridge_dir = None
         await _handle_completed_event(
             client,
             session_id=route_session_id,
@@ -6127,6 +6134,22 @@ async def _handle_completed_item_inner(
     if source_id is None:
         return
     if item_type == "userMessage":
+        # A steer has its own proxy response but no new turn/started.
+        # Restore the native interrupt target even if the start post was
+        # lost or the composer already persisted this input.
+        if bridge_dir is not None and turn_id:
+            bridge = read_bridge_state(bridge_dir)
+            if (
+                bridge is not None
+                and bridge.session_id == session_id
+                and bridge.thread_id == _thread_id_from_params(params)
+                and bridge.active_turn_id == turn_id
+            ):
+                await _post_turn_status_edge(
+                    client,
+                    session_id,
+                    _CodexTurnStatusEdge(status="running", turn_id=turn_id, source="userMessage"),
+                )
         if forwarder_state is not None and forwarder_state.consume_native_input_echo(params, item):
             if turn_id:
                 forwarder_state.note_user_message_posted(turn_id)
