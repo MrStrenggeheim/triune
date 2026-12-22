@@ -704,6 +704,80 @@ def _chat_theme_paint(page: Page, url: str, capture: Path | None = None) -> dict
 
 
 @pytest.mark.parametrize(
+    ("mode", "background"),
+    [("light", "#ffffff"), ("light", "#fff6e6"), ("dark", "#18181b")],
+    ids=["light", "light-custom-background", "dark"],
+)
+def test_custom_theme_inbox_and_selection_surfaces(
+    page: Page,
+    chat_session_contract: ChatSessionContract,
+    output_path: str,
+    mode: Literal["light", "dark"],
+    background: str,
+) -> None:
+    """Inbox and selection surfaces follow Background while the app bar retains its tint."""
+    chat = chat_session_contract
+    page.emulate_media(color_scheme=mode, reduced_motion="reduce")
+    theme = {"basePalette": "violet", "accent": "#68518b", "tint": "#68518b", "contrast": 50}
+    theme["darkBackground" if mode == "dark" else "background"] = background
+    page.add_init_script(f"""
+        localStorage.setItem('omnigent:ui-theme-palette', '"custom"');
+        localStorage.setItem('omnigent:custom-theme', JSON.stringify({json.dumps(theme)}));
+    """)
+    chat.contract.json(f"/v1/sessions/{chat.session_id}/comments", [])
+    chat.contract.json(
+        "/v1/context-references/chats", {"data": [], "has_more": False, "next_cursor": None}
+    )
+    chat.update_session(
+        status="awaiting_input",
+        pending_elicitations_count=1,
+        pending_elicitations=[
+            {
+                "elicitation_id": "branch",
+                "params": {
+                    "mode": "form",
+                    "message": "Choose branch",
+                    "requestedSchema": {
+                        "type": "object",
+                        "properties": {"branch": {"type": "string"}},
+                    },
+                },
+            }
+        ],
+    )
+
+    def capture(surface: Locator, name: str) -> list[int]:
+        expect(surface).to_be_visible()
+        surface.screenshot(path=Path(output_path) / f"{name}.png", animations="disabled")
+        return _surface_paint(surface)["fill"]
+
+    page.goto(chat.base_url + "/inbox")
+    card = capture(page.get_by_test_id("inbox-item"), "inbox")
+    chat.update_session(status="idle", pending_elicitations_count=0, pending_elicitations=[])
+    chat.set_items(
+        [message_item("answer", "assistant", "Use the main branch.", response_id="turn")]
+    )
+    page.goto(chat.url)
+    answer = page.get_by_text("Use the main branch.", exact=True)
+    answer.evaluate("el => window.getSelection().selectAllChildren(el)")
+    menu = page.get_by_role("menu", name="Selected text")
+    for action in ("Reply", "Ask subchat…", "Send to…"):
+        expect(menu.get_by_role("menuitem", name=action)).to_be_visible()
+    toolbar = capture(menu, "selection")
+    menu.get_by_role("menuitem", name="Send to…").click()
+    picker = capture(page.get_by_role("dialog", name="Send to"), "send-to")
+
+    expected = [*bytes.fromhex(background[1:]), 255]
+    canvas = page.get_by_role("tabpanel").filter(has=answer)
+    assert _surface_paint(canvas)["fill"] == expected
+    assert _surface_paint(page.locator(".workbench-app-bar"))["fill"] == (
+        [46, 40, 58, 255] if mode == "dark" else [213, 206, 223, 255]
+    )
+    for surface, fill in (("Inbox", card), ("Selected text", toolbar), ("Send to", picker)):
+        assert fill == expected, surface
+
+
+@pytest.mark.parametrize(
     ("width", "mode", "background", "canvas"),
     [
         (1280, "light", "#fff6e6", [255, 246, 230, 255]),

@@ -1,0 +1,14 @@
+{
+  "id": "text-selection-menu",
+  "type": "component",
+  "title": "Shared TextSelectionMenu toolbar and Send to picker",
+  "role": "Act on selected text in a chat or file viewer",
+  "file": "web/src/components/chat/TextSelectionMenu.tsx",
+  "selector": "[data-text-selection-menu]",
+  "files": [
+    "web/src/components/chat/SelectionPopup.tsx",
+    "web/src/shell/FileSelectionMenu.tsx",
+    "web/src/components/chat/QuoteDestinationMenu.tsx"
+  ],
+  "links": ["inbox-and-selection-background"]
+}

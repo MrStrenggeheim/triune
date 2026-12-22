@@ -1,0 +1,31 @@
+{
+  "id": "inbox-and-selection-background",
+  "type": "decision",
+  "title": "Use --background for Inbox cards, the selected-text toolbar and Send to picker",
+  "status": "active",
+  "action": "adopt",
+  "createdAt": "2026-12-22",
+  "source": "Owner direction on 2026-12-22 against preview 852e91728.",
+  "scope": "Collapsed and expanded InboxCard requests, comments and unread updates, the TextSelectionMenu toolbar in chats and file viewers, and the Send to destination picker that shares textSelectionMenuClassName. Applies on desktop and phone in light and dark modes, including Custom.",
+  "body": "Use the resolved --background for all three container fills. Changing Tint alone leaves these fills unchanged.",
+  "exceptions": [
+    "Keep existing Tint behavior elsewhere, including other cards and popovers. Preserve theme controls, saved settings and the global --card and --popover tokens."
+  ],
+  "files": [
+    "web/src/pages/InboxPage.tsx",
+    "web/src/components/chat/TextSelectionMenu.tsx",
+    "web/src/components/chat/QuoteDestinationMenu.tsx"
+  ],
+  "links": [
+    "inbox-card",
+    "text-selection-menu",
+    "external-inbox-card",
+    "appearance-custom-theme-roles",
+    "triune-surface-tokens",
+    "render-inbox-and-selection-background"
+  ],
+  "check": {
+    "kind": "scenario",
+    "id": "render-inbox-and-selection-background"
+  }
+}

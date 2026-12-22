@@ -717,7 +717,10 @@ function InboxCard({
       data-inbox-key={entryKey}
       data-kind={dataKind}
       data-expanded={expanded}
-      className={cn("min-w-0 rounded-xl border border-border bg-card", expanded && "shadow-card")}
+      className={cn(
+        "min-w-0 rounded-xl border border-border bg-background",
+        expanded && "shadow-card",
+      )}
     >
       <header className="relative flex items-center gap-1 px-2 py-1 min-[541px]:gap-2 min-[541px]:px-2.5 min-[541px]:py-2">
         <span className="shrink-0">{tile}</span>

@@ -9,6 +9,7 @@
   "files": [
     "web/src/pages/InboxPage.tsx"
   ],
+  "links": ["inbox-card", "inbox-and-selection-background"],
   "exceptions": [
     "Omit unread dot, separate checkmark action and repeated question heading.",
     "This approval covers the Inbox card, with broader Inbox consolidation deferred."

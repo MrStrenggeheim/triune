@@ -159,6 +159,11 @@ shared repro instance. For the linked browser/native recipes, follow their
 - In Theme settings, change Accent, Tint and Background separately and inspect the active controls, passive chrome and canvas in a chat. Repeat in Light and Dark, reload to check the saved colors, and choose a stock preset to check its original palette.
 - Move Contrast from 50 to both ends of its range and check that text remains readable while surface separation, borders and existing shadows change with fixed geometry.
 - Run the [Custom theme browser scenario](../.holz/records/render-appearance-custom-theme-roles.json) against the freshly built SPA.
+- Check the [Inbox and selection background decision](../.holz/records/inbox-and-selection-background.json) on desktop and phone in Light and Dark.
+  Expand and collapse an Inbox card, select text in a file viewer, then select a chat reply and open **Send to…**.
+  Change only Custom Tint and repeat.
+  The application bar should change color while the cards, toolbar and destination picker keep their fills.
+  Run the [focused browser scenario](../.holz/records/render-inbox-and-selection-background.json) against the freshly built SPA.
 - Browser theme-color follows resolved application-bar paint: `web/src/components/theme/ThemeProvider.test.tsx`; browser/native chrome appearance requires separate device acceptance.
 
 **Local defaults and launch (own environment):**

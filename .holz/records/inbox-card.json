@@ -1,0 +1,9 @@
+{
+  "id": "inbox-card",
+  "type": "component",
+  "title": "Shared InboxCard",
+  "role": "Review requests, comments and unread updates in the Inbox",
+  "file": "web/src/pages/InboxPage.tsx",
+  "selector": "[data-inbox-key]",
+  "links": ["external-inbox-card", "inbox-and-selection-background"]
+}

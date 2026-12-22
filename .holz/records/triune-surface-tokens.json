@@ -10,9 +10,11 @@
   ],
   "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L87-L99",
   "exceptions": [
+    "For Inbox card and selected-text toolbar fills, follow inbox-and-selection-background.",
     "Custom themes use the independent Tint and Background in appearance-custom-theme-roles for the chrome and canvas tokens. The selected tab and focus treatments still apply."
   ],
   "links": [
+    "inbox-and-selection-background",
     "triune-keyboard-focus",
     "appearance-custom-theme-roles"
   ],

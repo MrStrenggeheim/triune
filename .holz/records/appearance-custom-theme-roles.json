@@ -14,6 +14,7 @@
     "Keep the 3 px bottom strip on the focused pane’s active tab as its pane focus cue. Preserve semantic invalid and destructive cues and existing shape exceptions."
   ],
   "links": [
+    "inbox-and-selection-background",
     "triune-keyboard-focus",
     "triune-shadow-roles",
     "appearance-color-theme",

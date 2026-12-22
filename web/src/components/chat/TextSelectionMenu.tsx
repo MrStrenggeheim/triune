@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { getEmbedRoot } from "@/lib/host";
 
 export const textSelectionMenuClassName =
-  "selectionmenu slim-scrollbar fixed z-50 overflow-auto rounded-md bg-popover text-popover-foreground shadow-menu ring-1 ring-border";
+  "selectionmenu slim-scrollbar fixed z-50 overflow-auto rounded-md bg-background! text-foreground shadow-menu ring-1 ring-border";
 
 export interface TextSelectionAction {
   label: string;

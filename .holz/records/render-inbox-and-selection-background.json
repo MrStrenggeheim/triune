@@ -1,0 +1,25 @@
+{
+  "id": "render-inbox-and-selection-background",
+  "type": "scenario",
+  "title": "Compare Inbox, selected text and Send to with the theme background",
+  "body": "Use the freshly built SPA with a violet Custom tint. Inspect a pending Inbox question, select an answer in chat and open Send to. Compare all three fills with the resolved --background and check that the application bar retains its tint. Repeat in light mode with a custom canvas and in dark mode.",
+  "files": [
+    "web/src/pages/InboxPage.tsx",
+    "web/src/components/chat/TextSelectionMenu.tsx",
+    "web/src/components/chat/SelectionPopup.tsx",
+    "web/src/components/chat/QuoteDestinationMenu.tsx",
+    "web/src/lib/customTheme.ts",
+    "tests/browser_ui/chat/test_color_theme.py"
+  ],
+  "command": [
+    "heavy-job",
+    "--",
+    ".venv/bin/python",
+    "-m",
+    "pytest",
+    "-q",
+    "tests/browser_ui/chat/test_color_theme.py::test_custom_theme_inbox_and_selection_surfaces",
+    "--browser-ui-skip-build"
+  ],
+  "links": ["inbox-and-selection-background", "inbox-card", "text-selection-menu"]
+}
