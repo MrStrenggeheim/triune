@@ -46,6 +46,7 @@ from typing import TYPE_CHECKING, Any
 
 from omnigent.db.enum_codecs import SESSION_LIVE_STATUS
 from omnigent.db.workspace_cache import WorkspaceScopedCache
+from omnigent.runtime import session_change_signal
 
 if TYPE_CHECKING:
     from omnigent.stores import ConversationStore
@@ -309,6 +310,8 @@ def persist_pending_count(conversation_id: str, count: int) -> None:
             store.set_pending_elicitation_count(conversation_id, count, approval_attempts=attempts)
         else:
             store.set_pending_elicitation_count(conversation_id, count)
+        # A watch may have read the higher persisted count before this decrement committed.
+        session_change_signal.notify(conversation_id)
 
     submit("pending_count", write, on_failure=_evict)
 

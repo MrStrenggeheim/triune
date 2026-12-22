@@ -145,6 +145,7 @@ async def test_overflow_during_completion_preparation_cannot_publish_complete(mo
 
     class Recovery:
         enabled = True
+        journal = None
 
         async def authorize(self):
             return None
@@ -208,6 +209,7 @@ async def test_anyio_cancelled_adapter_cleans_presence_and_nested_tasks(monkeypa
 
     class Recovery:
         enabled = True
+        journal = None
 
         async def authorize(self):
             return None

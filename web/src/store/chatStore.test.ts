@@ -4556,11 +4556,23 @@ describe("chatStore — first message during native model startup", () => {
     expect(eventBodies()).toHaveLength(1);
     expect(useChatStore.getState().sessionModelSeeded).toBe(true);
     expect(useChatStore.getState().pendingUserMessages[0]?.initialDraft).toBeUndefined();
-    useChatStore.getState().stop();
-    await settle();
-    expect(eventBodies().at(-1)?.type).toBe("interrupt");
+    // The startup snapshot is idle. Stop must not target an unknown native turn.
+    await useChatStore.getState().stop();
+    expect(eventBodies().map((event) => event.type)).toEqual(["message"]);
+    handleSessionEvent({
+      type: "session_status",
+      conversationId: sessionId,
+      status: "running",
+      responseId: "codex_first",
+    });
+    await useChatStore.getState().stop();
+    expect(eventBodies().at(-1)).toMatchObject({
+      type: "interrupt",
+      data: { response_id: "codex_first" },
+    });
     expect(useChatStore.getState().failedSendDraft).toBeNull();
 
+    handleSessionEvent({ type: "session_status", conversationId: sessionId, status: "idle" });
     const following = useChatStore.getState().send("a later Codex message", "agent_xyz");
     expect(useChatStore.getState().pendingUserMessages[0]?.initialDraft).toBeUndefined();
     await following;
@@ -16594,6 +16606,17 @@ describe("chatStore — startStreamPump reconnect loop", () => {
       const id = "resumed-codex";
       const item = { ...assistantMessage("codex_finished", "Saved final reply"), position: 0 };
       seedSession(id, [item]);
+      seedPendingElicitations(id, [
+        {
+          type: "response.elicitation_request",
+          elicitation_id: "missed",
+          params: {
+            mode: "form",
+            message: "Choose",
+            ask_user_question: { questions: [{ id: "design", question: "Which design?" }] },
+          },
+        },
+      ]);
       let snapshotReads = 0;
       fetchMock.mockImplementation((input, init) => {
         if (
@@ -16660,6 +16683,9 @@ describe("chatStore — startStreamPump reconnect loop", () => {
           status: "idle",
           activeResponse: { state: "completed" },
         });
+        expect(bound.get().blocks.filter((block) => block.type === "elicitation")).toMatchObject([
+          { elicitationId: "missed", status: "pending" },
+        ]);
         expect(open).toHaveBeenCalledTimes(1);
       } finally {
         controller.abort();

@@ -10086,6 +10086,19 @@ async def _iter_live_events(
         and getattr(getattr(request, "state", None), "item_references", False) is True
     )
 
+    replay_questions: dict[str, dict[str, Any]] = {}
+
+    def pre_ready_snapshot() -> list[dict[str, Any]]:
+        events = inflight_text.snapshot_for(session_id)
+        if recovery is not None and recovery.enabled:
+            # Questions have no transcript position. Capture them at the live-tail boundary.
+            for pending in pending_elicitations.snapshot_for(session_id):
+                params = pending.get("params")
+                if isinstance(params, dict) and params.get("ask_user_question"):
+                    replay_questions[pending["elicitation_id"]] = pending
+                    events.append(pending)
+        return events
+
     # Presence registers before the subscribe loop: the join broadcast
     # fans out to ALREADY-subscribed co-viewers, while this stream
     # learns the full list (self included) from the snapshot-on-connect
@@ -10120,7 +10133,7 @@ async def _iter_live_events(
                 # async ``on_subscribed`` hook, or window deltas double-render.
                 # Resource state stays in ``on_subscribed`` — it needs
                 # awaits and is not dedup-sensitive.
-                pre_ready_snapshot=lambda: inflight_text.snapshot_for(session_id),
+                pre_ready_snapshot=pre_ready_snapshot,
                 on_subscribed=on_subscribed,
                 replay=recovery.events if recovery is not None and recovery.enabled else None,
             )
@@ -10163,6 +10176,16 @@ async def _iter_live_events(
                         validate_sync_complete(session_id, event)
                         if check is not None:
                             check()
+                        if event_type == "response.elicitation_request" and replay_questions:
+                            eid = event["elicitation_id"]
+                            if replay_questions.get(eid) is event:
+                                # An answer or replacement during transcript replay wins.
+                                replay_questions.pop(eid)
+                                current = pending_elicitations.lookup(
+                                    eid, conversation_id=session_id
+                                )
+                                if current is None or current[1] != event:
+                                    continue
                 except TimeoutError:
                     raise session_stream.SubscriberOverflowError from None
                 if time.monotonic() >= deadline:

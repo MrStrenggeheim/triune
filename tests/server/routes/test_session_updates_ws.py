@@ -681,10 +681,23 @@ def test_harness_override_is_streamed_and_cleared(app: FastAPI, stores, fast_res
         assert item["harness"] is None
 
 
-def test_no_change_emits_no_changed_frame(app: FastAPI, stores, fast_rescan: None) -> None:
+@pytest.mark.parametrize("with_question", [False, True])
+def test_no_change_emits_no_changed_frame(
+    app: FastAPI, stores, fast_rescan: None, monkeypatch, with_question
+) -> None:
     """An idle watched session produces no ``changed`` frames — only
     heartbeats — so a static list generates no diff traffic."""
     s1 = _seed_session(stores, owner=ALICE, title="static")
+    if with_question:
+        _publish_question(s1, "idle")
+    reads = []
+    snapshot = pending_elicitations.snapshot_for
+
+    def track_snapshot(sid):
+        reads.append(sid)
+        return snapshot(sid)
+
+    monkeypatch.setattr(pending_elicitations, "snapshot_for", track_snapshot)
     with TestClient(app).websocket_connect(
         "/v1/sessions/updates", headers={"X-Forwarded-Email": ALICE}
     ) as ws:
@@ -698,6 +711,9 @@ def test_no_change_emits_no_changed_frame(app: FastAPI, stores, fast_rescan: Non
             assert frame["type"] == "heartbeat", (
                 f"expected only heartbeats for an unchanged session, got {frame['type']}"
             )
+        assert reads == ([s1] if with_question else [])
+    if with_question:
+        pending_elicitations.resolve(s1, "idle")
 
 
 def test_delete_pushes_removed_frame(app: FastAPI, stores, fast_rescan: None) -> None:
@@ -1828,6 +1844,115 @@ def _recv_transcript(ws, session_id, event_type, *, phase=None):
 def _subscribe(ws, sid, **cursor):
     ws.send_json({"type": "subscribe", "session_id": sid, **cursor})
     return _recv_transcript(ws, sid, "session.sync", phase="complete")
+
+
+def _publish_question(sid: str, eid: str) -> None:
+    from omnigent.runtime import session_stream
+
+    session_stream.publish(
+        sid,
+        {
+            "type": "response.elicitation_request",
+            "elicitation_id": eid,
+            "params": {
+                "message": "Choose",
+                "ask_user_question": {"questions": [{"id": eid, "question": "Which?"}]},
+            },
+        },
+    )
+
+
+@pytest.mark.parametrize("feed", ["1", "2"])
+def test_stream_question_recovery_uses_current_request_after_cursor_resume(
+    app, stores, monkeypatch, feed
+):
+    from omnigent.runtime import session_stream
+    from omnigent.server.routes._sessions.helpers import _publish_elicitation_resolved
+    from omnigent.server.session_recovery import SessionRecovery
+
+    monkeypatch.setenv("TRIUNE_TRANSCRIPT_FEED", feed)
+    sid = _seed_session(stores, owner=ALICE, title="streaming")
+    delta = {"type": "response.output_text.delta", "delta": "working"}
+    with TestClient(app).websocket_connect(
+        "/v1/sessions/updates", headers={"X-Forwarded-Email": ALICE}
+    ) as ws:
+        baseline = _subscribe(ws, sid, subscription_id="first", initial_limit=100)
+        session_stream.publish(sid, delta)
+        _publish_question(sid, "first")
+        _recv_transcript(ws, sid, delta["type"])
+        request = _recv_transcript(ws, sid, "response.elicitation_request")
+        assert request["elicitation_id"] == "first"
+        ws.send_json({"type": "unsubscribe", "session_id": sid, "subscription_id": "first"})
+        _recv_until(ws, {"session.unsubscribed"})
+        _publish_elicitation_resolved(sid, "first", action="accept")
+        _publish_question(sid, "replacement")
+        cursor = {
+            "after_position": baseline["last_position"],
+            "after_revision": baseline["item_revision"],
+            "stream_epoch": baseline["stream_epoch"],
+        }
+
+        def question_events():
+            session_stream.publish(
+                sid, {"type": "session.status", "conversation_id": sid, "status": "running"}
+            )
+            seen = []
+            while True:
+                frame = _recv_until(ws, {"session.event", "session.error"})
+                assert frame["type"] == "session.event", frame
+                event = frame["event"]
+                if event["type"] == "session.status":
+                    return seen
+                if event["type"].startswith("response.elicitation"):
+                    seen.append((event["type"], event["elicitation_id"]))
+
+        _subscribe(ws, sid, subscription_id="second", idle=True, **cursor)
+        assert question_events() == [("response.elicitation_request", "replacement")]
+
+        prepare = SessionRecovery.prepare
+
+        async def answer_during_replay(self, event):
+            if event["type"] == "session.sync" and event["phase"] == "complete":
+                _publish_elicitation_resolved(sid, "replacement", action="accept")
+            return await prepare(self, event)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(SessionRecovery, "prepare", answer_during_replay)
+            _subscribe(ws, sid, subscription_id="third", **cursor)
+            assert question_events() == [("response.elicitation_resolved", "replacement")]
+        _subscribe(ws, sid, subscription_id="fourth", **cursor)
+        assert question_events() == []
+
+
+def test_passive_watch_signals_question_replacement_and_persisted_clear(app, stores, monkeypatch):
+    from omnigent.server import session_live_state
+    from omnigent.server.routes._sessions.helpers import _publish_elicitation_resolved
+
+    monkeypatch.setattr(sessions_routes, "_SESSION_UPDATES_RESCAN_INTERVAL_S", 60)
+    monkeypatch.setattr(sessions_routes, "_SESSION_UPDATES_HEARTBEAT_INTERVAL_S", 0.05)
+    sid = _seed_session(stores, owner=ALICE, title="hidden")
+    stores[0].set_runner_id(sid, "runner")
+    monkeypatch.setattr(session_live_state, "_store", stores[0])
+    _publish_question(sid, "first")
+    stores[0].set_pending_elicitation_count(sid, 1)
+    with TestClient(app).websocket_connect(
+        "/v1/sessions/updates", headers={"X-Forwarded-Email": ALICE}
+    ) as ws:
+        ws.send_json({"type": "watch", "sidebar": True, "session_ids": [sid]})
+        assert _recv_until(ws, {"snapshot"})["items"][0]["pending_elicitations_count"] == 1
+        _publish_elicitation_resolved(sid, "first", action="accept")
+        _publish_question(sid, "replacement")
+        assert _recv_until(ws, {"changed"})["items"][0]["pending_elicitations_count"] == 1
+        assert [e["elicitation_id"] for e in pending_elicitations.snapshot_for(sid)] == [
+            "replacement"
+        ]
+        _publish_elicitation_resolved(sid, "replacement", action="accept")
+        # A list projection can still see the previous count until the mirror commits.
+        ws.send_json({"type": "watch", "sidebar": True, "session_ids": [sid]})
+        assert _recv_until(ws, {"snapshot"})["items"][0]["pending_elicitations_count"] == 1
+        session_live_state.persist_pending_count(sid, 0)
+        assert _recv_until(ws, {"changed"})["items"][0]["pending_elicitations_count"] == 0
+        assert pending_elicitations.snapshot_for(sid) == []
 
 
 def test_disconnect_cleanup_tolerates_already_closed_transport(app, stores, monkeypatch):

@@ -1,19 +1,56 @@
 # Triune additions: PolyForm Noncommercial 1.0.0; see LICENSING.md.
 # Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
-"""Recover the composer question from a sidebar-only arrival without reloading."""
+"""Show and answer incoming composer questions without reloading."""
 
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Page, WebSocketRoute, expect
+from playwright.sync_api import Page, Route, WebSocketRoute, expect
 
 from tests.browser_ui.chat._geometry_helpers import assert_same_vertical_center, box
 from tests.browser_ui.chat.session_contract import ChatSessionContract
 from tests.browser_ui.chat.test_color_theme import _surface_paint
 from tests.browser_ui.conftest import BrowserContract
+
+
+def _question(identifier: str, prompt: str) -> dict:
+    return {
+        "type": "response.elicitation_request",
+        "elicitation_id": identifier,
+        "params": {
+            "mode": "form",
+            "message": "Claude needs input",
+            "phase": "tool_call",
+            "ask_user_question": {
+                "questions": [
+                    {
+                        "id": "design",
+                        "question": prompt,
+                        "options": [{"label": "A"}, {"label": "B"}],
+                    }
+                ]
+            },
+        },
+    }
+
+
+def _visibility(page: Page, hidden: bool) -> None:
+    page.evaluate(
+        """hidden => {
+        for (const [key, value] of Object.entries({
+            hidden, visibilityState: hidden ? 'hidden' : 'visible'
+        })) {
+            if (hidden) Object.defineProperty(document, key, {value, configurable: true});
+            else delete document[key];
+        }
+        document.dispatchEvent(new Event('visibilitychange'));
+    }""",
+        hidden,
+    )
 
 
 @pytest.mark.parametrize(
@@ -25,15 +62,20 @@ from tests.browser_ui.conftest import BrowserContract
         ),
     ],
 )
-def test_sidebar_count_recovers_pending_question(
+@pytest.mark.parametrize("arrival", ["sidebar", "live", "background", "reconnect"])
+def test_incoming_shelf_question(
     page: Page,
     browser_contract: BrowserContract,
     chat_session_contract: ChatSessionContract,
     width: int,
+    arrival: str,
 ) -> None:
     chat = chat_session_contract
     connections: list[WebSocketRoute] = []
     watched_ids: list[str] = []
+
+    count = {"id": chat.session_id, "pending_elicitations_count": 1}
+    reconnecting = False
 
     def watch(socket: WebSocketRoute) -> None:
         def on_message(raw: str | bytes) -> None:
@@ -41,6 +83,9 @@ def test_sidebar_count_recovers_pending_question(
             if message.get("type") == "watch":
                 connections.append(socket)
                 watched_ids.extend(message["session_ids"])
+                if reconnecting and chat.session_id in message["session_ids"]:
+                    socket.send(json.dumps({"type": "snapshot", "items": [count]}))
+                    page.evaluate("window.__replacementSnapshotSent = true")
 
         socket.on_message(on_message)
 
@@ -50,47 +95,124 @@ def test_sidebar_count_recovers_pending_question(
     expect(page.get_by_label("Message the agent")).to_be_visible()
     chat.wait_for_stream()
     assert chat.session_id in watched_ids
-    question = page.get_by_role("button", name="Questions: 1", exact=True)
+    shelf = page.get_by_test_id("composer-attention-shelf")
+    question = shelf.get_by_role("button", name=re.compile("^Questions:"))
     expect(question).to_have_count(0)
 
-    request = {
-        "type": "response.elicitation_request",
-        "elicitation_id": "missed-question",
-        "params": {
-            "mode": "form",
-            "message": "Claude needs input",
-            "phase": "tool_call",
-            "ask_user_question": {
-                "questions": [
-                    {
-                        "id": "design",
-                        "question": "Which design?",
-                        "options": [{"label": "A"}, {"label": "B"}],
-                    }
-                ]
-            },
-        },
-    }
+    request = _question("missed-question", "Which design?")
+    session = f"/v1/sessions/{chat.session_id}"
+    resolves = []
+
+    def resolve(route: Route) -> None:
+        resolves.append(route.request.post_data_json)
+        chat.update_session(pending_elicitations=[])
+        route.fulfill(json={"status": "ok"})
+
+    browser_contract.route(
+        browser_contract._matcher(f"{session}/elicitations/missed-question/resolve"), resolve
+    )
+    live = {"event": request["type"], "data": request}
+    if arrival == "background":
+        _visibility(page, hidden=True)
+    if arrival == "reconnect":
+        old = _question("old-question", "Previous design?")
+        chat.update_session(pending_elicitations=[old])
+        connections[-1].send(json.dumps({"type": "changed", "items": [count]}))
+        expect(question).to_be_visible()
+
     chat.update_session(pending_elicitations=[request])
-    with page.expect_response(
-        lambda response: f"/v1/sessions/{chat.session_id}?" in response.url, timeout=5000
-    ) as recovered:
-        connections[-1].send(
-            json.dumps(
-                {
-                    "type": "changed",
-                    "items": [
-                        {"id": chat.session_id, "pending_elicitations_count": 1},
-                    ],
-                }
-            )
-        )
-    assert recovered.value.json()["pending_elicitations"] == [request]
+    if arrival == "live":
+        chat.emit(live)
+    elif arrival == "background":
+        _visibility(page, hidden=False)
+    else:
+        with page.expect_response(browser_contract._matcher(session), timeout=6000) as recovered:
+            if arrival == "reconnect":
+                reconnecting = True
+                connections[-1].close(code=1012, reason="Fixture server restart")
+                page.wait_for_function("window.__replacementSnapshotSent", timeout=4000)
+            else:
+                connections[-1].send(json.dumps({"type": "changed", "items": [count]}))
+        assert recovered.value.json()["pending_elicitations"] == [request]
+
     expect(question).to_be_visible()
     question.click()
     dialog = page.get_by_role("dialog", name="Questions", exact=True)
     expect(dialog.get_by_text("Which design?", exact=True)).to_be_visible()
-    expect(dialog.get_by_test_id("ask-user-question-submit")).to_be_visible()
+    choice = dialog.get_by_role("radio", name=re.compile("^A"))
+    choice.check()
+    # Replaying the same request must preserve the draft and leave one submission.
+    chat.emit(live)
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    question.click()
+    expect(choice).to_be_checked()
+    expect(question).to_have_accessible_name("Questions: 1")
+    assert not resolves
+    dialog.get_by_test_id("ask-user-question-submit").click()
+    expect(dialog).to_be_hidden()
+    expect(question).to_have_count(0)
+    assert resolves == [{"action": "accept", "content": {"design": "A"}}]
+
+
+@pytest.mark.parametrize("event", ["request", "resolved"])
+def test_newer_question_event_beats_stale_resume_snapshot(
+    page: Page,
+    browser_contract: BrowserContract,
+    chat_session_contract: ChatSessionContract,
+    event: str,
+) -> None:
+    chat = chat_session_contract
+    request = _question("stale-question", "Which design?")
+    pending = event == "resolved"
+    chat.update_session(pending_elicitations=[request] if pending else [])
+    page.goto(chat.url)
+    expect(page.get_by_label("Message the agent")).to_be_visible()
+    chat.wait_for_stream()
+    shelf = page.get_by_test_id("composer-attention-shelf")
+    question = shelf.get_by_role("button", name=re.compile("^Questions:"))
+    expect(question).to_have_count(int(pending))
+    if pending:
+        question.click()
+        page.get_by_role("dialog", name="Questions", exact=True).get_by_role(
+            "radio", name=re.compile("^A")
+        ).check()
+        page.keyboard.press("Escape")
+    _visibility(page, hidden=True)
+    stale = chat.session_snapshot()
+    held: list[Route] = []
+    session = browser_contract._matcher(f"/v1/sessions/{chat.session_id}")
+    page.route(session, lambda route: held.append(route), times=1)
+    with page.expect_request(session):
+        _visibility(page, hidden=False)
+    chat.update_session(pending_elicitations=[] if pending else [request])
+    if pending:
+        chat.emit(
+            {
+                "event": "response.elicitation_resolved",
+                "data": {"elicitation_id": request["elicitation_id"], "action": "accept"},
+            }
+        )
+    else:
+        chat.emit({"event": request["type"], "data": request})
+    expect(question).to_have_count(int(not pending))
+    with page.expect_response(session) as response:
+        held[0].fulfill(json=stale)
+    response.value.finished()
+    page.evaluate(
+        "() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))"
+    )
+    expect(question).to_have_count(int(not pending))
+    if pending:
+        # Another device answered the first request. Identical text can start a new batch.
+        follow_up = {**request, "elicitation_id": "new-question"}
+        chat.update_session(pending_elicitations=[follow_up])
+        chat.emit({"event": follow_up["type"], "data": follow_up})
+        expect(question).to_have_accessible_name("Questions: 1")
+        question.click()
+        dialog = page.get_by_role("dialog", name="Questions", exact=True)
+        expect(dialog.get_by_text("Which design?", exact=True)).to_be_visible()
+        expect(dialog.get_by_role("radio", name=re.compile("^A"))).not_to_be_checked()
 
 
 @pytest.mark.parametrize(

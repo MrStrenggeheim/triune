@@ -5437,6 +5437,10 @@ async function ensureBoundSession(
   return sessionId;
 }
 
+// A resolution can arrive before we ever see the request, leaving no card
+// to protect against a late snapshot. Only a live re-park reopens that id.
+const resolvedElicitations = new WeakMap<ConversationEntry, Set<string>>();
+
 /**
  * Parse a session snapshot's `pending_elicitations` payloads into
  * renderable elicitation blocks.
@@ -5448,10 +5452,16 @@ async function ensureBoundSession(
  * live stream: an unrecognized event must not break the chat).
  */
 function pendingElicitationBlocksFromSnapshot(session: Session): AnyBlock[] {
+  const entry = conversationRegistry.peek(session.id);
+  const resolved = entry && resolvedElicitations.get(entry);
+  const seen = new Set<string>();
   const events: StreamEvent[] = [];
   for (const raw of session.pendingElicitations ?? []) {
     const evt = parseEvent("response.elicitation_request", raw);
-    if (evt !== null) events.push(evt);
+    if (evt?.type !== "elicitation_request" || resolved?.has(evt.elicitationId)) continue;
+    if (seen.has(evt.elicitationId)) continue;
+    seen.add(evt.elicitationId);
+    events.push(evt);
   }
   return events.length > 0 ? new BlockStream().reduceSync(events) : [];
 }
@@ -5460,12 +5470,11 @@ const PENDING_ELICITATION_REPAIR_DELAYS = [250, 500, 1000] as const;
 interface PendingElicitationRepair {
   count: number;
   authority: string;
-  resolved?: Set<string>;
   updateCount: (count: number) => void;
 }
 const pendingElicitationRepairs = new WeakMap<ConversationEntry, PendingElicitationRepair>();
 
-/** Recover a missed request when the independent sidebar feed reports more pending cards. */
+/** A new sidebar frame can represent a replacement even when the count is unchanged. */
 export function observePendingElicitationCount(id: string, count: number): void {
   const entry = conversationRegistry.peek(id);
   if (!entry) return;
@@ -5475,27 +5484,23 @@ export function observePendingElicitationCount(id: string, count: number): void 
     previous.updateCount(count);
     return;
   }
-  const needsRepair = (expected: number) =>
-    expected > 0 &&
-    conversationRegistry.isVisible(id) &&
-    entry
-      .getState()
-      .blocks.filter((block) => block.type === "elicitation" && block.status === "pending").length <
-      expected;
-  if (!needsRepair(count)) return;
+  if (count <= 0 || !conversationRegistry.isVisible(id)) return;
   let attempts = 0;
   let running = false;
   let stopWaiting: (() => void) | undefined;
   const stillMissing = () =>
     conversationRegistry.peek(id) === entry &&
     sessionMetadataAuthority() === authority &&
-    needsRepair(repair.count);
+    repair.count > 0 &&
+    conversationRegistry.isVisible(id) &&
+    (attempts === 0 ||
+      captureElicitationIdsByStatus(entry.getState().blocks).pending.size < repair.count);
   const schedule = () => {
     if (running) return;
     const delay = PENDING_ELICITATION_REPAIR_DELAYS[attempts];
     if (delay === undefined || !stillMissing()) {
       stopWaiting?.();
-      repair.resolved = undefined;
+      if (pendingElicitationRepairs.get(entry) === repair) pendingElicitationRepairs.delete(entry);
       return;
     }
     if (entry.getState().loadingConversation) {
@@ -5521,7 +5526,6 @@ export function observePendingElicitationCount(id: string, count: number): void 
     try {
       if (stillMissing() && !entry.getState().loadingConversation) {
         attempts++;
-        repair.resolved ??= new Set();
         await reconcilePendingElicitations(id, repair);
       }
     } finally {
@@ -5533,7 +5537,6 @@ export function observePendingElicitationCount(id: string, count: number): void 
     authority,
     count,
     updateCount(next) {
-      if (next === repair.count) return;
       repair.count = next;
       attempts = 0;
       schedule();
@@ -5585,11 +5588,10 @@ async function reconcilePendingElicitations(
   // conversation made a background reconcile fetch the snapshot and discard it.
   if (!isCurrent() || session.id !== id) return;
   if (repair && (repair.count === 0 || !conversationRegistry.isVisible(id))) return;
-  const pending = pendingElicitationBlocksFromSnapshot(session).filter(
-    (block) => block.type !== "elicitation" || !repair?.resolved?.has(block.elicitationId),
-  );
-  // A sidebar count is a recovery hint. Only use its snapshot to restore cards.
-  if (repair) before.pending.clear();
+  const pending = pendingElicitationBlocksFromSnapshot(session);
+  // Only a complete replacement set can retire a pending card. A lagging
+  // snapshot must not dismiss a form that the user is still editing.
+  if (repair && pending.length !== repair.count) before.pending.clear();
   setterFor(id)((s) => {
     const blocks = reconcileElicitationBlocks(
       s.blocks,
@@ -6932,6 +6934,8 @@ async function reconcileActiveSessionStatus(
       activeResponseId: session.activeResponseId,
     });
   }
+  const pending = pendingElicitationBlocksFromSnapshot(session);
+  const before = captureElicitationIdsByStatus(stateBeforeFetch.blocks);
   set((s) => {
     const patch = reconnectStatusPatch(
       session,
@@ -6939,7 +6943,16 @@ async function reconcileActiveSessionStatus(
       stateBeforeFetch.mcpStartupLaunch,
       stateBeforeFetch.todos,
     );
-    const blocks = snapshotCompactionSpinners(s.blocks, s.activeResponse, patch.activeResponse);
+    const cards = reconcileElicitationBlocks(
+      s.blocks,
+      pending,
+      before.pending,
+      before.autoResolved,
+      before.cards,
+    );
+    const blocks =
+      snapshotCompactionSpinners(cards ?? s.blocks, s.activeResponse, patch.activeResponse) ??
+      cards;
     return blocks === null ? patch : { ...patch, blocks };
   });
   if (get().sessionStatus !== current.sessionStatus)
@@ -8756,9 +8769,10 @@ export async function startStreamPump(
           replayPrefixes,
           () => {
             failedOpens = 0;
-            // Transcript replay recovers saved items. A turn can have ended during the gap.
+            // Transcript replay omits ephemeral prompts, even in an idle chat.
             if (multiplexedAttempts.has(attempt)) {
-              reconcileBusySession();
+              if (reconnecting) runGuardedStatusReconcile();
+              else reconcileBusySession();
               // A resumed feed can replay the final row before metadata reaches idle.
               if (reconnecting) scheduleStatusCatchup(reconcileBusySession);
             }
@@ -12287,10 +12301,21 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
       // event is allowed to flip a pending card to "Resolved
       // elsewhere".
       return;
-    case "elicitation_resolved":
+    case "elicitation_request":
       if (sourceConversationId) {
         const entry = conversationRegistry.peek(sourceConversationId);
-        if (entry) pendingElicitationRepairs.get(entry)?.resolved?.add(event.elicitationId);
+        if (entry) resolvedElicitations.get(entry)?.delete(event.elicitationId);
+      }
+      return;
+    case "elicitation_resolved":
+      // An expired native attempt can recover via a later snapshot.
+      if (sourceConversationId && event.reason !== "unanswered") {
+        const entry = conversationRegistry.peek(sourceConversationId);
+        if (entry) {
+          const resolved = resolvedElicitations.get(entry) ?? new Set<string>();
+          resolved.add(event.elicitationId);
+          resolvedElicitations.set(entry, resolved);
+        }
       }
       // Match by id, not first-pending — the `pending` guard keeps
       // a user-delivered verdict from being overwritten by a later

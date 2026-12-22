@@ -292,6 +292,11 @@ it("recovers a missed question after loading and retries a stale snapshot withou
         askUserQuestion: request.params.ask_user_question,
       },
     ]);
+    const replacement = questionRequest("replacement");
+    snapshot.mockResolvedValue({
+      id,
+      pendingElicitations: [replacement, replacement],
+    } as unknown as Session);
     act(() =>
       frameHandler()({
         type: "snapshot",
@@ -299,7 +304,31 @@ it("recovers a missed question after loading and retries a stale snapshot withou
       }),
     );
     await act(() => vi.advanceTimersByTimeAsync(8000));
-    expect(snapshot).toHaveBeenCalledTimes(2);
+    expect(snapshot).toHaveBeenCalledTimes(3);
+    expect(entry.getState().blocks).toMatchObject([
+      { elicitationId: "missed-question", status: "responded" },
+      { elicitationId: "replacement", status: "pending" },
+    ]);
+    act(() => {
+      handleSessionEvent(
+        { type: "elicitation_resolved", elicitationId: "replacement", action: "accept" },
+        id,
+      );
+      frameHandler()({
+        type: "changed",
+        items: [{ ...conv(id), pending_elicitations_count: 1 }],
+      });
+    });
+    snapshot.mockResolvedValue({
+      id,
+      pendingElicitations: [replacement, questionRequest("next")],
+    } as unknown as Session);
+    await act(() => vi.advanceTimersByTimeAsync(8000));
+    expect(entry.getState().blocks).toMatchObject([
+      { elicitationId: "missed-question", status: "responded" },
+      { elicitationId: "replacement", status: "responded", response: { action: "accept" } },
+      { elicitationId: "next", status: "pending" },
+    ]);
   } finally {
     snapshot.mockRestore();
     hide();
@@ -374,7 +403,16 @@ it("keeps shared-question recovery scoped to its chat and ignores a stale resolv
       }),
     );
     await act(() => vi.advanceTimersByTimeAsync(8000));
-    expect(snapshot).toHaveBeenCalledTimes(3);
+    expect(snapshot).toHaveBeenCalledTimes(4);
+    await act(async () => {
+      completeParent({
+        id: parent.id,
+        pendingElicitations: [request, questionRequest("late-question", "child")],
+      } as unknown as Session);
+    });
+    expect(parent.getState().blocks).toMatchObject([
+      { elicitationId: "mirrored-question", status: "pending" },
+    ]);
   } finally {
     snapshot.mockRestore();
     for (const lease of leases) lease();
@@ -383,7 +421,7 @@ it("keeps shared-question recovery scoped to its chat and ignores a stale resolv
   }
 });
 
-it("bounds retries for an unchanged list-only count and rearms for a changed count", async () => {
+it("bounds retries per burst and rearms on a later frame even at the same count", async () => {
   vi.useFakeTimers();
   const id = "count_without_payload";
   const client = new QueryClient();
@@ -404,11 +442,12 @@ it("bounds retries for an unchanged list-only count and rearms for a changed cou
     await act(() => vi.advanceTimersByTimeAsync(30_000));
     expect(snapshot).toHaveBeenCalledTimes(3);
     report(1);
-    await act(() => vi.advanceTimersByTimeAsync(30_000));
-    expect(snapshot).toHaveBeenCalledTimes(3);
-    report(2);
+    report(1);
     await act(() => vi.advanceTimersByTimeAsync(30_000));
     expect(snapshot).toHaveBeenCalledTimes(6);
+    report(2);
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(snapshot).toHaveBeenCalledTimes(9);
   } finally {
     snapshot.mockRestore();
     hide();

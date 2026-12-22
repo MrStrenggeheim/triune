@@ -106,7 +106,8 @@ and steers messages while the agent is busy.
 - Editing a queued draft restores its attachments and protects text or file references already in the composer.
 - `queue-geometry`: queued text and asset summaries stay on one line; shelf insets and queue gaps use 4px Comfortable/2px Compact spacing with shared radii, presence motion and 44px narrow/coarse controls.
 - `subagent-placeholder`: the idle composer names the sub-agent in its placeholder. Other composer states keep their actionable prompts.
-- `question-recovery`: if the sidebar reports more pending requests than the visible conversation has cards, the client checks its session snapshot and restores missing questions and approvals without a reload.
+- `question-recovery` — The attention shelf restores missing questions and approvals in the open chat without a reload or a recovery banner.
+  Each pending batch appears once, and late updates must preserve drafts and keep resolved questions closed.
 - `header-usage`: [Usage](../.holz/records/triune-usage.json) shows current provider meters or a gauge when no usable window remains.
 - `runtime-notices`: observed native warnings use the shared popover, exact Agent CLI navigation and UI-only Dismiss; unsupported native choosers remain in the CLI.
 - `plan-status`: read-only pending and active entries share the unchecked box; active changes only its border and accessible status, while completed entries remain checked.
@@ -451,6 +452,16 @@ doctor`), the built web UI, and mock replies configured for any journey that
 sends a message. Run e2e tests through the instance:
 
 - Attention shelf and real question/plan forms: `tests/browser_ui/chat/test_triune_next_iteration.py::test_original_composer_shelf_requests_and_counts` covers desktop/mobile and retained drafts.
+- For `question-recovery`, use `tests/browser_ui/chat/test_pending_question_recovery.py::test_incoming_shelf_question` and the missed-question cases in `web/src/hooks/SessionUpdatesProvider.test.tsx` as starting points.
+  Check these cases on desktop and phone with the default settings.
+  1. Type a draft and keep the chat open while a question arrives.
+     Repeat with the live request withheld and again with the tab in the background.
+     Verify that Questions shows one batch without a reload or banner and that typing continues in the same draft.
+  2. Start a custom answer, then replay the request and deliver an older update that omits it.
+     Check that the batch stays visible once and both drafts retain the latest edits.
+  3. Answer on another device while an older update still lists the question as pending.
+     Deliver that update after resolution and confirm the question stays closed.
+     Send a new batch with the same wording and verify that only the new batch is actionable.
 - Iteration6 queue spacing, unchecked active plan box, recoverable completed plan, row-edge popup gaps and narrow resource controls: `tests/browser_ui/chat/test_iteration6.py::test_queue_plan_popup_and_synthetic_safe_top_follow_density`.
 - Plan marker semantics and active-border precedence: `web/src/shell/TodoPanel.test.tsx` and `web/src/components/ui/checkbox.test.tsx`; markers add no input, tab stop or spinner.
 - Safe unified folder/file/chat mentions and caret reveal in both ordinary and quoted drafts: `tests/browser_ui/chat/test_current_refinement_iteration.py::test_iteration5_composer_mention_safety_and_local_caret`.

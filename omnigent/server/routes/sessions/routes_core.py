@@ -3253,6 +3253,7 @@ def register_core_routes(
         sidebar_watch = False
         generation = 0
         last_sent: dict[str, dict[str, Any]] = {}
+        last_pending_ids: dict[str, tuple[str, ...]] = {}
         last_send_monotonic = time.monotonic()
         watch_changed = asyncio.Event()
         list_revision = 0
@@ -3273,19 +3274,39 @@ def register_core_routes(
 
         transcript_streams = SessionMultiplex(router, websocket, _send, feed_v2=feed_available)
 
-        async def _emit_list(kind: str, ids: list[str], expected: int) -> None:
+        async def _emit_list(
+            kind: str, ids: list[str], expected: int, *, signalled: set[str] | None = None
+        ) -> None:
             frame: dict[str, Any] = {"type": kind, "items": []}
             removed: list[str] = []
+            pending_ids: dict[str, tuple[str, ...]] = {}
 
             async def prepare() -> None:
                 nonlocal removed
                 items = await _fetch_watched_items(ids, user_id, sidebar=sidebar_watch)
                 items = await asyncio.to_thread(_authorize_list_publication, items, user_id)
                 current = {item["id"]: item for item in items}
+                # A coalesced answer and new question can leave the row count unchanged.
+                for cid, item in current.items():
+                    if not item.get("pending_elicitations_count"):
+                        continue
+                    # Quiet list rescans need no new copy of the pending question bodies.
+                    if signalled is not None and cid not in signalled and cid in last_pending_ids:
+                        pending_ids[cid] = last_pending_ids[cid]
+                    else:
+                        pending_ids[cid] = tuple(
+                            event["elicitation_id"]
+                            for event in pending_elicitations.snapshot_for(cid)
+                        )
                 frame["items"] = (
                     items
                     if kind == "snapshot"
-                    else [item for cid, item in current.items() if last_sent.get(cid) != item]
+                    else [
+                        item
+                        for cid, item in current.items()
+                        if last_sent.get(cid) != item
+                        or last_pending_ids.get(cid) != pending_ids.get(cid)
+                    ]
                 )
                 removed = [cid for cid in ids if cid in last_sent and cid not in current]
 
@@ -3298,6 +3319,13 @@ def register_core_routes(
                 return
             if kind == "snapshot":
                 last_sent.clear()
+                last_pending_ids.clear()
+            for item in frame["items"]:
+                cid = item["id"]
+                if cid in pending_ids:
+                    last_pending_ids[cid] = pending_ids[cid]
+                else:
+                    last_pending_ids.pop(cid, None)
             last_sent.update({item["id"]: item for item in frame["items"]})
             if kind == "changed" and removed:
                 removal: dict[str, Any] = {"type": "removed", "ids": []}
@@ -3319,6 +3347,7 @@ def register_core_routes(
                 if generation == expected:
                     for cid in removal["ids"]:
                         last_sent.pop(cid, None)
+                        last_pending_ids.pop(cid, None)
 
         async def _reader() -> None:
             """Accept membership commands even while a list projection is blocked."""
@@ -3411,7 +3440,7 @@ def register_core_routes(
                         elif time.monotonic() >= rescan_at:
                             last_full_rescan = time.monotonic()
                             if ids:
-                                await _emit_list("changed", ids, expected)
+                                await _emit_list("changed", ids, expected, signalled=changed_ids)
                         elif affected := _rows_affected_by(changed_ids, ids):
                             await _emit_list("changed", affected, expected)
                         else:
