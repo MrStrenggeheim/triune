@@ -179,7 +179,7 @@ const ConversationViewContent = memo(function ConversationViewContent({
   useRunnerHealthRegistration(registrations);
   const [shareOpen, setShareOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
-  const [fork, setFork] = useState<{ upToResponseId?: string; workspaceRecovery?: boolean } | null>(
+  const [fork, setFork] = useState<{ upToItemId?: string; workspaceRecovery?: boolean } | null>(
     null,
   );
   const parent = session ? conversationBranchSource(session) : null;
@@ -191,7 +191,7 @@ const ConversationViewContent = memo(function ConversationViewContent({
   const openInfo = useCallback(() => setInfoOpen(true), []);
   const hasSession = !!session;
   const openFork = useCallback(
-    (options?: { upToResponseId?: string; workspaceRecovery?: boolean }) => {
+    (options?: { upToItemId?: string; workspaceRecovery?: boolean }) => {
       if (hasSession && !restrictions.forkDisabledReason) setFork(options ?? {});
     },
     [hasSession, restrictions.forkDisabledReason],

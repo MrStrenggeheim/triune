@@ -5,6 +5,7 @@ import { readComposerDraft, type StoredReplyDraft } from "./replyDraft";
 
 export interface UnsentSend {
   stableId: string;
+  hostId?: string;
   text: string;
   replyDraft?: StoredReplyDraft;
   /** The sender (`getCurrentUserId`), so another account in this tab can't recover it. */
@@ -38,7 +39,13 @@ function read(): Record<string, UnsentSend> {
       const { stableId, authorId } = entry as { stableId?: unknown; authorId?: unknown };
       // A record with no sender can't be matched to the viewer.
       if (typeof stableId !== "string" || typeof authorId !== "string") continue;
-      sends[conversationId] = { ...draft, stableId, authorId };
+      const hostId = "hostId" in entry ? entry.hostId : undefined;
+      sends[conversationId] = {
+        ...draft,
+        stableId,
+        authorId,
+        ...(typeof hostId === "string" && hostId ? { hostId } : {}),
+      };
     }
     return sends;
   } catch {

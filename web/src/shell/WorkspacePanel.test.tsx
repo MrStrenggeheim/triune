@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "@/lib/notifications";
 import * as sessionsApi from "@/lib/sessionsApi";
 import { useChatStore } from "@/store/chatStore";
+import { conversationRegistry } from "@/store/conversationRegistry";
 import { ALT_KEY, MOD_KEY } from "@/components/KeyboardShortcut";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useSessionAgent } from "@/hooks/useAgents";
@@ -944,14 +945,19 @@ describe('WorkspacePanel "+" new-tab menu', () => {
       id: "durable-rail-child",
     } as Awaited<ReturnType<typeof sessionsApi.forkSession>>);
     useChatStore.setState({ sessionHarness: "openai-agents" });
+    conversationRegistry.acquire("conv_ws").setState({ historyGeneration: 1 });
     try {
       const { onRightRailTabChange } = renderWorkspace();
       fireEvent.pointerDown(screen.getByRole("button", { name: "Open new" }), { button: 0 });
       fireEvent.click(await screen.findByRole("menuitem", { name: "New subchat" }));
       await waitFor(() => expect(onRightRailTabChange).toHaveBeenCalledWith("sidechat"));
       expect(source).toHaveBeenCalledExactlyOnceWith("conv_ws");
-      expect(fork).toHaveBeenCalledExactlyOnceWith("conv_ws", { durableSubchat: true });
+      expect(fork).toHaveBeenCalledExactlyOnceWith("conv_ws", {
+        durableSubchat: true,
+        emptyHistory: true,
+      });
     } finally {
+      conversationRegistry.release("conv_ws");
       useChatStore.setState({ sessionHarness: null, sideChatToOpen: null });
     }
   });

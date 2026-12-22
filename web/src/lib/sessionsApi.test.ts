@@ -479,6 +479,19 @@ describe("createBundledSession", () => {
 });
 
 describe("forkSession", () => {
+  it("sends an explicit empty cutoff and refuses an unknown subchat boundary", async () => {
+    fetchMock.mockResolvedValueOnce(
+      mockJsonResponse({ id: "child", agent_id: "agent", status: "idle", created_at: 1 }),
+    );
+    await forkSession("source", { durableSubchat: true, emptyHistory: true });
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({ durable_subchat: true, empty_history: true });
+    await expect(forkSession("source", { durableSubchat: true })).rejects.toThrow("captured");
+    await expect(
+      forkSession("source", { emptyHistory: true, upToItemId: "item" }),
+    ).rejects.toThrow();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
   it("requests durable subchat policy explicitly while ordinary forks keep their default", async () => {
     fetchMock.mockResolvedValueOnce(
       mockJsonResponse({ id: "child", agent_id: "agent", status: "idle", created_at: 1 }),
@@ -1644,6 +1657,25 @@ describe("fetchSessionItemsPage", () => {
 });
 
 describe("postEvent", () => {
+  it("guards standalone sends without treating a parent's route as a child binding", async () => {
+    setSessionHost("host_parent", "machine-a");
+    setSessionParent("host_child", "host_parent");
+    try {
+      fetchMock.mockResolvedValue(mockJsonResponse({ queued: true }));
+      const event = { type: "message", data: { role: "user", content: [] } };
+      await postEvent("host_parent", event);
+      await postEvent("host_child", event);
+      expect(
+        fetchMock.mock.calls.map(([, options]) =>
+          new Headers(options.headers).get("X-Triune-Expected-Host-Id"),
+        ),
+      ).toEqual(["machine-a", null]);
+    } finally {
+      setSessionParent("host_child", null);
+      setSessionHost("host_parent", null);
+    }
+  });
+
   it("POSTs the event body verbatim and returns {queued, itemId}", async () => {
     fetchMock.mockResolvedValueOnce(mockJsonResponse({ queued: true, item_id: "ci_123" }));
     const event = {

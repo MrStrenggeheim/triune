@@ -249,7 +249,8 @@ columns name one journey test per harness; "—" means none exists yet.
 A text import carries dialogue and reference markers for supported attachments.
 It cannot recover internal reasoning or native tool state.
 For terminals with a queued import, continue in chat first.
-Typing directly in a newly opened terminal bypasses the web message carrying that import.
+Where a terminal must deliver prior dialogue with the next web message, check that a writable attachment waits for that import.
+After the first successful send, reopen the terminal and verify that the same dialogue is not injected a second time.
 
 1. Ask a session to remember a phrase and wait for the answer.
 2. Let the runner stop, then reopen the same chat and ask for the phrase.
@@ -258,7 +259,12 @@ Typing directly in a newly opened terminal bypasses the web message carrying tha
 4. Change an earlier message in a test fixture, keeping the final reply unchanged.
    Expect the reconstructed history to reflect the change.
 5. Exercise a fork with many large tool arguments and a tool finishing after compaction.
-   Expect matched calls and results, with explicit omission notices if the history exceeds its budget.
+   Expect matched calls and results.
+6. Reopen long chats containing only dialogue, thousands of tiny tool pairs or assistant-generated files.
+   Ask about the latest complete exchange and check that the new request appears once.
+   Confirm that the full saved history still opens and that successful recovery adds no visible notice or confirmation.
+7. Interrupt startup with a known failure before the agent connects.
+   Check for the original failure and retain the input for retry.
 
 The headless CLI and SDK adapters use the same decision with their live session state or supplied history.
 The SDKs that track a position also check the corresponding prefix where available.
@@ -269,7 +275,9 @@ Triune still fetches server history to verify it.
 No database migration is required.
 The replay budget reserves a quarter of the window and uses a 128,000-token fallback when the harness lacks model metadata.
 It changes only the submitted copy.
-If protected messages exceed the estimate, the adapter reports the limit.
+Historical content can be reduced again by dropping whole tool groups and retaining recent dialogue with internal references.
+Protect current input separately from the replay copy.
+See [session continuity](../docs/session-continuity.md) for cross-client rules and shared checks.
 
 Run `tests/harnesses/test_resume_checkpoint.py`, `tests/harnesses/test_replay_budget.py` and `tests/e2e/test_codex_cold_resume_compaction_tool_e2e.py` for the shared checks and native Codex loopback.
 

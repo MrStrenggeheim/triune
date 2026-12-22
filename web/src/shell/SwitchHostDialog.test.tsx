@@ -1,6 +1,7 @@
 // Modified for Triune.
 import type { ReactNode } from "react";
 import type * as WorkspacePickerModule from "./WorkspacePicker";
+import type * as IdentityModule from "@/lib/identity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -10,11 +11,11 @@ import { SwitchHostDialog } from "./SwitchHostDialog";
 import { useHosts } from "@/hooks/useHosts";
 import { useSession } from "@/hooks/useSession";
 import { useHostFilesystem } from "@/hooks/useHostFilesystem";
-import { launchRunner, updateSession } from "@/lib/sessionsApi";
+import { authenticatedFetch } from "@/lib/identity";
 import { terminalsQueryKey, type TerminalInfo } from "@/lib/terminals";
 
 // Heavy children have their own suites; stub them so this one stays on the
-// dialog's two-call move and its recovery from a half-finished switch.
+// dialog's conditional move and its recovery from a failed launch.
 vi.mock("./WorkspacePathField", () => ({
   WorkspacePathField: ({
     value,
@@ -64,7 +65,10 @@ vi.mock("@/hooks/useHostFilesystem", () => ({ useHostFilesystem: vi.fn() }));
 vi.mock("@/hooks/useRecentWorkspaces", () => ({
   useRecentWorkspaces: () => ({ recent: ["/Users/alice/repo"], addRecent: vi.fn() }),
 }));
-vi.mock("@/lib/sessionsApi", () => ({ launchRunner: vi.fn(), updateSession: vi.fn() }));
+vi.mock("@/lib/identity", async (load) => ({
+  ...(await load<typeof IdentityModule>()),
+  authenticatedFetch: vi.fn(),
+}));
 // Radix Select uses a portal + pointer events jsdom can't drive; a native
 // <select> keeps the option list assertable.
 vi.mock("@/components/ui/select", () => ({
@@ -105,8 +109,21 @@ vi.mock("@/components/ui/select", () => ({
 
 const useHostsMock = vi.mocked(useHosts);
 const useHostFilesystemMock = vi.mocked(useHostFilesystem);
-const launchRunnerMock = vi.mocked(launchRunner);
-const updateSessionMock = vi.mocked(updateSession);
+const switchRequest = vi.mocked(authenticatedFetch);
+
+function expectMove(workspace: string) {
+  expect(switchRequest).toHaveBeenCalledOnce();
+  const [url, options] = switchRequest.mock.calls[0];
+  expect(url).toBe("/v1/hosts/host_new/switch");
+  expect(options?.method).toBe("POST");
+  expect(JSON.parse(String(options?.body))).toEqual({
+    session_id: "conv_1",
+    expected_host_id: "host_old",
+    expected_runner_id: "runner_old",
+    expected_workspace: "/source",
+    workspace,
+  });
+}
 
 function renderDialog() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -119,11 +136,30 @@ function renderDialog() {
 }
 
 beforeEach(() => {
-  vi.mocked(useSession).mockReturnValue({ session: null, isLoading: false, error: null });
+  vi.mocked(useSession).mockReturnValue({
+    session: {
+      id: "conv_1",
+      agentId: "agent_1",
+      agentName: null,
+      status: "idle",
+      title: null,
+      createdAt: 0,
+      items: [],
+      permissionLevel: null,
+      parentSessionId: null,
+      subAgentName: null,
+      kind: "default",
+      hostId: "host_old",
+      runnerId: "runner_old",
+      workspace: "/source",
+      labels: {},
+    },
+    isLoading: false,
+    error: null,
+  });
   useHostsMock.mockReset();
   useHostFilesystemMock.mockReset();
-  launchRunnerMock.mockReset();
-  updateSessionMock.mockReset();
+  switchRequest.mockReset();
   useHostsMock.mockReturnValue({
     data: [
       { host_id: "host_old", name: "mac-laptop", owner: "alice", status: "online" },
@@ -134,8 +170,7 @@ beforeEach(() => {
     data: undefined,
     isPlaceholderData: false,
   } as unknown as ReturnType<typeof useHostFilesystem>);
-  updateSessionMock.mockResolvedValue({} as Awaited<ReturnType<typeof updateSession>>);
-  launchRunnerMock.mockResolvedValue({ runnerId: "runner_new" });
+  switchRequest.mockResolvedValue(Response.json({ runner_id: "runner_new" }));
 });
 
 afterEach(() => cleanup());
@@ -158,8 +193,7 @@ describe("SwitchHostDialog", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Checking session capabilities…");
     expect(screen.queryByTestId("switch-host-button")).not.toBeInTheDocument();
     expect(screen.queryByTestId("mock-workspace-input")).not.toBeInTheDocument();
-    expect(updateSessionMock).not.toHaveBeenCalled();
-    expect(launchRunnerMock).not.toHaveBeenCalled();
+    expect(switchRequest).not.toHaveBeenCalled();
 
     vi.mocked(useSession).mockReturnValue({
       session: null,
@@ -235,12 +269,11 @@ describe("SwitchHostDialog", () => {
       "Switching hosts is not supported for this sandbox session yet.",
     );
     await user.keyboard("{Enter} ");
-    expect(updateSessionMock).not.toHaveBeenCalled();
-    expect(launchRunnerMock).not.toHaveBeenCalled();
+    expect(switchRequest).not.toHaveBeenCalled();
   });
 
   // TRIUNE-FULL-AUDIT-858f657642990c
-  it.skip("releases the runner and the model override before launching on the new host", async () => {
+  it("submits one conditional move including the source binding", async () => {
     const client = renderDialog();
     const invalidate = vi.spyOn(client, "invalidateQueries");
 
@@ -248,27 +281,13 @@ describe("SwitchHostDialog", () => {
     await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(button);
 
-    // The model id is resolved against the old host's catalog, so it has to
-    // go with the binding — otherwise the next turn asks the new host for a
-    // model it may not have. `silent` keeps the reset out of the transcript.
-    await waitFor(() => expect(updateSessionMock).toHaveBeenCalledTimes(1));
-    expect(updateSessionMock).toHaveBeenCalledWith("conv_1", {
-      runnerId: "",
-      modelOverride: null,
-      silent: true,
-    });
-    await waitFor(() => expect(launchRunnerMock).toHaveBeenCalledTimes(1));
-    expect(launchRunnerMock).toHaveBeenCalledWith("host_new", "conv_1", "/Users/alice/repo");
-    // The launch endpoint binds with `WHERE runner_id IS NULL`, so a launch
-    // that raced ahead of the release would be rejected outright.
-    expect(updateSessionMock.mock.invocationCallOrder[0]).toBeLessThan(
-      launchRunnerMock.mock.invocationCallOrder[0],
-    );
+    await waitFor(() => expectMove("/Users/alice/repo"));
+    await waitFor(() => expect(invalidate).toHaveBeenCalled());
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["session-agent", "conv_1"] });
   });
 
   // TRIUNE-FULL-AUDIT-e485250f0c2dde
-  it.skip("resets the terminals cache so the strip re-attaches to the new host", async () => {
+  it("resets the terminals cache so the strip re-attaches to the new host", async () => {
     const client = renderDialog();
     // Stale entry: the origin host's shell. The terminals query never goes
     // stale on its own (staleTime: Infinity) and its queryFn unions with the
@@ -282,7 +301,7 @@ describe("SwitchHostDialog", () => {
     await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(button);
 
-    await waitFor(() => expect(launchRunnerMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(switchRequest).toHaveBeenCalledTimes(1));
     // The old host's shell is dropped synchronously…
     await waitFor(() =>
       expect(client.getQueryData<TerminalInfo[]>(terminalsQueryKey("conv_1"))).toEqual([]),
@@ -292,26 +311,19 @@ describe("SwitchHostDialog", () => {
   });
 
   // TRIUNE-FULL-AUDIT-2b3d63910d2227
-  it.skip("offers the origin host again when the launch fails after the release", async () => {
-    launchRunnerMock.mockRejectedValue(new Error("host is offline"));
-    renderDialog();
-
-    // Moving to the host it is already on is a no-op, so the origin starts
-    // out of the list.
-    expect(screen.queryByTestId("switch-host-option-host_old")).toBeNull();
-    expect(screen.getByTestId("switch-host-option-host_new")).toBeInTheDocument();
-
-    const button = await screen.findByTestId("switch-host-button");
-    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  it("keeps the selection and source terminals after a refused move", async () => {
+    switchRequest.mockResolvedValue(Response.json({ detail: "host is offline" }, { status: 409 }));
+    const client = renderDialog();
+    const key = terminalsQueryKey("conv_1");
+    client.setQueryData(key, [{ id: "original" }]);
+    const button = screen.getByTestId("switch-host-button");
+    await waitFor(() => expect(button).toBeEnabled());
     fireEvent.click(button);
-
-    // Released but not re-bound: the session is on no host at all, so the
-    // origin becomes a real target and the copy has to say what happened
-    // rather than read as two unrelated outages.
-    const error = await screen.findByTestId("switch-host-error");
-    expect(error.textContent).toContain("isn't running anywhere");
-    expect(error.textContent).toContain("host is offline");
-    expect(screen.getByTestId("switch-host-option-host_old")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("host is offline");
+    expect(screen.getByTestId("mock-workspace-input")).toHaveValue("/Users/alice/repo");
+    expect(screen.queryByTestId("switch-host-option-host_old")).toBeNull();
+    expect(client.getQueryData(key)).toEqual([{ id: "original" }]);
+    expect(button).toBeEnabled();
   });
 
   // TRIUNE-FULL-AUDIT-d4dccc764b8fe0
@@ -334,13 +346,9 @@ describe("SwitchHostDialog", () => {
     await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
 
     fireEvent.click(button);
-    await waitFor(() => expect(launchRunnerMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(switchRequest).toHaveBeenCalledTimes(1));
     // Launched with the resolved absolute path, not the raw tilde.
-    expect(launchRunnerMock).toHaveBeenCalledWith(
-      "host_new",
-      "conv_1",
-      "/Users/alice/git/omnigent",
-    );
+    expectMove("/Users/alice/git/omnigent");
   });
 
   // TRIUNE-FULL-AUDIT-f57b22f66083fe
@@ -368,12 +376,8 @@ describe("SwitchHostDialog", () => {
     await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
 
     fireEvent.click(button);
-    await waitFor(() => expect(launchRunnerMock).toHaveBeenCalledTimes(1));
-    expect(launchRunnerMock).toHaveBeenCalledWith(
-      "host_new",
-      "conv_1",
-      "/Users/alice/git/omnigent",
-    );
+    await waitFor(() => expect(switchRequest).toHaveBeenCalledTimes(1));
+    expectMove("/Users/alice/git/omnigent");
   });
 });
 
@@ -398,10 +402,5 @@ it.skip("accepts the combined picker's preselected host and path without replaci
   expect(screen.getByTestId("mock-workspace-input")).toHaveValue("/picked/path");
   fireEvent.click(screen.getByTestId("switch-host-button"));
   await waitFor(() => expect(onSwitched).toHaveBeenCalledOnce());
-  expect(updateSessionMock).toHaveBeenCalledWith("conv_1", {
-    runnerId: "",
-    modelOverride: null,
-    silent: true,
-  });
-  expect(launchRunnerMock).toHaveBeenCalledWith("host_new", "conv_1", "/picked/path");
+  expectMove("/picked/path");
 });

@@ -658,7 +658,7 @@ def test_quote_subchat_opens_before_launch_and_hides_inherited_history(
     page.wait_for_function(
         "() => !!document.querySelector('[data-testid=\"composer-reply-quote\"]')"
     )
-    assert len(created) == 1
+    assert created == [{"durable_subchat": True, "up_to_item_id": source_item}]
     assert len(launches) == 1, "The child must be shown before host launch has completed"
     expect(page.get_by_role("dialog", name="Ask subchat", exact=True)).to_have_count(0)
     expect(view.get_by_label("Message the agent")).not_to_have_value(
@@ -676,16 +676,28 @@ def test_quote_subchat_opens_before_launch_and_hides_inherited_history(
     assert browser_errors == []
 
 
-@pytest.mark.parametrize("first_message", ["", "Explain the change"], ids=["bare", "send"])
-@pytest.mark.parametrize("width", [390, 1440], ids=["phone", "desktop"])
+@pytest.mark.parametrize(
+    ("first_message", "empty_parent"),
+    [("", True), ("", False), ("Explain the change", False)],
+    ids=["empty-parent", "bare", "send"],
+)
+@pytest.mark.parametrize(
+    "width",
+    [pytest.param(390, marks=pytest.mark.browser_context_args(has_touch=True)), 1440],
+    ids=["phone", "desktop"],
+)
 def test_slash_side_opens_a_durable_subchat_and_sends_only_to_it(
     page: Page,
     workspace_journey: WorkspaceJourney,
     browser_contract: BrowserContract,
     first_message: str,
+    empty_parent: bool,
     width: int,
 ) -> None:
     source, child = workspace_journey.chats
+    if empty_parent:
+        source.set_items([])
+    child.set_items([])
     child.update_session(title="Follow-up notes")
     browser_contract.json("/v1/sessions", list_payload([source.session_snapshot()]))
     fork_path = f"/v1/sessions/{source.session_id}/fork"
@@ -694,7 +706,11 @@ def test_slash_side_opens_a_durable_subchat_and_sends_only_to_it(
     browser_contract.json(launch_path, {"runner_id": "subchat-runner"}, method="POST")
     page.set_viewport_size({"width": width, "height": 844})
     page.goto(source.url)
+    source.wait_for_stream()
     source_view = _view(page, "Chat A")
+    expect(source_view.get_by_test_id("composer-workspace-dir")).to_be_visible()
+    ready = "Send a message to get started." if empty_parent else "Answer from Chat A"
+    expect(source_view.get_by_text(ready, exact=True)).to_be_visible()
     composer = source_view.get_by_label("Message the agent")
     composer.fill(f"/side {first_message}".rstrip())
     child_ack = (
@@ -707,12 +723,20 @@ def test_slash_side_opens_a_durable_subchat_and_sends_only_to_it(
         if first_message
         else nullcontext()
     )
-    with child_ack, page.expect_request(lambda request: request.url.endswith(fork_path)) as fork:
+    with (
+        child_ack,
+        page.expect_request(lambda request: request.url.endswith(fork_path), timeout=8000) as fork,
+    ):
         if width < 500:
-            source_view.get_by_role("button", name="Send", exact=True).click()
+            source_view.get_by_role("button", name="Send", exact=True).tap()
         else:
             composer.press("Enter")
-    assert fork.value.post_data_json["durable_subchat"] is True
+    boundary = (
+        {"empty_history": True}
+        if empty_parent
+        else {"up_to_item_id": f"{source.session_id}-answer"}
+    )
+    assert fork.value.post_data_json == {"durable_subchat": True, **boundary}
     view = _view(page, "Follow-up notes")
     expect(view.get_by_label("Message the agent")).to_have_value("")
     view_id = f"conversation:{child.session_id}"

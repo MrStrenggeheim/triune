@@ -10,9 +10,8 @@
 //
 // A small standalone map (rather than reading the TanStack Query cache) keeps
 // this decoupled from the query-key convention and needs no QueryClient handle.
-// A session's host_id is fixed for its lifetime, so the recorded value can't go
-// stale. Returns `null` when the session hasn't been loaded yet or is a hostless
-// local session, leaving routing to the default.
+// Routing can change during an upload or retry. A sender captures the observed
+// host separately so refreshing the route cannot silently move an input.
 
 const _sessionHosts = new Map<string, string>();
 const routingVersions = new Map<string, number>();
@@ -136,6 +135,11 @@ export function setSessionParent(
  */
 export function getSessionParent(sessionId: string): string | null {
   return _sessionParents.get(sessionId) ?? null;
+}
+
+/** A parent's routing host does not identify a hostless child's binding. */
+export function getDirectSessionHost(sessionId: string): string | undefined {
+  return _sessionHosts.get(sessionId);
 }
 
 /**

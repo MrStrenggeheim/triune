@@ -967,11 +967,11 @@ function WorkspacePanelImpl({
   const isMobile = useIsMobileViewport();
   const onNewSideChat = supportsSideChat(sideChatHarness)
     ? () => {
-        const blocks = conversationRegistry.peek(conversationId)?.getState().blocks ?? [];
+        const history = conversationRegistry.peek(conversationId)?.getState();
         const canFocus = !isMobile ? composerFocus?.capture?.() : undefined;
         const request = openDurableSubchat({
           sourceId: conversationId,
-          boundaryId: subchatBoundary(blocks),
+          boundaryId: history && subchatBoundary(history.blocks, history),
           draft: { text: "", files: [] },
           openConversation: (id) => {
             if (canFocus && !canFocus()) return;

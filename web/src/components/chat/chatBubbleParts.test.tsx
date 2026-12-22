@@ -650,6 +650,29 @@ describe("AssistantBubble fork source", () => {
     items: [{ kind: "text", itemId: "side_text", text: "Side reply", final: true }],
   };
 
+  it("captures the committed item before an interrupted preview", () => {
+    const openForkDialog = vi.fn();
+    const interrupted: typeof bubble = {
+      ...bubble,
+      lifecycle: "cancelled",
+      items: [
+        ...bubble.items,
+        { kind: "text", itemId: "live:later", text: "partial", final: false },
+      ],
+    };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ForkDialogContextProvider value={{ canFork: true, openForkDialog }}>
+          <BubbleView bubble={interrupted} isLastAssistant={false} />
+        </ForkDialogContextProvider>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByTestId("fork-from-response"));
+    expect(openForkDialog).toHaveBeenCalledWith(
+      expect.objectContaining({ upToItemId: "side_text" }),
+    );
+  });
+
   it("disables the message fork without hiding its explanation", () => {
     const openForkDialog = vi.fn();
     render(
@@ -679,13 +702,13 @@ describe("AssistantBubble fork source", () => {
       scope: "conv_side_child",
       expected: {
         sourceSessionId: "conv_side_child",
-        upToResponseId: "resp_side_reply",
+        upToItemId: "side_text",
       },
     },
     {
       name: "main chat",
       scope: null,
-      expected: { sourceSessionId: undefined, upToResponseId: "resp_side_reply" },
+      expected: { sourceSessionId: undefined, upToItemId: "side_text" },
     },
   ])("opens from the $name session", ({ scope, expected }) => {
     const openForkDialog = vi.fn();

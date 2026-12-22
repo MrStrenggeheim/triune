@@ -8874,6 +8874,8 @@ describe("Workbench durable composer subchats", () => {
     setComposerState({
       conversationId: "durable-source",
       blocks: [boundary],
+      loadingConversation: false,
+      conversationLoadError: null,
       sessionHarness: "codex-native",
       skills: [],
       failedSendDraft: null,
@@ -8924,12 +8926,55 @@ describe("Workbench durable composer subchats", () => {
       openView: vi.fn(),
       focusedConversationId: "unrelated-focused-chat",
     };
-    return render(
+    return renderWithTooltips(
       <WorkbenchProvider value={actions}>
         <Composer {...props} ref={ref} />
       </WorkbenchProvider>,
     );
   }
+  it.each([null, "codex-native"])(
+    "keeps /side out of parent delivery during history load (harness %s)",
+    async (sessionHarness) => {
+      setComposerState({ sessionHarness, loadingConversation: true, blocks: [] });
+      const fetch = vi
+        .spyOn(identity, "authenticatedFetch")
+        .mockResolvedValueOnce(sourceResponse())
+        .mockResolvedValueOnce(response())
+        .mockResolvedValueOnce(new Response(JSON.stringify({ runner_id: "child-runner" })));
+      const send = vi.spyOn(chatApplication.getState(), "send").mockResolvedValue(undefined);
+      const props = composerProps();
+      const open = vi.fn();
+      workbenchComposer(open, props);
+      const command = "/side Only ask the child";
+      fireEvent.change(textarea(), { target: { value: command } });
+      fireEvent.keyDown(textarea(), { key: "Enter" });
+      expect(props.onSend).not.toHaveBeenCalled();
+      expect(textarea()).toHaveValue(command);
+      expect(getSessionDraft("durable-source")?.text).toBe(command);
+      expect(screen.getByText(/history to load/i)).toBeVisible();
+      act(() => {
+        setComposerState({
+          sessionHarness: "codex-native",
+          loadingConversation: false,
+          blocks: [boundary],
+        });
+      });
+      expect(fetch).not.toHaveBeenCalled();
+      expect(send).not.toHaveBeenCalled();
+      expect(textarea()).toHaveValue(command);
+      fireEvent.keyDown(textarea(), { key: "Enter" });
+      await waitFor(() => expect(open).toHaveBeenCalledOnce());
+      expect(JSON.parse(String(fetch.mock.calls[1][1]?.body))).toEqual({
+        durable_subchat: true,
+        up_to_item_id: "captured-source-item",
+      });
+      expect(send).toHaveBeenCalledExactlyOnceWith("Only ask the child", "agent", [], {
+        pinnedConversationId: "durable-child",
+        replyDraft: undefined,
+      });
+      expect(props.onSend).not.toHaveBeenCalled();
+    },
+  );
   it("routes native /side through one durable fork and initializes it before opening", async () => {
     const send = vi.spyOn(chatApplication.getState(), "send").mockResolvedValue(undefined);
     let finish!: (value: Response) => void;

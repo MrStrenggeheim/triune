@@ -7080,6 +7080,47 @@ describe("chatStore — delivered-but-unacked send", () => {
     });
   }
 
+  it("pins a stale tab's send and unchanged retry to the observed host across a switch", async () => {
+    const id = "conv_host_retry";
+    useChatStore.setState({ conversationId: id, abortController: new AbortController() });
+    client.setQueryData(["session", id], { hostId: "old" });
+    const attempts: Headers[] = [];
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      if (!String(input).endsWith(`/v1/sessions/${id}/events`)) {
+        return defaultFetchHandler(input, init);
+      }
+      const headers = new Headers(init?.headers);
+      attempts.push(headers);
+      if (headers.get("X-Triune-Expected-Host-Id") !== "new") {
+        return mockResponse(
+          { error: { code: "conflict", message: "Chat binding changed." } },
+          { ok: false, status: 409 },
+        );
+      }
+      return mockResponse({ queued: true, item_id: "accepted" });
+    });
+
+    const send = useChatStore.getState().send("keep this", "agent_xyz");
+    // Both the sidebar route and the session snapshot refresh before the POST.
+    setSessionHost(id, "new");
+    onTestFinished(() => setSessionHost(id, null));
+    client.setQueryData(["session", id], { hostId: "new" });
+    await send;
+    expect(takeFailedSendDraft(id, false)?.hostId).toBe("old");
+    await useChatStore.getState().send("keep this", "agent_xyz");
+    expect(takeFailedSendDraft(id, false)?.hostId).toBe("old");
+    await useChatStore.getState().send("edited", "agent_xyz");
+    expect(attempts.map((headers) => headers.get("X-Triune-Expected-Host-Id"))).toEqual([
+      "old",
+      "old",
+      "new",
+    ]);
+    const keys = attempts.map((headers) => headers.get("Idempotency-Key"));
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
   it("resends an untouched restored draft under its original stable id", async () => {
     const stableId = "c".repeat(32);
     armRestoredDraft(stableId);
@@ -23555,6 +23596,7 @@ describe("a send cut off by a reload", () => {
     seedSession("conv_reload", []);
     rememberUnsentSend("conv_reload", {
       stableId: "stable_reload",
+      hostId: "original-host",
       text: "rerun the failing test",
       authorId: "user_a",
     });
@@ -23563,6 +23605,7 @@ describe("a send cut off by a reload", () => {
 
     expect(useChatStore.getState().failedSendDraft).toEqual({
       conversationId: "conv_reload",
+      hostId: "original-host",
       text: "rerun the failing test",
       files: [],
       stableId: "stable_reload",
@@ -23751,6 +23794,27 @@ it("pauses queued dispatch during a workspace switch and requires review afterwa
       ([url, init]) => String(url).endsWith("/events") && init?.method === "POST",
     ),
   ).toEqual([]);
+});
+
+it("holds a queued message after switching hosts even with the same folder path", async () => {
+  const id = "host-queue";
+  seedSession(id);
+  await useChatStore.getState().switchTo(id);
+  useChatStore.setState({ boundAgentId: "agent", sessionStatus: "running" });
+  client.setQueryData(["session", id], { hostId: "original", workspace: "/same" });
+  useChatStore.getState().enqueueMessage("Check the original host");
+  client.setQueryData(["session", id], { hostId: "new", workspace: "/same" });
+  useChatStore.setState({ sessionStatus: "idle" });
+  useChatStore.getState().maybeFlushQueuedHead();
+  expect(useChatStore.getState().queuedMessages[0]).toMatchObject({
+    hostId: "original",
+    requiresRetry: true,
+  });
+  expect(
+    fetchMock.mock.calls.some(
+      ([url, init]) => String(url).endsWith("/events") && init?.method === "POST",
+    ),
+  ).toBe(false);
 });
 
 it("holds a restored queue when the workspace changed while this client was away", async () => {

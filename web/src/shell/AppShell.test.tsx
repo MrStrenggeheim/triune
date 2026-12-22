@@ -398,7 +398,7 @@ function ForkDialogProbe() {
       <button
         type="button"
         data-testid="fork-probe-open"
-        onClick={() => fork.openForkDialog({ upToResponseId: "resp_probe" })}
+        onClick={() => fork.openForkDialog({ upToItemId: "resp_probe" })}
       >
         fork-from-here
       </button>
@@ -417,7 +417,7 @@ function ForkDialogProbe() {
         onClick={() =>
           fork.openForkDialog({
             sourceSessionId: "conv_side_child",
-            upToResponseId: "resp_side_reply",
+            upToItemId: "side_text",
           })
         }
       >
@@ -4646,7 +4646,7 @@ describe("AppShell clone/fork action", () => {
     await waitFor(() => expect(forkSessionMock).toHaveBeenCalledOnce());
     expect(forkSessionMock).toHaveBeenCalledWith(
       "conv_side_child",
-      expect.objectContaining({ upToResponseId: "resp_side_reply" }),
+      expect.objectContaining({ upToItemId: "side_text" }),
     );
   });
 
@@ -5025,7 +5025,7 @@ describe("AppShell clone/fork action", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
     expect(useSessionMock).toHaveBeenCalledWith("conv_side_child");
-    fireEvent.pointerDown(screen.getByTestId("session-actions-menu"), {
+    fireEvent.pointerDown(screen.getByTestId("header-conversation-actions"), {
       button: 0,
       ctrlKey: false,
     });
@@ -5035,7 +5035,7 @@ describe("AppShell clone/fork action", () => {
     await waitFor(() => expect(forkSessionMock).toHaveBeenCalledOnce());
     expect(forkSessionMock).toHaveBeenCalledWith(
       "conv_parent",
-      expect.objectContaining({ upToResponseId: undefined }),
+      expect.objectContaining({ upToItemId: undefined }),
     );
   });
 

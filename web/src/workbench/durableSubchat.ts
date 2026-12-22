@@ -6,6 +6,9 @@ import { setSessionDraft, type SessionDraft } from "@/lib/sessionDrafts";
 import { readReferenceDraft, writeReferenceDraft } from "@/lib/contextReferenceDrafts";
 import type { WorkbenchActions } from "./WorkbenchContext";
 
+export const SUBCHAT_HISTORY_UNAVAILABLE =
+  "Wait for the conversation history to load, then retry the subchat.";
+
 const pendingSources = new Set<string>();
 interface DurableSubchat {
   id: string;
@@ -20,7 +23,7 @@ const pendingChildren = new Map<string, Promise<DurableSubchat>>();
 /** Bind a durable fork through the same host launch API as the ordinary Clone dialog. */
 export function createDurableSubchat(
   sourceId: string,
-  boundaryId: string | undefined,
+  boundaryId: string | null | undefined,
   retryKey: string,
   onCreated?: (id: string) => void | Promise<void>,
 ): Promise<DurableSubchat> {
@@ -29,6 +32,9 @@ export function createDurableSubchat(
   const task = (async () => {
     let child = recoverableChildren.get(retryKey);
     if (!child) {
+      if (boundaryId === undefined || boundaryId === "") {
+        throw new Error(SUBCHAT_HISTORY_UNAVAILABLE);
+      }
       const source = await getSessionSlim(sourceId);
       const needsHost = !!(
         source.workspace ||
@@ -42,7 +48,7 @@ export function createDurableSubchat(
       }
       const session = await forkSession(sourceId, {
         durableSubchat: true,
-        ...(boundaryId ? { upToItemId: boundaryId } : {}),
+        ...(boundaryId === null ? { emptyHistory: true } : { upToItemId: boundaryId }),
       });
       let attempted = false;
       child = {
@@ -88,22 +94,38 @@ export function createDurableSubchat(
   return task;
 }
 
-/** Ignore ephemeral stream chunks and delegated blocks when capturing the visible boundary. */
+export function isForkItem(id: string | null): id is string {
+  return (
+    !!id &&
+    ![LIVE_ITEM_PREFIX, "pending:", "temp:"].some((prefix) => id.startsWith(prefix)) &&
+    !id.endsWith(":user") &&
+    !id.endsWith(":answer")
+  );
+}
+
+/** Null is a loaded empty prefix. Undefined means the boundary is unknown. */
 export function subchatBoundary(
   blocks: readonly { ctx: { itemId: string | null; depth: number } }[],
+  history?: {
+    loadingConversation: boolean;
+    conversationLoadError: unknown;
+    historyGeneration: number;
+    transcriptCheckpoint: unknown;
+    hasMoreHistory: boolean;
+    oldestItemId: string | null;
+  },
 ) {
-  return (
-    blocks.findLast((block) => {
-      const id = block.ctx.itemId;
-      return (
-        block.ctx.depth === 0 &&
-        !!id &&
-        ![LIVE_ITEM_PREFIX, "pending:", "temp:"].some((prefix) => id.startsWith(prefix)) &&
-        !id.endsWith(":user") &&
-        !id.endsWith(":answer")
-      );
-    })?.ctx.itemId ?? undefined
-  );
+  if (history?.loadingConversation || history?.conversationLoadError) return undefined;
+  const last = blocks.findLast(({ ctx }) => ctx.depth === 0 && isForkItem(ctx.itemId));
+  if (last) return last.ctx.itemId!;
+  if (
+    history &&
+    (history.historyGeneration > 0 || history.transcriptCheckpoint) &&
+    !history.hasMoreHistory &&
+    !history.oldestItemId
+  )
+    return null;
+  return undefined;
 }
 
 /** Fork immediately and stage the draft before initializing the child. */
@@ -115,7 +137,7 @@ export function openDurableSubchat({
   beforeOpen,
 }: {
   sourceId: string;
-  boundaryId?: string;
+  boundaryId: string | null | undefined;
   draft: SessionDraft;
   openConversation: WorkbenchActions["openConversation"];
   beforeOpen?: (child: DurableSubchat) => void;

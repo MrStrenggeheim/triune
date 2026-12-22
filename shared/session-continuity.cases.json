@@ -1,0 +1,80 @@
+{
+  "navigation": [
+    { "session": "a", "draft": "draft A", "anchor": "u1" },
+    { "session": "b", "draft": "draft B", "anchor": "other" },
+    { "session": "a", "expectedDraft": "draft A", "expectedAnchor": "u1" }
+  ],
+  "items": [
+    {
+      "id": "u1",
+      "position": 0,
+      "type": "message",
+      "status": "completed",
+      "role": "user",
+      "response_id": "first",
+      "input_stable_id": "11111111111111111111111111111111",
+      "content": [{ "type": "input_text", "text": "Again" }]
+    },
+    {
+      "id": "answer",
+      "position": 1,
+      "type": "message",
+      "status": "completed",
+      "role": "assistant",
+      "model": "fixture",
+      "response_id": "first",
+      "content": [{ "type": "output_text", "text": "Edited answer" }]
+    },
+    {
+      "id": "u2",
+      "position": 2,
+      "type": "message",
+      "status": "completed",
+      "role": "user",
+      "response_id": "second",
+      "input_stable_id": "22222222222222222222222222222222",
+      "content": [{ "type": "input_text", "text": "Again" }]
+    }
+  ],
+  "sync": {
+    "reset": true,
+    "last_position": 2,
+    "last_item_id": "u2",
+    "item_count": 3,
+    "stream_epoch": "new-epoch",
+    "item_revision": 5,
+    "reset_revision": 4
+  },
+  "reconnect": [
+    { "name": "missing middle", "frames": ["u1", "u2"], "accept": false },
+    {
+      "name": "epoch changed during replay",
+      "frames": ["u1", "answer", "u2"],
+      "completeEpoch": "different",
+      "accept": false
+    },
+    {
+      "name": "duplicate frame after missed edit",
+      "frames": ["u1", "answer", "answer", "u2"],
+      "accept": true
+    }
+  ],
+  "delivery": {
+    "attempts": ["u1", "u1", "u2"],
+    "dispatches": ["u1", "u2"]
+  },
+  "emptyBranch": {
+    "request": { "durable_subchat": true, "empty_history": true },
+    "inherited": []
+  },
+  "branch": {
+    "visible": ["u1", "answer"],
+    "overlays": [
+      { "itemId": "live:preview", "depth": 0 },
+      { "itemId": "pending:send", "depth": 0 },
+      { "itemId": "delegated", "depth": 1 }
+    ],
+    "cutoff": "answer",
+    "inherited": ["u1", "answer"]
+  }
+}

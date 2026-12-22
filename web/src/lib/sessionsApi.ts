@@ -22,6 +22,7 @@ import { randomUUID } from "./randomUUID";
 import { getOmnigentServerIdentity, getOmnigentHostConfig } from "./host";
 import { isAndroidShell, isElectronShell, isIOSShell } from "@/lib/nativeBridge";
 import {
+  getDirectSessionHost,
   sessionRoutingHostId,
   setSessionHost,
   setSessionParent,
@@ -886,6 +887,7 @@ export async function forkSession(
     agentId?: string;
     upToResponseId?: string;
     upToItemId?: string;
+    emptyHistory?: boolean;
     config?: {
       modelOverride?: string;
       reasoningEffort?: string;
@@ -902,11 +904,18 @@ export async function forkSession(
   if (upToResponseId !== undefined && upToItemId !== undefined) {
     throw new Error("Choose either a response boundary or an item boundary");
   }
+  if (options.emptyHistory && (upToItemId !== undefined || upToResponseId !== undefined)) {
+    throw new Error("An empty fork cannot specify another boundary");
+  }
+  if (options.durableSubchat && !options.emptyHistory && !upToItemId) {
+    throw new Error("A subchat requires a captured item or empty history");
+  }
   const body: {
     title?: string;
     agent_id?: string;
     up_to_response_id?: string;
     up_to_item_id?: string;
+    empty_history?: boolean;
     model_override?: string;
     reasoning_effort?: string;
     terminal_launch_args?: string[];
@@ -919,6 +928,7 @@ export async function forkSession(
     durable_subchat?: boolean;
   } = {};
   if (options.durableSubchat) body.durable_subchat = true;
+  if (options.emptyHistory) body.empty_history = true;
   if (sideChat) {
     body.side_chat = true;
   }
@@ -1563,8 +1573,13 @@ const HOST_OFFLINE_HOLD_HEADER = "x-omnigent-hold-when-host-offline";
 export async function postEvent(
   sessionId: string,
   event: SessionEventInput,
-  opts?: { holdWhenHostOffline?: boolean; requestId?: string },
+  opts?: { holdWhenHostOffline?: boolean; requestId?: string; expectedHostId?: string },
 ): Promise<PostEventResponse> {
+  const expectedHostId =
+    opts?.expectedHostId ??
+    (["message", "slash_command", "retry_session", "retry_peer_receipt"].includes(event.type)
+      ? getDirectSessionHost(sessionId)
+      : undefined);
   const requestId =
     opts?.requestId ??
     (event.type === "message" &&
@@ -1579,6 +1594,7 @@ export async function postEvent(
       "Content-Type": "application/json",
       ...backgroundSessionTitlesRequestHeaders(),
       ...(requestId ? { "Idempotency-Key": requestId } : {}),
+      ...(expectedHostId ? { "X-Triune-Expected-Host-Id": expectedHostId } : {}),
       ...(opts?.holdWhenHostOffline ? { [HOST_OFFLINE_HOLD_HEADER]: "on" } : {}),
     },
     body: JSON.stringify(event),

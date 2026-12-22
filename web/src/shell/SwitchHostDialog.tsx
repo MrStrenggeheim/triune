@@ -29,36 +29,18 @@ import { normalizeWorkspacePath } from "./NewChatDialog";
 import { useHosts } from "@/hooks/useHosts";
 import { useHostFilesystem } from "@/hooks/useHostFilesystem";
 import { useRecentWorkspaces } from "@/hooks/useRecentWorkspaces";
-import { launchRunner, updateSession } from "@/lib/sessionsApi";
+import { useSession } from "@/hooks/useSession";
+import { authenticatedFetch } from "@/lib/identity";
+import { apiErrorFromResponse } from "@/lib/sessionsApi";
+import { setSessionHost } from "@/lib/sessionHost";
 import { terminalsQueryKey, type TerminalInfo } from "@/lib/terminals";
-import { useChatStore } from "@/store/chatStore";
 
 /**
  * Move an existing session onto a different host, from the composer's
  * host badge (see ``HostBadge``).
  *
- * There is no single "switch host" endpoint — the move is the same two
- * calls the CLI's daemon-launch path already makes:
- *
- * 1. ``PATCH /v1/sessions/{id}`` with ``runner_id: ""`` releases the
- *    current runner binding. The launch endpoint binds atomically with
- *    ``UPDATE … WHERE runner_id IS NULL``, so a bound session is
- *    rejected until this clears it. The same call clears the model
- *    override, which is bound to the old host's catalog.
- * 2. ``POST /v1/hosts/{new}/runners`` validates the directory against
- *    the agent's sandbox boundary, binds the runner, and repoints the
- *    session's ``host_id``.
- *
- * A directory is always required: workspaces are per-machine, so the
- * old path means nothing on the new host even when it reads the same.
- *
- * The first available host is selected on open and its directory
- * defaulted, so the common "just move it over there" case is one click.
- *
- * Step 1 landing without step 2 (a dropped connection between them)
- * leaves the session bound to nothing. The dialog stays open on that
- * failure and puts the origin host back in the picker, so recovering —
- * onward to the new host, or back to the old one — is the same click.
+ * The server checks the source binding and prepares the destination in one request.
+ * Files stay on the original machine.
  *
  * @param open - Whether the dialog is visible.
  * @param onOpenChange - Radix-controlled visibility setter.
@@ -117,36 +99,25 @@ function SupportedSwitchHostDialog({
 }) {
   const queryClient = useQueryClient();
   const { data: hosts } = useHosts({ enabled: open });
-  const markRunnerLaunched = useChatStore((s) => s.markRunnerLaunched);
 
   const [selectedHostId, setSelectedHostId] = useState<string | null>(initialHostId ?? null);
   const [workspace, setWorkspace] = useState(initialPath ?? "");
   const [browsing, setBrowsing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Set when step 1 succeeded but step 2 failed: the session is now
-  // unbound, so the retry copy has to say so rather than implying the
-  // old host is still serving it.
-  const [stranded, setStranded] = useState(false);
+  const { session } = useSession(sessionId);
+  const [origin] = useState(() => ({
+    expected_host_id: currentHostId,
+    expected_runner_id: session?.runnerId ?? null,
+    expected_workspace: session?.workspace ?? null,
+  }));
 
   const { recent, addRecent } = useRecentWorkspaces(selectedHostId);
 
-  // Pinned at mount — the badge mounts this dialog only while it is open.
-  // A successful switch repoints the session's host, so filtering on the
-  // live prop would drop the just-picked host out of its own list mid-
-  // submit and blank the select, which renders the chosen item's label.
-  const [originHostId] = useState(currentHostId);
-
-  // Only online hosts can accept a runner, and moving to the host the
-  // session is already on is a no-op — until a half-finished switch
-  // leaves it unbound, when the origin is a target like any other and
-  // moving back is the quickest way out.
   const targetHosts = useMemo(
     () =>
-      (hosts ?? []).filter(
-        (h) => h.status === "online" && (stranded || h.host_id !== originHostId),
-      ),
-    [hosts, originHostId, stranded],
+      (hosts ?? []).filter((h) => h.status === "online" && h.host_id !== origin.expected_host_id),
+    [hosts, origin],
   );
 
   // Land on a usable selection instead of an empty form: take the first
@@ -199,7 +170,6 @@ function SupportedSwitchHostDialog({
       setWorkspace("");
       setBrowsing(false);
       setError(null);
-      setStranded(false);
       setSubmitting(false);
       prevHostId.current = null;
       userEditedRef.current = false;
@@ -225,20 +195,16 @@ function SupportedSwitchHostDialog({
     setSubmitting(true);
     setError(null);
     try {
-      // Drop the model override alongside the runner binding. A model id is
-      // host-bound — the catalog depends on that machine's credentials — so
-      // carrying it over lands the next turn on "model may not exist or you
-      // may not have access to it". Cleared, the new runner resolves the
-      // harness default, which is by definition available there. `silent`
-      // keeps this off the transcript: it's part of the move, not a /model.
-      await updateSession(sessionId, { runnerId: "", modelOverride: null, silent: true });
-      // From here the session is unbound until the launch lands.
-      setStranded(true);
-      await launchRunner(selectedHostId, sessionId, workspaceTrimmed);
-      // The new runner is booting but nothing on the wire says so yet, and
-      // no turn is in flight to imply it — without this the session reads as
-      // idle and the move lands on a silent, empty chat.
-      markRunnerLaunched();
+      const response = await authenticatedFetch(
+        `/v1/hosts/${encodeURIComponent(selectedHostId)}/switch`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ session_id: sessionId, workspace: workspaceTrimmed, ...origin }),
+        },
+      );
+      if (!response.ok) throw await apiErrorFromResponse(response);
+      setSessionHost(sessionId, selectedHostId);
       addRecent(workspaceTrimmed);
       // Close before refreshing. The session refetch reports the new host,
       // and keeping the dialog on screen for two round trips leaves it
@@ -247,6 +213,8 @@ function SupportedSwitchHostDialog({
       onSwitched?.();
       void queryClient.invalidateQueries({ queryKey: ["session", sessionId] });
       void queryClient.invalidateQueries({ queryKey: ["session-agent", sessionId] });
+      void queryClient.invalidateQueries({ queryKey: ["session-workspace", sessionId] });
+      void queryClient.invalidateQueries({ queryKey: ["chat-workbench-workspace"] });
       void queryClient.invalidateQueries({ queryKey: ["conversations"] });
       // The old host's shells don't follow the session, but the terminals
       // cache is SSE-primary with union-on-fetch semantics and never goes
@@ -257,7 +225,10 @@ function SupportedSwitchHostDialog({
       queryClient.setQueryData<TerminalInfo[]>(terminalsQueryKey(sessionId), []);
       void queryClient.invalidateQueries({ queryKey: terminalsQueryKey(sessionId) });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't switch hosts. Try again.");
+      void queryClient.invalidateQueries({ queryKey: ["session", sessionId] });
+      setError(
+        e instanceof Error ? e.message : "Couldn't confirm the switch. Check the current host.",
+      );
     } finally {
       setSubmitting(false);
     }
@@ -341,24 +312,13 @@ function SupportedSwitchHostDialog({
               )}
             </div>
 
-            {/* A stranded failure reads as two separate outages — the old host
-                "stopped working" and the new one "wouldn't connect" — so lead
-                with the actual state and demote the server's reason to a
-                secondary line. */}
             {error !== null && (
-              <div className="flex flex-col gap-1 text-xs" data-testid="switch-host-error">
-                {stranded ? (
-                  <>
-                    <span className="text-destructive">
-                      The session left its old host but didn't start on the new one, so it isn't
-                      running anywhere. Pick a host — including the one it came from — and try
-                      again.
-                    </span>
-                    <span className="text-muted-foreground">{error}</span>
-                  </>
-                ) : (
-                  <span className="text-destructive">{error}</span>
-                )}
+              <div
+                role="alert"
+                className="text-xs text-destructive"
+                data-testid="switch-host-error"
+              >
+                {error}
               </div>
             )}
 
@@ -368,7 +328,9 @@ function SupportedSwitchHostDialog({
                   other submit button here uses. */}
               <Button
                 data-testid="switch-host-button"
-                disabled={!selectedHostId || !workspaceValid}
+                disabled={
+                  !targetHosts.some((host) => host.host_id === selectedHostId) || !workspaceValid
+                }
                 loading={submitting}
                 onClick={handleSwitch}
               >

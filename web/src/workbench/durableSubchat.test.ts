@@ -54,10 +54,15 @@ it("releases a failed request for retry without opening or seeding a child", asy
   const openConversation = vi.fn();
   const request = {
     sourceId: "retry-source",
+    boundaryId: null,
     draft: { text: "keep", files: [] },
     openConversation,
   };
   await expect(openDurableSubchat(request)).rejects.toThrow("fork denied");
+  expect(forkSession).toHaveBeenCalledWith("retry-source", {
+    durableSubchat: true,
+    emptyHistory: true,
+  });
   expect(openConversation).not.toHaveBeenCalled();
   expect(getSessionDraft("retry-child")).toBeUndefined();
   await expect(openDurableSubchat(request)).resolves.toBe("retry-child");
@@ -71,6 +76,30 @@ it("captures the latest persisted source item, excluding live chunks and delegat
     ]),
   ).toBe("source-item");
   expect(subchatBoundary([])).toBeUndefined();
+});
+
+it("distinguishes a loaded empty history from an unavailable cutoff", async () => {
+  const history = {
+    loadingConversation: false,
+    conversationLoadError: null,
+    historyGeneration: 1,
+    transcriptCheckpoint: null,
+    hasMoreHistory: false,
+    oldestItemId: null,
+  };
+  expect(subchatBoundary([], history)).toBeNull();
+  expect(subchatBoundary([], { ...history, loadingConversation: true })).toBeUndefined();
+  expect(subchatBoundary([], { ...history, hasMoreHistory: true })).toBeUndefined();
+  expect(subchatBoundary([], { ...history, historyGeneration: 0 })).toBeUndefined();
+  await expect(
+    openDurableSubchat({
+      sourceId: "unloaded",
+      boundaryId: undefined,
+      draft: { text: "keep", files: [] },
+      openConversation: vi.fn(),
+    }),
+  ).rejects.toThrow("history");
+  expect(forkSession).not.toHaveBeenCalled();
 });
 
 it("never sends live previews or synthetic pending/history rows as a fork boundary", () => {
@@ -132,6 +161,7 @@ it("reconciles a lost launch response without launching or forking again", async
   vi.mocked(launchRunner).mockRejectedValueOnce(new Error("response lost"));
   const request = {
     sourceId: "lost-source",
+    boundaryId: null,
     draft: { text: "question", files: [] },
     openConversation: vi.fn(),
   };
@@ -158,6 +188,7 @@ it("waits for host initialization while retaining the unsent draft", async () =>
   const openConversation = vi.fn();
   const task = openDurableSubchat({
     sourceId: "connecting-source",
+    boundaryId: null,
     draft: { text: "retained", files: [] },
     openConversation,
   });
@@ -177,6 +208,7 @@ it("explains missing host recovery before creating an unusable native child", as
   await expect(
     openDurableSubchat({
       sourceId: "local-source",
+      boundaryId: null,
       draft: { text: "keep", files: [] },
       openConversation: vi.fn(),
     }),
@@ -197,6 +229,7 @@ it.skip("binds a child from a hostless source to its existing runner before open
   await expect(
     openDurableSubchat({
       sourceId: "hostless-source",
+      boundaryId: null,
       draft: { text: "", files: [] },
       openConversation,
     }),

@@ -1,0 +1,23 @@
+{
+  "id": "session-continuity-silent-recovery",
+  "type": "decision",
+  "status": "active",
+  "action": "adopt",
+  "title": "Keep successful session recovery and history reduction silent",
+  "scope": "Session continuity in every Triune client, including desktop, mobile and future native clients, during reconnect, restore and working history reduction.",
+  "body": "Recover automatically and silently when recovery succeeds, including when only reduced history fits. Keep internal references in working context only. Do not display a banner, request confirmation, add a chat message or show any other recovery notice. Preserve the committed transcript.",
+  "exceptions": [
+    "Show an error through the existing error surface only when an actual blocker prevents progress."
+  ],
+  "source": "Owner direction on 2026-12-22 for the session continuity preview based on 6621761bd.",
+  "createdAt": "2026-12-22",
+  "aliases": ["silent recovery", "session continuity", "history reduction"],
+  "links": ["external-navigation-restore"],
+  "files": [
+    "docs/session-continuity.md",
+    "omnigent/harnesses/replay_budget.py",
+    "web/src/store/transcriptReplay.ts",
+    "web/src/pages/ChatPage.tsx",
+    "web/src/components/chat/Transcript.tsx"
+  ]
+}

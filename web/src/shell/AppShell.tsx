@@ -658,7 +658,7 @@ export function LegacyAppShell() {
   // actions (ChatPage, via ForkDialogContext). `null` = full clone —
   // the mobile menu Clone entry's behavior. Cleared whenever the dialog
   // opens fresh or closes, so a later Clone doesn't silently truncate.
-  const [forkUpToResponseId, setForkUpToResponseId] = useState<string | null>(null);
+  const [forkUpToItemId, setForkUpToItemId] = useState<string | null>(null);
   const [forkWorkspaceRecovery, setForkWorkspaceRecovery] = useState(false);
   // Agent tools & policies dialog — the mobile counterpart of the desktop
   // AgentInfoButton popover, opened from the header's three-dot menu.
@@ -2764,7 +2764,7 @@ export function LegacyAppShell() {
         }
         setForkSourceSessionId(sourceSessionId);
         setForkHostSessionId(sourceSessionId ? (serverConversationId ?? null) : null);
-        setForkUpToResponseId(opts?.upToResponseId ?? null);
+        setForkUpToItemId(opts?.upToItemId ?? null);
         setForkWorkspaceRecovery(opts?.workspaceRecovery ?? false);
         setForkOpen(true);
       },
@@ -3356,7 +3356,7 @@ export function LegacyAppShell() {
                         : parentConv?.host_id)
                     }
                     sourceGitBranch={forkSourceSession?.gitBranch}
-                    upToResponseId={forkUpToResponseId}
+                    upToItemId={forkUpToItemId}
                     workspaceRecovery={forkWorkspaceRecovery}
                     open={forkOpen}
                     onOpenChange={(open) => {
@@ -3364,7 +3364,7 @@ export function LegacyAppShell() {
                       // A later opener replaces the source; only truncation must
                       // clear immediately so Clone never forks partial history.
                       if (!open) {
-                        setForkUpToResponseId(null);
+                        setForkUpToItemId(null);
                         setForkWorkspaceRecovery(false);
                       }
                     }}

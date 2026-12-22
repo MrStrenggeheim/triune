@@ -2,8 +2,8 @@
 // the dialog and its state (open flag + optional truncation point); this
 // context lets descendants outside the header — e.g. ChatPage's
 // per-message "Fork from here" action — open it with an
-// `upToResponseId`, which makes the fork copy history only up to and
-// including that response.
+// `upToItemId`, which makes the fork copy history only up to and
+// including the selected committed item.
 
 import { createContext, useContext } from "react";
 
@@ -19,14 +19,14 @@ export interface ForkDialogContextValue {
   /** Visible but unavailable: callers disable the action and explain why. */
   disabledReason?: string;
   /**
-   * Open the fork/clone dialog. With `upToResponseId` set, the dialog
+   * Open the fork/clone dialog. With `upToItemId` set, the dialog
    * submits a truncated fork ("fork from this response"); without it,
    * a full clone (the session-menu behavior).
    * `sourceSessionId` overrides the URL session as the fork source.
    */
   openForkDialog: (opts?: {
     sourceSessionId?: string;
-    upToResponseId?: string;
+    upToItemId?: string;
     workspaceRecovery?: boolean;
   }) => void;
 }

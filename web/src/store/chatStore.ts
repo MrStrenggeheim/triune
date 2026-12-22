@@ -192,6 +192,7 @@ import {
   onResponseStart,
 } from "./interactionTelemetry";
 import {
+  getDirectSessionHost,
   getSessionHost,
   subscribeSessionHostChanges,
   sessionRoutingSnapshot,
@@ -210,6 +211,8 @@ import { quoteAnchor, rememberQuoteAnchors } from "@/lib/quoteAnchors";
 import { toast } from "@/lib/notifications";
 
 export interface SendOptions {
+  /** Host captured when this message first entered the queue. */
+  expectedHostId?: string;
   nativeChildAction?: "steer";
   nativeChildTurnId?: string;
   /** Compact is a control event, not a user-message turn. */
@@ -958,6 +961,7 @@ export interface ConversationState {
    */
   failedSendDraft: {
     conversationId: string;
+    hostId?: string;
     /** The editable draft was released at local admission. */
     locallyAdmitted?: boolean;
     text: string;
@@ -993,6 +997,7 @@ export interface ConversationState {
    */
   restoredSendDraft: {
     conversationId: string;
+    hostId?: string;
     stableId: string;
     text: string;
     files: File[];
@@ -1107,7 +1112,7 @@ export interface ConversationState {
   terminalPending: boolean;
   /**
    * Epoch ms when this client last asked a host to launch a runner for the
-   * open session outside the send path — today, a host switch. The runner
+   * open session outside the send path. The runner
    * is coming up but nothing on the wire says so yet: the session is not
    * newly created, so the liveness startup grace doesn't apply, and no turn
    * is in flight, so it would otherwise read as idle `runner_asleep` and
@@ -2618,7 +2623,8 @@ const createChatState = (get: () => ChatState): ChatState => ({
         ...s.queuedMessages,
         {
           queueId,
-          ...queuedWorkspaceContext(conversationId),
+          ...context,
+          ...(retry?.stableId === stableId && retry.hostId ? { hostId: retry.hostId } : {}),
           text,
           ...(isCompactControl(sessionHarness, text, files) ? { command: "compact" as const } : {}),
           stableId,
@@ -2634,6 +2640,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
     // to the queue but the turn had already ended) would otherwise wait for an
     // idle edge that never comes — flush now.
     const queued = get().queuedMessages.find((m) => m.queueId === queueId);
+    if (queued && hasRetainedBusyTurn(target.state)) scheduleTurnStatusCheck(conversationId);
     if (queued && serverOwnsMessageQueue() && !isTempConvId(conversationId)) {
       setActive((s) => ({
         queuedMessages: s.queuedMessages.map((m) =>
@@ -2989,7 +2996,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
     const statusById = new Map<string, string | undefined>();
     const contextById = new Map<
       string,
-      { workspace?: string | null; workspaceRevision?: string | null }
+      Pick<Session, "hostId" | "workspace" | "workspaceRevision">
     >();
     for (const [, data] of queryClient.getQueriesData<ConversationsInfiniteData>({
       queryKey: ["conversations"],
@@ -3002,6 +3009,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
               row.workspace_switching ? "switching" : (row.activity?.own_status ?? row.status),
             );
             contextById.set(row.id, {
+              hostId: row.host_id,
               workspace: row.workspace,
               workspaceRevision: row.workspace_revision,
             });
@@ -3088,10 +3096,11 @@ const createChatState = (get: () => ChatState): ChatState => ({
           ...fileBlocks,
           ...(head.text.trim() ? [{ type: "input_text" as const, text: head.text }] : []),
         ];
-        await postEvent(conversationId, {
-          type: "message",
-          data: { role: "user", content, stable_id: head.stableId },
-        });
+        await postEvent(
+          conversationId,
+          { type: "message", data: { role: "user", content, stable_id: head.stableId } },
+          { expectedHostId: head.hostId },
+        );
       })()
         .catch(() => {
           backgroundFlushCooldownUntil.set(
@@ -3201,6 +3210,12 @@ const createChatState = (get: () => ChatState): ChatState => ({
       : undefined;
     const stableId =
       opts?.stableId ?? initialStableId ?? reusableRetryId ?? randomUUID().replace(/-/g, "");
+    const submitConversationId = pinnedId ?? get().conversationId;
+    const expectedHostId =
+      opts?.expectedHostId ??
+      (restoredDraft?.stableId === stableId ? restoredDraft.hostId : undefined) ??
+      (submitConversationId ? queuedWorkspaceContext(submitConversationId).hostId : undefined);
+    const binding = expectedHostId ? { hostId: expectedHostId } : {};
     rememberQuoteAnchors(pinnedId ?? get().conversationId, stableId, text, opts?.replyDraft);
     // Sending while a response is already streaming is allowed — the
     // session API queues item-typed events and the server delivers them
@@ -3251,6 +3266,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
             {
               queueId: `q_${randomUUID()}`,
               ...queuedWorkspaceContext(target),
+              ...binding,
               text,
               stableId,
               conversationId: target,
@@ -3358,11 +3374,6 @@ const createChatState = (get: () => ChatState): ChatState => ({
       }));
     }
 
-    // Pin the destination before joining the send chain: a stalled prior
-    // send can delay this POST past a session switch, and resolving the
-    // target afterward would leak the message into the now-active session.
-    // An explicit pin (navigate-first background POST) wins over the visible id.
-    const submitConversationId = pinnedId ?? get().conversationId;
     if (!skipPendingBubble) opts?.onAdmitted?.();
     markInputLifecycle("submitted", {
       conversationId: submitConversationId,
@@ -3407,6 +3418,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
       if (!compacts && sentOnScreen && senderId !== null && text.trim()) {
         rememberUnsentSend(sessionId, {
           stableId,
+          ...binding,
           text,
           authorId: senderId,
           ...(opts?.replyDraft ? { replyDraft: opts.replyDraft } : {}),
@@ -3478,7 +3490,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
               : {}),
           },
         },
-        { holdWhenHostOffline: opts?.nativeChildAction !== "steer" },
+        { holdWhenHostOffline: opts?.nativeChildAction !== "steer", expectedHostId },
       );
       if (!postResult.denied && postResult.queued !== true) {
         throw new Error("The server did not acknowledge this message.");
@@ -3493,6 +3505,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
         if (opts?.onAdmitted && !skipPendingBubble) {
           recordFailedSendDraft({
             conversationId: sessionId,
+            ...binding,
             text,
             files: files ?? [],
             stableId,
@@ -3589,6 +3602,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
         holdTarget !== null;
       if (heldForHost) {
         holdSendForHost(holdTarget, message, {
+          ...binding,
           text,
           stableId,
           ...(agentId ? { agentId } : {}),
@@ -3651,6 +3665,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
       ) {
         recordFailedSendDraft({
           conversationId: draftSessionId,
+          ...binding,
           ...(opts?.onAdmitted && !skipPendingBubble ? { locallyAdmitted: true } : {}),
           text,
           files: files ?? [],
@@ -3772,6 +3787,9 @@ const createChatState = (get: () => ChatState): ChatState => ({
     // resolve mis-routes to the session the user has since switched to.
     const submitConversationId = pinnedId ?? get().conversationId;
 
+    const expectedHostId = submitConversationId
+      ? queuedWorkspaceContext(submitConversationId).hostId
+      : undefined;
     const { waitForPrior, rekey, releaseSend } = enterSendChain(submitConversationId);
 
     // The session this command actually posts to, once resolved.
@@ -3785,17 +3803,21 @@ const createChatState = (get: () => ChatState): ChatState => ({
       // Same wire shape the REPL sends (repl/_repl.py). The server resolves
       // the skill, persists a visible receipt + hidden `<skill>` meta
       // message, and forwards the meta to the runner.
-      const postResult = await postEvent(sessionId, {
-        type: "slash_command",
-        data: {
-          kind: "skill",
-          name,
-          arguments: args,
-          ...(opts?.stableId || setterForState(sessionId)?.startupPending
-            ? { stable_id: opts?.stableId ?? randomUUID().replace(/-/g, "") }
-            : {}),
+      const postResult = await postEvent(
+        sessionId,
+        {
+          type: "slash_command",
+          data: {
+            kind: "skill",
+            name,
+            arguments: args,
+            ...(opts?.stableId || setterForState(sessionId)?.startupPending
+              ? { stable_id: opts?.stableId ?? randomUUID().replace(/-/g, "") }
+              : {}),
+          },
         },
-      });
+        { expectedHostId },
+      );
       if (postResult.denied) {
         // Denied commands publish no receipt, so nothing will pop the
         // optimistic echo — roll it back here alongside the status settle.
@@ -4674,8 +4696,10 @@ export function rejectBusyCompact(conversationId: string | null): boolean {
  */
 function queuedWorkspaceContext(sessionId: string) {
   const session = queryClient?.getQueryData<Session>(["session", sessionId]);
+  const hostId =
+    session?.hostId ?? setterForState(sessionId)?.sessionHostId ?? getDirectSessionHost(sessionId);
   return {
-    ...(session?.hostId ? { hostId: session.hostId } : {}),
+    ...(hostId ? { hostId } : {}),
     ...(session?.workspace ? { workspaceRoot: session.workspace } : {}),
     ...(session?.workspaceRevision ? { workspaceRevision: session.workspaceRevision } : {}),
   };
@@ -4683,13 +4707,16 @@ function queuedWorkspaceContext(sessionId: string) {
 
 function queueContextChanged(
   message: QueuedMessage,
-  context: { workspace?: string | null; workspaceRevision?: string | null } | undefined,
+  context: Pick<Session, "hostId" | "workspace" | "workspaceRevision"> | undefined,
 ) {
   return (
     !!context &&
-    ((message.workspaceRoot !== undefined &&
-      context.workspace !== undefined &&
-      message.workspaceRoot !== context.workspace) ||
+    ((message.hostId !== undefined &&
+      context.hostId !== undefined &&
+      message.hostId !== context.hostId) ||
+      (message.workspaceRoot !== undefined &&
+        context.workspace !== undefined &&
+        message.workspaceRoot !== context.workspace) ||
       (!!context.workspaceRevision && message.workspaceRevision !== context.workspaceRevision))
   );
 }
@@ -4742,6 +4769,7 @@ function queuedSendOptions(
   return {
     command: message.command,
     replyDraft: message.replyDraft,
+    expectedHostId: message.hostId,
     stableId,
     pinnedConversationId: message.conversationId,
     onError: (error) => {
@@ -6682,6 +6710,38 @@ function sameTurnState(before: ChatState, current: ChatState): boolean {
 
 const statusReadsInFlight = new WeakSet<AbortController>();
 
+// A committed answer can precede more work. Give the usual idle edge time to
+// arrive, then ask for status twice at most, even if several hints coincide.
+const turnStatusChecks = new WeakMap<AbortController, { responseId?: string }>();
+
+function scheduleTurnStatusCheck(id: string): void {
+  const entry = conversationRegistry.peek(id);
+  if (!entry || !conversationRegistry.isVisible(id)) return;
+  const { abortController: controller, activeResponse } = entry.getState();
+  if (!controller || controller.signal.aborted) return;
+  const responseId = activeResponse?.responseId;
+  const pending = turnStatusChecks.get(controller);
+  if (pending && pending.responseId === responseId) return;
+  const job = { responseId };
+  turnStatusChecks.set(controller, job);
+  const check = () => {
+    const state = entry.getState();
+    if (
+      turnStatusChecks.get(controller) !== job ||
+      state.abortController !== controller ||
+      state.activeResponse?.responseId !== responseId ||
+      !hasRetainedBusyTurn(state)
+    )
+      return;
+    void reconcileActiveSessionStatus(id, controller, entrySetter(entry), entryGetter(entry));
+  };
+  void abortableDelay(300, controller.signal).then(check);
+  void abortableDelay(RECONNECT_STATUS_CATCHUP_DELAYS_MS[0], controller.signal).then(() => {
+    check();
+    if (turnStatusChecks.get(controller) === job) turnStatusChecks.delete(controller);
+  });
+}
+
 /**
  * Reconcile the visible conversation's lifecycle from its persisted snapshot.
  *
@@ -6709,6 +6769,7 @@ async function reconcileActiveSessionStatus(
   const stateBeforeFetch = get();
   const authority = sessionMetadataAuthority();
   const revisionBeforeFetch = streamEventRevisions.get(id) ?? 0;
+  const cachedSession = queryClient.getQueryData<Session>(["session", id]);
   const snapshotController = new AbortController();
   const abortSnapshot = () => snapshotController.abort();
   controller.signal.addEventListener("abort", abortSnapshot, { once: true });
@@ -6754,6 +6815,24 @@ async function reconcileActiveSessionStatus(
     // turn intact but made this read too old for the rest of the metadata.
     if (retryAfterConcurrentUpdate) await reconcileActiveSessionStatus(id, controller, set, get);
     return;
+  }
+  const turnEnded =
+    session.status === "idle" || session.status === "waiting" || session.status === "failed";
+  // A launch or incomplete snapshot cannot release a busy conversation.
+  if (current.sessionStatus === "running" && session.status !== "running" && !turnEnded) return;
+  // An unscoped running event can leave the cold queue gate holding an old
+  // running snapshot even after the store settles. Preserve newer cache writes.
+  if (
+    !current.activeResponse &&
+    cachedSession?.status === "running" &&
+    turnEnded &&
+    queryClient.getQueryData(["session", id]) === cachedSession
+  ) {
+    queryClient.setQueryData(["session", id], {
+      ...cachedSession,
+      status: session.status,
+      activeResponseId: session.activeResponseId,
+    });
   }
   set((s) => {
     const patch = reconnectStatusPatch(
@@ -9428,6 +9507,15 @@ export async function pumpStreamEvents(
           replay.accept(event, get().blocks);
           return false;
         }
+        if (
+          (event.type === "message_done" && event.phase === "final_answer") ||
+          (event.type === "session_status" &&
+            event.status === "running" &&
+            get().activeResponse?.state === "completed" &&
+            (!event.responseId || event.responseId === get().activeResponse?.responseId))
+        ) {
+          scheduleTurnStatusCheck(id);
+        }
         if (event.type === "session_heartbeat") replay.heartbeat(event);
         if (event.type === "session_transport_error") {
           if (isRetryableTranscriptError(event.code)) replay.recover(true, "transport");
@@ -9827,6 +9915,7 @@ export async function pumpStreamEvents(
               (settlesTurn ? withoutSettledCompactionSpinners(blocks, endedId) : null) ?? blocks,
           };
         });
+        if (get().sessionStatus === "running") scheduleTurnStatusCheck(id);
         if (completed) scheduleCompletionRecovery(id, endedId, set, get, ignoredMessages);
         const convId = get().conversationId;
         if (convId) {
@@ -10014,6 +10103,7 @@ export function takeFailedSendDraft(
     // payload with its deduplication id, without automatically starting a turn.
     const queued: QueuedMessage = {
       ...queuedWorkspaceContext(conversationId),
+      ...(failed.hostId ? { hostId: failed.hostId } : {}),
       conversationId,
       text: failed.text,
       files: failed.files,
@@ -10036,6 +10126,7 @@ export function takeFailedSendDraft(
   if (restore && failed.stableId)
     patch.restoredSendDraft = {
       conversationId,
+      ...(failed.hostId ? { hostId: failed.hostId } : {}),
       stableId: failed.stableId,
       text: failed.text,
       files: failed.files,
@@ -10187,6 +10278,7 @@ function unsentSendToRestore(
     text: unsent.text,
     files: [],
     stableId: unsent.stableId,
+    ...(unsent.hostId ? { hostId: unsent.hostId } : {}),
     ...(unsent.replyDraft ? { replyDraft: unsent.replyDraft } : {}),
     serverRefused: false,
   };

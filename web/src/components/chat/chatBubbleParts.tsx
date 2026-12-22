@@ -22,6 +22,7 @@ import { markInputLifecycle } from "@/lib/inputDiagnostics";
 import { ContentSkeleton, OperationStatus } from "@/components/ui/loading";
 // Modified for Triune.
 import { useWorkbenchActions } from "@/workbench/WorkbenchContext";
+import { isForkItem } from "@/workbench/durableSubchat";
 import { useConversationChatStore } from "@/workbench/ScopedChatStore";
 import { ChatAttachment } from "@/components/ChatAttachment";
 import { ChatSearchRevealContext } from "@/lib/chatSearchHighlights";
@@ -1353,6 +1354,7 @@ function AssistantBubble({
   const foldNarration = useFoldAssistantNarration();
   // null outside AppShell's provider (isolated tests) → hide the action.
   const forkDialog = useForkDialog();
+  const forkItemId = bubble.items.findLast((item) => isForkItem(item.itemId))?.itemId;
   const queryClient = useContext(QueryClientContext);
   const handleRetryError = useCallback(
     async (item: Extract<RenderItem, { kind: "error" }>) => {
@@ -1537,7 +1539,7 @@ function AssistantBubble({
               {/* Fork from this response: clone the session with history
                     truncated after this turn. Hidden while streaming and when
                     the session can't be forked. */}
-              {forkDialog?.canFork && bubble.lifecycle !== "streaming" && (
+              {forkDialog?.canFork && forkItemId && bubble.lifecycle !== "streaming" && (
                 <DisabledActionTooltip reason={forkDialog.disabledReason} label="Fork from here">
                   <MessageAction
                     tooltip={forkDialog.disabledReason ? undefined : "Fork from here"}
@@ -1548,7 +1550,7 @@ function AssistantBubble({
                     onClick={() =>
                       forkDialog.openForkDialog({
                         sourceSessionId: scopedConversationId ?? undefined,
-                        upToResponseId: bubble.responseId,
+                        upToItemId: forkItemId,
                       })
                     }
                     componentId="chat.message.fork"

@@ -236,9 +236,18 @@ in the chat; the dialog shows the command for this situation (for example
 when a local session is stranded).
 In the desktop app, **Reconnect host** acts directly for this machine and opens the dialog on failure.
 
+**Session continuity:** open a running chat on a second device and switch away and back.
+Check that the same response continues once, with the original draft and reading position on each device.
+Repeat after an interruption using the [shared client checks](../docs/session-continuity.md).
+
 **Message recovery:** send the first prompt while a runner is starting, or send
 another message after its runner restarts. Also open a sub-agent's conversation
 and send a follow-up after its parent runner is replaced.
+
+**Follow-up after a final answer:** send a new message as the previous turn finishes.
+Repeat after reconnecting and when a second tab has shown the answer first.
+Once the session is idle, check that the follow-up leaves the queue and appears exactly once.
+While tools are genuinely still running, confirm that the next message waits for the turn to finish.
 
 **Missing workspace, desktop and mobile:** open a conversation whose working
 directory is no longer available and choose **Continue in another directory…**
@@ -278,12 +287,21 @@ it selects Reconnect and explains the restriction.
 An open switch dialog closes when switching becomes unavailable and stays closed
 if support returns; choose Switch host again to reopen it.
 
+**Switch host:** move an idle, supported chat to an existing directory on another host.
+Check that the chat ID stays the same and files remain on the original machine.
+Repeat with an unavailable destination and verify that the previous host and folder remain selected.
+During the move, try sending from a second tab and check that no replacement starts on the old host.
+
 **Stop session:** open the parent's sidebar row menu or right-click the row and
 choose Stop session while a side chat or sub-agent is working. On mobile, open
 the sidebar drawer and long-press the row. The current-turn interrupt control is
 a separate action that leaves the session connected.
 
 Choose **New subchat** in the composer's add tray.
+Create a Subchat from an empty parent and again from a selected saved message.
+Continue the parent while the child opens.
+The first child starts without inherited messages and the second inherits only through the selected item.
+Repeat from inside the child to check that the next branch has its own cutoff.
 Bare `/side` opens an empty Subchat and `/side <message>` sends the first message there after the child runner is bound.
 The Workbench opens the child beside the parent.
 On mobile, the legacy Workspace rail opens it in a drawer.

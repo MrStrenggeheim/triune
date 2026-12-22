@@ -130,7 +130,7 @@ function renderDialog(
     sourceWorkspace?: string | null;
     sourceHostId?: string | null;
     sourceGitBranch?: string | null;
-    upToResponseId?: string | null;
+    upToItemId?: string | null;
     workspaceRecovery?: boolean;
     // Server capabilities the dialog reads. Omitted leaves the context on
     // "loading", which fails the sandbox gate closed — the world every
@@ -147,7 +147,7 @@ function renderDialog(
       sourceWorkspace={props.sourceWorkspace}
       sourceHostId={props.sourceHostId}
       sourceGitBranch={props.sourceGitBranch}
-      upToResponseId={props.upToResponseId}
+      upToItemId={props.upToItemId}
       workspaceRecovery={props.workspaceRecovery}
       open
       onOpenChange={vi.fn()}
@@ -345,7 +345,7 @@ describe("ForkSessionDialog", () => {
     expect(forkSessionMock).toHaveBeenCalledWith("conv_src", {
       title: "My clone",
       agentId: undefined,
-      upToResponseId: undefined,
+      upToItemId: undefined,
       config: {},
       sandbox: undefined,
     });
@@ -385,7 +385,7 @@ describe("ForkSessionDialog", () => {
     forkSessionMock.mockResolvedValue({
       id: "conv_fork",
     } as unknown as Awaited<ReturnType<typeof forkSession>>);
-    renderDialog({ sourceTitle: "My session", upToResponseId: "resp_cut" });
+    renderDialog({ sourceTitle: "My session", upToItemId: "item_cut" });
 
     // A truncated fork renames the dialog so the user knows history after
     // the selected response won't be carried over.
@@ -399,7 +399,7 @@ describe("ForkSessionDialog", () => {
     expect(forkSessionMock).toHaveBeenCalledWith("conv_src", {
       title: undefined,
       agentId: undefined,
-      upToResponseId: "resp_cut",
+      upToItemId: "item_cut",
       config: {},
       sandbox: undefined,
     });
@@ -422,7 +422,7 @@ describe("ForkSessionDialog", () => {
     expect(forkSessionMock).toHaveBeenCalledWith("conv_src", {
       title: undefined,
       agentId: undefined,
-      upToResponseId: undefined,
+      upToItemId: undefined,
       config: {},
       sandbox: undefined,
     });
@@ -652,7 +652,7 @@ describe("ForkSessionDialog", () => {
     expect(forkSessionMock).toHaveBeenCalledWith("conv_src", {
       title: undefined,
       agentId: "ag_claude_native",
-      upToResponseId: undefined,
+      upToItemId: undefined,
       config: {},
       sandbox: undefined,
     });
@@ -680,7 +680,7 @@ describe("ForkSessionDialog", () => {
     expect(forkSessionMock).toHaveBeenCalledWith("conv_src", {
       title: undefined,
       agentId: "ag_claude_native",
-      upToResponseId: undefined,
+      upToItemId: undefined,
       config: { terminalLaunchArgs: ["--permission-mode", "plan"] },
       sandbox: undefined,
     });
@@ -709,7 +709,7 @@ describe("ForkSessionDialog", () => {
     expect(forkSessionMock).toHaveBeenCalledWith("conv_src", {
       title: undefined,
       agentId: "ag_codex_native",
-      upToResponseId: undefined,
+      upToItemId: undefined,
       config: { terminalLaunchArgs: [], codexBypassSandbox: true },
       sandbox: undefined,
     });
@@ -819,7 +819,7 @@ describe("ForkSessionDialog", () => {
       expect(forkSessionMock).toHaveBeenCalledWith("conv_src", {
         title: undefined,
         agentId: undefined,
-        upToResponseId: undefined,
+        upToItemId: undefined,
         config: {},
         sandbox: undefined,
       });
@@ -1038,7 +1038,7 @@ describe("ForkSessionDialog", () => {
       expect(forkSessionMock).toHaveBeenCalledWith("conv_src", {
         title: undefined,
         agentId: undefined,
-        upToResponseId: undefined,
+        upToItemId: undefined,
         config: {},
         sandbox: undefined,
       });
@@ -1561,7 +1561,7 @@ describe("ForkSessionDialog", () => {
       expect(forkSessionMock).toHaveBeenCalledWith("conv_src", {
         title: undefined,
         agentId: undefined,
-        upToResponseId: undefined,
+        upToItemId: undefined,
         config: {},
         sandbox: { provider: "modal", workspace: "https://github.com/org/repo#release-1.2" },
       });

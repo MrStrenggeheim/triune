@@ -696,8 +696,8 @@ function ForkRunConfig({
  * @param sourceHostId - Source host; default host when it is online.
  * @param sourceGitBranch - Source git branch; drives the worktree prefill
  *   and the base ref for a renamed worktree branch.
- * @param upToResponseId - Truncation point for a "fork from here": the
- *   fork copies history only up to and including this response. `null` /
+ * @param upToItemId - Truncation point for a "fork from here": the
+ *   fork copies history only up to and including this item. `null` /
  *   omitted forks the full history.
  * @param onClose - Closes the host dialog (Cancel, and after a
  *   successful fork).
@@ -745,7 +745,7 @@ function SupportedForkSessionForm({
   sourceWorkspace,
   sourceHostId,
   sourceGitBranch,
-  upToResponseId,
+  upToItemId,
   workspaceRecovery = false,
   onClose,
 }: {
@@ -754,7 +754,7 @@ function SupportedForkSessionForm({
   sourceWorkspace?: string | null;
   sourceHostId?: string | null;
   sourceGitBranch?: string | null;
-  upToResponseId?: string | null;
+  upToItemId?: string | null;
   workspaceRecovery?: boolean;
   onClose: () => void;
 }) {
@@ -1305,7 +1305,7 @@ function SupportedForkSessionForm({
       const fork = await forkSession(sourceSessionId, {
         title: trimmed === "" ? undefined : trimmed,
         agentId: switching ? agentChoice : undefined,
-        upToResponseId: upToResponseId ?? undefined,
+        upToItemId: upToItemId ?? undefined,
         config: runConfig,
         // Sandbox clone: the server provisions the host, so the fork call
         // carries the compute request itself and no launchRunner follows.
@@ -1941,9 +1941,9 @@ function SupportedForkSessionForm({
  * @param sourceHostId - Source host; default host when it is online.
  * @param sourceGitBranch - Source git branch; drives the worktree prefill
  *   and the base ref for a renamed worktree branch.
- * @param upToResponseId - Truncation point for a "fork from here" opened
+ * @param upToItemId - Truncation point for a "fork from here" opened
  *   from a message's actions: the fork copies history only up to and
- *   including this response. `null` / omitted clones the full history.
+ *   including this item. `null` / omitted clones the full history.
  * @param open - Whether the dialog is visible.
  * @param onOpenChange - Visibility setter (Radix-controlled).
  */
@@ -1953,7 +1953,7 @@ export function ForkSessionDialog({
   sourceWorkspace,
   sourceHostId,
   sourceGitBranch,
-  upToResponseId,
+  upToItemId,
   workspaceRecovery = false,
   open,
   onOpenChange,
@@ -1963,12 +1963,12 @@ export function ForkSessionDialog({
   sourceWorkspace?: string | null;
   sourceHostId?: string | null;
   sourceGitBranch?: string | null;
-  upToResponseId?: string | null;
+  upToItemId?: string | null;
   workspaceRecovery?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const truncated = upToResponseId != null;
+  const truncated = upToItemId != null;
   // Shown in the title's info tooltip (and a visually-hidden DialogDescription
   // for screen readers). Coding sources also start on a picked host/directory.
   const cloneDescription = `${
@@ -2023,7 +2023,7 @@ export function ForkSessionDialog({
           sourceWorkspace={sourceWorkspace}
           sourceHostId={sourceHostId}
           sourceGitBranch={sourceGitBranch}
-          upToResponseId={upToResponseId}
+          upToItemId={upToItemId}
           workspaceRecovery={workspaceRecovery}
           onClose={() => onOpenChange(false)}
         />

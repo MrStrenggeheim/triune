@@ -8,7 +8,11 @@ import {
   useRequestedComposerFocus,
 } from "@/workbench/useSessionComposerFocus";
 import { useWorkbenchActions, useWorkbenchComposerFocus } from "@/workbench/WorkbenchContext";
-import { openDurableSubchat, subchatBoundary } from "@/workbench/durableSubchat";
+import {
+  openDurableSubchat,
+  SUBCHAT_HISTORY_UNAVAILABLE,
+  subchatBoundary,
+} from "@/workbench/durableSubchat";
 import { useScopedInitialPrompt } from "@/workbench/useScopedInitialPrompt";
 import {
   useConversationChatStore,
@@ -3734,6 +3738,13 @@ function ComposerImpl(
   const startSubchat = (seed?: SessionDraft, moveCommand = false) => {
     const sourceId = composerSessionId;
     if (!sourceId || disabled || isReadOnly || draftConversationIdRef.current !== sourceId) return;
+    const history = useChatStore.getState();
+    const boundaryId =
+      history.conversationId === sourceId ? subchatBoundary(history.blocks, history) : undefined;
+    if (boundaryId === undefined) {
+      setCommandError(SUBCHAT_HISTORY_UNAVAILABLE);
+      return;
+    }
     const capturedText = valueRef.current;
     const capturedReply = JSON.stringify(replyDraftRef.current);
     const capturedFiles = filesRef.current;
@@ -3771,7 +3782,7 @@ function ComposerImpl(
     const canFocus = wantsFocus && !isMobile ? composerFocus?.capture?.() : undefined;
     const request = openDurableSubchat({
       sourceId,
-      boundaryId: subchatBoundary(useChatStore.getState().blocks),
+      boundaryId,
       draft: childDraft,
       openConversation: (id, options) => {
         const focus =
@@ -3935,7 +3946,8 @@ function ComposerImpl(
     textareaRef.current = tailTextareaRef.current;
   };
 
-  const sideCommand = showSide ? draft.text.trimStart().match(/^\/side(?:\s+|$)/i) : null;
+  // Reserve /side before the harness arrives so it cannot become a parent message.
+  const sideCommand = composerSessionId ? draft.text.trimStart().match(/^\/side(?:\s+|$)/i) : null;
 
   const submit = ({
     resetNativeInputSession = false,

@@ -12,6 +12,15 @@ This record and the retained Git history identify inherited material and our cha
 The baseline includes the custom dockable workspace, independent resource views, Explorer, search, attachments, terminals, notifications and workspace controls.
 Those previously Apache-licensed features retain their original permissions.
 
+## Session continuity — 2026-12-22
+
+- Check history pages and project compatible snapshots before reducing the working copy.
+- Preserve active requests, branch cutoffs and tool identities across restarts.
+- Separate runner readiness from delivery and reconcile uncertain acknowledgements before retry.
+- Prepare and verify a destination host before completing a move.
+- Recheck follow-up delivery when the final answer and runner status arrive out of order.
+- Share navigation, recovery and branch cases between the server and client tests.
+
 ## Verified native resume — 2026-12-21
 
 - Apply one resume decision across native, CLI and SDK harnesses.
