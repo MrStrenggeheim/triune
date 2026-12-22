@@ -32,6 +32,7 @@ from omnigent.runtime import pending_inputs
 from omnigent.server.executors import run_background
 from omnigent.server.host_registry import HostConnection, HostRegistry
 from omnigent.server.schemas import SessionEventInput, SessionStartupInput
+from omnigent.server.session_command_receipts import DispatchRefused
 from omnigent.server.session_orchestration import (
     publish_peer_delivery_change,
     require_exact_peer_retry,
@@ -157,14 +158,32 @@ class StartupInputContext:
                 return False
         # Leave the row queued throughout launch, authorization and policy checks.
         # A submitted native input is never replayed without its transcript receipt.
-        self.submitted = await asyncio.to_thread(
-            _transition_delivery,
-            store,
-            session_id,
-            self.input_id,
-            "incomplete",
-            self.peer_item,
+        claim = asyncio.create_task(
+            asyncio.to_thread(
+                _transition_delivery,
+                store,
+                session_id,
+                self.input_id,
+                "incomplete",
+                self.peer_item,
+            )
         )
+        try:
+            self.submitted = await asyncio.shield(claim)
+        except asyncio.CancelledError:
+            # The worker thread can commit after cancellation. Only undo our own
+            # successful claim while the caller still cannot have sent anything.
+            if await claim:
+                restored = await asyncio.to_thread(
+                    store.transition_pending_input,
+                    session_id,
+                    self.input_id,
+                    expected="incomplete",
+                    status="in_progress",
+                )
+                if restored and self.peer_item is not None:
+                    publish_peer_delivery_change(self.peer_item, "queued")
+            raise
         return self.submitted
 
 
@@ -348,6 +367,9 @@ class ManagedStartupInputs:
                 "pending_id": pending_inputs.make_pending_id(session_id, item.id),
                 "position": item.position,
                 "item_id": item.id,
+                "delivery_state": "unknown"
+                if item.status == "incomplete"
+                else ("failed" if item.status == "failed" else "queued"),
                 "created_at": item.created_at,
                 "content": input_content(item),
                 **(
@@ -545,13 +567,15 @@ class ManagedStartupInputs:
             self._native_wake_idle_edges[key] = False
         try:
             conv = await asyncio.to_thread(self.conversations.get_conversation, session_id)
-            current = await asyncio.to_thread(self.conversations.get_item, session_id, item.id)
+            # A stale scheduled delivery must not pass a still-unconfirmed input.
+            rows = await asyncio.to_thread(self.conversations.list_pending_inputs, session_id)
+            current = next((row for row in rows if row.status != "failed"), None)
             if (
                 conv is None
                 or (native_wake and native_wake_must_wait(conv))
                 or conv.labels.get(STARTUP_LABEL) == "cancelled"
                 or current is None
-                or current.response_id != PENDING_INPUT_RESPONSE_ID
+                or current.id != item.id
                 or current.status != "in_progress"
             ):
                 return None
@@ -638,7 +662,9 @@ class ManagedStartupInputs:
             return None
         except Exception as exc:
             _logger.exception("Unable to deliver saved message for session %s", session_id)
-            if isinstance(exc, PeerInputRefused):
+            claimed = bool(context and context.submitted)
+            uncertain = claimed and not isinstance(exc, (DispatchRefused, PeerInputRefused))
+            if not uncertain:
                 changed = await asyncio.to_thread(
                     _transition_delivery,
                     self.conversations,
@@ -646,13 +672,9 @@ class ManagedStartupInputs:
                     item.id,
                     "failed",
                     item,
-                    "incomplete",
+                    "incomplete" if claimed else "in_progress",
                 )
-                return {"error": str(exc), "delivery_state": "failed"} if changed else None
-            uncertain = bool(context and context.submitted)
-            if not uncertain:
-                changed = await self._fail_input(session_id, item)
-                if peer_delivery and not changed:
+                if not changed:
                     return None
             if peer_delivery:
                 return {"error": str(exc), "delivery_state": "unknown" if uncertain else "failed"}

@@ -85,6 +85,34 @@ async def test_unknown_delivery_never_replays_and_offline_refusal_retries(db_uri
     assert await guard.execute(sid, None, "two", command, accepted) == {"queued": True}
 
 
+@pytest.mark.asyncio
+async def test_workspace_refusal_releases_only_the_unsent_command(db_uri):
+    from omnigent.server.workspace_transition import require_workspace_ready
+
+    store = SqlAlchemyConversationStore(db_uri)
+    conversation = store.create_conversation()
+    sid = conversation.id
+    command = SessionEventInput(type="message", data={"role": "user", "content": []})
+    blocked = True
+    sent = []
+
+    async def dispatch():
+        conversation.workspace_transition = {"blocked": blocked}
+        require_workspace_ready(sid, conversation)
+        sent.append(sid)
+        return {"queued": True}
+
+    with pytest.raises(OmnigentError, match="Workspace change") as error:
+        await SessionCommandReceipts(db_uri).execute(sid, None, "one", command, dispatch)
+    assert error.value.code == ErrorCode.CONFLICT
+    blocked = False
+    for _ in range(2):
+        assert await SessionCommandReceipts(db_uri).execute(
+            sid, None, "one", command, dispatch
+        ) == {"queued": True}
+    assert sent == [sid]
+
+
 def test_continue_only_targets_latest_saved_failed_response(db_uri):
     store = SqlAlchemyConversationStore(db_uri)
     sid = store.create_conversation().id

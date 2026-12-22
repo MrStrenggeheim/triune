@@ -442,6 +442,9 @@ async def test_resume_single_flight_is_shared_only_within_one_caller(
         tasks.append(editor := _resume(_OTHER))
         await _within_budget(started[_OTHER], "the non-owner editor")
         tasks.append(owner := _resume(_OWNER))
+        await asyncio.sleep(0)
+        assert not started[_OWNER].is_set()
+        release[_OTHER].set()
         await _within_budget(started[_OWNER], "the runner owner")
         tasks.append(joiner := _resume(_OWNER))
         # The joiner has no awaits before joining, so a few loop turns let it join.
@@ -450,7 +453,6 @@ async def test_resume_single_flight_is_shared_only_within_one_caller(
         release[_OWNER].set()
         assert (await owner)["recovery"] == "runner_relaunched"
         assert (await joiner)["recovery"] == "runner_relaunched"
-        release[_OTHER].set()
         with pytest.raises(OmnigentError) as raised:
             await editor
         assert raised.value.code == ErrorCode.RUNNER_UNAVAILABLE
@@ -471,6 +473,9 @@ async def test_resume_single_flight_is_shared_only_within_one_caller(
         (_OWNER, {"resume_interrupted_turn": "true"}, 400),
         (_OWNER, {"resume_interrupted_turn": 1}, 400),
         (_OWNER, {"resume_interrupted_turn": None}, 400),
+        (_OWNER, {"reconcile_only": True}, 400),
+        (_OTHER, {"reconcile_only": True, "expected_last_item_id": "a" * 32}, 403),
+        (_OWNER, {"reconcile_only": True, "expected_last_item_id": "a" * 32}, 202),
     ],
 )
 async def test_retry_continuation_flag_requires_owner_and_boolean(
@@ -499,7 +504,11 @@ async def test_retry_continuation_flag_requires_owner_and_boolean(
     )
 
     assert response.status_code == status, response.text
-    if status == 202:
+    if status == 202 and data.get("reconcile_only"):
+        recover.assert_not_awaited()
+        assert response.json()["recovery"] == "receipt"
+        assert response.json()["recovery_turn"] == "unknown"
+    elif status == 202:
         recover.assert_awaited_once()
         assert recover.await_args is not None
         assert recover.await_args.kwargs["resume_interrupted_turn"] is data.get(
@@ -518,7 +527,9 @@ async def test_retry_continuation_flag_requires_owner_and_boolean(
         (False, False, "none"),
         (False, True, "none"),
         (True, False, "none"),
+        (True, False, "refused"),
         (True, True, "none"),
+        (True, False, "stale_checkpoint"),
         (True, False, "stored_prompt"),
         (True, False, "live_prompt"),
         (True, False, "in_progress"),
@@ -538,6 +549,7 @@ async def test_retry_initializer_continuation_preserves_pending_work(
     store = SqlAlchemyConversationStore(db_uri)
     source, _ = _source_and_side_chat(store, db_uri)
     store.set_external_session_id(source.id, "thread-before-restart")
+    store.set_session_live_status(source.id, "running")
     if pending == "stored_prompt":
         store.set_pending_elicitation_count(source.id, 1)
     if pending in {"in_progress", "incomplete", "failed"}:
@@ -560,8 +572,24 @@ async def test_retry_initializer_continuation_preserves_pending_work(
     def initialized(request: httpx.Request) -> httpx.Response:
         assert request.method == "POST" and request.url.path == "/v1/sessions"
         payloads.append(json.loads(request.content))
+        if shared_initializer and pending == "refused" and len(payloads) == 1:
+            return httpx.Response(
+                503,
+                json={
+                    "recovery_id": payloads[-1]["session_init"]["recovery_id"],
+                    "recovery_turn": "none",
+                    "error": {"code": "recovery_registration_failed", "undelivered": True},
+                },
+            )
         return httpx.Response(
-            201, json={"session_init_protocol_version": 2, "terminal_ready": native}
+            201,
+            json={
+                "session_init_protocol_version": 2,
+                "terminal_ready": native,
+                "recovery_id": payloads[-1]["session_init"]["recovery_id"],
+                "recovery_turn": "continuation",
+                "recovery_handoff": True,
+            },
         )
 
     async with httpx.AsyncClient(
@@ -619,22 +647,40 @@ async def test_retry_initializer_continuation_preserves_pending_work(
                 user_id=None,
                 permission_store=None,
                 resume_interrupted_turn=explicit,
+                expected_last_item_id="older" if pending == "stale_checkpoint" else None,
             )
 
         if shared_initializer:
             first, second = await asyncio.gather(retry(), retry())
             assert first == second
+            if pending == "refused":
+                assert first == {"queued": False, "recovered": False, "recovery_turn": "refused"}
+                store.replace_runner_id(source.id, "runner-after-restart")
+                store.set_session_live_status(source.id, "idle")
+                monkeypatch.setattr(
+                    routes_events, "_get_runner_client", AsyncMock(return_value=runner_client)
+                )
+                assert (await retry())["recovery_turn"] == "continuation"
+                assert len(payloads) == 2
+                assert payloads[0]["session_init"]["recovery_id"]
+                assert (
+                    payloads[0]["session_init"]["recovery_id"]
+                    == payloads[1]["session_init"]["recovery_id"]
+                )
+                return
             # A later duplicate also reuses the generation's initializer/recovery id.
             assert await retry() == first
         else:
-            await retry()
+            first = await retry()
 
     assert len(payloads) == 1
     envelope = payloads[0]["session_init"]
-    should_continue = explicit and not connected and pending == "none"
+    should_continue = shared_initializer and explicit and not connected and pending == "none"
+    if explicit:
+        assert first["recovery_turn"] == ("continuation" if should_continue else "blocked")
     assert envelope["resume_interrupted_turn"] is should_continue
     assert bool(envelope["recovery_id"]) is should_continue
-    assert envelope["suppress_recovery_turn"] is (connected or pending != "none")
+    assert envelope["suppress_recovery_turn"] is not should_continue
     assert envelope["snapshot"]["external_session_id"] == "thread-before-restart"
     assert store.list_items(source.id).data == before
     startup.cancel.assert_not_awaited()
@@ -673,10 +719,10 @@ async def test_retry_single_flight_keeps_continuation_intent(
     try:
         await asyncio.wait_for(started[False].wait(), timeout=budget(5))
         tasks.append(asyncio.create_task(retry(True)))
-        await asyncio.wait_for(started[True].wait(), timeout=budget(5))
         tasks.append(asyncio.create_task(retry(True)))
         for _ in range(5):
             await asyncio.sleep(0)
+        assert not started[True].is_set()
     finally:
         release.set()
         await asyncio.gather(*tasks)

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Native-harness interrupt / stop control for the runner app.
 
 The runner receives ``interrupt`` and ``stop_session`` events on
@@ -743,7 +744,13 @@ class NativeInterruptRunner:
                     "failed",
                 }:
                     outcome = "interrupted" if turn["status"] == "interrupted" else "already_ended"
-                    return JSONResponse({"response_id": response_id, "interrupt_outcome": outcome})
+                    return JSONResponse(
+                        {
+                            "response_id": response_id,
+                            "interrupt_outcome": outcome,
+                            "turn_status": turn["status"],
+                        }
+                    )
                 if target != turn["id"] and turn["id"] and turn.get("status") == "inProgress":
                     return JSONResponse(
                         {"response_id": response_id, "interrupt_outcome": "superseded"}

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for ``NativeInterruptRunner`` (PR 1.6 interrupt/stop seam).
 
 These drive the runner class directly with lightweight fakes, complementing the
@@ -597,6 +598,7 @@ async def test_codex_interrupt_noop_when_no_bridge_state() -> None:
     [
         ("target", "interrupted", "interrupted"),
         ("target", "completed", "already_ended"),
+        ("target", "failed", "already_ended"),
         ("other", "inProgress", "superseded"),
         ("target", "inProgress", None),
         ("other", "completed", None),
@@ -627,6 +629,7 @@ async def test_codex_interrupt_status_only_reads_parent_thread(
         assert json.loads(bytes(response.body)) == {
             "response_id": "codex_target",
             "interrupt_outcome": outcome,
+            **({"turn_status": status} if native_id == "target" else {}),
         }
     else:
         assert response.status_code == 503

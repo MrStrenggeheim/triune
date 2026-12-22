@@ -192,6 +192,140 @@ async def test_saved_input_survives_service_recreation_and_dispatches_once(
         await runner.aclose()
 
 
+@pytest.mark.parametrize("name", ["startup-probe", CODEX_NATIVE_CODING_AGENT.agent_name])
+async def test_startup_interrupted_before_dispatch_remains_recoverable(
+    startup_env: _Env, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    env = startup_env
+    forwarded: list[dict[str, Any]] = []
+    async with _stub_runner(monkeypatch, forwarded):
+        sid = await _create(env, name=name)
+        entry = _bind(env, sid)
+        startup = env.app.state.startup_inputs
+
+        def interrupt(*args):
+            raise asyncio.CancelledError
+
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                "omnigent.server.routes._sessions.orchestration.publish_queue_attachments",
+                interrupt,
+            )
+            with pytest.raises(asyncio.CancelledError):
+                await startup._deliver(env.app, sid, entry)
+        assert env.conv_store.list_pending_inputs(sid)[0].status == "in_progress"
+        restarted = ManagedStartupInputs(env.conv_store, startup.hosts)
+        restarted.dispatch = startup.dispatch
+        await restarted._deliver(env.app, sid, entry)
+        assert len([event for event in forwarded if event.get("type") == "message"]) == 1
+
+
+async def test_sdk_direct_retry_cannot_bypass_startup_claim(startup_env: _Env) -> None:
+    from omnigent.server.routes._sessions.orchestration import _forward_event_to_runner
+    from omnigent.server.session_command_receipts import DispatchRefused
+
+    env = startup_env
+    sid = await _create(env)
+    first = _bind(env, sid)
+    context = StartupInputContext(env.app, Headers(), None, first.id)
+    assert await context.claim(env.conv_store, sid)
+    runner = AsyncMock(spec=httpx.AsyncClient)
+    event = SessionEventInput(type="message", data={**_INPUT["data"], "stable_id": first.id})
+    with pytest.raises(DispatchRefused):
+        await _forward_event_to_runner(
+            sid, env.conv_store.get_conversation(sid), event, env.conv_store, runner
+        )
+    runner.post.assert_not_awaited()
+    assert env.conv_store.get_item(sid, first.id).status == "incomplete"
+    assert not env.conv_store.list_items(sid, type="message").data
+
+
+@pytest.mark.parametrize(
+    "outcome", ["refused", "timeout", "gateway_error", "redirect", "accepted", "cancelled"]
+)
+async def test_sdk_startup_admission_preserves_queue_identity(
+    startup_env: _Env, monkeypatch: pytest.MonkeyPatch, outcome: str
+) -> None:
+    env = startup_env
+    sid = await _create(env)
+    first = _bind(env, sid)
+    startup = env.app.state.startup_inputs
+    second = await startup.enqueue(
+        sid, SessionEventInput.model_validate(_INPUT), user_id=None, headers=Headers(), first=False
+    )
+    attempts: list[str] = []
+    during_submit: list[tuple[str, str]] = []
+    consumed = Mock()
+    monkeypatch.setattr(
+        "omnigent.server.routes._sessions.orchestration._publish_input_consumed", consumed
+    )
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/events"):
+            attempts.append(json.loads(request.content)["persisted_item_id"])
+            during_submit.extend(
+                (row.id, row.status) for row in env.conv_store.list_pending_inputs(sid)
+            )
+            if len(attempts) == 1:
+                if outcome == "refused":
+                    return httpx.Response(501, json={"detail": "no process manager"})
+                if outcome == "timeout":
+                    raise httpx.ReadTimeout("lost acknowledgement")
+                if outcome == "gateway_error":
+                    return httpx.Response(502)
+                if outcome == "redirect":
+                    return httpx.Response(302)
+                if outcome == "cancelled":
+                    raise asyncio.CancelledError
+        return httpx.Response(202)
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handle), base_url="http://runner"
+    ) as runner:
+        monkeypatch.setattr(
+            "omnigent.server.routes.sessions._get_runner_client", AsyncMock(return_value=runner)
+        )
+        if outcome == "cancelled":
+            with pytest.raises(asyncio.CancelledError):
+                await startup._deliver(env.app, sid, first)
+            result = None
+        else:
+            result = await startup._deliver(env.app, sid, first)
+        assert during_submit == [(first.id, "incomplete"), (second.id, "in_progress")]
+        restarted = ManagedStartupInputs(env.conv_store, startup.hosts)
+        restarted.dispatch = startup.dispatch
+        await restarted._deliver(env.app, sid, first)
+        assert attempts == [first.id]
+        if outcome != "accepted":
+            consumed.assert_not_called()
+            state = "failed" if outcome == "refused" else "unknown"
+            if outcome != "cancelled":
+                assert result and result["delivery_state"] == state
+            assert not env.conv_store.list_items(sid, type="message").data
+            if state == "unknown":
+                snapshot = await restarted.pending_snapshot(sid)
+                assert [row["delivery_state"] for row in snapshot] == ["unknown", "queued"]
+                assert not await restarted.retry(sid)
+                await restarted._deliver(env.app, sid, second)
+                assert attempts == [first.id]
+                return
+            assert env.conv_store.get_item(sid, first.id).status == "failed"
+            assert result and "no process manager" in result["error"]
+            assert await restarted.retry(sid)
+            await restarted._deliver(env.app, sid, first)
+        await restarted._deliver(env.app, sid, second)
+        assert attempts == [first.id] * (2 if outcome == "refused" else 1) + [second.id]
+        assert [call.kwargs["cleared_pending_id"] for call in consumed.call_args_list] == [
+            pending_inputs.make_pending_id(sid, row.id) for row in (first, second)
+        ]
+        assert env.conv_store.list_pending_inputs(sid) == []
+        messages = env.conv_store.list_items(sid, type="message", order="asc").data
+        assert [(row.id, row.position) for row in messages] == [
+            (first.id, first.position),
+            (second.id, second.position),
+        ]
+
+
 async def test_refused_delivery_retains_input_until_explicit_retry(
     startup_env: _Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -624,6 +758,33 @@ async def test_stop_retains_waiting_and_submitted_inputs_through_restart(
     assert len(confirmed) == 1 and confirmed[0].position == submitted.position
 
 
+async def test_cancellation_during_claim_releases_only_the_winning_attempt(
+    startup_env: _Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from starlette.datastructures import Headers
+
+    env = startup_env
+    sid = await _create(env)
+    entry = _bind(env, sid)
+    transition = env.conv_store.transition_pending_input
+    loop = asyncio.get_running_loop()
+    context = StartupInputContext(env.app, Headers(), None, entry.id)
+
+    def cancel_during_claim(*args, **kwargs):
+        if kwargs["status"] == "incomplete":
+            loop.call_soon_threadsafe(task.cancel)
+        return transition(*args, **kwargs)
+
+    monkeypatch.setattr(env.conv_store, "transition_pending_input", cancel_during_claim)
+    for expected in ("in_progress", "incomplete"):
+        task = asyncio.create_task(context.claim(env.conv_store, sid))
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert env.conv_store.list_pending_inputs(sid)[0].status == expected
+        if expected == "in_progress":
+            assert transition(sid, entry.id, expected="in_progress", status="incomplete")
+
+
 async def test_uncertain_native_submission_is_not_retried_on_restart(startup_env: _Env) -> None:
     env = startup_env
     session_id = await _create(env, name=CODEX_NATIVE_CODING_AGENT.agent_name)
@@ -845,17 +1006,31 @@ async def test_host_refusal_keeps_startup_input_without_repeated_launches(
     sandbox_status.assert_not_called()
 
 
+@pytest.mark.parametrize("outcome", ["accepted", "refused", "timeout", "gateway_error", "rebound"])
 async def test_saved_sdk_skill_resolves_after_launch_and_replaces_pending_bubble(
-    startup_env: _Env, monkeypatch: pytest.MonkeyPatch
+    startup_env: _Env, monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
     env = startup_env
     calls: list[tuple[str, dict[str, Any]]] = []
+    during_submit: list[tuple[str, str]] = []
     meta_text = "<skill>Inspect the saved instruction and its workspace.</skill>"
 
     def handle(request: httpx.Request) -> httpx.Response:
         calls.append((request.url.path, json.loads(request.content)))
         if request.url.path.endswith("/skills/resolve"):
+            if outcome == "rebound":
+                env.conv_store.set_runner_id(session_id, uuid4().hex)
             return httpx.Response(200, json={"meta_text": meta_text})
+        if request.url.path.endswith("/events"):
+            during_submit.extend(
+                (row.id, row.status) for row in env.conv_store.list_pending_inputs(session_id)
+            )
+            if outcome == "refused":
+                return httpx.Response(501, json={"detail": "no process manager"})
+            if outcome == "timeout":
+                raise httpx.ReadTimeout("lost acknowledgement")
+            if outcome == "gateway_error":
+                return httpx.Response(502)
         return httpx.Response(202, json={"queued": True})
 
     async with httpx.AsyncClient(
@@ -892,8 +1067,39 @@ async def test_saved_sdk_skill_resolves_after_launch_and_replaces_pending_bubble
             "skill resolution and delivery must wait for the host"
         )
         startup = env.app.state.startup_inputs
-        await startup._deliver(env.app, session_id, saved)
-        await startup._deliver(env.app, session_id, saved)
+        result = await startup._deliver(env.app, session_id, saved)
+        restarted = ManagedStartupInputs(env.conv_store, startup.hosts)
+        restarted.dispatch = startup.dispatch
+        await restarted._deliver(env.app, session_id, saved)
+        assert len([path for path, _ in calls if path.endswith("/skills/resolve")]) == 1
+        if outcome == "rebound":
+            assert not [path for path, _ in calls if path.endswith("/events")]
+            assert result and result["delivery_state"] == "failed"
+            assert env.conv_store.get_item(session_id, saved.id).status == "failed"
+            return
+        assert during_submit == [(saved.id, "incomplete")]
+        [turn] = [body for path, body in calls if path.endswith("/events")]
+        assert turn["stable_id"] == saved.id
+        if outcome != "accepted":
+            [pending] = env.conv_store.list_pending_inputs(session_id)
+            assert pending.id == saved.id and pending.data == saved.data
+            assert not [
+                row
+                for row in env.conv_store.list_items(session_id).data
+                if row.type in {"message", "slash_command"}
+            ]
+            if outcome != "refused":
+                assert result and result["delivery_state"] == "unknown"
+                assert pending.status == "incomplete"
+                assert not await restarted.retry(session_id)
+                return
+            assert result and result["delivery_state"] == "failed"
+            assert "no process manager" in result["error"]
+            assert pending.status == "failed"
+            assert await restarted.retry(session_id)
+            outcome = "accepted"
+            calls.clear()
+            await restarted._deliver(env.app, session_id, saved)
 
     assert len([path for path, _ in calls if path.endswith("/skills/resolve")]) == 1
     [turn] = [body for path, body in calls if path.endswith("/events")]
@@ -902,7 +1108,8 @@ async def test_saved_sdk_skill_resolves_after_launch_and_replaces_pending_bubble
     items = env.conv_store.list_items(session_id).data
     [visible] = [item for item in items if item.type == "slash_command"]
     [hidden] = [item for item in items if item.type == "message"]
-    assert visible.id == saved.id
+    assert visible.id == saved.id and visible.position == saved.position
+    assert hidden.response_id == visible.response_id and hidden.position > visible.position
     assert visible.data.name == "review" and visible.data.arguments == "the startup flow"
     assert hidden.data.is_meta and hidden.id == turn["persisted_item_id"]
 
@@ -1378,7 +1585,6 @@ async def test_shutdown_keeps_next_system_input_durable_without_spawning_replace
         headers=Headers(),
         first=False,
     )
-    monkeypatch.setattr(env.conv_store, "list_pending_inputs", lambda _session_id: [second])
     entered, calls = asyncio.Event(), []
 
     async def dispatch(context, _session_id, _event):
@@ -1391,6 +1597,8 @@ async def test_shutdown_keeps_next_system_input_durable_without_spawning_replace
         service.schedule_delivery(env.app, session_id, first)
         if start_dispatch:
             await asyncio.wait_for(entered.wait(), 5)
+        # Simulate the head advancing only after the first delivery starts.
+        monkeypatch.setattr(env.conv_store, "list_pending_inputs", lambda _session_id: [second])
         await asyncio.wait_for(service.shutdown(), 5)
         assert not service._deliveries
         assert calls == ([first.id] if start_dispatch else [])

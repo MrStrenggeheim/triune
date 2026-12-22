@@ -5653,7 +5653,7 @@ def test_fork_uses_only_the_captured_prefix_and_matching_durable_baseline(
     ]
 
 
-@pytest.mark.parametrize("change_during", ["compaction", "fork preparation"])
+@pytest.mark.parametrize("change_during", ["compaction", "fork preparation", "ordinary fork"])
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-84428cea4951b1"
 )
@@ -5708,7 +5708,12 @@ def test_fork_compaction_rejects_rewritten_prefix(
 
     monkeypatch.setattr(sqlalchemy_store, "run_write_transaction", rewrite_before_insert)
     with pytest.raises(ValueError, match="source prefix changed"):
-        store.fork_conversation(source.id, up_to_item_id=boundary.id, compaction_baseline=baseline)
+        store.fork_conversation(
+            source.id,
+            up_to_item_id=boundary.id,
+            reference_history=True,
+            compaction_baseline=None if change_during == "ordinary fork" else baseline,
+        )
     assert len(store.list_conversations().data) == 1
 
 
@@ -9416,7 +9421,10 @@ def test_branch_tree_and_exact_boundary_survive_reopen(
         inherited = store.list_items(child.id, order="asc").data
         assert inherited[-1].data.is_meta
         assert child.branch.reference_boundary_item_id == inherited[-1].id
-        assert BRANCH_REFERENCE_INSTRUCTIONS in str(history_to_input_items(inherited))
+        replay = str(history_to_input_items(inherited))
+        assert replay.count(BRANCH_REFERENCE_INSTRUCTIONS) == 1
+        assert root.id in replay
+        assert first.id in replay
         assert "Fork source metadata:" in str(inherited[-1].data.content)
         if depth == 0:
             boundary = str(inherited[-1].data.content)
@@ -9443,6 +9451,29 @@ def test_branch_tree_and_exact_boundary_survive_reopen(
         root.id: [],
         branches[0].id: [],
     }
+
+
+def test_empty_fork_excludes_concurrent_work_and_native_resume(
+    conversation_store: SqlAlchemyConversationStore,
+) -> None:
+    from omnigent.stores.conversation_store import (
+        FORK_CARRY_HISTORY_LABEL_KEY,
+        FORK_SOURCE_EXTERNAL_SESSION_LABEL_KEY,
+    )
+
+    source = conversation_store.create_conversation()
+    conversation_store.set_external_session_id(source.id, "parent-thread")
+    conversation_store.append(source.id, [_user_message("after capture")])
+    child = conversation_store.fork_conversation(
+        source.id, empty_history=True, reference_history=True, carry_history_into_native=True
+    )
+    assert conversation_store.list_items(child.id).data == []
+    assert child.branch is not None
+    assert child.branch.source_conversation_id == source.id
+    assert child.branch.inherited_item_count == 0
+    assert child.branch.reference_boundary_item_id is None
+    assert FORK_SOURCE_EXTERNAL_SESSION_LABEL_KEY not in child.labels
+    assert FORK_CARRY_HISTORY_LABEL_KEY not in child.labels
 
 
 def test_fork_boundary_rejects_foreign_pending_and_conflicting_items(

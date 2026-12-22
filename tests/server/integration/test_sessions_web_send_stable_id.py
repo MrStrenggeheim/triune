@@ -181,11 +181,10 @@ async def test_web_send_persists_under_its_stable_id_and_dedupes_a_retry(
 
     items = (await client.get(f"/v1/sessions/{session_id}/items")).json()["data"]
     assert [it["id"] for it in items if it["type"] == "message"] == [_STABLE_ID]
-    # The retry is the same send, so it is still dispatched (its first forward
-    # may have died) -- against the one persisted item, never a second copy.
+    # The original receipt covers the retry even after the runner has moved on.
     turns = [turn for turn in forwarded if turn.get("type") == "message"]
-    assert [turn["persisted_item_id"] for turn in turns] == [_STABLE_ID, _STABLE_ID]
-    assert [turn["content"] for turn in turns] == [payload["data"]["content"]] * 2
+    assert [turn["persisted_item_id"] for turn in turns] == [_STABLE_ID]
+    assert [turn["content"] for turn in turns] == [payload["data"]["content"]]
     if inline_image:
         attachment = next(it for it in items if it["type"] == "message")["content"][1]
         assert attachment == {
@@ -199,6 +198,122 @@ async def test_web_send_persists_under_its_stable_id_and_dedupes_a_retry(
         )
         assert download.status_code == 200
         assert download.content == base64.b64decode(_TINY_PNG_BASE64)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("native", [False, True])
+async def test_lost_runner_ack_needs_exact_evidence_before_settlement(
+    db_uri: str, monkeypatch: pytest.MonkeyPatch, native: bool
+) -> None:
+    from omnigent.runtime import pending_inputs
+    from omnigent.server.routes._sessions import orchestration
+    from omnigent.server.session_command_receipts import SessionCommandReceipts
+    from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+
+    store = SqlAlchemyConversationStore(db_uri)
+    conv = store.create_conversation(title="Test")
+    event = SessionEventInput(type="message", data=_user_message())
+    calls = []
+
+    async def accepted(*args, **kwargs):
+        calls.append(conv.id)
+        raise httpx.ReadTimeout("Lost acknowledgement")
+
+    monkeypatch.setattr(orchestration, "_is_native_terminal_session", lambda _: native)
+    monkeypatch.setattr(orchestration, "_forward_native_terminal_message", accepted)
+    monkeypatch.setattr(orchestration, "_build_native_terminal_message_event", lambda *_: {})
+    async with httpx.AsyncClient() as runner:
+        monkeypatch.setattr(runner, "post", accepted)
+
+        async def send():
+            result = await orchestration._dispatch_session_event_to_runner_impl(
+                conv.id,
+                conv,
+                event,
+                SqlAlchemyConversationStore(db_uri),
+                runner,
+                agent_name=None,
+                file_store=None,
+                artifact_store=None,
+                native_terminal_ready=True,
+            )
+            return {"queued": True, "item_id": result.item_id}
+
+        for key in ("first", "different-tab"):
+            pending_inputs.reset_for_tests()
+            with pytest.raises(OmnigentError) as error:
+                await SessionCommandReceipts(db_uri).execute(conv.id, None, key, event, send)
+            assert error.value.code == ErrorCode.COMMAND_OUTCOME_UNKNOWN
+        assert calls == [conv.id]
+        if not native:
+            orchestration._confirm_completed_input(store, conv.id, _STABLE_ID)
+            ack = await SessionCommandReceipts(db_uri).execute(conv.id, None, "first", event, send)
+            assert ack == {"queued": True, "item_id": _STABLE_ID}
+            assert calls == [conv.id]
+        else:
+            for input_id in ("e" * 32, _STABLE_ID):
+                item_id = await orchestration._persist_external_conversation_item(
+                    conv.id,
+                    conv,
+                    SessionEventInput(
+                        type="external_conversation_item",
+                        data={
+                            "item_type": "message",
+                            "item_data": {"role": "user", "content": event.data["content"]},
+                            "input_stable_id": input_id,
+                            "source_id": "echo-" + input_id,
+                        },
+                    ),
+                    store,
+                    enabled=False,
+                )
+                if input_id != _STABLE_ID:
+                    with pytest.raises(OmnigentError, match="unconfirmed"):
+                        await send()
+            ack = await SessionCommandReceipts(db_uri).execute(conv.id, None, "first", event, send)
+            assert ack == {"queued": True, "item_id": item_id}
+            assert calls == [conv.id]
+
+
+@pytest.mark.asyncio
+async def test_stale_runner_and_confirmed_refusal_allow_retry_under_same_id(db_uri):
+    from omnigent.server.routes._sessions import orchestration
+    from omnigent.server.session_command_receipts import SessionCommandReceipts
+    from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+
+    store = SqlAlchemyConversationStore(db_uri)
+    conv = store.create_conversation(title="Test")
+    store.set_runner_id(conv.id, "f" * 32)
+    event = SessionEventInput(type="message", data=_user_message())
+    calls = []
+
+    def receive(request):
+        calls.append(json.loads(request.content)["persisted_item_id"])
+        return httpx.Response(501 if len(calls) == 1 else 202, json={})
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(receive), base_url="http://runner"
+    ) as runner:
+
+        async def submit():
+            item_id = await orchestration._forward_event_to_runner(
+                conv.id, conv, event, store, runner
+            )
+            return {"queued": True, "item_id": item_id}
+
+        async def send():
+            return await SessionCommandReceipts(db_uri).execute(
+                conv.id, None, "command", event, submit
+            )
+
+        with pytest.raises(OmnigentError, match="binding changed"):
+            await send()
+        assert not calls
+        conv = store.get_conversation(conv.id)
+        with pytest.raises(OmnigentError, match="Runner rejected"):
+            await send()
+        assert await send() == await send() == {"queued": True, "item_id": _STABLE_ID}
+        assert calls == [_STABLE_ID, _STABLE_ID]
 
 
 @pytest.mark.asyncio
@@ -248,12 +363,12 @@ async def test_web_send_of_an_edited_body_under_a_persisted_stable_id_gets_a_fre
     client: httpx.AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A pre-adoption web bundle's edited retry keeps working: new item, new id, still run.
+    """An edited retry keeps its own identity across lost acknowledgements.
 
     Older bundles retain a failed send's stable id even after the user edits the
     restored text. The edited body must neither be refused (the old client would
     restore and resend it under the same id forever) nor run under the ORIGINAL
-    item: it is persisted under a store-assigned id, as before adoption.
+    item. The server assigns the edited draft its own ID.
     """
     forwarded: list[dict[str, Any]] = []
     fake_runner = _stub_runner(monkeypatch, forwarded)
@@ -271,6 +386,8 @@ async def test_web_send_of_an_edited_body_under_a_persisted_stable_id_gets_a_fre
         edited["content"] = [{"type": "input_text", "text": edited_text}]
         resend = await client.post(events, json={"type": "message", "data": edited})
         assert resend.status_code == 202, resend.text
+        retry = await client.post(events, json={"type": "message", "data": edited})
+        assert retry.json() == resend.json()
     finally:
         await fake_runner.aclose()
 

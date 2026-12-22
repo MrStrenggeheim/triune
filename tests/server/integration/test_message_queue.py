@@ -9,8 +9,10 @@ from __future__ import annotations
 import asyncio
 import json
 from typing import Any
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
+import httpx
 import pytest
 import pytest_asyncio
 
@@ -96,6 +98,94 @@ async def session(env: _Env) -> str:
     env.conv_store.set_runner_id(session_id, uuid4().hex)
     _session_status_cache[session_id] = "running"
     return session_id
+
+
+@pytest.mark.parametrize("latest", ["idle", "running"])
+async def test_enqueue_observes_turn_change_before_insert(queue_env, monkeypatch, latest):
+    from omnigent.server.routes._sessions.common import _session_active_response_cache
+
+    env = queue_env
+    session_id = await session(env)
+    queue = env.app.state.startup_inputs.message_queue
+    _session_status_cache[session_id] = "running" if latest == "idle" else "idle"
+    if latest == "idle":
+        _session_active_response_cache[session_id] = "current"
+    original = asyncio.to_thread
+
+    async def change_turn_before_write(func, *args, **kwargs):
+        if func == queue.store.mutate and args[1] == "enqueue":
+            _session_status_cache[session_id] = latest
+            if latest == "idle":
+                _session_active_response_cache.pop(session_id, None)
+            else:
+                _session_active_response_cache[session_id] = "current"
+            await queue.status(env.app, session_id, latest, "current")
+        return await original(func, *args, **kwargs)
+
+    monkeypatch.setattr(asyncio, "to_thread", change_turn_before_write)
+    forwarded = []
+    runner = _stub_runner(monkeypatch, forwarded)
+    try:
+        path = f"/v1/sessions/{session_id}/queued-messages"
+        result = await env.client.post(path, json=message("after this turn"))
+        assert result.status_code == 201, result.text
+        if latest == "idle":
+            await poll_until_async(lambda: bool(forwarded), timeout_s=5)
+            assert "after this turn" in json.dumps(forwarded)
+        else:
+            assert queue.store.read(session_id)["turn"] == "current"
+            assert not forwarded
+    finally:
+        _session_active_response_cache.pop(session_id, None)
+        await runner.aclose()
+
+
+@pytest.mark.parametrize("reported", ["completed", "inProgress", "failed", "unknown", "newer"])
+async def test_queue_rechecks_only_matching_completed_native_turn(
+    queue_env, monkeypatch, reported
+):
+    from omnigent._wrapper_labels import CODEX_NATIVE_WRAPPER_VALUE, WRAPPER_LABEL_KEY
+    from omnigent.server.routes._sessions.common import _session_active_response_cache
+
+    env = queue_env
+    session_id = await session(env)
+    env.conv_store.set_labels(session_id, {WRAPPER_LABEL_KEY: CODEX_NATIVE_WRAPPER_VALUE})
+    _session_active_response_cache[session_id] = "codex_current"
+    forwarded = []
+    runner = _stub_runner(monkeypatch, forwarded)
+
+    async def probe(*args, **kwargs):
+        data = {"response_id": "codex_current", "interrupt_outcome": "already_ended"}
+        if reported == "newer":
+            _session_active_response_cache[session_id] = "codex_next"
+            data["turn_status"] = "completed"
+        elif reported != "unknown":
+            data["turn_status"] = reported
+        return httpx.Response(503 if reported == "inProgress" else 200, json=data)
+
+    read = AsyncMock(side_effect=probe)
+    monkeypatch.setattr(runner, "get", read)
+    try:
+        path = f"/v1/sessions/{session_id}/queued-messages"
+        result = await env.client.post(path, json=message("after native turn"))
+        assert result.status_code == 201, result.text
+        read.assert_awaited_once_with(
+            f"/v1/sessions/{session_id}/codex/interrupt-status",
+            params={"response_id": "codex_current"},
+            timeout=2.0,
+        )
+        if reported == "completed":
+            await poll_until_async(
+                lambda: "after native turn" in json.dumps(forwarded), timeout_s=5
+            )
+            assert session_id not in _session_active_response_cache
+        else:
+            assert _session_status_cache[session_id] == "running"
+            assert not env.app.state.startup_inputs.message_queue.store.read(session_id)["ready"]
+            assert not forwarded
+    finally:
+        _session_active_response_cache.pop(session_id, None)
+        await runner.aclose()
 
 
 async def test_fifo_survives_client_close_and_repeated_completion(queue_env: _Env, monkeypatch):
@@ -348,23 +438,35 @@ async def test_retained_startup_input_neither_completes_nor_replays_queued_turn(
     assert saved.id == calls[0] and saved.data.startup_options.receipt.state == "delivery_unknown"
 
 
+@pytest.mark.parametrize("mid_turn", [False, True])
 async def test_server_stream_completion_drives_queue_without_an_http_subscriber(
-    queue_env: _Env, monkeypatch
+    queue_env: _Env, monkeypatch, mid_turn
 ):
+    from omnigent.server.routes._sessions.common import _session_active_response_cache
+
     env = queue_env
     session_id = await session(env)
     body = message("server stream follow-up")
     path = f"/v1/sessions/{session_id}/queued-messages"
+    if mid_turn:
+        # An empty queue detaches its observer and misses the next turn start.
+        prior = message("removed")
+        assert (await env.client.post(path, json=prior)).status_code == 201
+        assert (await env.client.delete(f"{path}/{prior['queueId']}")).status_code == 200
+        queue = env.app.state.startup_inputs.message_queue
+        await queue.status(env.app, session_id, "idle", "previous-turn")
+        _session_active_response_cache[session_id] = "provider-turn"
     assert (await env.client.post(path, json=body)).status_code == 201
     forwarded: list[dict[str, Any]] = []
     runner = _stub_runner(monkeypatch, forwarded)
     try:
-        session_stream.publish(
-            session_id, {"type": "response.created", "response": {"id": "stream-turn"}}
-        )
-        session_stream.publish(
-            session_id, {"type": "response.in_progress", "response": {"id": "provider-turn"}}
-        )
+        if not mid_turn:
+            session_stream.publish(
+                session_id, {"type": "response.created", "response": {"id": "stream-turn"}}
+            )
+            session_stream.publish(
+                session_id, {"type": "response.in_progress", "response": {"id": "provider-turn"}}
+            )
         session_stream.publish(
             session_id, {"type": "response.completed", "response": {"id": "provider-turn"}}
         )
@@ -373,6 +475,7 @@ async def test_server_stream_completion_drives_queue_without_an_http_subscriber(
         )
         assert "server stream follow-up" in json.dumps(forwarded)
     finally:
+        _session_active_response_cache.pop(session_id, None)
         await runner.aclose()
 
 

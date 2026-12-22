@@ -157,7 +157,7 @@ from omnigent.runner.resource_registry import (
     TerminalLifecycle,
     trim_terminal_output,
 )
-from omnigent.runner.resource_routes import register_resource_routes
+from omnigent.runner.resource_routes import NativeTerminalStartFailure, register_resource_routes
 from omnigent.runner.session_history import build_session_history
 from omnigent.runner.session_init_protocol import (
     RunnerSessionInitEnvelope,
@@ -466,6 +466,21 @@ def _input_stable_id(source: Mapping[str, object]) -> str | None:
     value = source.get("input_stable_id") or source.get("stable_id")
     validated = input_attributes({"input_stable_id": value}).get("input_stable_id")
     return validated if isinstance(validated, str) else None
+
+
+def _pending_item_id(body: Mapping[str, object]) -> str | None:
+    """Identify the message this turn will deliver if it is already committed."""
+    item_id = body.get("persisted_item_id")
+    return item_id if isinstance(item_id, str) and item_id else _input_stable_id(body)
+
+
+def _undelivered_response(failure: JSONResponse, body: _JsonObject) -> JSONResponse:
+    """Return a terminal failure with the input that never reached the harness."""
+    payload = json.loads(bytes(failure.body))
+    payload["error"]["undelivered"] = True
+    if stable_id := _input_stable_id(body):
+        payload["input_stable_id"] = stable_id
+    return JSONResponse(status_code=failure.status_code, content=payload)
 
 
 def _native_child_wake_origin(body: Mapping[str, object], parent: str) -> dict[str, Any] | None:
@@ -1062,7 +1077,10 @@ def _normalize_turn_error(error: Mapping[str, object]) -> dict[str, str]:
         if isinstance(raw_code, str) and raw_code:
             code = raw_code
             break
-    return {"code": code, "message": message}
+    result = {"code": code, "message": message}
+    if isinstance(error_id := error.get("error_id"), str):
+        result["error_id"] = error_id
+    return result
 
 
 def _harness_error_response_error(response: object) -> dict[str, str]:
@@ -1087,6 +1105,8 @@ def _harness_error_response_error(response: object) -> dict[str, str]:
     if isinstance(payload, dict):
         raw_detail = payload.get("detail")
         raw_code = payload.get("error")
+        if isinstance(raw_code, dict):
+            return _normalize_turn_error(raw_code)
         detail = raw_detail.strip() if isinstance(raw_detail, str) else ""
         code = raw_code.strip() if isinstance(raw_code, str) else ""
         if code == ErrorCode.SESSION_AGENT_MISSING:
@@ -1325,7 +1345,10 @@ def create_runner_app(
     _session_init_tasks: dict[
         tuple[str, str, str | None, str | None], asyncio.Task[JSONResponse]
     ] = {}
-    _recovery_turn_ids: dict[str, set[str]] = {}
+    _recovery_outcomes: dict[str, dict[str, str]] = {}
+    _recovery_handoffs: dict[asyncio.Task[Any], Callable[[], None]] = {}
+    # Keep the first attempt's activity counters across failed registration retries.
+    _pending_recovery: dict[str, tuple[str, int | None, int, int]] = {}
     _session_init_envelopes: dict[str, tuple[float, RunnerSessionInitEnvelope]] = {}
     # session_id → canonical reasoning effort, seeded from the session-init
     # snapshot and updated by ``effort_change``. In-process harnesses learn the
@@ -2308,6 +2331,12 @@ def create_runner_app(
         ResourceError,
     )
 
+    @app.exception_handler(NativeTerminalStartFailure)
+    async def _handle_terminal_failure(
+        _request: Request, exc: NativeTerminalStartFailure
+    ) -> JSONResponse:
+        return exc.response
+
     @app.exception_handler(OmnigentError)
     async def _handle_omnigent_error(
         request: Request,
@@ -2532,6 +2561,7 @@ def create_runner_app(
         session_id = cast(str, session_id)
         agent_id = cast(str, agent_id)
         initial_turn_epoch = _turn_bind_epoch.get(session_id)
+        initial_ingest = _ingest_next_seq.get(session_id, 0)
         initial_native_activity = resource_registry.session_activity_epoch(session_id)
         initially_active = session_id in _active_turns or resource_registry.session_turn_is_active(
             session_id
@@ -2577,6 +2607,32 @@ def create_runner_app(
                     "detail": "Invalid session initialization envelope.",
                 },
             )
+
+        envelope = init_context.envelope
+        requested_recovery = (
+            envelope.recovery_id if envelope and envelope.resume_interrupted_turn else None
+        )
+        outcomes = _recovery_outcomes.setdefault(session_id, {})
+        if (
+            requested_recovery
+            and requested_recovery not in outcomes
+            and envelope
+            and not envelope.suppress_recovery_turn
+        ):
+            pending = _pending_recovery.get(session_id)
+            if pending and requested_recovery == pending[0]:
+                _, initial_turn_epoch, initial_native_activity, initial_ingest = pending
+            else:
+                if pending:
+                    outcomes.setdefault(pending[0], "superseded")
+                _pending_recovery[session_id] = (
+                    requested_recovery,
+                    initial_turn_epoch,
+                    initial_native_activity,
+                    initial_ingest,
+                )
+            if initially_active:
+                outcomes[requested_recovery] = "superseded"
 
         # Stamp the session's Smart Routing class before anything reads it: the
         # spawn env is rebuilt on every harness respawn, long after this
@@ -3030,14 +3086,23 @@ def create_runner_app(
                     session_id
                 )
 
-            _launch_result = await _launch_native_terminal(
-                harness_name,
-                _launch_ctx,
-                ensure_locks=_launch_locks,
-                pre_launch=_launch_pre,
-                build_context=_launch_build,
-                resolve_agent_spec=_launch_resolve_spec,
-            )
+            try:
+                _launch_result = await _launch_native_terminal(
+                    harness_name,
+                    _launch_ctx,
+                    ensure_locks=_launch_locks,
+                    pre_launch=_launch_pre,
+                    build_context=_launch_build,
+                    resolve_agent_spec=_launch_resolve_spec,
+                    reraise=True,
+                )
+            except Exception as exc:  # noqa: BLE001 - normalize provider launch failures
+                return _native_runtime._native_terminal_start_error_response(
+                    exc,
+                    _native_agent.display_name,
+                    session_id=session_id,
+                    publish_event=_publish_event,
+                )
             # Only claude reported terminal_ready in the create-session response.
             if harness_name == "claude-native":
                 terminal_ready = _launch_result
@@ -3127,13 +3192,7 @@ def create_runner_app(
         _suppress_recovery = (
             init_context.envelope is not None and init_context.envelope.suppress_recovery_turn
         )
-        recovery_id = (
-            init_context.envelope.recovery_id
-            if init_context.envelope is not None
-            and init_context.envelope.resume_interrupted_turn
-            and not _suppress_recovery
-            else None
-        )
+        recovery_id = None if _suppress_recovery else requested_recovery
         history: list[_JsonObject]
         if is_native_harness(harness_name):
             await _seed_last_server_item_id(session_id)
@@ -3149,36 +3208,38 @@ def create_runner_app(
                 # A later child-owned input changes the tail and can recover normally.
                 _suppress_recovery = True
                 recovery_id = None
+
         # A runner-connect init carries no suppress flag, yet the server may
         # forward the first message concurrently. A forward already past its
         # active-turn check starts the turn itself; a recovery turn started now
         # would be a second turn-start, which the harness answers with a 204
         # injection that surfaces as "turn failed (status 204)".
-        forward_in_flight = _ingest_next_seq.get(session_id, 0) != _ingest_now_serving.get(
-            session_id, 0
-        )
-        execution_seen = (
-            initially_active
-            or forward_in_flight
-            or _turn_bind_epoch.get(session_id) != initial_turn_epoch
-            or resource_registry.session_activity_epoch(session_id) != initial_native_activity
-        )
+        def forward_pending() -> bool:
+            return _ingest_next_seq.get(session_id, 0) != _ingest_now_serving.get(session_id, 0)
+
+        def execution_changed() -> bool:
+            return (
+                initially_active
+                or session_id in _active_turns
+                or resource_registry.session_turn_is_active(session_id)
+                or forward_pending()
+                or _ingest_next_seq.get(session_id, 0) != initial_ingest
+                or _turn_bind_epoch.get(session_id) != initial_turn_epoch
+                or resource_registry.session_activity_epoch(session_id) != initial_native_activity
+                or not _session_cache_generation_is_current(session_id, spec_cache_generation)
+            )
+
+        execution_seen = execution_changed()
         recovery_turn = "none"
-        if history and not execution_seen and session_id not in _active_turns:
+        if history and not execution_seen and requested_recovery is None:
             _session_histories[session_id] = history
             last = history[-1]
-            last_type = last.get("type")
-            last_role = last.get("role")
-            needs_turn = (
-                (last_type == "message" and last_role == "user")
-                or last_type == "function_call"
-                or last_type == "function_call_output"
-            )
+            # A tool may already have had effects even if its result is missing.
             if (
-                needs_turn
-                and recovery_id is None
+                last.get("type") == "message"
+                and last.get("role") == "user"
                 and not _suppress_recovery
-                and session_id not in _active_turns
+                and not (envelope and envelope.resume_interrupted_turn)
             ):
                 recovery_turn = "history_resume"
                 _begin_turn_slot(session_id)
@@ -3199,27 +3260,18 @@ def create_runner_app(
                 )
                 _background_tasks.add(_turn_task)
 
-        if recovery_id is not None and recovery_id not in _recovery_turn_ids.get(
-            session_id, set()
-        ):
-            # Active execution, including a newer message, takes precedence over
-            # automatic continuation. Initialization alone cannot consume it.
-            if (
-                not execution_seen
-                and session_id not in _active_turns
-                and not resource_registry.session_turn_is_active(session_id)
-            ):
-                recovery_turn = "recovery_prompt"
-                if is_native_harness(harness_name):
-                    _session_histories[session_id] = []
-                from omnigent.runtime.framework_input import (
-                    RECOVERY_INSTRUCTION,
-                    register_framework_input,
-                )
+        if recovery_id is not None and execution_seen:
+            outcomes.setdefault(recovery_id, "superseded")
+        if recovery_id is not None and recovery_id not in outcomes:
+            from omnigent.runtime.framework_input import (
+                RECOVERY_INSTRUCTION,
+                register_framework_input,
+            )
 
-                recovery_input_id = uuid.uuid5(
-                    uuid.NAMESPACE_URL, f"omnigent-recovery:{session_id}:{recovery_id}"
-                ).hex
+            recovery_input_id = uuid.uuid5(
+                uuid.NAMESPACE_URL, f"omnigent-recovery:{session_id}:{recovery_id}"
+            ).hex
+            try:
                 recovery_content = await register_framework_input(
                     server_client,
                     session_id,
@@ -3227,6 +3279,32 @@ def create_runner_app(
                     RECOVERY_INSTRUCTION,
                     "Session resumed",
                 )
+            except httpx.HTTPError as exc:
+                error_id = f"err_{uuid.uuid4().hex}"
+                _logger.warning(
+                    "Recovery registration failed for %s (%s), error_id=%s",
+                    session_id,
+                    type(exc).__name__,
+                    error_id,
+                )
+                return JSONResponse(
+                    status_code=503,
+                    content={
+                        "error": {
+                            "code": "recovery_registration_failed",
+                            "message": "Could not register continuation. Retry the session.",
+                            "error_id": error_id,
+                            "undelivered": True,
+                        },
+                        "input_stable_id": recovery_input_id,
+                    },
+                )
+            # Registration can outlive a whole turn or a replacement request.
+            # Recheck before publishing history or claiming the turn slot.
+            execution_seen = execution_changed()
+            if not execution_seen and recovery_id not in outcomes:
+                recovery_turn = "recovery_prompt"
+                _session_histories[session_id] = history
                 _begin_turn_slot(session_id)
                 _publish_turn_status(session_id, "running")
                 recovery_body: _JsonObject = {
@@ -3246,7 +3324,29 @@ def create_runner_app(
                 _active_turns[session_id] = recovery_task
                 recovery_task.add_done_callback(_background_tasks.discard)
                 _background_tasks.add(recovery_task)
-            _recovery_turn_ids.setdefault(session_id, set()).add(recovery_id)
+                outcomes[recovery_id] = "scheduled"
+                handoff = asyncio.Event()
+                scheduled_id = recovery_id
+
+                def accept_recovery() -> None:
+                    if _active_turns.get(session_id) is recovery_task:
+                        outcomes[scheduled_id] = "continuation"
+                    handoff.set()
+
+                _recovery_handoffs[recovery_task] = accept_recovery
+
+                def finish_recovery(done: asyncio.Task[None]) -> None:
+                    _recovery_handoffs.pop(done, None)
+                    if outcomes.get(scheduled_id) == "scheduled":
+                        outcomes[scheduled_id] = "unknown"
+                    handoff.set()
+
+                recovery_task.add_done_callback(finish_recovery)
+                # Slow harnesses must not hold readiness or the tunnel open.
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(handoff.wait(), timeout=0.5)
+            else:
+                outcomes.setdefault(recovery_id, "superseded")
 
         status = "running" if session_id in _active_turns else "idle"
         # The recovery decision and its inputs, so a turn that restarted after a
@@ -3269,7 +3369,7 @@ def create_runner_app(
                 ),
                 suppress_recovery_turn=_suppress_recovery,
                 execution_seen=execution_seen,
-                forward_in_flight=forward_in_flight,
+                forward_in_flight=forward_pending(),
                 history_len=len(history),
                 last_item_type=history[-1].get("type") if history else None,
             ),
@@ -3293,6 +3393,13 @@ def create_runner_app(
                     else None
                 ),
                 "terminal_ready": terminal_ready,
+                "recovery_turn": (
+                    outcomes.get(requested_recovery, "none")
+                    if requested_recovery is not None
+                    else recovery_turn
+                ),
+                "recovery_id": requested_recovery,
+                "recovery_handoff": outcomes.get(requested_recovery or "") == "continuation",
                 **(
                     {"inference_config_verified": True}
                     if init_context.envelope is not None
@@ -3329,7 +3436,7 @@ def create_runner_app(
             envelope.recovery_id if envelope is not None else None,
         )
         task = _session_init_tasks.get(key)
-        if task is None:
+        if task is None or task.done():
             task = asyncio.create_task(
                 _initialize_session(body),
                 name=f"session-init-{session_id}",
@@ -3342,9 +3449,24 @@ def create_runner_app(
 
             task.add_done_callback(_drop_completed_init)
         response = await asyncio.shield(task)
+        content = json.loads(bytes(response.body))
+        if envelope and envelope.resume_interrupted_turn:
+            content.setdefault("recovery_id", envelope.recovery_id)
+            content.setdefault("recovery_turn", "none")
         return JSONResponse(
             status_code=response.status_code,
-            content=json.loads(bytes(response.body)),
+            content=content,
+        )
+
+    @app.get("/v1/sessions/{session_id}/recovery/{recovery_id}")
+    async def recovery_receipt(session_id: str, recovery_id: str) -> JSONResponse:
+        outcome = _recovery_outcomes.get(session_id, {}).get(recovery_id, "unknown")
+        return JSONResponse(
+            content={
+                "recovery_id": recovery_id,
+                "recovery_turn": outcome,
+                "recovery_handoff": outcome == "continuation",
+            }
         )
 
     @app.get("/v1/sessions/{session_id}/stream")
@@ -3503,7 +3625,8 @@ def create_runner_app(
         _live_response_id.pop(session_id, None)
         # Clear all desync/turn state so a recreated same-id session starts clean.
         _turn_bind_epoch.pop(session_id, None)
-        _recovery_turn_ids.pop(session_id, None)
+        _recovery_outcomes.pop(session_id, None)
+        _pending_recovery.pop(session_id, None)
         _desync_terminalized.pop(session_id, None)
         _desynced_sessions.discard(session_id)
         _required_terminal_exit_errors.pop(session_id, None)
@@ -5106,14 +5229,14 @@ def create_runner_app(
                 _on_proxy_stream_end(conv, error={"message": f"turn setup failed: {exc}"})
                 raise
             except Exception as exc:
-                _logger.error(
-                    "turn setup failed for %s: %s",
-                    conv,
-                    exc,
-                    exc_info=True,
-                    extra={"session_id": conv},
-                )
-                error: dict[str, object] = {"message": f"turn setup failed: {exc}"}
+                if _active_turns.get(conv) is not _own_task:
+                    return
+                error: dict[str, object]
+                if isinstance(exc, NativeTerminalStartFailure):
+                    error = exc.payload["error"]
+                else:
+                    _logger.exception("turn setup failed for %s", conv, extra={"session_id": conv})
+                    error = {"message": f"turn setup failed: {exc}"}
                 if not handed_off[0]:
                     stable_id = _input_stable_id(msg_body)
                     if stable_id is not None:
@@ -5520,7 +5643,9 @@ def create_runner_app(
             and name not in _spec_names
         )
 
-        await _ensure_native_terminal_for_turn(conv, harness_name)
+        await _ensure_native_terminal_for_turn(
+            conv, harness_name, pending_item_id=_pending_item_id(msg_body)
+        )
 
         startup_envelope = _fresh_session_init_envelope(conv)
         startup_labels = startup_envelope.snapshot.labels if startup_envelope is not None else None
@@ -5779,6 +5904,14 @@ def create_runner_app(
                     },
                 )
 
+        if dispatch is None:
+            try:
+                await _ensure_native_terminal_for_turn(
+                    conv_id, harness_name, pending_item_id=_pending_item_id(body)
+                )
+            except NativeTerminalStartFailure as exc:
+                return _undelivered_response(exc.response, body)
+
         if spawn_env is None:
             spawn_env = await _resolve_native_spawn_env(
                 harness_name,
@@ -5798,8 +5931,6 @@ def create_runner_app(
 
         if harness_name == "opencode-native":
             # Turn-path cold-boot: ensure the terminal exists before the turn.
-            # A launch failure here aborts the turn with a 503 (reraise=True),
-            # unlike the create-session arms that publish a start-error event.
             try:
                 await _launch_native_terminal(
                     harness_name,
@@ -5809,6 +5940,7 @@ def create_runner_app(
                         publish_event=_publish_event,
                         server_client=server_client,
                         ensure_comment_relay=_ensure_comment_relay_started,
+                        pending_item_id=_pending_item_id(body),
                     ),
                     ensure_locks=_opencode_terminal_ensure_locks,
                     resolve_agent_spec=lambda: _resolve_session_agent_spec_or_none(conv_id),
@@ -5820,13 +5952,10 @@ def create_runner_app(
                     conv_id,
                     extra={"session_id": conv_id},
                 )
-                return JSONResponse(
-                    status_code=503,
-                    content={
-                        "error": "opencode_native_boot_failed",
-                        "detail": _client_safe_error_detail(exc, context="opencode-native boot"),
-                    },
+                failure = _native_runtime._native_terminal_start_error_response(
+                    exc, "OpenCode", session_id=conv_id
                 )
+                return _undelivered_response(failure, body)
 
         # A required-terminal exit recorded before this turn belongs to an
         # earlier stream; only exits observed from here on can end this one.
@@ -6161,6 +6290,15 @@ def create_runner_app(
                                     )
 
                                 _evt_type = event.get("type")
+                                # The initial envelope precedes the harness run task.
+                                if _evt_type in {
+                                    "response.output_text.delta",
+                                    "response.output_item.done",
+                                    "response.completed",
+                                }:
+                                    task = _asyncio.current_task()
+                                    if task is not None and task in _recovery_handoffs:
+                                        _recovery_handoffs.pop(task)()
                                 if _evt_type in {"response.in_progress", "response.completed"}:
                                     raw_input_ids = body.get("framework_input_ids")
                                     input_ids = (

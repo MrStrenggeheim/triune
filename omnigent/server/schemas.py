@@ -2881,13 +2881,15 @@ class SessionForkRequest(BaseModel):
     :param up_to_item_id: Exact inclusive item boundary captured when branching.
         Mutually exclusive with ``up_to_response_id``; use this when creation
         is deferred so later items in the same response are not inherited.
+    :param empty_history: Capture zero items, even if the parent advances.
+        Durable subchats require this or an exact item.
     :param compaction_request_id: Completed fork compaction receipt for
         ``up_to_item_id``, issued by a supported harness adapter.
     :param up_to_response_id: Truncation point for the copied history,
         e.g. ``"resp_abc123"``. When set, only items up to and including
         the last item of that response are copied — items after it are
-        dropped from the fork. When ``None`` (default), the full history
-        is copied.
+        dropped from the fork. Ordinary forks without a cutoff capture
+        current committed history.
     :param model_override: Per-session LLM model override to apply to the
         fork, e.g. ``"claude-opus-4-7"``. **Omitting** the field inherits
         the source's model (same as today, within the same provider
@@ -2945,6 +2947,7 @@ class SessionForkRequest(BaseModel):
     agent_id: str | None = None
     up_to_response_id: str | None = None
     up_to_item_id: str | None = None
+    empty_history: bool = False
     compaction_request_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     model_override: str | None = None
     reasoning_effort: str | None = None
@@ -2984,6 +2987,12 @@ class SessionForkRequest(BaseModel):
         """
         if self.up_to_item_id is not None and self.up_to_response_id is not None:
             raise ValueError("Choose either up_to_item_id or up_to_response_id")
+        if self.empty_history and (
+            self.up_to_item_id is not None or self.up_to_response_id is not None
+        ):
+            raise ValueError("An empty fork cannot specify another boundary")
+        if self.durable_subchat and not self.empty_history and not self.up_to_item_id:
+            raise ValueError("A subchat requires a captured item or empty_history")
         if self.compaction_request_id is not None and self.up_to_item_id is None:
             raise ValueError("A fork compaction result requires its captured item boundary")
         # Lazy import: schemas is imported by nearly every module, so

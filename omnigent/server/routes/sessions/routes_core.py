@@ -302,14 +302,46 @@ def _published_fork_source_files(session_id: str, file_store: FileStore) -> dict
         cursor = page.last_id
 
 
+def _fork_boundary_item(
+    store: ConversationStore, source_id: str, response_id: str | None
+) -> str | None:
+    """Freeze the current or response cutoff before attachment selection and copying."""
+    cursor = None
+    while True:
+        page = store.list_items(
+            source_id,
+            order="desc",
+            limit=1 if cursor is None else 100,
+            after=cursor,
+            response_id=response_id,
+        )
+        for item in page.data:
+            if item.response_id in NON_TRANSCRIPT_RESPONSE_IDS:
+                continue
+            if response_id is not None and (
+                item.response_id != response_id or item.status != "completed"
+            ):
+                raise OmnigentError("Fork response is incomplete", code=ErrorCode.INVALID_INPUT)
+            return item.id
+        if not page.has_more:
+            break
+        if not page.data or not page.last_id or cursor == page.last_id:
+            raise OmnigentError("Could not read the fork boundary", code=ErrorCode.INVALID_INPUT)
+        cursor = page.last_id
+    if response_id is not None:
+        raise OmnigentError(
+            "Fork response not found in conversation", code=ErrorCode.INVALID_INPUT
+        )
+    return None
+
+
 def _fork_source_files(
     session_id: str,
     target_agent: Agent,
     conversation_store: ConversationStore,
     file_store: FileStore,
     *,
-    up_to_response_id: str | None = None,
-    up_to_item_id: str | None = None,
+    up_to_item_id: str,
 ) -> list[StoredFile]:
     """Select source-owned, published files referenced by retained items."""
     from omnigent.inner.native_attachments import (
@@ -321,7 +353,7 @@ def _fork_source_files(
     if not source_files:
         return []
 
-    retained = up_to_response_id is None and up_to_item_id is None
+    retained = False
     referenced_files: set[str] = set()
     message_files: set[str] = set()
     cursor: str | None = None
@@ -330,10 +362,7 @@ def _fork_source_files(
         for item in page.data:
             if item.response_id in NON_TRANSCRIPT_RESPONSE_IDS:
                 continue
-            # The first item of a response in descending order ends that turn.
-            if (up_to_item_id is not None and item.id == up_to_item_id) or (
-                up_to_response_id is not None and item.response_id == up_to_response_id
-            ):
+            if item.id == up_to_item_id:
                 retained = True
             if retained:
                 file_ids = fork_item_file_ids(item)
@@ -3868,8 +3897,10 @@ def register_core_routes(
                     code=ErrorCode.FORBIDDEN,
                 )
         if body.runner_id is not None or body.archived is not None:
+            from omnigent.server.host_transition import require_host_ready
             from omnigent.server.routes._sessions.orchestration import _mark_dispatch_in_flight
 
+            require_host_ready(session_id)
             in_flight.enter_context(_mark_dispatch_in_flight(session_id))
         if body.labels:
             _reject_server_reserved_label_seed(body.labels)
@@ -4795,6 +4826,11 @@ def register_core_routes(
                 "Source session has no agent binding — cannot fork.",
                 code=ErrorCode.INVALID_INPUT,
             )
+        boundary_item_id = body.up_to_item_id
+        if boundary_item_id is None and not body.empty_history:
+            boundary_item_id = await asyncio.to_thread(
+                _fork_boundary_item, conversation_store, source_id, body.up_to_response_id
+            )
 
         from omnigent.server.routes.sandbox_inference import (
             actual_harness,
@@ -5152,18 +5188,17 @@ def register_core_routes(
 
         # Reserve fork-owned IDs only for files referenced in the retained transcript.
         fork_source_files: list[StoredFile] = []
-        if file_store is not None:
+        if file_store is not None and boundary_item_id is not None:
             fork_source_files = await asyncio.to_thread(
                 _fork_source_files,
                 source_id,
                 base_agent,
                 conversation_store,
                 file_store,
-                up_to_response_id=body.up_to_response_id,
-                up_to_item_id=body.up_to_item_id,
+                up_to_item_id=boundary_item_id,
             )
         fork_file_id_map: dict[str, str] = {}
-        if artifact_store is not None and file_store is not None:
+        if artifact_store is not None and file_store is not None and boundary_item_id is not None:
             fork_file_id_map = ForkFileIdMap(
                 {stored.id: generate_file_id() for stored in fork_source_files},
                 lambda: _published_fork_source_files(source_id, file_store),
@@ -5221,14 +5256,10 @@ def register_core_routes(
                 carry_history_into_native=carry_history_into_native,
                 resume_source_native_session=resume_source_native_session,
                 presentation_labels=presentation_labels,
-                up_to_response_id=body.up_to_response_id,
-                up_to_item_id=body.up_to_item_id,
+                up_to_item_id=boundary_item_id,
+                empty_history=boundary_item_id is None,
                 reference_history=True,
-                **(
-                    {"compaction_baseline": compaction_baseline}
-                    if compaction_baseline is not None
-                    else {}
-                ),
+                compaction_baseline=compaction_baseline,
                 project_id=fork_project_id,
                 file_id_map=fork_file_id_map,
                 created_by=user_id,

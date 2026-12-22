@@ -45,11 +45,13 @@ from omnigent.server.managed_hosts import (
 )
 from omnigent.server.routes import _session_create_validation as create_validation
 from omnigent.server.routes.sessions import create_sessions_router, routes_core
+from omnigent.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
 from omnigent.stores.conversation_store import (
     _FORK_ONLY_DROPPED_LABEL_KEYS,
     FORK_SOURCE_LABEL_KEY,
     SIDE_CHAT_LABEL_KEY,
     SIDE_CHAT_SOURCE_LABEL_KEY,
+    ForkCompactionBaseline,
 )
 from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 from tests.server.helpers import create_test_agent
@@ -204,7 +206,9 @@ class _ConversationStore:
         presentation_labels: dict[str, str] | None = None,
         up_to_response_id: str | None = None,
         up_to_item_id: str | None = None,
+        empty_history: bool = False,
         reference_history: bool = False,
+        compaction_baseline: ForkCompactionBaseline | None = None,
         project_id: str | None = None,
         file_id_map: dict[str, str] | None = None,
         created_by: str | None = None,
@@ -272,6 +276,8 @@ class _ConversationStore:
                 "presentation_labels": presentation_labels,
                 "up_to_response_id": up_to_response_id,
                 "up_to_item_id": up_to_item_id,
+                "empty_history": empty_history,
+                "compaction_baseline": compaction_baseline,
                 "reference_history": reference_history,
                 "project_id": project_id,
                 "file_id_map": file_id_map,
@@ -295,6 +301,11 @@ class _ConversationStore:
         # up-to-and-including-last-item-of-the-response truncation).
         fork_id = "c538360473d41c84c1eee13918fbeca0"
         source_items = list(self._items.get(source_conversation_id, []))
+        if empty_history:
+            source_items = []
+        elif up_to_item_id is not None and source_items:
+            cutoff = next(i for i, item in enumerate(source_items) if item.id == up_to_item_id)
+            source_items = source_items[: cutoff + 1]
         if up_to_response_id is not None:
             cutoff_index = max(
                 index
@@ -337,6 +348,8 @@ class _ConversationStore:
         before: str | None = None,
         order: str = "asc",
         type: str | None = None,
+        *,
+        response_id: str | None = None,
     ) -> PagedList[ConversationItem]:
         """
         Return items for the given conversation.
@@ -350,6 +363,8 @@ class _ConversationStore:
         :returns: A PagedList of items.
         """
         items = list(self._items.get(conversation_id, []))
+        if response_id is not None:
+            items = [item for item in items if item.response_id == response_id]
         # Honor order + limit like the real store, so route tests can pin
         # which page of the copied history a response carries.
         if order == "desc":
@@ -790,10 +805,14 @@ async def test_durable_subchat_policy_is_explicit_and_old_markers_are_dropped() 
         }
     )
     client = TestClient(_build_app(store))
-    assert (
-        client.post(f"/v1/sessions/{source_id}/fork", json={"durable_subchat": True}).status_code
-        == 201
-    )
+    path = f"/v1/sessions/{source_id}/fork"
+    assert client.post(path, json={"durable_subchat": True}).status_code == 422
+    assert client.post(path, json={"empty_history": True, "up_to_item_id": "x"}).status_code == 422
+    assert not store.fork_calls
+    store._items[source_id] = [_make_item("a" * 32, "after capture")]
+    response = client.post(path, json={"durable_subchat": True, "empty_history": True})
+    assert response.status_code == 201
+    assert response.json()["items"] == []
     durable = store.fork_calls[-1]
     assert durable["title"] == ""
     assert durable["extra_labels"][SUBCHAT_POLICY_LABEL] == "1"
@@ -1012,7 +1031,7 @@ async def test_fork_session_run_config_overrides_pass_through() -> None:
 async def test_fork_session_run_config_omitted_inherits() -> None:
     """A fork with no run-config fields leaves every override unset, so the
     store keeps today's inherit behavior (and drops no mode labels)."""
-    conv = _make_conversation()
+    conv = _make_conversation(labels={HARNESS_ACCOUNT_LABEL: "a" * 32})
     conv_store = _ConversationStore(conversations={"e9f8f58523cec9a57d3bdf93be543e8c": conv})
     client = TestClient(_build_app(conv_store))
 
@@ -1024,7 +1043,8 @@ async def test_fork_session_run_config_omitted_inherits() -> None:
     assert fork_call["override_reasoning_effort_set"] is False
     assert fork_call["override_terminal_launch_args_set"] is False
     # No run-config pick, so the route asks for no conditional drop at all.
-    assert fork_call["dropped_label_keys"] == SUBCHAT_LABEL_KEYS
+    assert fork_call["dropped_label_keys"] == SUBCHAT_LABEL_KEYS | {HARNESS_ACCOUNT_LABEL}
+    assert HARNESS_ACCOUNT_LABEL not in conv_store._convs[resp.json()["id"]].labels
 
 
 @pytest.mark.asyncio
@@ -1066,14 +1086,8 @@ async def test_fork_session_400_invalid_model_override() -> None:
 
 
 @pytest.mark.asyncio
-async def test_fork_session_up_to_response_id_passes_through_and_truncates() -> None:
-    """``up_to_response_id`` reaches the store and the response is truncated.
-
-    The route must forward the request field to
-    ``fork_conversation`` verbatim — dropping it would silently fork
-    the full history — and the returned session must contain only the
-    items up to the selected response.
-    """
+async def test_fork_session_freezes_response_before_copy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A later append to the same response cannot move the captured cutoff."""
     conv = _make_conversation()
     items = [
         _make_item("9980c8a9248139f14f4165e5d53088aa", "Q1", response_id="resp_001"),
@@ -1086,21 +1100,41 @@ async def test_fork_session_up_to_response_id_passes_through_and_truncates() -> 
     )
     client = TestClient(_build_app(conv_store))
 
+    original = conv_store.fork_conversation
+
+    def append_then_copy(*args: Any, **kwargs: Any) -> Conversation:
+        conv_store._items[conv.id].append(_make_item("d" * 32, "late", response_id="resp_001"))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(conv_store, "fork_conversation", append_then_copy)
     resp = client.post(
         "/v1/sessions/e9f8f58523cec9a57d3bdf93be543e8c/fork",
         json={"up_to_response_id": "resp_001"},
     )
 
     assert resp.status_code == 201, f"Expected 201 Created, got {resp.status_code}: {resp.text}"
-    # The route forwarded the truncation point to the store — None here
-    # means the request field was dropped and the fork copied everything.
-    assert conv_store.fork_calls[0]["up_to_response_id"] == "resp_001"
+    assert conv_store.fork_calls[0]["up_to_item_id"] == items[1].id
     body = resp.json()
     # Only resp_001's two items survive the truncation; msg_3 (resp_002)
     # appearing means the store ignored the cutoff.
     assert [item["response_id"] for item in body["items"]] == ["resp_001", "resp_001"], (
         f"Fork should contain only resp_001 items, got {body['items']!r}"
     )
+
+
+def test_interrupted_response_requires_an_exact_item() -> None:
+    conv = _make_conversation()
+    partial = _make_item("a" * 32, "partial")
+    partial.status = "incomplete"
+    store = _ConversationStore({conv.id: conv}, {conv.id: [partial]})
+    client = TestClient(_build_app(store))
+    path = f"/v1/sessions/{conv.id}/fork"
+    assert client.post(path, json={"up_to_response_id": partial.response_id}).status_code == 400
+    assert not store.fork_calls
+    store._items[conv.id].append(_make_item("b" * 32, "later"))
+    response = client.post(path, json={"up_to_item_id": partial.id})
+    assert response.status_code == 201
+    assert [item["id"] for item in response.json()["items"]] == [partial.id]
 
 
 @pytest.mark.asyncio
@@ -1497,7 +1531,9 @@ async def test_fork_same_agent_keeps_permission_mode_label() -> None:
 
     assert resp.status_code == 201, f"got {resp.status_code}: {resp.text}"
     # Nothing conditional to drop, so the permission-mode label carries over.
-    assert conv_store.fork_calls[0]["dropped_label_keys"] == SUBCHAT_LABEL_KEYS
+    assert conv_store.fork_calls[0]["dropped_label_keys"] == SUBCHAT_LABEL_KEYS | {
+        HARNESS_ACCOUNT_LABEL
+    }
 
 
 @pytest.mark.asyncio
@@ -1812,7 +1848,7 @@ def test_fork_compaction_is_unavailable_for_ordinary_native_compaction(
     no_boundary = client.post(path, json={"compaction_request_id": "2" * 32})
     assert no_boundary.status_code == 422
     assert store.fork_calls == []
-    assert client.post(path, json={"durable_subchat": durable_subchat}).status_code == 201
+    assert client.post(path, json=body).status_code == 201
 
 
 @pytest.mark.asyncio

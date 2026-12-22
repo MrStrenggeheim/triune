@@ -27,6 +27,7 @@ import weakref
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal, cast
 
+import anyio
 from fastapi import APIRouter, HTTPException, Query, Request, Response, WebSocket
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
@@ -86,6 +87,7 @@ from omnigent.server.host_registry import (
 from omnigent.server.routes._auth_helpers import require_user
 from omnigent.server.routes._host_launch import (
     LAUNCH_TIMEOUT_ENV_VAR,
+    HostLaunchTarget,
     host_absent_error,
     resolve_host_launch,
     resolve_launch_timeout_s,
@@ -640,6 +642,12 @@ class LaunchRunnerRequest(BaseModel):
     git: SessionGitOptions | None = None
 
 
+class SwitchHostRequest(LaunchRunnerRequest):
+    expected_host_id: str | None
+    expected_runner_id: str | None
+    expected_workspace: str | None
+
+
 async def _resolve_agent_spec_cwd(
     conv: Conversation,
     agent_store: AgentStore,
@@ -977,6 +985,17 @@ def create_hosts_router(
             error=error if isinstance(error, str) and error else None,
         )
 
+    @router.post("/hosts/{host_id}/switch")
+    async def switch_host(
+        request: Request, host_id: str, body: SwitchHostRequest
+    ) -> dict[str, Any]:
+        from omnigent.server.routes._sessions.helpers import _relaunch_locks
+
+        user_id = require_user(request, auth_provider)
+        lock = _relaunch_locks.setdefault(body.session_id, asyncio.Lock())
+        async with lock:
+            return await launch_runner_locked(request, host_id, body, user_id)
+
     @router.post("/hosts/{host_id}/runners")
     async def launch_runner(
         request: Request,
@@ -1007,10 +1026,10 @@ def create_hosts_router(
 
         lock = _relaunch_locks.setdefault(body.session_id, asyncio.Lock())
         async with lock:
-            return await launch_runner_locked(host_id, body, user_id)
+            return await launch_runner_locked(request, host_id, body, user_id)
 
     async def launch_runner_locked(
-        host_id: str, body: LaunchRunnerRequest, user_id: str | None
+        request: Request, host_id: str, body: LaunchRunnerRequest, user_id: str | None
     ) -> dict[str, Any]:
         # Authorize against BOTH the host and the session before
         # spawning anything (see _host_launch for the threat model).
@@ -1027,6 +1046,44 @@ def create_hosts_router(
         from omnigent.server.workspace_transition import require_workspace_ready
 
         require_workspace_ready(body.session_id, target.conv)
+        if isinstance(body, SwitchHostRequest):
+            from omnigent.server.host_transition import moving_host, require_idle_host
+            from omnigent.stores.conversation_store.sqlalchemy_store import (
+                SqlAlchemyConversationStore,
+            )
+
+            conv = target.conv
+            if (conv.host_id, conv.runner_id, conv.workspace) != (
+                body.expected_host_id,
+                body.expected_runner_id,
+                body.expected_workspace,
+            ):
+                raise HTTPException(409, "Chat binding changed. Reopen Switch host.")
+            if body.git or conv.host_id == host_id:
+                raise HTTPException(400, "Choose a directory on another host.")
+            if (
+                conv.parent_conversation_id
+                or conv.inference_snapshot
+                or target.host.sandbox_provider
+                or conv.labels.get("omnigent.host_type") == "managed"
+            ):
+                raise HTTPException(409, "This chat cannot switch hosts.")
+            if (
+                agent_store is None
+                or agent_cache is None
+                or not isinstance(conversation_store, SqlAlchemyConversationStore)
+                or not conversation_store.supports_atomic_host_switch()
+            ):
+                raise HTTPException(409, "Atomic host switching is unavailable.")
+            with moving_host(conv.id):
+                await require_idle_host(conv, conversation_store)
+                return await prepare_launch(request, target, body)
+        return await prepare_launch(request, target, body)
+
+    async def prepare_launch(
+        request: Request, target: HostLaunchTarget, body: LaunchRunnerRequest
+    ) -> dict[str, Any]:
+        host_id = target.host.host_id
         conn = target.conn
         if agent_store is not None and agent_cache is not None:
             from omnigent.server.mcp_compatibility import require_session_registry_mcp_support
@@ -1101,6 +1158,15 @@ def create_hosts_router(
                 raise HTTPException(409, "Host does not support harness accounts")
             await validate_harness_account_on_connection(
                 host_registry, conn, harness, harness_account_id
+            )
+
+        if isinstance(body, SwitchHostRequest):
+            return await move_runner(
+                request,
+                target,
+                workspace,
+                target.conv.harness_override or harness,
+                harness_account_id,
             )
 
         git_branch: str | None = None
@@ -1298,6 +1364,135 @@ def create_hosts_router(
                 stage="runner_launch",
             ),
         )
+        try:
+            await request_launch(
+                target.conv, conn, workspace, binding_token, harness, harness_account_id
+            )
+        except (HTTPException, OmnigentError):
+            await _rollback_failed_launch()
+            raise
+
+        # The runner is bound to a session carried in the body (not the request
+        # path); the middleware promotes a bag session_id to the audit row's
+        # session_id column. Host is an attribute.
+        add_audit_attrs(session_id=body.session_id, host_id=host_id, runner_id=runner_id)
+        return {
+            "runner_id": runner_id,
+            "status": "launching",
+        }
+
+    async def move_runner(
+        request: Request,
+        target: HostLaunchTarget,
+        workspace: str,
+        harness: str | None,
+        harness_account_id: str | None,
+    ) -> dict[str, Any]:
+        from omnigent.harness_availability import harness_launch_availability
+        from omnigent.server.host_transition import require_destination_ready, require_idle_host
+        from omnigent.server.routes._host_worktree import WORKTREE_ROOT_LABEL_KEY
+        from omnigent.server.routes._sessions.helpers import _spawn_superseded_runner_stop
+        from omnigent.stores.conversation_store.sqlalchemy_store import (
+            SqlAlchemyConversationStore,
+        )
+
+        conv, conn = target.conv, target.conn
+        readiness = target.host.configured_harnesses
+        if harness and CAP_REFRESH_HARNESSES in conn.hello.capabilities:
+            refreshed = await _proxy_refresh_harnesses(host_registry=host_registry, host_conn=conn)
+            if refreshed.get("status") != "ok":
+                raise HTTPException(409, "Could not check the destination harness.")
+            readiness = refreshed.get("configured_harnesses")
+        if harness_launch_availability(harness, readiness)[0] is False:
+            raise OmnigentError(
+                "Configure this agent harness on the destination host first.",
+                code=ErrorCode.HARNESS_NOT_CONFIGURED,
+            )
+
+        async def admit() -> None:
+            await host_registry.admit_launch(
+                conn,
+                conv.id,
+                allow_unbound=conv.host_id is None,
+                transfer_from_host_id=conv.host_id,
+            )
+            if host_registry.get(conn.host_id) is not conn:
+                raise HTTPException(409, "Destination host connection changed.")
+
+        await admit()
+        token = secrets.token_urlsafe(32)
+        runner_id = token_bound_runner_id(token)
+        store = cast(SqlAlchemyConversationStore, conversation_store)
+
+        async def change(phase: Literal["reserve", "confirm", "restore"]) -> bool:
+            return await asyncio.to_thread(
+                store.switch_host_if_unchanged,
+                conv,
+                phase=phase,
+                runner_id=runner_id,
+                host_id=conn.host_id,
+                workspace=workspace,
+                worktree_label=WORKTREE_ROOT_LABEL_KEY,
+            )
+
+        async def rollback() -> None:
+            try:
+                await change("restore")
+            finally:
+                _spawn_superseded_runner_stop(conv.id, conn.host_id, runner_id, host_registry)
+
+        # Owner token minting and the tunnel handshake both resolve the session by runner ID.
+        reservation = asyncio.create_task(change("reserve"))
+        try:
+            if not await asyncio.shield(reservation):
+                raise HTTPException(409, "Chat binding changed. Reopen Switch host.")
+            launched = await request_launch(
+                conv, conn, workspace, token, harness, harness_account_id
+            )
+            if launched != runner_id:
+                raise HTTPException(502, "Destination did not confirm the requested runner.")
+            connection = await require_destination_ready(
+                request, store, conv.id, runner_id, conn.host_id, workspace
+            )
+            await require_idle_host(conv, conversation_store)
+            await admit()
+        except BaseException:
+            with anyio.CancelScope(shield=True):
+                if await reservation:
+                    await rollback()
+            raise
+
+        async def settle() -> None:
+            try:
+                if not await change("confirm"):
+                    raise HTTPException(409, "Chat binding changed. Reopen Switch host.")
+                if request.app.state.runner_router.runner_connection(runner_id) is not connection:
+                    raise HTTPException(409, "Destination runner disconnected during setup.")
+            except BaseException:
+                await rollback()
+                raise
+            if conv.host_id and conv.runner_id:
+                _spawn_superseded_runner_stop(conv.id, conv.host_id, conv.runner_id, host_registry)
+
+        task = asyncio.create_task(settle())
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            with anyio.CancelScope(shield=True):
+                await task
+            raise
+        set_current_runner_id(runner_id)
+        add_audit_attrs(runner_id=runner_id)
+        return {"runner_id": runner_id, "status": "ready"}
+
+    async def request_launch(
+        conv: Conversation,
+        conn: HostConnection,
+        workspace: str,
+        binding_token: str,
+        harness: str | None,
+        harness_account_id: str | None,
+    ) -> str | None:
         request_id = secrets.token_hex(8)
         future: asyncio.Future[dict[str, str | None]] = asyncio.get_running_loop().create_future()
         conn.pending_launches[request_id] = future
@@ -1307,15 +1502,12 @@ def create_hosts_router(
                 request_id=request_id,
                 binding_token=binding_token,
                 workspace=workspace,
-                session_id=body.session_id,
+                session_id=conv.id,
                 harness=harness,
                 harness_account_id=harness_account_id,
                 inference_config=(
-                    target.conv.inference_snapshot["runtime_config"]
-                    if target.conv.inference_snapshot
-                    else None
+                    conv.inference_snapshot["runtime_config"] if conv.inference_snapshot else None
                 ),
-                # The session had no runner bound, so nothing is superseded.
                 superseded_runner_ids=(),
             )
         )
@@ -1323,7 +1515,6 @@ def create_hosts_router(
             host_registry.send_text(conn, launch_frame)
         except ConnectionError:
             conn.pending_launches.pop(request_id, None)
-            await _rollback_failed_launch()
             raise HTTPException(
                 status_code=409,
                 detail="host connection was replaced",
@@ -1336,8 +1527,6 @@ def create_hosts_router(
                 timeout=launch_timeout_s,
             )
         except TimeoutError:
-            conn.pending_launches.pop(request_id, None)
-            await _rollback_failed_launch()
             raise HTTPException(
                 status_code=504,
                 detail=(
@@ -1347,8 +1536,10 @@ def create_hosts_router(
                 ),
             ) from None
 
+        finally:
+            conn.pending_launches.pop(request_id, None)
+
         if result.get("status") == "failed":
-            await _rollback_failed_launch()
             refusal_code = classify_launch_refusal(
                 result.get("error_code"),
                 result.get("error"),
@@ -1374,15 +1565,7 @@ def create_hosts_router(
                 status_code=502,
                 detail=f"host failed to launch runner: {result.get('error')}",
             )
-
-        # The runner is bound to a session carried in the body (not the request
-        # path); the middleware promotes a bag session_id to the audit row's
-        # session_id column. Host is an attribute.
-        add_audit_attrs(session_id=body.session_id, host_id=host_id, runner_id=runner_id)
-        return {
-            "runner_id": runner_id,
-            "status": "launching",
-        }
+        return result.get("runner_id") if result.get("status") == "launched" else None
 
     @router.get("/hosts/{host_id}/filesystem")
     async def list_host_filesystem_root(

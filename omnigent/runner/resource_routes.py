@@ -1,3 +1,4 @@
+# Modified for Triune; inherited notices remain applicable.
 """Runner routes for a session's resources: environments, terminals, files, and GitHub."""
 
 from __future__ import annotations
@@ -5,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import hashlib
+import importlib
 import json
 import logging
 import mimetypes
@@ -33,6 +35,8 @@ from omnigent.entities.session_resources import (
 )
 from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.harness_aliases import native_terminal_name
+from omnigent.harnesses.resume_policy import ResumeUnavailable
+from omnigent.harnesses.terminal_history import require_terminal_input_ready
 from omnigent.native.native_coding_agents import (
     native_coding_agent_for_agent_name,
     native_coding_agent_for_terminal_name,
@@ -59,8 +63,10 @@ from omnigent.runner.native import (
     _is_runner_owned_antigravity_terminal,
     _is_runner_owned_codex_terminal,
     _log_terminal_lookup_miss,
+    _native_terminal_start_error_response,
     _publish_tmux_target_for_bridge,
     _resolved_spec_workdir,
+    _session_labels_for_runner_spawn,
     _unwrap_resolved_spec,
 )
 from omnigent.runner.resource_registry import (
@@ -82,6 +88,15 @@ if TYPE_CHECKING:
 _logger = logging.getLogger("omnigent.runner.app")
 
 
+class NativeTerminalStartFailure(Exception):
+    """Keep the original terminal ensure response through turn setup."""
+
+    def __init__(self, response: JSONResponse) -> None:
+        self.response = response
+        self.payload = json.loads(bytes(response.body))
+        super().__init__(self.payload["error"]["message"])
+
+
 class _EnsureCommentRelayStartedFn(Protocol):
     async def __call__(
         self,
@@ -94,11 +109,17 @@ class _EnsureCommentRelayStartedFn(Protocol):
     ) -> None: ...
 
 
+class _EnsureTerminalForTurn(Protocol):
+    async def __call__(
+        self, conv_id: str, harness_name: str | None, *, pending_item_id: str | None = None
+    ) -> None: ...
+
+
 @dataclasses.dataclass(frozen=True)
 class ResourceRoutes:
     """Resource-route helpers the rest of the runner app calls directly."""
 
-    ensure_native_terminal_for_turn: Callable[[str, str | None], Coroutine[Any, Any, None]]
+    ensure_native_terminal_for_turn: _EnsureTerminalForTurn
     require_os_env: Callable[[str], Coroutine[Any, Any, AgentSpec | None]]
     resolve_conversation_id: Callable[[str], Coroutine[Any, Any, str | None]]
 
@@ -410,8 +431,11 @@ def register_resource_routes(
                     event = {**event, "persist_resource_event": False}
                 _publish_event(event_session_id, event)
 
+            # Only the internal turn dispatch can exclude a committed input.
+            pending_id = body.get("pending_item_id") if isinstance(request, _BodyRequest) else None
             _ensure_ctx = NativeLaunchContext(
                 session_id=session_id,
+                pending_item_id=pending_id if isinstance(pending_id, str) else None,
                 resource_registry=resource_registry,
                 publish_event=_publish_ensure_event,
                 server_client=server_client,
@@ -652,7 +676,9 @@ def register_resource_routes(
             content=session_resource_view_to_dict(resource_view),
         )
 
-    async def _ensure_native_terminal_for_turn(conv_id: str, harness_name: str | None) -> None:
+    async def _ensure_native_terminal_for_turn(
+        conv_id: str, harness_name: str | None, *, pending_item_id: str | None = None
+    ) -> None:
         """Re-create a reaped native pane before forwarding a turn (self-heal).
 
         The native-pane idle reaper may reclaim an idle pane while a session sits
@@ -741,26 +767,15 @@ def register_resource_routes(
                             "terminal": terminal_name,
                             "session_key": "main",
                             "ensure_native_terminal": True,
+                            "pending_item_id": pending_item_id,
                         }
                     ),
                 ),
             )
-        except Exception:
-            _logger.exception(
-                "native pane self-heal failed for conv=%s",
-                conv_id,
-                extra={"session_id": conv_id},
-            )
-            return
-        status = getattr(resp, "status_code", 200)
-        if status >= 400:
-            _logger.warning(
-                "native pane self-heal returned status %s for conv=%s (%s)",
-                status,
-                conv_id,
-                terminal_name,
-                extra={"session_id": conv_id},
-            )
+        except Exception as exc:  # noqa: BLE001 - normalize provider launch failures
+            resp = _native_terminal_start_error_response(exc, terminal_name, session_id=conv_id)
+        if resp.status_code >= 400:
+            raise NativeTerminalStartFailure(resp)
 
     @app.get("/v1/sessions/{session_id}/resources/terminals/{terminal_id}")
     async def get_session_terminal(
@@ -996,6 +1011,29 @@ def register_resource_routes(
                     code=WS_CLOSE_TERMINAL_NOT_FOUND,
                     reason="terminal resource not found or not running",
                 )
+                return
+        if not read_only and entry.session_key == "main":
+            name = entry.terminal_name
+            try:
+                if name in {"cursor", "devin", "goose", "hermes", "kimi", "kiro"}:
+                    bridge = importlib.import_module(f"omnigent.harnesses.{name}_native.bridge")
+                    require_terminal_input_ready(
+                        bridge.bridge_dir_for_session_id(session_id),
+                        preamble=name in {"cursor", "devin"},
+                    )
+                elif name == "antigravity":
+                    from omnigent.harnesses.antigravity_native.bridge import (
+                        ANTIGRAVITY_NATIVE_BRIDGE_ID_LABEL_KEY,
+                        bridge_dir_for_bridge_id,
+                    )
+
+                    labels = await _session_labels_for_runner_spawn(
+                        server_client=server_client, session_id=session_id
+                    )
+                    bridge_id = labels.get(ANTIGRAVITY_NATIVE_BRIDGE_ID_LABEL_KEY) or session_id
+                    require_terminal_input_ready(bridge_dir_for_bridge_id(bridge_id))
+            except ResumeUnavailable as exc:
+                await websocket.close(code=1008, reason=str(exc))
                 return
         _repop_task = asyncio.create_task(
             _repop_pending_cost_popup_on_attach(

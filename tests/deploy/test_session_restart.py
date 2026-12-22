@@ -51,6 +51,8 @@ def test_capture_groups_active_children_and_preserves_waiting_state(
 
     def request(method, path, **kwargs):
         calls.append((method, path, kwargs))
+        if path == "/v1/sessions/independent/items":
+            return {"first_id": "interrupted-item"}
         return pages.pop(0)
 
     monkeypatch.setattr(restart, "request", request)
@@ -64,7 +66,8 @@ def test_capture_groups_active_children_and_preserves_waiting_state(
         "question",
         "terminal",
     }
-    assert manifest["sessions"][0]["running"] is True
+    assert manifest["sessions"][0]["running"] is False
+    assert manifest["sessions"][1]["expected_last_item_id"] == "interrupted-item"
     assert (
         next(entry for entry in manifest["sessions"] if entry["id"] == "question")["pending"]
         is True
@@ -186,7 +189,7 @@ def test_resume_uses_control_events_without_replaying_inputs_or_approving(
     def request(method, route, **kwargs):
         assert method == "POST"
         calls[route] = kwargs["body"]
-        return {"recovered": True}
+        return {"recovered": True, "recovery_turn": "continuation"}
 
     monkeypatch.setattr(restart, "request", request)
     assert restart.resume(path)
@@ -203,6 +206,64 @@ def test_resume_uses_control_events_without_replaying_inputs_or_approving(
     assert all(entry["restored"] for entry in json.loads(path.read_text())["sessions"])
     assert restart.resume(path)
     assert len(calls) == 2
+
+
+@pytest.mark.parametrize("outcome", [None, "blocked", "none", "unknown", "superseded"])
+def test_ready_runtime_does_not_prove_continuation(restart, tmp_path, monkeypatch, outcome):
+    path = tmp_path / "restart.json"
+    entry = {"id": "job", "running": True, "pending": False, "restored": False}
+    restart.save(path, {"version": 1, "sessions": [entry]})
+    calls = []
+
+    def request(*args, **kwargs):
+        calls.append(kwargs)
+        return {"recovery": "already_connected", "recovery_turn": outcome}
+
+    monkeypatch.setattr(restart, "request", request)
+    for _ in range(2):
+        assert restart.resume(path) is (outcome == "superseded")
+    saved = json.loads(path.read_text())["sessions"][0]
+    assert saved["ready"] and saved["continuation"] == (outcome or "unknown")
+    assert saved["restored"] is (outcome == "superseded")
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("first", ["scheduled", "blocked", "unknown", "lost", "refused"])
+def test_restart_reconciles_without_resending(restart, tmp_path, monkeypatch, first):
+    path = tmp_path / "restart.json"
+    entry = {
+        "id": "job",
+        "running": True,
+        "pending": False,
+        "restored": False,
+        "expected_last_item_id": "tail",
+    }
+    restart.save(path, {"version": 1, "sessions": [entry]})
+    calls = []
+
+    def request(method, route, **kwargs):
+        data = kwargs["body"]["data"]
+        calls.append(data.copy())
+        assert data["expected_last_item_id"] == "tail"
+        if len(calls) == 1:
+            if first == "lost":
+                raise OSError("lost response")
+            return {"recovered": first != "refused", "recovery_turn": first}
+        assert not json.loads(path.read_text())["sessions"][0]["restored"]
+        if first == "refused":
+            return {"recovered": True, "recovery_turn": "continuation"}
+        return {"recovery": "receipt", "recovery_turn": "continuation"}
+
+    monkeypatch.setattr(restart, "request", request)
+    monkeypatch.setattr(restart.time, "sleep", lambda _: None)
+    if first in ("blocked", "unknown", "refused"):
+        assert not restart.resume(path)
+    assert restart.resume(path)
+    assert len(calls) == 2
+    assert calls[0]["resume_interrupted_turn"]
+    assert calls[1]["resume_interrupted_turn"] is (first == "refused")
+    assert bool(calls[1].get("reconcile_only")) is (first != "refused")
+    assert json.loads(path.read_text())["sessions"][0]["restored"]
 
 
 @pytest.mark.skipif(

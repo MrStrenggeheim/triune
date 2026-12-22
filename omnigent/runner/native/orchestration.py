@@ -1,3 +1,4 @@
+# Modified for Triune; inherited notices remain applicable.
 """Runner FastAPI app — spawns harness subprocesses and dispatches to them.
 
 Per ``designs/RUNNER.md`` §1, the runner owns harness subprocesses.
@@ -27,7 +28,7 @@ from collections.abc import Awaitable, Callable, Coroutine, Mapping, MutableMapp
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 
-from omnigent.harnesses.replay_budget import ReplayBudgetExceeded, budget_text
+from omnigent.harnesses.replay_budget import ReplayBudgetExceeded
 from omnigent.harnesses.resume_policy import (
     ResumeUnavailable,
     fetch_history,
@@ -1608,6 +1609,7 @@ async def _auto_create_opencode_terminal(
     resource_registry: SessionResourceRegistry,
     publish_event: Callable[[str, _JsonObject], None],
     *,
+    pending_item_id: str | None = None,
     agent_spec: AgentSpec | ResolvedSpec | None = None,
     server_client: httpx.AsyncClient | None = None,
     ensure_comment_relay: _EnsureCommentRelay | None = None,
@@ -1881,14 +1883,15 @@ async def _auto_create_opencode_terminal(
             external_id = launch_config.external_session_id
             prior = prior_history(
                 await fetch_history(server_client, session_id),
-                external_id=external_id,
-                fork=launch_config.fork_carry_history,
+                pending_item_id=pending_item_id,
             )
             action = decide_resume(
                 "opencode-native",
                 has_history=bool(prior),
                 verified=bool(
-                    external_id and prior and await verified_opencode(client, external_id, prior)
+                    external_id
+                    and prior
+                    and await verified_opencode(client, external_id, prior, model=model_override)
                 ),
             )
             if action is ResumeAction.REUSE:
@@ -2267,11 +2270,15 @@ def _opencode_native_mcp_servers_from_spec(
         return []
 
 
-def _render_opencode_transcript_text(items: list[object]) -> str:
+def _render_opencode_transcript_text(
+    items: list[object], *, model: str | None = None, prefix: str = ""
+) -> str:
     """Render a plain-text transcript for OpenCode's noReply import."""
-    from omnigent.harnesses.resume_text import render_history
+    from omnigent.runner.native.text_resume import render_import
 
-    return render_history([item for item in items if isinstance(item, dict)])
+    return render_import(
+        [item for item in items if isinstance(item, dict)], model=model, prefix=prefix
+    )
 
 
 async def _rehydrate_opencode_session_from_transcript(
@@ -2289,8 +2296,13 @@ async def _rehydrate_opencode_session_from_transcript(
 
     if items is None:
         items = await fetch_history(server_client, omnigent_session_id)
-    transcript = _render_opencode_transcript_text(list(items))
-    if not transcript:
+    text = await asyncio.to_thread(
+        _render_opencode_transcript_text,
+        list(items),
+        model=model_override,
+        prefix=OPENCODE_HISTORY_HEADER,
+    )
+    if not text:
         if items:
             raise ResumeUnavailable("OpenCode could not restore any committed conversation text.")
         return False
@@ -2298,19 +2310,11 @@ async def _rehydrate_opencode_session_from_transcript(
     model_id: str | None = None
     if model_override and "/" in model_override:
         provider_id, model_id = model_override.split("/", 1)
-    text = OPENCODE_HISTORY_HEADER + transcript
-    text = await asyncio.to_thread(_checked_resume_text, text, model_override)
     if not await opencode_client.seed_context(
         opencode_session_id, text, provider_id=provider_id, model_id=model_id
     ):
         raise ResumeUnavailable("OpenCode did not accept the saved conversation.")
     return True
-
-
-def _checked_resume_text(text: str, model: str | None) -> str:
-    from omnigent.llms.context_window import get_model_context_window
-
-    return budget_text(text, context_window=get_model_context_window(model) if model else None)
 
 
 def _pi_args_have_session_control(args: list[str]) -> bool:
@@ -2970,6 +2974,7 @@ async def _auto_create_cursor_terminal(
     resource_registry: SessionResourceRegistry,
     publish_event: Callable[[str, _JsonObject], None],
     *,
+    pending_item_id: str | None = None,
     server_client: httpx.AsyncClient | None,
     ensure_comment_relay: _EnsureCommentRelay | None = None,
     agent_spec: AgentSpec | ResolvedSpec | None = None,
@@ -3056,17 +3061,22 @@ async def _auto_create_cursor_terminal(
         fetch_history,
         reject_resume_flags,
     )
-    from omnigent.runner.native.text_resume import prior_history
+    from omnigent.runner.native.text_resume import history_fits, launch_arg_model, prior_history
 
     reject_resume_flags(launch_config.terminal_launch_args or [])
+    cursor_model = (
+        launch_arg_model(launch_config.terminal_launch_args)
+        or launch_config.model_override
+        or _cursor_native_model_from_spec(agent_spec)
+    )
     prior = prior_history(
         await fetch_history(server_client, session_id),
-        external_id=launch_config.external_session_id,
-        fork=launch_config.fork_carry_history,
+        pending_item_id=pending_item_id,
     )
     verified = bool(
         resume_chat_id
         and prior
+        and await asyncio.to_thread(history_fits, prior, cursor_model)
         and await asyncio.to_thread(
             preseed_resume_state,
             bridge_dir,
@@ -3083,11 +3093,8 @@ async def _auto_create_cursor_terminal(
         clear_cursor_usage_state(bridge_dir)
         clear_cursor_status_state(bridge_dir)
     if action is ResumeAction.REBUILD:
-        preamble = _cursor_fork_history_preamble(prior)
-        await asyncio.to_thread(
-            _checked_resume_text,
-            wrap_fork_preamble(preamble, ""),
-            launch_config.model_override or _cursor_native_model_from_spec(agent_spec),
+        preamble = await asyncio.to_thread(
+            _cursor_fork_history_preamble, prior, model=cursor_model, wrap=wrap_fork_preamble
         )
         write_fork_preamble(bridge_dir, preamble)
     else:
@@ -3112,9 +3119,8 @@ async def _auto_create_cursor_terminal(
     # ``--model=X`` form) wins over both, so only inject when the user did not
     # already pin one — otherwise cursor-agent would see two ``--model`` values.
     if not any(arg in ("--model", "-m") or arg.startswith("--model=") for arg in cursor_args):
-        model = launch_config.model_override or _cursor_native_model_from_spec(agent_spec)
-        if model is not None:
-            cursor_args.extend(["--model", model])
+        if cursor_model is not None:
+            cursor_args.extend(["--model", cursor_model])
     # Inherit the agent's os_env so its declared sandbox is honored by Cursor.
     # Otherwise launch_required_terminal selects the platform-default sandbox
     # instead of the sandbox declared by the agent spec.
@@ -3260,6 +3266,7 @@ async def _auto_create_goose_terminal(
     resource_registry: SessionResourceRegistry,
     publish_event: Callable[[str, _JsonObject], None],
     *,
+    pending_item_id: str | None = None,
     server_client: httpx.AsyncClient | None,
     ensure_comment_relay: _EnsureCommentRelay | None = None,
     agent_spec: AgentSpec | ResolvedSpec | None = None,
@@ -3333,6 +3340,7 @@ async def _auto_create_goose_terminal(
         server_client,
         session_id,
         bridge_dir,
+        pending_item_id=pending_item_id,
         identity=launch_config.external_session_id,
         workspace=workspace,
         model=launch_config.model_override,
@@ -3472,6 +3480,7 @@ async def _auto_create_hermes_terminal(
     resource_registry: SessionResourceRegistry,
     publish_event: Callable[[str, _JsonObject], None],
     *,
+    pending_item_id: str | None = None,
     server_client: httpx.AsyncClient | None,
     ensure_comment_relay: _EnsureCommentRelay | None = None,
     agent_spec: AgentSpec | ResolvedSpec | None = None,
@@ -3557,6 +3566,7 @@ async def _auto_create_hermes_terminal(
         server_client,
         session_id,
         bridge_dir,
+        pending_item_id=pending_item_id,
         identity=launch_config.external_session_id,
         workspace=workspace,
         model=launch_config.model_override,
@@ -3697,6 +3707,7 @@ async def _auto_create_kiro_terminal(
     resource_registry: SessionResourceRegistry,
     publish_event: Callable[[str, _JsonObject], None],
     *,
+    pending_item_id: str | None = None,
     server_client: httpx.AsyncClient | None,
     ensure_comment_relay: _EnsureCommentRelay | None = None,
     agent_spec: AgentSpec | ResolvedSpec | None = None,
@@ -3725,6 +3736,7 @@ async def _auto_create_kiro_terminal(
         server_client,
         session_id,
         bridge_dir,
+        pending_item_id=pending_item_id,
         identity=launch_config.external_session_id,
         workspace=workspace,
         model=launch_config.model_override,
@@ -3860,6 +3872,7 @@ async def _auto_create_devin_terminal(
     resource_registry: SessionResourceRegistry,
     publish_event: Callable[[str, _JsonObject], None],
     *,
+    pending_item_id: str | None = None,
     server_client: httpx.AsyncClient | None,
     ensure_comment_relay: _EnsureCommentRelay | None = None,
     agent_spec: AgentSpec | ResolvedSpec | None = None,
@@ -3913,28 +3926,34 @@ async def _auto_create_devin_terminal(
         fetch_history,
         reject_resume_flags,
     )
-    from omnigent.runner.native.text_resume import prior_history, verified_devin
+    from omnigent.runner.native.text_resume import launch_arg_model, prior_history, verified_devin
 
     reject_resume_flags(launch_config.terminal_launch_args or [])
+    launch_model = await asyncio.to_thread(
+        resolve_devin_launch_model,
+        launch_config.model_override,
+        launch_config.reasoning_effort,
+    )
+    devin_model = launch_model or launch_arg_model(launch_config.terminal_launch_args)
     env = build_devin_native_terminal_env(session_id)
     resume_id = launch_config.external_session_id
     prior = prior_history(
         await fetch_history(server_client, session_id),
-        external_id=resume_id,
-        fork=launch_config.fork_carry_history,
+        pending_item_id=pending_item_id,
     )
     verified = bool(
         resume_id
         and prior
-        and await asyncio.to_thread(verified_devin, devin_sessions_db_path(env), resume_id, prior)
+        and await asyncio.to_thread(
+            verified_devin, devin_sessions_db_path(env), resume_id, prior, model=devin_model
+        )
     )
     action = decide_resume("devin-native", has_history=bool(prior), verified=verified)
     if action is not ResumeAction.REUSE:
         resume_id = None
     if action is ResumeAction.REBUILD:
-        preamble = _cursor_fork_history_preamble(prior)
-        await asyncio.to_thread(
-            _checked_resume_text, wrap_fork_preamble(preamble, ""), launch_config.model_override
+        preamble = await asyncio.to_thread(
+            _cursor_fork_history_preamble, prior, model=devin_model, wrap=wrap_fork_preamble
         )
         write_fork_preamble(bridge_dir, preamble)
     else:
@@ -3981,11 +4000,6 @@ async def _auto_create_devin_terminal(
     # Devin has no --effort flag: a (model, effort) pick from the New Chat dialog
     # composes into one variant id here, the same way the CLI's --model/--effort
     # pair does, so both entry points land on the same Devin model.
-    launch_model = await asyncio.to_thread(
-        resolve_devin_launch_model,
-        launch_config.model_override,
-        launch_config.reasoning_effort,
-    )
     write_devin_session_config(
         bridge_dir,
         hook_command=str(hook_command),
@@ -4144,6 +4158,7 @@ async def _auto_create_qwen_terminal(
     resource_registry: SessionResourceRegistry,
     publish_event: Callable[[str, _JsonObject], None],
     *,
+    pending_item_id: str | None = None,
     server_client: httpx.AsyncClient | None,
     ensure_comment_relay: _EnsureCommentRelay | None = None,
     agent_spec: AgentSpec | ResolvedSpec | None = None,
@@ -4215,6 +4230,7 @@ async def _auto_create_qwen_terminal(
         server_client,
         session_id=session_id,
         external_session_id=qwen_session_id,
+        pending_item_id=pending_item_id,
         workspace=workspace,
         model=launch_config.model_override or "",
     )
@@ -4406,6 +4422,7 @@ async def _auto_create_kimi_terminal(
     resource_registry: SessionResourceRegistry,
     publish_event: Callable[[str, _JsonObject], None],
     *,
+    pending_item_id: str | None = None,
     server_client: httpx.AsyncClient | None,
     ensure_comment_relay: _EnsureCommentRelay | None = None,
     agent_spec: AgentSpec | ResolvedSpec | None = None,
@@ -4484,6 +4501,7 @@ async def _auto_create_kimi_terminal(
         server_client,
         session_id,
         bridge_dir,
+        pending_item_id=pending_item_id,
         identity=launch_config.external_session_id,
         workspace=workspace,
         model=launch_config.model_override,
@@ -5338,7 +5356,7 @@ async def _auto_create_codex_terminal(
                 require_committed_history=committed_resume,
                 committed_items=committed_codex_items,
             )
-        except ReplayBudgetExceeded:
+        except (ReplayBudgetExceeded, ResumeUnavailable):
             raise
         except Exception as exc:
             if committed_resume:
@@ -6474,6 +6492,7 @@ async def _auto_create_antigravity_terminal(
     resource_registry: SessionResourceRegistry,
     publish_event: Callable[[str, dict[str, object]], None],
     *,
+    pending_item_id: str | None = None,
     server_client: httpx.AsyncClient | None = None,
     ensure_comment_relay: _EnsureCommentRelay | None = None,
     agent_spec: AgentSpec | ResolvedSpec | None = None,
@@ -6615,6 +6634,7 @@ async def _auto_create_antigravity_terminal(
         server_client,
         session_id,
         bridge_dir,
+        pending_item_id=pending_item_id,
         identity=external_session_id,
         workspace=str(workspace),
         model=model,
@@ -7485,12 +7505,19 @@ def _devin_has_replayable_history(items: list[_JsonObject]) -> bool:
     )
 
 
-def _cursor_fork_history_preamble(items: list[_JsonObject]) -> str:
+def _cursor_fork_history_preamble(
+    items: list[_JsonObject],
+    *,
+    model: str | None = None,
+    wrap: Callable[[str, str], str] | None = None,
+) -> str:
     """Format the conversation for a single framed first prompt."""
     from omnigent.harnesses.resume_policy import ResumeUnavailable
-    from omnigent.harnesses.resume_text import render_history
+    from omnigent.runner.native.text_resume import render_import
 
-    preamble = render_history(items, user_label=_CURSOR_FORK_ROLE_LABELS["user"])
+    preamble = render_import(
+        items, user_label=_CURSOR_FORK_ROLE_LABELS["user"], model=model, wrap=wrap
+    )
     if items and not preamble:
         raise ResumeUnavailable("No complete messages remain to restore in a new terminal.")
     return preamble
@@ -8097,6 +8124,9 @@ def _native_terminal_start_error_payload(
             "Install @anthropic-ai/claude-code from WSL so a WSL-native `claude` "
             "binary wins PATH resolution, then retry."
         )
+    elif isinstance(exc, (ReplayBudgetExceeded, ResumeUnavailable)):
+        # These exceptions describe the restore decision without transcript contents.
+        message = str(exc)
     elif isinstance(exc, PiNativeCliOutdatedError):
         # The raise site composes a client-safe message (versions + upgrade
         # command), so it can be shown verbatim.
@@ -8189,7 +8219,11 @@ def _publish_native_terminal_start_error(
 
 
 def _native_terminal_start_error_response(
-    exc: BaseException, runtime_name: str, *, session_id: str
+    exc: BaseException,
+    runtime_name: str,
+    *,
+    session_id: str,
+    publish_event: Callable[[str, _JsonObject], None] | None = None,
 ) -> JSONResponse:
     """
     Return a structured JSON error for native terminal ensure failures.
@@ -8207,7 +8241,11 @@ def _native_terminal_start_error_response(
         or exc.code == ErrorCode.HARNESS_NOT_CONFIGURED
     ):
         status_code = exc.http_status
-    error = _native_terminal_start_error_payload(exc, runtime_name, session_id=session_id)
+    error = (
+        _publish_native_terminal_start_error(publish_event, session_id, runtime_name, exc)
+        if publish_event is not None
+        else _native_terminal_start_error_payload(exc, runtime_name, session_id=session_id)
+    )
     return JSONResponse(
         status_code=status_code,
         content={
@@ -9968,6 +10006,7 @@ class NativeLaunchContext:
     resolve_launch_config: Callable[[], Awaitable[ClaudeNativeUcodeConfig | None]] | None = None
     record_launch_config: Callable[[str, ClaudeNativeUcodeConfig | None], None] | None = None
     rebind_bridge: Callable[[str, str], Awaitable[None]] | None = None
+    pending_item_id: str | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -10007,6 +10046,7 @@ async def _launch_cursor(ctx: NativeLaunchContext) -> SessionResourceView:
         ctx.session_id,
         ctx.resource_registry,
         ctx.publish_event,
+        pending_item_id=ctx.pending_item_id,
         server_client=ctx.server_client,
         ensure_comment_relay=ctx.ensure_comment_relay,
         agent_spec=ctx.agent_spec,
@@ -10019,6 +10059,7 @@ async def _launch_kiro(ctx: NativeLaunchContext) -> SessionResourceView:
         ctx.session_id,
         ctx.resource_registry,
         ctx.publish_event,
+        pending_item_id=ctx.pending_item_id,
         server_client=ctx.server_client,
         ensure_comment_relay=ctx.ensure_comment_relay,
         agent_spec=ctx.agent_spec,
@@ -10031,6 +10072,7 @@ async def _launch_devin(ctx: NativeLaunchContext) -> SessionResourceView:
         ctx.session_id,
         ctx.resource_registry,
         ctx.publish_event,
+        pending_item_id=ctx.pending_item_id,
         server_client=ctx.server_client,
         ensure_comment_relay=ctx.ensure_comment_relay,
         agent_spec=ctx.agent_spec,
@@ -10043,6 +10085,7 @@ async def _launch_opencode(ctx: NativeLaunchContext) -> SessionResourceView:
         ctx.session_id,
         ctx.resource_registry,
         ctx.publish_event,
+        pending_item_id=ctx.pending_item_id,
         agent_spec=ctx.agent_spec,
         server_client=ctx.server_client,
         ensure_comment_relay=ctx.ensure_comment_relay,
@@ -10055,6 +10098,7 @@ async def _launch_goose(ctx: NativeLaunchContext) -> SessionResourceView:
         ctx.session_id,
         ctx.resource_registry,
         ctx.publish_event,
+        pending_item_id=ctx.pending_item_id,
         server_client=ctx.server_client,
         ensure_comment_relay=ctx.ensure_comment_relay,
         agent_spec=ctx.agent_spec,
@@ -10067,6 +10111,7 @@ async def _launch_hermes(ctx: NativeLaunchContext) -> SessionResourceView:
         ctx.session_id,
         ctx.resource_registry,
         ctx.publish_event,
+        pending_item_id=ctx.pending_item_id,
         server_client=ctx.server_client,
         ensure_comment_relay=ctx.ensure_comment_relay,
         agent_spec=ctx.agent_spec,
@@ -10079,6 +10124,7 @@ async def _launch_qwen(ctx: NativeLaunchContext) -> SessionResourceView:
         ctx.session_id,
         ctx.resource_registry,
         ctx.publish_event,
+        pending_item_id=ctx.pending_item_id,
         server_client=ctx.server_client,
         ensure_comment_relay=ctx.ensure_comment_relay,
         agent_spec=ctx.agent_spec,
@@ -10091,6 +10137,7 @@ async def _launch_kimi(ctx: NativeLaunchContext) -> SessionResourceView:
         ctx.session_id,
         ctx.resource_registry,
         ctx.publish_event,
+        pending_item_id=ctx.pending_item_id,
         server_client=ctx.server_client,
         ensure_comment_relay=ctx.ensure_comment_relay,
         agent_spec=ctx.agent_spec,
@@ -10118,6 +10165,7 @@ async def _launch_antigravity(ctx: NativeLaunchContext) -> SessionResourceView:
         ctx.session_id,
         ctx.resource_registry,
         ctx.publish_event,
+        pending_item_id=ctx.pending_item_id,
         server_client=ctx.server_client,
         ensure_comment_relay=ctx.ensure_comment_relay,
         agent_spec=ctx.agent_spec,

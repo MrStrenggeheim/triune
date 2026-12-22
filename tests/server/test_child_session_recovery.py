@@ -95,11 +95,11 @@ async def test_restore_active_descendants_and_idle_ancestor(recovery_tree: Any) 
     by_id = {call["session_id"]: call["session_init"] for call in calls}
     assert set(by_id) == {active.id, waiting.id, disconnected.id, idle_ancestor.id, nested.id}
     assert {sid for sid, envelope in by_id.items() if envelope["suppress_recovery_turn"]} == {
-        idle_ancestor.id
+        idle_ancestor.id,
+        waiting.id,
     }
     assert {sid for sid, envelope in by_id.items() if envelope["resume_interrupted_turn"]} == {
         active.id,
-        waiting.id,
         disconnected.id,
         nested.id,
     }
@@ -315,7 +315,9 @@ async def test_repeated_disconnects_and_return_to_used_runner_keep_child_pending
             )
             assert store.get_conversation(row.id).labels["omnigent.last_task_error_code"]
     assert [body["session_id"] for body in bodies] == [row.id] * 3
-    assert len({body["session_init"]["recovery_id"] for body in bodies}) == 3
+    assert bodies[0]["session_init"]["recovery_id"]
+    assert all(body["session_init"]["suppress_recovery_turn"] for body in bodies[1:])
+    assert all(body["session_init"]["recovery_id"] is None for body in bodies[1:])
     recovered.assert_not_awaited()
 
 

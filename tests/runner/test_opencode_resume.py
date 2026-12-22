@@ -14,6 +14,7 @@ import omnigent.runner.app as app
 from omnigent.harnesses.replay_budget import ReplayBudgetExceeded
 from omnigent.harnesses.resume_policy import ResumeUnavailable
 from omnigent.harnesses.resume_text import matches_history, render_history
+from omnigent.runner.native.orchestration import _rehydrate_opencode_session_from_transcript
 from omnigent.runner.native.text_resume import prior_history, verified_opencode
 
 _ITEMS: list[dict[str, Any]] = [
@@ -109,18 +110,77 @@ async def test_rehydrate_seeds_transcript_with_model() -> None:
     assert not await verified_opencode(client, "ses_1", history)
 
 
+@pytest.mark.parametrize("compacted", [False, True])
+async def test_rehydrate_budgets_seed_including_header(
+    monkeypatch: pytest.MonkeyPatch, compacted: bool
+) -> None:
+    from omnigent.harnesses.replay_budget import budget_text
+    from omnigent.runner.native.text_resume import OPENCODE_HISTORY_HEADER
+
+    monkeypatch.setenv("AP_CONTEXT_WINDOW_OVERRIDE", "512")
+    client = AsyncMock()
+    client.seed_context.return_value = True
+    first: dict[str, Any] = dict(_ITEMS[0], content="start" + "x" * 370 + "end")
+    if compacted:
+        first = {"type": "compaction", "compacted_messages": [first]}
+    items: list[dict[str, Any]] = [dict(first, id="first"), _ITEMS[1]]
+    assert await _rehydrate_opencode_session_from_transcript(
+        opencode_client=client,
+        opencode_session_id="ses_1",
+        omnigent_session_id="conv_1",
+        server_client=None,
+        items=items,
+        model_override="provider/model",
+    )
+    client.seed_context.assert_awaited_once()
+    text = client.seed_context.await_args.args[1]
+    assert text.startswith(OPENCODE_HISTORY_HEADER + "User: start")
+    assert text.endswith("end\n\nAssistant: yo")
+    assert "around_item_id=first" in text
+    assert budget_text(text, context_window=512) == text
+    client.get_session.return_value = SimpleNamespace(id="ses_1")
+    client.list_messages.return_value = [
+        {"info": {"id": "seed", "role": "user"}, "parts": [{"type": "text", "text": text}]}
+    ]
+    assert await verified_opencode(client, "ses_1", items, model="provider/model")
+    monkeypatch.setenv("AP_CONTEXT_WINDOW_OVERRIDE", "2048")
+    assert not await verified_opencode(client, "ses_1", items, model="provider/model")
+
+
+async def test_opencode_rebuilds_when_matching_native_tail_outgrows_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from omnigent.runner.native.text_resume import OPENCODE_HISTORY_HEADER
+
+    monkeypatch.setenv("AP_CONTEXT_WINDOW_OVERRIDE", "512")
+    seed = OPENCODE_HISTORY_HEADER + render_history(_ITEMS)
+    extra = "x" * 350
+    client = AsyncMock()
+    client.get_session.return_value = SimpleNamespace(id="s")
+    client.list_messages.return_value = [
+        {"info": {"id": "seed", "role": "user"}, "parts": [{"type": "text", "text": seed}]},
+        {"info": {"id": "next", "role": "user"}, "parts": [{"type": "text", "text": extra}]},
+    ]
+    items: list[dict[str, Any]] = [*_ITEMS, dict(_ITEMS[0], content=extra, response_id="next")]
+    assert not await verified_opencode(client, "s", items, model="provider/model")
+    monkeypatch.setenv("AP_CONTEXT_WINDOW_OVERRIDE", "2048")
+    assert await verified_opencode(client, "s", items, model="provider/model")
+
+
 async def test_rehydrate_preserves_protected_text_on_overflow() -> None:
-    oc = _FakeOpenCodeClient()
-    items = [{"type": "message", "role": "user", "content": [{"text": "x" * 150_000}]}]
+    client = AsyncMock()
     with pytest.raises(ReplayBudgetExceeded):
-        await app._rehydrate_opencode_session_from_transcript(
-            opencode_client=oc,
+        await _rehydrate_opencode_session_from_transcript(
+            opencode_client=client,
             opencode_session_id="ses_1",
             omnigent_session_id="conv_1",
-            server_client=_FakeServerClient(items),
+            server_client=None,
+            items=[
+                dict(_ITEMS[0], response_id="branch_reference_boundary", content="x" * 150_000)
+            ],
             model_override=None,
         )
-    assert oc.seeded is None
+    client.seed_context.assert_not_awaited()
 
 
 async def test_rehydrate_no_server_client_rejects_unverified_history() -> None:
@@ -181,8 +241,16 @@ def test_opencode_skips_interrupted_turn_and_respects_compaction() -> None:
     assert (
         app._render_opencode_transcript_text(items) == "Summary: saved summary\n\nUser: continued"
     )
-    assert prior_history(_ITEMS[:1], external_id=None, fork=False) == []
-    assert prior_history(_ITEMS[:1], external_id="old", fork=False) == _ITEMS[:1]
+    assert prior_history(_ITEMS[:1]) == _ITEMS[:1]
+
+
+def test_prior_history_excludes_only_the_delivery_being_sent() -> None:
+    earlier = dict(_ITEMS[0], id="earlier")
+    pending = dict(_ITEMS[0], id="sending")
+    rows = [earlier, _ITEMS[1], {"type": "resource_event"}, pending]
+    assert prior_history(rows, pending_item_id="sending") == [earlier, _ITEMS[1]]
+    assert prior_history([pending], pending_item_id="sending") == []
+    assert prior_history([earlier], pending_item_id="sending") == [earlier]
 
 
 async def test_opencode_rejected_seed_stops_recovery() -> None:

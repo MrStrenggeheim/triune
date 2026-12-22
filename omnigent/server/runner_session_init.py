@@ -3,17 +3,25 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from contextlib import nullcontext
+from contextvars import ContextVar
 from typing import TYPE_CHECKING
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import httpx
 
 from omnigent.debug_logging import debug_event, runner_log_scope
-from omnigent.entities import Conversation
-from omnigent.errors import SESSION_AGENT_MISSING_MESSAGE, ErrorCategory, ErrorCode, ErrorImpact
+from omnigent.entities import Conversation, MessageData
+from omnigent.errors import (
+    SESSION_AGENT_MISSING_MESSAGE,
+    ErrorCategory,
+    ErrorCode,
+    ErrorImpact,
+    OmnigentError,
+)
 from omnigent.runner.session_init_protocol import build_runner_session_init_payload
 from omnigent.update_check import _read_build_info
 
@@ -83,6 +91,70 @@ def is_session_agent_removed(response: httpx.Response) -> bool:
 
 _logger = logging.getLogger(__name__)
 
+# Scoped to the retry task and its init calls, never to unrelated descendants.
+retry_checkpoint: ContextVar[tuple[str, str | None] | None] = ContextVar(
+    "retry_checkpoint", default=None
+)
+
+
+def _interruption_id(
+    store: ConversationStore | None, session_id: str, through_position: int | None = None
+) -> str:
+    """Keep the original input's identity across new tunnels and framework echoes."""
+    anchor = "initial"
+    if store is not None:
+        after = None
+        while True:
+            page = store.list_items(
+                session_id,
+                type="message",
+                order="desc",
+                after=after,
+                through_position=through_position,
+            )
+            for item in page.data:
+                data = item.data
+                if (
+                    isinstance(data, MessageData)
+                    and data.role == "user"
+                    and not data.is_meta
+                    and (data.communication is None or data.communication.kind != "system")
+                ):
+                    anchor = item.id
+                    break
+            else:
+                if page.has_more:
+                    if not page.data or page.data[-1].id == after:
+                        raise ValueError("Recovery history did not advance")
+                    after = page.data[-1].id
+                    continue
+            break
+    return uuid5(NAMESPACE_URL, f"triune:recovery:{session_id}:{anchor}").hex
+
+
+def _recovery_outcome(response: httpx.Response, recovery_id: str) -> str:
+    try:
+        body = response.json()
+    except ValueError:
+        return "unknown"
+    if isinstance(body, dict) and body.get("recovery_id") == recovery_id:
+        outcome = body.get("recovery_turn")
+        error = body.get("error")
+        if (
+            response.is_error
+            and outcome == "none"
+            and isinstance(error, dict)
+            and error.get("undelivered") is True
+        ):
+            return "refused"
+        if not response.is_success:
+            return "unknown"
+        if outcome == "continuation" and body.get("recovery_handoff") is True:
+            return "continuation"
+        if outcome in ("scheduled", "superseded", "none"):
+            return str(outcome)
+    return "unknown"
+
 
 class RunnerSessionInitializer:
     """Share initialization readiness within one runner tunnel generation."""
@@ -113,6 +185,124 @@ class RunnerSessionInitializer:
             asyncio.Task[httpx.Response],
         ] = {}
         self._recovery_ids: dict[tuple[str, int, str, str, str | None, bool], str] = {}
+        self._local_claims: set[str] = set()
+        self._refused: dict[str, tuple[str, int, str | None]] = {}
+
+    def refused_continuation(
+        self, conversation: Conversation, client: httpx.AsyncClient, checkpoint: str | None
+    ) -> bool:
+        runner = conversation.runner_id
+        return runner is not None and self._refused.get(conversation.id) == (
+            runner,
+            self.generation_for(runner, client),
+            checkpoint,
+        )
+
+    async def reconcile_continuation(
+        self,
+        conversation: Conversation,
+        client: httpx.AsyncClient | None,
+        checkpoint: str,
+    ) -> str:
+        """Read the original claim and ask only for evidence, never for execution."""
+        from omnigent.db.db_models import SqlSessionCommandReceipt, current_workspace_id
+        from omnigent.server.session_command_receipts import SessionCommandReceipts, _input_key
+
+        store = self._conversation_store
+        if store is None:
+            return "unknown"
+        item = await asyncio.to_thread(store.get_item, conversation.id, checkpoint)
+        if item is None or item.position is None:
+            return "unknown"
+        # A manual follow-up can supersede a blocked restart with no runner claim.
+        # A saved prompt alone might still be awaiting delivery.
+        newer = await asyncio.to_thread(
+            store.list_items,
+            conversation.id,
+            type="message",
+            after_position=item.position,
+            order="desc",
+        )
+        answered = False
+        for message in newer.data:
+            data = message.data
+            if (
+                message.status != "completed"
+                or not isinstance(data, MessageData)
+                or data.is_meta
+                or data.communication is not None
+            ):
+                continue
+            if data.role == "user":
+                if data.user_authored and answered:
+                    return "superseded"
+                break
+            if (
+                data.content
+                and not data.interrupted
+                and not data.native_aside_partial
+                and data.phase != "commentary"
+            ):
+                answered = True
+        identity = await asyncio.to_thread(_interruption_id, store, conversation.id, item.position)
+        receipts = SessionCommandReceipts(store.storage_location)
+        key = (current_workspace_id(), conversation.id, _input_key("recovery:" + identity))
+
+        def receipt(evidence: str | None = None) -> str:
+            with receipts.session("reconcile_continuation") as db:
+                row = db.get(SqlSessionCommandReceipt, key, with_for_update=True)
+                if row is None:
+                    return "unknown"
+                saved = json.loads(row.acknowledgement) if row.acknowledgement else {}
+                if saved and saved.get("checkpoint") != checkpoint:
+                    return "unknown"
+                if saved.get("recovery_turn") in ("continuation", "superseded"):
+                    return str(saved["recovery_turn"])
+                if evidence in ("continuation", "superseded"):
+                    row.acknowledgement = json.dumps(
+                        {"checkpoint": checkpoint, "recovery_turn": evidence}
+                    )
+                    return evidence
+                return "pending"
+
+        existing = await asyncio.to_thread(receipt)
+        if existing != "pending":
+            return existing
+        runner = conversation.runner_id
+        if client is None or runner is None:
+            return "unknown"
+        generation = self.generation_for(runner, client)
+        try:
+            response = await client.get(
+                f"/v1/sessions/{conversation.id}/recovery/{identity}",
+                timeout=5,
+                extensions={"runner_tunnel_generation": generation},
+            )
+            self.require_generation(runner, client, generation)
+        except (httpx.HTTPError, ConnectionError):
+            return "unknown"
+        outcome = _recovery_outcome(response, identity)
+        if outcome in ("continuation", "superseded"):
+            return await asyncio.to_thread(receipt, outcome)
+        return "scheduled" if outcome == "scheduled" else "unknown"
+
+    def recovery_outcome(self, conversation: Conversation, client: httpx.AsyncClient) -> str:
+        """Only report a matching explicit receipt on the current tunnel."""
+        runner, agent = conversation.runner_id, conversation.agent_id
+        if runner is None or agent is None:
+            return "unknown"
+        key = (
+            runner,
+            self.generation_for(runner, client),
+            conversation.id,
+            agent,
+            conversation.sub_agent_name,
+            True,
+        )
+        task = self._tasks.get(key)
+        if task is None or not task.done() or task.cancelled() or task.exception():
+            return "unknown"
+        return _recovery_outcome(task.result(), self._recovery_ids[key])
 
     def log_decision(
         self,
@@ -198,6 +388,20 @@ class RunnerSessionInitializer:
         if generation is None:
             generation = self.generation_for(runner_id, runner_client)
         self.require_generation(runner_id, runner_client, generation)
+        # A readiness handshake must never dispatch a turn inferred from history.
+        resume_interrupted_turn = (
+            resume_interrupted_turn
+            and not suppress_recovery_turn
+            and not conversation.pending_elicitation_count
+            and conversation.live_status != "waiting"
+        )
+        recovery_id = None
+        if resume_interrupted_turn:
+            async with store_slots or nullcontext():
+                recovery_id = await asyncio.to_thread(
+                    _interruption_id, self._conversation_store, conversation.id
+                )
+            self.require_generation(runner_id, runner_client, generation)
         connection = self._registry.get(runner_id)
         if (
             connection is not None
@@ -250,22 +454,38 @@ class RunnerSessionInitializer:
                 )
             # Another caller may have started this initialization during the lookup.
             task = self._tasks.get(key)
+        if task is not None and recovery_id and self._recovery_ids.get(key) != recovery_id:
+            if not task.done():
+                raise ConnectionError("Previous recovery still in progress")
+            task = None
         decision = "reuse_completed" if task is not None and task.done() else "join_in_flight"
         if task is None:
             decision = "start"
             init_attempt_id = uuid4().hex
-            recovery_id = (
-                self._recovery_ids.setdefault(key, uuid4().hex)
-                if resume_interrupted_turn
-                else None
-            )
-            payload = build_runner_session_init_payload(
-                conversation,
-                server_version=self._server_version,
-                suppress_recovery_turn=suppress_recovery_turn,
-                resume_interrupted_turn=resume_interrupted_turn,
-                recovery_id=recovery_id,
-            )
+            if recovery_id:
+                self._recovery_ids[key] = recovery_id
+
+            async def post(identity: str | None) -> httpx.Response:
+                self.require_generation(runner_id, runner_client, generation)
+                return await self._post_initialize(
+                    runner_client,
+                    session_id=conversation.id,
+                    runner_id=runner_id,
+                    payload=build_runner_session_init_payload(
+                        conversation,
+                        server_version=self._server_version,
+                        suppress_recovery_turn=identity is None,
+                        resume_interrupted_turn=identity is not None,
+                        recovery_id=identity,
+                    ),
+                    timeout=timeout,
+                    resume_interrupted_turn=identity is not None,
+                    suppress_recovery_turn=identity is None,
+                    recovery_id=identity,
+                    generation=generation,
+                    trigger=trigger,
+                    init_attempt_id=init_attempt_id,
+                )
 
             async def post_session_init() -> httpx.Response:
                 if self._conversation_store is not None and self._file_store is not None:
@@ -288,20 +508,64 @@ class RunnerSessionInitializer:
                             host_registry=None,
                             tunnel_registry=self._registry,
                         )
-                self.require_generation(runner_id, runner_client, generation)
-                return await self._post_initialize(
-                    runner_client,
-                    session_id=conversation.id,
-                    runner_id=runner_id,
-                    payload=payload,
-                    timeout=timeout,
-                    resume_interrupted_turn=resume_interrupted_turn,
-                    suppress_recovery_turn=suppress_recovery_turn,
-                    recovery_id=recovery_id,
-                    generation=generation,
-                    trigger=trigger,
-                    init_attempt_id=init_attempt_id,
-                )
+                if recovery_id is None:
+                    return await post(None)
+                checkpoint = retry_checkpoint.get()
+                tail = checkpoint[1] if checkpoint and checkpoint[0] == conversation.id else None
+                self._refused.pop(conversation.id, None)
+
+                def refused(result: httpx.Response) -> bool:
+                    if _recovery_outcome(result, recovery_id) != "refused":
+                        return False
+                    self._refused[conversation.id] = (runner_id, generation, tail)
+                    return True
+
+                store = self._conversation_store
+                if store is None:
+                    if recovery_id in self._local_claims:
+                        return await post(None)
+                    self._local_claims.add(recovery_id)
+                    result = await post(recovery_id)
+                    if refused(result):
+                        self._local_claims.discard(recovery_id)
+                    return result
+                from omnigent.server.schemas import SessionEventInput
+                from omnigent.server.session_command_receipts import SessionCommandReceipts
+
+                response: httpx.Response | None = None
+
+                async def dispatch() -> dict[str, str | bool | None]:
+                    nonlocal response
+                    if checkpoint and checkpoint[0] == conversation.id:
+                        current = await asyncio.to_thread(store.item_checkpoint, conversation.id)
+                        if current["last_item_id"] != checkpoint[1]:
+                            response = await post(None)
+                            return {"denied": True}
+                    response = await post(recovery_id)
+                    if refused(response):
+                        return {"denied": True}
+                    return {
+                        "recovery_turn": _recovery_outcome(response, recovery_id),
+                        "checkpoint": tail,
+                    }
+
+                try:
+                    await SessionCommandReceipts(store.storage_location).execute(
+                        conversation.id,
+                        None,
+                        "recovery:" + recovery_id,
+                        SessionEventInput(
+                            type="retry_session", data={"resume_interrupted_turn": True}
+                        ),
+                        dispatch,
+                        runner_input=True,
+                    )
+                except OmnigentError as exc:
+                    if exc.code != ErrorCode.COMMAND_OUTCOME_UNKNOWN or response is not None:
+                        raise
+                    _logger.warning("Unconfirmed continuation for session %s", conversation.id)
+                # Another generation may have accepted the turn. Only attach here.
+                return response if response is not None else await post(None)
 
             task = asyncio.create_task(
                 post_session_init(),

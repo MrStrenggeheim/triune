@@ -1,3 +1,4 @@
+# Modified for Triune; inherited notices remain applicable.
 """Tests for suppress_recovery_turn in the session-init protocol.
 
 Regression coverage for the race where a server-persisted message appears in
@@ -568,9 +569,16 @@ async def test_native_activity_during_initialization_distinguishes_turns_from_re
     resources = None
     callbacks = {}
     if startup_repaint:
+        from tests.runner.helpers import make_test_terminal_instance
         from tests.runner.test_resource_registry import _observe_native_with_fake_poller
 
         callbacks, _, _, resources = await _observe_native_with_fake_poller(tmp_path, SESSION_ID)
+        # The poller fixture supplies a different terminal from the mocked launch.
+        registry = resources.terminal_registry
+        assert registry is not None
+        registry._by_conversation[SESSION_ID][("cursor", "main")] = make_test_terminal_instance(
+            "cursor", "main", tmp_path
+        )
     app, _pm, harness = _build_sdk_app(PausedSeedServer(), resources)
     payload = _session_init_payload(suppress_recovery_turn=False)
     payload["session_init"].update(resume_interrupted_turn=True, recovery_id="native-interrupted")

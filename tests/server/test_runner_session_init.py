@@ -296,7 +296,7 @@ def test_reconnect_init_envelope_carries_fork_history_directives(db_uri: str) ->
 
 
 @pytest.mark.asyncio
-async def test_recovery_has_own_readiness_and_stable_identity_across_failed_posts() -> None:
+async def test_recovery_after_uncertain_post_only_restores_readiness() -> None:
     registry, client = _Registry(), _Client()
     client.release.set()
     initializer = RunnerSessionInitializer(registry, server_version="test")  # type: ignore[arg-type]
@@ -308,14 +308,14 @@ async def test_recovery_has_own_readiness_and_stable_identity_across_failed_post
     client.status_code = 201
     await initializer.initialize(conv, client, timeout=10, resume_interrupted_turn=True)  # type: ignore[arg-type]
     assert len(client.calls) == 3
-    assert first_id and client.calls[-1]["session_init"]["recovery_id"] == first_id
+    assert first_id and client.calls[-1]["session_init"]["recovery_id"] is None
     await initializer.initialize(conv, client, timeout=10, resume_interrupted_turn=True)  # type: ignore[arg-type]
     assert len(client.calls) == 3
-    # A later binding back to this live runner starts a distinct recovery.
+    # A later binding must not replay the same interruption.
     initializer.invalidate_session(conv.id)
     assert not initializer.is_initialized(conv, client)  # type: ignore[arg-type]
     await initializer.initialize(conv, client, timeout=10, resume_interrupted_turn=True)  # type: ignore[arg-type]
-    assert client.calls[-1]["session_init"]["recovery_id"] != first_id
+    assert client.calls[-1]["session_init"]["recovery_id"] is None
     assert initializer.is_initialized(conv, client)  # type: ignore[arg-type]
 
 
@@ -363,6 +363,136 @@ def _attachment_initializer(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("refusal", ["confirmed", "mismatched", "unmarked"])
+async def test_only_confirmed_refusal_releases_recovery(db_uri: str, refusal: str) -> None:
+    init, conv, _, client = _attachment_initializer(db_uri, "sample.txt", [])
+    client.release.set()
+    first = client.post
+
+    async def reject(path: str, **kwargs: Any) -> httpx.Response:
+        identity = kwargs["json"]["session_init"]["recovery_id"]
+        client.status_code = 503
+        client.response_json = {
+            "recovery_id": "other" if refusal == "mismatched" else identity,
+            "recovery_turn": "none",
+            "error": {"undelivered": refusal != "unmarked"},
+        }
+        return await first(path, **kwargs)
+
+    client.post = reject
+    result = await init.initialize(conv, client, timeout=5, resume_interrupted_turn=True)
+    assert result.status_code == 503
+    identity = client.calls[0]["session_init"]["recovery_id"]
+    assert identity
+    client.post = first
+    client.status_code = 201
+    client.response_json = {"status": "initialized"}
+    await init.initialize(conv, client, timeout=5, resume_interrupted_turn=True)
+    assert client.calls[-1]["session_init"]["recovery_id"] == (
+        identity if refusal == "confirmed" else None
+    )
+
+
+@pytest.mark.asyncio
+async def test_manual_followup_resolves_blocked_restart_only_after_reply(db_uri: str) -> None:
+    init, conv, _, _ = _attachment_initializer(db_uri, "sample.txt", [])
+    store = SqlAlchemyConversationStore(db_uri)
+    tail = store.item_checkpoint(conv.id)["last_item_id"]
+    assert tail
+    for data, expected in [
+        (MessageData(role="user", user_authored=True, content=[]), "unknown"),
+        (MessageData(role="assistant", agent="test", interrupted=True, content=[]), "unknown"),
+        (
+            MessageData(
+                role="assistant", agent="test", content=[{"type": "output_text", "text": "OK"}]
+            ),
+            "superseded",
+        ),
+    ]:
+        store.append(
+            conv.id, [NewConversationItem(type="message", response_id="c" * 32, data=data)]
+        )
+        assert await init.reconcile_continuation(conv, None, tail) == expected
+
+
+@pytest.mark.asyncio
+async def test_scheduled_recovery_reconciles_without_resubmitting(db_uri: str) -> None:
+    from omnigent.server.runner_session_init import retry_checkpoint
+
+    init, conv, _, client = _attachment_initializer(db_uri, "sample.txt", [])
+    store = SqlAlchemyConversationStore(db_uri)
+    tail = store.item_checkpoint(conv.id)["last_item_id"]
+    assert tail
+    client.release.set()
+    first = client.post
+
+    async def schedule(path: str, **kwargs: Any) -> httpx.Response:
+        identity = kwargs["json"]["session_init"]["recovery_id"]
+        client.response_json = {"recovery_id": identity, "recovery_turn": "scheduled"}
+        return await first(path, **kwargs)
+
+    client.post = schedule
+    token = retry_checkpoint.set((conv.id, tail))
+    try:
+        await init.initialize(conv, client, timeout=5, resume_interrupted_turn=True)
+    finally:
+        retry_checkpoint.reset(token)
+    assert init.recovery_outcome(conv, client) == "scheduled"
+    identity = client.calls[0]["session_init"]["recovery_id"]
+    evidence = {"recovery_id": identity, "recovery_turn": "continuation"}
+    client.get = AsyncMock(side_effect=lambda *a, **kw: httpx.Response(200, json=evidence))
+    assert await init.reconcile_continuation(conv, client, tail) == "unknown"
+    evidence["recovery_handoff"] = True
+    assert await init.reconcile_continuation(conv, client, tail) == "continuation"
+    replacement = RunnerSessionInitializer(
+        TunnelRegistry(), server_version="test", conversation_store=store
+    )
+    assert await replacement.reconcile_continuation(conv, None, tail) == "continuation"
+    assert len(client.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_recovery_claim_survives_new_initializer_and_lost_reply(db_uri: str) -> None:
+    first, conv, _, client = _attachment_initializer(db_uri, "sample.txt", [])
+    store = SqlAlchemyConversationStore(db_uri)
+    second = RunnerSessionInitializer(
+        TunnelRegistry(), server_version="test", conversation_store=store
+    )
+    pending = asyncio.create_task(
+        first.initialize(conv, client, timeout=10, resume_interrupted_turn=True)  # type: ignore[arg-type]
+    )
+    await asyncio.wait_for(client.entered.wait(), budget(5))
+    old_id = client.calls[0]["session_init"]["recovery_id"]
+    assert old_id
+    replacement = _Client()
+    replacement.release.set()
+    try:
+        await second.initialize(conv, replacement, timeout=10, resume_interrupted_turn=True)  # type: ignore[arg-type]
+        assert replacement.calls[0]["session_init"]["suppress_recovery_turn"]
+    finally:
+        first.invalidate_session(conv.id)
+        await asyncio.gather(pending, return_exceptions=True)
+
+    second.invalidate_session(conv.id)
+    await second.initialize(conv, replacement, timeout=10, resume_interrupted_turn=True)  # type: ignore[arg-type]
+    assert replacement.calls[-1]["session_init"]["recovery_id"] is None
+    store.append(
+        conv.id,
+        [
+            NewConversationItem(
+                type="message",
+                response_id="c" * 32,
+                data=MessageData(role="user", content=[{"type": "input_text", "text": "Next"}]),
+            )
+        ],
+    )
+    await second.initialize(conv, replacement, timeout=10, resume_interrupted_turn=True)  # type: ignore[arg-type]
+    new_id = replacement.calls[-1]["session_init"]["recovery_id"]
+    assert new_id and new_id != old_id
+    assert second.recovery_outcome(conv, replacement) == "unknown"  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "filename,capabilities,allowed",
     [
@@ -386,7 +516,7 @@ async def test_initializer_checks_retained_files_before_posting_to_runner(
         assert response.status_code == 201
         assert len(client.calls) == 1
     else:
-        with pytest.raises(OmnigentError, match="Update Omnigent") as error:
+        with pytest.raises(OmnigentError, match="Update Triune") as error:
             await initializer.initialize(conversation, client, timeout=10)  # type: ignore[arg-type]
         assert error.value.code == ErrorCode.CONFLICT
         assert not client.calls
@@ -402,7 +532,7 @@ async def test_attachment_init_error_propagates_and_can_retry_after_upgrade(
 
     initializer, conversation, registry, client = _attachment_initializer(db_uri, "sample.zip", [])
     client.release.set()
-    with pytest.raises(OmnigentError, match="Update Omnigent") as error:
+    with pytest.raises(OmnigentError, match="Update Triune") as error:
         await sessions_routes._ensure_runner_session_initialized(
             conversation.id,
             conversation,
@@ -484,7 +614,7 @@ async def test_init_logs_rejection_retry_and_cached_success_once() -> None:
     assert events[3]["level"] == "INFO"
     # The init-started row says what the server asked the runner to do.
     assert events[0]["attributes"]["resume_interrupted_turn"] == "False"
-    assert events[0]["attributes"]["suppress_recovery_turn"] == "False"
+    assert events[0]["attributes"]["suppress_recovery_turn"] == "True"
     assert "recovery_id" not in events[0]["attributes"]
 
 
@@ -697,10 +827,9 @@ async def test_retiring_old_generation_cancels_only_its_initialization() -> None
         is response
     )
     assert len(new_client.calls) == 1
-    assert (
-        old_client.calls[0]["session_init"]["recovery_id"]
-        != new_client.calls[0]["session_init"]["recovery_id"]
-    )
+    assert old_client.calls[0]["session_init"]["recovery_id"]
+    assert new_client.calls[0]["session_init"]["recovery_id"] is None
+    assert new_client.calls[0]["session_init"]["suppress_recovery_turn"]
 
 
 @pytest.mark.asyncio

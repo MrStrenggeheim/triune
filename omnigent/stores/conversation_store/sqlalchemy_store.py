@@ -6838,6 +6838,107 @@ class SqlAlchemyConversationStore(ConversationStore):
             labels = _fetch_labels(ap_sess, conversation_id)
         return _to_conversation(ap_row, meta, labels)
 
+    def supports_atomic_host_switch(self) -> bool:
+        """Host metadata and the host-specific settings must commit together."""
+        return self._engine is self._conv_engine
+
+    def switch_host_if_unchanged(
+        self,
+        previous: Conversation,
+        *,
+        phase: Literal["reserve", "confirm", "restore"],
+        runner_id: str,
+        host_id: str,
+        workspace: str,
+        worktree_label: str,
+    ) -> bool:
+        """Reserve authority before spawn, then settle only the matching generation."""
+        if not self.supports_atomic_host_switch():
+            return False
+
+        def write(session: Session) -> bool:
+            identity = (current_workspace_id(), previous.id)
+            row = session.get(SqlConversation, identity, with_for_update=True)
+            meta = session.get(SqlConversationMetadata, identity, with_for_update=True)
+            if row is None or meta is None:
+                return False
+            current = _to_conversation(row, meta, _fetch_labels(session, previous.id))
+            expected = (
+                (previous.host_id, previous.runner_id, previous.workspace)
+                if phase == "reserve"
+                else (host_id, runner_id, workspace)
+            )
+            if (current.host_id, current.runner_id, current.workspace) != expected:
+                return False
+            overrides = json.loads(row.session_overrides or "{}")
+            if phase == "restore":
+                meta.host_id = previous.host_id
+                meta.runner_id = previous.runner_id
+                meta.runner_last_seen = previous.runner_last_seen
+                meta.workspace = previous.workspace
+                meta.git_branch = previous.git_branch
+                if previous.model_override is not None:
+                    overrides.setdefault("model_override", previous.model_override)
+                if previous.reported_model is not None:
+                    overrides["reported_model"] = previous.reported_model
+                else:
+                    overrides.pop("reported_model", None)
+                row.session_overrides = (
+                    json.dumps(overrides, separators=(",", ":")) if overrides else None
+                )
+                if worktree_label in previous.labels:
+                    _upsert_labels(
+                        session,
+                        previous.id,
+                        {worktree_label: previous.labels[worktree_label]},
+                        now_epoch(),
+                    )
+                return True
+            if (
+                current.archived
+                or current.live_status in ("running", "waiting", "launching")
+                or current.pending_elicitation_count
+                or current.workspace_transition != previous.workspace_transition
+                or current.agent_id != previous.agent_id
+                or current.harness_override != previous.harness_override
+            ):
+                return False
+            if phase == "confirm":
+                # Initialization can legitimately refresh runtime observation labels.
+                return current.labels.get("omnigent.harness_account_id") == previous.labels.get(
+                    "omnigent.harness_account_id"
+                )
+            if (
+                current.git_branch != previous.git_branch
+                or current.model_override != previous.model_override
+                or current.labels != previous.labels
+            ):
+                return False
+            # The runner can read this row before it acknowledges initialization.
+            meta.host_id = host_id
+            meta.runner_id = runner_id
+            meta.runner_last_seen = None
+            meta.workspace = workspace
+            meta.git_branch = None
+            overrides.pop("model_override", None)
+            overrides.pop("reported_model", None)
+            row.session_overrides = (
+                json.dumps(overrides, separators=(",", ":")) if overrides else None
+            )
+            session.execute(
+                delete(SqlConversationLabel).where(
+                    SqlConversationLabel.workspace_id == current_workspace_id(),
+                    SqlConversationLabel.conversation_id == previous.id,
+                    SqlConversationLabel.key == worktree_label,
+                )
+            )
+            return True
+
+        changed = run_write_transaction(self._session_immediate, "switch_host", write)
+        if changed and phase != "reserve":
+            session_change_signal.notify(previous.id)
+        return changed
+
     def clear_host_binding(self, conversation_id: str) -> Conversation:
         """
         NULL ``host_id``/``workspace``/``git_branch``/``runner_id`` together.
@@ -7442,6 +7543,7 @@ class SqlAlchemyConversationStore(ConversationStore):
         presentation_labels: dict[str, str] | None = None,
         up_to_response_id: str | None = None,
         up_to_item_id: str | None = None,
+        empty_history: bool = False,
         reference_history: bool = False,
         compaction_baseline: ForkCompactionBaseline | None = None,
         project_id: str | None = None,
@@ -7552,6 +7654,7 @@ class SqlAlchemyConversationStore(ConversationStore):
             ...}``; SDK → ``{}``). ``None`` keeps the copied labels (same-
             agent fork).
         :param up_to_item_id: Exact inclusive source item boundary, excluding queued inputs.
+        :param empty_history: Copy zero items even if the source has since advanced.
             Mutually exclusive with ``up_to_response_id``.
         :param reference_history: Add a durable reference-only boundary after inherited
             history and rebuild native context from that snapshot instead of the source.
@@ -7608,6 +7711,7 @@ class SqlAlchemyConversationStore(ConversationStore):
             presentation_labels=presentation_labels,
             up_to_response_id=up_to_response_id,
             up_to_item_id=up_to_item_id,
+            empty_history=empty_history,
             reference_history=reference_history,
             compaction_baseline=compaction_baseline,
             project_id=project_id,
@@ -7640,6 +7744,7 @@ class SqlAlchemyConversationStore(ConversationStore):
         presentation_labels: dict[str, str] | None = None,
         up_to_response_id: str | None = None,
         up_to_item_id: str | None = None,
+        empty_history: bool = False,
         reference_history: bool = False,
         compaction_baseline: ForkCompactionBaseline | None = None,
         project_id: str | None = None,
@@ -7658,6 +7763,8 @@ class SqlAlchemyConversationStore(ConversationStore):
             raise ValueError("Choose either up_to_item_id or up_to_response_id")
         if up_to_response_id in NON_TRANSCRIPT_RESPONSE_IDS:
             raise ValueError("Pending input is not a committed fork boundary")
+        if empty_history and (up_to_item_id is not None or up_to_response_id is not None):
+            raise ValueError("An empty fork cannot specify another boundary")
         now = now_epoch()
         new_conv_id = conversation_id
         creating_clone = cloned_agent_bundle_location is not None
@@ -7738,7 +7845,7 @@ class SqlAlchemyConversationStore(ConversationStore):
             # fork (``truncated`` stays False) so the native fork-resume
             # directive below is preserved and the runner can still clone
             # the source's native transcript verbatim.
-            truncated = False
+            truncated = empty_history
             cutoff_position: int | None = None
             if up_to_response_id is not None:
                 cutoff_position = session.execute(
@@ -7786,7 +7893,11 @@ class SqlAlchemyConversationStore(ConversationStore):
             items_query = _fork_source_items(source_conversation_id)
             if cutoff_position is not None:
                 items_query = items_query.where(SqlConversationItem.position <= cutoff_position)
-            source_items = session.execute(items_query).scalars().all()
+            source_items = [] if empty_history else session.execute(items_query).scalars().all()
+            if up_to_item_id is not None and (
+                not source_items or source_items[-1].id != uuid_to_bytes(up_to_item_id).hex()
+            ):
+                raise ValueError("Fork boundary item changed. Retry.")
             compaction_payload = None
             prefix_digest = None
             if compaction_baseline is not None:
@@ -7820,6 +7931,13 @@ class SqlAlchemyConversationStore(ConversationStore):
                     or not compaction_payload.compacted_messages
                 ):
                     raise ValueError("Fork compaction result has no usable replay baseline")
+
+            if reference_history and source_items and prefix_digest is None:
+                # Ignore later appends, but reject edits or deletions within the copied prefix.
+                items_query = items_query.where(
+                    SqlConversationItem.position <= source_items[-1].position
+                )
+                prefix_digest = _fork_prefix_digest(source_items)
 
             # Compaction cursors refer to item IDs. Since every copied item gets
             # a fresh ID, build the complete mapping before copying any payloads
@@ -7942,6 +8060,34 @@ class SqlAlchemyConversationStore(ConversationStore):
                 if isinstance(file_id_map, ForkFileIdMap):
                     file_id_map.validate_snapshot(referenced_file_ids)
 
+            # Keep each ancestor's location and metadata, but only the new boundary
+            # may instruct the child. Preserve row IDs for compaction cursors.
+            inherited_markers: dict[int, str] = {}
+            if reference_history:
+                marker_positions = [
+                    pos
+                    for pos, item in enumerate(source_items)
+                    if item.response_id == "branch_reference_boundary"
+                    and decode_item_type(item.type) == "message"
+                ]
+                if marker_positions:
+                    markers = self._decode_item_data_batch(
+                        [source_items[pos].data for pos in marker_positions]
+                    )
+                    for pos, payload in zip(marker_positions, markers, strict=True):
+                        marker = MessageData.model_validate_json(payload)
+                        if not marker.is_meta or len(marker.content) != 1:
+                            continue
+                        text = marker.content[0].get("text", "")
+                        metadata = text.partition("\n\n")[2].partition("\n")[0]
+                        if metadata.startswith(
+                            ("Fork source metadata:", "Subchat source metadata:")
+                        ):
+                            marker.content[0]["text"] = metadata
+                            inherited_markers[pos] = self._encode_item_data_batch(
+                                [marker.model_dump_json()]
+                            )[0]
+
             prepared_item_rows: list[dict[str, Any]] = []
             fts_rows: list[tuple[str, str, str]] = []
             for pos, src_item in enumerate(source_items):
@@ -7965,7 +8111,10 @@ class SqlAlchemyConversationStore(ConversationStore):
                         "data": remapped_compaction_data.get(
                             pos,
                             remapped_file_data.get(
-                                pos, remapped_error_data.get(pos, src_item.data)
+                                pos,
+                                remapped_error_data.get(
+                                    pos, inherited_markers.get(pos, src_item.data)
+                                ),
                             ),
                         ),
                         "search_text": search_text,
@@ -8142,7 +8291,7 @@ class SqlAlchemyConversationStore(ConversationStore):
             # transcript when same-family, else build from the copied
             # Omnigent items) rather than launching fresh (see
             # FORK_CARRY_HISTORY_LABEL_KEY).
-            if carry_history_into_native:
+            if carry_history_into_native and not empty_history:
                 fork_labels[FORK_CARRY_HISTORY_LABEL_KEY] = "1"
             # On an agent switch, the harness-presentation labels
             # (omnigent.ui / omnigent.wrapper) must reflect the TARGET
@@ -8209,7 +8358,11 @@ class SqlAlchemyConversationStore(ConversationStore):
                 and _fork_prefix_digest(session.execute(items_query).scalars().all())
                 != prefix_digest
             ):
-                raise ValueError("Fork compaction source prefix changed")
+                raise ValueError(
+                    "Fork compaction source prefix changed"
+                    if compaction_baseline
+                    else "Fork source prefix changed. Retry."
+                )
             new_conv = SqlConversation(**new_conv_values)
             session.add(new_conv)
             for item_values in prepared_item_rows:

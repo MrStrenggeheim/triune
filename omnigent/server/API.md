@@ -1211,6 +1211,15 @@ which is what policy ASK gates rely on, so the verdict cannot be
 conflated with a generic session event. Any value other than
 `action: "accept"` denies.
 
+### Switch a session to another host
+
+Send `POST /v1/hosts/{host_id}/switch` with `session_id`, destination `workspace` and the observed `expected_host_id`, `expected_runner_id` and `expected_workspace`.
+Use an existing folder on the destination.
+This operation leaves files on the source host.
+The server checks access, admission and the current binding before publishing the replacement.
+On a conflict, refresh the session before retrying.
+After a transport failure, check which host is bound before issuing another request.
+
 ### Fork Session
 
 ```
@@ -1234,8 +1243,16 @@ Request body matches `SessionForkRequest`:
     item of that response are copied; items after it are dropped
     from the fork. A truncated fork into a native target rebuilds
     its transcript from the truncated items instead of resuming the
-    source's full native transcript. When null or omitted, the full
-    history is copied.
+    source's full native transcript.
+
+  up_to_item_id (string | null, optional)
+    Capture through this exact saved item, excluding later items even in the same response.
+
+  empty_history (boolean, default false)
+    Capture zero items even if messages arrive before the request reaches the server.
+    At most one of the three boundary choices may be active.
+    An ordinary fork without a boundary captures the current committed prefix.
+    A durable Subchat requires an item boundary or explicit empty history.
 
   host_type (string, "external" | "managed", default "external")
     How the fork's host is obtained. `"external"` (the default, and
@@ -1428,6 +1445,12 @@ anyone answered; a clear with neither means the prompt was answered
 in the native terminal, where the verdict is not observable.
 
 ### Reconnect Contract
+
+See the [shared client contract](../../docs/session-continuity.md) for examples covering multiple devices and repeated sends.
+Clients reading complete history for a restore can request ascending `GET /v1/sessions/{session_id}/items` pages with `history_revision=-1`.
+When the server returns `history_revision` and `history_count`, pass the revision with the next `after` cursor and verify the completed count.
+On a revision conflict, discard all pages and restart the read.
+Servers without a transcript journal can return the ordinary paginated response without revision guarantees.
 
 Modern clients share `WS /v1/sessions/updates` between list watches and transcript memberships.
 The server first announces `{"type":"capabilities","transcript_stream":1}`; clients use bounded SSE fallback when that capability is absent.

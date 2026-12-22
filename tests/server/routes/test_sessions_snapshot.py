@@ -40,7 +40,10 @@ from omnigent.spec.types import AgentSpec, ExecutorSpec
 
 @pytest.fixture(autouse=True)
 def _empty_approval_journal(monkeypatch: pytest.MonkeyPatch) -> None:
-    """These snapshot-store doubles have no durable approvals; API tests own that boundary."""
+    """Snapshot-store doubles have no durable approval or question tables."""
+    monkeypatch.setattr(
+        "omnigent.server.claude_questions.pending_claude_questions", lambda store, session_id: []
+    )
     journal = Mock(spec=ApprovalDeliveryStore)
     journal.held.return_value = []
     journal.read.return_value = None
@@ -1198,6 +1201,30 @@ async def test_session_snapshot_status_probe_is_bounded_and_backed_off(
     assert len(warnings) == 1
     assert "no answer within 0.05s" in warnings[0].getMessage()
     assert "skipping it for 30s" in warnings[0].getMessage()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("published", ["idle", "waiting", "failed"])
+async def test_runner_probe_cannot_overwrite_live_status(published: str) -> None:
+    from omnigent.server.routes._sessions import orchestration
+
+    session_id = "4e8b6d3a0f5c4c2d9a7e9b6f5c3d4e1b"
+    cache = orchestration._session_status_cache
+    cache.pop(session_id, None)
+    runner_client = _GatedRunnerClient()
+    probe = asyncio.create_task(
+        orchestration._probe_runner_live_status(runner_client, session_id)  # type: ignore[arg-type]
+    )
+    try:
+        await asyncio.wait_for(runner_client.arrived.wait(), timeout=1.0)
+        cache[session_id] = published
+        runner_client.release.set()
+        assert await probe == published
+        assert cache.get(session_id) == published
+    finally:
+        runner_client.release.set()
+        await probe
+        cache.pop(session_id, None)
 
 
 @pytest.mark.asyncio

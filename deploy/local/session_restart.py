@@ -113,10 +113,28 @@ def capture(path: Path, candidate: str) -> None:
             owner = parent
         entry = roots.setdefault(
             owner["id"],
-            {"id": owner["id"], "running": False, "pending": False, "restored": False},
+            {
+                "id": owner["id"],
+                "running": owner.get("status") == "running",
+                "pending": False,
+                "restored": False,
+            },
         )
-        entry["running"] |= running
+        # A running child needs its owner's runtime, never an extra parent prompt.
         entry["pending"] |= pending > 0 or session.get("status") == "waiting"
+    for entry in roots.values():
+        if entry["running"] and not entry["pending"]:
+            page = request(
+                "GET",
+                f"/v1/sessions/{quote(entry['id'], safe='')}/items",
+                params={"order": "desc", "limit": 1},
+            )
+            tail = page.get("first_id")
+            if not isinstance(tail, str) or not tail:
+                # Without a committed item there is no safe target for automatic execution.
+                entry["pending"] = True
+            else:
+                entry["expected_last_item_id"] = tail
     manifest: dict[str, Any] = {
         "version": 1,
         "candidate": candidate,
@@ -217,23 +235,60 @@ def commit_activation(install: Path, backup: Path) -> None:
 
 
 def _resume(entry: dict[str, Any]) -> str | None:
+    continuation = entry.get("running") is True and entry.get("pending") is False
+    prior = entry.get("continuation")
+    reconcile = continuation and prior in {"unknown", "scheduled", "none", "blocked"}
+    if reconcile and not entry.get("expected_last_item_id"):
+        return "Continuation unconfirmed. Check the session before continuing manually."
+    data: dict[str, Any] = {"resume_interrupted_turn": continuation}
+    if continuation and "expected_last_item_id" in entry:
+        data["expected_last_item_id"] = entry["expected_last_item_id"]
     deadline = time.monotonic() + 60
     while True:
+        if reconcile:
+            data.update(resume_interrupted_turn=False, reconcile_only=True)
         try:
             result = request(
                 "POST",
                 f"/v1/sessions/{quote(entry['id'], safe='')}/events",
                 body={
                     "type": "retry_session",
-                    "data": {"resume_interrupted_turn": entry["running"] and not entry["pending"]},
+                    "data": data,
                 },
             )
-            if not (
-                result.get("recovered") is True or result.get("recovery") == "already_connected"
-            ):
+            outcome = result.get("recovery_turn")
+            if continuation and not reconcile and outcome == "refused":
+                entry["continuation"] = "refused"
+                return "Runner refused continuation before delivery. Retry recovery."
+            if reconcile:
+                if result.get("recovery") != "receipt":
+                    return "Runner could not verify the continuation receipt."
+            elif result.get("recovered") is True or result.get("recovery") == "already_connected":
+                entry["ready"] = True
+            else:
                 raise RuntimeError("Session did not acknowledge recovery")
+            if continuation:
+                if outcome not in ("continuation", "superseded"):
+                    entry["continuation"] = (
+                        outcome if outcome in ("blocked", "none", "scheduled") else "unknown"
+                    )
+                    if (
+                        outcome == "scheduled"
+                        and entry.get("expected_last_item_id")
+                        and time.monotonic() < deadline
+                    ):
+                        reconcile = True
+                        time.sleep(2)
+                        continue
+                    return "Continuation unconfirmed. Check the session."
+                entry["continuation"] = outcome
             return None
         except (RuntimeError, OSError) as error:
+            if continuation:
+                entry["continuation"] = "unknown"
+                if reconcile or not entry.get("expected_last_item_id"):
+                    return str(error)
+                reconcile = True
             if time.monotonic() >= deadline:
                 return str(error)
             time.sleep(2)
@@ -248,15 +303,21 @@ def resume(path: Path, candidate: str | None = None) -> bool:
     pending = [entry for entry in manifest["sessions"] if not entry.get("restored")]
     failures = 0
     with ThreadPoolExecutor(max_workers=3) as pool:
-        tasks = {pool.submit(_resume, entry): entry for entry in pending}
+        tasks = {}
+        for entry in pending:
+            copy = entry.copy()
+            tasks[pool.submit(_resume, copy)] = (entry, copy)
         for task in as_completed(tasks):
-            entry = tasks[task]
+            entry, copy = tasks[task]
             error = task.result()
+            entry.update(copy)
             if error:
                 failures += 1
                 print(f"Session {entry['id']} needs recovery retry: {error}")
             else:
                 entry["restored"] = True
+                if entry.get("continuation") == "superseded":
+                    print(f"Session {entry['id']} continuation superseded by newer work.")
             save(path, manifest)
     print(f"Session restart: {len(pending) - failures} restored, {failures} awaiting retry.")
     return failures == 0

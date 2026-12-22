@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the runner's
 ``WS /v1/sessions/{id}/resources/terminals/{terminal_id}/attach`` endpoint.
 
@@ -135,6 +136,41 @@ def test_runner_resource_attach_passes_read_only_to_control_bridge(
             pass
 
     assert calls == [(str(tmp_path / "bash-s1.sock"), "main", True)]
+
+
+@pytest.mark.parametrize(
+    ("name", "filename"), [("goose", "triune-history.txt"), ("cursor", "fork_preamble.txt")]
+)
+def test_terminal_import_blocks_only_writable_attach_until_delivered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, filename: str
+) -> None:
+    registry = TerminalRegistry()
+    _seed_registry(registry, "conv_abc", _make_running_instance(name, "main", tmp_path))
+    app = create_runner_app(
+        terminal_registry=registry,
+        server_client=NullServerClient(),  # type: ignore[arg-type]
+    )
+    monkeypatch.setattr(
+        f"omnigent.harnesses.{name}_native.bridge.bridge_dir_for_session_id", lambda _: tmp_path
+    )
+    calls: list[tuple[str, str, bool]] = []
+    _patch_control_attach(monkeypatch, lambda *args: calls.append(args))
+    path = tmp_path / filename
+    path.write_text("pending")
+    url = f"/v1/sessions/conv_abc/resources/terminals/terminal_{name}_main/attach"
+    with TestClient(app).websocket_connect(url) as ws:
+        with pytest.raises(WebSocketDisconnect) as error:
+            ws.receive_bytes()
+        assert error.value.code == 1008 and "chat first" in error.value.reason
+    assert not calls
+    with pytest.raises(RuntimeError, match="bridge stopped"):
+        with TestClient(app).websocket_connect(url + "?read_only=true"):
+            pass
+    path.unlink()
+    with pytest.raises(RuntimeError, match="bridge stopped"):
+        with TestClient(app).websocket_connect(url):
+            pass
+    assert [call[2] for call in calls] == [True, False]
 
 
 def test_runner_resource_attach_unknown_terminal_closes_4404(tmp_path: Path) -> None:

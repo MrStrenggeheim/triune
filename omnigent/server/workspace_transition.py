@@ -21,6 +21,7 @@ from omnigent.server.routes._workspace_validation import (
     WorkspaceValidationError,
     validate_workspace,
 )
+from omnigent.server.session_command_receipts import DispatchRefused
 from omnigent.server.workbench_workspace_service import WorkbenchWorkspaceService
 from omnigent.stores.workspace_transition_store import (
     WorkspaceTransitionConflict,
@@ -35,7 +36,7 @@ _admitting: WorkspaceScopedCache[str, bool] = WorkspaceScopedCache()
 def require_workspace_ready(session_id: str, conversation: Any = None) -> None:
     state = getattr(conversation, "workspace_transition", None)
     if _admitting.get(session_id) or (state and state.get("blocked")):
-        raise OmnigentError(
+        raise DispatchRefused(
             "Workspace change in progress. Wait for it to finish or recover it before sending.",
             code=ErrorCode.CONFLICT,
         )

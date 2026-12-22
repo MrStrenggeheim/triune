@@ -410,6 +410,7 @@ from omnigent.server.schemas import (
     SessionStatusEvent,
     SessionUsageEvent,
 )
+from omnigent.server.session_command_receipts import DispatchRefused, SessionCommandReceipts
 from omnigent.server.startup_inputs import (
     STARTUP_LABEL,
     NativeChildWakeDeferred,
@@ -435,6 +436,7 @@ from omnigent.stores.artifact_store import ArtifactStore
 from omnigent.stores.conversation_store import (
     ARCHIVE_OPERATION_LABEL_KEY,
     NON_TRANSCRIPT_RESPONSE_IDS,
+    PENDING_INPUT_RESPONSE_ID,
     PINNED_LABEL_KEY,
     RUNNER_LIVENESS_TTL_S,
     SIDE_CHAT_LABEL_KEY,
@@ -3529,6 +3531,26 @@ def _log_detached_mirror_persist(session_id: str, task: asyncio.Task[Any]) -> No
         )
 
 
+async def _confirm_native_echo(
+    store: ConversationStore, session_id: str, body: SessionEventInput, persisted: ConversationItem
+) -> None:
+    echoed_input = body.data.get("input_stable_id")
+    if (
+        isinstance(echoed_input, str)
+        and isinstance(persisted.data, MessageData)
+        and persisted.data.role == "user"
+        and not persisted.data.is_meta
+        and persisted.data.communication is None
+        and persisted.data.input_stable_id in (None, echoed_input)
+    ):
+        await asyncio.to_thread(
+            SessionCommandReceipts(store.storage_location).confirm_input,
+            session_id,
+            echoed_input,
+            persisted.id,
+        )
+
+
 async def _persist_external_conversation_item_unlocked(
     session_id: str,
     conv: Conversation,
@@ -3633,6 +3655,7 @@ async def _persist_external_conversation_item_unlocked(
         if existing is not None and not (
             item.exact_startup_receipt and existing.response_id in NON_TRANSCRIPT_RESPONSE_IDS
         ):
+            await _confirm_native_echo(conversation_store, session_id, body, existing)
             return existing.id
     if _drains_pending_inputs(item) and STARTUP_LABEL in conv.labels:
         await restore_pending_inputs(conversation_store, session_id)
@@ -3865,6 +3888,7 @@ async def _persist_external_conversation_item_unlocked(
     # go back into play.
     _release_drained_inputs(session_id, [*skipped_pending, *uncertain_pending, drained])
     _restore_drained_inputs(session_id, held_older, None)
+    await _confirm_native_echo(conversation_store, session_id, body, persisted)
     if item.replaces_pending_id is not None and conv.host_id is not None:
         # A saved startup input's receipt frees the next one queued behind it.
         wake_startup_worker(conv.host_id)
@@ -7673,6 +7697,23 @@ def _runner_reject_detail(response: httpx.Response) -> str:
     return f"{code}: {detail}" if code else detail
 
 
+async def _require_current_dispatch_owner(store: ConversationStore, conv: Conversation) -> None:
+    """Routing and attachment preparation may outlive the selected runner."""
+    from omnigent.server.workspace_transition import require_workspace_ready
+
+    fresh = await asyncio.to_thread(store.get_conversation, conv.id)
+    require_workspace_ready(conv.id, fresh)
+    if fresh is None or (fresh.host_id, fresh.runner_id, fresh.workspace) != (
+        conv.host_id,
+        conv.runner_id,
+        conv.workspace,
+    ):
+        raise DispatchRefused(
+            "The session binding changed before dispatch. Retry on the current host.",
+            code=ErrorCode.CONFLICT,
+        )
+
+
 async def _forward_event_to_runner(
     session_id: str,
     conv: Conversation,
@@ -7686,7 +7727,7 @@ async def _forward_event_to_runner(
     created_by: str | None = None,
     host_store: HostStore | None = None,
     agent_revision: str | None = None,
-    startup_input_id: str | None = None,
+    startup_input: StartupInputContext | None = None,
 ) -> str:
     """
     Persist a user event and forward it to the runner.
@@ -7727,17 +7768,30 @@ async def _forward_event_to_runner(
     turn_id = f"turn_{uuid.uuid4().hex}"
     # A web send is persisted under its client stable id (see _web_send_stable_id).
     item = _build_new_item(body, turn_id, created_by=created_by, adopt_stable_id=True)
-    item = item.model_copy(
-        update={
-            "replaces_pending_id": startup_input_id,
-            "exact_startup_receipt": startup_input_id is not None,
-        }
-    )
-    persisted_items = await asyncio.to_thread(
-        conversation_store.append,
-        session_id,
-        [item],
-    )
+    if startup_input is None:
+        persisted_items = await asyncio.to_thread(conversation_store.append, session_id, [item])
+        if persisted_items[0].response_id in NON_TRANSCRIPT_RESPONSE_IDS:
+            # Startup options differ from a fresh request. Never treat a retry
+            # of a pending or stopped input as a new edited draft.
+            raise DispatchRefused(
+                "This input already has a startup delivery record.",
+                code=ErrorCode.CONFLICT,
+            )
+    else:
+        # Keep the durable queue row recoverable while preparing the runner request.
+        saved = await asyncio.to_thread(
+            conversation_store.get_item, session_id, startup_input.input_id
+        )
+        if saved is None or saved.response_id != PENDING_INPUT_RESPONSE_ID:
+            return startup_input.input_id
+        persisted_items = [saved]
+        item = item.model_copy(
+            update={
+                "stable_id": startup_input.input_id,
+                "replaces_pending_id": startup_input.input_id,
+                "exact_startup_receipt": True,
+            }
+        )
     if (
         item.stable_id is not None
         and persisted_items[0].deduplicated
@@ -7745,12 +7799,11 @@ async def _forward_event_to_runner(
             _stable_id_reuse_is_exact_retry, persisted_items[0], item, session_id=session_id
         )
     ):
-        # A persisted retry may still need forwarding if the first attempt
-        # failed before reaching the runner. A different body under the id
-        # (a pre-adoption web bundle resending an edited restored draft) is a
-        # new message: give it a store-assigned id so it runs under the item
-        # that holds it.
-        item = _build_new_item(body, turn_id, created_by=created_by)
+        # Older clients reuse an ID for an edited draft. Give that edit its
+        # own reproducible ID so another lost ack cannot duplicate the edit.
+        edit = json.dumps(body.model_dump(mode="json"), sort_keys=True)
+        edit_id = uuid.uuid5(uuid.NAMESPACE_URL, f"triune:edit:{session_id}:{edit}").hex
+        item = item.model_copy(update={"stable_id": edit_id})
         persisted_items = await asyncio.to_thread(
             conversation_store.append,
             session_id,
@@ -7772,6 +7825,10 @@ async def _forward_event_to_runner(
     # harness don't have access to the server's file store — the
     # LLM endpoint needs the actual content, not an internal ID.
     forwarded_data = dict(body.data)
+    # Lifecycle receipts must name the actual persisted send.
+    forwarded_data.pop("input_stable_id", None)
+    if item.stable_id is not None:
+        forwarded_data["stable_id"] = item.stable_id
     saved_data = persisted_items[0].data
     if isinstance(saved_data, MessageData):
         forwarded_data["content"] = saved_data.content
@@ -8206,7 +8263,12 @@ async def _forward_event_to_runner(
     # The runner's sessions-native POST returns 202 immediately
     # and starts the turn as a background task. No streaming
     # response to drain — events flow through GET /stream.
-    try:
+    sent = False
+
+    async def submit() -> dict[str, Any]:
+        nonlocal sent
+        if item.stable_id is not None and startup_input is None:
+            await _require_current_dispatch_owner(conversation_store, conv)
         _forward_resp = await runner_client.post(
             f"/v1/sessions/{session_id}/events",
             json=runner_body,
@@ -8221,6 +8283,13 @@ async def _forward_event_to_runner(
         # this only catches "the runner never took the message". Checked on the
         # status rather than via ``raise_for_status`` so the runner-client fakes
         # that only expose ``status_code`` behave as they do in production.
+        status = _forward_resp.status_code
+        refused = status in {400, 401, 403, 404, 405, 422, 501}
+        if startup_input is not None and status != 202 and not refused:
+            raise OmnigentError(
+                f"The runner did not confirm delivery (HTTP {status}).",
+                code=ErrorCode.COMMAND_OUTCOME_UNKNOWN,
+            )
         if _forward_resp.status_code >= 400:
             # The live runner took nothing, so ``idle`` would read as a finished
             # turn that never ran. Persist the reason: the status edge is
@@ -8258,13 +8327,44 @@ async def _forward_event_to_runner(
                 _reject_error,
                 failure_origin="runner_rejected_event",
             )
-            raise OmnigentError(
+            refusal = DispatchRefused if refused else OmnigentError
+            raise refusal(
                 f"Runner rejected the message: {_reject_detail}",
                 code=ErrorCode.RUNNER_UNAVAILABLE,
             )
+        sent = True
+        return {"queued": True, "item_id": persisted_items[0].id}
+
+    if startup_input is not None:
+        await _require_current_dispatch_owner(conversation_store, conv)
+        if not await startup_input.claim(conversation_store, session_id):
+            return startup_input.input_id
+    try:
+        if item.stable_id is not None and startup_input is None:
+            ack = await SessionCommandReceipts(conversation_store.storage_location).execute(
+                session_id, created_by, item.stable_id, body, submit, runner_input=True
+            )
+            if not sent:
+                return ack["item_id"]
+        else:
+            await submit()
+        if startup_input is not None:
+            # Until admission the claimed row blocks replay. Replace it in place
+            # so even output that raced the acknowledgement follows this input.
+            persisted_items = await asyncio.to_thread(
+                conversation_store.append, session_id, [item]
+            )
         # Publish input.consumed AFTER the forward succeeds —
         # the runner has the message and will start the turn.
-        _publish_input_consumed(session_id, persisted_items[0])
+        _publish_input_consumed(
+            session_id,
+            persisted_items[0],
+            cleared_pending_id=(
+                pending_inputs.make_pending_id(session_id, startup_input.input_id)
+                if startup_input is not None
+                else None
+            ),
+        )
         _logger.info(
             "turn dispatched to runner for session=%s",
             session_id,
@@ -8358,6 +8458,10 @@ async def _forward_event_to_runner(
                     attempted_override=_overridden,
                 )
     except (httpx.HTTPError, ConnectionError) as exc:
+        if startup_input is not None:
+            raise OmnigentError(
+                "The runner did not confirm delivery.", code=ErrorCode.COMMAND_OUTCOME_UNKNOWN
+            ) from exc
         # Transport failure — the runner never answered. The message is already
         # persisted (invariant I1), and a trailing user item is what
         # ``create_session`` replays as a recovery turn when the runner
@@ -8952,7 +9056,7 @@ async def _dispatch_session_event_to_runner_impl(
         queues_message = (
             isinstance(content, list) and bool(content) and not opens_side_chat and not is_btw
         )
-        if queues_message and web_stable_id is not None:
+        if startup_input is not None and queues_message and web_stable_id is not None:
             repeated_pending_id = pending_inputs.pending_id_for_stable_id(
                 session_id, web_stable_id
             )
@@ -8975,37 +9079,9 @@ async def _dispatch_session_event_to_runner_impl(
                     ),
                 )
                 return _SessionEventDispatchResult(item_id=None, pending_id=repeated_pending_id)
-        if startup_input is not None and not await startup_input.claim(
-            conversation_store, session_id
-        ):
-            return _SessionEventDispatchResult(item_id=None, pending_id=None)
         await asyncio.to_thread(
             publish_queue_attachments, file_store, session_id, body.data.get("content"), created_by
         )
-        pending_id: str | None = (
-            pending_inputs.record(
-                session_id,
-                content,
-                created_by=created_by,
-                stable_id=web_stable_id,
-                background_titles_enabled=background_titles_enabled,
-                sent_mid_turn=_session_status_cache.get(session_id, conv.live_status) == "running",
-            )
-            if queues_message
-            else None
-        )
-        input_delivery = (
-            pending_inputs.delivery_attributes_for(session_id, pending_id)
-            if pending_id is not None
-            else {}
-        )
-        if pending_id is not None:
-            log_input_event(
-                _logger,
-                "native_input_enqueued",
-                session_id=session_id,
-                attributes=input_delivery,
-            )
         # ── Server-side routing for native terminal sessions ────────
         # Same logic as the SDK path in _forward_event_to_runner: if
         # the toggle is on and no model_override is set, call the
@@ -9123,48 +9199,93 @@ async def _dispatch_session_event_to_runner_impl(
         # at spawn, so the in-band switch is what makes routing take on an
         # already-running pane.
         forwarded = False
-        try:
+
+        async def submit_native() -> dict[str, Any]:
+            nonlocal forwarded
+            await _require_current_dispatch_owner(conversation_store, conv)
+            if startup_input is not None and not await startup_input.claim(
+                conversation_store, session_id
+            ):
+                return {}
+            pending_id: str | None = (
+                pending_inputs.record(
+                    session_id,
+                    content,
+                    created_by=created_by,
+                    stable_id=web_stable_id,
+                    background_titles_enabled=background_titles_enabled,
+                    sent_mid_turn=_session_status_cache.get(session_id, conv.live_status)
+                    == "running",
+                )
+                if queues_message
+                else None
+            )
+            input_delivery = (
+                pending_inputs.delivery_attributes_for(session_id, pending_id)
+                if pending_id is not None
+                else {}
+            )
             if pending_id is not None:
-                pending_inputs.mark_delivery_stage(session_id, pending_id, "forward_requested")
-            await _forward_native_terminal_message(
-                runner_client,
-                session_id,
-                conv,
-                body,
-                file_store=file_store,
-                artifact_store=artifact_store,
-                # The executor speaks the pane's own vocabulary, so it takes the
-                # routed id; ``None`` when the pane has no spelling for it.
-                model_override=(
-                    _native_routed_model if _native_applied_model is not None else None
-                ),
-                input_delivery=input_delivery,
-                agent_revision=agent_revision,
-                native_child_wake=startup_input is not None and startup_input.native_child_wake,
+                log_input_event(
+                    _logger,
+                    "native_input_enqueued",
+                    session_id=session_id,
+                    attributes=input_delivery,
+                )
+            try:
+                if pending_id is not None:
+                    pending_inputs.mark_delivery_stage(session_id, pending_id, "forward_requested")
+                await _forward_native_terminal_message(
+                    runner_client,
+                    session_id,
+                    conv,
+                    body,
+                    file_store=file_store,
+                    artifact_store=artifact_store,
+                    # The executor speaks the pane's own vocabulary, so it takes the
+                    # routed id; ``None`` when the pane has no spelling for it.
+                    model_override=(
+                        _native_routed_model if _native_applied_model is not None else None
+                    ),
+                    input_delivery=input_delivery,
+                    agent_revision=agent_revision,
+                    native_child_wake=startup_input is not None
+                    and startup_input.native_child_wake,
+                )
+                forwarded = True
+                if pending_id is not None:
+                    pending_inputs.mark_delivery_stage(session_id, pending_id, "forward_accepted")
+                log_input_event(
+                    _logger,
+                    "native_input_forward_finished",
+                    session_id=session_id,
+                    attributes=input_attributes(input_delivery),
+                    outcome="forward_accepted",
+                )
+            except BaseException as exc:
+                log_input_event(
+                    _logger,
+                    "native_input_forward_finished",
+                    session_id=session_id,
+                    attributes=input_attributes(input_delivery),
+                    outcome="cancelled" if isinstance(exc, asyncio.CancelledError) else "error",
+                    exception_type=type(exc).__name__,
+                )
+                raise
+            finally:
+                if not forwarded and pending_id is not None:
+                    pending_inputs.resolve(session_id, pending_id)
+            return {"queued": True, **({"pending_id": pending_id} if pending_id else {})}
+
+        if web_stable_id is not None and startup_input is None:
+            ack = await SessionCommandReceipts(conversation_store.storage_location).execute(
+                session_id, created_by, web_stable_id, body, submit_native, runner_input=True
             )
-            forwarded = True
-            if pending_id is not None:
-                pending_inputs.mark_delivery_stage(session_id, pending_id, "forward_accepted")
-            log_input_event(
-                _logger,
-                "native_input_forward_finished",
-                session_id=session_id,
-                attributes=input_attributes(input_delivery),
-                outcome="forward_accepted",
-            )
-        except BaseException as exc:
-            log_input_event(
-                _logger,
-                "native_input_forward_finished",
-                session_id=session_id,
-                attributes=input_attributes(input_delivery),
-                outcome="cancelled" if isinstance(exc, asyncio.CancelledError) else "error",
-                exception_type=type(exc).__name__,
-            )
-            raise
-        finally:
-            if not forwarded and pending_id is not None:
-                pending_inputs.resolve(session_id, pending_id)
+        else:
+            ack = await submit_native()
+        pending_id = ack.get("pending_id")
+        if not forwarded:
+            return _SessionEventDispatchResult(item_id=ack.get("item_id"), pending_id=pending_id)
         # Emit the routing chip AFTER forwarding the message to the
         # terminal so the live SSE stream delivers the user bubble
         # (echoed back by the CLI) before the chip.
@@ -9198,8 +9319,6 @@ async def _dispatch_session_event_to_runner_impl(
                     decision_id=_native_decision_id,
                 )
         return _SessionEventDispatchResult(item_id=None, pending_id=pending_id)
-    if startup_input is not None and not await startup_input.claim(conversation_store, session_id):
-        return _SessionEventDispatchResult(item_id=None, pending_id=None)
     await asyncio.to_thread(
         publish_queue_attachments, file_store, session_id, body.data.get("content"), created_by
     )
@@ -9216,7 +9335,7 @@ async def _dispatch_session_event_to_runner_impl(
         created_by=created_by,
         host_store=host_store,
         agent_revision=agent_revision,
-        startup_input_id=startup_input.input_id if startup_input is not None else None,
+        startup_input=startup_input,
     )
     return _SessionEventDispatchResult(item_id=item_id, pending_id=None)
 
@@ -9899,6 +10018,19 @@ async def _relay_runner_stream(
             return
 
 
+def _confirm_completed_input(store: ConversationStore, session_id: str, input_id: str) -> None:
+    # The SDK persists before forwarding. Only completion proves acceptance.
+    item = store.get_item(session_id, input_id)
+    if (
+        item is not None
+        and item.response_id not in NON_TRANSCRIPT_RESPONSE_IDS
+        and isinstance(item.data, MessageData)
+        and item.data.role == "user"
+        and item.data.communication is None
+    ):
+        SessionCommandReceipts(store.storage_location).confirm_input(session_id, input_id, item.id)
+
+
 async def _relay_runner_stream_once(
     session_id: str,
     runner_client: httpx.AsyncClient,
@@ -10038,6 +10170,15 @@ async def _relay_runner_stream_once(
                         continue
 
                     _record_native_input_lifecycle(session_id, event)
+                    if evt_type == "response.completed":
+                        completed_input = input_attributes(event).get("input_stable_id")
+                        if isinstance(completed_input, str):
+                            await asyncio.to_thread(
+                                _confirm_completed_input,
+                                conversation_store,
+                                session_id,
+                                completed_input,
+                            )
 
                     if evt_type in _TERMINAL_RESPONSE_EVENT_TYPES or (
                         evt_type == "session.status" and event.get("status") == "running"
@@ -14343,7 +14484,7 @@ async def _probe_runner_live_status(
     Ask a session's bound runner for its live status, bounded, shared, and backed off.
 
     Concurrent snapshots of one session await the same in-flight probe. A 200
-    records the status in ``_session_status_cache``; a probe that timed out,
+    fills a still-empty status cache. A probe that timed out,
     failed in transport, or answered slowly without a status puts the session
     in a skip window that doubles per consecutive slow probe.
 
@@ -14352,7 +14493,7 @@ async def _probe_runner_live_status(
     :param runner_id: The session's bound runner, e.g.
         ``"runner_0123456789abcdef"``. A skip window recorded against a
         different runner is discarded so a rebound session is probed at once.
-    :returns: The runner's raw status, e.g. ``"running"``, or ``None`` when the
+    :returns: The latest live or probed status, e.g. ``"running"``, or ``None`` when the
         probe is in backoff, timed out, failed, or returned a non-200.
     """
     probe = _runner_status_probe_inflight.get(session_id)
@@ -14378,7 +14519,7 @@ async def _run_runner_status_probe(
     :param runner_client: HTTP client pointed at the session's runner.
     :param session_id: Session/conversation identifier, e.g. ``"conv_abc123"``.
     :param runner_id: The session's bound runner, recorded with any skip window.
-    :returns: The runner's raw status on a 200, else ``None``.
+    :returns: The latest live status or runner status on a 200, else ``None``.
     """
     started = time.monotonic()
     try:
@@ -14401,11 +14542,15 @@ async def _run_runner_status_probe(
                 except ValueError:
                     payload = None
                 if isinstance(payload, dict):
+                    # A live event can fill the cold cache while the GET is in flight.
+                    _runner_status_probe_backoff.pop(session_id, None)
+                    current = _session_status_cache.get(session_id)
+                    if current is not None:
+                        return current
                     raw = str(payload.get("status", "idle"))
                     _session_status_cache[session_id] = raw
                     if raw in ("idle", "running", "waiting", "failed"):
                         session_live_state.persist_live_status(session_id, raw)
-                    _runner_status_probe_backoff.pop(session_id, None)
                     return raw
                 failure = "HTTP 200 with a malformed body"
             elif elapsed < _RUNNER_STATUS_PROBE_SLOW_S:
@@ -14810,6 +14955,8 @@ async def _get_session_snapshot(
             pending["position"] = saved.position
             pending["item_id"] = saved.id
             pending["created_at"] = saved.created_at
+            if saved.status == "incomplete":
+                pending["delivery_state"] = "unknown"
     return response
 
 

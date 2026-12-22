@@ -12,6 +12,7 @@ from collections.abc import Callable
 from typing import Any
 from uuid import uuid4
 
+import httpx
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 from starlette.datastructures import Headers
@@ -89,8 +90,6 @@ class DurableMessageQueue:
         conv = await asyncio.to_thread(self.startup.conversations.get_conversation, session_id)
         if conv is None:
             raise ValueError("Chat no longer exists")
-        status = _session_status_cache.get(session_id, conv.live_status)
-        turn = _session_active_response_cache.get(session_id)
 
         def accept(state: dict[str, Any], session: Session) -> None:
             message = entry(session, conv) if callable(entry) else entry
@@ -106,14 +105,78 @@ class DurableMessageQueue:
             if len(state["messages"]) >= 100:
                 raise ValueError("Queue has reached its 100-message limit")
             if not state["messages"] and not state["inflight"]:
-                state["turn"] = turn or state.get("turn")
+                # Sample under the queue lock. A status update before the first
+                # insert has no queue row to update and will not be replayed.
+                status = _session_status_cache.get(session_id, conv.live_status)
+                turn = _session_active_response_cache.get(session_id)
+                if turn and turn != state.get("turn"):
+                    state["turn"] = turn
+                    state["ended"] = False
                 ready = status == "idle" or (status is None and start_if_unreported)
                 state["ready"] = ready and not self.has_blocking_elicitation(conv)
             state["messages"].append(message)
 
         await asyncio.to_thread(self.store.mutate, session_id, "enqueue", accept)
         self.watch(app, session_id)
+        turn = _session_active_response_cache.get(session_id)
+        if (
+            turn
+            and turn.startswith("codex_")
+            and turn != "codex_native"
+            and conv.runner_id
+            and conv.kind == "default"
+            and _session_status_cache.get(session_id) == "running"
+            and await self._check_native_completion(app, conv, turn)
+        ):
+            return
         await self.recover(app, session_id)
+
+    async def _check_native_completion(self, app: Any, conv: Conversation, turn: str) -> bool:
+        """Check the latest native turn once on enqueue if its terminal edge was lost."""
+        from omnigent.server.routes._sessions.common import (
+            _session_active_response_cache,
+            _session_status_cache,
+        )
+        from omnigent.server.routes._sessions.helpers import _get_runner_client, _publish_status
+
+        try:
+            async with asyncio.timeout(2):
+                client = await _get_runner_client(
+                    conv.id, app.state.runner_router, conversation=conv
+                )
+                if client is None:
+                    return False
+                response = await client.get(
+                    f"/v1/sessions/{conv.id}/codex/interrupt-status",
+                    params={"response_id": turn},
+                    timeout=2.0,
+                )
+                if response.status_code != 200:
+                    return False
+                data = response.json()
+                if (
+                    not isinstance(data, dict)
+                    or data.get("response_id") != turn
+                    or data.get("turn_status") != "completed"
+                ):
+                    return False
+                latest = await asyncio.to_thread(
+                    self.startup.conversations.get_conversation, conv.id
+                )
+        except (httpx.HTTPError, ConnectionError, TimeoutError, ValueError):
+            _logger.warning("Queued turn status unavailable for %s", conv.id, exc_info=True)
+            return False
+        if (
+            latest is None
+            or latest.runner_id != conv.runner_id
+            or _session_active_response_cache.get(conv.id) != turn
+            or _session_status_cache.get(conv.id) != "running"
+            or self.has_blocking_elicitation(latest)
+        ):
+            return False
+        _publish_status(conv.id, "idle", response_id=turn)
+        await self.status(app, conv.id, "idle", turn)
+        return True
 
     async def status(
         self,

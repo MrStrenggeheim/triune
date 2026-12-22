@@ -2366,6 +2366,7 @@ class ConversationStore(ABC):
         presentation_labels: dict[str, str] | None = None,
         up_to_response_id: str | None = None,
         up_to_item_id: str | None = None,
+        empty_history: bool = False,
         reference_history: bool = False,
         compaction_baseline: ForkCompactionBaseline | None = None,
         project_id: str | None = None,
@@ -2463,6 +2464,7 @@ class ConversationStore(ABC):
             ...}``; an SDK target supplies ``{}`` (drop them → chat mode).
             ``None`` (default, same-agent fork) keeps the copied labels.
         :param up_to_item_id: Exact inclusive source item boundary, excluding queued inputs.
+        :param empty_history: Copy zero items even if the source has since advanced.
             Mutually exclusive with ``up_to_response_id``.
         :param reference_history: Add a durable reference-only boundary after inherited
             history and rebuild native context from that snapshot instead of the source.

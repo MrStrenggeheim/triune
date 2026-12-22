@@ -654,7 +654,7 @@ async def test_fork_copies_only_published_files_referenced_by_retained_items(
 
 
 @pytest.mark.parametrize("existing_attachment", [False, True])
-async def test_fork_retries_if_new_attachment_enters_snapshot(
+async def test_fork_excludes_attachments_published_after_capture(
     client: httpx.AsyncClient,
     db_uri: str,
     tmp_path: Path,
@@ -695,13 +695,16 @@ async def test_fork_retries_if_new_attachment_enters_snapshot(
 
     with monkeypatch.context() as patch:
         patch.setattr(SqlAlchemyConversationStore, "fork_conversation", publish_before_snapshot)
-        interrupted = await _fork_session(client, source_id)
-    assert interrupted.status_code == 400, interrupted.text
-    assert "Source attachments changed while preparing the fork" in interrupted.text
+        captured = await _fork_session(client, source_id)
+    assert captured.status_code == 201, captured.text
+    captured_id = captured.json()["id"]
+    copied = {file.filename for file in files.list(captured_id).data}
+    assert copied == ({"existing.txt"} if existing_attachment else set())
+    assert all(item.response_id != "late.txt" for item in store.list_items(captured_id).data)
 
-    retried = await _fork_session(client, source_id)
-    assert retried.status_code == 201, retried.text
-    copied = {file.filename for file in files.list(retried.json()["id"]).data}
+    current = await _fork_session(client, source_id)
+    assert current.status_code == 201, current.text
+    copied = {file.filename for file in files.list(current.json()["id"]).data}
     assert copied == ({"existing.txt", "late.txt"} if existing_attachment else {"late.txt"})
 
 

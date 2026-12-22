@@ -8146,8 +8146,6 @@ async def _dispatch_skill_slash_command_to_runner(
         runner_client,
         legacy_name=(legacy_skill_names or {}).get(skill_name),
     )
-    if startup_input is not None and not await startup_input.claim(conversation_store, session_id):
-        return startup_input.input_id
     startup_input_id = startup_input.input_id if startup_input is not None else None
 
     response_id = f"turn_{uuid.uuid4().hex}"
@@ -8164,6 +8162,7 @@ async def _dispatch_skill_slash_command_to_runner(
         created_by=created_by,
         stable_id=startup_input_id,
         replaces_pending_id=startup_input_id,
+        exact_startup_receipt=startup_input is not None,
     )
     meta_item = NewConversationItem(
         type="message",
@@ -8175,12 +8174,16 @@ async def _dispatch_skill_slash_command_to_runner(
         ),
         created_by=created_by,
     )
-    persisted_items = await asyncio.to_thread(
-        conversation_store.append,
-        session_id,
-        [visible_item, meta_item],
-    )
-    visible = persisted_items[0]
+    if startup_input is None:
+        visible, meta = await asyncio.to_thread(
+            conversation_store.append, session_id, [visible_item, meta_item]
+        )
+        meta_id = meta.id
+    else:
+        # Reserve the hidden message's identity without exposing it to replay.
+        visible = None
+        meta_id = uuid.uuid4().hex
+        meta_item = meta_item.model_copy(update={"stable_id": meta_id})
 
     # Mirror the plain-message path's title seeding: a session whose FIRST
     # message is a skill invocation (web landing composer, REPL) would
@@ -8205,11 +8208,8 @@ async def _dispatch_skill_slash_command_to_runner(
         # Live-renderer hint: the runner drops ``browser_*`` schemas for
         # the turn when no renderer is subscribed to the session stream.
         "browser_renderer_available": session_stream.has_subscribers(session_id),
-        # The forwarded message carries ``meta_content`` — i.e. the
-        # META item (persisted_items[1]), not the user-visible item.
-        # Hand the runner that id so a cold-cache reload drops the
-        # right persisted copy (see _forward_event_to_runner).
-        "persisted_item_id": persisted_items[1].id,
+        # A cold history reload must drop the hidden copy by its own id.
+        "persisted_item_id": meta_id,
     }
     effective_runner_override = (
         body.model_override if body.model_override is not None else conv.model_override
@@ -8223,15 +8223,44 @@ async def _dispatch_skill_slash_command_to_runner(
     if conv.harness_override is not None and conv.harness_override != "auto":
         runner_body["harness_override"] = conv.harness_override
 
+    if startup_input is not None:
+        from omnigent.server.routes._sessions.orchestration import _require_current_dispatch_owner
+
+        runner_body["stable_id"] = startup_input.input_id
+        await _require_current_dispatch_owner(conversation_store, conv)
+        if not await startup_input.claim(conversation_store, session_id):
+            return startup_input.input_id
+
     try:
-        await runner_client.post(
+        response = await runner_client.post(
             f"/v1/sessions/{session_id}/events",
             json=runner_body,
             timeout=_RUNNER_FORWARD_TIMEOUT,
         )
+        if visible is None:
+            if response.status_code in {400, 401, 403, 404, 405, 422, 501}:
+                from omnigent.server.routes._sessions.orchestration import _runner_reject_detail
+                from omnigent.server.session_command_receipts import DispatchRefused
+
+                raise DispatchRefused(
+                    f"Runner rejected the command: {_runner_reject_detail(response)}",
+                    code=ErrorCode.RUNNER_UNAVAILABLE,
+                )
+            if response.status_code != 202:
+                raise OmnigentError(
+                    f"The runner did not confirm delivery (HTTP {response.status_code}).",
+                    code=ErrorCode.COMMAND_OUTCOME_UNKNOWN,
+                )
+            visible, _ = await asyncio.to_thread(
+                conversation_store.append, session_id, [visible_item, meta_item]
+            )
         event = OutputItemDoneEvent(type="response.output_item.done", item=visible.to_api_dict())
         session_stream.publish(session_id, event.model_dump())
     except (httpx.HTTPError, ConnectionError) as exc:
+        if startup_input is not None:
+            raise OmnigentError(
+                "The runner did not confirm delivery.", code=ErrorCode.COMMAND_OUTCOME_UNKNOWN
+            ) from exc
         _logger.exception(
             "Forward of skill slash command failed for session=%s",
             session_id,

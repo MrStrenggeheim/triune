@@ -1,3 +1,4 @@
+# Modified for Triune; inherited notices remain applicable.
 """Tests for native session initialization, dispatch, status, and streams."""
 
 from __future__ import annotations
@@ -429,37 +430,37 @@ def _launch_ctx(**overrides: Any) -> NativeLaunchContext:
         (
             "cursor-native",
             "_auto_create_cursor_terminal",
-            {"server_client", "ensure_comment_relay", "agent_spec"},
+            {"server_client", "ensure_comment_relay", "agent_spec", "pending_item_id"},
         ),
         (
             "kiro-native",
             "_auto_create_kiro_terminal",
-            {"server_client", "ensure_comment_relay", "agent_spec"},
+            {"server_client", "ensure_comment_relay", "agent_spec", "pending_item_id"},
         ),
         (
             "goose-native",
             "_auto_create_goose_terminal",
-            {"server_client", "ensure_comment_relay", "agent_spec"},
+            {"server_client", "ensure_comment_relay", "agent_spec", "pending_item_id"},
         ),
         (
             "hermes-native",
             "_auto_create_hermes_terminal",
-            {"server_client", "ensure_comment_relay", "agent_spec"},
+            {"server_client", "ensure_comment_relay", "agent_spec", "pending_item_id"},
         ),
         (
             "qwen-native",
             "_auto_create_qwen_terminal",
-            {"server_client", "ensure_comment_relay", "agent_spec"},
+            {"server_client", "ensure_comment_relay", "agent_spec", "pending_item_id"},
         ),
         (
             "devin-native",
             "_auto_create_devin_terminal",
-            {"server_client", "ensure_comment_relay", "agent_spec"},
+            {"server_client", "ensure_comment_relay", "agent_spec", "pending_item_id"},
         ),
         (
             "kimi-native",
             "_auto_create_kimi_terminal",
-            {"server_client", "ensure_comment_relay", "agent_spec"},
+            {"server_client", "ensure_comment_relay", "agent_spec", "pending_item_id"},
         ),
         (
             "codex-native",
@@ -493,6 +494,8 @@ async def test_launch_adapters_forward_expected_kwarg_subset(
     async def _fake_builder(session_id: str, registry: Any, publish: Any, **kwargs: Any) -> object:
         captured["positional"] = (session_id, registry, publish)
         captured["kwargs"] = set(kwargs)
+        if "pending_item_id" in expected_kwargs:
+            assert kwargs["pending_item_id"] == "delivery"
         return object()
 
     monkeypatch.setattr(orch, target, _fake_builder)
@@ -500,7 +503,7 @@ async def test_launch_adapters_forward_expected_kwarg_subset(
     adapter = native_dispatch.resolve_hook_for_key(
         harness.removesuffix("-native"), "auto_create_terminal"
     )
-    ctx = _launch_ctx()
+    ctx = _launch_ctx(pending_item_id="delivery")
     await adapter(ctx)
 
     assert captured["positional"] == (ctx.session_id, ctx.resource_registry, ctx.publish_event)
@@ -2968,12 +2971,13 @@ async def test_native_session_create_seeds_harness_compaction_anchor(
     ``response.compaction.completed`` persists instead of silently bailing
     on the missing anchor.
     """
-    import omnigent.runner.app as runner_app_mod
 
     async def _noop_terminal(*args: Any, **kwargs: Any) -> None:
         del args, kwargs
 
-    monkeypatch.setattr(runner_app_mod, "_auto_create_claude_terminal", _noop_terminal)
+    monkeypatch.setattr(
+        "omnigent.runner.native.orchestration._auto_create_claude_terminal", _noop_terminal
+    )
     # No bridge dir exists in this test; keep the lazy comment-relay start
     # from parking on the cold-bridge tools/list_changed wait.
     monkeypatch.setattr(

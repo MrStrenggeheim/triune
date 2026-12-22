@@ -42,7 +42,7 @@ from omnigent.runtime.agent_cache import AgentCache
 from omnigent.server.app import create_app
 from omnigent.server.auth import RESERVED_USER_LOCAL
 from omnigent.server.host_registry import HostConnection
-from omnigent.server.routes import hosts as hosts_routes
+from omnigent.server.routes._sessions.helpers import _relaunch_locks
 from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
 from omnigent.stores.artifact_store.local import LocalArtifactStore
 from omnigent.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
@@ -366,17 +366,18 @@ async def test_concurrent_source_launch_cannot_overtake_worktree_launch(
     """A source-directory launch cannot bind while worktree creation is pending."""
     create_gate = asyncio.Event()
     cap = register_host(create_gate=create_gate)
-    source_harness_resolved = asyncio.Event()
-    original_resolve = hosts_routes._resolve_agent_harness
+    source_waiting = asyncio.Event()
 
-    async def _resolve_and_signal(*args: object, **kwargs: object) -> str | None:
-        harness = await original_resolve(*args, **kwargs)  # type: ignore[arg-type]
-        if cap.create_started.is_set():
-            source_harness_resolved.set()
-        return harness
+    class ObservedLock(asyncio.Lock):
+        async def acquire(self) -> bool:
+            if self.locked():
+                source_waiting.set()
+            return await super().acquire()
 
-    monkeypatch.setattr(hosts_routes, "_resolve_agent_harness", _resolve_and_signal)
     session_id = await _bare_session(client, "wt-race-agent")
+    # Harness resolution is inside the launch lock, so it cannot signal a queued caller.
+    lock = ObservedLock()
+    monkeypatch.setitem(_relaunch_locks, session_id, lock)
 
     worktree_launch = asyncio.create_task(
         _launch(client, session_id, git={"branch_name": "feature/b"})
@@ -384,7 +385,7 @@ async def test_concurrent_source_launch_cannot_overtake_worktree_launch(
     await asyncio.wait_for(cap.create_started.wait(), timeout=budget(1.0))
 
     source_launch = asyncio.create_task(_launch(client, session_id, git=None))
-    await asyncio.wait_for(source_harness_resolved.wait(), timeout=budget(1.0))
+    await asyncio.wait_for(source_waiting.wait(), timeout=budget(1.0))
     create_gate.set()
 
     worktree_response, source_response = await asyncio.gather(worktree_launch, source_launch)

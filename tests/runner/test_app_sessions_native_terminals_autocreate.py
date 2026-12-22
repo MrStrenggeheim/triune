@@ -2936,6 +2936,30 @@ async def _run_auto_create_cursor_terminal(
     return captured
 
 
+async def test_cursor_stages_history_for_the_passthrough_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(
+        "omnigent.runner.native.text_resume.get_model_context_window",
+        lambda model: 512 if model == "small" else 128_000,
+    )
+    captured = await _run_auto_create_cursor_terminal(
+        tmp_path=tmp_path,
+        monkeypatch=monkeypatch,
+        agent_spec=None,
+        terminal_launch_args=["--model=small"],
+        history=[
+            {"id": "early", "type": "message", "role": "user", "content": "x" * 8000},
+            {"type": "message", "role": "assistant", "content": "latest answer"},
+        ],
+    )
+    assert "--model=small" in captured["spec"].args
+    bridge = cursor_native_bridge.bridge_dir_for_session_id("c42dbcb16fd3a87ee8f5d1fe4cabfdf8")
+    body = cursor_native_bridge.read_fork_preamble(bridge)
+    assert body and "around_item_id=early" in body and body.endswith("Assistant: latest answer")
+
+
 async def test_cursor_missing_store_stages_conversation_without_resume_flag(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -5560,26 +5584,28 @@ async def test_create_session_keeps_recovery_alive_when_pre_launch_fails(
     )
 
     async with _runner_client(app) as client:
-        with pytest.raises(RuntimeError, match="pre-launch failed"):
-            await client.post(
-                "/v1/sessions",
-                json={
+        failed = await client.post(
+            "/v1/sessions",
+            json={
+                "session_id": session_id,
+                "agent_id": agent_id,
+                "session_init": {
+                    "protocol_version": 2,
+                    "server_version": "0.13.0.dev5",
                     "session_id": session_id,
                     "agent_id": agent_id,
-                    "session_init": {
-                        "protocol_version": 2,
-                        "server_version": "0.13.0.dev5",
-                        "session_id": session_id,
-                        "agent_id": agent_id,
-                        "snapshot": {
-                            "created_at": 10,
-                            "updated_at": 11,
-                            "workspace": str(tmp_path),
-                            "labels": {CODEX_NATIVE_BRIDGE_ID_LABEL_KEY: session_id},
-                        },
+                    "snapshot": {
+                        "created_at": 10,
+                        "updated_at": 11,
+                        "workspace": str(tmp_path),
+                        "labels": {CODEX_NATIVE_BRIDGE_ID_LABEL_KEY: session_id},
                     },
                 },
-            )
+            },
+        )
+        assert failed.status_code == 500
+        assert failed.json()["error"]["code"] == "native_terminal_start_failed"
+        assert "pre-launch failed" not in failed.text
         await asyncio.wait_for(server_client.recovery_started.wait(), timeout=1.0)
         server_client.release_recovery.set()
         await asyncio.wait_for(server_client.recovery_completed.wait(), timeout=1.0)
@@ -5667,8 +5693,9 @@ async def test_delete_cancels_recovery_before_same_session_reinitializes(
     }
 
     async with _runner_client(app) as client:
-        with pytest.raises(RuntimeError, match="pre-launch failed"):
-            await client.post("/v1/sessions", json=body)
+        failed = await client.post("/v1/sessions", json=body)
+        assert failed.status_code == 500
+        assert failed.json()["error"]["code"] == "native_terminal_start_failed"
         await asyncio.wait_for(server_client.second_child_read_started.wait(), timeout=1.0)
         first_entry = subagent_work.get_subagent_work(first_child_id)
         assert first_entry is not None and first_entry.delivered

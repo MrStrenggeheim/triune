@@ -354,7 +354,7 @@ _retry_recovery_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = (
 )
 # One shared Resume attempt per session and intent, split by caller for side chats; see
 # _retry_session_single_flight.
-_RetryFlight = tuple[str, str | None, bool]
+_RetryFlight = tuple[str, str | None, bool, str | None]
 _retry_recovery_tasks: WorkspaceScopedCache[_RetryFlight, asyncio.Task[dict[str, bool | str]]] = (
     WorkspaceScopedCache()
 )
@@ -632,14 +632,24 @@ async def _recover_retry_session(
     user_id: str | None,
     permission_store: PermissionStore | None,
     resume_interrupted_turn: bool = False,
+    expected_last_item_id: str | None = None,
 ) -> dict[str, bool | str]:
     """Recover readiness, optionally continuing interrupted work through session init."""
     conv = await asyncio.to_thread(conversation_store.get_conversation, session_id)
     if conv is None:
         raise _session_not_found()
 
+    from omnigent.server.child_session_recovery import _interrupted, _restorable
+
+    restorable = resume_interrupted_turn and _restorable(conv)
+    interrupted = restorable and _interrupted(conv)
+    if restorable and expected_last_item_id is None:
+        checkpoint = await asyncio.to_thread(conversation_store.item_checkpoint, session_id)
+        expected_last_item_id = checkpoint["last_item_id"]
     had_pending_request = bool(
-        conv.pending_elicitation_count or pending_elicitations.count_for(session_id)
+        conv.pending_elicitation_count
+        or pending_elicitations.count_for(session_id)
+        or _session_status_cache.get(session_id, conv.live_status) == "waiting"
     )
     original_runner_id = conv.runner_id
     runner_client = await _get_runner_client(session_id, runner_router)
@@ -682,27 +692,54 @@ async def _recover_retry_session(
 
     has_saved_inputs = any(not is_failed_peer_input(item) for item in saved_inputs)
     # A retry must not bypass a human gate or race accepted input with a recovery prompt.
+    initializer = getattr(request.app.state, "runner_session_initializer", None)
     continue_turn = (
-        resume_interrupted_turn
-        and not was_connected
+        restorable
+        and initializer is not None
+        and (
+            (interrupted and not was_connected)
+            or initializer.refused_continuation(conv, runner_client, expected_last_item_id)
+        )
         and not has_saved_inputs
         and not had_pending_request
         and not conv.pending_elicitation_count
         and not pending_elicitations.count_for(session_id)
     )
-    terminal_ready_from_init = await _ensure_runner_session_initialized(
-        session_id,
-        conv,
-        runner_client,
-        conversation_store,
-        initializer=getattr(request.app.state, "runner_session_initializer", None),
-        suppress_recovery_turn=was_connected
-        or has_saved_inputs
-        or (resume_interrupted_turn and not continue_turn),
-        resume_interrupted_turn=continue_turn,
-        require_success=True,
-        trigger="retry_session",
-    )
+    if continue_turn:
+        current = await asyncio.to_thread(conversation_store.item_checkpoint, session_id)
+        continue_turn = current["last_item_id"] == expected_last_item_id
+    from omnigent.server.runner_session_init import retry_checkpoint
+
+    token = retry_checkpoint.set((session_id, expected_last_item_id))
+    try:
+        terminal_ready_from_init = await _ensure_runner_session_initialized(
+            session_id,
+            conv,
+            runner_client,
+            conversation_store,
+            initializer=initializer,
+            suppress_recovery_turn=not continue_turn,
+            resume_interrupted_turn=continue_turn,
+            require_success=True,
+            trigger="retry_session",
+        )
+    except OmnigentError:
+        if (
+            continue_turn
+            and initializer is not None
+            and initializer.refused_continuation(conv, runner_client, expected_last_item_id)
+        ):
+            return {"queued": False, "recovered": False, "recovery_turn": "refused"}
+        raise
+    finally:
+        retry_checkpoint.reset(token)
+    outcome: dict[str, bool | str] = {}
+    if resume_interrupted_turn:
+        outcome["recovery_turn"] = (
+            initializer.recovery_outcome(conv, runner_client)
+            if initializer is not None and continue_turn
+            else "blocked"
+        )
 
     if _is_native_terminal_session(conv):
         # A cached init response cannot prove that a connected runner's pane still exists.
@@ -730,6 +767,7 @@ async def _recover_retry_session(
             "queued": False,
             "recovered": True,
             "recovery": "runner_relaunched" if runner_relaunched else "native_terminal_ready",
+            **outcome,
         }
 
     if runner_relaunched:
@@ -740,9 +778,9 @@ async def _recover_retry_session(
             conversation_store,
             conversation=conv,
         )
-        return {"queued": False, "recovered": True, "recovery": "runner_relaunched"}
+        return {"queued": False, "recovered": True, "recovery": "runner_relaunched", **outcome}
 
-    return {"queued": False, "recovered": False, "recovery": "already_connected"}
+    return {"queued": False, "recovered": False, "recovery": "already_connected", **outcome}
 
 
 async def _retry_session_single_flight(
@@ -755,6 +793,7 @@ async def _retry_session_single_flight(
     user_id: str | None,
     permission_store: PermissionStore | None,
     resume_interrupted_turn: bool = False,
+    expected_last_item_id: str | None = None,
 ) -> dict[str, bool | str]:
     """Share one in-flight recovery attempt across concurrent callers.
 
@@ -767,26 +806,30 @@ async def _retry_session_single_flight(
         session_id,
         user_id if is_side_chat else None,
         resume_interrupted_turn,
+        expected_last_item_id,
     )
-    lock = _retry_recovery_lock(session_id)
-    async with lock:
-        task = _retry_recovery_tasks.get(flight)
-        if task is None:
-            task = asyncio.create_task(
-                _recover_retry_session(
-                    request=request,
-                    session_id=session_id,
-                    conversation_store=conversation_store,
-                    runner_router=runner_router,
-                    user_id=user_id,
-                    permission_store=permission_store,
-                    resume_interrupted_turn=resume_interrupted_turn,
-                )
+
+    async def recover() -> dict[str, bool | str]:
+        # Distinct intents need independent results, but only one launch at a time.
+        async with _retry_recovery_lock(session_id):
+            return await _recover_retry_session(
+                request=request,
+                session_id=session_id,
+                conversation_store=conversation_store,
+                runner_router=runner_router,
+                user_id=user_id,
+                permission_store=permission_store,
+                resume_interrupted_turn=resume_interrupted_turn,
+                expected_last_item_id=expected_last_item_id,
             )
-            _retry_recovery_tasks[flight] = task
-            task.add_done_callback(
-                lambda completed_task: _evict_retry_recovery_task(flight, completed_task)
-            )
+
+    task = _retry_recovery_tasks.get(flight)
+    if task is None:
+        task = asyncio.create_task(recover())
+        _retry_recovery_tasks[flight] = task
+        task.add_done_callback(
+            lambda completed_task: _evict_retry_recovery_task(flight, completed_task)
+        )
     return await asyncio.shield(task)
 
 
@@ -1040,6 +1083,13 @@ def register_events_routes(
         runner launch.
         """
         with contextlib.ExitStack() as in_flight:
+            from omnigent.server.host_transition import require_host_ready
+
+            events = body if isinstance(body, list) else [body]
+            if any(event.type in dispatch_event_types for event in events):
+                # Claim before authorization or receipt reservation can yield to a move.
+                require_host_ready(session_id)
+                in_flight.enter_context(_mark_dispatch_in_flight(session_id))
             if isinstance(body, list):
                 if request.headers.get("Idempotency-Key"):
                     raise OmnigentError(
@@ -1258,6 +1308,11 @@ def register_events_routes(
         body: SessionEventInput,
     ) -> dict[str, bool | str]:
         with contextlib.ExitStack() as in_flight:
+            if body.type in dispatch_event_types:
+                from omnigent.server.host_transition import require_host_ready
+
+                require_host_ready(session_id)
+                in_flight.enter_context(_mark_dispatch_in_flight(session_id))
             return await _post_event_impl(
                 request,
                 session_id,
@@ -1472,15 +1527,40 @@ def register_events_routes(
             ),
         )
         if in_flight is not None:
+            from omnigent.server.session_command_receipts import DispatchRefused
             from omnigent.server.workspace_transition import require_workspace_ready
 
-            in_flight.enter_context(_mark_dispatch_in_flight(conv.id))
+            source_host = conv.host_id
             if conv.host_id is not None:
                 # Authorization may have read the row before an account switch committed.
                 conv = await asyncio.to_thread(conversation_store.get_conversation, conv.id)
                 if conv is None:
                     raise _session_not_found()
+                if conv.host_id != source_host:
+                    raise DispatchRefused(
+                        "Chat binding changed. Refresh before sending.",
+                        code=ErrorCode.CONFLICT,
+                    )
             require_workspace_ready(conv.id, conv)
+            if isinstance(request, Request):
+                from omnigent.cli_auth import OMNIGENT_SLICE_KEY_HEADER
+                from omnigent.server.managed_hosts import REQUESTED_HOST_ID_LABEL_KEY
+
+                expected_host = request.headers.get("X-Triune-Expected-Host-Id")
+                if expected_host is None and conv.host_id and not conv.parent_conversation_id:
+                    expected_host = request.headers.get(
+                        OMNIGENT_SLICE_KEY_HEADER
+                    ) or request.headers.get("X-Databricks-Omnigent-Slice-Key")
+                bound_host = conv.host_id or conv.labels.get(REQUESTED_HOST_ID_LABEL_KEY)
+                if (
+                    body.data.get("expected_host_id", conv.host_id) != conv.host_id
+                    or body.data.get("expected_runner_id", conv.runner_id) != conv.runner_id
+                    or (expected_host is not None and expected_host != bound_host)
+                ):
+                    raise DispatchRefused(
+                        "Chat binding changed. Refresh before sending.",
+                        code=ErrorCode.CONFLICT,
+                    )
         if body.type == "subagent_failure_receipt":
             from omnigent.server.routes._sessions.helpers import _publish_child_status_to_parent
             from omnigent.server.subagent_activity import independent_failure_receipt
@@ -1745,6 +1825,7 @@ def register_events_routes(
                 code=ErrorCode.INVALID_INPUT,
             )
         resume_interrupted_turn = False
+        expected_last_item_id = None
         if body.type == _RETRY_SESSION_TYPE:
             resume_interrupted_turn = body.data.get("resume_interrupted_turn", False)
             if not isinstance(resume_interrupted_turn, bool):
@@ -1752,10 +1833,26 @@ def register_events_routes(
                     "retry_session data.resume_interrupted_turn must be a boolean",
                     code=ErrorCode.INVALID_INPUT,
                 )
-            if resume_interrupted_turn:
+            reconcile_only = body.data.get("reconcile_only", False)
+            if not isinstance(reconcile_only, bool) or (
+                reconcile_only
+                and (resume_interrupted_turn or "expected_last_item_id" not in body.data)
+            ):
+                raise OmnigentError("Invalid receipt query", code=ErrorCode.INVALID_INPUT)
+            if resume_interrupted_turn or reconcile_only:
                 await _require_access(
                     user_id, session_id, LEVEL_OWNER, permission_store, conversation_store
                 )
+            if "expected_last_item_id" in body.data:
+                expected_last_item_id = body.data["expected_last_item_id"]
+                if (
+                    not (resume_interrupted_turn or reconcile_only)
+                    or not isinstance(expected_last_item_id, str)
+                    or not 1 <= len(expected_last_item_id) <= 128
+                ):
+                    raise OmnigentError(
+                        "Invalid retry session precondition", code=ErrorCode.INVALID_INPUT
+                    )
         # Tag the audit envelope end-event with the event kind so a message,
         # interrupt, approval, stop, … are distinguishable in the audit table.
         # Transient per-chunk echoes suppress the row entirely (they are the
@@ -1932,6 +2029,15 @@ def register_events_routes(
                 request, conv, body.data, user_id, conversation_store, permission_store
             )
         if body.type == _RETRY_SESSION_TYPE:
+            if body.data.get("reconcile_only"):
+                initializer = getattr(request.app.state, "runner_session_initializer", None)
+                outcome = "unknown"
+                if initializer is not None and expected_last_item_id is not None:
+                    client = await _get_runner_client(session_id, runner_router)
+                    outcome = await initializer.reconcile_continuation(
+                        conv, client, expected_last_item_id
+                    )
+                return {"queued": False, "recovery": "receipt", "recovery_turn": outcome}
             startup = getattr(request.app.state, "startup_inputs", None)
             result = await _retry_session_single_flight(
                 request=cast("Request", request),
@@ -1942,6 +2048,7 @@ def register_events_routes(
                 user_id=user_id,
                 permission_store=permission_store,
                 resume_interrupted_turn=resume_interrupted_turn,
+                expected_last_item_id=expected_last_item_id,
             )
             if startup is not None and await startup.retry(session_id):
                 if conv.host_id is not None:

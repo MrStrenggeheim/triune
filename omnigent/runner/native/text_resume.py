@@ -3,12 +3,22 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import os
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from omnigent.harnesses.resume_policy import has_context
+from omnigent.harnesses.replay_budget import (
+    ReplayBudgetExceeded,
+    _reference,
+    budget_history,
+    budget_text,
+)
 from omnigent.harnesses.resume_text import matches_history, render_history
+from omnigent.harnesses.terminal_history import prior_history as prior_history
+from omnigent.llms.context_window import get_model_context_window
 from omnigent.util.json_types import JsonObject
 
 if TYPE_CHECKING:
@@ -20,20 +30,76 @@ OPENCODE_HISTORY_HEADER = (
 )
 
 
-def prior_history(
-    items: list[JsonObject], *, external_id: str | None, fork: bool
-) -> list[JsonObject]:
-    """A first prompt can be committed before the new terminal starts."""
-    context = [item for item in items if has_context([item])]
-    if not external_id and not fork and len(context) == 1:
-        only = context[0]
-        if only.get("type") == "message" and only.get("role") == "user":
-            return []
-    return context
+def launch_arg_model(args: Sequence[str] | None) -> str | None:
+    """Read an explicit terminal model when it takes precedence over the spec."""
+    for index, arg in enumerate(args or ()):
+        if arg.startswith("--model="):
+            return arg.removeprefix("--model=")
+        if arg in ("--model", "-m") and args and index + 1 < len(args):
+            return args[index + 1]
+    return None
+
+
+def _target_window(model: str | None) -> int | None:
+    if model or "AP_CONTEXT_WINDOW_OVERRIDE" in os.environ:
+        return get_model_context_window(model or "")
+    return None
+
+
+def history_fits(items: list[JsonObject], model: str | None) -> bool:
+    """A native recording must be rebuilt if reusing it would exceed the window."""
+    window = _target_window(model)
+    try:
+        budget_history(items, context_window=window, protected_tail=len(items))
+    except ReplayBudgetExceeded:
+        return False
+    return True
+
+
+def render_import(
+    items: list[JsonObject],
+    *,
+    model: str | None,
+    user_label: str = "User",
+    prefix: str = "",
+    wrap: Callable[[str, str], str] | None = None,
+) -> str:
+    """Size the exact frame, returning just the body for bridges that wrap on delivery."""
+    window = _target_window(model)
+    suffix = ""
+    if wrap:
+        # Split only the bridge template, never a user-supplied string.
+        prefix, suffix = wrap("\0", "").split("\0")
+    try:
+        framed = render_history(
+            items, user_label=user_label, context_window=window, prefix=prefix, suffix=suffix
+        )
+        if not framed:
+            return ""
+        if wrap:
+            body = framed.removeprefix(prefix).removesuffix(suffix)
+            budget_text(wrap(body, ""), context_window=window)
+            return body
+        return budget_text(framed, context_window=window)
+    except ReplayBudgetExceeded:
+        # A tiny window may only fit the frame and a minimal omission marker.
+        boundaries = [
+            row for row in items if row.get("response_id") == "branch_reference_boundary"
+        ]
+        required = render_history(boundaries, user_label=user_label, context_window=window)
+        if required:
+            required += "\n\n"
+        body = required + f"[History omitted{_reference(items[0])}]"
+        try:
+            framed = budget_text(wrap(body, "") if wrap else prefix + body, context_window=window)
+        except ReplayBudgetExceeded:
+            body = required + "[History omitted]"
+            framed = budget_text(wrap(body, "") if wrap else prefix + body, context_window=window)
+        return body if wrap else framed
 
 
 async def verified_opencode(
-    client: OpenCodeClient, session_id: str, items: list[JsonObject]
+    client: OpenCodeClient, session_id: str, items: list[JsonObject], *, model: str | None = None
 ) -> bool:
     """Compare OpenCode's per-part records using the same shape as its forwarder."""
     from omnigent.harnesses.opencode_native.forwarder import (
@@ -90,7 +156,7 @@ async def verified_opencode(
             elif kind not in ("step-start", "step-finish", "reasoning", "patch"):
                 return False
     if matches_history(items, native):
-        return True
+        return await asyncio.to_thread(history_fits, native, model)
     # A previous noReply import represents several committed rows with one
     # user message. Check its complete text and every later native part.
     if not native or native[0].get("role") != "user":
@@ -104,10 +170,17 @@ async def verified_opencode(
         return False
     if native[1:] and not matches_history(mirrored[boundary:], native[1:]):
         return False
-    return seed == OPENCODE_HISTORY_HEADER + render_history(mirrored[:boundary])
+    if native[1:] and not await asyncio.to_thread(history_fits, native, model):
+        return False
+    expected = await asyncio.to_thread(
+        render_import, mirrored[:boundary], model=model, prefix=OPENCODE_HISTORY_HEADER
+    )
+    return seed == expected
 
 
-def verified_devin(db: Path | None, session_id: str, items: list[JsonObject]) -> bool:
+def verified_devin(
+    db: Path | None, session_id: str, items: list[JsonObject], *, model: str | None = None
+) -> bool:
     """Only an unambiguous single parent chain can prove Devin's active context."""
     from omnigent.harnesses.devin_native.subagents import load_message_nodes, transcript_items
 
@@ -124,4 +197,4 @@ def verified_devin(db: Path | None, session_id: str, items: list[JsonObject]) ->
         for kind, data in transcript_items(nodes, "devin-native-ui")
         if kind != "reasoning"
     ]
-    return matches_history(items, native)
+    return matches_history(items, native) and history_fits(native, model)

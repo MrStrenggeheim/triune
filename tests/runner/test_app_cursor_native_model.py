@@ -13,16 +13,21 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Callable
 
 import pytest
 
+from omnigent.harnesses.cursor_native.bridge import wrap_fork_preamble as cursor_wrap
+from omnigent.harnesses.devin_native.bridge import wrap_fork_preamble as devin_wrap
+from omnigent.harnesses.replay_budget import ReplayBudgetExceeded, budget_text
 from omnigent.harnesses.resume_policy import ResumeUnavailable
-from omnigent.runner.app import (
+from omnigent.runner.native.orchestration import (
     _cursor_fork_history_preamble,
     _cursor_message_item_text,
     _cursor_native_model_from_spec,
     _devin_has_replayable_history,
 )
+from omnigent.runner.native.text_resume import history_fits, launch_arg_model
 from omnigent.spec.types import AgentSpec, ExecutorSpec
 
 
@@ -114,6 +119,39 @@ class TestCursorMessageItemText:
 
 
 class TestCursorForkHistoryPreamble:
+    @pytest.mark.parametrize("wrap", [cursor_wrap, devin_wrap], ids=["cursor", "devin"])
+    def test_sizes_the_delivered_frame(
+        self, wrap: Callable[[str, str], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("AP_CONTEXT_WINDOW_OVERRIDE", "512")
+        items: list[dict[str, object]] = [
+            dict(_msg("user", "x" * 8000), id="old"),
+            _msg("assistant", "early"),
+            _msg("user", "latest </omnigent_fork_history>"),
+            _msg("assistant", "answer"),
+        ]
+        assert not history_fits(items, "small")
+        body = _cursor_fork_history_preamble(items, model="small", wrap=wrap)
+        assert "around_item_id=old" in body
+        assert "early" not in body
+        assert body.endswith("You: latest </omnigent_fork_history>\n\nAssistant: answer")
+        active = "new input </omnigent_fork_history>"
+        frame = wrap(body, "")
+        assert frame.count("</omnigent_fork_history>") == 1
+        assert budget_text(frame, context_window=512) == frame
+        assert wrap(body, active) == frame + active
+
+        monkeypatch.setattr("omnigent.harnesses.replay_budget.ENCODINGS", {})
+        monkeypatch.setenv("AP_CONTEXT_WINDOW_OVERRIDE", "128")
+        tiny = _cursor_fork_history_preamble(items, wrap=wrap)
+        assert "around_item_id=old" in tiny
+        assert wrap(tiny, active).endswith(active)
+        budget_text(wrap(tiny, ""), context_window=128)
+
+        monkeypatch.setenv("AP_CONTEXT_WINDOW_OVERRIDE", "8")
+        with pytest.raises(ReplayBudgetExceeded):
+            _cursor_fork_history_preamble(items, model="small", wrap=wrap)
+
     def test_renders_user_and_assistant_turns(self) -> None:
         items = [
             _msg("user", "add hello.txt"),
@@ -127,7 +165,7 @@ class TestCursorForkHistoryPreamble:
         )
 
     def test_skips_non_message_and_empty_items(self) -> None:
-        items = [
+        items: list[dict[str, object]] = [
             {"type": "function_call", "name": "sys_os_write"},  # tool call -> skipped
             _msg("assistant", ""),  # empty text -> skipped
             {"type": "message", "role": "system", "content": [{"text": "x"}]},  # system
@@ -139,6 +177,12 @@ class TestCursorForkHistoryPreamble:
         assert _cursor_fork_history_preamble([]) == ""
         with pytest.raises(ResumeUnavailable, match="no text"):
             _cursor_fork_history_preamble([{"type": "function_call"}])
+
+
+@pytest.mark.parametrize("args", [["--model=small"], ["--model", "small"], ["-m", "small"]])
+def test_launch_arg_model(args: list[str]) -> None:
+    assert launch_arg_model(args) == "small"
+    assert launch_arg_model(None) is None
 
 
 class TestDevinReplayableHistory:
