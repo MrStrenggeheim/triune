@@ -25,6 +25,7 @@ harness behaves exactly as before.
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 import tempfile
 
@@ -265,6 +266,29 @@ def meets_min_version(actual: str, required: str) -> bool:
     :returns: ``True`` iff *actual*'s release tuple is ``>=`` *required*'s.
     """
     return release_tuple(actual) >= release_tuple(required)
+
+
+def server_supports_mcp_registry(server_version: str) -> bool:
+    """Triune inherited registry support from Omnigent before resetting its version."""
+    python = compat_server_python()
+    if python is None or meets_min_server_version(server_version, "0.19.0"):
+        return True
+    tag = os.environ.get("COMPAT_RELEASE_TAG")
+    if tag:
+        return tag.startswith("triune-v")
+    # The full E2E matrix exports only the numeric version. Inspect the
+    # isolated server environment so the checkout cannot shadow the pin.
+    installed = subprocess.check_output(
+        [
+            python,
+            "-I",
+            "-c",
+            "from importlib.metadata import distributions; "
+            "print(any(d.name.lower() == 'triune' for d in distributions()))",
+        ],
+        text=True,
+    )
+    return installed.strip() == "True"
 
 
 def meets_min_server_version(server_version: str, required: str) -> bool:

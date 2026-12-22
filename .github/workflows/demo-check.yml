@@ -1,6 +1,6 @@
 name: PR Hygiene
 
-# Hourly issue-link and review-readiness sweep. Manual dispatch also runs the
+# On-demand issue-link and review-readiness sweep. Manual dispatch also runs the
 # demo check as recovery for missed live events and existing stale labels:
 #
 #   1. Demo check (manual only) -- reconcile the `needs-demo` label.
@@ -17,12 +17,9 @@ name: PR Hygiene
 # Two dispatch inputs exist for one-off runs: `scan_hours` widens the issue-link
 # window so PRs older than a day can be brought into the rule (hand-labeling them
 # instead would skip the nudge and start a clock nobody was warned about), and
-# `enforce: false` dry-runs the whole sweep into the step summary. Both are empty
-# on the schedule, so cron behaviour is unchanged.
+# `enforce: false` dry-runs the whole sweep into the step summary.
 
 on:
-  schedule:
-    - cron: "0 * * * *"
   workflow_dispatch:
     inputs:
       scan_hours:
@@ -90,8 +87,6 @@ jobs:
         if: always()
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3  # v9.0.0
         env:
-          # Inputs are empty on the cron schedule, so both fall back to the
-          # scheduled behaviour: enforcing, over the usual 24-hour window.
           ENFORCE: ${{ inputs.enforce || 'true' }}
           SCAN_HOURS: ${{ inputs.scan_hours }}
           CLOSE_ENFORCE: "false"

@@ -61,13 +61,13 @@ def _decode_url(url: str) -> dict[str, str]:
 
 
 def test_build_github_issue_url_base_structure() -> None:
-    """URL targets the omnigent-ai/omnigent issues/new endpoint.
+    """URL targets the Triune issue tracker.
 
     Failure: the URL would open the wrong repo or be unparseable,
     meaning users file issues in the wrong place.
     """
     url = _build_github_issue_url("sess_abc", "my-agent", "")
-    assert url.startswith("https://github.com/omnigent-ai/omnigent/issues/new")
+    assert url.startswith("https://github.com/MrStrenggeheim/triune/issues/new")
 
 
 def test_build_github_issue_url_title_and_labels() -> None:
@@ -240,18 +240,14 @@ async def test_report_command_includes_description_arg_in_url(
 async def test_report_command_includes_version_in_url(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Omnigent version is included in the issue body when available.
+    """Triune version is included in the issue body when available.
 
     Failure: the version field is blank, making it impossible to tell
     which release a report came from.
     """
     opened_urls: list[str] = []
     monkeypatch.setattr("webbrowser.open", lambda url: opened_urls.append(url) or True)
-    # Patch importlib.metadata.version to return a known string.
-    monkeypatch.setattr(
-        "importlib.metadata.version",
-        lambda pkg: "9.8.7" if pkg == "omnigent" else "0.0.0",
-    )
+    monkeypatch.setattr("omnigent.version.installed_version", lambda: "9.8.7")
 
     host = _Host()
     session = _Session()

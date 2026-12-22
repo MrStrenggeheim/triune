@@ -1,6 +1,6 @@
 # Cut the nightly prerelease build: a stamped, tagged snapshot of main.
 #
-# Every night (or on manual dispatch) this picks the newest commit on main
+# On manual dispatch in the upstream repository this picks the newest commit on main
 # with green CI, stamps the lockstep version to `X.Y.Z.devYYYYMMDD` (today's
 # UTC date appended to main's `X.Y.Z.dev0` line), commits that stamp DETACHED
 # on top of the base commit, tags it `vX.Y.Z.devYYYYMMDD`, and pushes ONLY the
@@ -26,11 +26,6 @@
 name: Nightly Release
 
 on:
-  schedule:
-    # 04:30 UTC: after the 00:00 UTC scheduled suites drain, well before the
-    # 07:00 UTC image rebuild (its concurrency is per-SHA, so a tag build
-    # racing it would cold-race the layer cache).
-    - cron: "30 4 * * *"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -212,7 +207,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version-file: ".python-version"
 

@@ -16,6 +16,23 @@ from tests._helpers import compat
 
 
 @pytest.mark.parametrize(
+    ("tag", "version", "expected"),
+    [
+        ("triune-v0.1.7", "0.1.7", True),
+        ("v0.1.7", "0.1.7", False),
+        ("v0.18.0", "0.18.0", False),
+        ("v0.19.0", "0.19.0", True),
+    ],
+)
+def test_pinned_server_registry_support(
+    monkeypatch: pytest.MonkeyPatch, tag: str, version: str, expected: bool
+) -> None:
+    monkeypatch.setenv(compat.COMPAT_SERVER_PYTHON_ENV, "/server-env/bin/python")
+    monkeypatch.setenv("COMPAT_RELEASE_TAG", tag)
+    assert compat.server_supports_mcp_registry(version) is expected
+
+
+@pytest.mark.parametrize(
     ("version", "expected"),
     [
         ("0.1.1", (0, 1, 1)),

@@ -14,8 +14,7 @@
 #                   `pip install omnigent` resolves to. Pre-releases never move it.
 #   :latest-rc      the highest version OVERALL, max(release, rc) — the newest
 #                   thing tagged, pre-release or not.
-#   :latest-nightly the most recent nightly main build (bleeding edge); moves
-#                   once a day when the scheduled build rebuilds main HEAD.
+#   :latest-nightly the most recent manual build of main.
 # Ordering for :latest / :latest-rc uses PEP 440 (1.2.3rc1 < 1.2.3), which
 # `sort -V` gets wrong, so the max is computed with .github/scripts/
 # oss-publish-images/maxver.py (Python `packaging`).
@@ -25,17 +24,9 @@
 name: Publish images (public)
 
 on:
-  # Release builds only — every v* tag push publishes the immutable version pin
-  # and moves the floating release tags. Per-commit main builds were retired in
-  # favour of the nightly rebuild below; PRs get a build-only check (docker-build.yml)
-  # so a broken image is caught before merge without a push.
+  # Upstream release tags publish images. PRs only build in docker-build.yml.
   push:
     tags: ['v*']
-  # Nightly rebuild of main HEAD (07:00 UTC): the build-and-push job publishes
-  # :sha-<short> + :latest-nightly. This is what keeps bleeding-edge ~1 day
-  # fresh now that main commits no longer each trigger a build.
-  schedule:
-    - cron: '0 7 * * *'
   workflow_dispatch:
     inputs:
       bump_latest:
@@ -63,8 +54,7 @@ jobs:
     permissions:
       contents: read
       packages: write # push the image to GHCR via GITHUB_TOKEN
-    # Gated to this repository; inert in forks and mirrors. Runs on tag pushes,
-    # the nightly schedule (rebuild of main HEAD), and bump_latest dispatches.
+    # Only upstream tag pushes and manual dispatches can publish images.
     # Skipped on reconcile_floating dispatches — that only drives the
     # reconcile-floating retag job.
     if: github.repository == 'omnigent-ai/omnigent' && !inputs.reconcile_floating
@@ -95,7 +85,7 @@ jobs:
           enable-cache: false
 
       - name: Log in to GHCR
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -136,7 +126,7 @@ jobs:
             MODAL_TAGS="${MODAL_TAGS},${MODAL_IMAGE}:$1"
           }
 
-          # The nightly rebuild of main moves :latest-nightly (bleeding edge).
+          # A manual rebuild of main moves :latest-nightly.
           if [ "${GH_REF}" = "refs/heads/main" ]; then
             add_tag "latest-nightly"
           fi
@@ -294,7 +284,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Log in to GHCR (read-only)
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -382,7 +372,7 @@ jobs:
           enable-cache: false
 
       - name: Log in to GHCR
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}

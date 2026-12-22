@@ -1,24 +1,6 @@
-# Build the `omnigent` release distributions (core wheel with the web
-# UI bundled in, plus the `omnigent-client` and `omnigent-ui-sdk` SDK
-# wheels it depends on), run the readiness gates, and publish all three to
-# (Test)PyPI via OIDC Trusted Publishing. The three version-lock together,
-# so every release publishes all three at the same version. Self-contained:
-# publishes straight from this repo on `ubuntu-latest` for clean public
-# PyPI/npm access (never a mirror/proxy).
-#
-# Release flow:
-#   1. Push a version tag (vX.Y.Z / vX.Y.ZrcN) -> build + gate + publish to
-#      TestPyPI automatically.
-#   2. Validate the TestPyPI release (install + smoke).
-#   3. Manually dispatch ON THE SAME TAG with destination=pypi -> publish
-#      the identical version to PyPI, behind the protected `pypi` env.
-#
-# One-time setup (per index, pypi.org AND test.pypi.org): Trusted Publishers
-# for all three project names pointing at omnigent-ai/omnigent +
-# release-omnigent.yml + the test-pypi/pypi environment (unclaimed names
-# reserved via a pending publisher); GitHub envs test-pypi (unprotected)
-# and pypi (required reviewer). Actions are SHA-pinned per repo convention.
-name: Release omnigent (PyPI)
+# Retained for compatibility with the upstream release process.
+# Only omnigent-ai/omnigent can run this job. Triune releases use a separate process.
+name: Triune · Legacy PyPI compatibility (upstream only)
 
 on:
   # PyPI publishing moved to the central secure-release repo; the tag-push
@@ -52,7 +34,7 @@ concurrency:
 
 jobs:
   build-and-publish:
-    # Gated to this repository; inert in forks and mirrors.
+    # Keep both the build and Trusted Publishing restricted to upstream.
     if: github.repository == 'omnigent-ai/omnigent'
     runs-on: ubuntu-latest
     # Bound a hung run under GitHub's 6-hour default (real work takes minutes).
@@ -176,7 +158,7 @@ jobs:
       - name: Publish to TestPyPI
         # Tag pushes + explicit test-pypi dispatches; PR runs never publish.
         if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.destination == 'test-pypi')
-        uses: pypa/gh-action-pypi-publish@cef221092ed1bacb1cc03d23a2d87d1d172e277b # v1.14.0
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           repository-url: https://test.pypi.org/legacy/
           # Let a re-run skip already-landed files after a partial publish;
@@ -187,5 +169,5 @@ jobs:
         # Real PyPI only via deliberate dispatch with destination=pypi,
         # behind the protected `pypi` environment.
         if: github.event_name == 'workflow_dispatch' && inputs.destination == 'pypi'
-        uses: pypa/gh-action-pypi-publish@cef221092ed1bacb1cc03d23a2d87d1d172e277b # v1.14.0
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         # default repository-url is pypi.org

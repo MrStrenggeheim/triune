@@ -412,9 +412,29 @@ accepted. If your `user.name` and `user.email` git configs are set, `git
 commit -s` adds the sign-off automatically. The DCO check on every pull
 request enforces this, so unsigned commits will block merging.
 
+## Branches and releases
+
+The default branch, `main`, tracks the published production release.
+Use `dev` to integrate changes for the next release.
+
+1. Branch from `dev` with a short-lived, descriptive name such as `fix/session-refresh`.
+   Open the pull request against `dev` and merge after review and checks.
+2. Keep one local preview (`current`) and one production installation.
+   Refresh `current` from the integrated `dev` revision and verify the affected workflows there.
+   Record the exact revision and build used for verification.
+3. Before replacing production, preserve the previous build and any state needed to restore it.
+   Verify the rollback copy by restoring it in isolation and checking startup and the recorded version.
+4. Promote the verified candidate to production and check its version and core workflows.
+   If verification fails, restore the verified rollback copy and check production again.
+5. After [authorized publication](docs/custom-fork.md#publish-an-activated-build), advance `main` to the published revision.
+   Verify that `main`, the release tag and production identify the same revision.
+
+Before removing a temporary branch or worktree, check that its work is integrated or preserved in a verified copy, including any uncommitted files.
+Keep a verified rollback copy through cleanup and replace it only after verifying its successor.
+
 ## Pull requests
 
-- Branch from `main`, keep changes focused, and include tests or docs when relevant.
+- Target `dev`, keep changes focused, and include tests or docs when relevant.
 - Sign off your commits with `git commit -s` (see
   [Developer Certificate of Origin](#developer-certificate-of-origin) above).
 - **Reference an issue** (see below).

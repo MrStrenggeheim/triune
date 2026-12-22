@@ -17,6 +17,7 @@ from omnigent_ui_sdk import TerminalHost
 
 import omnigent.host.identity as identity
 from omnigent import session_host
+from omnigent.cli_auth import OMNIGENT_SLICE_KEY_HEADER
 from omnigent.repl._repl import _SessionsChatReplAdapter
 from omnigent.session_host import route_session_request
 
@@ -298,7 +299,7 @@ async def test_new_session_does_not_inherit_previous_launch_routing(
     def handler(request: httpx.Request) -> httpx.Response:
         method, path, host, body = next(responses)
         assert (request.method, request.url.path) == (method, path)
-        assert request.headers.get("X-Databricks-Omnigent-Slice-Key") == host
+        assert request.headers.get(OMNIGENT_SLICE_KEY_HEADER) == host
         if method == "POST":
             created.append(json.loads(request.content))
         if method == "PATCH":

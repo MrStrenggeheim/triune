@@ -90,7 +90,7 @@ _CRASH_MARKERS = (
 _POST_PROBE_MARKERS = (
     "Connecting",
     "Launching your agent",
-    "Omnigent session:",
+    "Triune session:",
     "No provider credentials",
 )
 

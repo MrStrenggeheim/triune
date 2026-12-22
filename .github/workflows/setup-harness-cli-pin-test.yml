@@ -50,5 +50,6 @@ jobs:
           fi
 
           pin="$unique_pins"
-          git fetch --no-tags --depth=1 origin "$pin"
+          # Callers use the upstream action, whose commit may be absent from Triune.
+          git fetch --no-tags --depth=1 https://github.com/omnigent-ai/omnigent.git "$pin"
           git diff --exit-code "$pin" HEAD -- .github/actions/setup-harness-cli

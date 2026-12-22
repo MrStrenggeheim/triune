@@ -56,7 +56,7 @@ runs:
         } >> "$GITHUB_ENV"
 
     - name: Set up Python
-      uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version-file: ".python-version"
 
@@ -107,18 +107,19 @@ runs:
         SERVER_VERSION_INPUT: ${{ inputs.server_version }}
       run: |
         tag="$SERVER_VERSION_INPUT"
-        if ! [[ "$tag" =~ ^v?[0-9]+\.[0-9]+(\.[0-9]+)?([a-z0-9.]*)?$ ]]; then
+        if ! [[ "$tag" =~ ^(triune-v|v)?([0-9]+\.[0-9]+(\.[0-9]+)?((a|b|rc|\.dev)[0-9]+)?)$ ]]; then
           echo "Invalid server_version: '$tag'" >&2; exit 1
         fi
         src="$RUNNER_TEMP/server-src"
         venv="$RUNNER_TEMP/server-env"
-        git worktree add --detach "$src" "$tag"
+        version="${BASH_REMATCH[2]}"
+        git worktree add --detach "$src" "refs/tags/$tag"
         uv venv --python 3.12 "$venv"
         uv pip install --python "$venv/bin/python" \
           -e "$src" -e "$src/sdks/python-client" -e "$src/sdks/ui"
         "$venv/bin/omnigent" --version
         echo "OMNIGENT_COMPAT_SERVER_PYTHON=$venv/bin/python" >> "$GITHUB_ENV"
-        echo "OMNIGENT_COMPAT_SERVER_VERSION=${tag#v}" >> "$GITHUB_ENV"
+        echo "OMNIGENT_COMPAT_SERVER_VERSION=$version" >> "$GITHUB_ENV"
 
     - name: Build pinned old runner (backwards-compat only)
       # Config 2: redirect the runner subprocess to the pinned old build via
@@ -130,18 +131,19 @@ runs:
         RUNNER_VERSION_INPUT: ${{ inputs.runner_version }}
       run: |
         tag="$RUNNER_VERSION_INPUT"
-        if ! [[ "$tag" =~ ^v?[0-9]+\.[0-9]+(\.[0-9]+)?([a-z0-9.]*)?$ ]]; then
+        if ! [[ "$tag" =~ ^(triune-v|v)?([0-9]+\.[0-9]+(\.[0-9]+)?((a|b|rc|\.dev)[0-9]+)?)$ ]]; then
           echo "Invalid runner_version: '$tag'" >&2; exit 1
         fi
         src="$RUNNER_TEMP/runner-src"
         venv="$RUNNER_TEMP/runner-env"
-        git worktree add --detach "$src" "$tag"
+        version="${BASH_REMATCH[2]}"
+        git worktree add --detach "$src" "refs/tags/$tag"
         uv venv --python 3.12 "$venv"
         uv pip install --python "$venv/bin/python" \
           -e "$src" -e "$src/sdks/python-client" -e "$src/sdks/ui"
         "$venv/bin/omnigent" --version
         echo "OMNIGENT_COMPAT_RUNNER_PYTHON=$venv/bin/python" >> "$GITHUB_ENV"
-        echo "OMNIGENT_COMPAT_RUNNER_VERSION=${tag#v}" >> "$GITHUB_ENV"
+        echo "OMNIGENT_COMPAT_RUNNER_VERSION=$version" >> "$GITHUB_ENV"
 
     - name: Run integration tests
       shell: bash

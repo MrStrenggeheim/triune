@@ -93,7 +93,8 @@ permissions: {}
 jobs:
   notify:
     if: >-
-      github.event_name != 'push'
+      github.repository == 'omnigent-ai/omnigent'
+      && github.event_name != 'push'
       && github.event.action != 'closed'
       && contains(github.event.pull_request.labels.*.name, 'ui-preview')
       && github.event.pull_request.draft == false
@@ -131,12 +132,12 @@ jobs:
 
   build:
     if: >-
-      github.event_name == 'push'
-      || (
+      github.repository == 'omnigent-ai/omnigent' &&
+      (github.event_name == 'push' || (
         github.event.action != 'closed'
         && contains(github.event.pull_request.labels.*.name, 'ui-preview')
         && github.event.pull_request.draft == false
-      )
+      ))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -149,7 +150,7 @@ jobs:
       - name: Install uv (attempt 1/3)
         id: install-uv-1
         continue-on-error: true
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: ${{ env.CI_UV_VERSION }}
           enable-cache: false
@@ -163,7 +164,7 @@ jobs:
         id: install-uv-2
         if: steps.install-uv-1.outcome == 'failure'
         continue-on-error: true
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: ${{ env.CI_UV_VERSION }}
           enable-cache: false
@@ -175,7 +176,7 @@ jobs:
 
       - name: Install uv (attempt 3/3)
         if: steps.install-uv-2.outcome == 'failure'
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: ${{ env.CI_UV_VERSION }}
           enable-cache: false
@@ -199,7 +200,7 @@ jobs:
           # contributor cannot self-label), and we build a pinned head SHA.
           allow-unsafe-pr-checkout: true
 
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version-file: ".python-version"
       - uses: ./.github/actions/setup-pnpm
@@ -292,6 +293,7 @@ jobs:
           if-no-files-found: error
 
   deploy:
+    if: github.repository == 'omnigent-ai/omnigent'
     needs: build
     # Gate the secret-bearing deploy behind a protected Environment for
     # UNTRUSTED fork PRs only: a labelled outside-contributor fork PR that gets a
@@ -576,11 +578,11 @@ jobs:
     # and workspace files forever. Run on every close; the delete step is a cheap
     # no-op (one existence check) for PRs that never had a preview.
     if: >-
-      github.event_name == 'workflow_dispatch'
-      || (
+      github.repository == 'omnigent-ai/omnigent' &&
+      (github.event_name == 'workflow_dispatch' || (
         github.event_name != 'push'
         && github.event.action == 'closed'
-      )
+      ))
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write

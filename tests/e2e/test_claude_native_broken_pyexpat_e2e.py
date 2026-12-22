@@ -56,7 +56,7 @@ sys.meta_path.insert(0, _BrokenPyexpatFinder())
 """
 
 # Almost certainly closed, so the connect step fails fast with its actionable
-# "Could not reach the omnigent server" error rather than hanging.
+# "Could not reach the Triune server" error rather than hanging.
 _UNREACHABLE_SERVER = "http://127.0.0.1:59999"
 
 
@@ -100,7 +100,7 @@ def test_claude_startup_survives_broken_pyexpat(tmp_path: Path) -> None:
         "(auth-token-path lookup dragged in prompt_toolkit) instead of "
         f"reaching its connect step.\n\n{combined}"
     )
-    assert "Could not reach the omnigent server" in combined, (
+    assert "Could not reach the Triune server" in combined, (
         "`omnigent claude` did not reach its connect step under a broken "
         f"pyexpat.\n\nexit={result.returncode}\n{combined}"
     )

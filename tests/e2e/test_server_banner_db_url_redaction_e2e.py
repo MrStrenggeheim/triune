@@ -231,7 +231,7 @@ def test_server_startup_banner_does_not_print_db_password(tmp_path: Path) -> Non
             deadline = time.monotonic() + _BANNER_TIMEOUT_S
             while time.monotonic() < deadline:
                 output = log_path.read_text(errors="replace")
-                if "Starting omnigent server" in output:
+                if "Starting Triune server" in output:
                     break
                 if proc.poll() is not None:
                     pytest.fail(
@@ -259,7 +259,7 @@ def test_server_startup_banner_does_not_print_db_password(tmp_path: Path) -> Non
         # Guard against a vacuous pass: the banner and its database line must
         # actually have been printed for the redaction assertion to mean
         # anything.
-        assert "Starting omnigent server" in output
+        assert "Starting Triune server" in output
         assert "database:" in output, f"banner has no database line:\n{output[-4000:]}"
 
         # The actual bug: the raw password appears verbatim in stdout — the

@@ -1,7 +1,7 @@
 """Offline policy checks for ``.github/dependabot.yml``.
 
 A YAML syntax check cannot tell whether the config keeps the promises its
-header makes: individual PRs except for cross-pinned MLflow packages, every
+header makes: capped version groups, separate MLflow security updates, every
 lockfile declared once at its root, and every declared path actually present.
 Dependabot only validates the file after it is on ``main``, so these assertions
 are the pre-merge gate.
@@ -91,24 +91,37 @@ def test_lockfiles_are_declared_at_their_workspace_roots(entries: list[dict[str,
     assert uv_dirs == ["/"]
 
 
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-78fed21f47a7df"
-)
-def test_only_cross_pinned_mlflow_packages_are_grouped(entries: list[dict[str, Any]]) -> None:
-    for entry in entries:
-        groups = entry.get("groups") or {}
-        if entry["package-ecosystem"] != "uv":
-            assert not groups, f"{entry['package-ecosystem']}: updates must have individual PRs"
-            continue
-        assert len(groups) == 2
-        assert {group.get("applies-to", "version-updates") for group in groups.values()} == {
-            "version-updates",
-            "security-updates",
-        }
-        for group in groups.values():
-            assert set(group["patterns"]) == {"mlflow", "mlflow-skinny", "mlflow-tracing"}
-            assert not group.get("exclude-patterns")
-            assert not group.get("update-types"), "MLflow must also resolve together for majors"
+def test_version_groups_and_security_policy(entries: list[dict[str, Any]]) -> None:
+    limits = {
+        "uv": 2,
+        "npm": 1,
+        "github-actions": 1,
+        "cargo": 1,
+        "gradle": 1,
+        "bundler": 1,
+        "docker": 1,
+        "pre-commit": 1,
+    }
+    active = [entry for entry in entries if _version_updates_on(entry)]
+    assert sorted(entry["package-ecosystem"] for entry in active) == sorted(limits)
+    multi_directory = {
+        "github-actions": {"/", "/.github/actions/*"},
+        "cargo": {"/dev/omnidev", "/tests/codex_parity/sidecar"},
+        "docker": {"/deploy/docker", "/deploy/cloudflare", "/deploy/hf-spaces"},
+    }
+    mlflow = ["mlflow", "mlflow-skinny", "mlflow-tracing"]
+    for entry in active:
+        ecosystem = entry["package-ecosystem"]
+        assert entry["open-pull-requests-limit"] == limits[ecosystem], ecosystem
+        if ecosystem in multi_directory:
+            assert set(entry["directories"]) == multi_directory[ecosystem]
+        expected = {}
+        if ecosystem == "uv":
+            expected["mlflow"] = {"applies-to": "version-updates", "patterns": mlflow}
+            expected["mlflow-security"] = {"applies-to": "security-updates", "patterns": mlflow}
+        expected[f"{ecosystem}-versions"] = {"applies-to": "version-updates", "patterns": ["*"]}
+        # Dependabot uses the first matching group, so MLflow must precede the wildcard.
+        assert list(entry["groups"].items()) == list(expected.items()), ecosystem
 
 
 @pytest.mark.skipif(
@@ -116,10 +129,11 @@ def test_only_cross_pinned_mlflow_packages_are_grouped(entries: list[dict[str, A
 )
 def test_disabled_entries_ignore_everything(entries: list[dict[str, Any]]) -> None:
     """An entry kept only to silence the security toggle must not bump anything."""
-    for entry in entries:
-        if _version_updates_on(entry):
-            continue
-        assert {"dependency-name": "*"} in (entry.get("ignore") or []), entry
+    (pins,) = [entry for entry in entries if not _version_updates_on(entry)]
+    assert pins["package-ecosystem"] == "npm"
+    assert pins["open-pull-requests-limit"] == 0
+    assert not pins.get("groups")
+    assert {"dependency-name": "*"} in pins["ignore"]
 
 
 @pytest.mark.skipif(

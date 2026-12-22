@@ -262,10 +262,14 @@ def test_rotated_codex_session_relaunches_into_its_bridge_directory(
         resumed = _wait(lambda: read_bridge_state(bridge_dir), "recreated labelled bridge state")
         assert resumed.session_id == rotated_id
         assert resumed.thread_id == rotated.thread_id
-        wrong_dir = state_root / hashlib.sha256(rotated_id.encode()).hexdigest()[:32]
-        assert not wrong_dir.exists(), (
-            "Relaunch created state where the rotated executor never reads"
-        )
+        # Launch metadata belongs to the new session, but the bridge must
+        # remain exclusively under the original label, even on a cold start.
+        rotated_dir = state_root / hashlib.sha256(rotated_id.encode()).hexdigest()[:32]
+        assert {path.name for path in rotated_dir.iterdir()} == {"launch.json"}
+        assert json.loads((rotated_dir / "launch.json").read_text()) == {
+            "conversation_id": rotated_id,
+            "working_directory": str(stack.workspace.resolve()),
+        }
         round_trip(rotated_id, "terminal", terminal)
         (tmp_path / "after-reconnect.txt").write_text(_tmux(terminal, "capture-pane", "-p"))
         (tmp_path / "model-requests.json").write_text(

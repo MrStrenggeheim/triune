@@ -238,8 +238,8 @@ def test_version_omnigent_matches_version(
     )
     version_text = baseline.stdout.strip()
     assert version_text, "omnigent version printed no stdout"
-    assert version_text.startswith("omnigent "), f"unexpected version output: {baseline.stdout!r}"
-    after_prefix = version_text[len("omnigent ") :]
+    assert version_text.startswith("Triune "), f"unexpected version output: {baseline.stdout!r}"
+    after_prefix = version_text.removeprefix("Triune ")
     assert after_prefix and after_prefix[0].isdigit(), (
         f"unexpected version output: {baseline.stdout!r}"
     )

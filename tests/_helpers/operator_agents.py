@@ -62,16 +62,16 @@ def post_operator_session(
     if agent_id is None:
         raise ValueError("operator fixture must name its agent")
     response = post(url, json={**dict(metadata or {}), "agent_id": agent_id}, **request_options)
-    # Multipart creates expose session_id; JSON creates expose id.
-    if response.is_success:
-        payload = response.json()
-        payload["session_id"] = payload["id"]
-        response = httpx.Response(
-            response.status_code,
-            json=payload,
-            headers={
-                key: value for key, value in response.headers.items() if key != "content-length"
-            },
-            request=response.request,
-        )
-    return response
+    return _with_session_id(response) if response.is_success else response
+
+
+def _with_session_id(response: httpx.Response) -> httpx.Response:
+    """Expose the multipart session_id alias on a decoded JSON create response."""
+    payload = response.json()
+    payload["session_id"] = payload["id"]
+    headers = response.headers.copy()
+    headers.pop("content-length", None)
+    headers.pop("content-encoding", None)
+    return httpx.Response(
+        response.status_code, json=payload, headers=headers, request=response.request
+    )

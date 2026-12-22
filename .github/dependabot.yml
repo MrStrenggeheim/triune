@@ -1,6 +1,5 @@
-# Dependabot opens individual version and security update PRs by default.
-# Keep only cross-pinned MLflow packages together so they can resolve in lockstep.
-# Weekly version updates retain the seven-day cooldown and existing PR limits.
+# Group weekly version updates by ecosystem. Keep cross-pinned MLflow
+# packages in their own group and leave security update routing unchanged.
 #
 # Layout invariants (tests/scripts/test_dependabot_config.py checks them):
 #   - Declare each lockfile once, at its workspace root, so manifests and locks
@@ -20,7 +19,7 @@ updates:
     schedule:
       interval: weekly
       day: monday
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 2
     cooldown:
       default-days: 7
     labels:
@@ -35,6 +34,9 @@ updates:
       mlflow-security:
         applies-to: security-updates
         patterns: ["mlflow", "mlflow-skinny", "mlflow-tracing"]
+      uv-versions:
+        applies-to: version-updates
+        patterns: ["*"]
 
   # ── JavaScript: the pnpm workspace (web, electron, vscode, cloudflare,
   #    web-extension SDK, CI deps, example extension) ────────────────────
@@ -43,7 +45,7 @@ updates:
     schedule:
       interval: weekly
       day: monday
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 1
     cooldown:
       default-days: 7
     labels:
@@ -60,6 +62,10 @@ updates:
       # the worker from it, and pdf.js rejects a mismatched worker. Bump it only
       # together with react-pdf.
       - dependency-name: "pdfjs-dist"
+    groups:
+      npm-versions:
+        applies-to: version-updates
+        patterns: ["*"]
 
   # ── Pinned harness CLIs installed by CI: intentional exact pins, never bump.
   #    Declared so the security toggle does not file ungrouped PRs for them.
@@ -81,7 +87,7 @@ updates:
     schedule:
       interval: weekly
       day: monday
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 1
     cooldown:
       default-days: 7
     labels:
@@ -89,6 +95,10 @@ updates:
       - github_actions
     commit-message:
       prefix: "chore(deps)"
+    groups:
+      github-actions-versions:
+        applies-to: version-updates
+        patterns: ["*"]
 
   # ── Rust: the omnidev tool and the codex-parity test sidecar ─────────────
   - package-ecosystem: cargo
@@ -98,7 +108,7 @@ updates:
     schedule:
       interval: weekly
       day: monday
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 1
     cooldown:
       default-days: 7
     labels:
@@ -106,6 +116,10 @@ updates:
       - rust
     commit-message:
       prefix: "chore(deps)"
+    groups:
+      cargo-versions:
+        applies-to: version-updates
+        patterns: ["*"]
 
   # ── Android app (Gradle, version catalog) ────────────────────────────────
   - package-ecosystem: gradle
@@ -113,13 +127,17 @@ updates:
     schedule:
       interval: weekly
       day: monday
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 1
     cooldown:
       default-days: 7
     labels:
       - dependencies
     commit-message:
       prefix: "chore(deps)"
+    groups:
+      gradle-versions:
+        applies-to: version-updates
+        patterns: ["*"]
 
   # ── iOS app tooling (Bundler) ────────────────────────────────────────────
   - package-ecosystem: bundler
@@ -127,13 +145,17 @@ updates:
     schedule:
       interval: weekly
       day: monday
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 1
     cooldown:
       default-days: 7
     labels:
       - dependencies
     commit-message:
       prefix: "chore(deps)"
+    groups:
+      bundler-versions:
+        applies-to: version-updates
+        patterns: ["*"]
 
   # ── Container base images (deploy/*/Dockerfile*) ─────────────────────────
   - package-ecosystem: docker
@@ -144,13 +166,17 @@ updates:
     schedule:
       interval: weekly
       day: monday
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 1
     cooldown:
       default-days: 7
     labels:
       - dependencies
     commit-message:
       prefix: "chore(deps)"
+    groups:
+      docker-versions:
+        applies-to: version-updates
+        patterns: ["*"]
 
   # ── pre-commit hook revisions ────────────────────────────────────────────
   - package-ecosystem: pre-commit
@@ -158,10 +184,15 @@ updates:
     schedule:
       interval: weekly
       day: monday
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 1
     cooldown:
       default-days: 7
     labels:
       - dependencies
     commit-message:
       prefix: "chore(deps)"
+
+    groups:
+      pre-commit-versions:
+        applies-to: version-updates
+        patterns: ["*"]

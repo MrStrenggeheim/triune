@@ -9,12 +9,10 @@
 # gates the work. When the lockfiles already satisfy the manifests the job exits
 # clean and opens no PR — even if newer in-range versions exist upstream — so
 # routine transitive drift never becomes a churn PR. Only a real manifest/lock
-# desync triggers regeneration and a PR. Runs every 12h (and on manual dispatch).
+# desync triggers regeneration and a PR. Runs on manual dispatch.
 name: OSS regenerate lockfiles + smoke
 
 on:
-  schedule:
-    - cron: "0 */12 * * *"  # every 12 hours (00:00 / 12:00 UTC)
   workflow_dispatch: {}
 
 permissions:
