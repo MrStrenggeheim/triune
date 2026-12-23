@@ -85,7 +85,9 @@ pass-through arguments. The native entry points and prerequisites are listed in
 native terminal controls, and fork dialog have separate selection paths; see
 [Composer](./composer.md).
 Open **Settings → Harnesses**, select a machine and open a Claude or Codex card to see general settings and read-only startup configuration directly.
-Under **Customize**, open **Skills**, **Plugins** or **Connectors** for the selected machine’s skills, plugins or MCP servers.
+Under **Customize**, **Skills** and **Plugins** show [all available inventories](./native-harnesses.md) grouped by machine and harness.
+Use **Filters** to narrow either list.
+**Connectors** shows MCP servers for the selected machine.
 The former `?tab=skills`, `?tab=plugins` and `?tab=mcps` links should preserve the machine and harness when redirecting.
 Confirm that viewing inventory leaves existing permissions unchanged.
 On a phone, open each page from a direct link and check the requested controls appear above the fold.

@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { HarnessAccount, HarnessAccountHarness } from "@/hooks/useHarnessAccounts";
+import type { HarnessAccount } from "@/hooks/useHarnessAccounts";
 import type { HarnessIdentity } from "@/hooks/useHarnessIdentities";
 import type { Host } from "@/hooks/useHosts";
 import { harnessAccountStorageKey } from "@/lib/harnessAccountBinding";
@@ -64,10 +64,14 @@ const HOST: Host = {
   owner: "local",
   status: "online",
   harness_accounts: true,
+  configured_harnesses: { "codex-native": true },
 };
+const LAPTOP = { ...HOST, host_id: "laptop", name: "Laptop" };
 const ACCOUNT = { id: "0123456789abcdef0123456789abcdef", name: "Fixture account" };
 const PATH = "/v1/hosts/fixture%2Fhost/harnesses/codex-native/accounts";
+const OTHER_PATH = "/v1/hosts/laptop/harnesses/claude-native/accounts";
 let accounts: HarnessAccount[];
+let laptopAccounts: HarnessAccount[];
 let refuseRemoval: boolean;
 let failLink: boolean;
 let identities: HarnessIdentity[];
@@ -80,19 +84,47 @@ const subscription: HarnessIdentity = {
   profiles: [{ host_id: HOST.host_id, account_id: ACCOUNT.id }],
 };
 
-function renderAccounts(host: Host | null = HOST, harness: HarnessAccountHarness = "codex-native") {
-  machines = host ? [host] : [];
+function renderAccounts(...hosts: Host[]) {
+  machines = hosts;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[`/settings/accounts?harness=${harness}`]}>
+      <MemoryRouter initialEntries={["/settings/accounts"]}>
         <SettingsAccountsSection />
       </MemoryRouter>
     </QueryClientProvider>,
   );
 }
 
+type User = ReturnType<typeof userEvent.setup>;
+
+async function accountRow(name: string | RegExp) {
+  const toggle = await screen.findByRole("button", { name, expanded: false });
+  return within(toggle.closest("li")!);
+}
+
+async function action(user: User, label: string, name: string | RegExp) {
+  await user.click(await screen.findByRole("button", { name: `Actions for ${label}` }));
+  await user.click(await screen.findByRole("menuitem", { name }));
+}
+
+async function addAccount(user: User, harness = "Codex", machine?: string) {
+  const add = await screen.findByRole("button", { name: "Add account" });
+  await waitFor(() => expect(add).toBeEnabled());
+  await user.click(add);
+  const dialog = within(screen.getByRole("dialog", { name: "Add account" }));
+  await user.click(dialog.getByRole("button", { name: harness }));
+  if (machine) await user.click(dialog.getByRole("button", { name: machine }));
+  return within(await screen.findByRole("dialog", { name: "Add account" }));
+}
+
+async function linkWork(user: User) {
+  const row = await accountRow("Work");
+  await user.click(row.getByRole("button", { name: "Fixture machine · Not linked · Link" }));
+}
+
 beforeEach(() => {
+  laptopAccounts = [];
   accounts = [];
   refuseRemoval = false;
   identities = [];
@@ -108,32 +140,53 @@ beforeEach(() => {
           {
             ...subscription,
             name: body.name,
+            harness: body.harness,
             profiles: [{ host_id: body.host_id, account_id: body.account_id }],
           },
         ];
       } else if (options?.method === "POST") {
         if (failLink) return Response.json({ detail: "Try again" }, { status: 503 });
-        identities = identities.map((item) => ({ ...item, profiles: [...item.profiles, body] }));
+        identities = identities.map((item) =>
+          path === `${identityPath}/${item.id}/profiles`
+            ? { ...item, profiles: [...item.profiles, body] }
+            : item,
+        );
       } else if (options?.method === "PATCH") {
-        identities = identities.map((item) => ({ ...item, ...body }));
+        identities = identities.map((item) =>
+          path === `${identityPath}/${item.id}` ? { ...item, ...body } : item,
+        );
       } else if (options?.method === "DELETE") {
         identities = identities
           .map((item) => ({
             ...item,
-            profiles: item.profiles.filter((profile) => profile.host_id !== HOST.host_id),
+            profiles: item.profiles.filter(
+              (profile) =>
+                path !==
+                `${identityPath}/${item.id}/profiles/${encodeURIComponent(profile.host_id)}`,
+            ),
           }))
           .filter((item) => item.profiles.length);
       }
       return Response.json({ identities });
     }
+    if (!options?.method) {
+      if (path === PATH) return Response.json({ accounts });
+      if (path === OTHER_PATH) return Response.json({ accounts: laptopAccounts });
+      if (
+        path === "/v1/hosts/fixture%2Fhost/harnesses/claude-native/accounts" ||
+        path === "/v1/hosts/laptop/harnesses/codex-native/accounts"
+      )
+        return Response.json({ accounts: [] });
+    }
     if (path === `${PATH}/${ACCOUNT.id}/check`) {
       accounts = accounts.map((account) => ({ ...account, signed_in: true }));
       return Response.json({ signed_in: true });
     }
-    if (path === PATH && options?.method === "POST") {
+    if ((path === PATH || path === OTHER_PATH) && options?.method === "POST") {
       const { name } = JSON.parse(String(options.body)) as { name: string };
       const saved = { ...ACCOUNT, name };
-      accounts = [saved];
+      if (path === PATH) accounts = [saved];
+      else laptopAccounts = [saved];
       return Response.json(saved, { status: 201 });
     }
     if (path === `${PATH}/${ACCOUNT.id}` && options?.method === "DELETE") {
@@ -141,7 +194,6 @@ beforeEach(() => {
       accounts = [];
       return new Response(null, { status: 204 });
     }
-    if (path === PATH) return Response.json({ accounts });
     throw new Error(`Unexpected request: ${String(path)}`);
   });
 });
@@ -153,16 +205,14 @@ afterEach(() => {
 
 it("creates a named profile on this machine, opens its login, and confirms removal", async () => {
   const user = userEvent.setup();
-  renderAccounts();
-  const machineRow = (await screen.findByText("Codex Personal", { exact: true })).closest("li")!;
+  renderAccounts(HOST);
+  const machineRow = await accountRow("Codex Personal");
   expect(
-    within(machineRow).getByRole("button", { name: "Preferred for new chats: Codex Personal" }),
-  ).toHaveAttribute("aria-pressed", "true");
-
-  await user.click(screen.getByRole("button", { name: "Add account" }));
-  const add = screen.getByRole("dialog", { name: "Add account" });
-  await user.type(within(add).getByRole("textbox", { name: "Name" }), ACCOUNT.name);
-  await user.click(within(add).getByRole("button", { name: "Add account" }));
+    machineRow.getByRole("button", { name: "Preferred for new chats: Codex Personal" }),
+  ).toHaveAttribute("aria-pressed", "false");
+  const add = await addAccount(user);
+  await user.type(add.getByRole("textbox", { name: "Name" }), ACCOUNT.name);
+  await user.click(add.getByRole("button", { name: "Add account" }));
   expect(await screen.findByRole("dialog", { name: `Sign in to ${ACCOUNT.name}` })).toBeVisible();
   expect(fetch).toHaveBeenCalledWith(PATH, {
     method: "POST",
@@ -181,33 +231,36 @@ it("creates a named profile on this machine, opens its login, and confirms remov
   await user.click(screen.getByRole("button", { name: "Interrupt sign-in" }));
   await user.click(screen.getByRole("button", { name: "Close sign-in" }));
 
-  const signIn = await screen.findByRole("button", { name: `Sign in to ${ACCOUNT.name}` });
+  const row = await accountRow(ACCOUNT.name);
+  const signIn = row.getByRole("button", { name: "Fixture machine · Sign-in unknown · Sign in" });
   await user.click(signIn);
   await user.click(screen.getByRole("button", { name: "Finish sign-in" }));
   await waitFor(() => expect(signIn).toHaveFocus());
 
-  expect(await screen.findByText("Signed in")).toBeVisible();
+  expect(
+    await row.findByRole("button", { name: "Fixture machine · Signed in · Details" }),
+  ).toBeVisible();
   expect(fetch).toHaveBeenCalledWith(`${PATH}/${ACCOUNT.id}/check`, { method: "POST" });
-  expect(screen.queryByRole("button", { name: `Remove ${ACCOUNT.name}` })).toBeNull();
-  await user.click(screen.getByRole("button", { name: `Unlink ${ACCOUNT.name}` }));
+  await user.click(row.getByRole("button", { name: `Actions for ${ACCOUNT.name}` }));
+  expect(screen.queryByRole("menuitem", { name: /Remove/ })).toBeNull();
+  await user.click(screen.getByRole("menuitem", { name: "Unlink from Fixture machine" }));
   expect(screen.getByRole("alertdialog")).toHaveAccessibleDescription(
     /Keep the profile.*last machine/,
   );
   await user.click(screen.getByRole("button", { name: "Unlink profile" }));
-  expect(await screen.findByText(/Local only/)).toBeVisible();
+  await waitFor(() => expect(identities).toEqual([]));
   expect(accounts).toHaveLength(1);
-  const remove = screen.getByRole("button", { name: `Remove ${ACCOUNT.name}` });
-  await user.click(remove);
+  await action(user, ACCOUNT.name, "Remove");
   const confirm = screen.getByRole("alertdialog", { name: `Remove ${ACCOUNT.name}?` });
   expect(confirm).toHaveAccessibleDescription(
     "Delete this local profile and its saved sign-in on Fixture machine only. Other machines are unaffected.",
   );
   await user.click(within(confirm).getByRole("button", { name: "Cancel" }));
-  expect(remove).toBeInTheDocument();
+  expect(screen.getByText(ACCOUNT.name)).toBeVisible();
   expect(fetch).not.toHaveBeenCalledWith(`${PATH}/${ACCOUNT.id}`, { method: "DELETE" });
 
   refuseRemoval = true;
-  await user.click(remove);
+  await action(user, ACCOUNT.name, "Remove");
   const reopen = screen.getByRole("alertdialog", { name: `Remove ${ACCOUNT.name}?` });
   await user.click(within(reopen).getByRole("button", { name: "Remove account" }));
   expect(await within(reopen).findByRole("alert")).toHaveTextContent(
@@ -217,7 +270,8 @@ it("creates a named profile on this machine, opens its login, and confirms remov
 
   refuseRemoval = false;
   await user.click(within(reopen).getByRole("button", { name: "Remove account" }));
-  await waitFor(() => expect(remove).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByText(ACCOUNT.name)).toBeNull());
+  expect(fetch).toHaveBeenCalledWith(`${PATH}/${ACCOUNT.id}`, { method: "DELETE" });
   expect(screen.getByText("Codex Personal", { exact: true })).toBeVisible();
   await waitFor(() => expect(screen.getByRole("button", { name: "Add account" })).toHaveFocus());
 });
@@ -226,30 +280,66 @@ it("keeps the subscription visible while offline and manages metadata without a 
   const user = userEvent.setup();
   identities = [subscription];
   renderAccounts({ ...HOST, status: "offline", harness_accounts: false });
-  await user.click(await screen.findByRole("button", { name: "Preferred for new chats: Work" }));
+  const offline = await accountRow("Work");
+  expect(offline.getByText(/Offline/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Add account" })).toBeDisabled();
+  await user.click(offline.getByRole("button", { name: "Preferred for new chats: Work" }));
   expect(screen.getByRole("button", { name: "Preferred for new chats: Work" })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
-  await user.click(screen.getByRole("button", { name: "Preferred for new chats: Codex Personal" }));
+  await user.click(offline.getByRole("button", { name: "Preferred for new chats: Work" }));
   expect(identities[0].preferred).toBe(false);
-  await user.click(screen.getByRole("button", { name: "Rename Work" }));
+  await action(user, "Work", "Rename");
   await user.type(screen.getByRole("textbox"), " 2");
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(await screen.findByText("Work 2")).toBeVisible();
-  expect(screen.queryByRole("button", { name: /Sign in to/ })).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Unlink Work 2" }));
+  expect(screen.queryByRole("button", { name: /Sign in|Link$/ })).toBeNull();
+  await action(user, "Work 2", "Unlink from Fixture machine");
   await user.click(screen.getByRole("button", { name: "Unlink profile" }));
   expect(identities).toEqual([]);
   expect(fetch.mock.calls.every(([url]) => String(url).startsWith(identityPath))).toBe(true);
+});
+
+it("sets and clears the star without changing the same-name preference in another harness", async () => {
+  const user = userEvent.setup();
+  const other: HarnessIdentity = {
+    ...subscription,
+    id: "other",
+    harness: "claude-native",
+    preferred: true,
+  };
+  identities = [subscription, other];
+  renderAccounts({ ...HOST, status: "offline" });
+  const group = within(await screen.findByRole("region", { name: "Codex" }));
+  const star = group.getByRole("button", { name: "Preferred for new chats: Work" });
+  expect(star).toHaveAttribute("aria-pressed", "false");
+  await user.click(star);
+  await waitFor(() => expect(star).toHaveAttribute("aria-pressed", "true"));
+  expect(identities).toEqual([{ ...subscription, preferred: true }, other]);
+  await user.click(star);
+  await waitFor(() => expect(star).toHaveAttribute("aria-pressed", "false"));
+  expect(identities).toEqual([subscription, other]);
+  const sibling = within(screen.getByRole("region", { name: "Claude" }));
+  expect(sibling.getByRole("button", { name: "Preferred for new chats: Work" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 });
 
 it("requires an explicit link for a same-name profile and checks only the selected machine", async () => {
   const user = userEvent.setup();
   identities = [{ ...subscription, profiles: [{ host_id: "other", account_id: ACCOUNT.id }] }];
   accounts = [{ ...ACCOUNT, name: "Work" }];
-  renderAccounts();
-  await user.click(await screen.findByRole("button", { name: "Link Work · work" }));
+  renderAccounts(HOST);
+
+  const local = await accountRow("Work · Fixture machine");
+  expect(
+    local.getByRole("button", { name: "Fixture machine · Sign-in unknown · Sign in" }),
+  ).toBeVisible();
+  const row = await accountRow("Work");
+  expect(identities[0].profiles).toHaveLength(1);
+  await user.click(row.getByRole("button", { name: "Fixture machine · Not linked · Link" }));
   await user.click(screen.getByTestId("accounts-profile"));
   await user.click(await screen.findByRole("menuitemradio", { name: "Work · 012345" }));
   await user.click(screen.getByRole("button", { name: "Link profile" }));
@@ -258,14 +348,79 @@ it("requires an explicit link for a same-name profile and checks only the select
     { host_id: HOST.host_id, account_id: ACCOUNT.id },
   ]);
   expect(signInTarget).not.toHaveBeenCalled();
-  expect(screen.getByText("Sign-in unknown")).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "Check sign-in for Work" }));
-  expect(await screen.findByText("Signed in")).toBeVisible();
+  const linked = await accountRow("Work");
+  const toggle = linked.getByRole("button", { name: "Work" });
+  expect(linked.queryByRole("button", { name: /Check sign-in/ })).toBeNull();
+  await user.click(toggle);
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await user.click(linked.getByRole("button", { name: /Check sign-in/ }));
+  expect(
+    await linked.findByRole("button", { name: "Fixture machine · Signed in · Details" }),
+  ).toBeVisible();
+  expect(fetch).toHaveBeenCalledWith(`${PATH}/${ACCOUNT.id}/check`, { method: "POST" });
+  await user.click(toggle);
+  expect(linked.queryByRole("button", { name: /Check sign-in/ })).toBeNull();
+});
+
+it("keeps duplicate subscriptions distinct for sign-in, preference and rename", async () => {
+  const user = userEvent.setup();
+  const secondId = "abcdef0123456789abcdef0123456789";
+  accounts = [ACCOUNT, { ...ACCOUNT, id: secondId }];
+  const first = { ...subscription, id: "111111aa" };
+  const second = {
+    ...subscription,
+    id: "222222bb",
+    profiles: [{ host_id: HOST.host_id, account_id: secondId }],
+  };
+  identities = [first, second];
+  renderAccounts(HOST);
+  await accountRow("Work · 111111");
+  const row = await accountRow("Work · 222222");
+  await user.click(
+    await row.findByRole("button", { name: "Fixture machine · Sign-in unknown · Sign in" }),
+  );
+  expect(signInTarget).toHaveBeenLastCalledWith({
+    hostId: HOST.host_id,
+    slug: "codex",
+    accountId: secondId,
+  });
+  await user.click(screen.getByRole("button", { name: "Interrupt sign-in" }));
+  await user.click(screen.getByRole("button", { name: "Close sign-in" }));
+  await user.click(row.getByRole("button", { name: "Preferred for new chats: Work · 222222" }));
+  expect(identities).toEqual([first, { ...second, preferred: true }]);
+  await action(user, "Work · 222222", "Rename");
+  const input = screen.getByRole("textbox", { name: "Name" });
+  expect(input).toHaveValue("Work");
+  await user.type(input, " team");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(identities).toEqual([first, { ...second, preferred: true, name: "Work team" }]);
+  await accountRow("Work");
+  await accountRow("Work team");
+});
+
+it("drops a stale signed-in chip when verification fails and the row closes", async () => {
+  const user = userEvent.setup();
+  accounts = [{ ...ACCOUNT, signed_in: true }];
+  renderAccounts(HOST);
+  const row = await accountRow(ACCOUNT.name);
+  await user.click(row.getByRole("button", { name: "Fixture machine · Signed in · Details" }));
+  fetch.mockImplementationOnce(async () => {
+    accounts = [{ ...ACCOUNT, signed_in: false }];
+    return Response.json({ signed_in: false });
+  });
+  await user.click(row.getByRole("button", { name: /Check sign-in/ }));
+  expect(await row.findByRole("alert")).toBeVisible();
+  await user.click(row.getByRole("button", { name: ACCOUNT.name }));
+  expect(
+    await row.findByRole("button", { name: "Fixture machine · Not signed in · Sign in" }),
+  ).toBeVisible();
+  expect(row.queryByRole("button", { name: /Signed in · Details/ })).toBeNull();
+  expect(signInTarget).not.toHaveBeenCalled();
 });
 
 it("refreshes the matching inventory on a change from another tab", async () => {
   accounts = [ACCOUNT];
-  renderAccounts();
+  renderAccounts(HOST);
   expect(await screen.findByText(ACCOUNT.name)).toBeVisible();
   accounts = [];
   const authority = sessionMetadataAuthority();
@@ -282,20 +437,90 @@ it("refreshes the matching inventory on a change from another tab", async () => 
   expect(fetch.mock.calls.filter(([url]) => url === PATH)).toHaveLength(2);
 });
 
-it("keeps Claude profiles and their sign-in on the selected machine", async () => {
-  fetch.mockImplementation(async (path) => {
-    if (path === identityPath) return Response.json({ identities: [] });
-    expect(path).toBe("/v1/hosts/fixture%2Fhost/harnesses/claude-native/accounts");
-    return Response.json({ accounts: [ACCOUNT] });
-  });
+it("shows both harness inventories and routes a same-name sign-in through its own machine", async () => {
+  accounts = [{ ...ACCOUNT, signed_in: true }];
+  laptopAccounts = [{ ...ACCOUNT, signed_in: false }];
   const user = userEvent.setup();
-  renderAccounts(HOST, "claude-native");
-  await user.click(await screen.findByRole("button", { name: `Sign in to ${ACCOUNT.name}` }));
+  renderAccounts(HOST, LAPTOP);
+
+  await waitFor(() =>
+    expect(screen.getAllByRole("button", { name: ACCOUNT.name, expanded: false })).toHaveLength(2),
+  );
+  expect(screen.getAllByRole("button", { name: "Add account" })).toHaveLength(1);
+  expect(screen.queryByRole("combobox")).toBeNull();
+  expect(screen.queryByRole("button", { name: /^(Harness|Machine):/ })).toBeNull();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.queryByRole("menuitem")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Check sign-in/ })).toBeNull();
+
+  function profile(harness: string) {
+    const group = screen.getByRole("region", { name: harness });
+    const toggle = within(group).getByRole("button", { name: ACCOUNT.name });
+    return within(toggle.closest("li")!);
+  }
+  const detailsLabel = "Fixture machine · Signed in · Details";
+  const details = profile("Codex").getByRole("button", { name: detailsLabel });
+  const laptop = profile("Claude");
+  const link = laptop.getByRole("button", { name: "Fixture machine · Not linked · Link" });
+  const signIn = laptop.getByRole("button", { name: "Laptop · Not signed in · Sign in" });
+  expect(details).toHaveTextContent(/^Fixture machine$/);
+  expect(link).toHaveTextContent(/^Fixture machine[ ·]*Link$/);
+  expect(signIn).toHaveTextContent(/^Laptop[ ·]*Sign in$/);
+  await user.hover(details);
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(detailsLabel);
+  await user.click(signIn);
   expect(signInTarget).toHaveBeenLastCalledWith({
-    hostId: HOST.host_id,
+    hostId: LAPTOP.host_id,
     slug: "claude",
     accountId: ACCOUNT.id,
   });
+});
+
+it("creates and signs in only on the chosen harness and machine", async () => {
+  const user = userEvent.setup();
+  renderAccounts({ ...HOST, name: LAPTOP.name }, LAPTOP);
+  const dialog = await addAccount(user, "Claude", "Laptop · laptop");
+  const suggestion = dialog.getByRole("textbox", { name: "Name" }).getAttribute("placeholder");
+  expect(suggestion).toMatch(/^Claude /);
+  await user.click(dialog.getByRole("button", { name: "Add account" }));
+  await screen.findByRole("dialog", { name: `Sign in to ${suggestion}` });
+  expect(fetch).toHaveBeenCalledWith(OTHER_PATH, expect.objectContaining({ method: "POST" }));
+  expect(accounts).toEqual([]);
+  expect(identities).toEqual([
+    expect.objectContaining({
+      harness: "claude-native",
+      name: suggestion,
+      profiles: [{ host_id: LAPTOP.host_id, account_id: ACCOUNT.id }],
+    }),
+  ]);
+  expect(signInTarget).toHaveBeenLastCalledWith({
+    hostId: LAPTOP.host_id,
+    slug: "claude",
+    accountId: ACCOUNT.id,
+  });
+});
+
+it("unlinks just the selected machine and leaves both local sign-ins alone", async () => {
+  const user = userEvent.setup();
+  accounts = [ACCOUNT];
+  identities = [
+    {
+      ...subscription,
+      profiles: [...subscription.profiles, { host_id: LAPTOP.host_id, account_id: null }],
+    },
+  ];
+  renderAccounts(HOST, LAPTOP);
+  await action(user, "Work", "Unlink from Laptop");
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleDescription(
+    /Laptop.*Other machines stay linked/,
+  );
+  await user.click(screen.getByRole("button", { name: "Unlink profile" }));
+  await waitFor(() => expect(identities).toEqual([subscription]));
+  const row = await accountRow("Work");
+  expect(await row.findByRole("button", { name: "Laptop · Not linked · Link" })).toBeVisible();
+  expect(fetch.mock.calls.filter(([, options]) => options?.method)).toEqual([
+    [`${identityPath}/work/profiles/laptop`, expect.objectContaining({ method: "DELETE" })],
+  ]);
 });
 
 it.each<Partial<Host>>([
@@ -313,8 +538,11 @@ it.each<Partial<Host>>([
 it("unlinks the last retired machine without touching a host", async () => {
   identities = [subscription];
   const user = userEvent.setup();
-  renderAccounts(null);
-  await user.click(await screen.findByRole("button", { name: "Unlink Work" }));
+  renderAccounts();
+  const retired = await accountRow("Work");
+  expect(retired.getByText(/Unavailable/)).toBeVisible();
+  expect(retired.queryByRole("button", { name: /Sign in|Link$/ })).toBeNull();
+  await action(user, "Work", "Unlink from fixture/host");
   await user.click(screen.getByRole("button", { name: "Unlink profile" }));
   expect(await screen.findByText(/Connect a personal machine/)).toBeVisible();
   expect(fetch.mock.calls.every(([url]) => String(url).startsWith(identityPath))).toBe(true);
@@ -324,8 +552,8 @@ it("reuses a newly created profile on retry and opens its sign-in", async () => 
   identities = [{ ...subscription, profiles: [{ host_id: "other", account_id: ACCOUNT.id }] }];
   failLink = true;
   const user = userEvent.setup();
-  renderAccounts();
-  await user.click(await screen.findByRole("button", { name: "Link Work" }));
+  renderAccounts(HOST);
+  await linkWork(user);
   await user.click(screen.getByRole("button", { name: "Link profile" }));
   expect(await screen.findByRole("alert")).toBeVisible();
   failLink = false;
@@ -336,10 +564,104 @@ it("reuses a newly created profile on retry and opens its sign-in", async () => 
   ).toHaveLength(1);
 });
 
+it("allows a local star after a lost create response without repeating creation", async () => {
+  const user = userEvent.setup();
+  renderAccounts(HOST);
+  const dialog = await addAccount(user);
+  await user.type(dialog.getByRole("textbox"), ACCOUNT.name);
+  fetch.mockImplementationOnce(async () => {
+    accounts = [ACCOUNT];
+    throw new TypeError("Response lost");
+  });
+  await user.click(dialog.getByRole("button", { name: "Add account" }));
+  await dialog.findByText(/couldn’t confirm/i);
+  await user.click(dialog.getByRole("button", { name: "Cancel" }));
+  const row = await accountRow(ACCOUNT.name);
+  await user.click(row.getByRole("button", { name: `Preferred for new chats: ${ACCOUNT.name}` }));
+  await user.click(screen.getByRole("button", { name: "Save and continue" }));
+  await user.click(await screen.findByRole("button", { name: "Set preferred" }));
+  expect(identities).toEqual([{ ...subscription, name: ACCOUNT.name, preferred: true }]);
+  expect(
+    fetch.mock.calls.filter(([url, options]) => url === PATH && options?.method === "POST"),
+  ).toHaveLength(1);
+});
+
+it("recovers a committed local promotion after a lost response without saving it twice", async () => {
+  const user = userEvent.setup();
+  accounts = [ACCOUNT];
+  renderAccounts(HOST);
+  const row = await accountRow(ACCOUNT.name);
+  const star = `Preferred for new chats: ${ACCOUNT.name}`;
+  await user.click(row.getByRole("button", { name: star }));
+  const committed = { ...subscription, name: ACCOUNT.name };
+  const sibling = {
+    ...committed,
+    id: "sibling",
+    profiles: [{ host_id: LAPTOP.host_id, account_id: ACCOUNT.id }],
+  };
+  fetch.mockImplementationOnce(async () => {
+    identities = [sibling, committed];
+    throw new TypeError("Response lost");
+  });
+  await user.click(screen.getByRole("button", { name: "Save and continue" }));
+  const confirm = await screen.findByRole("button", { name: "Set preferred" });
+  expect(identities).toEqual([sibling, committed]);
+  await user.click(confirm);
+  expect(identities).toEqual([sibling, { ...committed, preferred: true }]);
+  expect(
+    fetch.mock.calls.filter(([url, options]) => url === identityPath && options?.method === "POST"),
+  ).toHaveLength(1);
+  expect(signInTarget).not.toHaveBeenCalled();
+});
+
+it("requires confirmation before making a local profile preferred", async () => {
+  const user = userEvent.setup();
+  accounts = [ACCOUNT];
+  renderAccounts(HOST);
+  const local = await accountRow(ACCOUNT.name);
+  const star = `Preferred for new chats: ${ACCOUNT.name}`;
+  await user.click(local.getByRole("button", { name: star }));
+  expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue(ACCOUNT.name);
+  expect(identities).toEqual([]);
+  await user.click(screen.getByRole("button", { name: "Save and continue" }));
+  const confirm = await screen.findByRole("button", { name: "Set preferred" });
+  expect(identities).toEqual([{ ...subscription, name: ACCOUNT.name }]);
+  await user.click(confirm);
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: star })).toHaveAttribute("aria-pressed", "true"),
+  );
+  expect(identities[0].preferred).toBe(true);
+  expect(signInTarget).not.toHaveBeenCalled();
+});
+
+it("confirms the original local profile before linking a different machine login", async () => {
+  const user = userEvent.setup();
+  accounts = [ACCOUNT];
+  renderAccounts(HOST, LAPTOP);
+  const local = await accountRow(ACCOUNT.name);
+  await user.click(local.getByRole("button", { name: "Laptop · Not linked · Link" }));
+  expect(identities).toEqual([]);
+  await user.click(screen.getByRole("button", { name: "Save and continue" }));
+  await user.click(await screen.findByTestId("accounts-profile"));
+  expect(identities[0].profiles).toEqual(subscription.profiles);
+  await user.click(screen.getByRole("menuitemradio", { name: "Machine login" }));
+  await user.click(screen.getByRole("button", { name: "Link profile" }));
+  expect(identities[0].profiles).toEqual([
+    ...subscription.profiles,
+    { host_id: LAPTOP.host_id, account_id: null },
+  ]);
+  expect(signInTarget).not.toHaveBeenCalled();
+  expect(
+    fetch.mock.calls.filter(
+      ([url, options]) => options?.method && !String(url).startsWith(identityPath),
+    ),
+  ).toEqual([]);
+});
+
 it("names the machine login without creating or deleting a local profile", async () => {
   const user = userEvent.setup();
-  renderAccounts();
-  await user.click(await screen.findByRole("button", { name: "Rename Codex Personal" }));
+  renderAccounts(HOST);
+  await action(user, "Codex Personal", "Rename");
   const input = screen.getByRole("textbox", { name: "Name" });
   await user.clear(input);
   await user.type(input, "Studio");
@@ -347,7 +669,8 @@ it("names the machine login without creating or deleting a local profile", async
   expect(await screen.findByText("Studio")).toBeVisible();
   expect(screen.queryByText("Codex Personal")).toBeNull();
   expect(identities[0].profiles).toEqual([{ host_id: HOST.host_id, account_id: null }]);
-  expect(screen.queryByRole("button", { name: /Remove Studio/ })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Actions for Studio" }));
+  expect(screen.queryByRole("menuitem", { name: /Remove/ })).toBeNull();
   expect(fetch.mock.calls.filter(([url, options]) => url === PATH && options?.method)).toHaveLength(
     0,
   );
@@ -356,8 +679,8 @@ it("names the machine login without creating or deleting a local profile", async
 it("links a machine login by explicit choice and does not open a terminal", async () => {
   const user = userEvent.setup();
   identities = [{ ...subscription, profiles: [{ host_id: "other", account_id: null }] }];
-  renderAccounts();
-  await user.click(await screen.findByRole("button", { name: "Link Work" }));
+  renderAccounts(HOST);
+  await linkWork(user);
   await user.click(screen.getByTestId("accounts-profile"));
   await user.click(await screen.findByRole("menuitemradio", { name: "Machine login" }));
   await user.click(screen.getByRole("button", { name: "Link profile" }));
@@ -370,10 +693,9 @@ it("links a machine login by explicit choice and does not open a terminal", asyn
 it("uses the displayed free name when Add account is submitted blank", async () => {
   const user = userEvent.setup();
   accounts = [{ ...ACCOUNT, name: "Codex Work" }];
-  renderAccounts();
+  renderAccounts(HOST);
   await screen.findByText("Codex Work");
-  await user.click(screen.getByRole("button", { name: "Add account" }));
-  const dialog = within(screen.getByRole("dialog"));
+  const dialog = await addAccount(user);
   expect(dialog.getByRole("textbox")).toHaveAttribute("placeholder", "Codex 3");
   await user.click(dialog.getByRole("button", { name: "Add account" }));
   expect(await screen.findByRole("dialog", { name: "Sign in to Codex 3" })).toBeVisible();
@@ -393,7 +715,10 @@ it.each([true, false])(
       login_harnesses: ["codex"],
       configured_harnesses: { "codex-native": "needs-auth" },
     });
-    await user.click(await screen.findByRole("button", { name: "Sign in to Codex Personal" }));
+    const row = await accountRow("Codex Personal");
+    await user.click(
+      row.getByRole("button", { name: "Fixture machine · Not signed in · Sign in" }),
+    );
     await user.type(await screen.findByRole("textbox"), "Laptop");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     expect(signInTarget).toHaveBeenLastCalledWith({
@@ -419,11 +744,13 @@ it("opens harness setup on the correct machine when the binary is missing", asyn
     login_harnesses: ["codex"],
     configured_harnesses: { "codex-native": "binary-missing" },
   });
-  expect(await screen.findByRole("link", { name: "Set up" })).toHaveAttribute(
+  const group = within(await screen.findByRole("region", { name: "Codex" }));
+  expect(group.queryByText("Codex Personal")).toBeNull();
+  expect(group.getByRole("link", { name: "Set up" })).toHaveAttribute(
     "href",
     "/settings/harnesses/codex-native?host=fixture%2Fhost&tab=general",
   );
-  expect(screen.queryByRole("button", { name: /Sign in to/ })).toBeNull();
+  expect(group.queryByRole("button", { name: /Sign in/ })).toBeNull();
 });
 
 it.each(["Machine login", "New sign-in"])(
@@ -432,8 +759,8 @@ it.each(["Machine login", "New sign-in"])(
     const user = userEvent.setup();
     identities = [{ ...subscription, profiles: [{ host_id: "other", account_id: null }] }];
     accounts = [{ ...ACCOUNT, name }];
-    renderAccounts();
-    await user.click(await screen.findByRole("button", { name: "Link Work" }));
+    renderAccounts(HOST);
+    await linkWork(user);
     await user.click(screen.getByTestId("accounts-profile"));
     expect(screen.getByRole("menuitemradio", { name })).toBeVisible();
     await user.click(screen.getByRole("menuitemradio", { name: `${name} · 012345` }));
@@ -450,11 +777,8 @@ it.each([true, false])(
   "requires an explicit choice after a lost create response (refresh fails: %s)",
   async (failRefresh) => {
     const user = userEvent.setup();
-    renderAccounts();
-    const add = await screen.findByRole("button", { name: "Add account" });
-    await waitFor(() => expect(add).toBeEnabled());
-    await user.click(add);
-    const dialog = within(screen.getByRole("dialog"));
+    renderAccounts(HOST);
+    const dialog = await addAccount(user);
     await user.type(dialog.getByRole("textbox"), ACCOUNT.name);
     fetch.mockImplementationOnce(async (url, options) => {
       expect(url).toBe(PATH);
@@ -473,8 +797,7 @@ it.each([true, false])(
     await waitFor(() => expect(dialog.getByTestId("accounts-profile")).toBeEnabled());
     expect(submit).toBeDisabled();
     await user.click(dialog.getByRole("button", { name: "Cancel" }));
-    await user.click(add);
-    const reopened = within(screen.getByRole("dialog"));
+    const reopened = await addAccount(user);
     expect(reopened.getByRole("button", { name: "Add account" })).toBeDisabled();
     await user.click(reopened.getByTestId("accounts-profile"));
     await user.click(screen.getByRole("menuitemradio", { name: ACCOUNT.name }));
@@ -491,7 +814,11 @@ it("keeps a ready machine unnamed when the old login still verifies after an int
   const configured_harnesses = { "codex-native": true };
   refreshMachine.mockResolvedValue({ configured_harnesses, gateway_inference: null });
   renderAccounts({ ...HOST, login_harnesses: ["codex"], configured_harnesses });
-  await user.click(await screen.findByRole("button", { name: "Sign in to Codex Personal" }));
+  const row = await accountRow("Codex Personal");
+  expect(row.queryByRole("button", { name: /Sign in again/ })).toBeNull();
+  await user.click(row.getByRole("button", { name: "Fixture machine · Signed in · Details" }));
+  expect(signInTarget).not.toHaveBeenCalled();
+  await user.click(row.getByRole("button", { name: "Sign in again on Fixture machine" }));
   expect(screen.queryByRole("textbox")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Interrupt sign-in" }));
   await user.click(screen.getByRole("button", { name: "Retry" }));
@@ -500,5 +827,6 @@ it("keeps a ready machine unnamed when the old login still verifies after an int
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(refreshMachine).toHaveBeenCalledWith(HOST.host_id);
   expect(identities).toEqual([]);
-  expect(screen.getByRole("button", { name: "Rename Codex Personal" })).toBeEnabled();
+  await action(user, "Codex Personal", "Rename");
+  expect(screen.getByRole("textbox")).toBeEnabled();
 });

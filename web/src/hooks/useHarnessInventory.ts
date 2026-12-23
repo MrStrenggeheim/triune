@@ -241,6 +241,8 @@ const EMPTY_CONTEXT: HarnessInventoryContext = {
 
 interface HarnessInventoryOptions {
   enabled?: boolean;
+  harness?: BrandHarness;
+  skillsOnly?: boolean;
   /** Settings includes installed-but-disabled plugins; import review shows active assets. */
   includePluginMetadata?: boolean;
   /**
@@ -255,13 +257,21 @@ export function useHarnessInventory(
   host: Host | null | undefined,
   {
     enabled = true,
+    harness: selectedHarness,
+    skillsOnly = false,
     awaitConnection = false,
     includePluginMetadata = false,
   }: HarnessInventoryOptions = {},
 ): HarnessInventory {
   const retry = awaitConnection ? retryWhileConnecting : false;
   const online = enabled && host != null && host.status === "online";
-  const harnesses = useMemo(() => (online ? installedHarnesses(host) : []), [online, host]);
+  const harnesses = useMemo(() => {
+    if (!online) return [];
+    const installed = installedHarnesses(host);
+    return selectedHarness ? installed.filter((family) => family === selectedHarness) : installed;
+  }, [online, host, selectedHarness]);
+  const loadServers = online && !skillsOnly;
+  const loadPlugins = loadServers && includePluginMetadata && harnesses.includes("claude");
   const skills = useQueries({
     queries: harnesses.map((harness) => {
       const target: SkillsTarget = {
@@ -277,14 +287,14 @@ export function useHarnessInventory(
     }),
     // Structurally shared, so `data` keeps its identity until a catalog changes.
     combine: (results) => ({
-      data: results.map((result) => result.data?.skills),
+      data: results.map((result) => (result.isSuccess ? result.data.skills : undefined)),
       pending: results.some((result) => result.isPending),
       failed: results.some((result) => result.isError),
     }),
   });
   const mcpQuery = useQuery({
     queryKey: ["host-mcp-servers", host?.host_id],
-    queryFn: online ? ({ signal }) => fetchMcpServers(host.host_id, signal) : skipToken,
+    queryFn: loadServers ? ({ signal }) => fetchMcpServers(host.host_id, signal) : skipToken,
     staleTime: 30_000,
     retry,
     retryDelay: CONNECTING_RETRY_MS,
@@ -292,23 +302,22 @@ export function useHarnessInventory(
 
   const pluginsQuery = useQuery({
     queryKey: ["host-plugins", host?.host_id],
-    queryFn:
-      online && includePluginMetadata
-        ? ({ signal }) => fetchPlugins(host.host_id, signal)
-        : skipToken,
+    queryFn: loadPlugins ? ({ signal }) => fetchPlugins(host.host_id, signal) : skipToken,
     staleTime: 30_000,
     retry,
     retryDelay: CONNECTING_RETRY_MS,
   });
   const legacyPlugins =
-    !includePluginMetadata ||
+    !loadPlugins ||
     (pluginsQuery.error instanceof ApiError &&
       (pluginsQuery.error.status === 404 || pluginsQuery.error.status === 501));
-  const pluginData = pluginsQuery.data;
+  const pluginData = pluginsQuery.isSuccess ? pluginsQuery.data : undefined;
   const loading =
     online &&
-    (mcpQuery.isPending || skills.pending || (includePluginMetadata && pluginsQuery.isPending));
-  const mcpData = mcpQuery.data;
+    (skills.pending ||
+      (loadServers && mcpQuery.isPending) ||
+      (loadPlugins && pluginsQuery.isPending));
+  const mcpData = loadServers && mcpQuery.isSuccess ? mcpQuery.data : undefined;
   const skillData = skills.data;
   const context = useMemo(() => {
     if (!online) return EMPTY_CONTEXT;
@@ -333,13 +342,9 @@ export function useHarnessInventory(
   }, [online, host, harnesses, mcpData, skillData, pluginData, legacyPlugins]);
 
   const unavailable: InventoryAssetKind[] = [];
-  if (online && mcpQuery.isError) unavailable.push("mcps");
+  if (loadServers && mcpQuery.isError) unavailable.push("mcps");
   if (online && skills.failed) unavailable.push("skills");
-  if (
-    online &&
-    includePluginMetadata &&
-    (legacyPlugins ? mcpQuery.isError && skills.failed : pluginsQuery.isError)
-  ) {
+  if (loadPlugins && (legacyPlugins ? mcpQuery.isError || skills.failed : pluginsQuery.isError)) {
     unavailable.push("plugins");
   }
   return {
@@ -352,7 +357,8 @@ export function useHarnessInventory(
         : "ready",
     context,
     unavailable,
-    mcpUnsupported: online && mcpQuery.error instanceof ApiError && mcpQuery.error.status === 501,
+    mcpUnsupported:
+      loadServers && mcpQuery.error instanceof ApiError && mcpQuery.error.status === 501,
     isEmpty: context.mcps.length + context.skills.length + context.plugins.length === 0,
   };
 }

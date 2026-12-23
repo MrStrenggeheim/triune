@@ -122,7 +122,8 @@ it("checks only on request, refreshes the same inventory and surfaces failures",
     .mockResolvedValueOnce(Response.json({ accounts: [local] }))
     .mockResolvedValueOnce(Response.json({ signed_in: true }))
     .mockResolvedValueOnce(Response.json({ accounts: [{ ...local, signed_in: true }] }))
-    .mockResolvedValueOnce(Response.json({ detail: "Login expired" }, { status: 409 }));
+    .mockResolvedValueOnce(Response.json({ detail: "Login expired" }, { status: 409 }))
+    .mockResolvedValueOnce(Response.json({ accounts: [{ ...local, signed_in: false }] }));
   const { result } = renderHook(
     () => ({
       inventory: useHarnessAccounts(profile.host_id, item.harness),
@@ -138,5 +139,7 @@ it("checks only on request, refreshes the same inventory and surfaces failures",
   expect(fetch.mock.calls[2][0]).toBe(path);
   await waitFor(() => expect(result.current.inventory.data?.[0].signed_in).toBe(true));
   await expect(result.current.actions.check(local.id)).rejects.toThrow("Login expired");
-  expect(fetch).toHaveBeenCalledTimes(4);
+  expect(fetch).toHaveBeenCalledTimes(5);
+  expect(fetch.mock.calls[4][0]).toBe(path);
+  await waitFor(() => expect(result.current.inventory.data?.[0].signed_in).toBe(false));
 });

@@ -95,11 +95,14 @@ const INVENTORY: HarnessInventory = {
   },
 };
 let inventory: HarnessInventory = INVENTORY;
+const inventories = new Map<string, HarnessInventory>();
+const queriedHosts = new Set<string>();
 vi.mock("@/hooks/useHarnessInventory", async (importActual) => ({
   ...(await importActual()),
-  useHarnessInventory: (_host: Host, options: { includePluginMetadata: boolean }) => {
+  useHarnessInventory: (host: Host, options: { includePluginMetadata: boolean }) => {
+    queriedHosts.add(host.host_id);
     pluginMetadataRequested = options.includePluginMetadata;
-    return inventory;
+    return inventories.get(host.host_id) ?? inventory;
   },
 }));
 function selectTab(name: string) {
@@ -133,18 +136,91 @@ afterEach(() => {
   cleanup();
   hosts = [];
   inventory = INVENTORY;
+  inventories.clear();
+  queriedHosts.clear();
 });
-function renderCatalog(kind: "plugins" | "skills" | "mcps", search = "?harness=claude-native") {
-  return render(
+function catalogElement(kind: "plugins" | "skills" | "mcps", search = "?harness=claude-native") {
+  return (
     <MemoryRouter
       initialEntries={["/settings/" + (kind === "mcps" ? "connectors" : kind) + search]}
     >
       <TooltipProvider>
         <HarnessCatalog kind={kind} />
       </TooltipProvider>
-    </MemoryRouter>,
+    </MemoryRouter>
   );
 }
+
+function renderCatalog(...args: Parameters<typeof catalogElement>) {
+  return render(catalogElement(...args));
+}
+
+it.each(["skills", "plugins"] as const)("opens %s across machines and isolates details", (kind) => {
+  hosts = [
+    ONLINE,
+    { ...ONLINE, host_id: "h2", name: "Lab" },
+    { ...ONLINE, host_id: "h3", name: "Away", status: "offline" },
+    { ...ONLINE, host_id: "h4", name: "Empty", configured_harnesses: {} },
+  ];
+  renderCatalog(kind, "");
+  expect(queriedHosts).toEqual(new Set(["h1", "h2"]));
+  expect(screen.getByText("Away is offline.")).toBeTruthy();
+  expect(screen.getByText("No supported harnesses on Empty.")).toBeTruthy();
+  expect(screen.getByTestId("catalog-filters")).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByTestId("catalog-host")).toBeNull();
+  const row = kind === "skills" ? "catalog-row-review" : "catalog-row-toolkit";
+  expect(screen.getAllByTestId(row)).toHaveLength(2);
+  fireEvent.click(within(screen.getByRole("region", { name: "Lab" })).getByTestId(row));
+  expect(screen.queryByTestId(row)).toBeNull();
+  if (kind === "plugins") fireEvent.click(screen.getByTestId("catalog-row-lint"));
+  expect(contentLookup).toEqual([
+    "h2",
+    "claude-native",
+    kind === "skills" ? "review" : "toolkit:lint",
+  ]);
+  expect(mcpLookups).toEqual([]);
+  if (kind === "plugins") fireEvent.click(screen.getByRole("button", { name: "toolkit" }));
+  fireEvent.click(screen.getByRole("button", { name: kind === "skills" ? "Skills" : "Plugins" }));
+  expect(screen.getAllByTestId(row)).toHaveLength(2);
+});
+
+it("distinguishes same-name machines in headings and filters before opening a skill", async () => {
+  const user = userEvent.setup();
+  hosts = ["shared1-long", "shared2-long"].map((host_id) => ({ ...ONLINE, name: "Lab", host_id }));
+  renderCatalog("skills", "");
+  const first = "Lab · shared1";
+  const second = "Lab · shared2";
+  for (const name of [first, second]) {
+    const machine = within(screen.getByRole("region", { name }));
+    expect(machine.getByRole("heading", { name })).toBeTruthy();
+    expect(machine.getByTestId("catalog-row-review")).toBeTruthy();
+  }
+  await user.click(screen.getByTestId("catalog-filters"));
+  await user.click(screen.getByTestId("catalog-host"));
+  expect(screen.getByRole("menuitemradio", { name: first })).toBeTruthy();
+  await user.click(screen.getByRole("menuitemradio", { name: second }));
+  expect(screen.queryByRole("heading", { name: first })).toBeNull();
+  expect(screen.getByRole("heading", { name: second })).toBeTruthy();
+  expect(screen.getByTestId("catalog-host")).toHaveTextContent(second);
+  await user.click(screen.getByTestId("catalog-row-review"));
+  expect(contentLookup).toEqual(["shared2-long", "claude-native", "review"]);
+});
+
+it("keeps successful sources visible alongside failed and empty inventories", () => {
+  hosts = [
+    ONLINE,
+    { ...ONLINE, host_id: "h2", name: "Lab" },
+    { ...ONLINE, host_id: "h3", name: "Desk" },
+  ];
+  const empty = { ...INVENTORY, context: { ...INVENTORY.context, skills: [] } };
+  inventories.set("h2", { ...empty, unavailable: ["skills"] });
+  inventories.set("h3", empty);
+  renderCatalog("skills", "");
+  expect(screen.getByTestId("catalog-row-review")).toBeTruthy();
+  expect(screen.getByText("Couldn't load skills from Lab.")).toBeTruthy();
+  expect(screen.getByText("No skills found on Desk.")).toBeTruthy();
+});
+
 it("keeps duplicate names separate and targets the selected source on the linked machine", async () => {
   const user = userEvent.setup();
   hosts = [ONLINE, { ...ONLINE, host_id: "h 2", name: "Lab" }];
@@ -159,23 +235,65 @@ it("keeps duplicate names separate and targets the selected source on the linked
     },
   };
   renderCatalog("skills", "?host=h%202");
+  expect(queriedHosts).toEqual(new Set(["h 2"]));
   expect(screen.getAllByTestId("catalog-row-review")).toHaveLength(2);
   await user.click(
     within(screen.getByTestId("catalog-source-codex")).getByTestId("catalog-row-review"),
   );
   expect(contentLookup).toEqual(["h 2", "codex-native", "review"]);
   await user.click(screen.getByRole("button", { name: "Skills" }));
+  await user.click(screen.getByTestId("catalog-filters"));
   await user.click(screen.getByTestId("catalog-harness"));
   await user.click(screen.getByRole("menuitemradio", { name: "Codex" }));
   expect(screen.queryByTestId("catalog-source-claude")).toBeNull();
   await user.click(screen.getByTestId("catalog-host"));
   await user.click(screen.getByRole("menuitemradio", { name: ONLINE.name }));
+  expect(screen.getByTestId("catalog-filters")).toHaveTextContent("Filters (2)");
+  expect(screen.queryByTestId("catalog-source-claude")).toBeNull();
+  await user.click(screen.getByTestId("catalog-harness"));
+  await user.click(screen.getByRole("menuitemradio", { name: "All harnesses" }));
   expect(screen.getAllByTestId("catalog-row-review")).toHaveLength(2);
   await user.click(
     within(screen.getByTestId("catalog-source-claude")).getByTestId("catalog-row-review"),
   );
   expect(contentLookup).toEqual(["h1", "claude-native", "review"]);
+  await user.click(screen.getByRole("button", { name: "Skills" }));
+  await user.click(screen.getByTestId("catalog-host"));
+  await user.click(screen.getByRole("menuitemradio", { name: "All machines" }));
+  expect(screen.getAllByTestId("catalog-row-review")).toHaveLength(4);
+  expect(screen.getByTestId("catalog-filters")).toHaveTextContent("Filters (0)");
 });
+it("closes access to an open plugin skill if its source disappears during refresh", () => {
+  hosts = [ONLINE, { ...ONLINE, host_id: "h2", name: "Lab" }];
+  const { rerender } = renderCatalog("plugins", "");
+  fireEvent.click(
+    within(screen.getByRole("region", { name: "Lab" })).getByTestId("catalog-row-toolkit"),
+  );
+  fireEvent.click(screen.getByTestId("catalog-row-lint"));
+  expect(contentLookup).toEqual(["h2", "claude-native", "toolkit:lint"]);
+  contentLookup = null;
+  inventories.set("h2", {
+    ...INVENTORY,
+    unavailable: ["plugins"],
+    context: { ...INVENTORY.context, plugins: [] },
+  });
+  rerender(catalogElement("plugins", ""));
+  expect(contentLookup).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Instructions" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Plugins" }));
+  expect(screen.getAllByTestId("catalog-row-toolkit")).toHaveLength(1);
+  expect(screen.getByText("Couldn't load plugins from Lab.")).toBeTruthy();
+});
+
+it.each(["?host=missing", "?host=h2", "?harness=cursor-native"])(
+  "keeps explicit Skills links scoped without querying a substitute for %s",
+  (search) => {
+    hosts = [ONLINE, { ...ONLINE, host_id: "h2", status: "offline" }];
+    renderCatalog("skills", search);
+    expect(queriedHosts.size).toBe(0);
+    expect(screen.queryByTestId("catalog-row-review")).toBeNull();
+  },
+);
 it.each(["?host=missing", "?host=h2", "?harness=cursor-native"])(
   "does not substitute another source for %s",
   (search) => {

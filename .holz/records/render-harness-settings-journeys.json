@@ -2,11 +2,13 @@
   "id": "render-harness-settings-journeys",
   "type": "scenario",
   "title": "Exercise harness settings and new-session controls with a synthetic host",
-  "body": "Run the browser journeys against a matching built SPA with simulated setup, sign-in and update responses.\nInspect General → Sessions, the selected machine’s gallery, harness details and new-session controls.\nOpen the gallery gear and a direct harness link without a tab. Verify the general controls appear directly without a tab bar and the saved model survives a legacy Settings link. Check that old inventory links open the scoped Customize pages.\nOn desktop and phone, check that + Add (harness-add) sits immediately to the right of the Harnesses title on the same row.\nOpen + Add, filter the list (harness-search) and choose Set up for a managed harness and an ACP agent in turn.\nCheck that one dialog stays open, each page has a header with Back at the top and Back restores the filtered list.\nVerify that Set up waits for Install confirmation before installation, guides interactive sign-in and completes supported configuration.\nCheck that a configured harness keeps Update.\nCompare Machine (harness-host-select) and the New sessions use and Default model comboboxes with the composer at rest, on hover and on keyboard focus.\nCheck for a borderless resting state, subtle hover feedback and visible keyboard focus.",
+  "body": "Run the browser journeys against a matching built SPA with simulated setup, sign-in and update responses.\nInspect General → Sessions, the selected machine’s gallery, harness details and new-session controls.\nOpen the gallery gear and a direct harness link without a tab. Verify the general controls appear directly without a tab bar and the saved model survives a legacy Settings link. Check that old inventory links open the scoped Customize pages.\nOn desktop and phone, open Skills and Plugins separately with two synthetic machines. Check that both inventories appear before opening Filters. Open same-name skills and distinct plugins from each machine and verify their sources. Check that denied access leaves the other inventory usable. Narrow by machine and harness and open a detail. Return with Back, check the filters and restore All machines and All harnesses. Verify Connectors retains its selected machine.\nOn desktop and phone, check that + Add (harness-add) sits immediately to the right of the Harnesses title on the same row.\nOpen + Add, filter the list (harness-search) and choose Set up for a managed harness and an ACP agent in turn.\nCheck that one dialog stays open, each page has a header with Back at the top and Back restores the filtered list.\nVerify that Set up waits for Install confirmation before installation, guides interactive sign-in and completes supported configuration.\nCheck that a configured harness keeps Update.\nCompare Machine (harness-host-select) and the New sessions use and Default model comboboxes with the composer at rest, on hover and on keyboard focus.\nCheck for a borderless resting state, subtle hover feedback and visible keyboard focus.",
   "files": [
     "web/src/pages/SettingsPage.tsx",
     "web/src/pages/settings/SettingsHarnessesSection.tsx",
     "web/src/pages/settings/HarnessCatalog.tsx",
+    "web/src/hooks/useHarnessInventory.ts",
+    "feature-map/native-harnesses.md",
     "web/src/pages/settings/AddAcpHarness.tsx",
     "web/src/pages/settings/HarnessFixDialog.tsx",
     "web/src/pages/settings/DefaultModelSettings.tsx",
@@ -22,5 +24,5 @@
     "tests/browser_ui/chat/test_harness_settings_journeys.py",
     "--browser-ui-skip-build"
   ],
-  "links": ["harness-gallery-and-new-session-controls"]
+  "links": ["harness-gallery-and-new-session-controls", "machine-harness-catalog"]
 }

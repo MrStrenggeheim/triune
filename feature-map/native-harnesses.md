@@ -102,9 +102,10 @@ implements them separately, so a fix for one harness does not reach the others.
   with connected/auth/timeout/unreachable/unsupported and mixed-version states.
 
 - `plugin-inventory`: Settings → Customize → Plugins shows installed Claude plugins, including disabled and hook/command-only plugins, with their bundled skills and MCPs.
-- `machine-inventory` (NAV-022) groups Skills, Plugins and the MCP servers in Connectors by harness on one machine.
-  The `host` and `harness` query parameters scope each page.
-  Changing machines clears the harness filter.
+- `machine-inventory` shows [Skills and Plugins](../.holz/records/machine-harness-catalog.json) across all available machines and harnesses by default.
+  Open **Filters** to narrow either list by machine or harness.
+  The `host` and `harness` query parameters preserve explicit scopes.
+  Connectors lists MCP servers by harness on the selected machine.
   Unavailable links stay unavailable until the user chooses another source.
   Listing a server grants no access and never probes tools.
 - `harness-settings-navigation`: Harnesses is always available in Settings and
@@ -179,17 +180,15 @@ Claude directory requests show the exact directories in Chat, Inbox, and the
 standalone page. Approve once, reject, or allow those directories for the
 session; the directory choice preserves the current permission mode.
 
-**Skill contents:** Settings → Harnesses → configured harness card (or gear),
-then Skills → a skill, or Plugins → a plugin → a skill. Back returns to the
-list or plugin.
+**Skill contents** appear under Settings → Customize → Skills → a skill or Settings → Customize → Plugins → a plugin → a skill.
+Back returns to the list or plugin with the same filters.
 
 **Codex plugin completion:** in an existing Codex Chat session, or on the
 landing page with a Codex host/workspace selected, type `$<skill-name>` and
 select its namespaced suggestion. See the
 [Composer recipe](./composer.md#driving-it-with-the-repro-environment).
 
-**MCP tools:** Settings → Harnesses → configured harness card (or gear),
-then MCP servers → expand a server, or Plugins → plugin → MCPs → expand.
+**MCP tools** appear under Settings → Customize → Connectors → MCP servers or Settings → Customize → Plugins → a plugin → MCPs.
 Probes run only on expansion.
 
 **Harness settings navigation:** Settings sidebar → Harnesses, a direct link to
@@ -881,6 +880,13 @@ Cross-harness journeys:
   skill rows. A 502/504 shows a generic failure. Bodies must be absent from
   the skills listing and host/server logs, with no other files or paths returned.
 
+- **`machine-inventory`** uses `tests/browser_ui/chat/test_harness_settings_journeys.py` with synthetic machines on desktop and phone.
+  Open Skills and Plugins separately and verify both machines appear with Filters closed.
+  Open equal names from different sources and check that each detail belongs to its machine and harness.
+  Narrow by machine and harness, open a detail and use Back to verify the scope survives.
+  Choose **All machines** and **All harnesses** to restore the complete list.
+  Follow a scoped legacy link and check that an unavailable source never falls back to another machine.
+
 - **`mcp-tools`:** run `tests/host/test_mcp_tools.py`,
   `tests/server/routes/test_mcp_tools.py`, and the real-host test
   `tests/e2e/test_host_mcp_tools_e2e.py::test_host_mcp_tools` with plain pytest.
@@ -1013,7 +1019,7 @@ Cross-harness journeys:
   `tests/host/test_plugins.py`, `tests/server/routes/test_plugins.py`, and
   `tests/server/integration/test_host_tunnel_route.py::test_host_tunnel_routes_plugins_result_to_future`.
   Run `heavy-job -- pnpm --dir web exec vitest run src/hooks/useHarnessInventory.test.tsx src/pages/settings/HarnessCatalog.test.tsx`.
-  Open Settings → Customize → Plugins and select the test machine and Claude Code.
+  Open Settings → Customize → Plugins and find the test machine’s harness group.
   Verify name, version, marketplace, enabled state, and hook/command labels from the host.
   Open a plugin, inspect its description and Skills/MCPs tabs, then return with Plugins.
   Installed disabled plugins remain visible.

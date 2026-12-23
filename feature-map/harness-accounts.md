@@ -23,15 +23,19 @@ See the [owner-approved interaction](../.holz/records/harness-account-selection.
 ## How to get to it (user POV)
 
 - Open **Settings → Accounts**, or choose **Manage accounts** directly in the machine’s Codex or Claude harness settings.
-- In the composer’s Account menu, **Manage accounts** opens the same settings for the selected machine and harness.
+- In the composer’s Account menu, **Manage accounts** opens the same overview.
+- On desktop and phone, check that all accounts appear under harness headings with icons, without choosing a harness or machine.
+- Read each machine’s sign-in status and available action on its chip before expanding the account.
+- Expand the account for details and **Check sign-in** when the status is unknown.
+- Use the account’s overflow menu to rename it, unlink a machine or remove an unlinked local profile where available.
 - Start the first machine sign-in from **Accounts**, **New Chat → Set up** or **Settings → Harnesses → Set up** (including **+ Add**).
 - Enter **Account name (optional)** or leave it empty to use the suggestion, then choose **Continue** to open the terminal.
 - Wait for readiness verification before checking the saved name in Accounts.
 - Without a saved name, look for **Claude Personal** or **Codex Personal** and use **Rename** to change it.
-- Choose **Harness** and **Machine**, then **Add account**.
+- Open the single **Add account** action and choose a harness, then a machine if several are eligible.
 - Accept the suggested name or enter another name, then choose an existing local profile or sign in through the new profile’s terminal.
-- Use **Check sign-in** for an unknown status.
-- Select another machine and choose **Link** on the same identity to connect a profile there.
+- On an unconnected machine’s chip, choose **Link** and explicitly select a local profile or sign in there.
+- Check that the original machine keeps its credentials and that matching names never link accounts automatically.
 - Star the identity to use it for new chats across machines, or clear its star to return to the machine login.
 - Clearing the star restores the machine login for new chats in every browser, even with an older browser preference.
 - Choose any unlinked local profile manually in the picker.
@@ -64,13 +68,13 @@ Use the following checks for any journey or process boundary the browser case le
 | --- | --- |
 | First sign-in | Try both setup dialogs with a simulated terminal. Confirm interruption leaves no new identity. Verify the name after successful readiness. |
 | Machine login | Rename the machine login. Check both pickers and Usage use the saved name and session creation omits the profile ID. |
-| Manage profiles | Add a named profile and sign in with a fixture. Remove it and verify that the host deletes its local sign-in, retires the profile, and leaves the machine login and sibling profiles usable. |
+| Manage profiles | Add a named profile and sign in with a fixture. Unlink it before choosing Remove. Verify that only the target host retires that profile and deletes its local sign-in. |
 | Explicit links | Link two different profile IDs to one identity. Leave another profile with the same name unlinked. Verify each machine selects its linked ID. |
 | Preference | Star an identity in one browser. In a second browser with an older local preference, verify the same user sees the server star. Clear it and verify new drafts use their machine login in both browsers. |
 | Offline machines | Set each linked host offline with `harness_accounts: false`. Verify identities can still be renamed and local sign-in actions are unavailable. |
 | Missing host | Remove the last linked machine from the inventory. Check the identity can still be unlinked without a login or profile deletion. |
 | Unlink | Unlink one machine and check that its profile remains usable. Unlink the last machine and check that the identity disappears. |
-| Host eligibility | Check that a capable personal Linux host shows account controls. Use a legacy host, an unsupported platform, or a managed sandbox fixture to check that the controls are unavailable. |
+| Host eligibility | Check that only capable personal Linux hosts offer local profile actions. Try a legacy host, an unsupported platform and a managed sandbox. |
 | Launch and scope | Choose a named profile in Account and send once without files and once in a new chat with an attachment. Check the ID in JSON and multipart creation respectively. Change machine or harness in a draft and confirm the previous target's ID is cleared. Start a chat with the machine login and check that creation omits the ID. |
 | Switch and continue | Switch an idle chat in the model/harness picker and send a follow-up. Verify the selected provider login receives committed context and the chat ID, workspace, transcript, and `@` history stay intact. Switch back to the machine login using Usage and repeat. |
 | Profile isolation | Use distinct synthetic sign-in markers for the machine login and two named profiles. Confirm each launch uses its selected login and no marker is copied between profiles. Repeat for both harnesses. |

@@ -1,6 +1,12 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import { useEffect } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { authenticatedFetch } from "@/lib/identity";
 import { randomUUID } from "@/lib/randomUUID";
 import {
@@ -47,17 +53,36 @@ export function useHarnessAccounts(
   const client = useQueryClient();
   useEffect(() => {
     if (!observeStorage || !hostId || !supportsHarnessAccounts(harness)) return;
-    const key = harnessAccountStorageKey("inventory", authority, hostId, harness);
-    return subscribeHarnessAccountStorage(key, () => {
-      if (sessionMetadataAuthority() !== authority) return;
-      const query = { queryKey: accountKey(authority, hostId, harness), exact: true };
-      void client.cancelQueries(query).then(() => client.invalidateQueries(query));
-    });
+    return observeHarnessAccounts(client, authority, hostId, harness);
   }, [authority, client, observeStorage, harness, hostId]);
   return useQuery({
-    queryKey: accountKey(authority, hostId, harness),
+    ...harnessAccountsQueryOptions(authority, hostId, harness),
     enabled: enabled && !!hostId && supportsHarnessAccounts(harness),
     subscribed,
+  });
+}
+
+export function observeHarnessAccounts(
+  client: QueryClient,
+  authority: string,
+  hostId: string,
+  harness: HarnessAccountHarness,
+) {
+  const key = harnessAccountStorageKey("inventory", authority, hostId, harness);
+  return subscribeHarnessAccountStorage(key, () => {
+    if (sessionMetadataAuthority() !== authority) return;
+    const query = { queryKey: accountKey(authority, hostId, harness), exact: true };
+    void client.cancelQueries(query).then(() => client.invalidateQueries(query));
+  });
+}
+
+export function harnessAccountsQueryOptions(
+  authority: string,
+  hostId: string | null | undefined,
+  harness: string | null | undefined,
+) {
+  return queryOptions({
+    queryKey: accountKey(authority, hostId, harness),
     staleTime: 0,
     refetchOnWindowFocus: true,
     queryFn: async ({ signal }): Promise<HarnessAccount[]> => {
@@ -85,8 +110,14 @@ export function useHarnessAccountMutations(hostId: string, harness: HarnessAccou
   const path = accountPath(hostId, harness);
   const queryKey = accountKey(authority, hostId, harness);
   const query = { queryKey, exact: true };
-  async function refreshAccounts() {
+  async function reconcile(update?: (accounts: HarnessAccount[]) => HarnessAccount[]) {
     if (sessionMetadataAuthority() !== authority) return;
+    // A write can commit even if its response is lost. Discard any pre-write read.
+    await client.cancelQueries(query);
+    if (sessionMetadataAuthority() !== authority) return;
+    if (update) {
+      client.setQueryData<HarnessAccount[]>(queryKey, (accounts) => accounts && update(accounts));
+    }
     const refreshed = client.invalidateQueries(query);
     const key = harnessAccountStorageKey("inventory", authority, hostId, harness);
     try {
@@ -98,14 +129,25 @@ export function useHarnessAccountMutations(hostId: string, harness: HarnessAccou
   }
   async function check(accountId: string): Promise<void> {
     if (sessionMetadataAuthority() !== authority) throw new Error("Identity changed.");
-    const response = await authenticatedFetch(`${path}/${encodeURIComponent(accountId)}/check`, {
-      method: "POST",
-    });
-    if (!response.ok) throw await apiErrorFromResponse(response);
-    if ((await response.json()).signed_in !== true) throw new Error("Sign in to this account.");
-    if (sessionMetadataAuthority() !== authority) throw new Error("Identity changed.");
-    await client.cancelQueries(query);
-    await refreshAccounts();
+    let verified = false;
+    try {
+      const response = await authenticatedFetch(`${path}/${encodeURIComponent(accountId)}/check`, {
+        method: "POST",
+      });
+      if (!response.ok) throw await apiErrorFromResponse(response);
+      if ((await response.json()).signed_in !== true) throw new Error("Sign in to this account.");
+      if (sessionMetadataAuthority() !== authority) throw new Error("Identity changed.");
+      verified = true;
+    } finally {
+      await reconcile(
+        verified
+          ? undefined
+          : (accounts) =>
+              accounts.map((account) =>
+                account.id === accountId ? { ...account, signed_in: null } : account,
+              ),
+      );
+    }
   }
   const create = useMutation({
     mutationFn: async (name: string): Promise<HarnessAccount> => {
@@ -119,13 +161,8 @@ export function useHarnessAccountMutations(hostId: string, harness: HarnessAccou
       const { id, name: savedName } = (await response.json()) as HarnessAccount;
       return { id, name: savedName };
     },
-    onSuccess: async (account) => {
-      await client.cancelQueries(query);
-      client.setQueryData<HarnessAccount[]>(queryKey, (accounts) =>
-        accounts ? [...accounts.filter(({ id }) => id !== account.id), account] : accounts,
-      );
-      refreshAccounts();
-    },
+    onSuccess: (account) =>
+      reconcile((accounts) => [...accounts.filter(({ id }) => id !== account.id), account]),
   });
   const remove = useMutation({
     mutationFn: async (accountId: string) => {
@@ -135,13 +172,8 @@ export function useHarnessAccountMutations(hostId: string, harness: HarnessAccou
       });
       if (!response.ok) throw await apiErrorFromResponse(response);
     },
-    onSuccess: async (_, accountId) => {
-      await client.cancelQueries(query);
-      client.setQueryData<HarnessAccount[]>(queryKey, (accounts) =>
-        accounts?.filter(({ id }) => id !== accountId),
-      );
-      refreshAccounts();
-    },
+    onSuccess: (_, accountId) =>
+      reconcile((accounts) => accounts.filter(({ id }) => id !== accountId)),
   });
-  return { create, remove, refreshAccounts, check };
+  return { create, remove, refreshAccounts: () => reconcile(), check };
 }

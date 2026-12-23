@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -69,6 +69,64 @@ describe("installedHarnesses", () => {
 });
 
 describe("useHarnessInventory", () => {
+  it("requests only the linked machine and harness for Skills and stops when offline", async () => {
+    serve({ "skills:codex-native:~": { skills: [{ name: "fix" }] } });
+    const { result, rerender } = renderHook(
+      (host: Host) => useHarnessInventory(host, { skillsOnly: true, harness: "codex" }),
+      { wrapper, initialProps: HOST },
+    );
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    expect(result.current.context.skills.map((skill) => skill.name)).toEqual(["fix"]);
+    expect(authenticatedFetchMock).toHaveBeenCalledTimes(1);
+    const request = new URL(authenticatedFetchMock.mock.calls[0][0], "http://test");
+    expect(request.searchParams.get("host_id")).toBe(HOST.host_id);
+    rerender({ ...HOST, host_id: "offline", status: "offline" });
+    expect(result.current.status).toBe("offline");
+    expect(result.current.isEmpty).toBe(true);
+    expect(authenticatedFetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops cached assets after access is denied and retains the successful harness", async () => {
+    const client = new QueryClient();
+    const routes = {
+      "skills:claude-native:~": { skills: [{ name: "review" }] },
+      "skills:codex-native:~": { skills: [{ name: "fix" }] },
+      "/v1/hosts/host_1/mcp-servers": {
+        mcp_servers: [{ name: "docs", harness: "codex", plugin: "bundle" }],
+      },
+      "/v1/hosts/host_1/plugins": {
+        plugins: [{ name: "kit", harness: "claude", marketplace: "store", skills: [] }],
+      },
+    };
+    serve(routes);
+    const { result } = renderHook(
+      () => useHarnessInventory(HOST, { includePluginMetadata: true }),
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      },
+    );
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    expect(result.current.context.skills).toHaveLength(2);
+    expect(result.current.context.plugins).toHaveLength(2);
+    expect(result.current.context.mcps).toHaveLength(1);
+    expect(authenticatedFetchMock).toHaveBeenCalledTimes(4);
+    serve({
+      ...routes,
+      "skills:claude-native:~": 403,
+      "/v1/hosts/host_1/mcp-servers": 403,
+      "/v1/hosts/host_1/plugins": 403,
+    });
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    await waitFor(() => expect(result.current.unavailable).toHaveLength(3));
+    expect(result.current.context.skills.map((skill) => skill.name)).toEqual(["fix"]);
+    expect(result.current.context.plugins).toEqual([]);
+    expect(result.current.context.mcps).toEqual([]);
+  });
+
   it("maps login state, skills, plugins, and MCPs per harness", async () => {
     serve({
       "/v1/hosts/host_1/plugins": 501,

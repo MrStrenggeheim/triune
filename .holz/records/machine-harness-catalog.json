@@ -5,12 +5,13 @@
   "status": "active",
   "action": "adopt",
   "createdAt": "2026-12-23",
-  "source": "Owner decision NAV-022 on preview/current ef8f57153, 2026-12-23.",
+  "source": "Owner decision NAV-022 on preview/current ef8f57153, 2026-12-23. Owner approval for ACCOUNTS-023 on 2026-12-23 against preview/current 1d2ed0118 covers all-machine Skills and Plugins inventories and optional filters.",
   "scope": "Settings → Customize → Skills, Plugins and the MCP servers list in Connectors.",
-  "body": "Keep harness details free of inventory tabs. Group entries by harness on the selected machine. Use shared neutral radio menus for Machine and Harness. Keep equal names distinct by source. Preserve skill reading, plugin drill-down and on-demand MCP tool status.",
+  "body": "Keep harness details free of inventory tabs. Open Skills and Plugins with all available inventories visible, grouped by machine and harness. Keep Filters collapsed initially. Offer optional Machine and Harness filters in shared neutral radio menus. Respect explicit host and harness link parameters. Keep equal names distinct by source. Open skill contents, plugin details and bundled tools only from the chosen source. Back restores the filtered inventory.\n\nKeep Connectors on its selected machine with its existing harness selector and on-demand MCP tool status.",
   "exceptions": ["Keep plugin detail tabs and existing connector management. Inventory does not grant access or change runtime configuration."],
   "files": [
     "web/src/pages/settings/HarnessCatalog.tsx",
+    "web/src/hooks/useHarnessInventory.ts",
     "web/src/pages/settings/HarnessCatalog.test.tsx",
     "web/src/pages/settings/SettingsConnectorsSection.tsx",
     "feature-map/native-harnesses.md"

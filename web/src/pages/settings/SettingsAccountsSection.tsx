@@ -1,114 +1,234 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
-import { useHarnessIdentities } from "@/hooks/useHarnessIdentities";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { PlusIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ContentSkeleton } from "@/components/ui/loading";
-import { useHosts, type Host } from "@/hooks/useHosts";
-import { useViewerId } from "@/hooks/useViewerId";
-import { useSearchParams } from "@/lib/routing";
 import {
-  AccountChoice,
-  HarnessAccountsSettings,
-  canManageAccounts,
-} from "./HarnessAccountsSettings";
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { ContentSkeleton } from "@/components/ui/loading";
+import {
+  useAccountOverview,
+  type AccountGroup,
+  type AccountInventory,
+} from "@/hooks/useAccountOverview";
+import type { HarnessAccountHarness } from "@/hooks/useHarnessAccounts";
+import { ComposerAgentIcon } from "@/shell/NewChatDialog";
+import { AccountManagementDialog, type AccountDialog } from "./AccountManagementDialog";
+import { HarnessAccountsSettings, canAddProfile } from "./HarnessAccountsSettings";
+
+function HarnessLabel({ harness }: { harness: HarnessAccountHarness }) {
+  const name = harness === "codex-native" ? "Codex" : "Claude";
+  return (
+    <>
+      <ComposerAgentIcon agent={{ name, harness }} />
+      {name}
+    </>
+  );
+}
+
+interface Target {
+  harness: HarnessAccountHarness;
+  inventory: AccountInventory;
+  dialog: AccountDialog;
+}
 
 export function SettingsAccountsSection() {
-  const viewerId = useViewerId();
-  const hosts = useHosts({ refetchOnFocus: true });
-  const directory = useHarnessIdentities(viewerId !== null);
-  if (hosts.isError)
-    return (
-      <p role="alert">
-        Couldn’t load machines.{" "}
-        <Button variant="link" onClick={() => void hosts.refetch()}>
-          Retry
-        </Button>
-      </p>
-    );
-  if (directory.error)
-    return (
-      <p role="alert">
-        Couldn’t load accounts.{" "}
-        <Button variant="link" onClick={() => void directory.refresh()}>
-          Retry
-        </Button>
-      </p>
-    );
-  if (!hosts.data || !viewerId || directory.loading)
-    return <ContentSkeleton label="Loading accounts…" rows={2} />;
-  const machines: AccountMachine[] = hosts.data.filter((host) => canManageAccounts(host, viewerId));
-  // Retired links remain addressable only through the user's metadata.
-  for (const identity of directory.identities) {
-    for (const { host_id } of identity.profiles) {
-      if (!machines.some((machine) => machine.host_id === host_id)) {
-        machines.push({ host_id, name: host_id, status: "unavailable" });
-      }
-    }
+  const overview = useAccountOverview();
+  return <Accounts key={overview.viewerId} overview={overview} />;
+}
+
+function Accounts({ overview }: { overview: ReturnType<typeof useAccountOverview> }) {
+  const { groups, directory, machines, loading, error, refresh } = overview;
+  const [adding, setAdding] = useState(false);
+  const [selected, setSelected] = useState<HarnessAccountHarness | null>(null);
+  const [target, setTarget] = useState<Target | null>(null);
+  const [message, setMessage] = useState("");
+  const addButton = useRef<HTMLButtonElement>(null);
+  const trigger = useRef<HTMLButtonElement | null>(null);
+
+  const [unconfirmed, setUnconfirmed] = useState(new Set<string>());
+  const targetKey = JSON.stringify([target?.harness, target?.inventory.host.host_id]);
+  function restoreFocus() {
+    const button = trigger.current;
+    (button?.isConnected && !button.disabled ? button : addButton.current)?.focus({
+      preventScroll: true,
+    });
   }
-  if (!machines.length)
+
+  function open(next: Target, button: HTMLButtonElement) {
+    setMessage("");
+    trigger.current = button;
+    setAdding(false);
+    setTarget(next);
+  }
+
+  function eligible(group: AccountGroup) {
+    return group.inventories.filter((item) => canAddProfile(item, group.harness));
+  }
+  function add(group: AccountGroup, inventory: AccountInventory) {
+    if (addButton.current)
+      open({ harness: group.harness, inventory, dialog: { kind: "add" } }, addButton.current);
+  }
+  const chosen = groups.find((group) => group.harness === selected);
+  const active = groups.find((group) => group.harness === target?.harness);
+  const inventory = active?.inventories.find(
+    (item) => item.host.host_id === target?.inventory.host.host_id,
+  );
+
+  if (loading && !target) return <ContentSkeleton label="Loading accounts…" rows={2} />;
+  if (!error && !machines.length && !target)
     return (
       <p className="text-ui text-muted-foreground">
         Connect a personal machine that supports account profiles.
       </p>
     );
-  return <AccountTarget key={viewerId} hosts={machines} directory={directory} />;
-}
 
-export type AccountMachine = Host | { host_id: string; name: string; status: "unavailable" };
-
-function AccountTarget({
-  hosts,
-  directory,
-}: {
-  hosts: AccountMachine[];
-  directory: ReturnType<typeof useHarnessIdentities>;
-}) {
-  const [params, setParams] = useSearchParams();
-  // Keep the original target through host reordering and connectivity changes.
-  const [initialHost] = useState(
-    () => (hosts.find((host) => host.status === "online") ?? hosts[0]).host_id,
-  );
-  const hostId = params.get("host") ?? initialHost;
-  const host = hosts.find((machine) => machine.host_id === hostId);
-  const harness = params.get("harness") === "claude-native" ? "claude-native" : "codex-native";
   return (
-    <div className="flex min-w-0 flex-col gap-4 text-ui">
-      <div className="flex flex-wrap gap-x-5 gap-y-2">
-        <AccountChoice
-          label="Harness"
-          value={harness}
-          options={[
-            { id: "codex-native", name: "Codex" },
-            { id: "claude-native", name: "Claude" },
-          ]}
-          onSelect={(value) => setParams({ host: hostId, harness: value })}
-        />
-        <AccountChoice
-          label="Machine"
-          value={hostId}
-          options={hosts.map((machine) => ({
-            id: machine.host_id,
-            name:
-              machine.name +
-              (machine.status === "online"
-                ? ""
-                : machine.status === "offline"
-                  ? " · Offline"
-                  : " · Unavailable"),
-          }))}
-          onSelect={(value) => setParams({ host: value, harness })}
-        />
+    <div className="flex min-w-0 flex-col gap-5 text-ui">
+      {error && (
+        <p role="alert">
+          {error}{" "}
+          <Button variant="link" onClick={() => void refresh()}>
+            Retry
+          </Button>
+        </p>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="min-w-0 flex-[1_1_15rem] text-muted-foreground">
+          Star an account for new chats. Sign in separately on each machine.
+        </p>
+        <Button
+          ref={addButton}
+          size="sm"
+          variant="secondary"
+          disabled={!!error || !groups.some((group) => eligible(group).length)}
+          onClick={() => {
+            trigger.current = null;
+            setSelected(null);
+            setAdding(true);
+          }}
+        >
+          <PlusIcon aria-hidden />
+          Add account
+        </Button>
       </div>
-      {host ? (
-        <HarnessAccountsSettings
-          key={JSON.stringify([host.host_id, harness])}
+      {message && (
+        <p role="alert" className="wrap-anywhere text-destructive">
+          {message}
+        </p>
+      )}
+      {!error &&
+        groups.map((group) => (
+          <section
+            key={group.harness}
+            aria-labelledby={group.harness + "-accounts"}
+            className="flex min-w-0 flex-col gap-2"
+          >
+            <h3 id={group.harness + "-accounts"} className="flex items-center gap-2 font-medium">
+              <HarnessLabel harness={group.harness} />
+            </h3>
+            <HarnessAccountsSettings
+              group={group}
+              directory={directory}
+              open={(item, dialog, button) =>
+                open({ harness: group.harness, inventory: item, dialog }, button)
+              }
+            />
+          </section>
+        ))}
+      {adding && (
+        <Dialog open onOpenChange={setAdding}>
+          <DialogContent
+            className="max-h-[85dvh] overflow-y-auto"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              if (!trigger.current) restoreFocus();
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>Add account</DialogTitle>
+              <DialogDescription>
+                {chosen ? "Choose a machine for this sign-in." : "Choose a harness."}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="flex min-w-0 flex-col gap-2">
+              {chosen ? (
+                <>
+                  {eligible(chosen).map((item) => (
+                    <Button
+                      variant="outline"
+                      key={item.host.host_id}
+                      className="h-auto min-h-10 justify-start whitespace-normal"
+                      onClick={() => add(chosen, item)}
+                    >
+                      <span className="wrap-anywhere">{item.host.name}</span>
+                    </Button>
+                  ))}
+                  {!eligible(chosen).length && <p role="status">No machine available.</p>}
+                  <Button variant="ghost" onClick={() => setSelected(null)}>
+                    Back
+                  </Button>
+                </>
+              ) : (
+                groups.map((group) => {
+                  const options = eligible(group);
+                  return (
+                    <Button
+                      variant="outline"
+                      key={group.harness}
+                      className="justify-start"
+                      disabled={!options.length}
+                      onClick={() =>
+                        options.length === 1 ? add(group, options[0]) : setSelected(group.harness)
+                      }
+                    >
+                      <HarnessLabel harness={group.harness} />
+                    </Button>
+                  );
+                })
+              )}
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+      {target && (
+        <AccountManagementDialog
+          unconfirmed={unconfirmed.has(targetKey)}
+          setUnconfirmed={(value) =>
+            setUnconfirmed((previous) => {
+              const next = new Set(previous);
+              if (value) next.add(targetKey);
+              else next.delete(targetKey);
+              return next;
+            })
+          }
+          initial={target.dialog}
+          harness={target.harness}
           directory={directory}
-          host={host}
-          harness={harness}
-          hosts={hosts}
+          inventories={active?.inventories ?? []}
+          inventory={
+            !error && inventory
+              ? inventory
+              : {
+                  ...target.inventory,
+                  host: {
+                    host_id: target.inventory.host.host_id,
+                    name: target.inventory.host.name,
+                    status: "unavailable",
+                  },
+                  accounts: [],
+                }
+          }
+          restoreFocus={restoreFocus}
+          close={(problem) => {
+            setMessage(problem ?? "");
+            setTarget(null);
+          }}
         />
-      ) : (
-        <p role="alert">Machine unavailable. Choose another machine.</p>
       )}
     </div>
   );

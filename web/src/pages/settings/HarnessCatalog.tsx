@@ -3,11 +3,12 @@ import { ContentSkeleton } from "@/components/ui/loading";
 import { TooltipButton } from "@/components/ui/tooltip";
 import * as AccordionPrimitive from "radix-ui/accordion";
 import { useMcpServerTools, type McpServerTools } from "@/hooks/useMcpServerTools";
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   ArrowLeftIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  ListFilterIcon,
   PlugIcon,
   SparkleIcon,
 } from "lucide-react";
@@ -25,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { harnessDisplayName, type BrandHarness } from "@/components/onboarding/harnessBrand";
 import { useHosts, type Host } from "@/hooks/useHosts";
+import { disambiguateAccountNames } from "@/hooks/useHarnessIdentities";
 import {
   installedHarnesses,
   INVENTORY_HARNESS_IDS,
@@ -121,101 +123,197 @@ function CatalogFilter({
 }
 
 export function HarnessCatalog({ kind }: { kind: CatalogKind }) {
-  const { data: hosts, isLoading, isError } = useHosts({ refetchOnFocus: true });
+  const { data, isLoading, isError } = useHosts({ refetchOnFocus: true });
+  const hosts = useMemo(() => {
+    if (!data) return [];
+    const labels = disambiguateAccountNames(
+      data.map(({ host_id, name }) => ({ id: host_id, name })),
+    );
+    return data.map((host, index) => ({ ...host, name: labels[index].name }));
+  }, [data]);
   const [params, setParams] = useSearchParams();
   const requestedHost = params.get("host");
-  const first = hosts?.find((machine) => machine.status === "online") ?? hosts?.[0];
+  const first = hosts.find((machine) => machine.status === "online") ?? hosts[0];
   const [defaultHost, setDefaultHost] = useState(first?.host_id);
   useEffect(() => {
     if (!defaultHost && first) setDefaultHost(first.host_id);
   }, [first, defaultHost]);
-  const hostId = requestedHost ?? defaultHost ?? first?.host_id;
-  const host = hosts?.find((machine) => machine.host_id === hostId);
-  const families = host ? installedHarnesses(host) : [];
+  const aggregate = kind !== "mcps";
+  const [expanded, setExpanded] = useState(false);
+  const hostId = requestedHost ?? (aggregate ? undefined : (defaultHost ?? first?.host_id));
   const requested = params.get("harness");
+  const machines = hosts.filter((host) => hostId === undefined || host.host_id === hostId);
+  const families = [...new Set(machines.flatMap(installedHarnesses))];
   const filter = families.find(
     (family) => family === requested || INVENTORY_HARNESS_IDS[family] === requested,
   );
-  const visible = filter ? [filter] : requested ? [] : families;
-  function select(machine: string, family?: string) {
+  const filterCount = Number(!!requestedHost) + Number(!!requested);
+  function select(machine?: string, family?: string | null) {
     const next = new URLSearchParams(params);
-    next.set("host", machine);
+    if (machine) next.set("host", machine);
+    else next.delete("host");
     if (family) next.set("harness", family);
     else next.delete("harness");
     setParams(next, { replace: true });
   }
   if (isLoading) return <ContentSkeleton label="Loading machines…" />;
-  if (!hosts?.length)
+  if (isError || !hosts.length)
     return <Notice>{isError ? "Couldn't load machines." : "No machines connected."}</Notice>;
   return (
     <div data-testid={`catalog-${kind}`} className="min-w-0 space-y-4">
-      <div className="flex flex-wrap gap-x-5 gap-y-2">
-        <CatalogFilter
-          label="Machine"
-          value={hostId ?? ""}
-          options={hosts.map((machine) => ({
-            id: machine.host_id,
-            name: machine.status === "online" ? machine.name : `${machine.name} (offline)`,
-          }))}
-          onChange={(id) => {
-            if (id !== hostId) select(id);
-          }}
-        />
-        {host && families.length > 0 && (
-          <CatalogFilter
-            label="Harness"
-            value={filter ?? requested ?? ""}
-            options={[
-              { id: "", name: "All harnesses" },
-              ...families.map((family) => ({ id: family, name: harnessDisplayName(family) })),
-            ]}
-            onChange={(family) => select(host.host_id, family)}
-          />
-        )}
-      </div>
-      {!host ? (
-        <Notice>Machine unavailable.</Notice>
-      ) : host.status !== "online" ? (
-        <Notice>{host.name} is offline.</Notice>
-      ) : !visible.length ? (
-        <Notice>
-          {requested ? "Selected harness unavailable" : "No supported harnesses"} on {host.name}.
-        </Notice>
-      ) : (
-        <MachineCatalog
-          key={JSON.stringify([kind, host.host_id, filter])}
-          host={host}
-          kind={kind}
-          families={visible}
-          filtered={!!filter}
-        />
+      {aggregate && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          data-testid="catalog-filters"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          <ListFilterIcon aria-hidden />
+          Filters ({filterCount})
+        </Button>
       )}
+      {(!aggregate || expanded) && (
+        <div className="flex flex-wrap gap-x-5 gap-y-2">
+          <CatalogFilter
+            label="Machine"
+            value={hostId ?? ""}
+            options={[
+              ...(aggregate ? [{ id: "", name: "All machines" }] : []),
+              ...hosts.map((machine) => ({
+                id: machine.host_id,
+                name: machine.status === "online" ? machine.name : `${machine.name} (offline)`,
+              })),
+            ]}
+            onChange={(id) => {
+              if (id !== hostId) select(id, aggregate ? requested : undefined);
+            }}
+          />
+          {(families.length > 0 || (aggregate && requested)) && (
+            <CatalogFilter
+              label="Harness"
+              value={filter ?? requested ?? ""}
+              options={[
+                { id: "", name: "All harnesses" },
+                ...families.map((family) => ({ id: family, name: harnessDisplayName(family) })),
+              ]}
+              onChange={(family) => select(hostId, family)}
+            />
+          )}
+        </div>
+      )}
+      <CatalogResults
+        key={JSON.stringify([kind, hostId, requested])}
+        machines={machines}
+        kind={kind}
+        filter={filter}
+        requested={requested}
+      />
     </div>
   );
+}
+
+interface CatalogDetail {
+  hostId: string;
+  plugin?: Pick<InventoryPlugin, "id" | "harness">;
+  skill?: { name: string; harness: BrandHarness; sourceId?: string };
+}
+
+function CatalogResults({
+  machines,
+  kind,
+  filter,
+  requested,
+}: {
+  machines: Host[];
+  kind: CatalogKind;
+  filter?: BrandHarness;
+  requested: string | null;
+}) {
+  const [detail, setDetail] = useState<CatalogDetail>();
+  const visible = machines.filter((host) => !detail || host.host_id === detail.hostId);
+  const back = detail && (
+    <BackButton
+      label={kind === "plugins" ? "Plugins" : "Skills"}
+      onClick={() => setDetail(undefined)}
+    />
+  );
+  if (!visible.length)
+    return (
+      <>
+        {back}
+        <Notice>Machine unavailable.</Notice>
+      </>
+    );
+  return visible.map((host) => {
+    const installed = installedHarnesses(host);
+    const families = requested ? installed.filter((family) => family === filter) : installed;
+    const available = host.status === "online" && families.length > 0;
+    const contents = available ? (
+      <MachineCatalog
+        host={host}
+        kind={kind}
+        families={families}
+        filter={filter}
+        detail={detail}
+        setDetail={setDetail}
+      />
+    ) : host.status !== "online" ? (
+      <Notice>{host.name} is offline.</Notice>
+    ) : (
+      <Notice>
+        {requested ? "Selected harness unavailable" : "No supported harnesses"} on {host.name}.
+      </Notice>
+    );
+    if (kind === "mcps") return <Fragment key={host.host_id}>{contents}</Fragment>;
+    return (
+      <section
+        key={host.host_id}
+        data-testid="catalog-machine"
+        data-host-id={host.host_id}
+        aria-label={host.name}
+        className="min-w-0 space-y-3"
+      >
+        {available ? <h2 className="wrap-anywhere text-sm font-semibold">{host.name}</h2> : back}
+        {contents}
+      </section>
+    );
+  });
+}
+
+function pluginSkills(plugin: InventoryPlugin) {
+  return plugin.skill_entries ?? plugin.skills.map((name) => ({ name, id: undefined }));
 }
 
 function MachineCatalog({
   host,
   kind,
   families,
-  filtered,
+  filter,
+  detail,
+  setDetail,
 }: {
   host: Host;
   kind: CatalogKind;
   families: BrandHarness[];
-  filtered: boolean;
+  filter?: BrandHarness;
+  detail?: CatalogDetail;
+  setDetail: (detail?: CatalogDetail) => void;
 }) {
   const { context, status, unavailable, mcpUnsupported } = useHarnessInventory(host, {
+    harness: kind === "mcps" ? undefined : filter,
+    skillsOnly: kind === "skills",
     includePluginMetadata: kind === "plugins" && families.includes("claude"),
   });
-  const [selection, setSelection] = useState<Pick<InventoryPlugin, "id" | "harness">>();
+  const selection = detail?.plugin;
+  const skill = detail?.skill;
   const plugin = context.plugins.find(
     (item) =>
       item.id === selection?.id &&
       item.harness === selection.harness &&
       families.includes(item.harness),
   );
-  const [skill, setSkill] = useState<{ name: string; harness: BrandHarness; sourceId?: string }>();
   const [contentSupported, setContentSupported] = useState(true);
   const noun = kind === "mcps" ? "MCP servers" : kind;
   if (status === "loading") return <ContentSkeleton label={`Loading ${noun}…`} rows={4} />;
@@ -223,7 +321,26 @@ function MachineCatalog({
     return <Notice>Please update host {host.name} to list MCP servers.</Notice>;
   if (kind === "mcps" && unavailable.includes("mcps"))
     return <Notice>Couldn't load MCP servers from {host.name}.</Notice>;
-  if (skill && families.includes(skill.harness))
+  const skillAvailable =
+    skill &&
+    (plugin
+      ? pluginSkills(plugin).some(
+          (entry) => entry.id === skill.sourceId && `${plugin.name}:${entry.name}` === skill.name,
+        )
+      : context.skills.some(
+          (entry) => entry.harness === skill.harness && entry.name === skill.name,
+        ));
+  if ((selection && !plugin) || (skill && (!families.includes(skill.harness) || !skillAvailable)))
+    return (
+      <>
+        <BackButton label={kind === "plugins" ? "Plugins" : "Skills"} onClick={() => setDetail()} />
+        <Notice>Item unavailable on {host.name}.</Notice>
+      </>
+    );
+  function closeSkill() {
+    setDetail(selection ? { hostId: host.host_id, plugin: selection } : undefined);
+  }
+  if (skill)
     return (
       <SkillPage
         host={host}
@@ -231,10 +348,10 @@ function MachineCatalog({
         name={skill.name}
         sourceId={skill.sourceId}
         backLabel={plugin?.name ?? "Skills"}
-        onBack={() => setSkill(undefined)}
+        onBack={closeSkill}
         onUnavailable={() => {
           setContentSupported(false);
-          setSkill(undefined);
+          closeSkill();
         }}
       />
     );
@@ -262,10 +379,15 @@ function MachineCatalog({
         host={host}
         plugin={plugin}
         mcps={pluginMcps(plugin)}
-        onBack={() => setSelection(undefined)}
+        onBack={() => setDetail()}
         onSkillOpen={
           contentSupported
-            ? (name, sourceId) => setSkill({ name, sourceId, harness: plugin.harness })
+            ? (name, sourceId) =>
+                setDetail({
+                  hostId: host.host_id,
+                  plugin: selection,
+                  skill: { name, sourceId, harness: plugin.harness },
+                })
             : undefined
         }
       />
@@ -274,8 +396,7 @@ function MachineCatalog({
     kind === "plugins"
       ? (families.includes("claude") && unavailable.includes("plugins")) ||
         (families.some((family) => family !== "claude") &&
-          unavailable.includes("skills") &&
-          unavailable.includes("mcps"))
+          (unavailable.includes("skills") || unavailable.includes("mcps")))
       : unavailable.includes(kind);
   const populated = families.filter((family) =>
     context[kind].some((item) => item.harness === family),
@@ -299,7 +420,7 @@ function MachineCatalog({
       )}
       {populated.map((family) => (
         <section key={family} data-testid={`catalog-source-${family}`} className="space-y-2">
-          <SourceHeading host={host} family={family} filtered={filtered} />
+          <SourceHeading host={host} family={family} filtered={kind === "mcps" && !!filter} />
           {kind === "mcps" ? (
             <McpList host={host} servers={context.mcps.filter((item) => item.harness === family)} />
           ) : (
@@ -315,7 +436,11 @@ function MachineCatalog({
                         detail={item.description}
                         onOpen={
                           contentSupported
-                            ? () => setSkill({ name: item.name, harness: family })
+                            ? () =>
+                                setDetail({
+                                  hostId: host.host_id,
+                                  skill: { name: item.name, harness: family },
+                                })
                             : undefined
                         }
                       />
@@ -330,7 +455,12 @@ function MachineCatalog({
                         detail={[pluginDetail(item, pluginMcps(item).length), item.description]
                           .filter(Boolean)
                           .join(" · ")}
-                        onOpen={() => setSelection({ id: item.id, harness: family })}
+                        onOpen={() =>
+                          setDetail({
+                            hostId: host.host_id,
+                            plugin: { id: item.id, harness: family },
+                          })
+                        }
                       />
                     ))}
             </ul>
@@ -457,7 +587,7 @@ function PluginPage({
   onSkillOpen?: (name: string, sourceId?: string) => void;
 }) {
   const needsUpdate = plugin.marketplace !== undefined && !plugin.skill_entries;
-  const skills = plugin.skill_entries ?? plugin.skills.map((name) => ({ name, id: undefined }));
+  const skills = pluginSkills(plugin);
   return (
     <>
       <BackButton label="Plugins" onClick={onBack} />

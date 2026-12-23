@@ -505,19 +505,22 @@ def test_phone_settings_deep_link_opens_detail(
     }
     chat.contract.json("/v1/hosts", {"hosts": [host]})
     chat.contract.json("/v1/mcp-presets", {"presets": []})
-    chat.contract.json(
-        f"/v1/hosts/{chat.host_id}/harnesses/claude-native/accounts", {"accounts": []}
-    )
+    for harness in ("claude-native", "codex-native"):
+        chat.contract.json(
+            f"/v1/hosts/{chat.host_id}/harnesses/{harness}/accounts", {"accounts": []}
+        )
     target = "harnesses/claude-native" if section == "harnesses" else section
     page.goto(f"{chat.base_url}/settings/{target}?host={chat.host_id}&harness=claude-native")
     detail = page.get_by_role("region", name="Settings detail")
     heading = detail.get_by_role("heading", level=1).first
     expect(heading).to_be_visible()
-    control = (
-        detail.get_by_test_id("settings-default-model")
-        if section == "harnesses"
-        else detail.get_by_test_id("accounts-machine" if section == "accounts" else "catalog-host")
-    )
+    control = {
+        "harnesses": detail.get_by_test_id("settings-default-model"),
+        "accounts": detail.get_by_role("button", name="Add account", exact=True),
+        "connectors": detail.get_by_test_id("catalog-host"),
+        "skills": detail.get_by_test_id("catalog-filters"),
+        "plugins": detail.get_by_test_id("catalog-filters"),
+    }[section]
     expect(control).to_be_visible()
     directory = page.get_by_role("navigation", name="Settings sections")
     expect(directory.get_by_role("link").last).not_to_be_in_viewport()
@@ -546,7 +549,8 @@ def test_customize_inventory_preserves_machine_harness_and_access(
         "configured_harnesses": {"claude-native": True, "codex-native": True},
     }
     restricted = {**personal, "host_id": "limited", "name": "Limited"}
-    contract.json("/v1/hosts", {"hosts": [personal, restricted]})
+    studio = {**personal, "host_id": "studio", "name": "Studio"}
+    contract.json("/v1/hosts", {"hosts": [personal, studio, restricted]})
     contract.json("/v1/mcp-presets", {"presets": []})
     api = f"/v1/hosts/{chat.host_id}"
     skill = {"name": "outlines", "description": "Outline a document"}
@@ -568,7 +572,11 @@ def test_customize_inventory_preserves_machine_harness_and_access(
 
     def skills(request: Request) -> dict:
         scope = parse_qs(urlparse(request.url).query)
-        if scope.get("host_id") != [chat.host_id] or scope.get("path") != ["~"]:
+        if scope.get("path") != ["~"]:
+            return {"skills": []}
+        if scope.get("host_id") == ["studio"] and scope.get("harness") == ["claude-native"]:
+            return {"skills": [{**skill, "description": "Outline a recording"}]}
+        if scope.get("host_id") != [chat.host_id]:
             return {"skills": []}
         if scope["harness"] == ["claude-native"]:
             return {"skills": [skill]}
@@ -580,6 +588,19 @@ def test_customize_inventory_preserves_machine_harness_and_access(
         {**skill, "content": "Synthetic outline instructions", "truncated": False},
     )
     contract.json(f"{api}/plugins", {"plugins": [plugin]})
+    contract.json(
+        "/v1/hosts/studio/harnesses/claude-native/skills/outlines",
+        {**skill, "content": "Studio outline instructions", "truncated": False},
+    )
+    contract.json(
+        "/v1/hosts/studio/plugins",
+        {
+            "plugins": [
+                {**plugin, "name": "recording", "skills": ["transcribe"], "mcp_servers": []}
+            ]
+        },
+    )
+    contract.json("/v1/hosts/studio/mcp-servers", {"mcp_servers": []})
     contract.json(
         f"{api}/mcp-servers",
         {
@@ -604,10 +625,41 @@ def test_customize_inventory_preserves_machine_harness_and_access(
     customize = page.get_by_role("region", name="Customize", exact=True)
     for name in ("Skills", "Plugins", "Connectors"):
         expect(customize.get_by_role("link", name=name, exact=True)).to_be_visible()
-    _activate(customize.get_by_role("link", name="Skills", exact=True), touch)
-    expect(page.get_by_test_id("catalog-row-indexing")).to_be_visible()
-    expect(page.get_by_test_id("catalog-row-outlines")).to_be_visible()
-    _capture(page, output_path, "skills-all")
+
+    for section, local_name, remote_name in (
+        ("Skills", "outlines", "outlines"),
+        ("Plugins", "editing", "recording"),
+    ):
+        _activate(customize.get_by_role("link", name=section, exact=True), touch)
+        catalog = page.get_by_test_id(f"catalog-{section.lower()}")
+        filters = catalog.get_by_test_id("catalog-filters")
+        expect(filters).to_have_attribute("aria-expanded", "false")
+        local = catalog.locator(f'[data-host-id="{chat.host_id}"]')
+        remote = catalog.locator('[data-host-id="studio"]')
+        local_row = local.get_by_test_id(f"catalog-row-{local_name}")
+        remote_row = remote.get_by_test_id(f"catalog-row-{remote_name}")
+        expect(local_row).to_be_visible()
+        expect(remote_row).to_be_visible()
+        if section == "Skills":
+            expect(local.get_by_test_id("catalog-row-indexing")).to_be_visible()
+            expect(local_row).to_contain_text("Outline a document")
+            expect(remote_row).to_contain_text("Outline a recording")
+        _capture(page, output_path, f"{section.lower()}-all")
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        _activate(remote_row, touch)
+        if section == "Skills":
+            expect(page.get_by_text("Studio outline instructions", exact=True)).to_be_visible()
+        else:
+            expect(page.get_by_test_id("catalog-row-transcribe")).to_be_visible()
+            expect(page.get_by_test_id("catalog-row-proofread")).to_have_count(0)
+        _activate(catalog.get_by_role("button", name=section, exact=True), touch)
+        expect(local_row).to_be_visible()
+        _activate(filters, touch)
+        _activate(catalog.get_by_test_id("catalog-host"), touch)
+        _activate(page.get_by_role("menuitemradio", name="Workbench", exact=True), touch)
+        expect(remote_row).to_have_count(0)
+        expect(local_row).to_be_visible()
+        page.goto(f"{chat.base_url}/settings")
 
     detail = f"{chat.base_url}/settings/harnesses/claude-native?host={chat.host_id}"
     for tab, destination, name in (
@@ -621,6 +673,9 @@ def test_customize_inventory_preserves_machine_harness_and_access(
         assert query["host"] == [chat.host_id]
         assert query["harness"] in (["claude-native"], ["claude"])
         catalog = page.get_by_test_id(f"catalog-{tab}")
+        if tab != "mcps":
+            expect(catalog.locator('[data-host-id="studio"]')).to_have_count(0)
+            _activate(catalog.get_by_test_id("catalog-filters"), touch)
         expect(catalog.get_by_test_id("catalog-host")).to_contain_text("Workbench")
         expect(catalog.get_by_test_id("catalog-host")).to_be_in_viewport()
         expect(catalog.get_by_test_id("catalog-harness")).to_contain_text("Claude")
