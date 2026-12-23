@@ -52,6 +52,7 @@ from omnigent.db.utils import (
 from omnigent.entities import Account, AccountToken
 from omnigent.runtime.session_change_signal import notify_access_changed
 from omnigent.server.auth import RESERVED_USER_LOCAL, RESERVED_USER_PUBLIC
+from omnigent.stores.harness_identity_store import identity_key
 
 _HIDDEN_LIST_USERS = frozenset({RESERVED_USER_PUBLIC, RESERVED_USER_LOCAL})
 
@@ -154,7 +155,7 @@ def _revoke_durable_authority(session: Session, user_id: str, *, now: int) -> No
 
 
 def _carry_registration_work(session: Session, user_id: str, *, old: str, new: str) -> None:
-    """Move *user_id*'s scheduled tasks and hosts from generation *old* to *new*.
+    """Move scheduled tasks, hosts and identity metadata to the new generation.
 
     Runs under the account lock when the generation rotates. Tasks and hosts belong
     to the registration, so they keep working; grants and magic links stay revoked.
@@ -179,6 +180,15 @@ def _carry_registration_work(session: Session, user_id: str, *, old: str, new: s
             SqlHost.account_generation == old,
         )
         .values(account_generation=new)
+    )
+    session.execute(
+        update(SqlPreference)
+        .where(
+            SqlPreference.workspace_id == workspace_id,
+            SqlPreference.user_id == user_id,
+            SqlPreference.key == identity_key(old),
+        )
+        .values(key=identity_key(new))
     )
 
 

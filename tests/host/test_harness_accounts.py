@@ -73,12 +73,12 @@ def test_removal_deletes_only_selected_credentials(
             with pytest.raises(accounts.HarnessAccountInUse):
                 accounts.remove_harness_account(harness, account_id)
             assert selected.read_text() == "synthetic fixture"
-            assert account in accounts.list_harness_accounts(harness)
+            assert {**account, "signed_in": None} in accounts.list_harness_accounts(harness)
 
     accounts.remove_harness_account(harness, account_id)
     assert not selected.exists()
     assert marker.read_text() == sibling_login.read_text() == default_login.read_text()
-    assert accounts.list_harness_accounts(harness) == [sibling]
+    assert accounts.list_harness_accounts(harness) == [{**sibling, "signed_in": None}]
     with pytest.raises(FileNotFoundError):
         accounts.profile_home(harness, account_id)
 
@@ -169,6 +169,7 @@ def test_removal_rejects_hostile_credential_entry(tmp_path, kind):
 
     with pytest.raises(ValueError, match="Invalid managed"):
         accounts.remove_harness_account(harness, account_id)
+    assert accounts.list_harness_accounts(harness)[0]["signed_in"] is None
     assert unmanaged.read_text() == "synthetic fixture"
     assert accounts.profile_home(harness, account_id) == home
     assert not (home.parent / "retired.json").exists()
@@ -227,6 +228,7 @@ def test_switch_check_verifies_only_selected_profile(
     monkeypatch, harness, credential, status_args, status_output
 ):
     account_id = accounts.create_harness_account(harness, "Selected")["id"]
+    assert accounts.list_harness_accounts(harness)[0]["signed_in"] is False
     frame = HostTerminalRequestFrame(
         "check-request",
         "accounts",
@@ -248,7 +250,10 @@ def test_switch_check_verifies_only_selected_profile(
     monkeypatch.setattr(harness_install, "ui_login_binary", lambda slug: f"/synthetic/{slug}")
     exit_code = 0
 
+    probes = []
+
     def run(argv, *, env, cwd, **_kwargs):
+        probes.append(argv)
         assert argv[1:] == status_args
         assert cwd == home
         assert env[accounts.PROFILE_ENV[harness]] == str(home)
@@ -256,10 +261,21 @@ def test_switch_check_verifies_only_selected_profile(
         return subprocess.CompletedProcess(argv, exit_code, stdout=status_output)
 
     monkeypatch.setattr(accounts.subprocess, "run", run)
+    assert accounts.list_harness_accounts(harness)[0]["signed_in"] is None
+    assert HostProcess._harness_account_request(frame) == {}
+    for _ in range(3):
+        assert accounts.list_harness_accounts(harness) == [
+            {"id": account_id, "name": "Selected", "signed_in": True}
+        ]
+    assert len(probes) == 1
+    credentials.unlink()
+    write_fixture(credentials)
+    assert accounts.list_harness_accounts(harness)[0]["signed_in"] is None
     assert HostProcess._harness_account_request(frame) == {}
     exit_code = 1
     with pytest.raises(ValueError, match="Sign in"):
         HostProcess._harness_account_request(frame)
+    assert accounts.list_harness_accounts(harness)[0]["signed_in"] is None
 
 
 @pytest.mark.parametrize(
@@ -311,9 +327,21 @@ async def test_named_login_uses_private_tty_and_holds_account_until_close(tmp_pa
         assert spec.inherit_env is False and spec.log_file is None
         return SimpleNamespace(instance=instance, cwd=home)
 
-    async def bridge(_channel, **_kwargs):
+    async def bridge(channel, **_kwargs):
         with pytest.raises(accounts.HarnessAccountInUse):
             accounts.remove_harness_account("claude-native", account_id)
+        write_fixture(home / ".credentials.json")
+        await channel.close(code=workbench_terminals.WS_CLOSE_TERMINAL_NOT_FOUND)
+
+    async def send(frame):
+        assert frame.event == "close"
+        assert accounts.list_harness_accounts("claude-native")[0]["signed_in"] is None
+
+    monkeypatch.setattr(
+        accounts.subprocess,
+        "run",
+        lambda *_args, **_kwargs: pytest.fail("Terminal close must not probe sign-in"),
+    )
 
     async def immediate(function, *args, **kwargs):
         return function(*args, **kwargs)
@@ -323,7 +351,7 @@ async def test_named_login_uses_private_tty_and_holds_account_until_close(tmp_pa
     monkeypatch.setattr(workbench_terminals, "bridge_tmux_control_to_websocket", bridge)
     async with asyncio.timeout(5):
         await registry.attach_harness_login(
-            "claude", "private", AsyncMock(), AsyncMock(), account_id=account_id
+            "claude", "private", send, AsyncMock(), account_id=account_id
         )
     instance.close.assert_awaited_once()
     accounts.remove_harness_account("claude-native", account_id)

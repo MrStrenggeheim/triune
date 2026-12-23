@@ -1,5 +1,5 @@
 # Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
-"""Host-owned native login profiles. Only nicknames and opaque IDs leave this module."""
+"""Host-owned native login profiles with public IDs, nicknames and sign-in status."""
 
 from __future__ import annotations
 
@@ -9,12 +9,16 @@ import re
 import stat
 import subprocess
 import sys
+import threading
 import tomllib
 import uuid
 from collections.abc import Iterator, Mapping
 from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 
+from cachetools import TTLCache
+
+from omnigent.host.frames import HarnessAccountInfo
 from omnigent.process_logging import data_dir
 
 ACCOUNT_ENV = "TRIUNE_HARNESS_ACCOUNT_ID"
@@ -151,10 +155,40 @@ def profile_home(harness: str, account_id: str) -> Path:
         return path / "home"
 
 
-def list_harness_accounts(harness: str) -> list[dict[str, str]]:
-    accounts = []
+# Inventory hints only. Launch and switch always verify with the CLI.
+_verified: TTLCache[tuple[str, Path], tuple[int, ...]] = TTLCache(maxsize=256, ttl=300)
+_verified_lock = threading.Lock()
+
+
+def _login_stamp(harness: str, home: Path, *, dir_fd: int | None = None) -> tuple[int, ...] | None:
+    def stamp(filename: str) -> tuple[int, ...]:
+        path = home / filename if dir_fd is None else filename
+        entry = os.stat(path, dir_fd=dir_fd, follow_symlinks=False)
+        _validate_private(entry, stat.S_IFREG)
+        return entry.st_dev, entry.st_ino, entry.st_ctime_ns
+
     try:
-        with _harness_dir(harness) as (_, directory):
+        credential = stamp(_CREDENTIAL_FILE[harness])
+    except FileNotFoundError:
+        return None
+    return credential + stamp("config.toml") if harness == "codex-native" else credential
+
+
+def _signed_in(harness: str, home: Path, directory: int) -> bool | None:
+    try:
+        stamp = _login_stamp(harness, home, dir_fd=directory)
+    except (OSError, ValueError):
+        return None
+    if stamp is None:
+        return False
+    with _verified_lock:
+        return True if _verified.get((harness, home)) == stamp else None
+
+
+def list_harness_accounts(harness: str) -> list[HarnessAccountInfo]:
+    accounts: list[HarnessAccountInfo] = []
+    try:
+        with _harness_dir(harness) as (root, directory):
             for account_id in os.listdir(directory):
                 if not _ID.fullmatch(account_id):
                     continue
@@ -162,11 +196,12 @@ def list_harness_accounts(harness: str) -> list[dict[str, str]]:
                     with ExitStack() as stack:
                         account = _open_directory(stack, account_id, parent=directory)
                         name = _account_name(account)
-                        _open_directory(stack, "home", parent=account)
+                        home = _open_directory(stack, "home", parent=account)
+                        status = _signed_in(harness, root / account_id / "home", home)
                 except (FileNotFoundError, ValueError):
                     # Incomplete, retired and corrupt accounts cannot be selected.
                     continue
-                accounts.append({"id": account_id, "name": name})
+                accounts.append({"id": account_id, "name": name, "signed_in": status})
     except FileNotFoundError:
         return []
     return sorted(accounts, key=lambda account: (account["name"].casefold(), account["id"]))
@@ -291,13 +326,8 @@ def account_login_env(harness: str, home: Path) -> dict[str, str]:
     }
 
 
-def validate_account_settings(harness: str, home: Path) -> bool:
-    """Validate managed settings and report whether the local login file exists."""
-    has_credential = True
-    try:
-        _private_entry(home / _CREDENTIAL_FILE[harness], stat.S_IFREG)
-    except FileNotFoundError:
-        has_credential = False
+def validate_account_settings(harness: str, home: Path) -> tuple[int, ...] | None:
+    """Validate managed settings and identify the current local login files."""
     if harness == "codex-native":
         try:
             config = tomllib.loads(_read_private(home / "config.toml", limit=65536))
@@ -305,13 +335,16 @@ def validate_account_settings(harness: str, home: Path) -> bool:
             raise ValueError("Invalid managed Codex authentication settings") from None
         if config.get("cli_auth_credentials_store") != "file":
             raise ValueError("Managed Codex accounts require file-backed sign-in")
-    return has_credential
+    return _login_stamp(harness, home)
 
 
 def require_account_login(harness: str, home: Path) -> None:
     from omnigent.onboarding.harness_install import ui_login_binary
 
-    if not validate_account_settings(harness, home):
+    with _verified_lock:
+        _verified.pop((harness, home), None)
+    stamp = validate_account_settings(harness, home)
+    if stamp is None:
         raise HarnessAccountLoginRequired("Sign in to the selected harness account first")
     slug = harness.removesuffix("-native")
     binary = ui_login_binary(slug)
@@ -336,3 +369,5 @@ def require_account_login(harness: str, home: Path) -> None:
         raise HarnessAccountLoginRequired("Could not verify the account sign-in") from None
     if not logged_in:
         raise HarnessAccountLoginRequired("Sign in to the selected harness account first")
+    with _verified_lock:
+        _verified[harness, home] = stamp

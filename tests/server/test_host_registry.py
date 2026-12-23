@@ -19,7 +19,7 @@ from omnigent.host.frames import (
     decode_host_frame,
     encode_host_frame,
 )
-from omnigent.server.host_registry import HostRegistry, RunnerExitReports
+from omnigent.server.host_registry import HostRegistry, RunnerExitReports, _public_harness_account
 
 
 @dataclass
@@ -103,6 +103,14 @@ def test_host_supports_codex_side_chat_by_capability() -> None:
     assert registry.host_supports_codex_side_chat("host_old") is False
     # Fail-open: an unknown/offline host isn't declared too old.
     assert registry.host_supports_codex_side_chat("host_absent") is True
+
+
+def test_harness_account_inventory_only_accepts_boolean_status() -> None:
+    profile = {"id": "a" * 32, "name": "Work"}
+    assert _public_harness_account(profile) == profile
+    for status in (True, False, None, "true", 1, {"private": "fixture"}):
+        reply = _public_harness_account({**profile, "signed_in": status, "private": "fixture"})
+        assert reply == {**profile, "signed_in": status if isinstance(status, bool) else None}
 
 
 def test_harness_account_launch_frame_preserves_legacy_wire() -> None:

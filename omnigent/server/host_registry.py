@@ -44,6 +44,7 @@ from omnigent.db.db_models import InvalidUuidError, current_workspace_id, uuid_t
 from omnigent.host.frames import (
     CAP_CODEX_SIDE_CHAT,
     CAP_HARNESS_ACCOUNTS,
+    HarnessAccountInfo,
     HostHarnessStartupResultFrame,
     HostHelloFrame,
     HostMcpServersResultFrame,
@@ -63,7 +64,7 @@ HARNESS_ACCOUNT_HARNESSES = frozenset({"claude-native", "codex-native"})
 HARNESS_ACCOUNT_ID_PATTERN = r"[0-9a-f]{32}"
 
 
-def _public_harness_account(value: object) -> dict[str, str]:
+def _public_harness_account(value: object) -> HarnessAccountInfo:
     if isinstance(value, dict):
         account_id, name = value.get("id"), value.get("name")
         if (
@@ -74,7 +75,11 @@ def _public_harness_account(value: object) -> dict[str, str]:
             and name.strip()
             and not re.search(r"[\x00-\x1f\x7f]", name)
         ):
-            return {"id": account_id, "name": name}
+            account: HarnessAccountInfo = {"id": account_id, "name": name}
+            if "signed_in" in value:
+                status = value["signed_in"]
+                account["signed_in"] = status if isinstance(status, bool) else None
+            return account
     raise HTTPException(502, "Invalid harness account reply from host")
 
 
@@ -909,7 +914,7 @@ class HostRegistry:
         if self.get(conn.host_id) is not conn:
             raise HTTPException(409, "Host connection changed")
         if action == "create":
-            return _public_harness_account(reply)
+            return dict(_public_harness_account(reply))
         if action == "list":
             accounts = reply.get("accounts")
             if not isinstance(accounts, list):
@@ -917,8 +922,8 @@ class HostRegistry:
             return {"accounts": [_public_harness_account(account) for account in accounts]}
         return {}
 
-    async def list_harness_accounts(self, host_id: str, harness: str) -> list[dict[str, str]]:
-        """List account IDs and names after the caller authorizes the host."""
+    async def list_harness_accounts(self, host_id: str, harness: str) -> list[HarnessAccountInfo]:
+        """List named profiles and optional local status after host authorization."""
         conn = self.get(host_id)
         if conn is None:
             raise ConnectionError("Harness account host is disconnected")

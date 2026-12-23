@@ -29,8 +29,9 @@ from typing import Annotated, Any, Literal, cast
 
 import anyio
 from fastapi import APIRouter, HTTPException, Query, Request, Response, WebSocket
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints, model_validator
 
+from omnigent.db.account_authority import account_generation
 from omnigent.db.utils import now_epoch
 from omnigent.debug_logging import (
     add_audit_attrs,
@@ -101,6 +102,7 @@ from omnigent.server.routes.workbench_terminals import relay_host_terminal
 from omnigent.server.schemas import SessionGitOptions
 from omnigent.server.workbench_terminal_service import request_host_terminal
 from omnigent.stores import AgentStore, ConversationStore
+from omnigent.stores.harness_identity_store import Harness, IdentityList, Profile
 from omnigent.stores.host_store import Host, HostStore, host_is_live
 from omnigent.stores.permission_store import PermissionStore
 
@@ -116,19 +118,47 @@ class RenameHostRequest(BaseModel):
     ]
 
 
+AccountName = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=64, pattern=r"^[^\x00-\x1f\x7f]+$"
+    ),
+]
+ProfileId = Annotated[str, StringConstraints(pattern=rf"^{HARNESS_ACCOUNT_ID_PATTERN}$")]
+
+
 class CreateHarnessAccountRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    name: Annotated[
-        str,
-        StringConstraints(
-            strip_whitespace=True, min_length=1, max_length=64, pattern=r"^[^\x00-\x1f\x7f]+$"
-        ),
-    ]
+    name: AccountName
+
+
+class LinkProfileRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    host_id: ProfileId
+    account_id: ProfileId | None
+
+
+class CreateIdentityRequest(LinkProfileRequest):
+    harness: Harness
+    name: AccountName
+
+
+class UpdateIdentityRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: AccountName | None = None
+    preferred: StrictBool | None = None
+
+    @model_validator(mode="after")
+    def validate_changes(self) -> UpdateIdentityRequest:
+        if not self.model_fields_set or None in self.model_dump(exclude_unset=True).values():
+            raise ValueError("Supply a name or preference")
+        return self
 
 
 class HostHarnessAccount(BaseModel):
     id: str
     name: str
+    signed_in: bool | None = None
 
 
 class HostSummary(BaseModel):
@@ -804,11 +834,13 @@ def create_hosts_router(
             **setup_capabilities(host, conn),
         }
 
-    async def harness_accounts_connection(
-        request: Request, host_id: str, harness: str
-    ) -> HostConnection:
+    def account_owner(request: Request) -> str:
         user_id = require_user(request, auth_provider)
-        owner = RESERVED_USER_LOCAL if user_id is None else user_id
+        return RESERVED_USER_LOCAL if user_id is None else user_id
+
+    async def harness_accounts_connection(
+        owner: str, host_id: str, harness: str
+    ) -> HostConnection:
         if harness not in HARNESS_ACCOUNT_HARNESSES:
             raise HTTPException(404, "Harness accounts are unavailable for this harness")
         host = await asyncio.to_thread(host_store.get_host, host_id)
@@ -819,18 +851,83 @@ def create_hosts_router(
         conn = host_registry.get(host_id)
         if conn is None:
             raise host_absent_error(host)
-        if conn.owner != owner or conn.account_generation != host.account_generation:
+        if (
+            conn.owner != owner
+            or conn.account_generation != host.account_generation
+            or conn.account_generation != account_generation(owner)
+        ):
             raise HTTPException(403, "Host connection ownership changed")
         if not supports_harness_accounts(host, conn):
             raise HTTPException(409, "Host does not support harness accounts")
         return conn
+
+    @router.get("/harness-identities")
+    async def list_identities(request: Request) -> IdentityList:
+        return await asyncio.to_thread(host_store.harness_identities.read, account_owner(request))
+
+    async def link_profile(
+        owner: str, body: LinkProfileRequest, identity_id: str | None
+    ) -> IdentityList:
+        store = host_store.harness_identities
+        snapshot = await asyncio.to_thread(store.read, owner)
+        if isinstance(body, CreateIdentityRequest):
+            harness = body.harness
+            name = body.name
+        else:
+            assert identity_id is not None
+            harness = snapshot.find(identity_id).harness
+            name = None
+        conn = await harness_accounts_connection(owner, body.host_id, harness)
+        # The machine login has no entry in the named profile inventory.
+        if body.account_id is not None:
+            reply = await host_registry.request_harness_accounts(conn, harness, "list")
+            if not any(account["id"] == body.account_id for account in reply["accounts"]):
+                raise HTTPException(404, "Named profile unavailable on this host")
+        profile = Profile(host_id=body.host_id, account_id=body.account_id)
+        return await asyncio.to_thread(
+            store.link,
+            owner,
+            snapshot.revision,
+            harness,
+            profile,
+            identity_id=identity_id,
+            name=name,
+        )
+
+    @router.post("/harness-identities")
+    async def create_identity(request: Request, body: CreateIdentityRequest) -> IdentityList:
+        return await link_profile(account_owner(request), body, None)
+
+    @router.post("/harness-identities/{identity_id}/profiles")
+    async def link_identity(
+        request: Request, identity_id: str, body: LinkProfileRequest
+    ) -> IdentityList:
+        return await link_profile(account_owner(request), body, identity_id)
+
+    @router.patch("/harness-identities/{identity_id}")
+    async def update_identity(
+        request: Request, identity_id: str, body: UpdateIdentityRequest
+    ) -> IdentityList:
+        return await asyncio.to_thread(
+            host_store.harness_identities.update,
+            account_owner(request),
+            identity_id,
+            body.name,
+            body.preferred,
+        )
+
+    @router.delete("/harness-identities/{identity_id}/profiles/{host_id}")
+    async def unlink_identity(request: Request, identity_id: str, host_id: str) -> IdentityList:
+        return await asyncio.to_thread(
+            host_store.harness_identities.unlink, account_owner(request), identity_id, host_id
+        )
 
     @router.get("/hosts/{host_id}/harnesses/{harness}/accounts")
     async def list_harness_accounts(
         request: Request, host_id: str, harness: str
     ) -> dict[str, list[HostHarnessAccount]]:
         """List the named accounts configured on the owner's machine."""
-        conn = await harness_accounts_connection(request, host_id, harness)
+        conn = await harness_accounts_connection(account_owner(request), host_id, harness)
         reply = await host_registry.request_harness_accounts(conn, harness, "list")
         return {"accounts": [HostHarnessAccount(**account) for account in reply["accounts"]]}
 
@@ -839,11 +936,20 @@ def create_hosts_router(
         request: Request, host_id: str, harness: str, body: CreateHarnessAccountRequest
     ) -> HostHarnessAccount:
         """Create a named local profile without starting a sign-in."""
-        conn = await harness_accounts_connection(request, host_id, harness)
+        conn = await harness_accounts_connection(account_owner(request), host_id, harness)
         reply = await host_registry.request_harness_accounts(
             conn, harness, "create", name=body.name
         )
         return HostHarnessAccount(**reply)
+
+    @router.post("/hosts/{host_id}/harnesses/{harness}/accounts/{account_id}/check")
+    async def check_harness_account(
+        request: Request, host_id: str, harness: str, account_id: ProfileId
+    ) -> dict[str, bool]:
+        """Check the selected local login without returning host diagnostics."""
+        conn = await harness_accounts_connection(account_owner(request), host_id, harness)
+        await host_registry.request_harness_accounts(conn, harness, "check", account_id=account_id)
+        return {"signed_in": True}
 
     @router.delete(
         "/hosts/{host_id}/harnesses/{harness}/accounts/{account_id}",
@@ -854,10 +960,21 @@ def create_hosts_router(
         request: Request, host_id: str, harness: str, account_id: str
     ) -> None:
         """Remove a named managed profile on the owner's machine."""
-        conn = await harness_accounts_connection(request, host_id, harness)
-        await host_registry.request_harness_accounts(
-            conn, harness, "remove", account_id=account_id
+        owner = account_owner(request)
+        conn = await harness_accounts_connection(owner, host_id, harness)
+        if not re.fullmatch(HARNESS_ACCOUNT_ID_PATTERN, account_id):
+            raise HTTPException(422, "Invalid harness account ID")
+        store = host_store.harness_identities
+        profile = Profile(host_id=conn.host_id, account_id=account_id)
+        token = await asyncio.to_thread(
+            store.begin_removal, owner, cast(Harness, harness), profile
         )
+        try:
+            await host_registry.request_harness_accounts(
+                conn, harness, "remove", account_id=account_id
+            )
+        finally:
+            await asyncio.to_thread(store.end_removal, owner, token)
 
     @router.get("/hosts")
     async def list_hosts(request: Request) -> dict[str, list[HostSummary]]:
@@ -1856,6 +1973,7 @@ def create_hosts_router(
         if (
             conn.owner not in {None, host.user_id}
             or conn.account_generation != host.account_generation
+            or conn.account_generation != account_generation(owner)
         ):
             await websocket.close(code=4403)
             return

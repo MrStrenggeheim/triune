@@ -24,7 +24,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from enum import Enum
 from os import PathLike
-from typing import Any, NoReturn
+from typing import Any, NoReturn, NotRequired, TypedDict
 from urllib.parse import urlsplit
 
 from pydantic import ValidationError
@@ -83,6 +83,15 @@ CAP_VENDOR_INSTALLERS = "vendor_installers"
 CAP_GUIDED_CLI_LOGIN = "guided_cli_login"
 # Only the host knows which distributions are available for its platform.
 CAP_MANAGED_CLI_PREFIX = "managed_cli:"
+
+
+class HarnessAccountInfo(TypedDict):
+    """Public inventory for a named host profile. Older hosts omit sign-in status."""
+
+    id: str
+    name: str
+    signed_in: NotRequired[bool | None]
+
 
 # Every capability THIS build supports; reported verbatim in the hello frame.
 HOST_CAPABILITIES: list[str] = [

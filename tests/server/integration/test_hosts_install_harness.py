@@ -300,15 +300,15 @@ async def test_harness_accounts_use_owner_host_terminal_channel(install_app):
             )
             created = await create
             assert created.status_code == 201
-            assert created.json() == profile
+            assert created.json() == {**profile, "signed_in": None}
 
             request = asyncio.create_task(client.get(endpoint))
             await expect_request(
                 "harness_accounts",
                 {"action": "list", "harness": "codex-native"},
-                {"accounts": [{**profile, "private_host_field": "discard this"}]},
+                {"accounts": [{**profile, "signed_in": True, "private_host_field": "discard"}]},
             )
-            assert (await request).json() == {"accounts": [profile]}
+            assert (await request).json() == {"accounts": [{**profile, "signed_in": True}]}
 
             inventory = asyncio.create_task(
                 registry.list_harness_accounts(_HOST_ID, "claude-native")
@@ -349,6 +349,27 @@ async def test_harness_accounts_use_owner_host_terminal_channel(install_app):
             await login.send_input({"type": "websocket.disconnect", "code": 1000})
             await login.wait(timeout=3)
 
+            identities = "/v1/harness-identities"
+            body = {
+                "host_id": _HOST_ID,
+                "account_id": profile["id"],
+                "harness": "codex-native",
+                "name": "Team",
+            }
+            create_identity = asyncio.create_task(client.post(identities, json=body))
+            await expect_request(
+                "harness_accounts",
+                {"action": "list", "harness": "codex-native"},
+                {"accounts": [profile]},
+            )
+            result = (await create_identity).json()
+            assert (await client.get(identities)).json() == result
+            identity_id = result["identities"][0]["id"]
+            legacy = endpoint.replace(_HOST_ID, f"host_{_HOST_ID}")
+            assert (await client.delete(f"{legacy}/{profile['id']}")).status_code == 409
+            unlink = await client.delete(f"{identities}/{identity_id}/profiles/{_HOST_ID}")
+            assert unlink.json() == {"identities": []}
+
             remove = asyncio.create_task(client.delete(f"{endpoint}/{profile['id']}"))
             await expect_request(
                 "harness_accounts",
@@ -359,6 +380,7 @@ async def test_harness_accounts_use_owner_host_terminal_channel(install_app):
 
             conn.owner = "other-owner"
             assert (await client.get(endpoint)).status_code == 403
+            assert (await client.post(identities, json=body)).status_code == 403
             assert not conn.pending_terminals
     finally:
         await comm.send_input({"type": "websocket.disconnect", "code": 1000})

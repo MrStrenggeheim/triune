@@ -42,6 +42,7 @@ from omnigent.db.utils import (
 )
 from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.harness_availability import HarnessAvailability, is_harness_availability
+from omnigent.stores.harness_identity_store import HarnessIdentityStore
 
 # A host is considered live only if its row was touched (connect or
 # heartbeat) within this window. The host tunnel's ping loop writes a
@@ -282,6 +283,7 @@ class HostStore:
             query_name_prefix="omnigent.host_store",
             immediate=True,
         )
+        self.harness_identities = HarnessIdentityStore(self._session_immediate)
         # Same immediate maker kept under its own name: lifecycle transitions
         # (sandbox replacement / deletion) serialize on row locks through it.
         self._lifecycle_session = make_named_managed_session_maker(
