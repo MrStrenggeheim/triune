@@ -25,9 +25,11 @@ See the [owner-approved interaction](../.holz/records/harness-account-selection.
 - Open **Settings → Accounts**, or choose **Manage accounts** directly in the machine’s Codex or Claude harness settings.
 - In the composer’s Account menu, **Manage accounts** opens the same overview.
 - On desktop and phone, check that all accounts appear under harness headings with icons, without choosing a harness or machine.
-- Read each machine’s sign-in status and available action on its chip before expanding the account.
-- Expand the account for details and **Check sign-in** when the status is unknown.
-- Use the account’s overflow menu to rename it, unlink a machine or remove an unlinked local profile where available.
+- Find one flat row per identity or unlinked profile, with its name shown once and no subtitle or disclosure arrow.
+- Read each machine’s status on its chip and choose **Sign in** directly when offered.
+- Open the account’s **…** menu for **Check sign-in** or **Sign in again** where available.
+- Use the same menu to rename the account, unlink a machine or remove an unlinked local profile.
+- With multiple linked machines, check the target in **Check sign-in on …**, **Sign in again on …** and **Unlink from …**.
 - Start the first machine sign-in from **Accounts**, **New Chat → Set up** or **Settings → Harnesses → Set up** (including **+ Add**).
 - Enter **Account name (optional)** or leave it empty to use the suggestion, then choose **Continue** to open the terminal.
 - Wait for readiness verification before checking the saved name in Accounts.
@@ -66,6 +68,9 @@ Use the following checks for any journey or process boundary the browser case le
 
 | Check | Action and evidence |
 | --- | --- |
+| Account rows | Check desktop and phone with matching account names. Distinguish rows by harness and machine chips without redundant machine suffixes. Verify static chips show status without button styling or a Details action. |
+| Accessible names | Check **Preferred for new chats** and **Actions for** identify the account. Focus a static chip and verify its machine and status. Action buttons also announce **Link** or **Sign in**. |
+| Stale selection | Change a binding while an action is open. Verify the action cannot target the replacement profile. |
 | First sign-in | Try both setup dialogs with a simulated terminal. Confirm interruption leaves no new identity. Verify the name after successful readiness. |
 | Machine login | Rename the machine login. Check both pickers and Usage use the saved name and session creation omits the profile ID. |
 | Manage profiles | Add a named profile and sign in with a fixture. Unlink it before choosing Remove. Verify that only the target host retires that profile and deletes its local sign-in. |

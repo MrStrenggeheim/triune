@@ -90,9 +90,10 @@ function AccountChoice({
 }
 
 export type AccountDialog =
-  | { kind: "promote"; source: AccountChip; name: string; prefer?: boolean }
+  | { kind: "promote"; source: AccountChip; prefer?: boolean }
   | { kind: "prefer"; identity: HarnessIdentity }
-  | { kind: "add" | "machine" }
+  | { kind: "add" }
+  | { kind: "rename-local"; source: AccountChip }
   | { kind: "rename" | "link" | "unlink"; identity: HarnessIdentity }
   | { kind: "machine-login"; label: string; firstLogin: boolean }
   | { kind: "sign-in" | "remove"; account: HarnessAccount };
@@ -188,8 +189,8 @@ export function AccountManagementDialog({
   }
   const dialog = current;
   const [name, setName] = useState(() => {
-    if (initial.kind === "machine") return machineName;
-    if (initial.kind === "promote") return initial.source.account?.name ?? machineName;
+    if (initial.kind === "rename-local" || initial.kind === "promote")
+      return initial.source.account?.name ?? machineName;
     if ("identity" in initial)
       return rawIdentities.find((item) => item.id === initial.identity.id)?.name ?? "";
     return "";
@@ -208,9 +209,12 @@ export function AccountManagementDialog({
     canAddProfile(original, harness) &&
     !identity &&
     (source.accountId === null || original.accounts.some((item) => item.id === source.accountId));
+  const localId = dialog.kind === "rename-local" ? dialog.source.accountId : undefined;
+  const canRenameLocal =
+    canAdd && (localId === null ? showMachine : profiles.some((profile) => profile.id === localId));
   const profileActions = [
     { id: "new", name: "New sign-in" },
-    ...(dialog?.kind === "link" && showMachine ? [{ id: "machine", name: "Machine login" }] : []),
+    ...(dialog?.kind === "link" && showMachine ? [{ id: "machine", name: machineName }] : []),
   ];
   // Keep the action labels intact and suffix any matching local profile names.
   const profileOptions = [
@@ -239,7 +243,7 @@ export function AccountManagementDialog({
       try {
         const result = await refresh.mutateAsync(host.host_id);
         if (result.configured_harnesses[harness] !== true || result.gateway_inference?.[harness]) {
-          throw new Error(`Couldn’t verify the machine login on ${host.name}.`);
+          throw new Error(`Couldn’t verify sign-in on ${host.name}.`);
         }
         await saveName?.();
       } catch (reason) {
@@ -286,11 +290,20 @@ export function AccountManagementDialog({
       setCurrent({ kind: "sign-in", account: { id: createdId, name: recovered.name } });
       return;
     }
-    if (dialog.kind === "machine" || (dialog.kind === "link" && profileId === "machine")) {
-      if (!showMachine || !online) throw new Error("Machine login unavailable.");
-      const binding = { host_id: host.host_id, account_id: null };
-      if (dialog.kind === "link") await directory.link(dialog.identity.id, binding);
-      else await directory.create({ ...binding, harness, name: inputName });
+    if (dialog.kind === "rename-local") {
+      if (!canRenameLocal || localId === undefined) throw new Error("Profile unavailable.");
+      await directory.create({
+        host_id: host.host_id,
+        account_id: localId,
+        harness,
+        name: inputName,
+      });
+      close();
+      return;
+    }
+    if (dialog.kind === "link" && profileId === "machine") {
+      if (!showMachine || !canAdd) throw new Error("Profile unavailable.");
+      await directory.link(dialog.identity.id, { host_id: host.host_id, account_id: null });
       close();
       return;
     }
@@ -352,7 +365,7 @@ export function AccountManagementDialog({
                 ? `Link ${dialog.identity.name}`
                 : dialog?.kind === "unlink"
                   ? `Unlink ${dialog.identity.name}?`
-                  : dialog?.kind === "rename" || dialog?.kind === "machine"
+                  : dialog?.kind === "rename" || dialog?.kind === "rename-local"
                     ? "Rename account"
                     : "Add account";
   const alert = error && (
@@ -392,18 +405,18 @@ export function AccountManagementDialog({
               : dialog.kind === "promote"
                 ? dialog.prefer
                   ? `Save this profile on ${host.name} as an account before setting your preference.`
-                  : `Save the local profile from ${dialog.source.host.name} as an account, then choose a separate profile on ${host.name}. Sign-ins stay on their original machines.`
+                  : `Save the profile from ${dialog.source.host.name}, then choose a profile on ${host.name}.`
                 : dialog?.kind === "remove"
-                  ? `Delete this local profile and its saved sign-in on ${host.name} only. Other machines are unaffected.`
+                  ? `Delete this profile and its saved sign-in only on ${host.name}.`
                   : dialog?.kind === "unlink"
                     ? `Keep the profile and saved sign-in on ${host.name}. ${dialog.identity.profiles.length === 1 ? "This is the last machine, so the account will disappear from Accounts." : "Other machines stay linked."}`
-                    : dialog?.kind === "machine"
-                      ? `Name the machine login on ${host.name}. Its sign-in stays here.`
+                    : dialog?.kind === "rename-local"
+                      ? `Save this profile on ${host.name} as a named account.`
                       : dialog?.kind === "rename"
                         ? "Change the account name across all linked machines."
                         : dialog?.kind === "sign-in" || dialog?.kind === "machine-login"
                           ? `Sign in on ${host.name} only.`
-                          : `Use a profile on ${host.name}. Sign-ins stay on that machine.`}
+                          : `Choose a profile on ${host.name}.`}
           </DialogDescription>
         </DialogHeader>
         {recovered ? (
@@ -412,7 +425,7 @@ export function AccountManagementDialog({
           alert
         )}
         {(dialog.kind === "promote" ||
-          dialog?.kind === "machine" ||
+          dialog?.kind === "rename-local" ||
           dialog?.kind === "add" ||
           dialog?.kind === "link" ||
           dialog?.kind === "rename") && (
@@ -480,8 +493,8 @@ export function AccountManagementDialog({
                   !inputName ||
                   (dialog.kind === "promote" && !canPromote) ||
                   pending ||
-                  (dialog.kind === "machine"
-                    ? !online
+                  (dialog.kind === "rename-local"
+                    ? !canRenameLocal
                     : dialog.kind === "promote"
                       ? !canAdd
                       : dialog.kind !== "rename" && (!canAdd || !profileId))
@@ -491,7 +504,7 @@ export function AccountManagementDialog({
                   ? "Save and continue"
                   : recovered
                     ? "Continue to sign in"
-                    : dialog.kind === "rename" || dialog.kind === "machine"
+                    : dialog.kind === "rename" || dialog.kind === "rename-local"
                       ? "Save"
                       : dialog.kind === "link"
                         ? "Link profile"

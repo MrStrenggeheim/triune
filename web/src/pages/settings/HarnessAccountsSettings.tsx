@@ -1,13 +1,17 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
-import { useId, useRef, useState } from "react";
+import { Fragment, useRef, useState, type FocusEventHandler } from "react";
 import {
-  ChevronRightIcon,
+  BadgeCheckIcon,
+  CheckIcon,
+  CircleHelpIcon,
+  LogInIcon,
   EllipsisIcon,
   PencilIcon,
   StarIcon,
   Trash2Icon,
   UnlinkIcon,
 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -15,6 +19,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ButtonTooltip } from "@/components/ui/tooltip";
 import { ContentSkeleton } from "@/components/ui/loading";
 import type {
   AccountChip,
@@ -24,16 +29,16 @@ import type {
   AccountMachine,
 } from "@/hooks/useAccountOverview";
 import { useHarnessAccountMutations, type HarnessAccountHarness } from "@/hooks/useHarnessAccounts";
-import type { useHarnessIdentities } from "@/hooks/useHarnessIdentities";
+import { labeledHarnessAccounts, type useHarnessIdentities } from "@/hooks/useHarnessIdentities";
 import { useServerInfo } from "@/lib/CapabilitiesContext";
 import { isFeatureEnabled } from "@/lib/capabilities";
 import { harnessReadinessOnHost } from "@/lib/harnessSetup";
 import { Link } from "@/lib/routing";
-import { cn } from "@/lib/utils";
 import type { AccountDialog } from "./AccountManagementDialog";
 
 interface Props {
   group: AccountGroup;
+  onChipFocus: FocusEventHandler<HTMLElement>;
   directory: ReturnType<typeof useHarnessIdentities>;
   open: (inventory: AccountInventory, dialog: AccountDialog, trigger: HTMLButtonElement) => void;
 }
@@ -103,23 +108,40 @@ export function HarnessAccountsSettings(props: Props) {
   );
 }
 
-function AccountLine({ group, directory, open, row }: Props & { row: AccountRow }) {
-  const { name, identity, machines } = row;
+function AccountLine({ group, directory, open, row, onChipFocus }: Props & { row: AccountRow }) {
+  const { identity, machines } = row;
   const { harness } = group;
   const bound = machines.filter((item) => item.accountId !== undefined);
   const source = bound[0];
-  const [expanded, setExpanded] = useState(false);
-  const details = useId();
+  const [checking, setChecking] = useState<AccountChip | null>(null);
   const menu = useRef<HTMLButtonElement>(null);
   const opening = useRef(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const info = useServerInfo();
   if (!source) return null;
-  const machine = source.accountId === null;
+  const hostSuffix = " · " + source.host.name;
+  function displayName() {
+    if (identity || row.name === source.account?.name || !row.name.endsWith(hostSuffix))
+      return row.name;
+    const shortName = row.name.slice(0, -hostSuffix.length);
+    // A linked account on the same machine can share the local profile's name.
+    const labels = labeledHarnessAccounts(
+      source.accounts,
+      directory.identities,
+      source.host.host_id,
+      harness,
+    );
+    return source.accountId === null
+      ? labels.machineName
+      : (labels.namedAccounts.find((account) => account.id === source.accountId)?.name ??
+          shortName);
+  }
+  const name = displayName();
+  const multiple = bound.length > 1;
   const selected = identity?.preferred ?? false;
-  const starLabel = `Preferred for new chats: ${name}`;
-  const actions = `Actions for ${name}`;
+  const starLabel = `Preferred for new chats: ${row.name}`;
+  const actions = `Actions for ${row.name}`;
   const labeled = identity && { ...identity, name };
 
   async function star() {
@@ -140,13 +162,41 @@ function AccountLine({ group, directory, open, row }: Props & { row: AccountRow 
     open(item, dialog, menu.current);
   }
 
-  function chip(item: AccountChip, again = false) {
+  async function verify(item: AccountChip, check: (id: string) => Promise<void>) {
+    if (!item.account || checking || !canAddProfile(item, harness)) return;
+    setChecking(item);
+    setError("");
+    try {
+      await check(item.account.id);
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : "Couldn’t check sign-in.";
+      setError(multiple ? item.host.name + ": " + message : message);
+    } finally {
+      setChecking(null);
+    }
+  }
+
+  function signIn(item: AccountChip): AccountDialog | undefined {
+    const { host, account, accountId, signedIn } = item;
+    if (host.status !== "online" || !canAddProfile(item, harness)) return;
+    if (
+      accountId === null &&
+      isFeatureEnabled(info, "harness_install") &&
+      host.login_harnesses?.includes(harness === "codex-native" ? "codex" : "claude")
+    ) {
+      return { kind: "machine-login", label: name, firstLogin: !identity && signedIn === false };
+    }
+    if (account) return { kind: "sign-in", account: { ...account, name } };
+    return undefined;
+  }
+
+  function chip(item: AccountChip) {
     const { host, account, accountId, signedIn } = item;
     const unlinked = accountId === undefined;
     const online = host.status === "online";
     if (
       unlinked &&
-      (!canAddProfile(item, harness) || (!identity && source.host.status !== "online"))
+      (!canAddProfile(item, harness) || (!identity && !canAddProfile(source, harness)))
     )
       return null;
     const setup = needsSetup(host, harness);
@@ -167,98 +217,69 @@ function AccountLine({ group, directory, open, row }: Props & { row: AccountRow 
                 : signedIn
                   ? "Signed in"
                   : "Not signed in";
-    let next: AccountDialog | undefined;
-    if (unlinked)
-      next = labeled ? { kind: "link", identity: labeled } : { kind: "promote", source, name };
-    else if (online && !setup) {
-      if (
-        accountId === null &&
-        isFeatureEnabled(info, "harness_install") &&
-        host.login_harnesses?.includes(harness === "codex-native" ? "codex" : "claude")
-      ) {
-        next = { kind: "machine-login", label: name, firstLogin: !identity && signedIn === false };
-      } else if (account && canAddProfile(item, harness))
-        next = { kind: "sign-in", account: { ...account, name } };
-    }
     const verified = signedIn && online && !setup;
-    const dialog = next;
-    if (again)
-      return dialog && verified ? (
-        <Button
-          variant="secondary"
-          size="sm"
-          className="h-auto min-h-8 max-w-full whitespace-normal"
-          onClick={(event) => open(item, dialog, event.currentTarget)}
-        >
-          <span className="wrap-anywhere">Sign in again on {host.name}</span>
-        </Button>
-      ) : null;
-    const chipClass =
-      "max-w-full rounded-lg border border-border px-1.5 py-1 text-xs whitespace-normal wrap-anywhere";
-    if (!verified && !dialog)
+    const dialog: AccountDialog | undefined = unlinked
+      ? labeled
+        ? { kind: "link", identity: labeled }
+        : { kind: "promote", source }
+      : verified
+        ? undefined
+        : signIn(item);
+    const label = host.name + " · " + status;
+    if (!dialog)
       return (
-        <span key={host.host_id} className={chipClass}>
-          {host.name} · {status}
-        </span>
+        <ButtonTooltip key={host.host_id} enabled={!!verified} label={label}>
+          <Badge
+            data-account-host={host.host_id}
+            onFocus={onChipFocus}
+            variant="secondary"
+            tabIndex={verified ? 0 : -1}
+            role="group"
+            aria-label={label}
+            className="h-auto max-w-full rounded-lg py-1 text-xs font-normal whitespace-normal focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span className="min-w-0 wrap-anywhere">{verified ? host.name : label}</span>
+            {verified && <CheckIcon aria-hidden />}
+          </Badge>
+        </ButtonTooltip>
       );
-    const action = verified ? "Details" : unlinked ? "Link" : "Sign in";
-    const label = [host.name, status, action].join(" · ");
+    const action = unlinked ? "Link" : "Sign in";
     return (
       <Button
         key={host.host_id}
+        data-account-host={host.host_id}
+        onFocus={onChipFocus}
         variant="ghost"
         size="sm"
-        data-disclosure-trigger=""
-        className={chipClass + " h-auto min-h-8 text-left"}
-        aria-label={label}
-        tooltip={label}
-        aria-expanded={verified ? expanded : undefined}
-        aria-controls={verified && expanded ? details : undefined}
-        onClick={(event) => {
-          if (verified) setExpanded(!expanded);
-          else if (dialog) open(item, dialog, event.currentTarget);
-        }}
+        className="h-auto min-h-8 max-w-full rounded-lg border border-border px-1.5 py-1 text-left text-xs whitespace-normal"
+        aria-label={label + " · " + action}
+        tooltip={label + " · " + action}
+        onClick={(event) => open(item, dialog, event.currentTarget)}
       >
-        <span
-          aria-hidden
-          className={cn(
-            "size-2 shrink-0 rounded-full",
-            verified
-              ? "bg-success"
-              : unlinked
-                ? "border-[1.5px] border-muted-foreground"
-                : "bg-muted-foreground",
-          )}
-        />
-        <span className="min-w-0 wrap-anywhere">{host.name}</span>
-        {!verified && <span className="shrink-0 font-medium whitespace-nowrap">{action}</span>}
+        {unlinked ? (
+          <span
+            aria-hidden
+            className="size-2 shrink-0 rounded-full border-[1.5px] border-muted-foreground"
+          />
+        ) : signedIn === null ? (
+          <CircleHelpIcon aria-hidden className="size-3 text-muted-foreground" />
+        ) : (
+          <span aria-hidden className="size-2 shrink-0 rounded-full bg-muted-foreground" />
+        )}
+        <span className="min-w-0 font-normal wrap-anywhere">{host.name}</span>
+        <span className="shrink-0 whitespace-nowrap">{action}</span>
       </Button>
     );
   }
 
   return (
-    <li className="flex min-w-0 flex-col gap-1 px-2 py-1.5">
+    <li
+      data-account-row=""
+      aria-label={row.name}
+      className="flex min-w-0 flex-col gap-1 px-2 py-1.5"
+    >
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1 @[34rem]:grid-cols-[minmax(8rem,1fr)_minmax(0,2fr)_auto]">
-        <Button
-          variant="ghost"
-          size="sm"
-          data-disclosure-trigger=""
-          aria-expanded={expanded}
-          aria-controls={expanded ? details : undefined}
-          aria-label={name}
-          onClick={() => setExpanded(!expanded)}
-          className="h-auto min-h-9 min-w-0 justify-start px-1 text-left whitespace-normal"
-        >
-          <ChevronRightIcon aria-hidden className={expanded ? "rotate-90" : ""} />
-          <span className="min-w-0 wrap-anywhere">
-            <span className="font-medium">{name}</span>
-            {!identity && (
-              <span className="block text-xs text-muted-foreground">
-                {machine ? "Machine login" : "Local only"}
-              </span>
-            )}
-          </span>
-        </Button>
+        <span className="min-w-0 px-1 font-medium wrap-anywhere">{name}</span>
         <div className="col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-1.5 pb-1 @[34rem]:col-span-1 @[34rem]:col-start-2 @[34rem]:row-start-1 @[34rem]:pb-0">
           {bound.map((item) => chip(item))}
           {machines.filter((item) => item.accountId === undefined).map((item) => chip(item))}
@@ -276,17 +297,13 @@ function AccountLine({ group, directory, open, row }: Props & { row: AccountRow 
               onClick={(event) =>
                 identity
                   ? void star()
-                  : open(
-                      source,
-                      { kind: "promote", source, name, prefer: true },
-                      event.currentTarget,
-                    )
+                  : open(source, { kind: "promote", source, prefer: true }, event.currentTarget)
               }
             >
               <StarIcon fill={selected ? "currentColor" : "none"} aria-hidden />
             </Button>
           )}
-          {(identity || source.host.status === "online") && (
+          {(identity || canAddProfile(source, harness)) && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
@@ -308,19 +325,44 @@ function AccountLine({ group, directory, open, row }: Props & { row: AccountRow 
                   opening.current = false;
                 }}
               >
-                {(labeled || machine) && (
-                  <DropdownMenuItem
-                    onSelect={() =>
-                      choose(
-                        source,
-                        labeled ? { kind: "rename", identity: labeled } : { kind: "machine" },
-                      )
-                    }
-                  >
-                    <PencilIcon aria-hidden />
-                    Rename
-                  </DropdownMenuItem>
-                )}
+                <DropdownMenuItem
+                  onSelect={() =>
+                    choose(
+                      source,
+                      labeled
+                        ? { kind: "rename", identity: labeled }
+                        : { kind: "rename-local", source },
+                    )
+                  }
+                >
+                  <PencilIcon aria-hidden />
+                  Rename
+                </DropdownMenuItem>
+                {bound.map((item) => {
+                  const dialog = item.signedIn ? signIn(item) : undefined;
+                  const suffix = multiple ? " on " + item.host.name : "";
+                  return (
+                    <Fragment key={item.host.host_id}>
+                      {item.account && canAddProfile(item, harness) && (
+                        <CheckSignIn
+                          item={item}
+                          harness={harness}
+                          suffix={suffix}
+                          disabled={!!checking}
+                          verify={verify}
+                        />
+                      )}
+                      {dialog && (
+                        <DropdownMenuItem onSelect={() => choose(item, dialog)}>
+                          <LogInIcon aria-hidden />
+                          <span className="whitespace-normal wrap-anywhere">
+                            Sign in again{suffix}
+                          </span>
+                        </DropdownMenuItem>
+                      )}
+                    </Fragment>
+                  );
+                })}
                 {labeled &&
                   bound.map((item) => (
                     <DropdownMenuItem
@@ -328,7 +370,9 @@ function AccountLine({ group, directory, open, row }: Props & { row: AccountRow 
                       onSelect={() => choose(item, { kind: "unlink", identity: labeled })}
                     >
                       <UnlinkIcon aria-hidden />
-                      <span className="wrap-anywhere">Unlink from {item.host.name}</span>
+                      <span className="whitespace-normal wrap-anywhere">
+                        Unlink{multiple && " from " + item.host.name}
+                      </span>
                     </DropdownMenuItem>
                   ))}
                 {!identity && source.account && (
@@ -352,67 +396,29 @@ function AccountLine({ group, directory, open, row }: Props & { row: AccountRow 
           {error}
         </p>
       )}
-      {expanded && (
-        <div id={details} className="flex flex-col gap-1 px-2 pb-2 text-sm text-muted-foreground">
-          {bound.map((item) => (
-            <div className="flex flex-wrap items-center gap-2" key={item.host.host_id}>
-              <ProfileDetails item={item} harness={harness} />
-              {chip(item, true)}
-            </div>
-          ))}
-          {identity?.preferred && machines.some((item) => item.accountId === undefined) && (
-            <p>Link this account on each machine where you want to use it for new chats.</p>
-          )}
-        </div>
-      )}
+      {checking && <p role="status">Checking sign-in on {checking.host.name}…</p>}
     </li>
   );
 }
 
-function ProfileDetails({ item, harness }: { item: AccountChip; harness: HarnessAccountHarness }) {
-  const { host, account, accountId } = item;
-  const { check } = useHarnessAccountMutations(host.host_id, harness);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
-  async function verify(id: string) {
-    setPending(true);
-    setError("");
-    try {
-      await check(id);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Couldn’t check sign-in.");
-    } finally {
-      setPending(false);
-    }
-  }
+function CheckSignIn({
+  item,
+  harness,
+  suffix,
+  disabled,
+  verify,
+}: {
+  item: AccountChip;
+  harness: HarnessAccountHarness;
+  suffix: string;
+  disabled: boolean;
+  verify: (item: AccountChip, check: (id: string) => Promise<void>) => Promise<void>;
+}) {
+  const { check } = useHarnessAccountMutations(item.host.host_id, harness);
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <span className="wrap-anywhere">
-        {host.name} · {accountId === null ? "Machine login" : (account?.name ?? "Local profile")} ·{" "}
-        {host.status === "online" && (account || accountId === null)
-          ? item.signedIn === null
-            ? "Sign-in unknown"
-            : item.signedIn
-              ? "Signed in"
-              : "Not signed in"
-          : host.status}
-      </span>
-      {account && canAddProfile(item, harness) && (
-        <Button
-          variant="secondary"
-          size="sm"
-          loading={pending}
-          disabled={pending}
-          onClick={() => void verify(account.id)}
-        >
-          Check sign-in
-        </Button>
-      )}
-      {error && (
-        <span role="alert" className="text-destructive">
-          {error}
-        </span>
-      )}
-    </div>
+    <DropdownMenuItem disabled={disabled} onSelect={() => void verify(item, check)}>
+      <BadgeCheckIcon aria-hidden />
+      <span className="whitespace-normal wrap-anywhere">Check sign-in{suffix}</span>
+    </DropdownMenuItem>
   );
 }

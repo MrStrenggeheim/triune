@@ -98,9 +98,9 @@ function renderAccounts(...hosts: Host[]) {
 
 type User = ReturnType<typeof userEvent.setup>;
 
-async function accountRow(name: string | RegExp) {
-  const toggle = await screen.findByRole("button", { name, expanded: false });
-  return within(toggle.closest("li")!);
+async function accountRow(name: string) {
+  const menu = await screen.findByRole("button", { name: `Actions for ${name}` });
+  return within(menu.closest("li")!);
 }
 
 async function action(user: User, label: string, name: string | RegExp) {
@@ -235,15 +235,12 @@ it("creates a named profile on this machine, opens its login, and confirms remov
   const signIn = row.getByRole("button", { name: "Fixture machine · Sign-in unknown · Sign in" });
   await user.click(signIn);
   await user.click(screen.getByRole("button", { name: "Finish sign-in" }));
-  await waitFor(() => expect(signIn).toHaveFocus());
-
-  expect(
-    await row.findByRole("button", { name: "Fixture machine · Signed in · Details" }),
-  ).toBeVisible();
+  const status = await row.findByLabelText("Fixture machine · Signed in");
+  await waitFor(() => expect(status).toHaveFocus());
   expect(fetch).toHaveBeenCalledWith(`${PATH}/${ACCOUNT.id}/check`, { method: "POST" });
   await user.click(row.getByRole("button", { name: `Actions for ${ACCOUNT.name}` }));
   expect(screen.queryByRole("menuitem", { name: /Remove/ })).toBeNull();
-  await user.click(screen.getByRole("menuitem", { name: "Unlink from Fixture machine" }));
+  await user.click(screen.getByRole("menuitem", { name: "Unlink" }));
   expect(screen.getByRole("alertdialog")).toHaveAccessibleDescription(
     /Keep the profile.*last machine/,
   );
@@ -253,7 +250,7 @@ it("creates a named profile on this machine, opens its login, and confirms remov
   await action(user, ACCOUNT.name, "Remove");
   const confirm = screen.getByRole("alertdialog", { name: `Remove ${ACCOUNT.name}?` });
   expect(confirm).toHaveAccessibleDescription(
-    "Delete this local profile and its saved sign-in on Fixture machine only. Other machines are unaffected.",
+    "Delete this profile and its saved sign-in only on Fixture machine.",
   );
   await user.click(within(confirm).getByRole("button", { name: "Cancel" }));
   expect(screen.getByText(ACCOUNT.name)).toBeVisible();
@@ -295,7 +292,7 @@ it("keeps the subscription visible while offline and manages metadata without a 
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(await screen.findByText("Work 2")).toBeVisible();
   expect(screen.queryByRole("button", { name: /Sign in|Link$/ })).toBeNull();
-  await action(user, "Work 2", "Unlink from Fixture machine");
+  await action(user, "Work 2", "Unlink");
   await user.click(screen.getByRole("button", { name: "Unlink profile" }));
   expect(identities).toEqual([]);
   expect(fetch.mock.calls.every(([url]) => String(url).startsWith(identityPath))).toBe(true);
@@ -334,6 +331,8 @@ it("requires an explicit link for a same-name profile and checks only the select
   renderAccounts(HOST);
 
   const local = await accountRow("Work · Fixture machine");
+  expect(local.getByText("Work")).toBeVisible();
+  expect(screen.queryByText("Work · Fixture machine")).toBeNull();
   expect(
     local.getByRole("button", { name: "Fixture machine · Sign-in unknown · Sign in" }),
   ).toBeVisible();
@@ -349,17 +348,11 @@ it("requires an explicit link for a same-name profile and checks only the select
   ]);
   expect(signInTarget).not.toHaveBeenCalled();
   const linked = await accountRow("Work");
-  const toggle = linked.getByRole("button", { name: "Work" });
   expect(linked.queryByRole("button", { name: /Check sign-in/ })).toBeNull();
-  await user.click(toggle);
-  expect(toggle).toHaveAttribute("aria-expanded", "true");
-  await user.click(linked.getByRole("button", { name: /Check sign-in/ }));
-  expect(
-    await linked.findByRole("button", { name: "Fixture machine · Signed in · Details" }),
-  ).toBeVisible();
+  await action(user, "Work", "Check sign-in on Fixture machine");
+  expect(await linked.findByLabelText("Fixture machine · Signed in")).toBeVisible();
   expect(fetch).toHaveBeenCalledWith(`${PATH}/${ACCOUNT.id}/check`, { method: "POST" });
-  await user.click(toggle);
-  expect(linked.queryByRole("button", { name: /Check sign-in/ })).toBeNull();
+  expect(screen.queryByRole("menu")).toBeNull();
 });
 
 it("keeps duplicate subscriptions distinct for sign-in, preference and rename", async () => {
@@ -398,24 +391,56 @@ it("keeps duplicate subscriptions distinct for sign-in, preference and rename", 
   await accountRow("Work team");
 });
 
-it("drops a stale signed-in chip when verification fails and the row closes", async () => {
+it("replaces a stale signed-in status with a direct sign-in action after verification", async () => {
   const user = userEvent.setup();
   accounts = [{ ...ACCOUNT, signed_in: true }];
   renderAccounts(HOST);
   const row = await accountRow(ACCOUNT.name);
-  await user.click(row.getByRole("button", { name: "Fixture machine · Signed in · Details" }));
+  expect(row.getByLabelText("Fixture machine · Signed in")).toBeVisible();
   fetch.mockImplementationOnce(async () => {
     accounts = [{ ...ACCOUNT, signed_in: false }];
     return Response.json({ signed_in: false });
   });
-  await user.click(row.getByRole("button", { name: /Check sign-in/ }));
+  await action(user, ACCOUNT.name, "Check sign-in");
   expect(await row.findByRole("alert")).toBeVisible();
-  await user.click(row.getByRole("button", { name: ACCOUNT.name }));
   expect(
     await row.findByRole("button", { name: "Fixture machine · Not signed in · Sign in" }),
   ).toBeVisible();
-  expect(row.queryByRole("button", { name: /Signed in · Details/ })).toBeNull();
+  expect(row.queryByLabelText("Fixture machine · Signed in")).toBeNull();
   expect(signInTarget).not.toHaveBeenCalled();
+});
+
+it("blocks a stale rename until the replacement profile is explicitly chosen", async () => {
+  const user = userEvent.setup();
+  accounts = [ACCOUNT];
+  renderAccounts(HOST);
+  await action(user, ACCOUNT.name, "Rename");
+  const save = screen.getByRole("button", { name: "Save" });
+  expect(save).toBeEnabled();
+  const replacement = { ...ACCOUNT, id: "abcdef0123456789abcdef0123456789" };
+  accounts = [replacement];
+  act(() => {
+    const key = harnessAccountStorageKey(
+      "inventory",
+      sessionMetadataAuthority(),
+      HOST.host_id,
+      "codex-native",
+    );
+    window.dispatchEvent(new StorageEvent("storage", { key, newValue: "changed" }));
+  });
+  await waitFor(() => expect(save).toBeDisabled());
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(identities).toEqual([]);
+  await action(user, ACCOUNT.name, "Rename");
+  await user.type(screen.getByRole("textbox", { name: "Name" }), " team");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(identities).toEqual([
+    {
+      ...subscription,
+      name: `${ACCOUNT.name} team`,
+      profiles: [{ host_id: HOST.host_id, account_id: replacement.id }],
+    },
+  ]);
 });
 
 it("refreshes the matching inventory on a change from another tab", async () => {
@@ -443,9 +468,10 @@ it("shows both harness inventories and routes a same-name sign-in through its ow
   const user = userEvent.setup();
   renderAccounts(HOST, LAPTOP);
 
-  await waitFor(() =>
-    expect(screen.getAllByRole("button", { name: ACCOUNT.name, expanded: false })).toHaveLength(2),
-  );
+  await waitFor(() => expect(screen.getAllByText(ACCOUNT.name)).toHaveLength(2));
+  expect(screen.queryByRole("button", { name: ACCOUNT.name })).toBeNull();
+  expect(screen.queryByText(/Machine login|Local only|Details/)).toBeNull();
+  expect(screen.queryByLabelText(/Details/)).toBeNull();
   expect(screen.getAllByRole("button", { name: "Add account" })).toHaveLength(1);
   expect(screen.queryByRole("combobox")).toBeNull();
   expect(screen.queryByRole("button", { name: /^(Harness|Machine):/ })).toBeNull();
@@ -455,19 +481,20 @@ it("shows both harness inventories and routes a same-name sign-in through its ow
 
   function profile(harness: string) {
     const group = screen.getByRole("region", { name: harness });
-    const toggle = within(group).getByRole("button", { name: ACCOUNT.name });
-    return within(toggle.closest("li")!);
+    const name = within(group).getByText(ACCOUNT.name);
+    return within(name.closest("li")!);
   }
-  const detailsLabel = "Fixture machine · Signed in · Details";
-  const details = profile("Codex").getByRole("button", { name: detailsLabel });
+  const statusLabel = "Fixture machine · Signed in";
+  const signedIn = profile("Codex").getByLabelText(statusLabel);
   const laptop = profile("Claude");
   const link = laptop.getByRole("button", { name: "Fixture machine · Not linked · Link" });
   const signIn = laptop.getByRole("button", { name: "Laptop · Not signed in · Sign in" });
-  expect(details).toHaveTextContent(/^Fixture machine$/);
+  expect(signedIn.closest("button, [role=button]")).toBeNull();
+  expect(signedIn).toHaveTextContent("Fixture machine");
+  await user.hover(signedIn);
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(statusLabel);
   expect(link).toHaveTextContent(/^Fixture machine[ ·]*Link$/);
   expect(signIn).toHaveTextContent(/^Laptop[ ·]*Sign in$/);
-  await user.hover(details);
-  expect(await screen.findByRole("tooltip")).toHaveTextContent(detailsLabel);
   await user.click(signIn);
   expect(signInTarget).toHaveBeenLastCalledWith({
     hostId: LAPTOP.host_id,
@@ -542,7 +569,7 @@ it("unlinks the last retired machine without touching a host", async () => {
   const retired = await accountRow("Work");
   expect(retired.getByText(/Unavailable/)).toBeVisible();
   expect(retired.queryByRole("button", { name: /Sign in|Link$/ })).toBeNull();
-  await action(user, "Work", "Unlink from fixture/host");
+  await action(user, "Work", "Unlink");
   await user.click(screen.getByRole("button", { name: "Unlink profile" }));
   expect(await screen.findByText(/Connect a personal machine/)).toBeVisible();
   expect(fetch.mock.calls.every(([url]) => String(url).startsWith(identityPath))).toBe(true);
@@ -644,7 +671,7 @@ it("confirms the original local profile before linking a different machine login
   await user.click(screen.getByRole("button", { name: "Save and continue" }));
   await user.click(await screen.findByTestId("accounts-profile"));
   expect(identities[0].profiles).toEqual(subscription.profiles);
-  await user.click(screen.getByRole("menuitemradio", { name: "Machine login" }));
+  await user.click(screen.getByRole("menuitemradio", { name: "Codex Personal" }));
   await user.click(screen.getByRole("button", { name: "Link profile" }));
   expect(identities[0].profiles).toEqual([
     ...subscription.profiles,
@@ -682,7 +709,7 @@ it("links a machine login by explicit choice and does not open a terminal", asyn
   renderAccounts(HOST);
   await linkWork(user);
   await user.click(screen.getByTestId("accounts-profile"));
-  await user.click(await screen.findByRole("menuitemradio", { name: "Machine login" }));
+  await user.click(await screen.findByRole("menuitemradio", { name: "Codex Personal" }));
   await user.click(screen.getByRole("button", { name: "Link profile" }));
   expect(identities[0].profiles).toHaveLength(2);
   expect(identities[0].profiles[1]).toEqual({ host_id: HOST.host_id, account_id: null });
@@ -753,7 +780,7 @@ it("opens harness setup on the correct machine when the binary is missing", asyn
   expect(group.queryByRole("button", { name: /Sign in/ })).toBeNull();
 });
 
-it.each(["Machine login", "New sign-in"])(
+it.each(["Codex Personal", "New sign-in"])(
   "links a local profile named %s without invoking the action",
   async (name) => {
     const user = userEvent.setup();
@@ -816,9 +843,14 @@ it("keeps a ready machine unnamed when the old login still verifies after an int
   renderAccounts({ ...HOST, login_harnesses: ["codex"], configured_harnesses });
   const row = await accountRow("Codex Personal");
   expect(row.queryByRole("button", { name: /Sign in again/ })).toBeNull();
-  await user.click(row.getByRole("button", { name: "Fixture machine · Signed in · Details" }));
+  expect(row.getByLabelText("Fixture machine · Signed in")).toBeVisible();
   expect(signInTarget).not.toHaveBeenCalled();
-  await user.click(row.getByRole("button", { name: "Sign in again on Fixture machine" }));
+  await action(user, "Codex Personal", "Sign in again");
+  expect(signInTarget).toHaveBeenLastCalledWith({
+    hostId: HOST.host_id,
+    slug: "codex",
+    accountId: undefined,
+  });
   expect(screen.queryByRole("textbox")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Interrupt sign-in" }));
   await user.click(screen.getByRole("button", { name: "Retry" }));

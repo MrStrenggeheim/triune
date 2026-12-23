@@ -49,19 +49,34 @@ function Accounts({ overview }: { overview: ReturnType<typeof useAccountOverview
   const [message, setMessage] = useState("");
   const addButton = useRef<HTMLButtonElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
-
+  const triggerRow = useRef<HTMLElement | null>(null);
+  const restoringFocus = useRef(false);
   const [unconfirmed, setUnconfirmed] = useState(new Set<string>());
   const targetKey = JSON.stringify([target?.harness, target?.inventory.host.host_id]);
   function restoreFocus() {
     const button = trigger.current;
-    (button?.isConnected && !button.disabled ? button : addButton.current)?.focus({
-      preventScroll: true,
-    });
+    // A successful sign-in replaces the action with a status in the same row.
+    const replacement = Array.from(
+      triggerRow.current?.querySelectorAll<HTMLElement>("[data-account-host]") ?? [],
+    ).find((chip) => chip.dataset.accountHost === button?.dataset.accountHost);
+    const destination =
+      button?.isConnected && !button.disabled
+        ? button
+        : replacement?.isConnected
+          ? replacement
+          : addButton.current;
+    restoringFocus.current = true;
+    try {
+      destination?.focus({ preventScroll: true });
+    } finally {
+      restoringFocus.current = false;
+    }
   }
 
   function open(next: Target, button: HTMLButtonElement) {
     setMessage("");
     trigger.current = button;
+    triggerRow.current = button.closest<HTMLElement>("[data-account-row]");
     setAdding(false);
     setTarget(next);
   }
@@ -108,6 +123,7 @@ function Accounts({ overview }: { overview: ReturnType<typeof useAccountOverview
           disabled={!!error || !groups.some((group) => eligible(group).length)}
           onClick={() => {
             trigger.current = null;
+            triggerRow.current = null;
             setSelected(null);
             setAdding(true);
           }}
@@ -134,6 +150,10 @@ function Accounts({ overview }: { overview: ReturnType<typeof useAccountOverview
             <HarnessAccountsSettings
               group={group}
               directory={directory}
+              onChipFocus={(event) => {
+                // Keep the restored chip’s tooltip from covering the row menu on phones.
+                if (restoringFocus.current) event.preventDefault();
+              }}
               open={(item, dialog, button) =>
                 open({ harness: group.harness, inventory: item, dialog }, button)
               }
@@ -152,7 +172,7 @@ function Accounts({ overview }: { overview: ReturnType<typeof useAccountOverview
             <DialogHeader>
               <DialogTitle>Add account</DialogTitle>
               <DialogDescription>
-                {chosen ? "Choose a machine for this sign-in." : "Choose a harness."}
+                {chosen ? "Where do you want to sign in?" : "Choose a harness."}
               </DialogDescription>
             </DialogHeader>
             <div className="flex min-w-0 flex-col gap-2">
