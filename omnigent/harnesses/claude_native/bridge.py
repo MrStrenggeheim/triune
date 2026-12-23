@@ -106,7 +106,7 @@ from omnigent.inner.hook_scripts.subagent_router import (
 )
 from omnigent.native import native_bridge_common
 from omnigent.tools.base import Tool, ToolContext
-from omnigent.util.reasoning_effort import CLAUDE_EFFORTS
+from omnigent.util.reasoning_effort import CLAUDE_EFFORTS, validate_effort_id
 
 CLAUDE_FRAMEWORK_CONTEXT_FILE = "pending_framework_context.txt"
 
@@ -1797,6 +1797,7 @@ def prepare_bridge_dir(
     launch_model: str | None = None,
     launch_env: Mapping[str, str] | None = None,
     picker_values: Sequence[str] | None = None,
+    model_efforts: Mapping[str, list[str]] | None = None,
     sandbox: OSEnvSandboxSpec | None = None,
 ) -> Path:
     """
@@ -1866,6 +1867,8 @@ def prepare_bridge_dir(
             payload["model_env"] = model_env
         if picker_values is not None:
             payload["model_picker_values"] = list(picker_values)
+        if model_efforts:
+            payload["model_efforts"] = dict(model_efforts)
         if sandbox is not None:
             payload["sandbox"] = _bridge_sandbox_payload(sandbox)
         _write_json_file(bridge_dir / _CONFIG_FILE, payload)
@@ -2197,12 +2200,23 @@ def read_model_picker_values(bridge_dir: Path) -> list[str]:
     return [value for value in values if isinstance(value, str) and value]
 
 
+def read_model_efforts(bridge_dir: Path, model: str | None) -> frozenset[str] | None:
+    """Return the exact model's advertised levels, including a known empty list."""
+    config = _read_json_file(bridge_dir / _CONFIG_FILE)
+    catalog = config.get("model_efforts") if isinstance(config, dict) else None
+    levels = catalog.get(model or "") if isinstance(catalog, dict) else None
+    if not isinstance(levels, list):
+        return None
+    return frozenset(level for level in levels if isinstance(level, str))
+
+
 def record_model_vocabulary(
     bridge_dir: Path,
     *,
     launch_env: Mapping[str, str] | None,
     launch_model: str | None,
     picker_values: Sequence[str] | None = None,
+    model_efforts: Mapping[str, list[str]] | None = None,
 ) -> None:
     """
     Persist the launch's model vocabulary after the bridge dir exists.
@@ -2245,6 +2259,9 @@ def record_model_vocabulary(
             changed = True
         if picker_values is not None and config.get("model_picker_values") != list(picker_values):
             config["model_picker_values"] = list(picker_values)
+            changed = True
+        if model_efforts is not None and config.get("model_efforts") != model_efforts:
+            config["model_efforts"] = dict(model_efforts)
             changed = True
         if launch_model and config.get("launch_model") != launch_model:
             config["launch_model"] = launch_model
@@ -2705,8 +2722,8 @@ def build_hook_settings(
     # only the terminal can answer it, so web-UI messages stall behind it. This
     # Claude Code switch turns off that offer and its /auto-mode-setup wizard.
     settings["skillOverrides"] = {"auto-mode-setup": "off"}
-    if launch_effort and launch_effort in CLAUDE_EFFORTS:
-        settings["effortLevel"] = launch_effort
+    if launch_effort:
+        settings["effortLevel"] = validate_effort_id(launch_effort)
     if api_key_helper:
         settings["apiKeyHelper"] = api_key_helper
     if model_overrides:
@@ -2873,7 +2890,9 @@ def augment_claude_args(
         launch_model=_arg_value(claude_args, "--model"),
         launch_permission_mode=_arg_value(claude_args, "--permission-mode"),
         launch_bypass_permissions=_args_request_bypass_permissions(claude_args),
-        launch_effort=_launch_effort_arg(claude_args),
+        launch_effort=_launch_effort_arg(
+            claude_args, read_model_efforts(bridge_dir, _arg_value(claude_args, "--model"))
+        ),
         subagent_router_dir=subagent_router_dir,
         turn_routing=turn_routing,
     )
@@ -2966,9 +2985,14 @@ def _arg_value(args: tuple[str, ...], flag: str) -> str | None:
     return value
 
 
-def _launch_effort_arg(args: tuple[str, ...]) -> str | None:
-    """Return the valid ``--effort`` in ``args``, trimmed and lowercased as Claude does."""
-    effort = (_arg_value(args, "--effort") or "").strip().lower()
+def _launch_effort_arg(
+    args: tuple[str, ...], supported: frozenset[str] | None = None
+) -> str | None:
+    """Prefer literal picker IDs. Older CLIs normalize their fixed options."""
+    effort = (_arg_value(args, "--effort") or "").strip()
+    if supported is not None:
+        return effort if effort in supported else None
+    effort = effort.lower()
     return effort if effort in CLAUDE_EFFORTS else None
 
 

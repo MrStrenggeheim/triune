@@ -1410,8 +1410,10 @@ async def test_forwarded_reasoning_effort_reaches_the_harness() -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9f9343ebaef58a"
 )
+@pytest.mark.parametrize("effort", ["ultra", "persistent", "Mode+β@2", "default"])
 async def test_forwarded_reasoning_effort_keeps_codex_native_full_ladder(
     monkeypatch: pytest.MonkeyPatch,
+    effort: str,
 ) -> None:
     """A codex-native turn keeps Sol's ``ultra``; the SDK codex cap must not filter it.
 
@@ -1455,7 +1457,7 @@ async def test_forwarded_reasoning_effort_keeps_codex_native_full_ladder(
                 "model": "test-agent",
                 "content": [{"type": "input_text", "text": "hi"}],
                 "harness": "codex-native",
-                "reasoning": {"effort": "ultra"},
+                "reasoning": {"effort": effort},
             },
         )
         assert resp.status_code == 202
@@ -1465,7 +1467,7 @@ async def test_forwarded_reasoning_effort_keeps_codex_native_full_ladder(
             await asyncio.sleep(0.01)
 
     assert hc.posted_bodies, "harness never received a turn"
-    assert hc.posted_bodies[0].get("reasoning") == {"effort": "ultra"}
+    assert hc.posted_bodies[0].get("reasoning") == {"effort": effort}
 
 
 @pytest.mark.asyncio

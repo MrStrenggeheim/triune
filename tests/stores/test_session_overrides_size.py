@@ -1,3 +1,4 @@
+# Modified for Triune.
 """The shared JSON bound protects every database backend from oversized overrides."""
 
 import json
@@ -20,7 +21,9 @@ def test_encoded_override_limit_preserves_prior_row(
     store = conversation_store
     conv = store.create_conversation(title="original")
     limit = SqlConversation.__table__.c.session_overrides.type.length
-    overhead = len(json.dumps({"model_override": prefix}, separators=(",", ":")))
+    overhead = len(
+        json.dumps({"model_override": prefix}, ensure_ascii=False, separators=(",", ":"))
+    )
     model = prefix + "a" * (limit - overhead)
     store.update_conversation(conv.id, model_override=model)
     assert store.get_conversation(conv.id).model_override == model

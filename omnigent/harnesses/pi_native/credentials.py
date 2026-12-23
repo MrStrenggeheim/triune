@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Translate the omnigent-configured model provider into native Pi config.
 
 A native Pi session launches the ``pi`` CLI, which authenticates from its own
@@ -79,9 +80,8 @@ from omnigent.onboarding.provider_config import (
 from omnigent.runtime.credentials.databricks import resolve_databricks_workspace
 from omnigent.util.reasoning_effort import (
     EFFORT_CLEAR_VALUES,
-    PI_EFFORTS,
     to_pi_thinking_level,
-    validate_effort,
+    validate_effort_id,
 )
 
 if TYPE_CHECKING:
@@ -2019,9 +2019,11 @@ def pi_native_provider_launch(
     args = ["--provider", model_provider_id, "--model", model_arg]
     thinking: str | None = None
     effort_warning: str | None = None
-    if reasoning_effort and reasoning_effort not in EFFORT_CLEAR_VALUES:
+    if reasoning_effort and (
+        reasoning_effort == "off" or reasoning_effort not in EFFORT_CLEAR_VALUES
+    ):
         try:
-            effort = validate_effort(reasoning_effort, "pi", PI_EFFORTS)
+            effort = validate_effort_id(reasoning_effort)
         except ValueError as exc:
             effort = None
             effort_warning = str(exc)

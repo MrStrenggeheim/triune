@@ -366,13 +366,8 @@ def test_human_turn_window_list_and_details_survive_restart(
             ).status_code
             == 404
         )
-        assert (
-            client.get(
-                base + "/agent-diff",
-                params={"path": "early.txt", "baseline": "last_turn", "turn_id": "codex_human_0"},
-            ).status_code
-            == 404
-        )
+        older = read("agent-diff", baseline="last_turn", turn_id="codex_human_0", path="early.txt")
+        assert "+outside\n" in older["patch"]
         sequence = read("agent-diff", baseline="session", path="sequence.txt")
         assert "-4\n+24\n" in sequence["patch"]
         replacement = read("agent-diff", baseline="session", path="replaced.txt")
@@ -401,17 +396,17 @@ def test_human_turn_window_list_and_details_survive_restart(
         page.get_by_role("tab", name="ownership-a", exact=True).click()
         answer = page.locator(f'[data-message-id="{rid}"]')
         answer.hover()
-        answer.get_by_role("button", name="View changes").click()
+        with page.expect_response(
+            lambda response, expected=canonical: (
+                "/agent-diff?" in response.url and f"turn_id={expected}" in response.url
+            )
+        ):
+            answer.get_by_role("button", name="View changes").click()
         finder = page.get_by_role("tabpanel", name="Finder", exact=True).filter(visible=True)
         expect(finder.get_by_role("button", name="Changes", exact=True)).to_have_attribute(
             "aria-pressed", "true"
         )
-        with page.expect_response(
-            lambda r, expected=canonical: (
-                "/agent-diff?" in r.url and f"turn_id={expected}" in r.url
-            )
-        ):
-            finder.get_by_text("review.txt", exact=True).click()
+        finder.get_by_text("review.txt", exact=True).click()
         expect(page.get_by_test_id("file-viewer").filter(visible=True)).to_contain_text(added)
         page.screenshot(path=tmp_path / f"{rid}-grouped.png")
 
@@ -508,16 +503,14 @@ def test_answer_changes_open_the_captured_turn(
             expect(viewer).to_contain_text("+captured-first")
         page.screenshot(path=tmp_path / f"capture-{turn}.png")
     expect(page.get_by_role("tab", name="Finder", exact=True)).to_have_count(3)
-    # Even human prompts without file edits age out an earlier selection.
+    # An explicit captured selection survives aging out of the ordinary Chat window.
     for index in range(20):
         answer(f"later-{index}")
     page.reload()
     viewer = page.get_by_test_id("file-viewer").filter(visible=True)
-    expect(viewer).to_contain_text(
-        re.compile("unavailable|no captured|not available", re.I), timeout=20_000
-    )
+    expect(viewer).to_contain_text("+captured-second", timeout=20_000)
     expect(viewer).not_to_contain_text("+captured-later-")
-    page.screenshot(path=tmp_path / "unavailable.png")
+    page.screenshot(path=tmp_path / "retained-capture.png")
 
 
 def test_spa_chat_switch_follows_chat_workspace_for_editor_and_crud(

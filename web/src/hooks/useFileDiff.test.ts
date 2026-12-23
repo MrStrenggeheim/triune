@@ -83,6 +83,32 @@ function renderDiff(
 }
 
 describe("explicit comparison sources", () => {
+  it.each([
+    { path: "wrong.ts" },
+    { turn_id: "newer" },
+    { baseline: "session" },
+    { coverage: "unavailable" },
+  ])("rejects mismatched or unavailable captured patches (%j)", async (fault) => {
+    fetchMock.mockResolvedValue(
+      mockResponse({
+        path: "file.ts",
+        source: "agent",
+        baseline: "last_turn",
+        turn_id: "older",
+        patch: "+unrelated",
+        ...fault,
+      }),
+    );
+    const { result } = renderHook(
+      () =>
+        useAgentFileDiff("original", "file.ts", { enabled: true, lastTurn: true, turnId: "older" }),
+      { wrapper: createWrapper() },
+    );
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.data).toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("routes Git through the selected workspace while agent diffs retain actual chat provenance", async () => {
     const workspace: WorkbenchWorkspace = {
       id: "selected",

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Per-harness handlers for settings, compaction, and cost-popup events on native sessions.
 
 The runner's ``/events`` route dispatches ``model_change``, ``effort_change``,
@@ -638,9 +639,19 @@ def build_native_controls(
                 if isinstance(model, str) and (
                     isinstance(effort, str) or ("effort" in settings and effort is None)
                 ):
-                    resolved = await resolve_codex_effort_for_model(
-                        codex_client, effort, model, transport=state.socket_path
-                    )
+                    try:
+                        resolved = await resolve_codex_effort_for_model(
+                            codex_client,
+                            effort,
+                            model,
+                            transport=state.socket_path,
+                            require_exact=not legacy_server or "effort" in settings,
+                        )
+                    except ValueError as exc:
+                        return JSONResponse(
+                            status_code=422,
+                            content={"error": "unsupported_reasoning_effort", "detail": str(exc)},
+                        ), settings
                     settings["effort"] = resolved
             update_pending = False
             try:
@@ -652,6 +663,14 @@ def build_native_controls(
                     try:
                         await codex_client.request("thread/settings/update", params)
                     except CodexAppServerResponseError as exc:
+                        if exc.code == -32602:
+                            return JSONResponse(
+                                status_code=422,
+                                content={
+                                    "error": "invalid_input",
+                                    "detail": "Codex rejected the requested thread settings.",
+                                },
+                            ), settings
                         if (
                             exc.code != -32600
                             or exc.message != f"thread not found: {state.thread_id}"
@@ -1322,17 +1341,47 @@ def build_native_controls(
             EFFORT_DIALOG_HINT,
             bridge_dir_for_bridge_id,
             inject_slash_command,
+            read_claude_status_model,
+            read_launch_model,
         )
-        from omnigent.util.reasoning_effort import CLAUDE_EFFORTS
+        from omnigent.harnesses.claude_native.main import (
+            claude_model_efforts,
+            stored_claude_catalog_rows,
+        )
+        from omnigent.util.reasoning_effort import unsupported_effort_message, validate_effort_id
 
-        if effort is None or effort not in CLAUDE_EFFORTS:
+        if effort is None:
             return Response(status_code=204)
-        deadline = _ClaudeControlDeadline()
+        try:
+            validate_effort_id(effort)
+        except ValueError as exc:
+            return JSONResponse(
+                status_code=400, content={"error": "invalid_input", "detail": str(exc)}
+            )
         bridge_id = await _claude_native_bridge_id_for_session(
             server_client=server_client,
             session_id=conv_id,
         )
         bridge_dir = bridge_dir_for_bridge_id(bridge_id)
+        cached = _claude_model_options_rows.get(conv_id)
+        if cached is not None and time.monotonic() < cached[0]:
+            rows = cached[1]
+        else:
+            config = await _resolve_session_claude_launch_config(conv_id)
+            rows = await asyncio.to_thread(stored_claude_catalog_rows, config)
+        model = read_claude_status_model(bridge_dir) or read_launch_model(bridge_dir)
+        if rows and not model:
+            model = await _fetch_session_model_override(conv_id)
+        supported = claude_model_efforts(rows, model)
+        if effort not in supported:
+            return JSONResponse(
+                status_code=422,
+                content={
+                    "error": "unsupported_reasoning_effort",
+                    "detail": unsupported_effort_message(effort, "Claude Code", supported),
+                },
+            )
+        deadline = _ClaudeControlDeadline()
         await _prepare_claude_native_pane_for_injection(conv_id, bridge_dir)
         command = f"/effort {effort}"
         try:

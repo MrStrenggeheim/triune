@@ -1189,9 +1189,13 @@ export async function updateSession(
   }
   if ("reasoningEffort" in updates) {
     body.reasoning_effort = updates.reasoningEffort ?? "default";
+    if (updates.reasoningEffort && /^(default|off|reset)$/i.test(updates.reasoningEffort))
+      body.reasoning_effort_literal = true;
   }
   if ("modelOverride" in updates) {
     body.model_override = updates.modelOverride ?? "default";
+    if (updates.modelOverride && /^(default|off|reset)$/i.test(updates.modelOverride))
+      body.model_override_literal = true;
   }
   if (updates.codexPlanMode !== undefined) {
     body.collaboration_mode = updates.codexPlanMode ? "plan" : "default";

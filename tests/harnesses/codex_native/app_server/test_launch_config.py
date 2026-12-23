@@ -551,6 +551,7 @@ def test_build_codex_native_server_pins_profile_resolved_model(
         # Subscription: an explicit pick and a catalog-resolved Default.
         ("gpt-5.5", None, ['model_provider="openai"']),
         ("gpt-5.6-terra", None, ['model_provider="openai"']),
+        ("org/Model+🚀@Preview", None, ['model_provider="openai"']),
         ("system.ai.gpt-6-1-sol", None, ['model_provider="openai"']),
         ("databricks-gpt-5-6-sol", None, None),
         # cli-config: the user's own provider table rides the config copy.
@@ -618,6 +619,7 @@ def test_launch_argv_and_config_pin_name_the_same_model(
         if override.split("=", 1)[0] == "model"
     ]
     assert len(argv_models) == 1, app_server.config_overrides
+    assert tomllib.loads(f"model={argv_models[0]}")["model"] == json.loads(argv_models[0])
     argv_model = json.loads(argv_models[0]) if argv_models[0].startswith('"') else argv_models[0]
     pinned = app_server.pinned_model
     assert pinned, "every launch must pin a model"
@@ -710,12 +712,25 @@ async def test_start_writes_add_dir_roots_for_remote_threads(
     assert (real_codex_home / "config.toml").read_text(encoding="utf-8") == original
 
 
+@pytest.fixture
+def offline_codex_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import AsyncMock
+
+    from omnigent.harnesses.codex_native import app_server
+
+    _disable_codex_startup_rpc(monkeypatch)
+    monkeypatch.setattr(app_server, "_codex_cli_version", AsyncMock(return_value=None))
+    monkeypatch.setattr(app_server, "reconcile_codex_native_process_registry", lambda: None)
+    monkeypatch.setattr(app_server.CodexNativeAppServer, "_spawn_app_server_process", AsyncMock())
+
+
+@pytest.mark.usefixtures("offline_codex_startup")
 @pytest.mark.parametrize(
     ("requested", "inherited", "expected"),
     [
-        ("minimal", "medium", "low"),
-        ("max", "medium", "xhigh"),
-        (None, "max", "xhigh"),
+        ("xhigh", "low", None),
+        ("persistent", "low", "persistent"),
+        (None, "xhigh", "high"),
         (None, "high", "high"),
     ],
 )
@@ -728,29 +743,33 @@ async def test_start_clamps_effort_to_catalog(
     monkeypatch: pytest.MonkeyPatch,
     requested: str | None,
     inherited: str,
-    expected: str,
+    expected: str | None,
     pin_model: bool,
 ) -> None:
-    """The terminal and first turn start with a supported explicit or copied effort."""
+    """Only inherited defaults may switch to a supported effort during launch."""
     source_home = tmp_path / "source"
     source_home.mkdir()
     original = f'model = "gpt-5.4"\nmodel_reasoning_effort = "{inherited}"\n'
     (source_home / "config.toml").write_text(original)
     monkeypatch.setenv("CODEX_HOME", str(source_home))
-    _disable_codex_startup_rpc(monkeypatch)
     server = _test_app_server(tmp_path, tmp_path / "codex-home", tmp_path / "bridge", tmp_path)
     server.pinned_model = "databricks-gpt-5-4" if pin_model else None
     server.pinned_effort = requested
     server.model_catalog_rows = [
         {
             "id": "gpt-5.4",
-            "supportedReasoningEfforts": [
-                {"reasoningEffort": effort} for effort in ("low", "medium", "high", "xhigh")
-            ],
+            "supportedReasoningEfforts": (
+                ["low", "high", "persistent"] if requested == "persistent" else ["low", "high"]
+            ),
         }
     ]
 
     try:
+        if expected is None:
+            with pytest.raises(ValueError, match=r"xhigh.*not supported"):
+                await server.start()
+            assert (source_home / "config.toml").read_text() == original
+            return
         await server.start()
         config = tomllib.loads((server.codex_home / "config.toml").read_text())
         assert config["model_reasoning_effort"] == expected
@@ -759,6 +778,7 @@ async def test_start_clamps_effort_to_catalog(
         await server.close()
 
 
+@pytest.mark.usefixtures("offline_codex_startup")
 @pytest.mark.parametrize(
     ("write_failure", "symlink_config"),
     [
@@ -769,6 +789,7 @@ async def test_start_clamps_effort_to_catalog(
         ("disconnected", False),
         ("timeout", False),
         ("unwritable", False),
+        ("explicit", False),
     ],
 )
 @pytest.mark.skipif(
@@ -795,7 +816,6 @@ async def test_start_without_catalog_snapshot_checks_the_live_models(
         private_home.mkdir()
         (private_home / "config.toml").symlink_to(source_home / "config.toml")
     monkeypatch.setenv("CODEX_HOME", str(source_home))
-    _disable_codex_startup_rpc(monkeypatch)
     client = AsyncMock(spec=app_server.CodexAppServerClient)
 
     async def request(method: str, params: dict[str, Any]) -> dict[str, object]:
@@ -836,6 +856,13 @@ async def test_start_without_catalog_snapshot_checks_the_live_models(
     trust = AsyncMock()
     monkeypatch.setattr(app_server.CodexNativeAppServer, "_trust_policy_hooks", trust)
     server = _test_app_server(tmp_path, private_home, tmp_path / "bridge", tmp_path)
+    if write_failure == "explicit":
+        server.pinned_effort = "persistent"
+        with pytest.raises(ValueError, match=r"persistent.*not supported"):
+            await server.start()
+        client.request.assert_awaited_once_with("model/list", {"includeHidden": True})
+        assert (source_home / "config.toml").read_text() == original
+        return
     # A previous server on this transport left capabilities that allowed max.
     transport = str(server.socket_path)
     stale_catalog: TTLCache[str, list[dict[str, Any]]] = TTLCache(maxsize=2, ttl=60)
@@ -990,6 +1017,29 @@ class TestPinCodexConfigModel:
 class TestPinCodexConfigEffort:
     """_pin_codex_config_effort seeds the per-session config.toml effort."""
 
+    def test_pins_are_toml_strings_even_with_quoted_keys_and_multiline_text(
+        self, tmp_path: Path
+    ) -> None:
+        from omnigent.harnesses.codex_native.app_server import (
+            _pin_codex_config_effort,
+            _pin_codex_config_model,
+        )
+
+        config = tmp_path / "config.toml"
+        config.write_text(
+            'instructions = """example\nmodel_reasoning_effort = "low"\n"""\n'
+            '"model" = "prior"\n"model_reasoning_effort" = "medium"\n'
+        )
+        model = "org/Model+🚀@Preview"
+        effort = 'new"\nextra = "injected'
+        _pin_codex_config_model(tmp_path, model)
+        _pin_codex_config_effort(tmp_path, effort, model)
+        assert tomllib.loads(config.read_text()) == {
+            "instructions": 'example\nmodel_reasoning_effort = "low"\n',
+            "model": model,
+            "model_reasoning_effort": effort,
+        }
+
     @pytest.mark.skipif(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1c208b12c0eba0"
     )
@@ -1123,8 +1173,15 @@ async def test_codex_native_launch_config_reads_the_auto_harness_flag(
 
 @pytest.mark.parametrize(
     ("persisted", "expected"),
-    [("ultra", "ultra"), ("bogus", None), (None, None)],
-    ids=["ultra", "unsupported", "unset"],
+    [
+        ("ultra", "ultra"),
+        ("persistent", "persistent"),
+        ("Mode+β@2", "Mode+β@2"),
+        ("off", "off"),
+        ("--flag", None),
+        ("high\n/model evil", None),
+        (None, None),
+    ],
 )
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0f09b79623aa66"
@@ -1135,7 +1192,7 @@ async def test_codex_native_launch_config_reads_reasoning_effort(
     persisted: str | None,
     expected: str | None,
 ) -> None:
-    """The persisted effort reaches the launch; an unsupported one is dropped, not fatal."""
+    """Preserve native IDs and discard malformed legacy settings before launch."""
     import httpx
 
     from omnigent.runner.native.orchestration import _codex_native_launch_config

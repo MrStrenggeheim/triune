@@ -1421,7 +1421,7 @@ async def _codex_native_launch_config(
         # can never reach the Codex ``config.toml`` / ``--model`` argv as
         # shell- or TOML-shaped input.
         try:
-            validate_model_override(model_override)
+            model_override = validate_model_override(model_override)
         except ValueError as exc:
             raise RuntimeError(
                 f"Invalid model_override for Codex session {session_id!r}: {exc}"
@@ -1432,17 +1432,16 @@ async def _codex_native_launch_config(
     ):
         raise RuntimeError(f"Invalid external_session_id for Codex session {session_id!r}.")
     from omnigent.harnesses.codex_native.bridge import CODEX_NATIVE_BRIDGE_ID_LABEL_KEY
-    from omnigent.util.reasoning_effort import CODEX_NATIVE_EFFORTS, validate_effort
+    from omnigent.util.reasoning_effort import validate_effort_id
 
     reasoning_effort = snapshot.get("reasoning_effort")
     if reasoning_effort is not None:
         try:
-            reasoning_effort = validate_effort(reasoning_effort, "codex", CODEX_NATIVE_EFFORTS)
+            reasoning_effort = validate_effort_id(reasoning_effort)
         except ValueError:
-            # An effort codex cannot take must not sink the launch: keep the
-            # configured default, as the per-turn override does.
+            # Keep launching legacy snapshots with malformed metadata.
             _logger.warning(
-                "Ignoring unsupported reasoning_effort %r for Codex session %s",
+                "Ignoring malformed reasoning_effort %r for Codex session %s",
                 reasoning_effort,
                 session_id,
                 extra={"session_id": session_id},
@@ -7701,6 +7700,7 @@ def _build_claude_native_base_args(
     terminal_launch_args: list[str] | None,
     resume_external_session_id: str | None = None,
     skip_initial_prompt: bool = False,
+    supported_efforts: frozenset[str] | None = None,
 ) -> tuple[str, ...]:
     """
     Assemble the base ``claude`` CLI args for a native-terminal launch.
@@ -7719,11 +7719,9 @@ def _build_claude_native_base_args(
     designs/NATIVE_RUNNER_SERVER_LAUNCH.md.
 
     :param reasoning_effort: Persisted per-session effort, e.g.
-        ``"high"``. Added as ``--effort <value>`` only when it is one
-        of Claude's supported efforts and the pass-through args carry no
-        ``--effort`` of their own (Claude would use that one anyway);
-        otherwise ignored. ``None`` adds nothing (Claude uses its own
-        ``~/.claude/settings.json`` default).
+        ``"high"``. A pass-through flag takes precedence.
+    :param supported_efforts: Model-specific catalog levels, or ``None``
+        when only the CLI's general effort vocabulary is known.
     :param model_override: Per-session model override, e.g.
         ``"claude-opus-4-7"``. Appended as ``--model <value>`` unless
         the pass-through args already contain a ``--model`` flag.
@@ -7746,7 +7744,11 @@ def _build_claude_native_base_args(
     :returns: The assembled base args, e.g.
         ``("--resume", "<sid>", "--effort", "high")``.
     """
-    from omnigent.util.reasoning_effort import CLAUDE_EFFORTS
+    from omnigent.util.reasoning_effort import (
+        CLAUDE_EFFORTS,
+        unsupported_effort_message,
+        validate_effort_id,
+    )
 
     args: list[str] = []
     if resume_external_session_id:
@@ -7754,8 +7756,13 @@ def _build_claude_native_base_args(
     passed_effort = any(
         arg == "--effort" or arg.startswith("--effort=") for arg in terminal_launch_args or ()
     )
-    if reasoning_effort is not None and reasoning_effort in CLAUDE_EFFORTS and not passed_effort:
-        args.extend(("--effort", reasoning_effort))
+    if reasoning_effort is not None and not passed_effort:
+        supported = CLAUDE_EFFORTS if supported_efforts is None else supported_efforts
+        if reasoning_effort not in supported:
+            raise ValueError(
+                unsupported_effort_message(reasoning_effort, "Claude Code", supported)
+            )
+        args.extend(("--effort", validate_effort_id(reasoning_effort)))
     if terminal_launch_args:
         skip_leading_prompt = (
             skip_initial_prompt and _claude_legacy_launch_prompt(terminal_launch_args) is not None
@@ -9218,7 +9225,15 @@ async def _auto_create_claude_terminal(
     # ambient env (the CLI path records these at prepare time; the runner
     # resolves its config only after the bridge exists).
     from omnigent.harnesses.claude_native.bridge import record_model_vocabulary
-    from omnigent.harnesses.claude_native.main import stored_claude_picker_values
+    from omnigent.harnesses.claude_native.main import (
+        claude_effort_catalog,
+        claude_model_efforts,
+        stored_claude_catalog_rows,
+        stored_claude_picker_values,
+    )
+
+    if launch_catalog is None:
+        launch_catalog = await asyncio.to_thread(stored_claude_catalog_rows, claude_config)
 
     await asyncio.to_thread(
         record_model_vocabulary,
@@ -9229,6 +9244,7 @@ async def _auto_create_claude_terminal(
         # spellings a later ``/model`` can type — a managed picker names
         # rows no pin covers.
         picker_values=stored_claude_picker_values(claude_config, launch_catalog),
+        model_efforts=claude_effort_catalog(launch_catalog),
     )
     _logger.info(
         "Claude terminal provider config resolved: session=%s configured=%s "
@@ -9243,6 +9259,7 @@ async def _auto_create_claude_terminal(
     )
     base_claude_args = _build_claude_native_base_args(
         reasoning_effort=session_effort,
+        supported_efforts=claude_model_efforts(launch_catalog, launch_model),
         # Precedence: per-session ``/model`` override > agent-spec pin
         # (``executor.model``) > provider/ucode default. All three yield to an
         # explicit ``--model`` in the user's pass-through args (handled in the

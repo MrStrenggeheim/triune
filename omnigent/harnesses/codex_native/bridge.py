@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Bridge state for native Codex TUI sessions."""
 
 from __future__ import annotations
@@ -989,7 +990,7 @@ def _upsert_top_level_config_key(
             output = tomlkit.dumps(document)
         else:
             # Prepend: the first line is always top-level, never in a table.
-            output = f"{key} = {json.dumps(value)}\n{existing}"
+            output = f"{key} = {tomlkit.string(value).as_string()}\n{existing}"
             document = tomlkit.parse(output)
         if mutate_document is not None:
             mutate_document(document)

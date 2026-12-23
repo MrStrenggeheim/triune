@@ -66,6 +66,7 @@ from omnigent.errors import (
 from omnigent.harness_aliases import (
     canonicalize_harness,
     is_native_harness,
+    native_terminal_name,
 )
 from omnigent.harness_availability import CODEX_CANONICAL_HARNESSES
 from omnigent.harness_capabilities import InstructionDelivery
@@ -332,13 +333,17 @@ def _acknowledge_settings_rollback(response: Response) -> JSONResponse:
 
 
 def _invalid_effort_response(effort: object) -> JSONResponse | None:
-    """Return the 400 for a non-string, non-null session-event effort, else ``None``."""
-    if effort is None or isinstance(effort, str):
+    """Reject malformed settings before a native command or a state change."""
+    from omnigent.util.reasoning_effort import validate_effort_id
+
+    if effort is None:
         return None
-    return JSONResponse(
-        status_code=400,
-        content={"error": "invalid_input", "detail": "Body 'effort' must be a string or null"},
-    )
+    try:
+        validate_effort_id(effort)
+    except ValueError as exc:
+        detail = str(exc) if isinstance(effort, str) else "Body 'effort' must be a string or null"
+        return JSONResponse(status_code=400, content={"error": "invalid_input", "detail": detail})
+    return None
 
 
 def _version_supports_waiting_status(server_version: str) -> bool:
@@ -5477,21 +5482,17 @@ def create_runner_app(
                 extra={"session_id": conv},
             )
         harness_body.update(input_attributes(msg_body))
-        # Resolve the effort for this turn — an explicit per-event value, else
-        # the session's remembered one — then deliver only what this harness can
-        # accept. The persisted effort is validated at create against the union
-        # vocabulary, so a value that is legal there ("none" on an
-        # Anthropic-family harness) can still be foreign here, and the executors
-        # reject an unsupported value by failing the turn. The native launch path
-        # filters the same way (see native/orchestration.py's ``--effort``
-        # guard); an unknown harness is passed through rather than dropped, since
-        # a plugin harness may accept efforts this registry has never heard of.
+        # Native model catalogs may add levels independently of the SDKs.
         _reasoning = _turn_reasoning(conv, msg_body)
         if _reasoning is not None:
             from omnigent.util.reasoning_effort import efforts_for_harness, format_supported
 
             _effort = _reasoning["effort"]
-            _supported = efforts_for_harness(harness_name)
+            _supported = (
+                None
+                if native_terminal_name(harness_name) in {"claude", "codex", "devin", "pi"}
+                else efforts_for_harness(harness_name)
+            )
             if _supported is None or _effort in _supported:
                 harness_body["reasoning"] = _reasoning
             else:
@@ -7531,27 +7532,19 @@ def create_runner_app(
                     # Confirm the refusal was not kept, so the server may roll it back.
                     return _acknowledge_settings_rollback(response)
                 return response
-            # In-process harnesses apply the effort on their next turn, from the
-            # forwarded turn body (see ``_turn_reasoning``).
+            if harness == "claude-native":
+                response = await _handle_claude_native_effort_change(conversation_id, effort)
+                if not 200 <= response.status_code < 300:
+                    return response
+            # Remember the accepted setting for the next turn.
             if effort:
                 _session_reasoning_effort[conversation_id] = effort
             else:
                 _session_reasoning_effort.pop(conversation_id, None)
-            if harness in ("claude-native", "pi-native", "devin-native"):
-                if harness == "pi-native":
-                    return await _handle_pi_native_effort_change(
-                        conversation_id,
-                        effort,
-                    )
-                if harness == "devin-native":
-                    return await _handle_devin_native_effort_change(
-                        conversation_id,
-                        effort,
-                    )
-                return await _handle_claude_native_effort_change(
-                    conversation_id,
-                    effort,
-                )
+            if harness == "pi-native":
+                return await _handle_pi_native_effort_change(conversation_id, effort)
+            if harness == "devin-native":
+                return await _handle_devin_native_effort_change(conversation_id, effort)
             return Response(status_code=204)
 
         if body_type == "model_change":
@@ -7574,10 +7567,19 @@ def create_runner_app(
                             "detail": "Body 'model' must be a string or null",
                         },
                     )
+                if model is not None and model.strip():
+                    from omnigent.models.model_override import validate_model_override
+
+                    try:
+                        model = validate_model_override(model)
+                    except ValueError as exc:
+                        return JSONResponse(
+                            status_code=400, content={"error": "invalid_input", "detail": str(exc)}
+                        )
                 if harness == "codex-native":
                     if model is None or not model.strip():
                         return Response(status_code=204)
-                    settings: _JsonObject = {"model": model.strip()}
+                    settings: _JsonObject = {"model": model}
                     if "effort" in body:
                         effort = body["effort"]
                         if (invalid := _invalid_effort_response(effort)) is not None:
@@ -8329,7 +8331,7 @@ def create_runner_app(
         _session_inboxes=_session_inboxes,
         _session_runtime_cwd=_session_runtime_cwd,
         _session_spec_cache=_session_spec_cache,
-        filesystem_registry=filesystem_registry,
+        _resolve_session_fs_registry=_resolve_session_fs_registry,
         mcp_execution_registry=mcp_execution_registry,
         mcp_manager=mcp_manager,
         process_manager=process_manager,

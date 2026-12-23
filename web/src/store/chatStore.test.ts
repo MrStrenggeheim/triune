@@ -12838,6 +12838,70 @@ describe("chatStore — session configuration scope", () => {
       gate,
     );
 
+  it.each(["persistent", null, "off"])(
+    "sends one native model and effort PATCH for %j and restores both on refusal",
+    async (effort) => {
+      const id = "conv_paired_settings";
+      seedSession(id, []);
+      const saved = {
+        labels: { "omnigent.wrapper": "codex-native-ui" },
+        model_override: "first",
+        reasoning_effort: "other",
+      };
+      withSnapshot(id, saved);
+      await useChatStore.getState().switchTo(id);
+      const serve = fetchMock.getMockImplementation() ?? defaultFetchHandler;
+      fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) =>
+        init?.method === "PATCH"
+          ? mockResponse({ id, model_override: "next", reasoning_effort: effort })
+          : serve(input, init),
+      );
+      await useChatStore.getState().setModel("next", { reasoningEffort: effort });
+      expect(patchCallsFor(id)).toEqual([
+        {
+          model_override: "next",
+          reasoning_effort: effort ?? "default",
+          ...(effort === "off" && { reasoning_effort_literal: true }),
+        },
+      ]);
+      expect(useChatStore.getState()).toMatchObject({
+        sessionModelOverride: "next",
+        sessionReasoningEffort: effort,
+      });
+
+      withSnapshot(id, { ...saved, model_override: "next", reasoning_effort: effort });
+      refusePatch(id, (body) => body.model_override === "refused", "Unsupported pair");
+      await expect(
+        useChatStore
+          .getState()
+          .setModel("refused", { reasoningEffort: "X+Deep", expectConfirmation: true }),
+      ).rejects.toThrow("Unsupported pair");
+      expect(useChatStore.getState()).toMatchObject({
+        sessionModelOverride: "next",
+        sessionReasoningEffort: effort,
+        pendingModelChange: null,
+      });
+    },
+  );
+
+  it("rejects a successful PATCH response that substituted a different effort", async () => {
+    const id = "conv_effort_changed";
+    seedSession(id, []);
+    withSnapshot(id, {
+      labels: { "omnigent.wrapper": "codex-native-ui" },
+      reasoning_effort: "persistent",
+    });
+    await useChatStore.getState().switchTo(id);
+    const serve = fetchMock.getMockImplementation() ?? defaultFetchHandler;
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) =>
+      init?.method === "PATCH" ? mockResponse({ id, reasoning_effort: "low" }) : serve(input, init),
+    );
+    await expect(useChatStore.getState().setEffort("X-Deep@v2")).rejects.toThrow(
+      "did not apply the requested effort",
+    );
+    expect(useChatStore.getState().sessionReasoningEffort).toBe("persistent");
+  });
+
   // TRIUNE-FULL-AUDIT-fedb6d10dc377f
   it.skip("rolls back a model pick the server refuses to apply", async () => {
     seedSession("conv_model_refused", []);

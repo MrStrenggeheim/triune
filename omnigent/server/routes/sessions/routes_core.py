@@ -122,6 +122,7 @@ from omnigent.server.routes._errors import (
 )
 from omnigent.server.routes._errors import session_not_found as _session_not_found
 from omnigent.server.routes._origin import require_trusted_origin
+from omnigent.server.routes._session_create_validation import validate_session_model_metadata
 from omnigent.server.routes._sessions.common import (
     _CLAUDE_NATIVE_PERMISSION_MODE_LABEL_KEY,
     _CLAUDE_NATIVE_PERMISSION_MODES,
@@ -276,11 +277,7 @@ from omnigent.stores.project_store import ProjectStore
 from omnigent.util.cost_plan import (
     reserved_cost_control_keys,
 )
-from omnigent.util.reasoning_effort import (
-    EFFORT_CLEAR_VALUES,
-    EFFORT_VALUES,
-    validate_effort,
-)
+from omnigent.util.reasoning_effort import EFFORT_CLEAR_VALUES
 from omnigent.util.session_lifecycle import (
     labels_with_closed_status,
 )
@@ -458,6 +455,20 @@ _CODEX_SETTINGS_RESTORED_MESSAGE = (
 )
 
 
+def _validated_selection(
+    body: UpdateSessionRequest | SessionForkRequest,
+) -> tuple[str | None, str | None]:
+    """Resolve legacy clear aliases only on mutation, before forwarding literal IDs."""
+    model, effort = validate_session_model_metadata(
+        model_override=body.model_override, reasoning_effort=body.reasoning_effort
+    )
+    if model and not body.model_override_literal and model.lower() in EFFORT_CLEAR_VALUES:
+        model = None
+    if not body.reasoning_effort_literal and effort in EFFORT_CLEAR_VALUES:
+        effort = None
+    return model, effort
+
+
 def _runner_reply_field(body: str, key: str) -> object:
     """Return *key* from a runner's JSON reply, or ``None`` when it has none."""
     try:
@@ -515,14 +526,22 @@ def _codex_update_unconfirmed(result: _RunnerForwardResult) -> bool:
     return _runner_reply_field(result.body, "error") == "codex_native_settings_update_timeout"
 
 
-def _unsupported_model_detail(result: _RunnerForwardResult | None) -> str | None:
-    """Return the runner's reason when the terminal has no way to select the requested model."""
-    if result is None or _runner_reply_field(result.body, "error") != (
-        "claude_native_model_unsupported"
-    ):
+def _unsupported_selection_detail(
+    result: _RunnerForwardResult | None, *, resetting_effort: bool = False
+) -> str | None:
+    """Distinguish a definitive harness rejection from a lost or late response."""
+    if result is None:
+        return None
+    error = _runner_reply_field(result.body, "error")
+    # A failed default lookup is a runner failure, not an invalid effort ID.
+    if resetting_effort and error == "unsupported_reasoning_effort":
+        return None
+    if result.status_code not in {400, 422} and error != "claude_native_model_unsupported":
         return None
     detail = _runner_reply_field(result.body, "detail")
-    return detail if isinstance(detail, str) and detail else "This terminal cannot use that model."
+    if isinstance(detail, str) and detail:
+        return detail
+    return "This harness cannot apply the requested model or effort."
 
 
 def _session_visibility_filters(
@@ -1580,6 +1599,7 @@ def register_core_routes(
             spec,
             user_id,
             conversation_store,
+            model_override=parsed_metadata.model_override,
         )
         from omnigent.models.model_catalog import spec_harness
         from omnigent.server.routes._session_harness_readiness import (
@@ -4067,48 +4087,10 @@ def register_core_routes(
             labels_to_set[_CODEX_NATIVE_COLLABORATION_MODE_LABEL_KEY] = (
                 requested_codex_collaboration_mode
             )
-        effort = body.reasoning_effort
-        clear_effort = effort in EFFORT_CLEAR_VALUES
-        if effort is not None and not clear_effort:
-            try:
-                effort = validate_effort(
-                    effort,
-                    "session metadata",
-                    EFFORT_VALUES,
-                )
-            except ValueError as exc:
-                raise OmnigentError(
-                    f"invalid reasoning_effort: {exc}",
-                    code=ErrorCode.INVALID_INPUT,
-                ) from exc
-
-        # Empty / whitespace strings are rejected loud — the only
-        # clear path is the explicit ``default | off | reset`` alias.
-        model_override = body.model_override
-        clear_model = (
-            isinstance(model_override, str)
-            and model_override.strip().lower() in EFFORT_CLEAR_VALUES
-        )
-        if model_override is not None and not clear_model:
-            # Mirror the create path: the persisted value reaches a native
-            # CLI as a ``--model`` argv element and the Codex provider
-            # ``config.toml`` as a ``model="..."`` field, so it must pass the
-            # conservative model-id charset before it is stored. A bare
-            # strip()/non-empty check here let shell-/TOML-shaped values
-            # through, enabling host RCE via the Codex ``auth.command``.
-            if not isinstance(model_override, str):
-                raise OmnigentError(
-                    "invalid model_override: must be a non-empty string",
-                    code=ErrorCode.INVALID_INPUT,
-                )
-            try:
-                model_override = validate_model_override(model_override)
-            except ValueError as exc:
-                raise OmnigentError(
-                    f"invalid model_override: {exc}",
-                    code=ErrorCode.INVALID_INPUT,
-                ) from exc
-        if model_override is not None:
+        model_override, effort = _validated_selection(body)
+        clear_effort = body.reasoning_effort is not None and effort is None
+        clear_model = body.model_override is not None and model_override is None
+        if body.model_override is not None:
             conv_for_model = await asyncio.to_thread(
                 conversation_store.get_conversation, session_id
             )
@@ -4121,14 +4103,14 @@ def register_core_routes(
 
             if configured_snapshot(conv_for_model.inference_snapshot):
                 model_override = await validate_saved_selection(
-                    request, conv_for_model, None if clear_model else model_override
+                    request, conv_for_model, model_override
                 )
                 clear_model = False
             else:
                 await asyncio.to_thread(
                     _validate_session_model_selection,
                     conv_for_model,
-                    None if clear_model else model_override,
+                    model_override,
                     agent_store,
                 )
 
@@ -4393,12 +4375,12 @@ def register_core_routes(
             conversation_store.update_conversation_with_changes,
             session_id,
             title=body.title,
-            reasoning_effort=None if clear_effort else effort,
+            reasoning_effort=effort,
             _unset_reasoning_effort=clear_effort,
             codex_service_tier=body.codex_service_tier,
             _unset_codex_service_tier="codex_service_tier" in body.model_fields_set
             and body.codex_service_tier is None,
-            model_override=None if clear_model else model_override,
+            model_override=model_override,
             _unset_model_override=clear_model,
             cost_control_mode_override=None if clear_cost_control else cost_control_mode_override,
             _unset_cost_control_mode_override=clear_cost_control,
@@ -4513,7 +4495,10 @@ def register_core_routes(
                         effort_event,
                         timeout_s=settings_forward_timeout,
                     )
-            if codex_native and (
+            unsupported = _unsupported_selection_detail(
+                effort_forward, resetting_effort=clear_effort and codex_native
+            )
+            codex_refused = codex_native and (
                 (effort_forward is None and model_applied)
                 or (
                     effort_forward is not None
@@ -4524,7 +4509,8 @@ def register_core_routes(
                         or _runner_reply_field(effort_forward.body, "rollback_on_refusal") is True
                     )
                 )
-            ):
+            )
+            if unsupported is not None or codex_refused:
                 # A live refusal must not leave the picker claiming unapplied settings.
                 # Older runners keep a refused effort themselves, so roll back only
                 # when the runner confirms it did not, or after a lost fallback reply.
@@ -4544,6 +4530,8 @@ def register_core_routes(
                     began=began,
                     saved=saved,
                 )
+                if unsupported is not None:
+                    raise OmnigentError(unsupported, code=ErrorCode.INVALID_INPUT)
                 raise OmnigentError(
                     _CODEX_SETTINGS_RESTORED_MESSAGE
                     if restore_model
@@ -4564,14 +4552,13 @@ def register_core_routes(
             # polly/debby also carry) — see _persist_model_change_note for the
             # full rationale. live_forward (== not silent) already excludes
             # bind-time auto-applies, so only an explicit /model lands a note.
-            if _is_native_terminal_session(updated):
+            unsupported = _unsupported_selection_detail(_model_forward)
+            if _is_native_terminal_session(updated) or unsupported is not None:
                 # Neither a lost request nor a refusal confirms a model switch, but an
                 # unconfirmed Codex update may still apply; the next turn re-applies it.
                 unconfirmed = _model_forward is not None and _codex_update_unconfirmed(
                     _model_forward
                 )
-                # A model the terminal can't select is a bad request, not a failed session.
-                unsupported = _unsupported_model_detail(_model_forward)
                 forward_failed = (
                     unsupported is None
                     and not unconfirmed
@@ -5047,49 +5034,11 @@ def register_core_routes(
         launch_args_set = "terminal_launch_args" in fields_set
         workspace_set = "workspace" in fields_set
 
-        override_model: str | None = None
-        clear_override_model = False
-        if model_override_set:
-            raw_model = body.model_override
-            if isinstance(raw_model, str) and raw_model.strip().lower() in EFFORT_CLEAR_VALUES:
-                clear_override_model = True
-            elif raw_model is not None:
-                try:
-                    override_model = validate_model_override(raw_model)
-                except ValueError as exc:
-                    raise OmnigentError(
-                        f"invalid model_override: {exc}",
-                        code=ErrorCode.INVALID_INPUT,
-                    ) from exc
-            else:
-                # Explicit JSON null clears the override (matches the clear
-                # aliases), so the fork falls back to the bound agent default.
-                clear_override_model = True
-
+        override_model, override_effort = _validated_selection(body)
         if source_configured:
-            selected_model = (
-                (None if clear_override_model else override_model)
-                if model_override_set
-                else source.model_override
-            )
+            selected_model = override_model if model_override_set else source.model_override
             override_model = await validate_saved_selection(request, source, selected_model)
-            clear_override_model = False
             model_override_set = True
-
-        override_effort: str | None = None
-        clear_override_effort = False
-        if effort_set:
-            raw_effort = body.reasoning_effort
-            if raw_effort is None or raw_effort in EFFORT_CLEAR_VALUES:
-                clear_override_effort = True
-            else:
-                try:
-                    override_effort = validate_effort(raw_effort, "fork", EFFORT_VALUES)
-                except ValueError as exc:
-                    raise OmnigentError(
-                        f"invalid reasoning_effort: {exc}",
-                        code=ErrorCode.INVALID_INPUT,
-                    ) from exc
 
         override_launch_args: list[str] | None = None
         if launch_args_set:
@@ -5309,9 +5258,9 @@ def register_core_routes(
                 # (value, set-flag) pair so the store can tell "override to
                 # None / clear" from "not chosen — inherit". When unset, the
                 # store falls back to copy_model_settings / copy_terminal_launch_args.
-                override_model_override=None if clear_override_model else override_model,
+                override_model_override=override_model,
                 override_model_override_set=model_override_set,
-                override_reasoning_effort=None if clear_override_effort else override_effort,
+                override_reasoning_effort=override_effort,
                 override_reasoning_effort_set=effort_set,
                 override_terminal_launch_args=override_launch_args,
                 override_terminal_launch_args_set=launch_args_set,

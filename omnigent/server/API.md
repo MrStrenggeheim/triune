@@ -1,3 +1,4 @@
+<!-- Modified for Triune. -->
 # Omnigent Server API
 
 Four namespaces: agent management (`/api/agents`), conversations
@@ -464,9 +465,12 @@ Fields:
   model_override (string or null)
     Per-session LLM model override, e.g. `"claude-opus-4-7"`. `null`
     means no override is active and the bound agent's spec model
-    applies. Persisted on `conversations.model_override`; set via
-    `PATCH /v1/sessions/{id}` (also the path the REPL's `/model`
-    command uses) so the web picker and the TUI stay in sync.
+    applies.
+    The server stores the exact requested ID in `conversations.session_overrides`.
+
+  reasoning_effort (string or null)
+    The saved reasoning effort ID or `null` for the default.
+    An ID in a snapshot is always literal, including `off`.
 
   cost_control_mode_override (string or null)
     Per-session cost-control switch: `"on"` activates the spec's
@@ -542,7 +546,8 @@ Request parts:
 
   metadata (JSON string, required)
     Session metadata. Shape matches `SessionCreateMetadata`:
-    `{title?: string | null, labels?: object, reasoning_effort?: "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | null, workspace?: string | null, terminal_launch_args?: string[] | null}`.
+    `{title?: string | null, labels?: object, model_override?: string | null, reasoning_effort?: string | null, workspace?: string | null, terminal_launch_args?: string[] | null}`.
+    Model and effort follow the same rules as JSON create.
     `terminal_launch_args` carries pass-through CLI args for a native
     terminal wrapper, e.g. `["--permission-mode", "bypassPermissions"]`
     (same field as the JSON create path below). Unknown fields fail with 400.
@@ -590,6 +595,14 @@ Content-Type: application/json
 This preserves the existing sessions API contract for clients that
 already uploaded or registered an agent. The response is the full
 `SessionResponse` shape with `id` set to the new conversation id.
+
+  model_override, reasoning_effort (string or null, optional)
+    Both create forms accept literal IDs such as `Acme/Next@2027+β`, `persistent` or `off`.
+    Omit a field or send `null` to use the configured default.
+    The API preserves spelling and case and leaves compatibility to the harness and any configured provider policy.
+    IDs must be nonempty printable strings without whitespace, leading dashes, quotes, backslashes or shell command syntax.
+    The compact JSON for all session overrides together must fit 512 characters.
+    Scheduled tasks store these fields separately and allow 128 model characters and 32 effort characters.
 
   initial_input (object or null)
     When `/v1/info` advertises `durable_initial_input: true`, managed creates
@@ -883,21 +896,18 @@ Request body:
   labels (object, optional)
     Labels to merge into the existing session labels.
 
-  reasoning_effort (string or null, optional)
-    Per-session reasoning-effort hint. Accepted metadata values are
-    `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`.
-    Provider-specific support is validated when a turn executes.
-    Clear values follow the existing sessions API semantics.
+  model_override, reasoning_effort (string or null, optional)
+    Use the same ID format and limits as create.
+    An omitted field or `null` leaves its selection unchanged.
+    The legacy values `default`, `off` and `reset` clear the corresponding override.
+    Model clear aliases also match case-insensitively.
+    A live harness rejection of an unsupported ID returns 400 and restores the refused selection unless a newer write superseded it.
+    Silent updates and detached sessions save the request for the next launch.
 
-  model_override (string or null, optional)
-    Per-session LLM model identifier the workflow should use on
-    subsequent turns instead of the agent spec's `llm.model`,
-    e.g. `"claude-opus-4-7"`. The server does not enumerate valid
-    models — the executor validates at turn start. Clear aliases
-    `"default"`, `"off"`, and `"reset"` remove the override
-    (matching the REPL `/model` command); empty / whitespace-only
-    strings fail with 400 rather than silently clearing.
-    Leaves the column unchanged when omitted or `null`.
+  model_override_literal, reasoning_effort_literal (boolean, optional)
+    Set the corresponding flag to `true` to select an ID that doubles as a clear alias.
+    For example, `{"model_override":"default","reasoning_effort":"off","reasoning_effort_literal":true}` resets the model and selects the native effort `off`.
+    These flags apply only to this request.
 
   collaboration_mode (string, optional)
     Codex-native collaboration-mode string. `"plan"` enters Plan mode;
@@ -1082,6 +1092,7 @@ Request body matches `SessionEventInput`:
                                   `session.reasoning_effort` event. Payload:
                                   `{reasoning_effort: string | null}`; `null`
                                   clears to the model default.
+                                  Every reported string is literal, including `off`.
       - "external_codex_collaboration_mode_change"
                                 — internal Codex app-server collaboration-mode
                                   update. Persists the mode kind as label
@@ -1256,6 +1267,11 @@ Content-Type: application/json
 }
 
 Request body matches `SessionForkRequest`:
+
+  model_override, reasoning_effort (string | null, optional)
+    Omission inherits each selection when the source and target share a provider family.
+    An explicit `null` or a PATCH clear alias resets that field on the fork.
+    The PATCH flags `model_override_literal` and `reasoning_effort_literal` select reserved IDs on the fork too.
 
   title (string | null, optional)
     Title for the forked session. When null or omitted, the server

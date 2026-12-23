@@ -1,3 +1,4 @@
+# Modified for Triune.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
@@ -33,7 +34,10 @@ class _ClientStub:
         self.responses = _ResponsesStub()
 
 
-@pytest.mark.parametrize("effort", ["none", "minimal", "low", "medium", "high", "xhigh", "max"])
+@pytest.mark.parametrize(
+    "effort",
+    ["none", "minimal", "low", "medium", "high", "xhigh", "max", "persistent", "Future.V2"],
+)
 def test_session_set_reasoning_effort_valid_values(effort: str) -> None:
     session = Session(_ClientStub(), "agent")  # type: ignore[arg-type]
     session.set_reasoning_effort(effort)
@@ -56,11 +60,12 @@ def test_session_set_reasoning_effort_python_none_clears() -> None:
     assert session._reasoning_request() is None
 
 
-def test_session_set_reasoning_effort_rejects_invalid_without_mutating() -> None:
+@pytest.mark.parametrize("invalid", ["", "  ", "two words", "a\nb", "--flag"])
+def test_session_set_reasoning_effort_rejects_invalid_without_mutating(invalid: str) -> None:
     session = Session(_ClientStub(), "agent")  # type: ignore[arg-type]
     session.set_reasoning_effort("medium")
     with pytest.raises(ValueError):
-        session.set_reasoning_effort("extreme")
+        session.set_reasoning_effort(invalid)
     assert session.reasoning_effort == "medium"
 
 
@@ -68,11 +73,11 @@ def test_session_set_reasoning_effort_rejects_invalid_without_mutating() -> None
 async def test_session_stream_passes_reasoning_to_responses_stream() -> None:
     client = _ClientStub()
     session = Session(client, "agent")  # type: ignore[arg-type]
-    session.set_reasoning_effort("high")
+    session.set_reasoning_effort("  Future.V2  ")
     events = [event async for event in session.send("hi")]
     assert events
     assert client.responses.stream_kwargs is not None
-    assert client.responses.stream_kwargs["reasoning"] == {"effort": "high"}
+    assert client.responses.stream_kwargs["reasoning"] == {"effort": "Future.V2"}
 
 
 @pytest.mark.asyncio

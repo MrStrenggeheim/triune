@@ -4164,6 +4164,17 @@ def test_augment_claude_args_omits_model_overrides_when_unsupplied(tmp_path: Pat
     assert "modelOverrides" not in settings
 
 
+def test_augment_claude_args_preserves_catalog_effort_on_reexec(tmp_path: Path) -> None:
+    from omnigent.harnesses.claude_native.bridge import record_model_vocabulary
+
+    (tmp_path / "bridge.json").write_text('{"bridge_id": "test"}')
+    record_model_vocabulary(
+        tmp_path, launch_env=None, launch_model="alpha", model_efforts={"alpha": ["Mode+β@2"]}
+    )
+    args = augment_claude_args(("--model", "alpha", "--effort", "Mode+β@2"), bridge_dir=tmp_path)
+    assert _load_invocation_settings(args)["effortLevel"] == "Mode+β@2"
+
+
 def test_augment_claude_args_mirrors_launch_overrides_into_settings(
     tmp_path: Path,
 ) -> None:

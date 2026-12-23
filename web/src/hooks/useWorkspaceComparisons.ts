@@ -1,6 +1,6 @@
 // Modified for Triune.
 import { useWorkbenchWorkspace, queryIdentity, resourceBase } from "@/lib/workbenchWorkspace";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { authenticatedFetch } from "@/lib/identity";
 import { apiErrorFromResponse } from "@/lib/sessionsApi";
 import { isTempConvId } from "@/lib/tempConversationId";
@@ -24,15 +24,99 @@ import { workspaceGitChangesQuery } from "./workspaceGitChangesQuery";
 
 export interface WorkspaceComparisonResult {
   available: boolean;
-  data: (WorkspaceChangedFile & { repository?: string })[];
+  data: (WorkspaceChangedFile & { repository?: string; outside_workspace?: boolean })[];
   repositories: string[];
   root_is_repository: boolean;
   target_commit?: ComparisonCommit;
   turns?: ComparisonTurn[];
   warning?: string | null;
   coverage?: string;
+  shared_response?: boolean;
   turn_id?: string;
   requested_turn_id?: string;
+}
+
+async function readAgentChanges(
+  sessionId: string | null | undefined,
+  params: URLSearchParams,
+  signal: AbortSignal,
+) {
+  const response = await authenticatedFetch(
+    `${resourceBase(null, sessionId)}/environments/default/changes?${params}`,
+    { signal },
+  );
+  if (!response.ok) throw await apiErrorFromResponse(response);
+  const payload = await response.json();
+  if (payload.source !== "agent")
+    throw new Error("Update the host to compare captured agent changes.");
+  const requested = params.get("turn_id");
+  if (
+    requested &&
+    requested !== "current" &&
+    params.get("baseline") === "last_turn" &&
+    (payload.baseline !== "last_turn" ||
+      typeof payload.turn_id !== "string" ||
+      !payload.turn_id ||
+      (payload.turn_id !== requested && payload.requested_turn_id !== requested) ||
+      payload.coverage === "unavailable" ||
+      !Array.isArray(payload.data) ||
+      (!payload.data.length &&
+        !payload.turns?.some((turn: ComparisonTurn) => turn.id === payload.turn_id)))
+  )
+    throw new Error("The selected turn capture is unavailable.");
+  return payload;
+}
+
+/** A captured Finder never resolves or opens a live filesystem target. */
+export function useCapturedChanges(sessionId: string, turnId: string, active: boolean) {
+  return useQuery<WorkspaceComparisonResult>({
+    queryKey: ["workspace-comparison-changes", sessionId, "answer", turnId],
+    enabled: active && !isTempConvId(sessionId),
+    queryFn: async ({ signal }) => {
+      const params = new URLSearchParams({
+        source: "agent",
+        baseline: "last_turn",
+        path: "",
+        turn_id: turnId,
+      });
+      return readAgentChanges(sessionId, params, signal);
+    },
+    retry: false,
+  });
+}
+
+/** Only the server can decide which saved patches this viewer can read. */
+export function useAvailableCapturedTurns(
+  sessionId: string | null,
+  turnIds: string[],
+  visible: boolean,
+) {
+  const batches: string[][] = [];
+  for (let index = 0; index < turnIds.length; index += 64)
+    batches.push(turnIds.slice(index, index + 64));
+  return useQueries({
+    queries: batches.map((ids) => ({
+      queryKey: ["workspace-comparison-changes", sessionId, "capture-availability", ids],
+      enabled: visible && !!sessionId && !isTempConvId(sessionId),
+      staleTime: 30_000,
+      retry: false,
+      queryFn: async ({ signal }: { signal: AbortSignal }) => {
+        const params = new URLSearchParams({
+          source: "agent",
+          baseline: "last_turn",
+          path: "",
+          capture_turn_ids: JSON.stringify(ids),
+        });
+        const payload = await readAgentChanges(sessionId, params, signal);
+        if (!Array.isArray(payload.available_turn_ids)) return [];
+        return ids.filter((id) => payload.available_turn_ids.includes(id));
+      },
+    })),
+    combine: (results) =>
+      results.flatMap((result) =>
+        result.isSuccess && !result.isPlaceholderData ? result.data : [],
+      ),
+  });
 }
 
 /** Read authorized choices without changing the active comparison. */
@@ -51,14 +135,7 @@ export function useAgentTurnChoices(
     ],
     queryFn: async ({ signal }) => {
       const params = new URLSearchParams({ source: "agent", path, baseline: "last_turn" });
-      const response = await authenticatedFetch(
-        `/v1/sessions/${encodeURIComponent(sessionId!)}/resources/environments/default/changes?${params}`,
-        { signal },
-      );
-      if (!response.ok) throw await apiErrorFromResponse(response);
-      const payload = await response.json();
-      if (payload.source !== "agent")
-        throw new Error("Update the host to select captured agent turns.");
+      const payload = await readAgentChanges(sessionId, params, signal);
       return { turns: Array.isArray(payload.turns) ? payload.turns : [], warning: payload.warning };
     },
     enabled: enabled && !!sessionId && !isTempConvId(sessionId),
@@ -133,27 +210,11 @@ export function useWorkspaceComparisonChanges(
         baseline: comparison.source === "last-turn" ? "last_turn" : "session",
         ...(comparison.turnId ? { turn_id: comparison.turnId } : {}),
       });
-      const response = await authenticatedFetch(
-        `${resourceBase(null, querySessionId)}/environments/default/changes?${params}`,
-        { signal },
-      );
-      if (!response.ok) throw await apiErrorFromResponse(response);
-      const payload = await response.json();
-      if (payload.source !== "agent")
-        throw new Error("Update the host to compare captured agent changes.");
-      if (
-        fixedTurn &&
-        (typeof payload.turn_id !== "string" ||
-          !payload.turn_id ||
-          (payload.turn_id !== fixedTurn && payload.requested_turn_id !== fixedTurn) ||
-          payload.coverage === "unavailable" ||
-          (!payload.data?.length &&
-            !payload.turns?.some((turn: ComparisonTurn) => turn.id === payload.turn_id)))
-      ) {
-        throw new Error("The selected turn capture is unavailable.");
-      }
+      const payload = await readAgentChanges(querySessionId, params, signal);
       return {
         ...payload,
+        // Absolute saved rows are only usable in the read-only answer view.
+        data: payload.data.filter((row: { outside_workspace?: boolean }) => !row.outside_workspace),
         available: true,
         repositories: payload.repositories ?? [],
         root_is_repository: payload.root_is_repository === true,

@@ -1,12 +1,14 @@
+# Modified for Triune.
 """Encoding and storage bounds shared by session validation and persistence."""
 
 import json
 from typing import Any
 
 from omnigent.errors import ErrorCode, OmnigentError
+from omnigent.util.reasoning_effort import MAX_SELECTION_ID_LENGTH
 
 # Matches conversations.session_overrides VARCHAR(512).
-SESSION_OVERRIDES_MAX_LENGTH = 512
+SESSION_OVERRIDES_MAX_LENGTH = MAX_SELECTION_ID_LENGTH
 
 
 # Per-session config overrides packed into the ``conversations.session_overrides``
@@ -40,11 +42,11 @@ def encode_session_overrides(overrides: dict[str, str | None]) -> str | None:
     data = {
         key: overrides[key] for key in _SESSION_OVERRIDE_KEYS if overrides.get(key) is not None
     }
-    encoded = json.dumps(data, separators=(",", ":")) if data else None
+    encoded = json.dumps(data, ensure_ascii=False, separators=(",", ":")) if data else None
     if encoded is not None and len(encoded) > SESSION_OVERRIDES_MAX_LENGTH:
         raise OmnigentError(
             f"Session overrides exceed the {SESSION_OVERRIDES_MAX_LENGTH}-character limit. "
-            "Use shorter harness or model identifiers.",
+            "Use shorter harness, model or effort identifiers.",
             code=ErrorCode.INVALID_INPUT,
         )
     return encoded

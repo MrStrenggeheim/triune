@@ -2381,7 +2381,14 @@ describe("NewChatLandingScreen cached picker preview", () => {
         ]);
         mockModelQueries(() => ({ ...SUCCESS_QUERY_STATE, data: [] }));
         const first = renderLanding();
-        const expectedSummary = catalogState === "absent" ? "saved-model" : "Default";
+        const expectedSummary = "saved-model";
+        if (catalogState === "empty") {
+          openAgentModels("a1");
+          const current = screen.getByText("saved-model (unavailable)");
+          expect(current).toHaveAttribute("aria-checked", "true");
+          expect(current).toHaveAttribute("data-disabled");
+          closeMenu();
+        }
         openHarnessList();
         expect(screen.getByTestId("new-chat-landing-agent-summary-a1")).toHaveTextContent(
           expectedSummary,
@@ -4347,6 +4354,50 @@ describe("NewChatLandingScreen", () => {
       closeMenu();
       const { body } = await submitAndReadBody();
       expect(body.codex_service_tier).toBe(tier);
+    },
+  );
+
+  it.each(["claude-native", "pi-native", "codex-native"])(
+    "keeps %s catalog order, explicit default model ID and arbitrary effort across re-open",
+    async (harness) => {
+      mockAgents([testAgent("a1", `${harness}-ui`, { harness })]);
+      const result = {
+        ...SUCCESS_QUERY_STATE,
+        data: [
+          { id: "Team/Ω+2", displayName: "Team", supportedReasoningEfforts: [] },
+          {
+            id: "default",
+            isDefault: true,
+            displayName: "Experimental",
+            supportedReasoningEfforts: ["persistent", "X+Deep", "off"].map((reasoningEffort) => ({
+              reasoningEffort,
+            })),
+          },
+        ],
+      };
+      mockModelQueries(() => result);
+      authenticatedFetchMock.mockResolvedValue(new Response(JSON.stringify({ id: "created_1" })));
+      renderLanding();
+      openAgentModels("a1");
+      fireEvent.click(screen.getByTestId("new-chat-landing-agent-model-Team/Ω+2"));
+      expect(screen.queryByTestId("new-chat-landing-agent-efforts")).toBeNull();
+      fireEvent.click(screen.getByTestId("new-chat-landing-agent-model-literal-default"));
+      const efforts = screen.getByTestId("new-chat-landing-agent-efforts");
+      expect(
+        Array.from(efforts.querySelectorAll("[data-effort-level]"), (row) =>
+          row.getAttribute("data-effort-level"),
+        ),
+      ).toEqual(["persistent", "X+Deep", "off"]);
+      fireEvent.click(screen.getByTestId("new-chat-landing-agent-effort-X+Deep"));
+      closeMenu();
+      openAgentModels("a1");
+      expect(screen.getByTestId("new-chat-landing-agent-effort-X+Deep")).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+      closeMenu();
+      const { body } = await submitAndReadBody();
+      expect(body).toMatchObject({ model_override: "default", reasoning_effort: "X+Deep" });
     },
   );
 

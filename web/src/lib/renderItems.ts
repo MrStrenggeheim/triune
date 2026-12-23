@@ -54,7 +54,7 @@ import type { AgyPermission, CodexPersistMode, RememberScope } from "./types";
 import type { ActiveResponse } from "@/store/types";
 
 const capturedAnswerBlocks = new WeakMap<TextDone, TextDone>();
-const CAPTURED_HUMAN_TURN_LIMIT = 20;
+const RUNNER_TURN_CHOICES_LIMIT = 20;
 
 /** Legacy framework envelopes lack provenance, but are not human prompts. */
 function isLegacyCaptureWake(block: UserMessageBlock): boolean {
@@ -77,6 +77,8 @@ function isLegacyCaptureWake(block: UserMessageBlock): boolean {
 function projectCapturedAnswers(blocks: AnyBlock[]): AnyBlock[] {
   let humanTurn: string | undefined;
   const owners = new Map<string, string | undefined>();
+  const directPrompts = new Map<string, string>();
+  const sharedResponses = new Set<string>();
   const confirmedPrompts = new Set<string>();
   const receipts = new Set<string>();
   const calls = new Set<string>();
@@ -102,31 +104,29 @@ function projectCapturedAnswers(blocks: AnyBlock[]): AnyBlock[] {
         itemId?.endsWith(":user")
       )
         continue;
-      const structural =
-        block.isMeta ||
-        block.communication?.kind === "system" ||
-        block.communication?.kind === "peer" ||
-        block.communication?.kind === "native_agent" ||
-        isLegacyCaptureWake(block);
-      if (structural) {
+      const origin = messageInputKind(block.communication, block.userAuthored, block.isMeta);
+      if (origin === "system" || (!block.communication && isLegacyCaptureWake(block))) {
         if (id.startsWith("codex_") && !owners.has(id)) owners.set(id, humanTurn);
         continue;
       }
-      if (
-        !block.communication &&
-        itemId &&
-        (block.userAuthored === true || block.ctx.createdBy?.trim() || block.inputStableId?.trim())
-      ) {
+      if (origin === "human" && itemId) {
         humanTurn = itemId;
         confirmedPrompts.add(itemId);
         if (!isAnonymousRid(id)) {
-          // A response shared by different prompts cannot safely identify a capture.
+          const first = directPrompts.get(id);
+          if (!first && !owners.has(id)) directPrompts.set(id, itemId);
+          if (first && first !== itemId && id.startsWith("codex_")) sharedResponses.add(id);
           owners.set(id, owners.has(id) && owners.get(id) !== humanTurn ? undefined : humanTurn);
         }
       } else {
-        // An unknown user-role input could be a new human prompt.
-        humanTurn = undefined;
-        if (!isAnonymousRid(id)) owners.set(id, undefined);
+        // A peer response has no human owner. An unknown input also
+        // prevents inferring ownership for subsequent continuations.
+        if (origin !== "agent") humanTurn = undefined;
+        if (!isAnonymousRid(id)) {
+          directPrompts.delete(id);
+          sharedResponses.delete(id);
+          owners.set(id, undefined);
+        }
       }
       continue;
     }
@@ -182,16 +182,18 @@ function projectCapturedAnswers(blocks: AnyBlock[]): AnyBlock[] {
     }
   }
   if (!hidden.size && !remaining.size && !fileCalls.size) return blocks;
-  const retainedPrompts = new Set([...confirmedPrompts].slice(-CAPTURED_HUMAN_TURN_LIMIT));
+  // Only runner candidates need the bounded recent-prompt lookup. A saved
+  // native patch can be requested directly by its initiating prompt ID.
+  const recentPrompts = new Set([...confirmedPrompts].slice(-RUNNER_TURN_CHOICES_LIMIT));
   const capturedTurns = new Set<string>();
   for (const id of receipts) {
     const turn = owners.get(id);
-    if (turn && retainedPrompts.has(turn) && calls.has(id)) capturedTurns.add(turn);
+    if (turn && calls.has(id)) capturedTurns.add(turn);
   }
   const candidateCalls = new Map<string, string[]>();
   for (const [key, call] of fileCalls) {
     const turn = owners.get(call.responseId);
-    if (!turn || !retainedPrompts.has(turn) || capturedTurns.has(turn)) continue;
+    if (!turn || !recentPrompts.has(turn) || capturedTurns.has(turn)) continue;
     const output = fileResults.get(key) ?? call.output;
     if (output == null || (call.nativeMcp && !/^Completed\.(?:\n|$)/.test(output))) continue;
     const keys = candidateCalls.get(turn) ?? [];
@@ -200,12 +202,15 @@ function projectCapturedAnswers(blocks: AnyBlock[]): AnyBlock[] {
   }
   for (const [id, answer] of answers) {
     const turn = owners.get(id);
-    if (!turn || !retainedPrompts.has(turn)) continue;
-    const capturedTurnId = capturedTurns.has(turn) ? turn : undefined;
-    const keys = candidateCalls.get(turn);
+    // A single native patch can span several human inputs in the same response.
+    // Only the server can confirm that shared response, never attribute it to one input.
+    const shared = sharedResponses.has(id) && receipts.has(id) && calls.has(id);
+    if (!turn && !shared) continue;
+    const capturedTurnId = shared ? id : turn && capturedTurns.has(turn) ? turn : undefined;
+    const keys = turn ? candidateCalls.get(turn) : undefined;
     const answerId = answer.ctx.itemId;
     const revision =
-      keys && answerId && !answerId.startsWith(LIVE_ITEM_PREFIX)
+      turn && keys && answerId && !answerId.startsWith(LIVE_ITEM_PREFIX)
         ? JSON.stringify(keys.sort())
         : undefined;
     if (!capturedTurnId && !revision) continue;
@@ -219,7 +224,7 @@ function projectCapturedAnswers(blocks: AnyBlock[]): AnyBlock[] {
         : {
             ...answer,
             ...(capturedTurnId ? { capturedTurnId } : {}),
-            ...(revision ? { captureCandidate: { turnId: turn, revision } } : {}),
+            ...(turn && revision ? { captureCandidate: { turnId: turn, revision } } : {}),
           };
     capturedAnswerBlocks.set(answer, marked);
     remaining.set(answer, marked);

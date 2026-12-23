@@ -781,6 +781,7 @@ class TestModelOptions:
                         },
                         {"model_uid": "claude-opus-5-xhigh"},
                         {"model_uid": "claude-opus-5-xhigh-fast"},
+                        {"model_uid": "claude-opus-5-Mode+β@2"},
                     ],
                 },
                 {
@@ -803,7 +804,10 @@ class TestModelOptions:
         assert opus["description"] == "$5 / 1M Input"
         # Only rungs that really exist as a variant are offered; the `-fast`
         # serving modifier is not an effort.
-        assert opus["efforts"] == ["low", "xhigh"]
+        assert opus["efforts"] == ["low", "xhigh", "Mode+β@2"]
+        assert compose_devin_model("opus", "Mode+β@2", families=payload["families"]) == (
+            "claude-opus-5-Mode+β@2"
+        )
         assert by_id["swe-2"]["isDefault"] is True
         assert by_id["claude-opus-5"]["isDefault"] is False
 

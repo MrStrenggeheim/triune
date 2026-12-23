@@ -24,6 +24,7 @@ from omnigent.inner.native_attachments import (
     reject_authored_framework_notices,
 )
 from omnigent.llms.adapters._content import redact_binary_payloads
+from omnigent.util.reasoning_effort import MAX_SELECTION_ID_LENGTH
 
 # Attachment markers the native executors prepend to prompt text
 # ("[Attached: /tmp/.../x.png]" from claude-native's _content_to_text,
@@ -123,8 +124,8 @@ class Conversation:
         Set at session creation via ``POST /v1/sessions`` metadata
         and mutable thereafter via ``PATCH /v1/sessions/{id}``
         (alongside the runner-binding primitive of the Alpha
-        runner-state design). Both paths validate the value against
-        the supported set; invalid values fail with ``invalid_input``.
+        runner-state design). The server checks identifier safety.
+        The target harness decides which efforts it supports.
     :param reported_model: The model the harness last REPORTED the
         session is actually on, verbatim in the harness's own
         spelling, e.g. ``"claude-opus-4-8[1m]"``. Written only by
@@ -325,8 +326,10 @@ class StartupInputOptions(BaseModel):
 class ExecutionObservation(BaseModel):
     """Model metadata from an actual provider record, never current configuration."""
 
-    model: str = Field(min_length=1, max_length=256)
-    effort: str | None = Field(default=None, max_length=64, exclude_if=lambda value: value is None)
+    model: str = Field(min_length=1, max_length=MAX_SELECTION_ID_LENGTH)
+    effort: str | None = Field(
+        default=None, max_length=MAX_SELECTION_ID_LENGTH, exclude_if=lambda value: value is None
+    )
     source: Literal["codex_turn_context", "claude_response"]
     turn_id: str | None = Field(
         default=None, max_length=256, exclude_if=lambda value: value is None

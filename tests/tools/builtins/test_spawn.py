@@ -7,13 +7,15 @@ against the ``args`` sub-schema so the back-compat contract (plain
 string form, object form without ``file_ids``) is exercised directly.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import jsonschema
 import pytest
 
 from omnigent.spec.types import AgentSpec
-from omnigent.tools.builtins.spawn import _build_sys_session_send_schema
+from omnigent.tools.builtins.spawn import SysSessionCreateTool, _build_sys_session_send_schema
 
 
 def _args_schema() -> dict:
@@ -87,6 +89,14 @@ def test_parallel_description_requires_distinct_titles() -> None:
 
 
 # ── Happy paths ───────────────────────────────────────
+
+
+@pytest.mark.parametrize("effort", ["persistent", "Deep+V2", "深度"])
+def test_child_schemas_accept_harness_ids(effort: str) -> None:
+    settings = {"model": "vendor/Model@v2+fast[1m]", "reasoning_effort": effort}
+    _validate({"input": "go", **settings})
+    schema = SysSessionCreateTool().get_schema()["function"]["parameters"]
+    jsonschema.validate(instance={"agent_id": "helper", **settings}, schema=schema)
 
 
 def test_object_args_with_file_ids_validate() -> None:

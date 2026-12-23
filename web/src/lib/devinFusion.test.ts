@@ -95,6 +95,24 @@ describe("currentFusionCombo", () => {
 });
 
 describe("choice lists", () => {
+  it("preserves first-seen effort order for new Fusion levels", () => {
+    const descriptor = {
+      default: "fusion-primary",
+      combos: [
+        combo({ modelUid: "fusion-primary", effort: "persistent" }),
+        combo({ modelUid: "fusion-alt", effort: "high" }),
+        combo({ modelUid: "fusion-alt-2", effort: "X+Deep" }),
+        combo({ modelUid: "fusion-alt-3", effort: "low" }),
+      ],
+    };
+    expect(fusionEffortChoices(descriptor, descriptor.combos[0].lead)).toEqual([
+      "persistent",
+      "high",
+      "X+Deep",
+      "low",
+    ]);
+  });
+
   // TRIUNE-FULL-AUDIT-ef9408b70bb3e1
   it.skip("lists distinct leads in first-seen order with labels", () => {
     expect(fusionLeadChoices(DESC)).toEqual([

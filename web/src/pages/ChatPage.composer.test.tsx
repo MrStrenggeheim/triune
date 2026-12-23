@@ -1429,6 +1429,18 @@ describe("Composer slash-command submit routing", () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 
+  it("passes the exact advertised effort through slash commands and keeps default as reset", async () => {
+    const setEffort = spyComposerAction("setEffort").mockResolvedValue(undefined);
+    const props = composerProps({ effortLevels: ["X-Deep@v2", "off", "default"] });
+    renderWithTooltips(<Composer {...props} />);
+    for (const effort of ["X-Deep@v2", "off", "default"]) {
+      fireEvent.change(textarea(), { target: { value: `/effort ${effort}` } });
+      fireEvent.keyDown(textarea(), { key: "Enter" });
+    }
+    await waitFor(() => expect(setEffort.mock.calls).toEqual([["X-Deep@v2"], ["off"], [null]]));
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
+
   it("uses one safe notification when the runner rejects a slash model change", async () => {
     const raw = "Runner rejected model change for synthetic-session. See /tmp/runner.log.";
     const notify = vi.spyOn(toast, "error").mockReturnValue("model-error");
@@ -1440,7 +1452,9 @@ describe("Composer slash-command submit routing", () => {
     fireEvent.change(input, { target: { value: "/model databricks-gpt-5-4" } });
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() =>
-      expect(notify).toHaveBeenCalledExactlyOnceWith("Couldn’t change the model. Try again."),
+      expect(notify).toHaveBeenCalledExactlyOnceWith(
+        "Couldn’t change the model. Check that the session host is connected.",
+      ),
     );
     expect(setModel).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(raw)).toBeNull();
@@ -2074,6 +2088,43 @@ describe("Composer model/effort label", () => {
   });
 
   const label = () => screen.getByTestId("composer-agent-config-value");
+
+  it("retains a disabled catalog's provider and custom IDs on re-open", async () => {
+    useChatStore.setState({
+      llmModel: "provider/Model+New@2",
+      sessionHarness: "codex-native",
+      sessionReasoningEffort: "Deep-vNext",
+    });
+    const setModel = spyComposerAction("setModel");
+    renderWithTooltips(
+      <Composer
+        {...composerProps({
+          modelPickerKind: "codex",
+          showModels: true,
+          showEffort: false,
+          effortLevels: [],
+          inferenceConfigured: true,
+          inferenceError: "disabled",
+          codexModelOptions: [{ id: "another" }],
+        })}
+      />,
+    );
+    const expectCurrentRows = () => {
+      for (const id of ["provider/Model+New@2", "Deep-vNext"]) {
+        const row = screen.getByText(`${id} (current)`);
+        expect(row).toHaveAttribute("aria-checked", "true");
+        expect(row).toHaveAttribute("data-disabled");
+      }
+    };
+    await openSessionModels();
+    expectCurrentRows();
+    fireEvent.click(screen.getByTestId("composer-agent-model-another"));
+    fireEvent.keyDown(screen.getByTestId("composer-agent-menu"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("composer-agent-menu")).toBeNull());
+    await openSessionModels();
+    expectCurrentRows();
+    expect(setModel).not.toHaveBeenCalled();
+  });
 
   it("opens directly to the current model and reasoning choices", () => {
     useChatStore.setState({
@@ -7548,7 +7599,7 @@ describe("Composer config gear", () => {
     );
 
     it.each(["confirmed", "refused", "navigated"])(
-      "cycles the draft model's effort ladder and waits for the model to be %s",
+      "cycles the draft model's effort ladder and sends one Codex selection when %s",
       async (outcome) => {
         const options = [
           {
@@ -7579,12 +7630,14 @@ describe("Composer config gear", () => {
           setModel,
           setEffort,
           llmModel: "primary",
+          sessionReasoningEffort: "low",
           codexModelOptions: options,
         });
         renderWithTooltips(
           <Composer {...props()} modelPickerKind="codex" codexModelOptions={options} />,
         );
         cycle();
+        cycle("KeyE");
         cycle("KeyE");
         cycle("KeyE");
         expect(screen.getByTestId("composer-agent-effort-xhigh")).toHaveAttribute(
@@ -7597,15 +7650,17 @@ describe("Composer config gear", () => {
         await act(() => vi.advanceTimersByTimeAsync(2_000));
         cycle();
         cycle("KeyE");
-        expect(setModel).toHaveBeenCalledExactlyOnceWith("alternate", { expectConfirmation: true });
+        expect(setModel).toHaveBeenCalledExactlyOnceWith("alternate", {
+          expectConfirmation: true,
+          reasoningEffort: "xhigh",
+        });
         expect(setEffort).not.toHaveBeenCalled();
         await act(async () => {
           if (outcome === "confirmed") useChatStore.setState({ llmModel: "alternate" });
           if (outcome === "navigated") useChatStore.setState({ conversationId: "another-session" });
           settleModel();
         });
-        if (outcome === "confirmed") expect(setEffort).toHaveBeenCalledExactlyOnceWith("xhigh");
-        else expect(setEffort).not.toHaveBeenCalled();
+        expect(setEffort).not.toHaveBeenCalled();
       },
     );
   });
@@ -8453,7 +8508,13 @@ describe("Composer config gear", () => {
 
     // The picked ultra is dropped (back to Default) and no longer offered,
     // while Luna's own max stays.
-    await waitFor(() => expect(useChatStore.getState().setEffort).toHaveBeenCalledWith(null));
+    await waitFor(() =>
+      expect(useChatStore.getState().setModel).toHaveBeenCalledExactlyOnceWith("gpt-5.6-luna", {
+        expectConfirmation: true,
+        reasoningEffort: null,
+      }),
+    );
+    expect(useChatStore.getState().setEffort).not.toHaveBeenCalled();
     act(() => useChatStore.setState({ llmModel: "gpt-5.6-luna", sessionReasoningEffort: null }));
     await openSessionEfforts();
     expect(screen.queryByTestId("composer-agent-effort-default")).toBeNull();

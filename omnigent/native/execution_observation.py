@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from omnigent.models.model_metadata import concrete_reported_model
+from omnigent.util.reasoning_effort import MAX_SELECTION_ID_LENGTH
 
 _logger = logging.getLogger(__name__)
 _TAIL_BYTES = 2 * 1024 * 1024
@@ -22,7 +23,7 @@ def claude_execution(message: object) -> dict[str, Any] | None:
     if not isinstance(message, dict):
         return None
     model = concrete_reported_model(message.get("model"))
-    if not model or len(model) > 256:
+    if not model or len(model) > MAX_SELECTION_ID_LENGTH:
         return None
     return {"model": model, "source": "claude_response"}
 
@@ -75,12 +76,12 @@ def codex_turn_execution(path: Path, turn_id: str) -> dict[str, Any] | None:
     if payload is None:
         return None
     model = concrete_reported_model(payload.get("model"))
-    if not model or len(model) > 256:
+    if not model or len(model) > MAX_SELECTION_ID_LENGTH:
         return None
     result: dict[str, Any] = {"model": model, "source": "codex_turn_context", "turn_id": turn_id}
     mode = payload.get("collaboration_mode")
     settings = mode.get("settings") if isinstance(mode, dict) else None
     effort = settings.get("reasoning_effort") if isinstance(settings, dict) else None
-    if isinstance(effort, str) and effort.strip() and len(effort) <= 64:
+    if isinstance(effort, str) and effort.strip() and len(effort) <= MAX_SELECTION_ID_LENGTH:
         result["effort"] = effort
     return result

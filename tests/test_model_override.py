@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for ``omnigent/model_override.py``.
 
 The validator guards a spawn boundary: a model override is persisted on
@@ -31,6 +32,8 @@ from omnigent.models.model_override import (
         "us.anthropic.claude-sonnet-4-6",
         "databricks/databricks-gpt-5-4",
         "vendor:tag",
+        "@FutureVendor/模型+Pro:2027.2[1m]",
+        "Nebula/" + "a" * 300,
         "o3",
     ],
 )
@@ -44,16 +47,14 @@ def test_validate_model_override_accepts_real_id_shapes(value: str) -> None:
     assert validate_model_override(value) == value
 
 
-def test_validate_model_override_strips_whitespace() -> None:
-    """Surrounding whitespace is stripped, mirroring the PATCH path."""
-    assert validate_model_override("  claude-opus-4-8  ") == "claude-opus-4-8"
-
-
 @pytest.mark.parametrize(
     "value",
     [
         "",
         "   ",
+        "  claude-opus-4-8  ",
+        "Model\n",
+        "Model\x00",
         # Shell metacharacters must never reach a command line.
         "claude; rm -rf /",
         "claude && evil",

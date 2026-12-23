@@ -78,8 +78,8 @@ class CreateScheduledTaskRequest(BaseModel):
     additional_workspace_roots: list[str] = Field(default_factory=list, max_length=9)
     catch_up_seconds: int | None = Field(default=None, ge=60, le=604800)
     timezone: str = "UTC"
-    model_override: str | None = None
-    reasoning_effort: str | None = None
+    model_override: str | None = Field(default=None, max_length=128)
+    reasoning_effort: str | None = Field(default=None, max_length=32)
     # Native-harness permission mode (Claude Code), e.g. "acceptEdits". The fire
     # path derives the runner's --permission-mode launch arg from it.
     permission_mode: str | None = None
@@ -125,8 +125,8 @@ class UpdateScheduledTaskRequest(BaseModel):
     additional_workspace_roots: list[str] = Field(default_factory=list, max_length=9)
     catch_up_seconds: int | None = Field(default=None, ge=60, le=604800)
     timezone: str | None = None
-    model_override: str | None = None
-    reasoning_effort: str | None = None
+    model_override: str | None = Field(default=None, max_length=128)
+    reasoning_effort: str | None = Field(default=None, max_length=32)
     permission_mode: str | None = None
     max_cost_usd: float | None = Field(default=None, gt=0)  # null clears the cap
     workspace: str | None = Field(default=None, min_length=1)

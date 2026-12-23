@@ -29,7 +29,9 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 - `git-status`: show current Git status from the nearest repository for explicitly browsed directories, including nested repositories and repositories with a Git directory or Git file.
 - `comparison`: Files and Changes keep independent comparison choices; filter and hidden-file controls remain beside the filename field.
 - `existing-files`: Files lists existing paths for every comparison without reconstructing missing historical paths; deletions remain reviewable from Changes.
-- `answer-changes`: Use **View changes** on an assistant answer to open its captured turn in Finder and select a file to view its patch using the configured pane placement.
+- `answer-changes`: **View changes** opens the answer’s captured turn in Finder, including older recorded Codex patches beyond the recent prompt menu.
+  A shared Codex turn identifies one patch spanning multiple human inputs.
+  The action appears only when the viewer can read a captured diff.
 - `chat-comparison`: Chat combines captured edits from the last 20 human prompts in the current workspace and omits proven net reverts.
   Continuations stay with their prompt, manual Finder writes do not enter agent history, and unresolved captures remain unavailable.
 - `scope`: host, root, browse location and open files belong to the selected [independent workspace](workbench-workspaces.md), while agent comparisons name their source chat.
@@ -41,6 +43,9 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 ## How to get to it (user POV)
 
 - Desktop web and desktop app: open **Finder**, then choose **Changes** to review that pane’s comparison.
+- On desktop or phone, choose **View changes** on an answer to open a read-only Finder with its first patch visible.
+  Choose another changed file to switch the patch and source directory together.
+  Use **Changes** to hide or show the list.
 - Point at an entry or focus it with the keyboard to reveal its menu in place of the size; touch users can tap the trailing menu directly.
 - Combined path/header: Up, current folder, comparison, New file, New folder, Refresh, Search folder contents, Collapse all folders, More file actions.
 - Open **More file actions** by mouse and compare [shared dropdown rows](../.holz/records/shared-dropdown-rows.json) with the composer model menu.
@@ -68,6 +73,15 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 ## Driving it with the repro environment
 
 Preconditions: follow the [verification skill](skills/verify-omnigent/SKILL.md), use a session with a writable filesystem and an online runner or host, and use only temporary test files.
+
+- Select two answers that changed the same file, return to the older answer and reload its patch.
+  Verify the original before and after text each time with `tests/e2e_ui/files/test_workbench_ownership.py::test_answer_changes_open_the_captured_turn`.
+- Use one answer with only outside edits and one with both kinds.
+  Verify that the owner sees the saved patch and its original directory even when the file no longer exists.
+  A collaborator should see only workspace changes and no button on the outside-only answer.
+  See `tests/e2e_ui/files/test_finder_external_capture.py`.
+- After 21 newer prompts, open a recorded Codex answer and confirm that the original patch remains selected while **Last 20 turns** still excludes it.
+  Repeat with several prompts in one native response and check for **Shared Codex turn**.
 
 - Hover/focus size replacement without row movement: `tests/e2e_ui/files/test_workbench_ownership.py::test_explorer_size_and_menu_share_space_on_hover_and_focus`.
 
@@ -101,6 +115,8 @@ Preconditions: follow the [verification skill](skills/verify-omnigent/SKILL.md),
 - Git discovery considers at most 128 explicitly browsed directories and deduplicates their nearest repositories; it does not recursively scan home for repositories or claim coverage of unopened repositories.
 - A nested repository owns status for its subtree, whether its Git metadata is a directory or a Git file.
 - Files and Changes default to Git and retain separate selections; opening a file retains the originating comparison scope.
+- Opening saved changes never changes the chat workspace or opens the live folder.
+  A direct link requires retained history in the originating workspace.
 - Missing historical paths are absent from Files, including deleted Git paths; use Changes to review deletions.
 - Agent history can be incomplete or stale and must not be read as current Git status; unavailable Git status is an error rather than a successful empty result.
 - Finder’s shared search field supports Filename for names and paths and Content for workspace find and replace.

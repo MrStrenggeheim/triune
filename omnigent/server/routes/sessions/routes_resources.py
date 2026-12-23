@@ -3396,16 +3396,16 @@ def register_resources_routes(
         requested: str | None,
         *,
         detail: bool,
+        owner: bool,
+        capture_ids: list[str] | None = None,
     ) -> Any:
         from omnigent.server.agent_file_diff import (
+            available_recorded_turn_ids,
             matches_captured_images,
             read_recorded_turn_items,
             summarize_user_turns,
         )
-        from omnigent.server.agent_user_turns import (
-            group_recorded_user_turns,
-            is_genuine_user_prompt,
-        )
+        from omnigent.server.agent_user_turns import group_recorded_user_turns
 
         if ".." in path.split("/"):
             raise HTTPException(400, "Parent segments are not permitted")
@@ -3415,27 +3415,27 @@ def register_resources_routes(
             conv.id,
             after_item_id=(conv.workspace_transition or {}).get("history_boundary"),
         )
-        groups = group_recorded_user_turns(items, conv.id)
+        pinned = baseline == "last_turn" and requested not in (None, "current")
+        targets = {requested} if requested and pinned else set(capture_ids or ())
+        groups = group_recorded_user_turns(items, conv.id, requested=targets)
+        if capture_ids is not None:
+            available = []
+            if conv.workspace and capture_ids:
+                available = await asyncio.to_thread(
+                    available_recorded_turn_ids, groups, capture_ids, conv.workspace, owner=owner
+                )
+            return {
+                "object": "list",
+                "source": "agent",
+                "data": [],
+                "turns": [],
+                "has_more": False,
+                "available_turn_ids": available,
+            }
         prompt_ids = [turn["id"] for turn in groups.turns]
-        # A browser input can be captured under the stable submission ID before
-        # a native harness commits its final message ID. Only the server's own
-        # persisted provenance may bridge that pair for this conversation.
-        stable_owners: dict[str, set[str]] = {}
-        for item in items:
-            stable = getattr(item.data, "input_stable_id", None)
-            if stable and is_genuine_user_prompt(item):
-                stable_owners.setdefault(stable, set()).add(item.id)
-        input_aliases = {
-            stable: next(iter(owners))
-            for stable, owners in stable_owners.items()
-            if len(owners) == 1
-            and stable not in groups.members
-            and owners <= groups.members.keys()
-        }
+        input_aliases = groups.input_aliases
         latest = prompt_ids[0] if prompt_ids else None
-        selected = (
-            requested if requested in groups.members else groups.aliases.get(requested or "")
-        )
+        selected = groups.resolve(requested or "")
         if requested == "current":
             selected = latest if groups.turns and not groups.turns[0]["finished"] else None
         elif requested is None and baseline == "last_turn":
@@ -3450,14 +3450,20 @@ def register_resources_routes(
             params["turn_id"] = selected or requested or ""
         runner_error = None
         live = None
+        # A pinned native receipt is a saved artifact. Looking at live files would
+        # make historical answers depend on the current host and its filesystem.
+        saved = pinned and any(
+            turn["id"] == selected and turn["has_changes"] for turn in groups.turns
+        )
         try:
-            live = await _proxy_get_to_runner(
-                conv.id,
-                runner_base + "/changes",
-                conv,
-                params={**params, "source": "agent"},
-                preserve_errors=True,
-            )
+            if not saved:
+                live = await _proxy_get_to_runner(
+                    conv.id,
+                    runner_base + "/changes",
+                    conv,
+                    params={**params, "source": "agent"},
+                    preserve_errors=True,
+                )
         except OmnigentError as exc:
             if exc.code != ErrorCode.RUNNER_UNAVAILABLE:
                 raise
@@ -3515,8 +3521,21 @@ def register_resources_routes(
             conv.workspace,
             groups.overlapping_responses,
         )
-        resolved = await _authorize_recorded_scope(conv, path) if summary.has_captures else None
-        identity = {"turn_id": selected}
+        resolved = None
+        if summary.has_captures:
+            if saved and owner and conv.workspace:
+                resolved = str(Path(conv.workspace) / path)
+            else:
+                resolved = await _authorize_recorded_scope(conv, path)
+                # Relative requests cannot use a live symlink to select an owner's
+                # out-of-workspace capture, even on an unconfined host.
+                if not owner and (
+                    not conv.workspace or not Path(resolved).is_relative_to(conv.workspace)
+                ):
+                    raise HTTPException(403, "Outside the shared workspace")
+        identity: dict[str, Any] = {"turn_id": selected}
+        if selected in groups.shared_responses:
+            identity["shared_response"] = True
         if selected and requested not in (None, "current", selected):
             identity["requested_turn_id"] = requested
         # The runner must confirm both the human window and the exact selected interval.
@@ -3590,7 +3609,19 @@ def register_resources_routes(
                 },
                 status_code=404,
             )
-        native = summary.listing(resolved) if resolved is not None else []
+        include_external = saved and owner and path == ""
+        native = (
+            summary.listing(resolved, saved_only=saved, include_external=include_external)
+            if resolved is not None
+            else []
+        )
+        if (
+            resolved is not None
+            and not include_external
+            and path in ("", ".", conv.workspace)
+            and summary.outside_workspace
+        ):
+            identity["outside_workspace"] = True
         native_paths = {summary.display_path(name) for name in summary.files}
         rows = [row for row in runner_rows if row["path"] not in native_paths]
         unverified_overlap = any(row["path"] in native_paths for row in runner_rows)
@@ -3645,9 +3676,11 @@ def register_resources_routes(
     ) -> Any:
         from omnigent.server.workspace_transition import require_workspace_ready
 
-        conv = await _authorize_browse_read(session_id, request, path)
+        conv, owner = await _authorize_browse_read_with_owner(session_id, request, path)
         require_workspace_ready(session_id, conv)
-        return await _agent_comparison(conv, environment_id, path, baseline, turn_id, detail=True)
+        return await _agent_comparison(
+            conv, environment_id, path, baseline, turn_id, detail=True, owner=owner
+        )
 
     @router.get(
         "/sessions/{session_id}/resources/environments/{environment_id}/changes",
@@ -3661,14 +3694,42 @@ def register_resources_routes(
         path: str = Query(default="", max_length=8192),
         baseline: str = Query(default="session", pattern="^(last_turn|session)$"),
         turn_id: str | None = Query(default=None, max_length=256),
+        capture_turn_ids: str | None = Query(default=None, max_length=17000),
     ) -> Any:
         from omnigent.server.workspace_transition import require_workspace_ready
 
-        conv = await _authorize_browse_read(session_id, request, path)
+        conv, owner = await _authorize_browse_read_with_owner(session_id, request, path)
         require_workspace_ready(session_id, conv)
+        if capture_turn_ids is not None and source != "agent":
+            raise HTTPException(400, "Invalid capture_turn_ids")
         if source == "agent":
+            capture_ids = None
+            if capture_turn_ids is not None:
+                try:
+                    capture_ids = json.loads(capture_turn_ids)
+                except (ValueError, RecursionError) as exc:
+                    raise HTTPException(400, "Invalid capture_turn_ids") from exc
+                if (
+                    baseline != "last_turn"
+                    or turn_id is not None
+                    or path
+                    or not isinstance(capture_ids, list)
+                    or len(capture_ids) > 64
+                    or any(
+                        not isinstance(key, str) or not 0 < len(key) <= 256 for key in capture_ids
+                    )
+                    or len(set(capture_ids)) != len(capture_ids)
+                ):
+                    raise HTTPException(400, "Invalid capture_turn_ids")
             return await _agent_comparison(
-                conv, environment_id, path, baseline, turn_id, detail=False
+                conv,
+                environment_id,
+                path,
+                baseline,
+                turn_id,
+                detail=False,
+                owner=owner,
+                capture_ids=capture_ids,
             )
         return await _fs_get_with_host_fallback(
             session_id,

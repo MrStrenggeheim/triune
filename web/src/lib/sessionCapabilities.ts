@@ -67,15 +67,8 @@ export function effortLevelsForFamily(family: string | null | undefined): readon
  * :param effortFamily: The declared effort family of the session's harness,
  *     supplied only for a NON-native harness (claude-sdk, codex, …) whose
  *     effort rides the session's ``reasoning_effort`` into the SDK executor.
- *     Native harnesses keep the wrapper-label gate below and must pass
- *     ``null`` so a label-less native session does not gain a control its
- *     bridge cannot honor.
- * :returns: True for native sessions with Web UI effort controls, and for a
- *     top-level label-less session whose harness family has an effort ladder.
- *     cursor-native is intentionally excluded: its effort lives on the /model
- *     picker's per-model "Tab to modify" axis and a model switch resets it to
- *     that model's default, so a Web UI effort dial would silently diverge from
- *     the TUI. cursor-native supports model switching only for now.
+ * :returns: True for native sessions with effort controls and top-level
+ *     sessions advertising model-specific levels or a known SDK family.
  */
 export function supportsEffortControl(
   session:
@@ -83,6 +76,7 @@ export function supportsEffortControl(
         labels?: Record<string, string | null> | null;
         harness?: string | null;
         parentSessionId?: string | null;
+        codexModelOptions?: readonly { supportedReasoningEfforts?: readonly unknown[] }[];
       }
     | null
     | undefined,
@@ -96,7 +90,13 @@ export function supportsEffortControl(
     // Devin has no --effort flag: effort is a model-variant suffix the executor
     // recombines and re-applies via /model, so the in-chat effort dial is live.
     wrapper === DEVIN_NATIVE_WRAPPER ||
-    (wrapper == null && session?.harness === "codex-native")
+    (wrapper == null &&
+      session?.parentSessionId == null &&
+      ["codex-native", "claude-native", "pi-native", "devin-native"].includes(
+        session?.harness ?? "",
+      )) ||
+    (session?.parentSessionId == null &&
+      session?.codexModelOptions?.some((option) => option.supportedReasoningEfforts?.length))
   ) {
     return true;
   }

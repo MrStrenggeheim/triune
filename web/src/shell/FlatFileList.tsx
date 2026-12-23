@@ -97,18 +97,20 @@ function filenamePattern(
 
 function FileListItem({
   file,
+  capturedPath,
   isDeleted,
   showDirectory,
   onFileSelect,
   conversationId,
 }: {
   file: WorkspaceChangedFile;
+  capturedPath?: string;
   isDeleted: boolean;
   showDirectory: boolean;
   onFileSelect: (path: string, options?: OpenFileOptions) => void;
   conversationId: string | undefined;
 }) {
-  const reveal = useRevealMenu(isDeleted ? null : file.path);
+  const reveal = useRevealMenu(isDeleted || capturedPath ? null : file.path);
   const explorer = useExplorerRow(file.path, false, isDeleted);
   const slash = file.path.lastIndexOf("/");
   const dir = slash > 0 ? file.path.slice(0, slash) : "";
@@ -116,19 +118,23 @@ function FileListItem({
   return (
     <li>
       <div
-        {...explorer.props}
-        onContextMenu={explorer.props.onContextMenu ?? reveal.onContextMenu}
+        {...(capturedPath ? {} : explorer.props)}
+        onContextMenu={
+          capturedPath ? undefined : (explorer.props.onContextMenu ?? reveal.onContextMenu)
+        }
         className={cn(
           FILE_ROW_CLASS,
           "group",
           isDeleted ? "opacity-50" : "hover:bg-muted",
-          (explorer.selected || explorer.active) && "bg-accent",
+          (capturedPath ? capturedPath === file.path : explorer.selected || explorer.active) &&
+            "bg-accent",
         )}
       >
         <TooltipButton
           type="button"
           className={cn("flex min-w-0 flex-1 items-baseline gap-1.5 text-left", "cursor-pointer")}
           onClick={() => onFileSelect(file.path)}
+          aria-current={capturedPath === file.path || undefined}
           tooltip={`Open ${file.name}`}
           tooltipDescription={statusDescription(file.path, file.status)}
         >
@@ -162,13 +168,17 @@ function FileListItem({
             </span>
           )}
         </span>
-        <ExplorerRowActions
-          path={file.path}
-          deleted={isDeleted}
-          bytes={file.bytes}
-          marker={<FileStatusMarker status={file.status} />}
-          conversationId={conversationId}
-        />
+        {capturedPath ? (
+          <FileStatusMarker status={file.status} />
+        ) : (
+          <ExplorerRowActions
+            path={file.path}
+            deleted={isDeleted}
+            bytes={file.bytes}
+            marker={<FileStatusMarker status={file.status} />}
+            conversationId={conversationId}
+          />
+        )}
         {reveal.menu}
       </div>
     </li>
@@ -234,6 +244,7 @@ function filenameGlobs(input: string): Minimatch[] {
 
 export function FlatFileList({
   files,
+  capturedPath,
   isLoading,
   isError,
   error,
@@ -257,6 +268,8 @@ export function FlatFileList({
   workspaceRoot = null,
 }: {
   files: RepositoryChangedFile[] | undefined;
+  /** Saved patches have no file operations or local reveal target. */
+  capturedPath?: string;
   repositories?: string[];
   workspaceRoot?: string | null;
   isLoading: boolean;
@@ -473,6 +486,7 @@ export function FlatFileList({
                     <FileListItem
                       key={file.path}
                       file={file}
+                      capturedPath={capturedPath}
                       isDeleted={file.status === "deleted"}
                       showDirectory={!groupDirectories}
                       onFileSelect={onFileSelect}

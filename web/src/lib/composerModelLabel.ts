@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Canonical model / effort label formatting for the composer, shared by the
 // landing dialog and the in-session chat composer so both surfaces render the
 // same label for the same model.
@@ -71,11 +72,12 @@ export function formatStatusModelLabel(
   return option ? nativeModelLabel(option) : raw;
 }
 
-/** Normalize a reasoning-effort value to its display label — the single place
- *  ``xhigh`` becomes ``xHigh``. Any other value is capitalized. */
+/** Keep the established labels, and show new harness names verbatim. */
 export function normalizeEffortLabel(effort: string): string {
-  if (effort.toLowerCase() === "xhigh") return "xHigh";
-  return effort.charAt(0).toUpperCase() + effort.slice(1);
+  if (effort === "xhigh") return "xHigh";
+  return /^(none|minimal|low|medium|high|max|ultra)$/.test(effort)
+    ? effort.charAt(0).toUpperCase() + effort.slice(1)
+    : effort;
 }
 
 /** Display label for a reasoning-effort value, or ``null`` when unset. */

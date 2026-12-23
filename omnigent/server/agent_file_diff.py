@@ -10,10 +10,13 @@ import os
 import uuid
 from collections.abc import Iterable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from omnigent.entities import ConversationItem, FunctionCallData, MessageData
 from omnigent.server.agent_chat_diff import RecordedChatFile
+
+if TYPE_CHECKING:
+    from omnigent.server.agent_user_turns import RecordedUserTurns
 
 
 def with_turn_initiating_messages(
@@ -322,13 +325,44 @@ class RecordedChatSummary:
                 "warning": reason,
             }
 
+    @property
+    def outside_workspace(self) -> bool:
+        """Report omitted changes at the workspace root without disclosing their paths."""
+        if not self.workspace:
+            return False
+        root = Path(self.workspace)
+        return any(
+            row is not None and not Path(path).is_relative_to(root)
+            for path, row in self.files.items()
+        )
+
     def display_path(self, path: str) -> str:
         if self.workspace and Path(path).is_relative_to(self.workspace):
             return str(Path(path).relative_to(self.workspace))
         return path
 
-    def listing(self, scope: str) -> list[dict[str, Any]]:
+    def listing(
+        self, scope: str, *, saved_only: bool = False, include_external: bool = False
+    ) -> list[dict[str, Any]]:
         root = Path(os.path.normpath(os.path.join(self.workspace or "", scope)))
+
+        def visible(path: str) -> bool:
+            if saved_only:
+                display = self.display_path(path)
+                if display == "." or "\0" in display or len(display) > 8192:
+                    return False
+                if any(
+                    part in {".omnigent-trash", ".omnigent-transfers"}
+                    or part.startswith(".omnigent-upload-")
+                    for part in Path(display).parts
+                ):
+                    return False
+            if not Path(path).is_relative_to(root) and not (
+                include_external and saved_only and Path(path).is_absolute()
+            ):
+                return False
+            return not saved_only or self.file_detail(path, path, "last_turn") is not None
+
         return sorted(
             (
                 {
@@ -338,6 +372,7 @@ class RecordedChatSummary:
                         if k not in {"before", "after", "patch", "warning"}
                     },
                     "path": self.display_path(path),
+                    **({"outside_workspace": True} if not Path(path).is_relative_to(root) else {}),
                     "name": Path(path).name,
                     "object": "session.environment.filesystem.entry",
                     "bytes": len(row["after"].encode("utf-8"))
@@ -346,7 +381,7 @@ class RecordedChatSummary:
                     "modified_at": None,
                 }
                 for path, row in self.files.items()
-                if row and row.get("status") and Path(path).is_relative_to(root)
+                if row and row.get("status") and visible(path)
             ),
             key=lambda row: row["path"],
         )
@@ -384,6 +419,28 @@ def summarize_user_turns(
         workspace,
         overlapping,
     )
+
+
+def available_recorded_turn_ids(
+    groups: RecordedUserTurns, requested: list[str], workspace: str, *, owner: bool
+) -> list[str]:
+    """Check each bounded capture once, using the exact saved-patch listing policy."""
+    available: dict[str, bool] = {}
+    result = []
+    for key in requested:
+        selected = groups.resolve(key)
+        if selected is None:
+            continue
+        if selected not in available:
+            summary = summarize_user_turns(
+                groups.members, [selected], workspace, groups.overlapping_responses
+            )
+            available[selected] = bool(
+                summary.listing("", saved_only=True, include_external=owner)
+            )
+        if available[selected]:
+            result.append(key)
+    return result
 
 
 def _recent_captures(items: list[ConversationItem]) -> Iterator[tuple[str, str, set[str]]]:

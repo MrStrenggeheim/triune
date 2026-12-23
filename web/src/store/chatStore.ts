@@ -1420,7 +1420,7 @@ export interface ChatActions {
    */
   setModel: (
     model: string | null,
-    opts?: { expectConfirmation?: boolean },
+    opts?: { expectConfirmation?: boolean; reasoningEffort?: string | null },
     conversationId?: string,
   ) => Promise<void>;
   /**
@@ -4487,15 +4487,25 @@ const createChatState = (get: () => ChatState): ChatState => ({
         // so this conversation doesn't claim an effort the server will never hold.
         // SDK harnesses carry no wrapper label, so resolve their declared effort
         // family to recognize that they do take a ``reasoning_effort`` override.
-        if (!supportsEffortControl(session, await effortFamilyForSession(session))) {
-          setterFor(conversationId)({ sessionReasoningEffort: null });
-          return;
+        if (
+          !supportsEffortControl(session, await effortFamilyForSession(session)) &&
+          !target.state.codexModelOptions.some((option) => option.supportedReasoningEfforts?.length)
+        ) {
+          throw new Error("This session has no reasoning effort control.");
         }
-        await updateSession(conversationId, { reasoningEffort: effort });
+        const updated = await updateSession(conversationId, { reasoningEffort: effort });
+        if (updated.reasoningEffort !== undefined && updated.reasoningEffort !== effort) {
+          pick.confirm(updated.reasoningEffort);
+          throw new Error("The harness did not apply the requested effort.");
+        }
         pick.confirm(effort);
       } catch (err) {
         // Adopt the server's settled effort, not an earlier unconfirmed pick; keep a newer pick.
-        const settled = await settledSessionSetting(conversationId, "reasoningEffort", pick);
+        const settled = settledSessionSetting(
+          await readSettledSession(conversationId),
+          "reasoningEffort",
+          pick,
+        );
         setterFor(conversationId)((s) =>
           s.sessionReasoningEffort === effort ? { sessionReasoningEffort: settled } : {},
         );
@@ -4509,6 +4519,8 @@ const createChatState = (get: () => ChatState): ChatState => ({
   setModel: async (model, opts, targetId) => {
     const target = actionTarget(get, targetId);
     const { conversationId, sessionModelOverride: previous } = target.state;
+    const previousEffort = target.state.sessionReasoningEffort;
+    const effort = opts?.reasoningEffort;
     target.write({ sessionModelOverride: model });
     if (conversationId) {
       const expectConfirmation = opts?.expectConfirmation === true && model !== null;
@@ -4531,30 +4543,53 @@ const createChatState = (get: () => ChatState): ChatState => ({
         }, 30_000);
       }
       const pick = trackLiveSettingPick(conversationId, "modelOverride", previous);
+      const effortPick =
+        effort === undefined
+          ? undefined
+          : trackLiveSettingPick(conversationId, "reasoningEffort", previousEffort);
       let session;
       try {
-        session = await updateSession(conversationId, { modelOverride: model });
+        session = await updateSession(conversationId, {
+          modelOverride: model,
+          ...(effort !== undefined && { reasoningEffort: effort }),
+        });
         pick.confirm(session.modelOverride ?? null);
+        effortPick?.confirm(session.reasoningEffort ?? null);
+        if (model !== null && session.modelOverride !== model)
+          throw new Error("The harness did not apply the requested model.");
+        if (effort != null && session.reasoningEffort !== effort)
+          throw new Error("The harness did not apply the requested effort.");
       } catch (err) {
-        // Nothing will confirm a refused ask; adopt the server's settled model unless
-        // a newer pick replaced it.
-        const settled = await settledSessionSetting(conversationId, "modelOverride", pick);
+        // Read a refused pair from one snapshot. Preserve newer picks and terminal reports.
+        const snapshot = await readSettledSession(conversationId);
+        const settled = settledSessionSetting(snapshot, "modelOverride", pick);
+        const settledEffort =
+          effortPick && settledSessionSetting(snapshot, "reasoningEffort", effortPick);
         setterFor(conversationId)((s) => ({
           ...(expectConfirmation && s.pendingModelChange === model
             ? { pendingModelChange: null }
             : {}),
           ...(s.sessionModelOverride === model ? { sessionModelOverride: settled } : {}),
+          ...(settledEffort !== undefined && s.sessionReasoningEffort === previousEffort
+            ? { sessionReasoningEffort: settledEffort }
+            : {}),
         }));
         throw err;
       } finally {
         pick.done();
+        effortPick?.done();
       }
       // Server-canonical may differ from the optimistic write (e.g.
       // when a clear alias was sent) — refresh local state to match.
       const canonical = session.modelOverride ?? null;
       // The override belongs to the session that was PATCHed, so apply it there
       // even if the user has since switched away.
-      setterFor(conversationId)({ sessionModelOverride: canonical });
+      setterFor(conversationId)((s) => ({
+        ...(s.sessionModelOverride === model ? { sessionModelOverride: canonical } : {}),
+        ...(effort !== undefined && s.sessionReasoningEffort === previousEffort
+          ? { sessionReasoningEffort: session.reasoningEffort ?? null }
+          : {}),
+      }));
     }
   },
 
@@ -5200,18 +5235,23 @@ function trackLiveSettingPick(
  * settled one; an earlier optimistic pick may never have applied. If the lookup
  * fails, fall back to the last value the server confirmed.
  */
-async function settledSessionSetting(
-  conversationId: string,
+async function readSettledSession(conversationId: string) {
+  try {
+    return await getSessionSlim(conversationId);
+  } catch {
+    return undefined;
+  }
+}
+
+function settledSessionSetting(
+  session: Session | undefined,
   field: LiveSettingField,
   pick: LiveSettingPick,
-): Promise<string | null> {
-  try {
-    const value = (await getSessionSlim(conversationId))[field] ?? null;
-    pick.confirm(value);
-    return value;
-  } catch {
-    return pick.confirmed();
-  }
+): string | null {
+  if (!session) return pick.confirmed();
+  const value = session[field] ?? null;
+  pick.confirm(value);
+  return value;
 }
 
 /**

@@ -1898,9 +1898,9 @@ def _subagent_reasoning_effort_from_args(args: _JsonObject) -> str | None:
     raw_effort = raw_message.get("reasoning_effort")
     if raw_effort is None:
         return None
-    if not isinstance(raw_effort, str) or not raw_effort:
-        raise ValueError("'reasoning_effort' must be a non-empty string when provided")
-    return raw_effort
+    from omnigent.util.reasoning_effort import validate_effort_id
+
+    return validate_effort_id(raw_effort)
 
 
 def _validate_subagent_reasoning_effort(effort: str, harness: str | None) -> str:
@@ -1919,7 +1919,15 @@ def _validate_subagent_reasoning_effort(effort: str, harness: str | None) -> str
     :raises ValueError: If the harness supports no effort override, or
         the value falls outside its vocabulary.
     """
-    from omnigent.util.reasoning_effort import efforts_for_harness, validate_effort
+    from omnigent.util.reasoning_effort import (
+        efforts_for_harness,
+        validate_effort,
+        validate_effort_id,
+    )
+
+    # Only the child's launch knows the selected provider and model catalog.
+    if native_terminal_name(harness) in {"claude", "codex", "devin", "pi"}:
+        return validate_effort_id(effort)
 
     canonical = canonicalize_harness(harness) if harness is not None else None
     supported = efforts_for_harness(harness)
@@ -2321,6 +2329,16 @@ def _dispatch_model_mismatch(harness: str, model: str) -> str | None:
         except OmnigentError as exc:
             return str(exc)
         return None
+    # Native pickers also serve opaque IDs (including aliases such as
+    # "opus"). Keep the legacy gateway and cross-vendor checks.
+    terminal = native_terminal_name(harness)
+    if terminal in {"codex", "claude"} and not model.startswith(("databricks-", "system.ai.")):
+        from omnigent.models.model_override import is_codex_compatible_model
+
+        if terminal == "codex" and "claude" not in model.lower():
+            return None
+        if terminal == "claude" and not is_codex_compatible_model(model):
+            return None
     return model_family_mismatch(harness, model)
 
 

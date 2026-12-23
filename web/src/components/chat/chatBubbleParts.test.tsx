@@ -60,7 +60,7 @@ it("confirms runner capture candidates once per visible chat and refreshes only 
     captureCandidate: undefined,
     capturedTurnId: "native",
   };
-  const initial = [first, noDiff, omitted, native];
+  const initial = [first, noDiff, omitted];
   const linked = (bubbles: Bubble[]) =>
     bubbles.flatMap((bubble) =>
       bubble.kind === "assistant" && bubble.capturedTurnId ? [bubble.capturedTurnId] : [],
@@ -83,10 +83,10 @@ it("confirms runner capture candidates once per visible chat and refreshes only 
     { wrapper, initialProps: { bubbles: initial, visible: false } },
   );
   expect(fetchMock).not.toHaveBeenCalled();
-  expect(linked(result.current.first)).toEqual(["native"]);
+  expect(linked(result.current.first)).toEqual([]);
   rerender({ bubbles: initial, visible: true });
-  await waitFor(() => expect(linked(result.current.first)).toEqual(["human-first", "native"]));
-  expect(linked(result.current.second)).toEqual(["human-first", "native"]);
+  await waitFor(() => expect(linked(result.current.first)).toEqual(["human-first"]));
+  expect(linked(result.current.second)).toEqual(["human-first"]);
   expect(fetchMock).toHaveBeenCalledTimes(1);
   expect(fetchMock.mock.calls[0]?.[0]).toContain(
     "/v1/sessions/capture-chat/resources/environments/default/changes?",
@@ -104,16 +104,39 @@ it("confirms runner capture candidates once per visible chat and refreshes only 
     }),
   );
   rerender({
-    bubbles: [first, answer("human-no-diff", "call-2-plus-late"), omitted, native],
+    bubbles: [first, answer("human-no-diff", "call-2-plus-late"), omitted],
     visible: true,
   });
   await waitFor(() =>
-    expect(linked(result.current.first)).toEqual(["human-first", "human-no-diff", "native"]),
+    expect(linked(result.current.first)).toEqual(["human-first", "human-no-diff"]),
   );
   expect(fetchMock).toHaveBeenCalledTimes(2);
-  rerender({ bubbles: [native], visible: true });
-  expect(linked(result.current.first)).toEqual(["native"]);
-  expect(fetchMock).toHaveBeenCalledTimes(2);
+  const receipts = Array.from({ length: 65 }, (_, i) => ({
+    ...native,
+    capturedTurnId: `native-${i}`,
+  }));
+  fetchMock.mockImplementation(async (input: string) => {
+    const url = new URL(input, "http://local");
+    const ids: string[] = JSON.parse(url.searchParams.get("capture_turn_ids")!);
+    return jsonResponse({
+      source: "agent",
+      available_turn_ids: ids.filter((id) => id === "native-0" || id === "native-64"),
+    });
+  });
+  rerender({ bubbles: [...receipts, receipts[1]], visible: true });
+  expect(linked(result.current.first)).toEqual([]);
+  await waitFor(() => expect(linked(result.current.first)).toEqual(["native-0", "native-64"]));
+  expect(linked(result.current.second)).toEqual(["native-0", "native-64"]);
+  rerender({ bubbles: receipts, visible: true });
+  expect(fetchMock).toHaveBeenCalledTimes(4);
+  expect(
+    fetchMock.mock.calls
+      .slice(2)
+      .map(
+        ([input]) =>
+          JSON.parse(new URL(input, "http://local").searchParams.get("capture_turn_ids")!).length,
+      ),
+  ).toEqual([64, 1]);
 });
 
 it("moves a quiet historical notice to its peer receipt when the older page is visible", () => {

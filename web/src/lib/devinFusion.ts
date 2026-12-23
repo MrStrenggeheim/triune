@@ -10,9 +10,6 @@
  */
 import type { FusionCombo, FusionDescriptor, NativeModelOption } from "@/lib/types";
 
-/** Effort rungs in ascending order; unknown rungs sort after these, first-seen. */
-const EFFORT_ORDER = ["low", "medium", "high", "xhigh", "max"];
-
 /** A resolved selection across all five Fusion facets. */
 export interface FusionSelection {
   lead: string;
@@ -83,14 +80,12 @@ export function fusionLeadChoices(
   return distinct(descriptor.combos, "lead", "leadLabel");
 }
 
-/** Effort rungs available for `lead`, ascending. */
+/** Effort rungs available for `lead`, in catalog order. */
 export function fusionEffortChoices(descriptor: FusionDescriptor, lead: string): string[] {
   const efforts = new Set(
     descriptor.combos.filter((combo) => combo.lead === lead).map((combo) => combo.effort),
   );
-  const known = EFFORT_ORDER.filter((rung) => efforts.has(rung));
-  const extra = [...efforts].filter((rung) => !EFFORT_ORDER.includes(rung));
-  return [...known, ...extra];
+  return [...efforts];
 }
 
 /** Sidekicks available for the given lead/effort/fast, first-seen order. */
@@ -137,17 +132,14 @@ export function fusionPriorityAvailable(
   );
 }
 
-/** Pick `wanted` if available, else the first of `order` present, else the first available. */
-function pickBest(available: readonly string[], wanted: string, order: readonly string[]): string {
-  if (available.includes(wanted)) return wanted;
-  const ordered = order.find((value) => available.includes(value));
-  return ordered ?? available[0];
+function pickBest(available: readonly string[], wanted: string): string {
+  return available.includes(wanted) ? wanted : available[0];
 }
 
 /**
  * Resolve a desired selection to a real combo's `modelUid`, repairing facets
  * that the chosen lead/effort/sidekick no longer supports (e.g. after switching
- * lead, keep the effort if it exists, otherwise fall to the nearest rung).
+ * lead, keep the effort if it exists, otherwise use the first available one).
  *
  * @returns The `modelUid` of a combo that exists, always.
  */
@@ -162,7 +154,6 @@ export function resolveFusionModelUid(descriptor: FusionDescriptor, want: Fusion
   const effort = pickBest(
     byLead.map((combo) => combo.effort),
     want.effort,
-    EFFORT_ORDER,
   );
   const byEffort = byLead.filter((combo) => combo.effort === effort);
 
@@ -172,7 +163,6 @@ export function resolveFusionModelUid(descriptor: FusionDescriptor, want: Fusion
   const sidekick = pickBest(
     byFast.map((combo) => combo.sidekick),
     want.sidekick,
-    [],
   );
   const bySidekick = byFast.filter((combo) => combo.sidekick === sidekick);
 

@@ -5590,7 +5590,9 @@ async def _forward_available_items(
             )
             return updated
         retry_tracker.clear(retry_key)
-        await _maybe_sync_effort_from_slash_command(client, session_id=session_id, item=item)
+        await _maybe_sync_effort_from_slash_command(
+            client, session_id=session_id, item=item, bridge_dir=bridge_dir
+        )
         seen.add(item.source_id)
         seen_source_ids.append(item.source_id)
         updated = replace(
@@ -7186,6 +7188,7 @@ async def _maybe_sync_effort_from_slash_command(
     *,
     session_id: str,
     item: ClaudeTranscriptItem,
+    bridge_dir: Path | None = None,
 ) -> None:
     """
     Mirror an in-pane ``/effort`` change onto the Omnigent session row.
@@ -7206,13 +7209,34 @@ async def _maybe_sync_effort_from_slash_command(
     if not isinstance(arguments, str):
         return
     # Bare level (set) or clear alias changes state; bare /effort is a show no-op.
-    level = arguments.strip().lower()
-    if level not in CLAUDE_EFFORTS and level not in EFFORT_CLEAR_VALUES:
+    from omnigent.harnesses.claude_native.bridge import (
+        read_claude_status_model,
+        read_launch_model,
+        read_model_efforts,
+    )
+    from omnigent.util.reasoning_effort import validate_effort_id
+
+    levels = None
+    if bridge_dir is not None:
+        model = read_claude_status_model(bridge_dir) or read_launch_model(bridge_dir)
+        levels = read_model_efforts(bridge_dir, model)
+    level = arguments.strip()
+    if levels is None:
+        level = level.lower()
+        levels = CLAUDE_EFFORTS
+    if level not in levels and level not in EFFORT_CLEAR_VALUES:
         return
+    try:
+        validate_effort_id(level)
+    except ValueError:
+        return
+    body: dict[str, object] = {"reasoning_effort": level, "silent": True}
+    if level in levels and level.lower() in EFFORT_CLEAR_VALUES:
+        body["reasoning_effort_literal"] = True
     try:
         resp = await client.patch(
             f"/v1/sessions/{session_id}",
-            json={"reasoning_effort": level, "silent": True},
+            json=body,
         )
         resp.raise_for_status()
     except httpx.HTTPError:

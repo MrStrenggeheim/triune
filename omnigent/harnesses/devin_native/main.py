@@ -187,11 +187,28 @@ def family_effort_variants(family: Mapping[str, object]) -> dict[str, str]:
     :param family: One ``devin models list`` family row.
     :returns: ``{rung: variant id}`` for the rungs this family actually has.
     """
+    from omnigent.util.reasoning_effort import validate_effort_id
+
+    ids = _variant_ids(family)
+    slug = family.get("slug")
+    # Known variants establish the wire prefix even for reordered family names.
+    prefixes = {uid.rpartition("-")[0] for uid in ids if _effort_suffix(uid)}
+    if isinstance(slug, str) and slug:
+        prefixes.add(slug.replace(".", "-"))
+    ordered_prefixes = sorted(prefixes, key=len, reverse=True)
     found: dict[str, str] = {}
-    for uid in _variant_ids(family):
-        for rung in DEVIN_EFFORTS:
-            if uid.endswith(f"-{rung}") and len(uid) < len(found.get(rung, uid + "x")):
-                found[rung] = uid
+    for uid in ids:
+        if uid.endswith(("-fast", "-priority", "-1m")):
+            continue
+        prefix = next((base for base in ordered_prefixes if uid.startswith(f"{base}-")), None)
+        if prefix is None:
+            continue
+        try:
+            rung = validate_effort_id(uid[len(prefix) + 1 :])
+        except ValueError:
+            continue
+        if rung not in found or len(uid) < len(found[rung]):
+            found[rung] = uid
     return found
 
 
@@ -411,6 +428,7 @@ def list_devin_cli_model_options(
         else:
             rung_variants = family_effort_variants(family)
             efforts = [effort for effort in DEVIN_EFFORTS if effort in rung_variants]
+            efforts.extend(effort for effort in rung_variants if effort not in DEVIN_EFFORTS)
             if efforts:
                 option["efforts"] = efforts
                 # Also emit the shared native-catalog shape (`supportedReasoningEfforts`)

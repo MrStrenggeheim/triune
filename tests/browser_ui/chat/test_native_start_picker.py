@@ -313,6 +313,149 @@ def test_codex_speed_and_reasoning(
         ]
 
 
+@pytest.mark.parametrize("surface", ["new", "chat"])
+def test_native_picker_preserves_catalog_and_rejects_unapplied_effort(
+    page: Page, chat_session_contract: ChatSessionContract, surface: str
+) -> None:
+    """Keep the supplied IDs through create, live PATCH, refusal and re-opening."""
+    page.set_default_timeout(6_000)
+    chat = chat_session_contract
+    model_id = "Team/Ω+2@preview"
+    future = "X-Deep@v2"
+    model = model_option(model_id, display_name="Team Preview")
+    levels = ["persistent", future, "off", "low"]
+    model["supportedReasoningEfforts"] = [{"reasoningEffort": level} for level in levels]
+    primary = model_option("primary", display_name="Primary", is_default=True)
+    primary["supportedReasoningEfforts"] = [{"reasoningEffort": "low"}]
+    models = [primary, model]
+    chat.set_catalog(harness="codex-native", models=models, selected_model="primary")
+    chat.update_session(labels={"omnigent.wrapper": "codex-native-ui"})
+    chat.contract.json(f"/v1/sessions/{chat.session_id}/codex_goal", {"goal": None})
+    session_path = f"/v1/sessions/{chat.session_id}"
+    if surface == "new":
+        creates = _open_picker(page, chat, "codex-native", models=models)
+        trigger = page.get_by_test_id("new-chat-landing-agent-select")
+    else:
+        page.goto(chat.url)
+        trigger = page.get_by_test_id("composer-config-gear")
+        expect(trigger).to_be_visible()
+        chat.wait_for_stream()
+
+    trigger.click()
+    rows = page.locator("[data-model-id]")
+    expect(rows).to_have_text(["Primary", "Team Preview"])
+    if surface == "chat":
+        with page.expect_response(
+            lambda response: response.request.method == "PATCH" and response.status == 200
+        ):
+            rows.last.click()
+        chat.selected_model = model_id
+        chat.emit(
+            {
+                "event": "session.model",
+                "data": {
+                    "type": "session.model",
+                    "conversation_id": chat.session_id,
+                    "model": model_id,
+                },
+            }
+        )
+    else:
+        rows.last.click()
+    efforts = page.locator("[data-effort-level]")
+    expect(efforts).to_have_text(["persistent", future, "off", "Low"])
+    if surface == "chat":
+        with page.expect_response(
+            lambda response: response.request.method == "PATCH" and response.status == 200
+        ):
+            efforts.first.click()
+        expect(efforts.first).to_be_enabled()
+    else:
+        efforts.first.click()
+    expect(efforts.first).to_have_attribute("aria-checked", "true")
+    page.keyboard.press("Escape")
+    expect(efforts.first).to_be_hidden()
+    expect(trigger).to_contain_text("persistent")
+    if surface == "new":
+        page.reload()
+        trigger.click()
+        expect(efforts.first).to_have_attribute("aria-checked", "true")
+        efforts.nth(1).click()
+        page.keyboard.press("Escape")
+        page.get_by_test_id("new-chat-landing-input").fill("Inspect the repository")
+        with page.expect_response(
+            lambda response: (
+                response.request.method == "POST" and response.url.endswith("/v1/sessions")
+            )
+        ):
+            page.get_by_test_id("new-chat-landing-submit").click()
+        assert len(creates) == 1
+        assert creates[0]["model_override"] == model_id
+        assert creates[0]["reasoning_effort"] == future
+        return
+
+    assert chat.session_patches == [
+        {"model_override": model_id},
+        {"reasoning_effort": "persistent"},
+    ]
+    chat.contract.json(
+        session_path,
+        {"error": {"code": "invalid_input", "message": "synthetic runner log /tmp/private"}},
+        method="PATCH",
+        status=422,
+    )
+    trigger.click()
+    with page.expect_response(
+        lambda response: response.request.method == "PATCH" and response.status == 422
+    ) as refusal:
+        efforts.nth(1).click()
+    assert refusal.value.request.post_data_json == {"reasoning_effort": future}
+    expect(page.get_by_text("Choose a supported level", exact=False).first).to_be_visible()
+    expect(page.get_by_text("synthetic runner log", exact=False)).to_have_count(0)
+    expect(efforts.first).to_have_attribute("aria-checked", "true")
+    page.reload()
+    trigger.click()
+    expect(rows.last).to_have_attribute("aria-checked", "true")
+    expect(efforts.first).to_have_attribute("aria-checked", "true")
+
+
+@pytest.mark.parametrize("staged", [False, True])
+def test_codex_picker_switches_incompatible_effort_atomically(
+    page: Page, chat_session_contract: ChatSessionContract, staged: bool
+) -> None:
+    page.set_default_timeout(6_000)
+    chat = chat_session_contract
+    primary = model_option("primary", is_default=True)
+    primary["supportedReasoningEfforts"] = [{"reasoningEffort": "persistent"}]
+    target = model_option("Team/Next+2")
+    target["supportedReasoningEfforts"] = [{"reasoningEffort": "X-Deep@v2"}]
+    chat.set_catalog(harness="codex-native", models=[primary, target], selected_model="primary")
+    chat.update_session(
+        labels={"omnigent.wrapper": "codex-native-ui"}, reasoning_effort="persistent"
+    )
+    chat.contract.json(f"/v1/sessions/{chat.session_id}/codex_goal", {"goal": None})
+    page.goto(chat.url)
+    trigger = page.get_by_test_id("composer-config-gear")
+    expect(trigger).to_contain_text("persistent")
+    with page.expect_response(
+        lambda response: (
+            response.request.method == "PATCH"
+            and response.url.endswith(f"/v1/sessions/{chat.session_id}")
+        )
+    ):
+        if staged:
+            page.get_by_label("Message the agent", exact=True).focus()
+            page.keyboard.press("Control+Alt+m")
+            page.keyboard.press("Control+Alt+e")
+            page.keyboard.press("Enter")
+        else:
+            trigger.click()
+            page.locator('[data-model-id="Team/Next+2"]').click()
+    assert chat.session_patches == [
+        {"model_override": "Team/Next+2", "reasoning_effort": "X-Deep@v2" if staged else "default"}
+    ]
+
+
 def test_editor_cannot_change_codex_speed_or_permissions(
     page: Page, chat_session_contract: ChatSessionContract
 ) -> None:

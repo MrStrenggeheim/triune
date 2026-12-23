@@ -7,6 +7,8 @@ locally, then PATCHes it onto the session immediately after
 sees ``conv.model_override``. These tests pin that handoff.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -78,6 +80,21 @@ def _build_adapter(create_returns: _StubSession) -> _SessionsChatReplAdapter:
     adapter._recover_runner_if_needed = AsyncMock(return_value=None)  # type: ignore[method-assign]
     adapter._stream_pump = AsyncMock(return_value=None)  # type: ignore[method-assign]
     return adapter
+
+
+async def test_pending_effort_survives_session_creation() -> None:
+    fresh = _StubSession(
+        id="conv_new",
+        agent_id="ag_x",
+        runner_id=None,
+        reasoning_effort="persistent",
+        model_override=None,
+    )
+    adapter = _build_adapter(create_returns=fresh)
+    await adapter.set_reasoning_effort("persistent")
+    await adapter._ensure_session()
+    assert adapter._client.sessions.create.await_args.kwargs["reasoning_effort"] == "persistent"  # type: ignore[attr-defined]
+    assert adapter.reasoning_effort == "persistent"
 
 
 async def test_pending_model_override_patched_after_create() -> None:

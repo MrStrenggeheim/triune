@@ -493,7 +493,8 @@ async def test_sync_codex_approval_mode_change_posts_preset_and_dedupes() -> Non
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-44d25da5fe9e15"
 )
-async def test_sync_reasoning_effort_change_posts_and_dedupes() -> None:
+@pytest.mark.parametrize("effort", ["medium", "persistent", "Mode+β@2", "off"])
+async def test_sync_reasoning_effort_change_posts_and_dedupes(effort: str) -> None:
     """
     Codex effort changes mirror to Omnigent exactly once per observed value.
 
@@ -503,7 +504,8 @@ async def test_sync_reasoning_effort_change_posts_and_dedupes() -> None:
     churn the session stream.
     """
     client = _RecordingClient()
-    state = fwd._CodexForwarderState(effort="medium")
+    state = fwd._CodexForwarderState()
+    state.note_thread_settings_updated({"threadSettings": {"effort": effort}})
 
     await fwd._sync_reasoning_effort_change(
         client,
@@ -523,11 +525,11 @@ async def test_sync_reasoning_effort_change_posts_and_dedupes() -> None:
             "/v1/sessions/conv_x/events",
             {
                 "type": "external_reasoning_effort_change",
-                "data": {"reasoning_effort": "medium"},
+                "data": {"reasoning_effort": effort},
             },
         )
     ]
-    assert state.posted_effort == "medium"
+    assert state.posted_effort == effort
     assert state.posted_effort_known is True
 
 

@@ -115,7 +115,7 @@ from omnigent.inner.databricks_executor import (
     _databricks_gateway_host,
     _read_databrickscfg_host,
 )
-from omnigent.models.codex_model_vocabulary import codex_reachable_model_slug, codex_spawn_model
+from omnigent.models.codex_model_vocabulary import codex_spawn_model
 from omnigent.process_logging import (
     harness_stderr_capture_enabled,
     log_info_once,
@@ -126,6 +126,8 @@ from omnigent.util.reasoning_effort import (
     CODEX_NATIVE_EFFORTS,
     EFFORT_ORDER,
     clamp_effort_for_model,
+    unsupported_effort_message,
+    validate_effort_id,
 )
 
 _logger = logging.getLogger(__name__)
@@ -329,11 +331,6 @@ def _codex_mcp_server_config_section(
     )
 
 
-# Top-level ``model_reasoning_effort = "<value>"`` line, capturing the value so
-# it can be clamped to one the pinned model accepts. Tolerates a trailing comment.
-_EFFORT_KEY_RE = re.compile(r'^(\s*model_reasoning_effort\s*=\s*")([^"]*)("\s*(?:#.*)?)$')
-
-
 def _pin_codex_config_model(codex_home: Path, model: str) -> None:
     """
     Write *model* as the top-level ``model`` key in the session config.toml.
@@ -350,32 +347,16 @@ def _pin_codex_config_model(codex_home: Path, model: str) -> None:
     :param codex_home: Private per-session ``CODEX_HOME`` directory.
     :param model: Validated model id to pin.
     """
-    from omnigent.util.reasoning_effort import clamp_effort_for_model
-
     config_path = codex_home / "config.toml"
     _materialize_config_symlink(config_path)
-    existing = config_path.read_text(encoding="utf-8") if config_path.exists() else ""
-    pin_line = f"model = {json.dumps(model)}"
-    lines = existing.splitlines()
-    replaced = False
-    for i, line in enumerate(lines):
-        if line.startswith("["):
-            break
-        if re.match(r"^model\s*=", line):
-            lines[i] = pin_line
-            replaced = True
-            continue
-        # The config copies the user's default effort (e.g. xhigh), which the
-        # pinned model may reject (GLM has no xhigh). Clamp it to a value the
-        # model accepts rather than 400 the turn.
-        effort_match = _EFFORT_KEY_RE.match(line)
-        if effort_match:
-            clamped = clamp_effort_for_model(effort_match.group(2), model)
-            if clamped and clamped != effort_match.group(2):
-                lines[i] = f"{effort_match.group(1)}{clamped}{effort_match.group(3)}"
-    if not replaced:
-        lines.insert(0, pin_line)
-    config_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    document = tomlkit.parse(config_path.read_text() if config_path.exists() else "")
+    document["model"] = model
+    effort = document.get("model_reasoning_effort")
+    if isinstance(effort, str):
+        clamped = clamp_effort_for_model(effort, model)
+        if clamped and clamped != effort:
+            document["model_reasoning_effort"] = clamped
+    _write_private_config(config_path, tomlkit.dumps(document))
 
 
 def _pin_codex_config_effort(codex_home: Path, effort: str, model: str | None) -> None:
@@ -395,33 +376,11 @@ def _pin_codex_config_effort(codex_home: Path, effort: str, model: str | None) -
     :param model: Pinned model id, or ``None``; the effort is clamped to a
         level that model accepts (GLM has no ``xhigh``).
     """
-    from omnigent.util.reasoning_effort import clamp_effort_for_model
-
     config_path = codex_home / "config.toml"
     _materialize_config_symlink(config_path)
-    existing = config_path.read_text(encoding="utf-8") if config_path.exists() else ""
-    clamped = clamp_effort_for_model(effort, model) or effort
-    pin_line = f"model_reasoning_effort = {json.dumps(clamped)}"
-    lines = existing.splitlines()
-    replaced = False
-    for i, line in enumerate(lines):
-        if line.startswith("["):
-            break
-        # Rewrite the value in place so the line's indentation and trailing
-        # comment survive, as the model pin's clamp does; a value the regex
-        # cannot parse (e.g. single-quoted) is replaced wholesale.
-        effort_match = _EFFORT_KEY_RE.match(line)
-        if effort_match:
-            lines[i] = f"{effort_match.group(1)}{clamped}{effort_match.group(3)}"
-            replaced = True
-            break
-        if re.match(r"^\s*model_reasoning_effort\s*=", line):
-            lines[i] = pin_line
-            replaced = True
-            break
-    if not replaced:
-        lines.insert(0, pin_line)
-    config_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    document = tomlkit.parse(config_path.read_text() if config_path.exists() else "")
+    document["model_reasoning_effort"] = clamp_effort_for_model(effort, model) or effort
+    _write_private_config(config_path, tomlkit.dumps(document))
 
 
 def _materialize_config_symlink(config_path: Path) -> None:
@@ -740,17 +699,28 @@ def _codex_model_catalog_entry(catalog: object, model: str) -> dict[str, object]
         return None
     from omnigent.models.codex_model_vocabulary import comparable_model_id
 
+    # A picker id takes precedence over another row's wire spelling.
+    # Only use a gateway alias when the match is unambiguous.
     model_key = comparable_model_id(model)
+    gateway_prefixes = ("databricks-", "system.ai.")
+    wire_match = None
+    aliases = []
     for entry in models:
         if not isinstance(entry, dict):
             continue
         names = (entry.get("slug"), entry.get("id"), entry.get("model"))
-        if not any(
-            isinstance(name, str) and comparable_model_id(name) == model_key for name in names
+        if model in names[:2]:
+            return entry
+        if model == names[2]:
+            wire_match = entry
+        if any(
+            isinstance(name, str)
+            and (model.startswith(gateway_prefixes) or name.startswith(gateway_prefixes))
+            and comparable_model_id(name) == model_key
+            for name in names
         ):
-            continue
-        return entry
-    return None
+            aliases.append(entry)
+    return wire_match or (aliases[0] if len(aliases) == 1 else None)
 
 
 def _codex_model_upgrade_target(catalog: object, model: str) -> str | None:
@@ -776,35 +746,51 @@ def _codex_model_upgrade_target(catalog: object, model: str) -> str | None:
     return None
 
 
+def _advertised_codex_efforts(entry: dict[str, object] | None) -> list[str]:
+    """Read both native catalog shapes without imposing a fixed vocabulary."""
+    if entry is None:
+        return []
+    levels = entry.get("supportedReasoningEfforts", entry.get("supported_reasoning_levels"))
+    if not isinstance(levels, list):
+        return []
+    advertised = []
+    for level in levels:
+        if isinstance(level, dict):
+            level = level.get("reasoningEffort", level.get("effort"))
+        try:
+            advertised.append(validate_effort_id(level))
+        except ValueError:
+            continue
+    return advertised
+
+
 def clamp_codex_effort_for_model(
-    effort: str | None, model: str | None, catalog: object
+    effort: str | None, model: str | None, catalog: object, *, require_exact: bool = False
 ) -> str | None:
     """Apply gateway caps, then choose the nearest advertised effort, with ties downward.
 
+    An exact live selection must be refused instead of being silently replaced.
     Codex's catalog cannot lift a deployment's backend restrictions. Accept
     both ``model/list`` and ``codex debug models`` catalogs; missing or unusable
     capabilities retain the gateway-capped effort, never another model's ladder.
     """
-    effort = clamp_effort_for_model(effort, model)
     if effort is None or model is None:
         return effort
-    entry = _codex_model_catalog_entry(catalog, model)
-    if entry is None:
+    advertised = _advertised_codex_efforts(_codex_model_catalog_entry(catalog, model))
+    capped = clamp_effort_for_model(effort, model)
+    if require_exact and capped != effort:
+        raise ValueError(f"Gateway does not support effort {effort!r} for {model!r}")
+    effort = capped
+    if not advertised or effort in advertised or effort is None:
         return effort
-    levels = entry.get("supportedReasoningEfforts", entry.get("supported_reasoning_levels"))
-    if not isinstance(levels, list):
-        return effort
-    advertised = [
-        level.get("reasoningEffort", level.get("effort"))
-        for level in levels
-        if isinstance(level, dict)
-    ]
+    if require_exact:
+        raise ValueError(unsupported_effort_message(effort, f"Codex model {model!r}", advertised))
     supported = [
         value
         for value in EFFORT_ORDER
         if value in advertised and clamp_effort_for_model(value, model) == value
     ]
-    if not supported or effort in supported or effort not in EFFORT_ORDER:
+    if not supported or effort not in EFFORT_ORDER:
         return effort
     target = EFFORT_ORDER.index(effort)
     resolved = min(supported, key=lambda value: abs(EFFORT_ORDER.index(value) - target))
@@ -830,6 +816,7 @@ async def resolve_codex_effort_for_model(
     model: str | None,
     *,
     transport: str | None = None,
+    require_exact: bool = False,
 ) -> str:
     """Resolve against live capabilities, reusing successful discovery for one minute.
 
@@ -840,6 +827,12 @@ async def resolve_codex_effort_for_model(
     treats a null effort in ``thread/settings/update`` as unchanged.
     """
     catalog = _effort_catalog_cache.get(transport) if transport is not None else None
+    prior_catalog = catalog
+    if require_exact and catalog and model and effort is not None:
+        # A picker can learn a new level before this runner's cache expires.
+        advertised = _advertised_codex_efforts(_codex_model_catalog_entry(catalog, model))
+        if advertised and effort not in advertised:
+            catalog = None
     if (
         catalog is not None
         and transport is not None
@@ -867,6 +860,8 @@ async def resolve_codex_effort_for_model(
                 transport,
                 exc_info=True,
             )
+    if not catalog and prior_catalog:
+        catalog = prior_catalog
     if effort is None:
         entry = _codex_model_catalog_entry(catalog, model) if model else None
         if entry is None:
@@ -879,8 +874,10 @@ async def resolve_codex_effort_for_model(
         default = entry.get("defaultReasoningEffort", entry.get("default_reasoning_level"))
         if not isinstance(default, str) or not default:
             raise ValueError("Codex model catalog did not provide a default reasoning effort")
-        effort = default
-    return clamp_codex_effort_for_model(effort, model, catalog) or effort
+        effort = validate_effort_id(default)
+    return (
+        clamp_codex_effort_for_model(effort, model, catalog, require_exact=require_exact) or effort
+    )
 
 
 def _codex_model_upgrade_metadata_is_malformed(entry: dict[str, object]) -> bool:
@@ -1717,42 +1714,15 @@ def mark_launch_default(rows: list[_JsonObject], pinned_model: str | None) -> li
     :param pinned_model: The model the session runs, or ``None``.
     :returns: The rows with a single default marked.
     """
-    from omnigent.models.codex_model_vocabulary import comparable_model_id
-
-    codex_default_index: int | None = None
-    omnigent_default_index: int | None = None
-    pinned_index: int | None = None
-    pinned_key = comparable_model_id(pinned_model) if pinned_model else None
-    omnigent_default_key = comparable_model_id(CODEX_DEFAULT_MODEL)
-    marked: list[_JsonObject] = []
-    for index, row in enumerate(rows):
-        cleaned = {key: value for key, value in row.items() if key != "isDefault"}
-        marked.append(cleaned)
-        if codex_default_index is None and row.get("isDefault") is True:
-            codex_default_index = index
-        if omnigent_default_index is None:
-            for spelling in (row.get("id"), row.get("model")):
-                if (
-                    isinstance(spelling, str)
-                    and comparable_model_id(spelling) == omnigent_default_key
-                ):
-                    omnigent_default_index = index
-                    break
-        if pinned_index is None and pinned_key is not None:
-            for spelling in (row.get("id"), row.get("model")):
-                if isinstance(spelling, str) and comparable_model_id(spelling) == pinned_key:
-                    pinned_index = index
-                    break
-    if pinned_key is not None:
-        # The effective model is authoritative even when hidden from the
-        # visible rows; never substitute a model the config did not select.
-        default_index = pinned_index
-    elif omnigent_default_index is not None:
-        default_index = omnigent_default_index
-    else:
-        default_index = codex_default_index
-    if default_index is not None:
-        marked[default_index]["isDefault"] = True
+    chosen = _codex_model_catalog_entry(rows, pinned_model or CODEX_DEFAULT_MODEL)
+    if chosen is None and pinned_model is None:
+        chosen = next((row for row in rows if row.get("isDefault") is True), None)
+    marked = [{key: value for key, value in row.items() if key != "isDefault"} for row in rows]
+    if chosen is not None:
+        for index, row in enumerate(rows):
+            if row is chosen:
+                marked[index]["isDefault"] = True
+                break
     return marked
 
 
@@ -2450,7 +2420,12 @@ class CodexNativeAppServer:
                 )
         effective_model = self.pinned_model or read_codex_home_config_model(self.codex_home)
         requested_effort = self.pinned_effort or read_codex_home_config_effort(self.codex_home)
-        effective_effort = clamp_codex_effort_for_model(requested_effort, effective_model, catalog)
+        effective_effort = clamp_codex_effort_for_model(
+            requested_effort,
+            effective_model,
+            catalog,
+            require_exact=self.pinned_effort is not None,
+        )
         if effective_effort and (self.pinned_effort or effective_effort != requested_effort):
             _pin_codex_config_effort(self.codex_home, effective_effort, effective_model)
         _sync_codex_developer_instructions(
@@ -2558,14 +2533,16 @@ class CodexNativeAppServer:
                     and effective_effort
                     and _codex_model_catalog_entry(catalog, effective_model) is None
                 ):
-                    resolved_effort = effective_effort
+                    # A rejected session pin must fail launch. Only a copied
+                    # default is eligible for the repair write below.
+                    resolved_effort = await resolve_codex_effort_for_model(
+                        startup_client,
+                        effective_effort,
+                        effective_model,
+                        transport=effort_catalog_transport,
+                        require_exact=self.pinned_effort is not None,
+                    )
                     try:
-                        resolved_effort = await resolve_codex_effort_for_model(
-                            startup_client,
-                            effective_effort,
-                            effective_model,
-                            transport=effort_catalog_transport,
-                        )
                         if resolved_effort != effective_effort:
                             await asyncio.wait_for(
                                 startup_client.request(
@@ -3679,8 +3656,8 @@ def _resolve_databricks_codex_model(
             )
             rows = model_catalog_store.read_catalog("codex-native", fingerprint)
             if rows and not model_catalog_store.catalog_is_stale("codex-native", fingerprint):
-                slug = codex_reachable_model_slug(requested, rows)
-                model = next((row.get("model") for row in rows if row.get("id") == slug), None)
+                entry = _codex_model_catalog_entry(rows, requested)
+                model = entry.get("model") if entry else None
                 if isinstance(model, str) and model.strip():
                     return model.strip()
 
@@ -3856,7 +3833,7 @@ def build_codex_native_server(
     if pinned_model and not any(
         override.split("=", 1)[0] == "model" for override in config_overrides
     ):
-        config_overrides.append(f"model={json.dumps(pinned_model)}")
+        config_overrides.append(f"model={tomlkit.string(pinned_model).as_string()}")
     from omnigent.runtime.ui_contract import append_ui_contract
 
     developer_instructions = append_ui_contract(
@@ -4987,7 +4964,7 @@ async def apply_codex_thread_effort(
                 read_codex_config_model, bridge_dir
             )
         applied_effort = await resolve_codex_effort_for_model(
-            client, effort, model, transport=transport
+            client, effort, model, transport=transport, require_exact=True
         )
         await asyncio.wait_for(
             client.request(

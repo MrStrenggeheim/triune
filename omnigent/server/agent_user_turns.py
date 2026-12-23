@@ -38,6 +38,13 @@ class RecordedUserTurns:
     aliases: dict[str, str]
     members: dict[str, list[ConversationItem]]
     overlapping_responses: set[str]
+    input_aliases: dict[str, str]
+    shared_responses: set[str]
+
+    def resolve(self, requested: str) -> str | None:
+        if requested in self.members:
+            return requested
+        return self.aliases.get(requested) or self.input_aliases.get(requested)
 
 
 def _legacy_wake(data: MessageData) -> bool:
@@ -153,6 +160,7 @@ def _pointer_owner(
     item: ConversationItem,
     session_id: str,
     indexed: dict[str, tuple[ConversationItem, str | None]],
+    has_direct_prompt: bool,
 ) -> tuple[bool, str | None]:
     """Return (pointer present, proven owner) for a native capture call."""
     if not _capture_call(item) or not isinstance(item.data, FunctionCallData):
@@ -170,11 +178,26 @@ def _pointer_owner(
     source = arguments["initiating_source_id"]
     if not isinstance(source, str) or not 0 < len(source) <= 256:
         return True, None
-    source_item_id = uuid.uuid5(
-        uuid.NAMESPACE_URL, f"omnigent-external-item:{session_id}:{source}"
-    ).hex
-    match = indexed.get(source_item_id)
+
+    def external_id(source_id: str) -> str:
+        return uuid.uuid5(
+            uuid.NAMESPACE_URL, f"omnigent-external-item:{session_id}:{source_id}"
+        ).hex
+
+    match = indexed.get(external_id(source))
     if match is None:
+        # thread/read can reconstruct a positional item-N instead of the live user ID.
+        # Trust the response's direct inputs only if the stored call proves that same
+        # session, thread and turn. Never use a positional ID to infer a continuation.
+        positional = re.fullmatch(r"([^:]+):([^:]+):item-[0-9]+", source)
+        if (
+            has_direct_prompt
+            and positional
+            and item.data.agent == "codex-native-ui"
+            and item.response_id == f"codex_{positional[2]}"
+            and item.id == external_id(f"{positional[1]}:{positional[2]}:turn-diff:call")
+        ):
+            return False, None
         return True, None
     target, owner = match
     if is_genuine_user_prompt(target):
@@ -184,7 +207,9 @@ def _pointer_owner(
     return True, None
 
 
-def group_recorded_user_turns(items: list[ConversationItem], session_id: str) -> RecordedUserTurns:
+def group_recorded_user_turns(
+    items: list[ConversationItem], session_id: str, *, requested: set[str] | None = None
+) -> RecordedUserTurns:
     """Group one authorized session's bounded newest-first transcript slice.
 
     Canonical persisted positions supersede arrival timestamps when available.
@@ -197,6 +222,7 @@ def group_recorded_user_turns(items: list[ConversationItem], session_id: str) ->
     )
     prompts: dict[str, ConversationItem] = {}
     direct: dict[str, set[str]] = defaultdict(set)
+    stable_owners: dict[str, set[str]] = defaultdict(set)
     first_seen: dict[str, tuple[int, str | None]] = {}
     continuation: dict[str, set[str]] = defaultdict(set)
     foreign_inputs: set[str] = set()
@@ -209,6 +235,8 @@ def group_recorded_user_turns(items: list[ConversationItem], session_id: str) ->
             active = item.id
             prompts[item.id] = item
             direct[response].add(item.id)
+            if isinstance(item.data, MessageData) and item.data.input_stable_id:
+                stable_owners[item.data.input_stable_id].add(item.id)
         elif (
             response not in NON_TRANSCRIPT_RESPONSE_IDS
             and isinstance(item.data, MessageData)
@@ -234,46 +262,77 @@ def group_recorded_user_turns(items: list[ConversationItem], session_id: str) ->
         if active is not None and _continuation_anchor(item, session_id):
             continuation[response].add(active)
 
-    recent = list(prompts.values())[-_MAX_TURNS:][::-1]
-    retained = {item.id for item in recent}
     explicit: dict[str, set[str | None]] = defaultdict(set)
     for item in chronological:
-        present, owner = _pointer_owner(item, session_id, indexed)
+        present, owner = _pointer_owner(item, session_id, indexed, item.response_id in direct)
         if present:
             explicit[item.response_id].add(owner)
 
     aliases: dict[str, str] = {}
+    shared: set[str] = set()
     for response, (_, first_owner) in first_seen.items():
-        if response in _UNRESOLVED_RESPONSES or response in ownership_barriers:
+        if (
+            response in _UNRESOLVED_RESPONSES
+            or response in ownership_barriers
+            or response in foreign_inputs
+        ):
             continue
         owners = direct.get(response)
         pointed = explicit.get(response)
         if owners:
-            if len(owners) != 1 or first_owner not in owners:
+            if first_owner not in owners:
+                continue
+            if len(owners) > 1:
+                # Only the native response identifies a patch spanning multiple inputs.
+                if (
+                    requested
+                    and response in requested
+                    and response.startswith("codex_")
+                    and response not in prompts
+                    and (pointed is None or pointed == {first_owner})
+                ):
+                    shared.add(response)
                 continue
             owner = next(iter(owners))
         else:
             # An exact source pointer can establish continuation ownership even
             # when the human input has a different response ID.
-            if (
-                response in foreign_inputs
-                or first_owner is None
-                or (
-                    first_owner not in continuation.get(response, set())
-                    and pointed != {first_owner}
-                )
+            if first_owner is None or (
+                first_owner not in continuation.get(response, set()) and pointed != {first_owner}
             ):
                 continue
             owner = first_owner
         if pointed is not None and pointed != {owner}:
             continue
-        if owner in retained:
-            aliases[response] = owner
+        aliases[response] = owner
 
     # A canonical message ID is always selected directly, never as a conflicting alias.
     for item_id in prompts:
         if item_id in aliases and aliases[item_id] != item_id:
             del aliases[item_id]
+
+    # A browser submission may have a different ID from the committed native input.
+    # Only unique persisted aliases can select a prompt or scope runner observations.
+    input_aliases = {
+        stable: next(iter(owners))
+        for stable, owners in stable_owners.items()
+        if len(owners) == 1
+        and stable not in prompts
+        and (stable not in first_seen or aliases.get(stable) in owners)
+    }
+    recent = list(prompts.values())[-_MAX_TURNS:][::-1]
+    retained = {item.id for item in recent}
+    if requested:
+        # A pinned answer can predate the Chat menu. Keep the same bounded transcript
+        # and workspace boundary, but select that exact interval without its neighbours.
+        selected = {input_aliases.get(key, aliases.get(key, key)) for key in requested}
+        selected.intersection_update(prompts)
+        if shared or not selected.issubset(retained):
+            recent = [item for item in reversed(prompts.values()) if item.id in selected]
+            retained = selected | shared
+        aliases.update({response: response for response in shared})
+    aliases = {key: value for key, value in aliases.items() if value in retained}
+    input_aliases = {key: value for key, value in input_aliases.items() if value in retained}
 
     calls: dict[tuple[str, str], list[ConversationItem]] = defaultdict(list)
     outputs: dict[tuple[str, str], list[ConversationItem]] = defaultdict(list)
@@ -290,7 +349,7 @@ def group_recorded_user_turns(items: list[ConversationItem], session_id: str) ->
         ):
             outputs[(item.response_id, data.call_id)].append(item)
 
-    members: dict[str, list[ConversationItem]] = {item.id: [] for item in recent}
+    members: dict[str, list[ConversationItem]] = {key: [] for key in retained}
     emitted: set[tuple[str, str]] = set()
     last_call: dict[str, int] = {}
     captured: set[str] = set()
@@ -344,6 +403,11 @@ def group_recorded_user_turns(items: list[ConversationItem], session_id: str) ->
         and isinstance(results[0].data, FunctionCallOutputData)
         and results[0].data.output.strip()
     }
+    for response in shared:
+        del aliases[response]
+        if response not in changed:
+            del members[response]
+    shared.intersection_update(changed)
     finished = {
         aliases[item.response_id]
         for item in chronological
@@ -356,7 +420,16 @@ def group_recorded_user_turns(items: list[ConversationItem], session_id: str) ->
         and not item.data.is_meta
         and not item.data.process_receipt
     }
-    turns = []
+    turns: list[dict[str, Any]] = [
+        {
+            "id": response,
+            "label": "Shared Codex turn",
+            "finished": True,
+            "created_at": members[response][0].created_at,
+            "has_changes": True,
+        }
+        for response in shared
+    ]
     for item in recent:
         assert isinstance(item.data, MessageData)
         turns.append(
@@ -372,4 +445,4 @@ def group_recorded_user_turns(items: list[ConversationItem], session_id: str) ->
                 "initiating_message": _initiating_message(item),
             }
         )
-    return RecordedUserTurns(turns, aliases, members, overlapping)
+    return RecordedUserTurns(turns, aliases, members, overlapping, input_aliases, shared)

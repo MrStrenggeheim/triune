@@ -215,6 +215,50 @@ def test_shared_response_never_assigns_whole_capture_to_one_steering_prompt():
     assert all(not members for members in group.members.values())
 
 
+def test_positional_read_pointer_requires_same_session_call_and_direct_prompt():
+    response = "codex_turn"
+    prompt = _human(_source("thread:turn:live"), response)
+    call = _call(response, "thread:turn:item-1").model_copy(
+        update={"id": _source("thread:turn:turn-diff:call")}
+    )
+    assert _group(prompt, call, _output(response)).turns[0]["has_changes"]
+    for invalid in (
+        call.model_copy(update={"id": _source("thread:turn:turn-diff:call", "other")}),
+        _call(response, "thread:other:item-1").model_copy(update={"id": call.id}),
+        _call(response, "thread:turn:unknown").model_copy(update={"id": call.id}),
+    ):
+        assert not _group(prompt, invalid, _output(response)).aliases
+    unrelated = _human("other", "previous")
+    group = _group(unrelated, _assistant("answer", response), call, _output(response))
+    assert not group.members[unrelated.id]
+
+
+def test_submission_alias_cannot_select_another_prompt_or_a_shared_submission():
+    first = _human("old", "first", input_stable_id="duplicate")
+    second = _human("new", "second", input_stable_id="duplicate")
+    collision = _human("other", "third", input_stable_id="old")
+    uncertain = _human("pending", "fourth", input_stable_id="pending-id", user_authored=False)
+    group = _group(first, second, collision, uncertain)
+    assert group.input_aliases == {}
+
+
+def test_shared_response_requires_trustworthy_inputs_and_a_paired_capture():
+    response = "codex_shared"
+    first = _human(_source("first"), response)
+    second = _human("second", response)
+    call = _call(response, "first")
+    receipt = _output(response)
+    for items in (
+        [first, second, call],
+        [first, second, _call(response, "unknown"), receipt],
+        [first, second, _human("unknown", response, user_authored=False), call, receipt],
+        [first, second, _wake("foreign", response, "other"), call, receipt],
+        [first, second, call, receipt, _output(response, "conflict")],
+    ):
+        group = group_recorded_user_turns(items[::-1], _SESSION, requested={response})
+        assert response not in group.members
+
+
 def test_orphan_receipt_and_non_native_lookalike_not_attributed():
     group = _group(
         _human("p", "r"),

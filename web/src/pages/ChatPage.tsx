@@ -125,7 +125,7 @@ import { toast } from "@/lib/notifications";
 import { ApiError, retrySession } from "@/lib/sessionsApi";
 import { getProject } from "@/lib/projectsApi";
 import { PROJECT_LABEL_KEY } from "@/lib/sessionListCache";
-import { codexEffortLevelsForModel, findNativeModelOption } from "@/lib/codexNativeModels";
+import { findNativeModelOption, modelEffortLevels } from "@/lib/codexNativeModels";
 import { modelConfigurationSourceRows } from "@/lib/modelConfigurationSource";
 import {
   chatApplication,
@@ -1253,14 +1253,12 @@ const ChatPageContent = memo(function ChatPageContent({
     activeConversationId,
   ]);
   const modelPickerKind = modelPickerKindForConv(capabilitySource, codexModelOptions);
-  // Effort ladders key on the model the session is actually on — the reported
-  // `llmModel` — then the session's pinned `model_override`. The override matters for a harness that never reports a
-  // concrete model (devin pins the family there): without it the lookup finds no
-  // catalog row and a per-model ladder comes back empty, hiding the picker.
-  // Memoized because codex-native resolves via codexEffortLevelsForModel, which
-  // returns a fresh array each call; a new identity here would defeat the memo()
-  // on MainAgentSurface/Composer on every unrelated store tick (mirrors the
-  // codexModelOptions rationale).
+  // Use the same source as the checked row. Only Claude and Codex report
+  // a separate live model that takes precedence over the requested override.
+  const effortModel =
+    modelPickerKind === "claude" || modelPickerKind === "codex"
+      ? (llmModel ?? sessionModelOverrideForEffort)
+      : (sessionModelOverrideForEffort ?? llmModel);
   const harnessEffortFamilies = useHarnessEffortFamilies();
   // Declared effort family for a non-native harness (claude-sdk, codex, …), whose
   // effort rides ``reasoning_effort`` into the SDK executor. Native harnesses keep
@@ -1270,17 +1268,12 @@ const ChatPageContent = memo(function ChatPageContent({
       ? (harnessEffortFamilies[capabilitySource.harness] ?? null)
       : null;
   const effortLevels = useMemo(
-    () =>
-      effortLevelsForConv(
-        capabilitySource,
-        codexModelOptions,
-        llmModel ?? sessionModelOverrideForEffort,
-        sdkEffortFamily,
-      ),
-    [capabilitySource, codexModelOptions, llmModel, sessionModelOverrideForEffort, sdkEffortFamily],
+    () => effortLevelsForConv(capabilitySource, codexModelOptions, effortModel, sdkEffortFamily),
+    [capabilitySource, codexModelOptions, effortModel, sdkEffortFamily],
   );
   const showEffort =
-    shouldShowEffortPicker(capabilitySource, sdkEffortFamily) && effortLevels.length > 0;
+    effortLevels.length > 0 &&
+    supportsEffortControl({ ...capabilitySource, codexModelOptions }, sdkEffortFamily);
 
   // When inside a session, only show the bound agent — the session is
   // tied 1:1 to its runner and can't be reassigned. Show all agents on
@@ -3143,10 +3136,14 @@ function ComposerImpl(
       composerSessionId !== null,
       showClear,
     );
+    if (commands["/effort"])
+      commands["/effort"] =
+        `Set reasoning effort: /effort ${[...effortLevels, "default"].join(" | ")}`;
     if (commands["/side"]) commands["/side"] = "Open a subchat and send an optional message";
     return commands;
   }, [
     skills,
+    effortLevels,
     showEffort,
     showModel,
     showCompact,
@@ -3467,19 +3464,20 @@ function ComposerImpl(
       }
       case "/effort": {
         if (!showEffort) return false;
-        const valid = [...effortLevels, "default"];
-        if (!arg || !valid.includes(arg.toLowerCase())) {
-          setCommandError(`Usage: /effort ${valid.join(" | ")}`);
+        // The slash reset remains available even when a picker offers a literal "default".
+        const reset = arg === "default";
+        if (!reset && !effortLevels.includes(arg)) {
+          setCommandError(`Usage: /effort ${[...effortLevels, "default"].join(" | ")}`);
           return true;
         }
-        const level = arg.toLowerCase() === "default" ? null : arg.toLowerCase();
+        const level = reset ? null : arg;
         dirtyRef.current = true;
         setValue("");
         setCommandError(null);
         void useChatStore
           .getState()
           .setEffort(level)
-          .catch(notifyCommandFailure("Couldn’t change reasoning effort. Try again."));
+          .catch((error) => notifyCommandFailure(configChangeError("reasoning effort", error))());
         return true;
       }
       case "/model": {
@@ -3498,7 +3496,10 @@ function ComposerImpl(
           );
           return true;
         }
-        const reset = ["default", "off", "reset"].includes(target.toLowerCase());
+        const reset =
+          target === "default" ||
+          (!codexModelOptions.some((row) => row.id === target) &&
+            ["default", "off", "reset"].includes(target.toLowerCase()));
         if (reset && !supportsModelReset) {
           setCommandError(
             "This session does not support resetting the model. Choose a model with /model <name>.",
@@ -3513,13 +3514,21 @@ function ComposerImpl(
         // not a transient composer hint.
         // Native reported-model sessions additionally show the pending
         // indicator until the harness's own report settles the ask.
-        const harness = useChatStore.getState().sessionHarness;
-        void useChatStore
-          .getState()
-          .setModel(reset ? null : target, {
+        const store = useChatStore.getState();
+        const harness = store.sessionHarness;
+        const model = reset ? null : target;
+        const clearEffort =
+          modelPickerKind === "codex" &&
+          incompatibleEffort(codexModelOptions, model, store.sessionReasoningEffort);
+        void store
+          .setModel(model, {
             expectConfirmation: harness === "claude-native" || harness === "codex-native",
+            ...(clearEffort && { reasoningEffort: null }),
           })
-          .catch(notifyCommandFailure("Couldn’t change the model. Try again."));
+          .then(() => {
+            if (clearEffort && isCurrentComposer(conversationId)) toast.info(effortResetMessage);
+          })
+          .catch((error) => notifyCommandFailure(configChangeError("the model", error))());
         return true;
       }
       case "/context": {
@@ -5193,21 +5202,35 @@ export function unboundSessionResumableInApp(params: {
   return params.importSource == null || HOST_PORTABLE_IMPORT_SOURCES.has(params.importSource);
 }
 
-const EFFORT_LEVELS = ["low", "medium", "high"] as const;
+const effortResetMessage = "The new model doesn’t support the previous effort. Using its default.";
 
-/** Anthropic-side efforts for claude-native sessions (matches ANTHROPIC_EFFORTS in reasoning_effort.py). */
-const CLAUDE_NATIVE_EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
+function incompatibleEffort(
+  options: readonly NativeModelOption[],
+  model: string | null,
+  effort: string | null,
+): boolean {
+  const row = model
+    ? findNativeModelOption(options, model)
+    : options.find((option) => option.isDefault);
+  return (
+    effort !== null &&
+    row?.supportedReasoningEfforts != null &&
+    !row.supportedReasoningEfforts.some(({ reasoningEffort }) => reasoningEffort === effort)
+  );
+}
 
-/** Pi thinking ladder (matches PI_EFFORTS in reasoning_effort.py; ``ultra`` aliases to ``max`` on Pi so omitted). */
-const PI_NATIVE_EFFORT_LEVELS = [
-  "none",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-] as const;
+function configChangeError(setting: string, error: unknown): string {
+  const action = `Couldn’t change ${setting}.`;
+  if (error instanceof ApiError && error.status === 403)
+    return `${action} Ask the session owner to change it.`;
+  if (error instanceof ApiError && error.code === "runner_unavailable")
+    return `${action} Check that the session host is connected.`;
+  if (setting === "speed" || setting === "Smart Routing")
+    return `${action} Check the current model and account settings.`;
+  if (setting === "reasoning effort")
+    return `${action} Choose a supported level for the current model.`;
+  return `${action} Check the current selection and choose a model available to this account.`;
+}
 
 type NativeModelPickerKind =
   "claude" | "codex" | "cursor" | "kiro" | "opencode" | "pi" | "devin" | "acp" | "configured";
@@ -5315,24 +5338,17 @@ export function effortLevelsForConv(
   currentModel: string | null = null,
   effortFamily: string | null = null,
 ): readonly string[] {
-  switch (effectiveWrapperLabel(conv)) {
-    case "claude-code-native-ui":
-      return CLAUDE_NATIVE_EFFORT_LEVELS;
-    case "devin-native-ui":
-      // Devin encodes effort as a model-variant suffix, and the rung set is
-      // PER MODEL (swe-2 exposes only medium/high/max; `swe-2-low` is a different
-      // Fusion model), so derive it from the selected model's catalog entry —
-      // its `supportedReasoningEfforts` — rather than a fixed ladder.
-      return codexEffortLevelsForModel(codexModelOptions, currentModel);
-    case "codex-native-ui":
-      return codexEffortLevelsForModel(codexModelOptions, currentModel);
-    case "pi-native-ui":
-      return PI_NATIVE_EFFORT_LEVELS;
-    default:
-      // A non-native harness offers its declared family's ladder (claude-sdk →
-      // anthropic, codex → openai); with no family the shared default holds.
-      return effortFamily ? effortLevelsForFamily(effortFamily) : EFFORT_LEVELS;
-  }
+  const wrapper = effectiveWrapperLabel(conv);
+  const family =
+    wrapper === "claude-code-native-ui"
+      ? "anthropic"
+      : wrapper === "pi-native-ui"
+        ? "pi"
+        : wrapper == null
+          ? effortFamily
+          : null;
+  if (!currentModel && (wrapper === "codex-native-ui" || wrapper === "devin-native-ui")) return [];
+  return modelEffortLevels(codexModelOptions, currentModel, effortLevelsForFamily(family));
 }
 
 /**
@@ -5623,7 +5639,7 @@ function SessionHarnessPicker({
   const modelSummary = modelLabelLoading
     ? "Loading model…"
     : modelLabelUnavailable
-      ? "Model name unavailable"
+      ? (effectiveModel ?? pickerSelectedModel ?? "Model name unavailable")
       : modelLabel;
   const nativeAgent =
     nativeCodingAgentForHarness(sessionHarness) ??
@@ -5645,7 +5661,8 @@ function SessionHarnessPicker({
     showModels,
     showEffort,
   });
-  const effortLabel = showEffort && !routingOn ? formatStatusEffortLabel(selectedEffort) : null;
+  const effortLabel =
+    (showEffort || showModels) && !routingOn ? formatStatusEffortLabel(selectedEffort) : null;
   const label = routingOn
     ? SMART_ROUTING_LABEL
     : modelLabelLoading
@@ -5653,10 +5670,9 @@ function SessionHarnessPicker({
       : compactModelTriggerLabel(
           modelSummary ?? nativeAgent?.displayName ?? harnessLabel ?? "Session",
         );
-  const availableEfforts =
-    modelPickerKind === "codex"
-      ? codexEffortLevelsForModel(codexModelOptions, pickerSelectedModel)
-      : effortLevels;
+  const levelsForModel = (model: string | null) =>
+    modelEffortLevels(codexModelOptions, model, showEffort ? effortLevels : []);
+  const availableEfforts = levelsForModel(pickerSelectedModel);
   useEffect(() => {
     if (!openNonce || openNonce === appliedOpenNonce.current) return;
     appliedOpenNonce.current = openNonce;
@@ -5672,16 +5688,16 @@ function SessionHarnessPicker({
     setConfigOpen(false);
     setModelSearch("");
   }, [conversationId, cancelCycle]);
-  const apply = async (change: () => Promise<unknown>, wakesSession = false) => {
+  const apply = async (change: () => Promise<unknown>, wakesSession = false, setting = "speed") => {
     if (disabled || busyRef.current || pendingModelChange !== null) return;
     busyRef.current = true;
     setBusy(true);
     setStartingSession(wakesSession);
     try {
       await change();
-    } catch {
+    } catch (error) {
       if (useChatStore.getState().conversationId === conversationId)
-        toast.error("Couldn’t update session configuration. Try again.");
+        toast.error(configChangeError(setting, error));
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -5691,19 +5707,24 @@ function SessionHarnessPicker({
   const changeModel = async (modelId: string | null, nextEffort?: string) => {
     const store = useChatStore.getState();
     const sourceSessionId = store.conversationId;
+    const clearEffort =
+      nextEffort === undefined &&
+      ((selectedEffort !== null && composerFusion !== undefined && isFusionModelUid(modelId)) ||
+        incompatibleEffort(codexModelOptions, modelId, selectedEffort));
+    // Codex validates inherited effort when switching models. Send both
+    // fields together, including an explicit reset for an incompatible level.
+    const combinedEffort = clearEffort ? null : nextEffort;
     await store.setModel(modelId, {
       expectConfirmation:
         (modelPickerKind === "claude" || modelPickerKind === "codex") && !modelsFromLaunchPreview,
+      ...(modelPickerKind === "codex" &&
+        combinedEffort !== undefined && { reasoningEffort: combinedEffort }),
     });
     if (useChatStore.getState().conversationId !== sourceSessionId) return;
-    if (
-      selectedEffort !== null &&
-      (isFusionModelUid(modelId) ||
-        (nextEffort === undefined &&
-          modelPickerKind === "codex" &&
-          !codexEffortLevelsForModel(codexModelOptions, modelId).includes(selectedEffort)))
-    )
-      await store.setEffort(null);
+    if (clearEffort) {
+      if (modelPickerKind !== "codex") await store.setEffort(null);
+      toast.info(effortResetMessage);
+    }
     if (
       costRoutingEligible &&
       routingOn &&
@@ -5713,22 +5734,24 @@ function SessionHarnessPicker({
   };
   const selectModel = (modelId: string | null) => {
     cancelCycle();
-    void apply(() => changeModel(modelId), modelPickWakesSession);
+    void apply(() => changeModel(modelId), modelPickWakesSession, "the model");
   };
   const selectEffort = (effort: string) => {
     cancelCycle();
-    void apply(() => useChatStore.getState().setEffort(effort));
+    void apply(() => useChatStore.getState().setEffort(effort), false, "reasoning effort");
   };
   // Devin Fusion: the composed `fusion-…` id is the model; the lead effort is
   // baked in, so it carries no separate reasoning effort.
   const composerFusionOption = fusionOption(modelOptions);
   const composerFusion = composerFusionOption?.fusion;
   const fusionSelected = composerFusion !== undefined && isFusionModelUid(pickerSelectedModel);
+  const resetRow = supportsModelReset
+    ? modelOptions.find((row) => row.isDefault && !/^(default|off|reset)$/i.test(row.id))
+    : undefined;
   const modelValueForKey = (key: string): string | null => {
-    const option = modelOptions.find((model) => model.id === key);
     if (composerFusion !== undefined && key === composerFusionOption?.id)
       return composerFusion.default;
-    return key === "__default__" || (supportsModelReset && option?.isDefault) ? null : key;
+    return key && key !== resetRow?.id ? key : null;
   };
   const modelSection: ComposerConfigSection | undefined = showModels
     ? {
@@ -5743,12 +5766,10 @@ function SessionHarnessPicker({
             </div>
           ) : undefined,
         choices: [
-          ...(supportsModelReset &&
-          !inferenceConfigured &&
-          !modelOptions.some((model) => model.isDefault)
+          ...(supportsModelReset && !inferenceConfigured && !resetRow
             ? [
                 {
-                  key: "__default__",
+                  key: "",
                   label: "Default",
                   checked: !routingOn && pickerSelectedModel === null,
                   disabled: busy || pendingModelChange !== null || !!inferenceError,
@@ -5767,18 +5788,18 @@ function SessionHarnessPicker({
                 : model.id === pickerSelectedModel),
             disabled: busy || pendingModelChange !== null || !!inferenceError,
             onSelect: () => selectModel(modelValueForKey(model.id)),
-            testId: `composer-agent-model-${model.id}`,
+            testId: `composer-agent-model-${model.id === "default" ? "literal-default" : model.id}`,
             title: nativeModelTooltip(model),
             className: "whitespace-normal break-words",
             data: { "data-model-id": model.id },
           })),
           ...(pickerSelectedModel &&
-          !isFusionModelUid(pickerSelectedModel) &&
+          !fusionSelected &&
           !modelOptions.some((model) => model.id === pickerSelectedModel)
             ? [
                 {
-                  key: "__current__",
-                  label: `${modelSummary ?? "Default"} (current)`,
+                  key: pickerSelectedModel,
+                  label: `${modelLabel ?? pickerSelectedModel} (current)`,
                   checked: !routingOn,
                   disabled: true,
                   className: "whitespace-normal break-words",
@@ -5798,19 +5819,33 @@ function SessionHarnessPicker({
     testId: "composer-agent-efforts",
     header: modelPickerKind === "pi" ? "Thinking level" : "Effort",
     choices: levels.map((effort) => ({
-      key: effort,
+      key: `effort:${effort}`,
       label: formatStatusEffortLabel(effort) ?? effort,
       checked: !routed && effort === current,
-      disabled: routed || busy || pendingModelChange !== null,
+      disabled: routed || busy || pendingModelChange !== null || !!inferenceError,
       onSelect: () => onSelect(effort),
       testId: `composer-agent-effort-${effort}`,
       data: { "data-effort-level": effort },
     })),
   });
+  const missingEffort =
+    showModels &&
+    !routingOn &&
+    !fusionSelected &&
+    selectedEffort &&
+    !availableEfforts.includes(selectedEffort);
   const effortSection =
-    showEffort && availableEfforts.length > 0
+    (showEffort && availableEfforts.length > 0) || missingEffort
       ? buildEffortSection(availableEfforts, selectedEffort, routingOn, selectEffort)
       : undefined;
+  if (effortSection && missingEffort && selectedEffort) {
+    effortSection.choices.push({
+      key: `effort:${selectedEffort}`,
+      label: `${selectedEffort} (current)`,
+      checked: true,
+      disabled: true,
+    });
+  }
   const fusionSections: readonly ComposerConfigSection[] | undefined =
     composerFusion !== undefined && fusionSelected && !routingOn
       ? buildFusionSections({
@@ -5829,19 +5864,13 @@ function SessionHarnessPicker({
       : pickerSelectedModel;
   const cycleModel = staged?.model ? staged.model.id : pickerSelectedModel;
   const cycleRoutingOn = routingOn && staged?.model === undefined;
-  const cycleEffortLevels =
-    modelPickerKind === "codex" || modelPickerKind === "devin"
-      ? codexEffortLevelsForModel(codexModelOptions, cycleModel)
-      : availableEfforts;
+  const cycleEffortLevels = levelsForModel(cycleModel);
   const stageModel = (
     key: string,
     id = key === appliedModelKey ? appliedModelId : modelValueForKey(key),
   ) => {
     const previous = cycleDraftRef.current;
-    const levels =
-      modelPickerKind === "codex" || modelPickerKind === "devin"
-        ? codexEffortLevelsForModel(codexModelOptions, id)
-        : availableEfforts;
+    const levels = levelsForModel(id);
     const effort = previous?.sessionId === conversationId ? previous.effort : undefined;
     const next = {
       sessionId: conversationId,
@@ -5878,8 +5907,7 @@ function SessionHarnessPicker({
           onChange: (modelUid) => stageModel(composerFusionOption!.id, modelUid),
           disabled: busy || pendingModelChange !== null,
         })[1]
-      : (showEffort || modelPickerKind === "codex" || modelPickerKind === "devin") &&
-          cycleEffortLevels.length > 0
+      : cycleEffortLevels.length > 0
         ? buildEffortSection(
             cycleEffortLevels,
             staged?.effort ?? selectedEffort,
@@ -5903,6 +5931,11 @@ function SessionHarnessPicker({
         : undefined;
     const effortChanged = effort !== undefined && effort !== selectedEffort;
     const modelChoice = modelSection?.choices.find((choice) => choice.key === draft.model?.key);
+    if (draft.effort !== undefined && effort === undefined) {
+      dismissPreview();
+      toast.error("That effort is no longer available. Choose a level for the current model.");
+      return;
+    }
     if (
       (modelChanged && (!modelChoice?.onSelect || modelChoice.disabled)) ||
       (effortChanged && cycleRoutingOn)
@@ -5915,11 +5948,22 @@ function SessionHarnessPicker({
       return;
     }
     cancelCycle();
-    void apply(async () => {
-      if (modelChanged) await changeModel(draft.model!.id, effort);
-      if (draft.sessionId !== useChatStore.getState().conversationId) return;
-      if (effortChanged) await useChatStore.getState().setEffort(effort);
-    }, modelChanged && modelPickWakesSession);
+    void apply(
+      async () => {
+        if (modelChanged) await changeModel(draft.model!.id, effort);
+        if (draft.sessionId !== useChatStore.getState().conversationId) return;
+        if (effortChanged && !(modelChanged && modelPickerKind === "codex")) {
+          try {
+            await useChatStore.getState().setEffort(effort);
+          } catch (error) {
+            if (draft.sessionId === useChatStore.getState().conversationId)
+              toast.error(configChangeError("reasoning effort", error));
+          }
+        }
+      },
+      modelChanged && modelPickWakesSession,
+      modelChanged ? "the model" : "reasoning effort",
+    );
   };
   const { preview, dismissPreview } = useComposerConfigCycleHotkeys(
     cycleModelSection?.choices,
@@ -5973,7 +6017,11 @@ function SessionHarnessPicker({
       disabled={busy || pendingModelChange !== null}
       onSelect={() => {
         cancelCycle();
-        void apply(() => useChatStore.getState().setCostControlMode(routingOn ? "off" : "on"));
+        void apply(
+          () => useChatStore.getState().setCostControlMode(routingOn ? "off" : "on"),
+          false,
+          "Smart Routing",
+        );
       }}
       data-active={routingOn ? "true" : undefined}
       className="items-center text-13 data-[active=true]:bg-muted data-[active=true]:text-foreground dark:data-[active=true]:bg-muted/50"
@@ -6262,7 +6310,7 @@ function useResolvedComposerModel(
   // bound default.
   const pickerSelectedModel = isReportedModelPicker
     ? (reportedRowId ?? requestedRowId)
-    : (sessionModelOverride ?? (modelPickerKind === "configured" ? llmModel : null));
+    : (sessionModelOverride ?? llmModel);
   const effectiveModel = sessionModelSeeded
     ? (sessionModelOverride ?? llmModel)
     : nativeVendorOwnsModel

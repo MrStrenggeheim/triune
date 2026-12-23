@@ -10768,19 +10768,13 @@ async def test_explorer_operations_fall_back_to_authorized_idle_host(
         assert response.json()["detail"] == "Destination already exists"
 
 
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f768dc3893ee53"
-)
-async def test_agent_comparisons_use_persisted_selected_turns_after_runner_restart(
-    app: FastAPI,
-    client: httpx.AsyncClient,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+@pytest.fixture
+def recorded_workspace(
+    app: FastAPI, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[_ConversationStore, str]:
     from types import SimpleNamespace
 
     from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
-    from tests.server.test_agent_file_diff import _input, _turn
 
     session = "79b22ebd2309e48fdeb450c65611d51b"
     store = app.state.test_conversation_store
@@ -10796,6 +10790,18 @@ async def test_agent_comparisons_use_persisted_selected_turns_after_runner_resta
             )
         ),
     )
+    return store, session
+
+
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f768dc3893ee53"
+)
+async def test_agent_comparisons_use_persisted_selected_turns_after_runner_restart(
+    client: httpx.AsyncClient, recorded_workspace: tuple[_ConversationStore, str]
+) -> None:
+    from tests.server.test_agent_file_diff import _input, _turn
+
+    store, session = recorded_workspace
     patch = (
         "diff --git a/inside/a b/inside/a\n--- a/inside/a\n+++ b/inside/a\n@@ -1 +1 @@\n-A\n+B\n"
     )
@@ -10859,6 +10865,176 @@ async def test_agent_comparisons_use_persisted_selected_turns_after_runner_resta
     )
     assert current.status_code == 404 and "patch" not in current.json()
     assert runner.get_params[-1]["turn_id"] == "current"
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+@pytest.mark.parametrize("level", [LEVEL_OWNER, LEVEL_EDIT])
+async def test_pinned_capture_availability_matches_saved_patches_and_file_permissions(
+    recorded_workspace: tuple[_ConversationStore, str],
+    mixed: bool,
+    level: int,
+    app: FastAPI,
+    tmp_path: Path,
+) -> None:
+    from tests.server.test_agent_file_diff import _input, _turn
+
+    store, session = recorded_workspace
+    public = "diff --git a/local b/local\n--- a/local\n+++ b/local\n@@ -1 +1 @@\n-A\n+B\n"
+    external_path = str(tmp_path.with_name(tmp_path.name + "-hidden"))
+    outside = (
+        f"diff --git a/{external_path} b/{external_path}\n"
+        f"--- a/{external_path}\n+++ b/{external_path}\n"
+        "@@ -1 +1 @@\n-X\n+PRIVATE\n"
+    )
+    store.appended_items = [
+        _input("prompt", "turn", "Edit"),
+        *reversed(_turn("turn", outside + (public if mixed else ""))),
+    ]
+    base = f"/v1/sessions/{session}/resources/environments/default"
+    runner = _FakeRunnerClient(status_code=404, payload={})
+    set_runner_router(_FakeRunnerRouter(runner))
+    permissions = _StubPermissionStore()
+    permissions.add_grant("reader@example.test", session, level)
+    restricted = FastAPI(exception_handlers=app.exception_handlers)
+    restricted.include_router(
+        create_sessions_router(
+            store,  # type: ignore[arg-type]
+            Mock(),
+            auth_provider=UnifiedAuthProvider(source="header", local_single_user=False),
+            permission_store=permissions,  # type: ignore[arg-type]
+        ),
+        prefix="/v1",
+    )
+    params = {"source": "agent", "baseline": "last_turn", "turn_id": "prompt"}
+    owner = level == LEVEL_OWNER
+    (tmp_path / "alias").symlink_to(external_path)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=restricted),
+        base_url="http://server",
+        headers={"X-Forwarded-Email": "reader@example.test"},
+    ) as client:
+        probe = await client.get(
+            f"{base}/changes",
+            params={
+                "source": "agent",
+                "baseline": "last_turn",
+                "capture_turn_ids": json.dumps(["prompt", "unknown"]),
+            },
+        )
+        assert probe.json()["available_turn_ids"] == (["prompt"] if mixed or owner else [])
+        assert "hidden" not in probe.text and "PRIVATE" not in probe.text
+        result = await client.get(f"{base}/changes", params=params)
+        scoped = await client.get(f"{base}/changes", params={**params, "path": "subfolder"})
+        external = await client.get(f"{base}/agent-diff", params={**params, "path": external_path})
+        alias = await client.get(f"{base}/agent-diff", params={**params, "path": "alias"})
+        assert alias.status_code in (403, 404)
+        assert "hidden" not in alias.text and "PRIVATE" not in alias.text
+        if mixed:
+            detail = await client.get(f"{base}/agent-diff", params={**params, "path": "local"})
+            assert detail.json()["patch"] == public
+            assert "hidden" not in detail.text and "PRIVATE" not in detail.text
+        assert runner.calls == []
+        latest = await client.get(f"{base}/changes", params={"source": "agent"})
+        assert "hidden" not in latest.text and "PRIVATE" not in latest.text
+    assert result.status_code == 200
+    entries = {row["path"]: row for row in result.json()["data"]}
+    assert set(entries) == ({external_path} if owner else set()) | ({"local"} if mixed else set())
+    if owner:
+        assert entries[external_path]["outside_workspace"] is True
+        assert external.json()["patch"] == outside
+    else:
+        assert external.status_code == 403
+        assert "hidden" not in result.text + external.text
+        assert "PRIVATE" not in result.text + external.text
+    assert scoped.json()["data"] == [] and "outside_workspace" not in scoped.json()
+
+
+@pytest.mark.parametrize("requested", ["first", "submission", "codex_shared", "codex_single"])
+async def test_explicit_old_capture_preserves_id_and_workspace_boundary(
+    client: httpx.AsyncClient, recorded_workspace: tuple[_ConversationStore, str], requested: str
+) -> None:
+    from tests.server.test_agent_user_turns import _call, _human, _output, _source
+
+    store, session = recorded_workspace
+    shared = requested == "codex_shared"
+    response = "codex_shared" if shared else "codex_single"
+    native = response.removeprefix("codex_")
+    patch = "diff --git a/local b/local\n--- a/local\n+++ b/local\n@@ -1 +1 @@\n-A\n+B\n"
+    first = _human("first", response, input_stable_id="submission")
+    call = _call(response, f"thread:{native}:item-1").model_copy(
+        update={"id": _source(f"thread:{native}:turn-diff:call", session)}
+    )
+    store.appended_items = [
+        first,
+        *([_human("steer", response)] if shared else []),
+        call,
+        _output(response, patch),
+        *[_human(f"p{i}", f"r{i}") for i in range(21)],
+    ]
+    base = f"/v1/sessions/{session}/resources/environments/default"
+    runner = _FakeRunnerClient(status_code=404, payload={})
+    set_runner_router(_FakeRunnerRouter(runner))
+    recent = await client.get(f"{base}/changes", params={"source": "agent"})
+    assert len(recent.json()["turns"]) == 20 and recent.json()["data"] == []
+    runner.calls.clear()
+    probe = {
+        "source": "agent",
+        "baseline": "last_turn",
+        "capture_turn_ids": json.dumps([requested, "p18", "unrelated"]),
+    }
+    available = await client.get(f"{base}/changes", params=probe)
+    assert available.json()["available_turn_ids"] == [requested]
+    params = {"source": "agent", "baseline": "last_turn", "turn_id": requested}
+    result = await client.get(f"{base}/changes", params=params)
+    assert [row["path"] for row in result.json()["data"]] == ["local"]
+    detail = await client.get(f"{base}/agent-diff", params={**params, "path": "local"})
+    assert detail.json()["patch"] == patch
+    for payload in (result.json(), detail.json()):
+        assert payload["turn_id"] == (response if shared else "first")
+        if shared:
+            assert payload["shared_response"] is True
+        elif requested != "first":
+            assert payload["requested_turn_id"] == requested
+    assert runner.calls == []
+    if shared:
+        assert "initiating_message" not in result.json()["turns"][0]
+        single = await client.get(f"{base}/changes", params={**params, "turn_id": "first"})
+        assert single.json()["data"] == []
+    conversation = store.get_conversation(session)
+    assert conversation is not None
+    conversation.workspace_transition = {"history_boundary": call.id}
+    stale = await client.get(f"{base}/changes", params=probe)
+    assert stale.json()["available_turn_ids"] == []
+    blocked = await client.get(f"{base}/changes", params=params)
+    assert blocked.json()["data"] == [] and blocked.json()["coverage"] == "unavailable"
+    missing = await client.get(f"{base}/agent-diff", params={**params, "path": "local"})
+    assert missing.status_code == 404 and "patch" not in missing.json()
+
+
+async def test_capture_probe_omits_unusable_receipts_and_rejects_bad_batches(
+    client: httpx.AsyncClient, recorded_workspace: tuple[_ConversationStore, str]
+) -> None:
+    from tests.server.test_agent_user_turns import _call, _human, _output
+
+    store, session = recorded_workspace
+    response = "codex_test"
+    store.appended_items = [
+        _human("prompt", response),
+        _call(response),
+        _output(response, "--- a/missing\n+++ b/missing\n@@ -1 +1 @@\n-incomplete\n"),
+        _human("other", "codex_internal"),
+        _call("codex_internal"),
+        _output("codex_internal", "--- /dev/null\n+++ b/.omnigent-trash/x\n@@ -0,0 +1 @@\n+x\n"),
+    ]
+    base = f"/v1/sessions/{session}/resources/environments/default/changes"
+    params = {"source": "agent", "baseline": "last_turn"}
+    result = await client.get(
+        base, params={**params, "capture_turn_ids": json.dumps(["prompt", "other"])}
+    )
+    assert result.json()["available_turn_ids"] == []
+    for bad in ("[", "null", "[{}]", '["x","x"]', json.dumps([str(i) for i in range(65)])):
+        invalid = await client.get(base, params={**params, "capture_turn_ids": bad})
+        assert invalid.status_code == 400
 
 
 async def test_agent_choices_reject_old_runner_git_payload_and_report_missing_capture(

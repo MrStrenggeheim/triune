@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Integration tests for the session-scoped ``model_override`` column.
 
 Mirrors the surviving ``reasoning_effort`` patterns in
@@ -10,13 +11,15 @@ runner-path forwarding is verified here by stubbing
 
 from __future__ import annotations
 
+import json
 from typing import Any
 from unittest.mock import patch
 
 import httpx
 import pytest
 
-from tests.server.helpers import create_test_agent
+from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from tests.server.helpers import build_agent_bundle, create_test_agent
 
 pytestmark = pytest.mark.asyncio
 
@@ -239,8 +242,10 @@ async def test_create_session_rejects_malformed_model_override(
     )
 
 
+@pytest.mark.parametrize("effort", ["high", "turbo", "off", "persistent"])
 async def test_create_session_with_reasoning_effort_persists(
     client: httpx.AsyncClient,
+    effort: str,
 ) -> None:
     """Create-time ``reasoning_effort`` lands on the row and the snapshot.
 
@@ -255,24 +260,24 @@ async def test_create_session_with_reasoning_effort_persists(
         json={
             "agent_id": agent["id"],
             "initial_items": [],
-            "reasoning_effort": "high",
+            "reasoning_effort": effort,
         },
     )
     assert resp.status_code == 201, resp.text
     created = resp.json()
     # The create response itself must carry the effort — the runner's
     # launch-config fetch consumes this exact snapshot shape.
-    assert created["reasoning_effort"] == "high"
+    assert created["reasoning_effort"] == effort
 
     get = await client.get(f"/v1/sessions/{created['id']}")
     assert get.status_code == 200
-    assert get.json()["reasoning_effort"] == "high"
+    assert get.json()["reasoning_effort"] == effort
 
 
 async def test_create_session_rejects_invalid_reasoning_effort(
     client: httpx.AsyncClient,
 ) -> None:
-    """Create-time ``reasoning_effort`` outside the effort vocabulary 400s.
+    """Malformed create-time ``reasoning_effort`` returns 400.
 
     Validated before any row exists so a bad value never creates an orphan
     session, mirroring the ``model_override`` charset guard.
@@ -283,12 +288,111 @@ async def test_create_session_rejects_invalid_reasoning_effort(
         json={
             "agent_id": agent["id"],
             "initial_items": [],
-            "reasoning_effort": "turbo",
+            "reasoning_effort": "turbo;exit",
         },
     )
-    assert resp.status_code == 400, (
-        f"reasoning_effort 'turbo' should 400, got {resp.status_code}: {resp.text}"
+    assert resp.status_code == 400, resp.text
+
+
+async def test_bundle_selection_survives_upload_reuse_and_reopen(
+    client: httpx.AsyncClient, db_uri: str
+) -> None:
+    bundle = build_agent_bundle("future-models")
+    for effort in ("persistent", "Think+β@" + "界" * 100):
+        selection = {"model_override": "@Vendor/模型:V2+X[1m]", "reasoning_effort": effort}
+        created = await client.post(
+            "/v1/sessions",
+            data={"metadata": json.dumps(selection)},
+            files={"bundle": ("agent.tar.gz", bundle, "application/gzip")},
+        )
+        assert created.status_code == 201, created.text
+        sid = created.json()["session_id"]
+        row = SqlAlchemyConversationStore(db_uri).get_conversation(sid)
+        assert row is not None
+        assert row.model_override == selection["model_override"]
+        assert row.reasoning_effort == effort
+        assert selection.items() <= (await client.get(f"/v1/sessions/{sid}")).json().items()
+
+
+@pytest.mark.parametrize("silent", [True, False])
+async def test_patch_and_fork_exact_selection(
+    client: httpx.AsyncClient, db_uri: str, silent: bool
+) -> None:
+    agent = await create_test_agent(client)
+    session = await _create_session(client, agent["id"])
+    url = f"/v1/sessions/{session['id']}"
+    selection = {"model_override": "Acme/Next@2027+β", "reasoning_effort": "Future:Mixed+XL"}
+    patched = await client.patch(url, json={**selection, "silent": silent})
+    assert patched.status_code == 200, patched.text
+    assert selection.items() <= patched.json().items()
+    unchanged = await client.patch(url, json={"model_override": None, "reasoning_effort": None})
+    assert selection.items() <= unchanged.json().items()
+
+    for fields, expected in [
+        ({}, selection),
+        ({"reasoning_effort": "persistent"}, {**selection, "reasoning_effort": "persistent"}),
+        (
+            {"model_override": "reset", "model_override_literal": True, "reasoning_effort": "off"},
+            {"model_override": "reset", "reasoning_effort": None},
+        ),
+        (
+            {
+                "model_override": "default",
+                "reasoning_effort": "off",
+                "reasoning_effort_literal": True,
+            },
+            {"model_override": None, "reasoning_effort": "off"},
+        ),
+        (
+            {"model_override": None, "reasoning_effort": None},
+            {"model_override": None, "reasoning_effort": None},
+        ),
+    ]:
+        fork = await client.post(f"{url}/fork", json=fields)
+        assert fork.status_code == 201, fork.text
+        row = SqlAlchemyConversationStore(db_uri).get_conversation(fork.json()["id"])
+        assert row is not None
+        assert row.model_override == expected["model_override"]
+        assert row.reasoning_effort == expected["reasoning_effort"]
+    bad = await client.post(f"{url}/fork", json={"reasoning_effort": "--unsafe"})
+    assert bad.status_code == 400, bad.text
+    assert selection.items() <= (await client.get(url)).json().items()
+
+
+@pytest.mark.parametrize("alias", ["default", "off", "reset"])
+async def test_literal_alias_and_legacy_clear(client: httpx.AsyncClient, alias: str) -> None:
+    agent = await create_test_agent(client)
+    url = f"/v1/sessions/{agent['_session_id']}"
+    selection = {"model_override": alias, "reasoning_effort": alias}
+    literal = await client.patch(
+        url,
+        json={**selection, "reasoning_effort_literal": True, "model_override_literal": True},
     )
+    assert literal.status_code == 200, literal.text
+    assert selection.items() <= (await client.get(url)).json().items()
+    reset = await client.patch(url, json=selection)
+    assert reset.status_code == 200, reset.text
+    assert reset.json()["model_override"] is None
+    assert reset.json()["reasoning_effort"] is None
+
+
+async def test_combined_override_limit_and_terminal_report(client: httpx.AsyncClient) -> None:
+    agent = await create_test_agent(client)
+    url = f"/v1/sessions/{agent['_session_id']}"
+    selection = {"model_override": "Acme/Next@2027+β", "reasoning_effort": "persistent"}
+    report = "@Provider/模型:V3+Proto"
+    saved = await client.patch(url, json={**selection, "silent": True})
+    assert saved.status_code == 200, saved.text
+    observed = await client.post(
+        f"{url}/events", json={"type": "external_model_change", "data": {"model": report}}
+    )
+    assert observed.status_code == 202, observed.text
+    oversized = await client.patch(url, json={"reasoning_effort": "思" * 470, "silent": True})
+    assert oversized.status_code == 400, oversized.text
+    assert "512" in oversized.text
+    snapshot = (await client.get(url)).json()
+    assert snapshot["llm_model"] == report
+    assert selection.items() <= snapshot.items()
 
 
 async def test_create_session_inherits_spec_reasoning_effort(
@@ -422,7 +526,7 @@ async def test_runner_path_forwards_persisted_model_override(
     # only the persisted column should reach the runner body.
     patch = await client.patch(
         f"/v1/sessions/{sid}",
-        json={"model_override": "claude-opus-4-7"},
+        json={"model_override": "Acme/Next@2027+β", "reasoning_effort": "Future:Mixed+XL"},
     )
     assert patch.status_code == 200, patch.text
 
@@ -442,7 +546,8 @@ async def test_runner_path_forwards_persisted_model_override(
         "Runner client was never POSTed to — _forward_event_to_runner "
         "did not run. Check the runner-stub wiring."
     )
-    assert captured["body"].get("model_override") == "claude-opus-4-7", (
+    assert captured["body"]["reasoning"] == {"effort": "Future:Mixed+XL"}
+    assert captured["body"].get("model_override") == "Acme/Next@2027+β", (
         f"Runner body missing model_override; got keys "
         f"{sorted(captured['body'].keys())!r}. The persisted column did "
         f"not flow into _forward_event_to_runner's runner_body."

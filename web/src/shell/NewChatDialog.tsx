@@ -92,12 +92,7 @@ import { iconForAgent } from "@/components/AgentCard";
 import claudeCodeLogo from "@/assets/claude-code-logo.svg";
 import { showToast } from "@/components/ui/toast";
 import {
-  CLAUDE_NATIVE_EFFORTS,
-  PI_NATIVE_EFFORTS,
-  EFFORT_SELECT_NONE,
   EFFORT_UNAVAILABLE_PLACEHOLDER,
-  MODEL_SELECT_DEFAULT,
-  MODEL_SELECT_SMART,
   defaultModelLabel,
   nativeEffortOptions,
   nativeModelLabel,
@@ -241,13 +236,13 @@ import {
   smartRoutingUnavailableReason,
   type SmartRoutingUnavailableCause,
 } from "@/lib/smartRoutingAvailability";
-import { CLAUDE_NATIVE_MODELS } from "@/lib/claudeNativeModels";
 import {
   isAcpHarnessAgent,
   partitionAgentsByKind,
   selectableSessionAgents,
 } from "@/lib/agentGrouping";
 import { cn } from "@/lib/utils";
+import { CLAUDE_NATIVE_MODELS } from "@/lib/claudeNativeModels";
 import { useOmnigentAnalytics } from "@/lib/analytics";
 import { isCurrentServerLocal } from "@/lib/serverOrigin";
 import {
@@ -1451,8 +1446,7 @@ export function AgentHarnessPicker({
     : modelCatalogUnavailable
       ? "Models unavailable"
       : triggerModelText;
-  const visibleEffortText =
-    triggerEffortText === "Default" || triggerEffortText === "—" ? "" : triggerEffortText;
+  const visibleEffortText = triggerEffortText === "—" ? "" : triggerEffortText;
   const triggerAccessibleDetails = triggerDetails
     .map((detail) =>
       detail.label === "Model" && modelCatalogUnavailable
@@ -3538,15 +3532,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
           (sandboxCatalogPending || sandboxCatalogError
             ? []
             : CLAUDE_NATIVE_MODELS.map((model) => ({ id: model.id, displayName: model.id }))))
-        : (availableClaudeModels ?? []).map((option) => ({
-            id: option.id,
-            model: option.model,
-            displayName: nativeModelLabel(option),
-            // Keep the catalog's default marker: the Default row names the
-            // model a bare launch truly runs, for claude exactly as codex.
-            isDefault: option.isDefault,
-            source: option.source,
-          })),
+        : (availableClaudeModels ?? []),
     [
       availableClaudeModels,
       sandboxSelected,
@@ -3568,16 +3554,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     [hostDevinModelOptions, sandboxSelected, sandboxCatalog],
   );
   const piModelOptions = useMemo(
-    () =>
-      sandboxSelected
-        ? (sandboxCatalog ?? [])
-        : (availablePiModels ?? []).map((option) => ({
-            id: option.id,
-            model: option.model,
-            displayName: nativeModelLabel(option),
-            isDefault: option.isDefault,
-            source: option.source,
-          })),
+    () => (sandboxSelected ? (sandboxCatalog ?? []) : (availablePiModels ?? [])),
     [availablePiModels, sandboxSelected, sandboxCatalog],
   );
   const capabilities = selectedNativeAgent?.capabilities ?? [];
@@ -3679,8 +3656,13 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       const thinkingLevelValue = normalizeEffortLabel(pickedEffort);
       return [
         { label: "Model", value: modelValue },
-        ...(selectedNativeHarness === "pi-native" && thinkingLevelValue
-          ? [{ label: "Thinking level", value: thinkingLevelValue }]
+        ...(thinkingLevelValue
+          ? [
+              {
+                label: selectedNativeHarness === "pi-native" ? "Thinking level" : "Effort",
+                value: thinkingLevelValue,
+              },
+            ]
           : []),
         ...sourceRows(catalog),
       ];
@@ -3689,7 +3671,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       const modelValue = visibleModelLabel(
         routingOn
           ? SMART_ROUTING_LABEL
-          : (claudeModelOptions.find((m) => m.id === pickedModel)?.displayName ??
+          : (formatStatusModelLabel(pickedModel, claudeModelOptions) ??
               defaultModelLabel(claudeModelOptions)),
       );
       // Routing owns effort per turn, so the summary shows an em-dash.
@@ -3809,6 +3791,9 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   const nativeAuto = sandboxSelected
     ? undefined
     : pickerModelOptions.find((option) => option.id.toLowerCase() === "auto");
+  const resetRow = pickerModelOptions.find(
+    (row) => row.isDefault && row !== nativeAuto && !/^(default|off|reset)$/i.test(row.id),
+  );
   const [pickerModelSearch, setPickerModelSearch] = useState("");
   const pickerModelsLoading =
     sandboxCatalogPending ||
@@ -3950,30 +3935,24 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   }, [pickerCacheKey, pickerLoading, permissionPreview]);
   const visiblePermissionRow = selectedAgent ? permissionConfigRow : cachedPermission?.row;
   useEffect(() => setPickerModelSearch(""), [selectedNativeHarness]);
-  const pickerEffortOptions = sandboxDefaultModelsEnabled
-    ? codexEffortLevelsForModel(pickerModelOptions, pickedModel).map((value) => ({
-        value,
-        label: normalizeEffortLabel(value),
-      }))
-    : supportsPermissionMode
-      ? CLAUDE_NATIVE_EFFORTS
-      : selectedNativeHarness === "devin-native"
-        ? // Devin encodes effort as a model-variant suffix, and the rung set is
-          // PER MODEL (swe-2 exposes only medium/high/max; `swe-2-low` is a
-          // different Fusion model), so derive it from the selected model's catalog
-          // entry rather than offering a fixed ladder the model can't honor.
-          codexEffortLevelsForModel(
-            devinModelOptions,
-            pickedModel || devinModelOptions.find((option) => option.isDefault)?.id,
-          ).map((value) => ({ value, label: normalizeEffortLabel(value) }))
-        : selectedNativeHarness === "pi-native"
-          ? PI_NATIVE_EFFORTS
-          : selectedNativeHarness === "codex-native"
-            ? codexEffortLevelsForModel(
-                codexModelOptions,
-                pickedModel || codexModelOptions.find((option) => option.isDefault)?.id,
-              ).map((value) => ({ value, label: normalizeEffortLabel(value) }))
-            : [];
+  const effortsForModel = (model: string) =>
+    nativeEffortOptions(
+      sandboxDefaultModelsEnabled ? null : selectedNativeHarness,
+      pickerModelOptions,
+      model,
+    ) ?? [];
+  const pickerEffortOptions = effortsForModel(pickedModel);
+  const missingModel =
+    (supportsModelPicker || supportsApprovalMode || supportsDevinMode || sandboxHasModelCatalog) &&
+    !!pickedModel &&
+    !pickerModelOptions.some((row) => row.id === pickedModel) &&
+    !fusionOption(pickerModelOptions)?.fusion?.combos.some(
+      (combo) => combo.modelUid === pickedModel,
+    );
+  const missingEffort =
+    (supportsModelPicker || supportsApprovalMode || supportsDevinMode || sandboxHasModelCatalog) &&
+    !!pickedEffort &&
+    !pickerEffortOptions.some(({ value }) => value === pickedEffort);
   const rememberPickerOptions = (harness: string, options: HarnessOptions) => {
     const previous = pickerEdits;
     setPickerEdits({
@@ -3989,14 +3968,14 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     });
     if (!harnessAccountId) writeHarnessOption(harness, options);
   };
-  const selectPickerModel = (model: string) => {
+  const selectPickerModel = (model: string | null) => {
     const selectionHarness =
       selectedNativeHarness ?? (sandboxHasModelCatalog ? previewHarness : null);
     if (!selectionHarness) return;
     // Every model-picker commit also settles the effort (routing and Fusion clear it).
     userPickedModelRef.current = true;
     userPickedEffortRef.current = true;
-    if (model === MODEL_SELECT_SMART) {
+    if (model === null) {
       setPickedModel("");
       setPickedEffort("");
       setCostControlMode("on");
@@ -4017,35 +3996,27 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       });
       return;
     }
-    const picked = model === MODEL_SELECT_DEFAULT ? "" : model;
-    // Gateway catalogs carry no default row, so Default keeps no effort.
-    const effortModel = sandboxDefaultModelsEnabled
-      ? picked
-      : picked || pickerModelOptions.find((option) => option.isDefault)?.id;
-    const effort =
-      (sandboxDefaultModelsEnabled || supportsApprovalMode || supportsDevinMode) &&
-      !codexEffortLevelsForModel(pickerModelOptions, effortModel).includes(pickedEffort)
-        ? ""
-        : pickedEffort;
-    setPickedModel(picked);
+    const effort = effortsForModel(model).some(({ value }) => value === pickedEffort)
+      ? pickedEffort
+      : "";
+    if (pickedEffort && !effort)
+      showToast("The new model doesn’t support the previous effort. Using its default.");
+    setPickedModel(model);
     setPickedEffort(effort);
     setCostControlMode(null);
-    rememberPickerOptions(selectionHarness, { model: picked, effort, routing: "off" });
+    rememberPickerOptions(selectionHarness, { model, effort, routing: "off" });
   };
   const selectPickerEffort = (effort: string) => {
     const selectionHarness =
       selectedNativeHarness ?? (sandboxHasModelCatalog ? previewHarness : null);
     if (!selectionHarness) return;
-    const picked = effort === EFFORT_SELECT_NONE ? "" : effort;
     userPickedEffortRef.current = true;
-    setPickedEffort(picked);
+    setPickedEffort(effort);
     // Record the visible routing "off" so the remembered-routing restore can't
     // turn it back on (and drop this effort) once the project pin is released.
     rememberPickerOptions(
       selectionHarness,
-      smartRoutingEligible && costControlMode !== "on"
-        ? { effort: picked, routing: "off" }
-        : { effort: picked },
+      smartRoutingEligible && costControlMode !== "on" ? { effort, routing: "off" } : { effort },
     );
   };
   const handleSetPickedHarness = useCallback(
@@ -4104,7 +4075,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
               {smartRoutingEligible && (
                 <DropdownMenuCheckboxItem
                   checked={routingOn}
-                  onCheckedChange={() => selectPickerModel(MODEL_SELECT_SMART)}
+                  onCheckedChange={() => selectPickerModel(null)}
                   onSelect={(event) => event.preventDefault()}
                   data-testid="new-chat-landing-agent-model-smart-routing"
                 >
@@ -4147,14 +4118,14 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
             // Default can't launch once the provider rules the harness out.
             ...((sandboxDefaultModelsEnabled && !sandboxSelectedUnsupported) ||
             (!sandboxInferenceConfigured &&
-              pickerModelOptions.length > 0 &&
-              (nativeAuto?.isDefault || !pickerModelOptions.some((option) => option.isDefault)))
+              !resetRow &&
+              (pickerModelOptions.length > 0 || pickedModel))
               ? [
                   {
-                    key: "__default__",
+                    key: "",
                     label: "Default",
                     checked: !routingOn && pickedModel === "",
-                    onSelect: () => selectPickerModel(MODEL_SELECT_DEFAULT),
+                    onSelect: () => selectPickerModel(""),
                     testId: "new-chat-landing-agent-model-default",
                   },
                 ]
@@ -4164,49 +4135,64 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
               label: visibleModelLabel(nativeModelLabel(option)),
               checked:
                 !routingOn &&
-                (option.fusion !== undefined
-                  ? isFusionModelUid(pickedModel) ||
-                    (pickedModel === "" && option.isDefault === true)
-                  : pickedModel === option.id ||
-                    (pickedModel === "" && option.isDefault === true && option !== nativeAuto)),
-              // The Fusion row always opens its Lead/Sidekick selectors,
-              // even when Fusion is the catalog default (routing it
-              // through MODEL_SELECT_DEFAULT would hide them).
-              onSelect: option.fusion
-                ? () => selectFusionModel(option.fusion!.default)
-                : () =>
-                    selectPickerModel(
-                      option.isDefault && option !== nativeAuto ? MODEL_SELECT_DEFAULT : option.id,
-                    ),
-              testId: `new-chat-landing-agent-model-${option.id}`,
+                ((option === resetRow && !pickedModel) ||
+                  (option.fusion !== undefined
+                    ? isFusionModelUid(pickedModel)
+                    : pickedModel === option.id)),
+              onSelect: () =>
+                selectPickerModel(option === resetRow && !option.fusion ? "" : option.id),
+              testId: `new-chat-landing-agent-model-${option.id === "default" ? "literal-default" : option.id}`,
+              data: { "data-model-id": option.id },
               title: nativeModelTooltip(option),
               className: "whitespace-normal break-words [&>span:last-child]:min-w-0",
             })),
+            ...(missingModel
+              ? [
+                  {
+                    key: pickedModel,
+                    label: `${pickedModel} (unavailable)`,
+                    checked: !routingOn,
+                    disabled: true,
+                    data: { "data-model-id": pickedModel },
+                  },
+                ]
+              : []),
           ],
         }
       : undefined;
   const effortSection: ComposerConfigSection | undefined =
-    pickerEffortOptions.length > 0
+    pickerEffortOptions.length > 0 || missingEffort
       ? {
           testId: "new-chat-landing-agent-efforts",
           header: selectedNativeHarness === "pi-native" ? "Thinking level" : "Effort",
           choices: [
             {
-              key: "__default__",
+              key: "",
               label: "Default",
               checked: !routingOn && pickedEffort === "",
               disabled: routingOn,
-              onSelect: () => selectPickerEffort(EFFORT_SELECT_NONE),
+              onSelect: () => selectPickerEffort(""),
               testId: "new-chat-landing-agent-effort-default",
             },
             ...pickerEffortOptions.map((option) => ({
-              key: option.value,
+              key: `effort:${option.value}`,
               label: option.label,
               checked: !routingOn && pickedEffort === option.value,
               disabled: routingOn,
               onSelect: () => selectPickerEffort(option.value),
-              testId: `new-chat-landing-agent-effort-${option.value}`,
+              testId: `new-chat-landing-agent-effort-${option.value === "default" ? "literal-default" : option.value}`,
+              data: { "data-effort-level": option.value },
             })),
+            ...(missingEffort
+              ? [
+                  {
+                    key: `effort:${pickedEffort}`,
+                    label: `${pickedEffort} (unavailable)`,
+                    checked: !routingOn,
+                    disabled: true,
+                  },
+                ]
+              : []),
           ],
         }
       : undefined;
@@ -4420,7 +4406,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
             ...modelSection,
             choices: modelSection.choices.filter(
               (choice) =>
-                choice.key === "__default__" ||
+                choice.key === "" ||
                 pickerModelSearch
                   .toLowerCase()
                   .trim()
@@ -4477,11 +4463,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
             ? nativeModelLabel(model)
             : defaultModelLabel(catalog),
       );
-      const efforts = native.iconKind === "pi" ? PI_NATIVE_EFFORTS : CLAUDE_NATIVE_EFFORTS;
-      const effort =
-        native.iconKind === "codex"
-          ? normalizeEffortLabel(saved.effort ?? "")
-          : efforts.find((option) => option.value === saved.effort)?.label;
+      const effort = normalizeEffortLabel(saved.effort ?? "");
       return [agent.id, [compactModelTriggerLabel(label), effort].filter(Boolean).join(" ")];
     }),
   );
@@ -4515,8 +4497,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       : prefillConfig === undefined && cachedPickerOptions?.agent.id === effectiveAgentId
         ? cachedPickerOptions.model
         : null) ?? globalDefaultModel;
-  // Validate against the selected harness's current catalog. A retired
-  // configured model uses the harness default, not another remembered pin.
+  // Validate project effort against the intended model for this harness.
   const projectModelVocab =
     selectedNativeHarness === "pi-native"
       ? piModelOptions
@@ -4568,126 +4549,36 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     // this holds on every run of this effect — including the re-run when the
     // model catalog resolves, which lands after the routing seed below.
     const storedRoutingOn = stored.routing === "on";
-    // The project's configured default model (validated against the current
-    // vocab) outranks both the remembered pick and remembered routing while
-    // the composer sits on the project's configured agent — unless the user
-    // already committed an explicit pick this visit, which always wins.
-    const modelSeed = (options: readonly { id: string }[]) => {
+    // Validate configured defaults independently of an explicit picker edit.
+    const modelSeed = () => {
       if (userPickedModelRef.current) return null;
-      const configured = availableDefaultModel(projectDefaultModel, options);
+      const configured = availableDefaultModel(projectDefaultModel, pickerModelOptions);
       if (configured !== undefined || !nativeAuto || storedRoutingOn) return configured;
       // Only a fresh chat without a remembered choice can inherit native Auto.
       // An empty model is an explicit request for the harness default.
       if (restoredModelRef.current !== undefined) {
-        return availableDefaultModel(restoredModelRef.current, options);
+        return restoredModelRef.current;
       }
       return stored.model === undefined ? nativeAuto.id : null;
     };
-    // Project effort outranks the remembered effort when the seeded model's ladder offers it.
-    const projectEffortSeed = (
-      modelOptions: readonly NativeModelOption[],
-      model: string,
-    ): string | null =>
+    if (projectDefaultModel != null && !userPickedModelRef.current) _setCostControlMode(null);
+    const rememberedModel = storedRoutingOn ? "" : (stored.model ?? "");
+    const model = modelSeed() ?? rememberedModel;
+    setPickedModel(model);
+    const levels = effortsForModel(model);
+    const projectEffort =
       !userPickedEffortRef.current &&
       projectDefaultEffort != null &&
-      (nativeEffortOptions(selectedNativeHarness, modelOptions, model) ?? []).some(
-        (option) => option.value === projectDefaultEffort,
-      )
+      levels.some(({ value }) => value === projectDefaultEffort)
         ? projectDefaultEffort
         : null;
-    // A seeded project effort is an explicit pin like the project model, so it
-    // turns off a routing "on" restored from a parked draft.
-    const seedEffort = (projectEffort: string | null, fallback: string) => {
-      if (projectEffort != null) _setCostControlMode((mode) => (mode === "on" ? null : mode));
-      setPickedEffort(projectEffort ?? fallback);
-    };
-    if (projectDefaultModel != null && !userPickedModelRef.current) _setCostControlMode(null);
-    if (supportsDevinMode) {
-      const fusion = fusionOption(devinModelOptions)?.fusion;
-      const model =
-        modelSeed(devinModelOptions) ??
-        (stored.model &&
-        (devinModelOptions.some((option) => option.id === stored.model) ||
-          fusion?.combos.some((combo) => combo.modelUid === stored.model))
-          ? stored.model
-          : "");
-      setPickedModel(model);
-      const levels = codexEffortLevelsForModel(
-        devinModelOptions,
-        model || devinModelOptions.find((option) => option.isDefault)?.id,
-      );
-      setPickedEffort(stored.effort && levels.includes(stored.effort) ? stored.effort : "");
-    }
-    if (cliHarness) {
-      const options = cliCatalog ?? [];
-      setPickedModel(modelSeed(options) ?? availableDefaultModel(stored.model, options) ?? "");
-      setPickedEffort("");
-    }
-    if (selectedNativeHarness === "pi-native") {
-      setPickedModel(
-        modelSeed(piModelOptions) ??
-          (stored.model != null && piModelOptions.some((model) => model.id === stored.model)
-            ? stored.model
-            : ""),
-      );
-      seedEffort(
-        projectEffortSeed(piModelOptions, ""),
-        stored.effort != null && PI_NATIVE_EFFORTS.some((e) => e.value === stored.effort)
-          ? stored.effort
-          : "",
-      );
-    }
-    if (supportsPermissionMode) {
-      // The model + effort picker remembers its own last pick (same per-harness
-      // snapshot the mode knob uses), validated against the current vocab. With
-      // nothing stored (or a retired id) it resolves to "" — unselected, so the
-      // create omits the override and Claude Code uses its own configured model.
-      setPickedModel(
-        modelSeed(claudeModelOptions) ??
-          (!storedRoutingOn &&
-          stored.model != null &&
-          claudeModelOptions.some((m) => m.id === stored.model)
-            ? stored.model
-            : ""),
-      );
-      seedEffort(
-        projectEffortSeed(claudeModelOptions, ""),
-        !storedRoutingOn &&
-          stored.effort != null &&
-          CLAUDE_NATIVE_EFFORTS.some((e) => e.value === stored.effort)
-          ? stored.effort
-          : "",
-      );
-    } else if (supportsApprovalMode) {
-      // A remembered routing "on" outranks a remembered concrete model, and
-      // also drops any model/effort left in the shared state (e.g. seeded for
-      // Claude Code before the harness switch).
-      const seededCodexModel =
-        (selectedNativeHarness === "codex-native" ? modelSeed(codexModelOptions) : null) ??
-        (!storedRoutingOn &&
-        selectedNativeHarness === "codex-native" &&
-        stored.model != null &&
-        codexModelOptions.some((m) => m.id === stored.model)
-          ? stored.model
-          : "");
-      setPickedModel(seededCodexModel);
-      // Restore the remembered Codex effort only while the seeded model's
-      // ladder (the catalog default's when no model is pinned) still offers
-      // it — anything else resolves to "" so a level another harness left in
-      // the shared state never rides a Codex create.
-      seedEffort(
-        projectEffortSeed(codexModelOptions, seededCodexModel),
-        !storedRoutingOn &&
-          selectedNativeHarness === "codex-native" &&
-          stored.effort != null &&
-          codexEffortLevelsForModel(
-            codexModelOptions,
-            seededCodexModel || (codexModelOptions.find((m) => m.isDefault)?.id ?? null),
-          ).includes(stored.effort)
-          ? stored.effort
-          : "",
-      );
-    }
+    if (projectEffort != null) _setCostControlMode((mode) => (mode === "on" ? null : mode));
+    const rememberedEffort =
+      !storedRoutingOn &&
+      (model === rememberedModel || levels.some(({ value }) => value === stored.effort))
+        ? stored.effort
+        : null;
+    setPickedEffort(projectEffort ?? rememberedEffort ?? "");
     // Reseed on harness, host-catalog, and async project model/effort changes;
     // capability flags derive from the harness.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -5430,7 +5321,14 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
             : null;
   const pickerSelectionError = pickerLoading
     ? null
-    : (accountSelectionError ?? permissionSelectionError ?? modelSelectionError);
+    : (accountSelectionError ??
+      permissionSelectionError ??
+      modelSelectionError ??
+      (!routingOn && missingModel
+        ? "The selected model is no longer available. Choose a model to continue."
+        : !routingOn && missingEffort
+          ? "The selected effort is unavailable. Choose a supported level or Default."
+          : null));
   useEffect(() => {
     if (!pickerLoading && pickerSelectionError === null && pickerEdits?.pendingValidation) {
       setPickerEdits({ ...pickerEdits, pendingValidation: false });
@@ -5851,11 +5749,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       const normalizedReasoningEffort =
         !smartRoutingHarnessSelected &&
         !routingOwnsModel &&
-        (sandboxDefaultModelsEnabled ||
-          supportsPermissionMode ||
-          selectedNativeHarness === "pi-native" ||
-          nativeAgent?.harness === "codex-native" ||
-          nativeAgent?.harness === "devin-native") &&
+        pickerEffortOptions.some(({ value }) => value === pickedEffort) &&
         pickedEffort
           ? pickedEffort
           : null;
@@ -6160,6 +6054,17 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
               });
             }
             const error = await describeCreateError(response);
+            if ([400, 422].includes(response.status)) {
+              if (/reasoning_effort|unsupported effort|effort .*not supported/i.test(error))
+                return {
+                  error:
+                    "Couldn’t start the chat. Choose a supported reasoning level for this model.",
+                };
+              if (/model_override|unsupported model|model .*not supported/i.test(error))
+                return {
+                  error: "Couldn’t start the chat. Choose a model available to this account.",
+                };
+            }
             if (harnessAccountId && response.status === 404) void accounts.refetch();
             return {
               error:
@@ -6230,10 +6135,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
           harness: selectedNativeHarness,
           supportsModelPicker: supportsModelPicker || supportsApprovalMode || supportsDevinMode,
           supportsEffortPicker:
-            supportsPermissionMode ||
-            supportsApprovalMode ||
-            supportsDevinMode ||
-            selectedNativeHarness === "pi-native",
+            pickerEffortOptions.length > 0 || supportsApprovalMode || supportsDevinMode,
           mode: supportsPermissionMode && permissionMode === null ? undefined : selectedMode?.value,
           pickedModel,
           pickedEffort,

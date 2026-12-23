@@ -521,7 +521,7 @@ async def test_create_rejects_invalid_reasoning_effort(
     _make_user(db_uri)
     resp = await auth_client.post(
         "/v1/scheduled-tasks",
-        json=_create_body(reasoning_effort="extreme"),
+        json=_create_body(reasoning_effort="--extreme"),
         headers=_headers(),
     )
     assert resp.status_code == 400, resp.text
@@ -1105,10 +1105,32 @@ async def test_update_rejects_invalid_reasoning_effort(
 
     bad = await auth_client.patch(
         f"/v1/scheduled-tasks/{created['id']}",
-        json={"reasoning_effort": "extreme"},
+        json={"reasoning_effort": "extreme\n"},
         headers=_headers(),
     )
     assert bad.status_code == 400, bad.text
+
+
+async def test_scheduled_selection_respects_column_limits(
+    auth_client: httpx.AsyncClient, db_uri: str
+) -> None:
+    _make_user(db_uri)
+    created = await auth_client.post(
+        "/v1/scheduled-tasks",
+        json=_create_body(reasoning_effort="extreme"),
+        headers=_headers(),
+    )
+    assert created.status_code == 200, created.text
+    assert created.json()["reasoning_effort"] == "extreme"
+    path = f"/v1/scheduled-tasks/{created.json()['id']}"
+    selection = {"model_override": "M" * 128, "reasoning_effort": "β" * 32}
+    updated = await auth_client.patch(path, json=selection, headers=_headers())
+    assert updated.status_code == 200, updated.text
+    for field, value in selection.items():
+        bad = await auth_client.patch(path, json={field: value + "x"}, headers=_headers())
+        assert bad.status_code == 422, bad.text
+    stored = await auth_client.get(path, headers=_headers())
+    assert selection.items() <= stored.json().items()
 
 
 @pytest.mark.parametrize("claimed", [False, True])

@@ -1,10 +1,10 @@
+# Modified for Triune.
 """Model-override validation helpers shared across runner/server paths.
 
 A per-session model override crosses a spawn boundary: the persisted
 value reaches the native CLIs as a ``--model`` argv element at terminal
 launch and the SDK harnesses as a ``HARNESS_<H>_MODEL`` env var. The
-helpers here keep that string data-only — a conservative model-id
-charset rejects anything shell- or flag-shaped before it is persisted.
+helpers here reject shell- or flag-shaped values before persistence.
 """
 
 from __future__ import annotations
@@ -14,16 +14,9 @@ import re
 from omnigent.harness_aliases import canonicalize_harness, is_native_harness
 from omnigent.harness_availability import CODEX_CANONICAL_HARNESSES
 from omnigent.harness_plugins import model_env_keys
+from omnigent.util.reasoning_effort import MAX_SELECTION_ID_LENGTH, validate_selection_id
 
-# Generous-but-safe upper bound; real ids ("databricks-claude-opus-4-8",
-# "us.anthropic.claude-sonnet-4-6") stay well under it.
-MODEL_OVERRIDE_MAX_LEN = 256
-
-# First char alphanumeric so the value can never read as a CLI flag
-# (``--model --evil``); the tail covers real id shapes: dots
-# ("gpt-5.4-mini"), slashes ("openai/gpt-4o"), colons ("vendor:tag"),
-# and bracket suffixes ("claude-opus-4-8[1m]").
-_MODEL_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]*$")
+MODEL_OVERRIDE_MAX_LEN = MAX_SELECTION_ID_LENGTH
 
 # SDK harnesses whose model override lands in the spawn env — must stay
 # in sync with ``_HARNESS_MODEL_ENV_KEY`` in ``omnigent/runner/app.py``.
@@ -44,26 +37,9 @@ _SDK_MODEL_OVERRIDE_HARNESSES: frozenset[str] = frozenset(
 _SDK_MODEL_OVERRIDE_HARNESSES = frozenset(model_env_keys())
 
 
-def validate_model_override(value: str) -> str:
-    """
-    Validate a caller-supplied model override and return it stripped.
-
-    :param value: Raw model id, e.g. ``"databricks-claude-sonnet-4-6"``.
-    :returns: The stripped model id.
-    :raises ValueError: If the value is empty, too long, or contains
-        characters outside the conservative model-id charset.
-    """
-    stripped = value.strip()
-    if not stripped:
-        raise ValueError("model must be a non-empty string")
-    if len(stripped) > MODEL_OVERRIDE_MAX_LEN:
-        raise ValueError(f"model exceeds {MODEL_OVERRIDE_MAX_LEN} characters")
-    if not _MODEL_ID_RE.fullmatch(stripped):
-        raise ValueError(
-            "model must start with a letter or digit and contain only "
-            "letters, digits, and the characters . _ : / [ ] -"
-        )
-    return stripped
+def validate_model_override(value: object) -> str:
+    """Validate an explicit model ID, preserving its exact provider spelling."""
+    return validate_selection_id(value, "model")
 
 
 # Single-vendor harnesses only run their own vendor's models; multi-model

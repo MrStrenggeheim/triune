@@ -28,7 +28,7 @@ export const BUILTIN_SLASH_COMMANDS: Record<string, string> = {
   "/compact": "Compact conversation context to free up space",
   "/clear": "Clear the context and continue in a new chat on the same machine",
   "/context": "Show context window usage for this session",
-  "/effort": "Set reasoning effort: /effort low | medium | high | default",
+  "/effort": "Set reasoning effort: /effort <level> | default",
   "/model": "Switch the model for this session: /model <name>",
   "/mcp": "Show MCP servers enabled for this session",
   "/new": "Start a blank session in the same project",

@@ -28,6 +28,7 @@ import json
 import logging
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
+from types import EllipsisType
 from typing import Any, Literal
 
 import httpx
@@ -35,6 +36,7 @@ from pydantic import TypeAdapter
 
 from omnigent.harness_availability import harness_launch_availability
 from omnigent.server.schemas import ServerStreamEvent
+from omnigent.util.reasoning_effort import EFFORT_CLEAR_VALUES
 
 from ._agent_catalog import AgentCatalogEntry, RegisteredAgent, RegisteredAgentCatalog
 from ._child_status import child_summary_busy
@@ -64,6 +66,17 @@ _log = logging.getLogger("omnigent_client.sessions")
 # kept as a module-level constant so :meth:`SessionsNamespace.interrupt`
 # matches a single named symbol rather than an inline string.
 _INTERRUPT_TYPE: str = "interrupt"
+
+
+def _selection_update(
+    field_name: Literal["model_override", "reasoning_effort"], value: str | None
+) -> dict[str, object]:
+    """PATCH and fork reserve clear aliases unless explicitly marked literal."""
+    if value is None:
+        return {field_name: "default"}
+    if value.lower() in EFFORT_CLEAR_VALUES:
+        return {field_name: value, f"{field_name}_literal": True}
+    return {field_name: value}
 
 
 @dataclass(frozen=True)
@@ -389,6 +402,7 @@ class SessionsNamespace:
         filename: str = "agent.tar.gz",
         title: str | None = None,
         labels: dict[str, str] | None = None,
+        model_override: str | None = None,
         reasoning_effort: str | None = None,
         workspace: str | None = None,
         host_type: str = "external",
@@ -410,6 +424,7 @@ class SessionsNamespace:
             e.g. ``"debugging auth flow"``.
         :param labels: Initial guardrails labels to set. ``None``
             starts with no labels.
+        :param model_override: Literal model ID, or ``None`` for the agent default.
         :param reasoning_effort: Optional per-session reasoning
             effort, e.g. ``"high"``. ``None`` uses the agent default.
         :param workspace: Optional starting workspace. For an external
@@ -433,6 +448,8 @@ class SessionsNamespace:
             metadata["title"] = title
         if labels is not None:
             metadata["labels"] = labels
+        if model_override is not None:
+            metadata["model_override"] = model_override
         if reasoning_effort is not None:
             metadata["reasoning_effort"] = reasoning_effort
         if workspace is not None:
@@ -457,6 +474,7 @@ class SessionsNamespace:
         *,
         title: str | None = None,
         labels: dict[str, str] | None = None,
+        model_override: str | None = None,
         reasoning_effort: str | None = None,
         workspace: str | None = None,
         host_id: str | None = None,
@@ -476,6 +494,7 @@ class SessionsNamespace:
             e.g. ``"debugging auth flow"``.
         :param labels: Initial guardrails labels to set. ``None``
             starts with no labels.
+        :param model_override: Literal model ID, or ``None`` for the agent default.
         :param reasoning_effort: Optional per-session reasoning
             effort, e.g. ``"high"``. ``None`` uses the agent default.
         :param workspace: Optional absolute starting cwd to record on
@@ -487,6 +506,8 @@ class SessionsNamespace:
             or a host-targeted create times out before its outcome is known.
         """
         body: dict[str, Any] = {"agent_id": agent_id}
+        if model_override is not None:
+            body["model_override"] = model_override
         if title is not None:
             body["title"] = title
         if labels is not None:
@@ -823,15 +844,14 @@ class SessionsNamespace:
 
         :param session_id: Session/conversation identifier,
             e.g. ``"conv_abc123"``.
-        :param reasoning_effort: New effort, e.g. ``"high"``, or
+        :param reasoning_effort: Literal effort ID, e.g. ``"high"``, or
             ``None`` to clear to the agent default.
         :returns: The updated :class:`Session` snapshot.
         :raises OmnigentError: On non-2xx status.
         """
-        wire_effort = reasoning_effort if reasoning_effort is not None else "default"
         resp = await self._http.patch(
             f"{self._base}/v1/sessions/{session_id}",
-            json={"reasoning_effort": wire_effort},
+            json=_selection_update("reasoning_effort", reasoning_effort),
         )
         raise_for_status(resp.status_code, response_body(resp))
         return Session.from_dict(
@@ -855,7 +875,7 @@ class SessionsNamespace:
 
         :param session_id: Session/conversation identifier,
             e.g. ``"conv_abc123"``.
-        :param model_override: New model identifier, e.g.
+        :param model_override: Literal model identifier, e.g.
             ``"claude-opus-4-7"``, or ``None`` to clear to the
             agent default.
         :param silent: When ``True``, persist without triggering the
@@ -870,8 +890,7 @@ class SessionsNamespace:
         :raises OmnigentError: On non-2xx status (400 on invalid
             input, 404 when the session does not exist).
         """
-        wire_model = model_override if model_override is not None else "default"
-        body: dict[str, object] = {"model_override": wire_model}
+        body = _selection_update("model_override", model_override)
         if silent:
             body["silent"] = True
         resp = await self._http.patch(
@@ -1208,6 +1227,8 @@ class SessionsNamespace:
         *,
         title: str | None = None,
         up_to_response_id: str | None = None,
+        model_override: str | EllipsisType | None = ...,
+        reasoning_effort: str | EllipsisType | None = ...,
     ) -> dict[str, Any]:
         """
         Fork an existing session into a new session.
@@ -1224,6 +1245,10 @@ class SessionsNamespace:
             ``"resp_abc123"``. When set, the fork copies history only
             up to and including that response; ``None`` copies the
             full history.
+        :param model_override: Omit to inherit, pass a literal ID to select,
+            or pass ``None`` to reset to the agent default.
+        :param reasoning_effort: Omit to inherit, pass a literal ID to select,
+            or pass ``None`` to reset to the agent default.
         :returns: Raw response dict matching the ``SessionResponse``
             shape: ``id``, ``agent_id``, ``status``, ``created_at``,
             ``title``, ``labels``, ``reasoning_effort``, and
@@ -1237,6 +1262,10 @@ class SessionsNamespace:
             body["title"] = title
         if up_to_response_id is not None:
             body["up_to_response_id"] = up_to_response_id
+        if not isinstance(model_override, EllipsisType):
+            body.update(_selection_update("model_override", model_override))
+        if not isinstance(reasoning_effort, EllipsisType):
+            body.update(_selection_update("reasoning_effort", reasoning_effort))
         resp = await self._http.post(
             f"{self._base}/v1/sessions/{source_session_id}/fork",
             json=body,

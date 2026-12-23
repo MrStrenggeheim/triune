@@ -145,6 +145,7 @@ from omnigent.server.routes._auth_helpers import (
 from omnigent.server.routes._host_worktree import CreatedWorktree
 from omnigent.server.routes._session_create_validation import (
     validate_existing_host_workspace,
+    validate_session_model_metadata,
 )
 
 # Shared constants, state, and small dataclasses live in the _sessions.common
@@ -342,10 +343,7 @@ from omnigent.util.cost_plan import (
     COST_CONTROL_LABEL_NAMESPACE,
     reserved_cost_control_keys,
 )
-from omnigent.util.reasoning_effort import (
-    EFFORT_VALUES,
-    validate_effort,
-)
+from omnigent.util.reasoning_effort import validate_effort_id
 from omnigent.util.session_lifecycle import (
     labels_with_closed_status,
     title_without_closed_marker,
@@ -2475,6 +2473,8 @@ async def _persist_external_model_change(
             code=ErrorCode.INVALID_INPUT,
         )
     model = concrete_reported_model(raw_model)
+    if model is not None:
+        validate_session_model_metadata(model_override=raw_model, reasoning_effort=None)
     if model is not None and conv.inference_snapshot is not None:
         from omnigent.inference_config import binding_for_harness
 
@@ -2659,9 +2659,9 @@ def _validate_external_reasoning_effort(body: SessionEventInput) -> str | None:
     Validate a terminal-observed reasoning-effort payload.
 
     :param body: External effort-change event body. ``data.reasoning_effort``
-        must be present and either ``None`` or a supported effort string, e.g.
+        must be present and either ``None`` or a literal effort ID, e.g.
         ``"medium"``.
-    :returns: Normalized effort string, or ``None`` when the terminal cleared
+    :returns: Exact effort string, or ``None`` when the terminal cleared
         to its default effort.
     :raises OmnigentError: If the payload is missing or unsupported.
     """
@@ -2673,15 +2673,8 @@ def _validate_external_reasoning_effort(body: SessionEventInput) -> str | None:
     raw_effort = body.data["reasoning_effort"]
     if raw_effort is None:
         return None
-    if not isinstance(raw_effort, str) or not raw_effort.strip():
-        raise OmnigentError(
-            "external_reasoning_effort_change requires data.reasoning_effort "
-            "to be a non-empty string or null",
-            code=ErrorCode.INVALID_INPUT,
-        )
-    effort = raw_effort.strip()
     try:
-        return validate_effort(effort, "session metadata", EFFORT_VALUES)
+        return validate_effort_id(raw_effort)
     except ValueError as exc:
         raise OmnigentError(
             f"invalid reasoning_effort: {exc}",
@@ -8222,6 +8215,8 @@ async def _dispatch_skill_slash_command_to_runner(
     )
     if effective_runner_override is not None:
         runner_body["model_override"] = effective_runner_override
+    if conv.reasoning_effort is not None:
+        runner_body["reasoning"] = {"effort": conv.reasoning_effort}
     # Per-session brain-harness override — create-time only, so no
     # per-event value exists; the persisted column is the source. The
     # "auto" sentinel is resolved to a concrete harness at first-message
@@ -10314,15 +10309,14 @@ def _parse_session_create_metadata(metadata: str) -> SessionCreateMetadata:
     """
     try:
         parsed = SessionCreateMetadata.model_validate_json(metadata)
-        reasoning_effort = validate_effort(
-            parsed.reasoning_effort,
-            "session metadata",
-            EFFORT_VALUES,
+        validate_session_model_metadata(
+            model_override=parsed.model_override,
+            reasoning_effort=parsed.reasoning_effort,
         )
         # Bounds-check the native-terminal args; raises ValueError
         # (wrapped below) on a malformed or oversized list.
         _validate_terminal_launch_args(parsed.terminal_launch_args)
-        return parsed.model_copy(update={"reasoning_effort": reasoning_effort})
+        return parsed
     except (ValidationError, ValueError) as exc:
         raise OmnigentError(
             f"invalid session metadata: {exc}",

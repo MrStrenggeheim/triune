@@ -1,4 +1,5 @@
-"""Unit tests for deprecated reasoning-effort alias handling.
+# Modified for Triune.
+"""Unit tests for reasoning-effort identifiers and provider aliases.
 
 The ChatGPT desktop app writes ``model_reasoning_effort = "ultra"`` into
 ``~/.codex/config.toml``; the codex CLI forwards it as the retired ``max``
@@ -24,11 +25,31 @@ from omnigent.util.reasoning_effort import (
     ModelEffortCaps,
     clamp_effort_for_model,
     effort_for_model_switch,
+    format_supported,
     model_effort_caps,
     nearest_pi_thinking_level,
     to_pi_thinking_level,
     validate_effort,
+    validate_effort_id,
 )
+
+
+@pytest.mark.parametrize("value", ["persistent", "off", "Think+Deep:β@2", "思" * 300])
+def test_effort_id_preserves_native_spelling(value: str) -> None:
+    assert validate_effort_id(value) == value
+    assert validate_effort(value, "plugin", {value}) == value
+    assert format_supported({value}) == value
+    assert to_pi_thinking_level(value) == value
+    assert nearest_pi_thinking_level(value, iter(["low", value])) == value
+
+
+@pytest.mark.parametrize(
+    "value",
+    [None, 42, False, [], {}, "", " ", " padded", "x\r", "x\x00", "--x", "x;y", 'x"', "a" * 513],
+)
+def test_effort_id_rejects_malformed_input(value: object) -> None:
+    with pytest.raises(ValueError, match="effort"):
+        validate_effort_id(value)
 
 
 def test_ultra_coerces_to_xhigh_for_codex() -> None:

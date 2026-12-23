@@ -75,9 +75,6 @@ from omnigent.runner.subagent_routing import AUTO_HARNESS_LABEL_KEY
         # An empty pass-through list behaves like None — contributes
         # nothing, but the model default still applies.
         (None, "claude-opus-4-7", [], ("--model", "claude-opus-4-7")),
-        # An unrecognised effort is dropped (not a Claude effort), so it
-        # never reaches the CLI as a bogus ``--effort`` value.
-        ("bogus-effort", None, None, ()),
         # Older clients put the prompt first; fresh launches still accept it
         # ahead of variadic flag values and the model default.
         (
@@ -97,7 +94,6 @@ from omnigent.runner.subagent_routing import AUTO_HARNESS_LABEL_KEY
         "full-ordering",
         "all-none",
         "empty-passthrough-still-adds-model",
-        "unknown-effort-dropped",
         "leading-prompt-stays-first",
     ],
 )
@@ -127,6 +123,24 @@ def test_build_claude_native_base_args(
         )
         == expected
     )
+
+
+def test_claude_launch_requires_exact_model_effort_or_cli_fallback() -> None:
+    def build(effort: str, levels: frozenset[str] | None = None) -> tuple[str, ...]:
+        return _build_claude_native_base_args(
+            reasoning_effort=effort,
+            supported_efforts=levels,
+            model_override=None,
+            terminal_launch_args=None,
+        )
+
+    with pytest.raises(ValueError, match=r"persistent.*not supported"):
+        build("persistent")
+    with pytest.raises(ValueError, match=r"high.*not supported"):
+        build("high", frozenset({"Mode+β@2"}))
+    assert build("Mode+β@2", frozenset({"Mode+β@2"})) == ("--effort", "Mode+β@2")
+    with pytest.raises(ValueError):
+        build("bad\n/model evil", frozenset({"bad\n/model evil"}))
 
 
 @pytest.mark.parametrize(

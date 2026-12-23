@@ -157,6 +157,10 @@ and steers messages while the agent is busy.
 - `effort-picker`: reasoning effort for harnesses that support it (Codex, Claude,
   Pi, Devin). States: available, unavailable placeholder, max/ultra levels, refused
   change (the pill keeps the applied level).
+  Both composers keep the model and effort order supplied by the harness, including new names such as `persistent`.
+  A model with an empty list offers no reasoning levels.
+  Use the picker to select a literal `default`, `off` or `reset` ID.
+  Use `/effort default` or, where supported, `/model default` to clear the override.
 - `project-session-defaults`: Project settings store a default agent and, for
   Claude Code, Codex, and Pi, a default model and reasoning effort; the
   new-session composer opened in that project (`/?project=<name>`) starts with
@@ -612,6 +616,13 @@ Tests under `tests/browser_ui/` stub every backend call and need no instance:
   `tests/e2e_ui/start_session/test_codex_catalog_availability.py::test_codex_prelaunch_label_reflects_catalog_availability`
   (desktop and mobile; populated catalogs without a default, empty catalogs, and probe failures),
   `tests/e2e_ui/start_session/test_composer_transition.py::test_selected_model_survives_delayed_create`
+- **`model-picker`, `effort-picker`, both composers:** run `tests/browser_ui/chat/test_native_start_picker.py::test_native_picker_preserves_catalog_and_rejects_unapplied_effort` against the matching built SPA.
+  Choose a model with a provider-qualified ID, select `persistent`, and reopen the menu.
+  Verify that a refused effort change leaves the applied choice checked and suggests a supported level.
+  Run `tests/browser_ui/chat/test_native_start_picker.py::test_codex_picker_switches_incompatible_effort_atomically` for Codex switches.
+  The model and staged effort travel together.
+  Selecting only a model that cannot use the prior effort restores the new model’s default in that same request.
+  If a saved choice disappears from a new chat’s catalog, choose an available replacement before sending.
 - **`effort-picker`, new-session composer:**
   `tests/e2e_ui/start_session/test_codex_effort_prelaunch.py::test_new_codex_session_gear_offers_reasoning_effort`
 - **`project-session-defaults`:**

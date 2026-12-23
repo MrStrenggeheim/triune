@@ -42,6 +42,34 @@ def test_codex_selects_exact_turn_not_latest_configuration(tmp_path):
     assert claude_execution({"configured_model": "parent-model"}) is None
 
 
+def test_native_observations_keep_complete_ids_within_the_entity_limit(tmp_path):
+    from omnigent.entities.conversation import ExecutionObservation
+    from omnigent.util.reasoning_effort import MAX_SELECTION_ID_LENGTH
+
+    model = "Model+β".ljust(MAX_SELECTION_ID_LENGTH, "M")
+    effort = "Mode@2".ljust(MAX_SELECTION_ID_LENGTH, "E")
+    path = tmp_path / "rollout.jsonl"
+    payload = {
+        "turn_id": "turn",
+        "model": model,
+        "collaboration_mode": {"settings": {"reasoning_effort": effort}},
+    }
+
+    def observe():
+        path.write_text(json.dumps({"type": "turn_context", "payload": payload}))
+        return codex_turn_execution(path, "turn")
+
+    assert ExecutionObservation.model_validate(claude_execution(payload)).model == model
+    observed = ExecutionObservation.model_validate(observe())
+    assert observed.model == model
+    assert observed.effort == effort
+    payload["collaboration_mode"]["settings"]["reasoning_effort"] = effort + "x"
+    assert "effort" not in observe()
+    payload["model"] = model + "x"
+    assert observe() is None
+    assert claude_execution(payload) is None
+
+
 def test_codex_bounded_tail_does_not_guess_missing_history(tmp_path, monkeypatch):
     from omnigent.native import execution_observation as module
 

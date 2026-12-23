@@ -937,6 +937,38 @@ describe("runner binding", () => {
     expect(session.codexModelOptions?.[0].codex_service_tier_default).toBe("default");
   });
 
+  it.each([
+    ["default", "off"],
+    ["reset", "Default"],
+    ["OFF", "reset"],
+    [null, null],
+  ])(
+    "distinguishes literal model %s and effort %s from clearing overrides",
+    async (model, effort) => {
+      fetchMock.mockResolvedValueOnce(
+        mockJsonResponse({
+          id: "conv_abc",
+          model_override: model,
+          reasoning_effort: effort,
+          items: [],
+        }),
+      );
+      const updated = await updateSession("conv_abc", {
+        modelOverride: model,
+        reasoningEffort: effort,
+      });
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(JSON.parse(init.body as string)).toEqual({
+        model_override: model ?? "default",
+        reasoning_effort: effort ?? "default",
+        ...(model && { model_override_literal: true }),
+        ...(effort && { reasoning_effort_literal: true }),
+      });
+      expect(updated.modelOverride).toBe(model);
+      expect(updated.reasoningEffort).toBe(effort);
+    },
+  );
+
   it("PATCHes reasoning_effort without runner_id", async () => {
     fetchMock.mockResolvedValueOnce(
       mockJsonResponse({

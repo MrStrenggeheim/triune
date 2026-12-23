@@ -208,6 +208,9 @@ export function useAgentFileDiff(
         options.turnId &&
         options.turnId !== "current" &&
         (payload.source !== "agent" ||
+          payload.baseline !== "last_turn" ||
+          payload.path !== path ||
+          payload.coverage === "unavailable" ||
           typeof payload.turn_id !== "string" ||
           !payload.turn_id ||
           (payload.turn_id !== options.turnId && payload.requested_turn_id !== options.turnId))

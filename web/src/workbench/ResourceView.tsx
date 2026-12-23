@@ -35,6 +35,7 @@ import {
 import { getExplorerGitScope, setExplorerGitScope } from "@/lib/explorerGitScope";
 import { TooltipButton } from "@/components/ui/tooltip";
 import { FilesPanel } from "@/shell/FilesPanel";
+import { CapturedChanges } from "@/shell/CapturedChanges";
 import { FileViewer } from "@/shell/FileViewer";
 import { LazyPullRequestPanel as PullRequestPanel } from "@/shell/LazyPullRequestPanel";
 import { WorkspaceSelectionDialog } from "@/shell/WorkspaceSelectionDialog";
@@ -92,6 +93,20 @@ export function ResourceView(props: ResourceViewProps) {
   );
   if (!props.workspace && !props.conversationId)
     return <p role="status">No resource target selected.</p>;
+  if (props.kind === "files" && props.capturedTurnId && props.conversationId) {
+    return (
+      <ResourceViewIdContext.Provider value={props.viewId}>
+        <WorkbenchWorkspaceProvider value={null}>
+          <CapturedChanges
+            viewId={props.viewId}
+            sessionId={props.conversationId}
+            turnId={props.capturedTurnId}
+            active={props.active ?? true}
+          />
+        </WorkbenchWorkspaceProvider>
+      </ResourceViewIdContext.Provider>
+    );
+  }
   return (
     <ResourceViewIdContext.Provider value={props.viewId}>
       <WorkbenchWorkspaceProvider

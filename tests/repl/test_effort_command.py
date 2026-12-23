@@ -1,3 +1,5 @@
+# Modified for Triune.
+
 from __future__ import annotations
 
 import os
@@ -31,7 +33,7 @@ class _AsyncSession(_Session):
 )
 async def test_effort_command_registered() -> None:
     assert "/effort" in COMMANDS
-    assert "lists options" in COMMANDS["/effort"][0]
+    assert "examples" in COMMANDS["/effort"][0]
 
 
 @pytest.mark.asyncio
@@ -78,12 +80,16 @@ async def test_effort_sets_valid_value() -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-025f68570caa30"
 )
-async def test_effort_awaits_async_sessions_adapter_setter() -> None:
+@pytest.mark.parametrize("effort", ["high", "persistent", "Deep+V2[fast]", "深度"])
+async def test_effort_awaits_async_sessions_adapter_setter(effort: str) -> None:
     host = _Host()
     session = _AsyncSession()
-    await handle_slash_command("/effort high", session, None, host, RichBlockFormatter())  # type: ignore[arg-type]
-    assert session.reasoning_effort == "high"
+    await handle_slash_command(f"/effort {effort}", session, None, host, RichBlockFormatter())  # type: ignore[arg-type]
+    assert session.reasoning_effort == effort
+    assert effort in host.text
     assert "future responses" in host.text
+    await handle_slash_command("/effort", session, None, host, RichBlockFormatter())  # type: ignore[arg-type]
+    assert f"reasoning effort: {effort}" in host.text
 
 
 @pytest.mark.asyncio
@@ -108,7 +114,7 @@ async def test_effort_invalid_value_does_not_mutate() -> None:
     host = _Host()
     session = _Session()
     session.reasoning_effort = "medium"
-    await handle_slash_command("/effort extreme", session, None, host, RichBlockFormatter())  # type: ignore[arg-type]
+    await handle_slash_command("/effort two words", session, None, host, RichBlockFormatter())  # type: ignore[arg-type]
     assert session.reasoning_effort == "medium"
     assert "Invalid effort" in host.text
 

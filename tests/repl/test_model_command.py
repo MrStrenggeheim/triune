@@ -1,11 +1,15 @@
+# Modified for Triune.
+
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import pytest
 from omnigent_ui_sdk import RichBlockFormatter
 
 from omnigent.repl._repl import COMMANDS, handle_slash_command
+from tests._helpers.providers import isolate_provider_resolution
 from tests.repl.helpers import CapturingHost
 
 
@@ -94,16 +98,21 @@ async def test_model_default_aliases_clear(alias: str) -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8f62fe71934929"
 )
-async def test_model_sets_valid_id() -> None:
+@pytest.mark.parametrize("model", ["claude-sonnet-4-6", "vendor/Model@v2+fast[beta]"])
+async def test_model_sets_valid_id(
+    model: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    isolate_provider_resolution(monkeypatch, tmp_path)
     host = CapturingHost()
     session = _Session()
     await handle_slash_command(
-        "/model claude-sonnet-4-6",
+        f"/model {model}",
         session,
         None,
         host,
         RichBlockFormatter(),  # type: ignore[arg-type]
     )
-    assert session.override_calls == ["claude-sonnet-4-6"]
-    assert session.model_override == "claude-sonnet-4-6"
+    assert session.override_calls == [model]
+    assert session.model_override == model
+    assert model in host.text
     assert "for future responses" in host.text

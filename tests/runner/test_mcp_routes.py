@@ -152,6 +152,9 @@ class Harness:
         async def _runtime_cwd(session_id: str) -> Path | None:
             return Path("/tmp/runtime-cwd")
 
+        async def _resolve_files(session_id: str) -> None:
+            return None
+
         mcp_routes.register_mcp_routes(
             self.app,
             _publish_event=lambda sid, payload: self.published.append((sid, payload)),
@@ -165,7 +168,7 @@ class Harness:
             _session_inboxes=self.inboxes,
             _session_runtime_cwd=_runtime_cwd,
             _session_spec_cache=self.spec_cache,
-            filesystem_registry=None,
+            _resolve_session_fs_registry=_resolve_files,
             mcp_execution_registry=self.registry,
             mcp_manager=mcp_manager,  # type: ignore[arg-type]
             process_manager=process_manager,  # type: ignore[arg-type]

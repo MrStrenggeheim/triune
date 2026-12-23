@@ -86,9 +86,8 @@ from omnigent.native.input_diagnostics import (
 )
 from omnigent.process_logging import log_once
 from omnigent.util.reasoning_effort import (
-    CODEX_NATIVE_EFFORTS,
     effort_for_model_switch,
-    validate_effort,
+    validate_effort_id,
 )
 
 _logger = logging.getLogger(__name__)
@@ -367,7 +366,11 @@ async def _start_codex_turn(
     )
     if isinstance(model, str) and isinstance(effort, str):
         resolved_effort = await resolve_codex_effort_for_model(
-            client, effort, model, transport=state.socket_path
+            client,
+            effort,
+            model,
+            transport=state.socket_path,
+            require_exact="effort" in settings_overrides,
         )
         if resolved_effort != effort:
             settings_overrides["effort"] = resolved_effort
@@ -1053,18 +1056,16 @@ def _model_effort_overrides(config: ExecutorConfig | None) -> dict[str, object]:
         overrides["model"] = model
     raw_effort = config.extra.get("reasoning_effort")
     try:
-        effort = validate_effort(raw_effort, "codex", CODEX_NATIVE_EFFORTS)
+        effort = validate_effort_id(raw_effort) if raw_effort is not None else None
     except ValueError:
         # A bad effort must not sink the turn — drop it and keep Codex's
         # current effort rather than failing the whole dispatch.
-        _logger.warning("Ignoring unsupported codex reasoning effort: %r", raw_effort)
+        _logger.warning("Ignoring malformed codex reasoning effort: %r", raw_effort)
         effort = None
     model_str = model if isinstance(model, str) and model else None
-    # A model switch inherits config.toml's effort (the user's xhigh default),
-    # which the switched-to model may reject (GLM has no xhigh). Guard the live
-    # turn: clamp an explicit effort, and when none was requested but the model
-    # caps below the codex default, send that ceiling so the turn does not 400.
-    effort = effort_for_model_switch(effort, model_str)
+    # A switch with no explicit effort may inherit an incompatible gateway default.
+    if effort is None:
+        effort = effort_for_model_switch(None, model_str)
     if effort:
         overrides["effort"] = effort
     return overrides

@@ -10,7 +10,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { SMART_ROUTING_LABEL } from "@/lib/agentLabels";
-import { codexEffortLevelsForModel } from "@/lib/codexNativeModels";
+import { modelEffortLevels } from "@/lib/codexNativeModels";
 import { normalizeEffortLabel } from "@/lib/composerModelLabel";
 import type { NativeModelOption } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -161,19 +161,26 @@ export const PI_NATIVE_EFFORTS: { value: string; label: string }[] = [
 ];
 
 /**
- * Create-time effort ladder for a native harness (`null` = none). Codex uses
- * `model` or the catalog default; Devin is omitted (no project model default).
+ * A legacy Claude or Pi host may omit effort metadata from every row.
  */
 export function nativeEffortOptions(
   harness: string | null | undefined,
   modelOptions: readonly NativeModelOption[],
   model: string | null | undefined,
 ): { value: string; label: string }[] | null {
-  if (harness === "claude-native") return CLAUDE_NATIVE_EFFORTS;
-  if (harness === "pi-native") return PI_NATIVE_EFFORTS;
-  if (harness !== "codex-native") return null;
-  const effortModel = model || modelOptions.find((option) => option.isDefault)?.id;
-  return codexEffortLevelsForModel(modelOptions, effortModel).map((value) => ({
+  const fallback =
+    harness === "claude-native"
+      ? CLAUDE_NATIVE_EFFORTS
+      : harness === "pi-native"
+        ? PI_NATIVE_EFFORTS
+        : [];
+  const levels = modelEffortLevels(
+    modelOptions,
+    model,
+    fallback.map(({ value }) => value),
+  );
+  if (!levels.length && !fallback.length && harness !== "codex-native") return null;
+  return levels.map((value) => ({
     value,
     label: normalizeEffortLabel(value),
   }));

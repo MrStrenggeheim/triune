@@ -166,7 +166,38 @@ async def test_live_effort_validation_reads_hidden_models_and_later_pages() -> N
     ]
 
 
-@pytest.mark.parametrize("default", ["high", None])
+async def test_exact_picker_id_beats_folded_and_wire_matches() -> None:
+    rows = [
+        {"id": "vendor-model", "model": "Vendor.Model", "defaultReasoningEffort": "low"},
+        {"id": "Vendor.Model", "defaultReasoningEffort": "Mode+β@2"},
+    ]
+    client = AsyncMock(spec=app_server.CodexAppServerClient)
+    client.request.return_value = {"result": {"data": rows}}
+    assert (
+        await app_server.resolve_codex_effort_for_model(client, None, "Vendor.Model") == "Mode+β@2"
+    )
+    marked = app_server.mark_launch_default(rows, "Vendor.Model")
+    assert [row["id"] for row in marked if row.get("isDefault")] == ["Vendor.Model"]
+    with pytest.raises(ValueError, match="capabilities unavailable"):
+        await app_server.resolve_codex_effort_for_model(client, None, "vendor.model")
+
+
+async def test_exact_live_pick_rechecks_a_cached_model_for_new_levels() -> None:
+    client = AsyncMock(spec=app_server.CodexAppServerClient)
+    model = "gpt-6.3-astra"
+    client.request.side_effect = [
+        {"result": {"data": [{"id": model, "supportedReasoningEfforts": levels}]}}
+        for levels in (["high"], ["high", "persistent"])
+    ]
+    for level in ("high", "persistent"):
+        applied = await app_server.resolve_codex_effort_for_model(
+            client, level, model, transport="mock", require_exact=True
+        )
+        assert applied == level
+    assert client.request.await_count == 2
+
+
+@pytest.mark.parametrize("default", ["high", "persistent", "Mode+β@2", None])
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ce7d95a3f12398"
 )
@@ -179,7 +210,7 @@ async def test_effort_reset_requires_the_models_advertised_default(default: str 
                 {
                     "id": "gpt-5.4",
                     "defaultReasoningEffort": default,
-                    "supportedReasoningEfforts": [{"reasoningEffort": "high"}],
+                    "supportedReasoningEfforts": [{"reasoningEffort": default}],
                 }
             ]
         }
@@ -375,11 +406,13 @@ async def test_live_catalog_failures_do_not_block_effort_updates(
 @pytest.mark.parametrize(
     ("model", "effort", "expected"),
     [
-        ("gpt-5.4", "minimal", "low"),
-        ("gpt-5.4", "max", "xhigh"),
+        ("gpt-5.4", "minimal", None),
+        ("gpt-5.4", "max", None),
+        ("gpt-5.4", "persistent", "persistent"),
+        ("gpt-5.4", "Mode+β@2", "Mode+β@2"),
         ("gpt-5.6-sol", "ultra", "ultra"),
         (None, "ultra", "ultra"),
-        ("glm-5-2", "ultra", "medium"),
+        ("glm-5-2", "ultra", None),
     ],
 )
 @pytest.mark.skipif(
@@ -390,7 +423,7 @@ async def test_resume_applies_and_mirrors_supported_effort(
     tmp_path: Path,
     model: str | None,
     effort: str,
-    expected: str,
+    expected: str | None,
 ) -> None:
     home = tmp_path / "codex-home"
     home.mkdir()
@@ -406,7 +439,7 @@ async def test_resume_applies_and_mirrors_supported_effort(
                         "id": "gpt-5.4",
                         "supportedReasoningEfforts": [
                             {"reasoningEffort": value}
-                            for value in ("low", "medium", "high", "xhigh")
+                            for value in ("low", "high", "xhigh", "persistent", "Mode+β@2")
                         ],
                     }
                 ]
@@ -424,6 +457,14 @@ async def test_resume_applies_and_mirrors_supported_effort(
     monkeypatch.setattr(app_server, "client_for_transport", _client_for_transport)
     transport = str(tmp_path / "app-server.sock")
 
+    if expected is None:
+        with pytest.raises(ValueError, match="support"):
+            await app_server.apply_codex_thread_effort(
+                transport, "thread_resumed", effort, model=model, bridge_dir=tmp_path
+            )
+        client.request.assert_awaited_once_with("model/list", {"includeHidden": True})
+        assert read_codex_config_effort(tmp_path) == "medium"
+        return
     await app_server.apply_codex_thread_effort(
         transport,
         "thread_resumed",
@@ -478,7 +519,7 @@ async def test_resume_records_an_effort_its_config_write_lost(
     monkeypatch.setattr(codex_native_bridge, "write_codex_config_effort", lambda *_: False)
 
     await app_server.apply_codex_thread_effort(
-        str(tmp_path / "app-server.sock"), "thread_resumed", "minimal", bridge_dir=tmp_path
+        str(tmp_path / "app-server.sock"), "thread_resumed", "low", bridge_dir=tmp_path
     )
 
     client.request.assert_awaited_with(

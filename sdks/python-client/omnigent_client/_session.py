@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Session helper — tracks conversation state for interactive use."""
 
 from __future__ import annotations
@@ -9,6 +10,8 @@ from collections.abc import AsyncIterator, Callable, Iterator
 
 # Import at the type level to avoid circular imports at runtime.
 from typing import TYPE_CHECKING, Any, Literal, overload
+
+from omnigent.util.reasoning_effort import validate_effort_id
 
 from ._events import (
     ResponseCancelled,
@@ -27,7 +30,6 @@ if TYPE_CHECKING:
 
 
 _TERMINAL_STATUSES = frozenset({"completed", "failed", "incomplete", "cancelled"})
-_VALID_REASONING_EFFORTS = frozenset({"none", "minimal", "low", "medium", "high", "xhigh", "max"})
 
 
 class Session:
@@ -87,14 +89,8 @@ class Session:
         return self._reasoning_effort
 
     def set_reasoning_effort(self, effort: str | None) -> None:
-        """Set or clear the per-request reasoning-effort override."""
-        if effort is not None:
-            normalized = effort.strip().lower()
-            if normalized not in _VALID_REASONING_EFFORTS:
-                valid = ", ".join(sorted(_VALID_REASONING_EFFORTS))
-                raise ValueError(f"Invalid reasoning effort {effort!r}; expected one of: {valid}")
-            effort = normalized
-        self._reasoning_effort = effort
+        """Preserve the provider's effort ID after trimming, or clear it with None."""
+        self._reasoning_effort = validate_effort_id(effort.strip()) if effort is not None else None
 
     def _reasoning_request(self) -> dict[str, str] | None:
         """Return the Responses API reasoning payload for this session."""

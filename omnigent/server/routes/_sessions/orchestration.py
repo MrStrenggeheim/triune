@@ -8293,9 +8293,7 @@ async def _forward_event_to_runner(
     # ────────────────────────────────────────────────────────────────
     if effective_runner_override is not None:
         runner_body["model_override"] = effective_runner_override
-    # Forward the persisted create-time effort on every downward event, like
-    # model_override above. Safe and idempotent: the runner reads the body as a
-    # raw dict (extra keys ignored) and the value never changes after create.
+    # Include the latest saved effort even when the runner missed an earlier update.
     if conv.reasoning_effort is not None:
         runner_body["reasoning"] = {"effort": conv.reasoning_effort}
     if conv.codex_service_tier is not None:
@@ -13505,7 +13503,7 @@ def _create_session_from_bundle(
     from omnigent.server.routes.sandbox_inference import configured_snapshot
 
     if _spec_harness(spec) == "acp" and not configured_snapshot(inference_snapshot):
-        _validate_acp_spec_models(spec)
+        _validate_acp_spec_models(spec, inference_model)
 
     if metadata.reasoning_effort is None and spec.executor.reasoning_effort is not None:
         _, seeded_effort = validate_session_model_metadata(
@@ -13513,6 +13511,17 @@ def _create_session_from_bundle(
             reasoning_effort=spec.executor.reasoning_effort,
         )
         metadata = metadata.model_copy(update={"reasoning_effort": seeded_effort})
+
+    # Check the final selection before writing an artifact, including spec defaults.
+    from omnigent.stores.conversation_store.overrides import encode_session_overrides
+
+    encode_session_overrides(
+        {
+            "model_override": inference_model,
+            "reasoning_effort": metadata.reasoning_effort,
+            "codex_service_tier": metadata.codex_service_tier,
+        }
+    )
 
     if metadata.parent_session_id is not None:
         try:

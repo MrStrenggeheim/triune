@@ -400,7 +400,7 @@ it("routes late native patches to their initiating human prompt across continuat
     answer(first, "First answer"),
     { ...prompt("system-wake", continuation.responseId), isMeta: true },
     {
-      ...prompt("peer-notice", continuation.responseId),
+      ...prompt("peer-notice", "codex_peer"),
       communication: {
         kind: "peer",
         message_id: "peer-message",
@@ -546,23 +546,36 @@ describe("captured human prompt ownership", () => {
     expect(candidate([human, call, answer, result, ...newer])).toEqual([[undefined, undefined]]);
   });
 
-  it("evicts old links when twenty newer confirmed prompts occupy the slots, even without edits", () => {
+  it("keeps a native patch linked to its exact prompt beyond the recent choices", () => {
     const initial = [prompt("original"), ...capture("original")];
-    const newer = Array.from({ length: 20 }, (_, index) => prompt(`new-${index}`));
+    const newer = Array.from({ length: 24 }, (_, index) => prompt(`new-${index}`));
     const cache = createBubbleCache();
     expect(linked(initial, cache)).toEqual(["original"]);
     expect(linked([...initial, ...newer.slice(0, 19)], cache)).toEqual(["original"]);
-    expect(linked([...initial, ...newer], cache)).toEqual([]);
-    expect(linked([...initial, ...newer])).toEqual([]);
-    // Loading an older window again must not retain the evicted projection.
+    for (const mode of [cache, undefined]) {
+      expect(linked([...initial, ...newer, ...capture("new-23")], mode)).toEqual([
+        "original",
+        "new-23",
+      ]);
+    }
     expect(linked(initial, cache)).toEqual(["original"]);
     expect(linked(initial.slice(1), cache)).toEqual([]);
   });
 
+  it("requests a shared native patch only by its own response, even after newer turns", () => {
+    const shared = ["first", "steering", "last"].map((itemId) =>
+      prompt(itemId, { ctx: ctx({ itemId, responseId: "codex_shared" }) }),
+    );
+    const newer = Array.from({ length: 22 }, (_, index) => prompt(`later-${index}`));
+    expect(linked([...shared, ...capture("shared"), ...newer])).toEqual(["codex_shared"]);
+    const unknown = { ...shared[0], userAuthored: false };
+    expect(linked([...shared, unknown, ...capture("shared")])).toEqual([]);
+    expect(linked([unknown, ...shared, ...capture("shared")])).toEqual([]);
+  });
+
   it.each([
-    ["positive user flag", {}],
     [
-      "trusted author",
+      "account attribution",
       {
         userAuthored: false,
         ctx: ctx({
@@ -572,9 +585,26 @@ describe("captured human prompt ownership", () => {
         }),
       },
     ],
-    ["confirmed input ID", { userAuthored: false, inputStableId: "stable-input" }],
-  ] as const)("accepts %s provenance", (_label, provenance) => {
-    expect(linked([prompt("original", provenance), ...capture("original")])).toEqual(["original"]);
+    ["submission ID", { userAuthored: false, inputStableId: "stable-input" }],
+  ] as const)("does not infer a captured human turn from %s", (_label, provenance) => {
+    expect(
+      linked([prompt("prior"), prompt("original", provenance), ...capture("original")]),
+    ).toEqual([]);
+  });
+
+  it("does not attach a peer response's patch to a preceding human turn", () => {
+    const peer = prompt("peer", {
+      userAuthored: false,
+      communication: {
+        kind: "peer",
+        message_id: "peer",
+        destination_conversation_id: "chat",
+        delivery_state: "confirmed",
+      },
+    });
+    expect(linked([prompt("prior"), ...capture("prior"), peer, ...capture("peer")])).toEqual([
+      "prior",
+    ]);
   });
 
   it("clears inferred ownership across unmarked inputs but not structural notifications", () => {

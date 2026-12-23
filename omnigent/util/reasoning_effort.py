@@ -1,4 +1,5 @@
-"""Reasoning-effort validation helpers shared across client/runtime paths."""
+# Modified for Triune.
+"""Model and effort identifiers and provider-specific reasoning controls."""
 
 from __future__ import annotations
 
@@ -8,6 +9,34 @@ from types import MappingProxyType
 
 from omnigent.llms.errors import PermanentLLMError
 
+# A single ID cannot exceed the entire conversations.session_overrides column.
+# The store also checks the actual encoded size of all overrides together.
+MAX_SELECTION_ID_LENGTH = 512
+
+
+def validate_selection_id(value: object, field: str) -> str:
+    """Keep a harness identifier verbatim across argv, terminal and config boundaries."""
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"{field} must be a non-empty string")
+    if len(value) > MAX_SELECTION_ID_LENGTH:
+        raise ValueError(f"{field} exceeds {MAX_SELECTION_ID_LENGTH} characters")
+    if (
+        value.startswith("-")
+        or not value.isprintable()
+        or any(char.isspace() or char in """'"\\`$;|&<>()""" for char in value)
+    ):
+        raise ValueError(
+            f"{field} cannot contain whitespace, controls, shell syntax or a leading dash"
+        )
+    return value
+
+
+def validate_effort_id(value: object) -> str:
+    """Validate an explicit effort ID without guessing which levels a harness supports."""
+    return validate_selection_id(value, "effort")
+
+
+# Known levels for presentation and provider adapters, never a session allowlist.
 EFFORT_ORDER = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
 EFFORT_VALUES = frozenset(EFFORT_ORDER)
 EFFORT_CLEAR_VALUES = frozenset({"default", "off", "reset"})
@@ -55,9 +84,8 @@ def to_pi_thinking_level(effort: str) -> str:
     """
     if effort == "none":
         return PI_THINKING_OFF
-    # PI_THINKING_LADDER is resolved at call time (defined later in this module).
-    if effort not in PI_THINKING_LADDER:
-        return PI_THINKING_LADDER[-1]  # clamp ultra → max (pi's highest rung)
+    if effort == "ultra":
+        return "max"
     return effort
 
 
@@ -88,11 +116,12 @@ def nearest_pi_thinking_level(level: str, available: Iterable[str]) -> str | Non
     :returns: The level to send, or ``None`` when *available* is empty (pi
         reported nothing usable, so the caller should leave the level alone).
     """
-    offered = [value for value in PI_THINKING_LADDER if value in set(available)]
+    available_levels = set(available)
+    if level in available_levels:
+        return level
+    offered = [value for value in PI_THINKING_LADDER if value in available_levels]
     if not offered:
         return None
-    if level in offered:
-        return level
     if level not in PI_THINKING_LADDER:
         return None
     target = PI_THINKING_LADDER.index(level)
@@ -146,9 +175,9 @@ def efforts_for_harness(harness: str | None) -> frozenset[str] | None:
 
 def format_supported(values: Iterable[str]) -> str:
     """Return a stable comma-separated supported-values string."""
-    order = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
     values_set = set(values)
-    return ", ".join(value for value in order if value in values_set)
+    known = [value for value in EFFORT_ORDER if value in values_set]
+    return ", ".join([*known, *sorted(values_set - EFFORT_VALUES)])
 
 
 def unsupported_effort_message(effort: str, provider: str, supported: Iterable[str]) -> str:
@@ -290,7 +319,7 @@ def validate_effort(effort: object, provider: str, supported: Iterable[str]) -> 
     """
     if effort is None or effort == "":
         return None
-    effort_str = str(effort)
+    effort_str = validate_effort_id(effort)
     supported_set = set(supported)
     if effort_str not in supported_set:
         alias = EFFORT_ALIASES.get(effort_str)

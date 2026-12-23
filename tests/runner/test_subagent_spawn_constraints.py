@@ -248,7 +248,7 @@ async def test_invalid_cost_budget_is_rejected_before_server_side_effects(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "effort",
-    [pytest.param(42, id="non-string"), pytest.param("", id="empty-string")],
+    [pytest.param(42, id="non-string"), pytest.param("", id="empty-string"), "--flag", "a\nb"],
 )
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-85c310050e6fd6"
@@ -292,8 +292,14 @@ async def test_malformed_reasoning_effort_is_rejected_before_server_side_effects
     ("harness", "effort", "expected"),
     [
         pytest.param("claude-native", "max", "max", id="anthropic-max"),
+        pytest.param("claude-native", "Mode+β@2", "Mode+β@2", id="claude-native-catalog"),
         pytest.param("codex-native", "ultra", "ultra", id="codex-native-ultra"),
+        pytest.param("codex-native", "persistent", "persistent", id="codex-native-persistent"),
+        pytest.param("codex-native", "Mode+β@2", "Mode+β@2", id="codex-native-future"),
+        pytest.param("codex-native", "reset", "reset", id="codex-native-literal-reset"),
         pytest.param("pi-native", "ultra", "ultra", id="pi-native-ultra"),
+        pytest.param("pi-native", "Mode+β@2", "Mode+β@2", id="pi-native-future"),
+        pytest.param("devin-native", "Mode+β@2", "Mode+β@2", id="devin-native-future"),
         pytest.param("openai-agents", "xhigh", "xhigh", id="openai-xhigh"),
     ],
 )
@@ -322,11 +328,25 @@ async def test_reasoning_effort_is_validated_and_carried_to_child_create(
     assert create_body["reasoning_effort"] == expected
 
 
+@pytest.mark.parametrize(
+    "harness,model", [("codex-native", "org/Model+β@2"), ("claude-native", "opus")]
+)
+async def test_native_child_keeps_opaque_model_id(harness: str, model: str) -> None:
+    writes: list[tuple[str, dict[str, Any]]] = []
+    output = await _send_new_child(
+        spec=_parent_spec(harness),
+        args={"agent": "worker", "title": "model", "args": {"input": "test", "model": model}},
+        writes=writes,
+    )
+    assert json.loads(output)["conversation_id"] == _CHILD_SESSION
+    assert next(body for path, body in writes if path == "/v1/sessions")["model_override"] == model
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("harness", "effort"),
     [
-        pytest.param("claude-native", "minimal", id="anthropic-rejects-minimal"),
+        pytest.param("claude-sdk", "minimal", id="anthropic-rejects-minimal"),
         pytest.param("antigravity-native", "xhigh", id="gemini-rejects-xhigh"),
         pytest.param("cursor-native", "low", id="cursor-has-no-effort-plumbing"),
     ],

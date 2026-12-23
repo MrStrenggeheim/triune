@@ -1,5 +1,7 @@
 """Tests for omnigent.spec.validator."""
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import os
@@ -111,16 +113,12 @@ def test_llm_arbitrary_extra_passes_validation() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-37734d6ca3465b"
 )
 def test_reasoning_effort_invalid_value_rejected() -> None:
-    """An unknown ``executor.reasoning_effort`` fails validation up front.
-
-    A spec that validates must never be rejected later at session create, so an
-    out-of-vocabulary value is caught here rather than when a session is made.
-    """
+    """Reject malformed IDs before resolving the harness."""
     spec = _minimal_spec(
         executor=ExecutorSpec(
             config={"harness": "claude-sdk"},
             model="openai/gpt-5.4",
-            reasoning_effort="hihg",
+            reasoning_effort="two words",
         ),
     )
     result = validate(spec)
@@ -131,17 +129,19 @@ def test_reasoning_effort_invalid_value_rejected() -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cf4a584dd4b41e"
 )
-def test_reasoning_effort_valid_value_ok() -> None:
-    """A known ``executor.reasoning_effort`` validates cleanly."""
+@pytest.mark.parametrize("effort", ["high", "persistent", "Deep+V2", "深度"])
+def test_reasoning_effort_valid_value_ok(effort: str) -> None:
+    """The harness owns the set of supported effort IDs."""
     spec = _minimal_spec(
         executor=ExecutorSpec(
-            config={"harness": "claude-sdk"},
-            model="openai/gpt-5.4",
-            reasoning_effort="high",
+            config={"harness": "codex-native"},
+            model="vendor/Model@v2+fast[1m]",
+            reasoning_effort=effort,
         ),
     )
     result = validate(spec)
     assert result.valid
+    assert spec.executor.reasoning_effort == effort
 
 
 @pytest.mark.skipif(

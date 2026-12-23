@@ -1276,7 +1276,14 @@ def test_provider_launch_passes_reasoning_effort_as_thinking(tmp_path: Path) -> 
 
 @pytest.mark.parametrize(
     ("effort", "expected"),
-    [("none", ["--thinking", "off"]), ("default", []), (None, [])],
+    [
+        ("none", ["--thinking", "off"]),
+        ("off", ["--thinking", "off"]),
+        ("ultra", ["--thinking", "max"]),
+        ("Mode+β@2", ["--thinking", "Mode+β@2"]),
+        ("default", []),
+        (None, []),
+    ],
 )
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8123135ae82fd3"

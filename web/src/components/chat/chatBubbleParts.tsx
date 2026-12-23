@@ -106,7 +106,7 @@ import { messageInputKind, type MessageCommunication } from "@/lib/messageCommun
 import { Link } from "@/lib/routing";
 import { getCurrentAuthorId } from "@/lib/identity";
 import { QueryClientContext } from "@tanstack/react-query";
-import { useAgentTurnChoices } from "@/hooks/useWorkspaceComparisons";
+import { useAgentTurnChoices, useAvailableCapturedTurns } from "@/hooks/useWorkspaceComparisons";
 import {
   ApiError,
   continueFailedTurn,
@@ -311,20 +311,26 @@ export function useTranscriptBubbles({
   ]);
 }
 
-/** Confirm runner-only captures once for the visible chat's completed call evidence. */
+/** Batch native receipt checks separately from recent runner-only edits. */
 export function useConfirmedCaptureBubbles(
   conversationId: string | null,
   bubbles: Bubble[],
   visible: boolean,
 ): Bubble[] {
-  const revision = useMemo(() => {
+  const { revision, nativeIds } = useMemo(() => {
     const candidates = new Map<string, string>();
+    const native = new Set<string>();
     for (const bubble of bubbles) {
-      if (bubble.kind === "assistant" && bubble.captureCandidate) {
+      if (bubble.kind !== "assistant") continue;
+      if (bubble.capturedTurnId) native.add(bubble.capturedTurnId);
+      else if (bubble.captureCandidate) {
         candidates.set(bubble.captureCandidate.turnId, bubble.captureCandidate.revision);
       }
     }
-    return candidates.size ? JSON.stringify([...candidates].sort()) : undefined;
+    return {
+      revision: candidates.size ? JSON.stringify([...candidates].sort()) : undefined,
+      nativeIds: [...native],
+    };
   }, [bubbles]);
   const choices = useAgentTurnChoices(
     conversationId ?? undefined,
@@ -332,19 +338,32 @@ export function useConfirmedCaptureBubbles(
     visible && !!revision,
     revision,
   );
+  const available = useAvailableCapturedTurns(conversationId, nativeIds, visible);
   return useMemo(() => {
-    if (!revision || !choices.data || choices.isError || choices.isPlaceholderData) return bubbles;
+    if (!nativeIds.length && !revision) return bubbles;
+    const saved = new Set(available);
     const confirmed = new Set(
-      choices.data.turns.filter((turn) => turn.has_changes === true).map((turn) => turn.id),
+      revision && choices.isSuccess && !choices.isPlaceholderData
+        ? choices.data.turns.filter((turn) => turn.has_changes === true).map((turn) => turn.id)
+        : [],
     );
-    return bubbles.map((bubble) =>
-      bubble.kind === "assistant" &&
-      bubble.captureCandidate &&
-      confirmed.has(bubble.captureCandidate.turnId)
+    return bubbles.map((bubble) => {
+      if (bubble.kind !== "assistant") return bubble;
+      if (bubble.capturedTurnId)
+        return saved.has(bubble.capturedTurnId) ? bubble : { ...bubble, capturedTurnId: undefined };
+      return bubble.captureCandidate && confirmed.has(bubble.captureCandidate.turnId)
         ? { ...bubble, capturedTurnId: bubble.captureCandidate.turnId }
-        : bubble,
-    );
-  }, [bubbles, choices.data, choices.isError, choices.isPlaceholderData, revision]);
+        : bubble;
+    });
+  }, [
+    bubbles,
+    choices.data,
+    choices.isSuccess,
+    choices.isPlaceholderData,
+    revision,
+    nativeIds,
+    available,
+  ]);
 }
 
 /**

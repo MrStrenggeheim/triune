@@ -4711,6 +4711,76 @@ def test_trusted_capture_group_rejects_nonhuman_inputs() -> None:
 
 
 @pytest.mark.asyncio
+async def test_mcp_edit_captures_in_session_workspace(
+    workspace: Path,
+    registry: SessionResourceRegistry,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> None:
+    from omnigent.spec.types import AgentSpec
+
+    session = "conv_test"
+    request.addfinalizer(registry._primary_envs[session].close)
+    tracking = AgentEditFilesystemRegistry(workspace)
+    runner_root = workspace.parent / "runner"
+    runner_root.mkdir()
+    runner_files = AgentEditFilesystemRegistry(runner_root)
+    monkeypatch.setattr(
+        "omnigent.runtime.filesystem_registry.create_filesystem_registry",
+        lambda watch_path: {workspace: tracking, runner_root: runner_files}[watch_path],
+    )
+
+    async def resolve_spec(agent_id: str, session_id: str) -> AgentSpec:
+        return AgentSpec(
+            spec_version=1,
+            os_env=OSEnvSpec(
+                type="caller_process", cwd=str(workspace), sandbox=OSEnvSandboxSpec(type="none")
+            ),
+        )
+
+    def metadata(incoming: httpx.Request) -> httpx.Response:
+        assert incoming.url.path == f"/v1/sessions/{session}"
+        return httpx.Response(200, json={"workspace": str(workspace), "agent_id": "agent"})
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(metadata), base_url="http://server"
+    ) as server:
+        app = create_runner_app(
+            resource_registry=registry,
+            runner_workspace=runner_root,
+            server_client=server,
+            spec_resolver=resolve_spec,
+        )
+        base = f"/v1/sessions/{session}"
+        resources = base + "/resources/environments/default"
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://runner"
+        ) as client:
+            tracking.turn_history.begin(session, "prompt", initiating_item_id="prompt")
+            result = await client.post(
+                base + "/mcp/execute",
+                json={
+                    "method": "tools/call",
+                    "params": {
+                        "name": "sys_os_edit",
+                        "arguments": {"path": "hello.txt", "oldText": "world", "newText": "agent"},
+                    },
+                },
+            )
+            tracking.turn_history.finish(session)
+            assert (workspace / "hello.txt").read_text() == "hello agent", result.text
+            query = {"baseline": "last_turn", "turn_id": "prompt", "human_turn_ids": '["prompt"]'}
+            changes = await client.get(resources + "/changes", params={"source": "agent", **query})
+            assert [row["path"] for row in changes.json()["data"]] == ["hello.txt"], changes.text
+            diff = await client.get(
+                resources + "/agent-diff", params={"path": "hello.txt", **query}
+            )
+            assert diff.status_code == 200, diff.text
+            assert (diff.json()["before"], diff.json()["after"]) == ("hello world", "hello agent")
+            assert not runner_files.list_changed_files(session, limit=1)
+
+
+@pytest.mark.asyncio
 async def test_native_human_alias_queries_real_structured_tool_edit(
     app: FastAPI, client: httpx.AsyncClient, workspace: Path
 ) -> None:

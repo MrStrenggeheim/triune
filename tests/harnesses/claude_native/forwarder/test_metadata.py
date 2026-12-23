@@ -810,6 +810,7 @@ async def _run_effort_sync(
     item: ClaudeTranscriptItem,
     *,
     status: int = 200,
+    bridge_dir: Path | None = None,
 ) -> list[_CapturedRequest]:
     """
     Drive ``_maybe_sync_effort_from_slash_command`` against a mock AP.
@@ -830,9 +831,24 @@ async def _run_effort_sync(
     transport = httpx.MockTransport(handler)
     async with httpx.AsyncClient(transport=transport, base_url="http://ap") as client:
         await forwarder._maybe_sync_effort_from_slash_command(
-            client, session_id="conv_x", item=item
+            client, session_id="conv_x", item=item, bridge_dir=bridge_dir
         )
     return captured
+
+
+async def test_effort_sync_uses_model_catalog_without_normalizing_ids(tmp_path: Path) -> None:
+    (tmp_path / "bridge.json").write_text(
+        json.dumps({"launch_model": "alpha", "model_efforts": {"alpha": ["Mode+β@2", "off"]}})
+    )
+    for level in ("Mode+β@2", "off", "high", "mode+β@2"):
+        captured = await _run_effort_sync(
+            _slash_command_item(name="effort", arguments=level), bridge_dir=tmp_path
+        )
+        if level in {"high", "mode+β@2"}:
+            assert captured == []
+        else:
+            assert captured[0].body["reasoning_effort"] == level
+            assert captured[0].body.get("reasoning_effort_literal", False) == (level == "off")
 
 
 @pytest.mark.parametrize("level", sorted(CLAUDE_EFFORTS))

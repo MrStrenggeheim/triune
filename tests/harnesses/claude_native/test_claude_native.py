@@ -11387,6 +11387,22 @@ def test_claude_alias_row_marks_1m_context_consistently(
     assert row == {"id": alias, "model": model, "displayName": expected}
 
 
+async def test_claude_picker_preserves_exact_model_effort_capabilities(monkeypatch) -> None:
+    response = json.loads(_picker_response("alpha", "beta"))
+    first, second = response["response"]["response"]["models"]
+    first.update(resolvedModel="Alpha", supportedEffortLevels=["Mode+β@2", "bad\n/model evil"])
+    second.update(resolvedModel="Beta", supportsEffort=False)
+
+    async def probe(*args, **kwargs):
+        return json.dumps(response)
+
+    monkeypatch.setattr(claude_native, "_run_claude_model_probe", probe)
+    result = await claude_native.probe_claude_model_options(None)
+    assert result is not None
+    assert claude_native.claude_model_efforts(result.alias_rows, "Alpha") == {"Mode+β@2"}
+    assert claude_native.claude_model_efforts(result.alias_rows, "beta") == set()
+
+
 def _picker_response(*aliases: str) -> bytes:
     return json.dumps(
         {

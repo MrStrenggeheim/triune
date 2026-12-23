@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { describe, expect, it } from "vitest";
 import type { NativeModelOption } from "@/lib/types";
 
@@ -41,6 +42,34 @@ const CODEX_MODEL_OPTIONS: NativeModelOption[] = [
 ];
 
 describe("effortLevelsForConv", () => {
+  it.each(["claude-native", "pi-native", "codex-native", "devin-native", "future"])(
+    "uses the exact %s model id before aliases and never substitutes another model's levels",
+    (harness) => {
+      const options = [
+        {
+          id: "alias",
+          model: "Team/A.2",
+          supportedReasoningEfforts: [{ reasoningEffort: "other" }],
+        },
+        {
+          id: "Team/A.2",
+          supportedReasoningEfforts: ["persistent", "X+Deep", "off", "low"].map(
+            (reasoningEffort) => ({ reasoningEffort }),
+          ),
+        },
+        { id: "Team/A-2", supportedReasoningEfforts: [] },
+      ];
+      expect(effortLevelsForConv({ harness }, options, "Team/A.2")).toEqual([
+        "persistent",
+        "X+Deep",
+        "off",
+        "low",
+      ]);
+      expect(effortLevelsForConv({ harness }, options, "Team/A-2")).toEqual([]);
+      expect(effortLevelsForConv({ harness }, options, "team/a.2")).toEqual([]);
+    },
+  );
+
   // TRIUNE-FULL-AUDIT-c5991c551b7938
   it.skip("returns the Claude-native effort set for claude-native conversations", () => {
     const conv = { labels: { "omnigent.wrapper": "claude-code-native-ui" } };

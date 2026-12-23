@@ -73,7 +73,10 @@ export function createWorkbenchResourceShortcuts({
   const recent = new Map<string, string>();
 
   function remember(view: DockView | undefined) {
-    if (view && (view.kind === "files" || isManualTerminal(view)))
+    if (
+      view &&
+      ((view.kind === "files" && !view.resource.capturedTurnId) || isManualTerminal(view))
+    )
       recent.set(`${view.kind}:${ownerKey(viewOwner(view))}`, view.id);
   }
 
@@ -117,6 +120,7 @@ export function createWorkbenchResourceShortcuts({
       (view) =>
         pane.viewIds.includes(view.id) &&
         view.kind === kind &&
+        (kind !== "files" || !view.resource.capturedTurnId) &&
         (kind !== "terminal" || isManualTerminal(view)) &&
         ownerKey(viewOwner(view)) === key,
     );

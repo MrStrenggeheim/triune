@@ -121,6 +121,14 @@ class _RecordingCodexAppServerClient:
         self.closed = True
 
 
+@pytest.fixture
+def existing_codex_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the supplied bridge and mock transport through session initialization."""
+    monkeypatch.setattr(
+        "omnigent.runner.app._launch_native_terminal", AsyncMock(return_value=True)
+    )
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "event_payload,expected_params",
@@ -252,12 +260,16 @@ async def test_events_codex_native_settings_change_uses_thread_settings_update(
     [
         {"type": "effort_change", "effort": 5},
         {"type": "model_change", "model": "gpt-5.4", "effort": ["high"]},
+        {"type": "effort_change", "effort": "--bad"},
+        {"type": "model_change", "model": "chosen\n/exit"},
+        {"type": "model_change", "model": "good", "effort": "bad\n/model evil"},
     ],
 )
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1c0fd9f89e0a1c"
 )
-async def test_codex_native_controls_reject_non_string_effort(
+@pytest.mark.usefixtures("existing_codex_terminal")
+async def test_codex_native_controls_reject_malformed_selection(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     event_payload: dict[str, Any],
@@ -276,10 +288,8 @@ async def test_codex_native_controls_reject_non_string_effort(
         resp = await client.post(f"/v1/sessions/{conv_id}/events", json=event_payload)
 
     assert resp.status_code == 400, resp.text
-    assert resp.json() == {
-        "error": "invalid_input",
-        "detail": "Body 'effort' must be a string or null",
-    }
+    assert resp.json()["error"] == "invalid_input"
+    assert ("effort" if "effort" in event_payload else "model") in resp.json()["detail"]
 
 
 @pytest.mark.asyncio
@@ -593,8 +603,36 @@ async def test_codex_native_model_switch_inherits_an_effort_whose_config_write_f
     ("initial_model", "initial_effort", "event", "expected_model", "expected_effort"),
     [
         ("gpt-6-sol", "max", {"type": "model_change", "model": "gpt-5.4"}, "gpt-5.4", "xhigh"),
-        ("gpt-5.4", "medium", {"type": "effort_change", "effort": "minimal"}, "gpt-5.4", "low"),
+        ("gpt-5.4", "medium", {"type": "effort_change", "effort": "minimal"}, "gpt-5.4", None),
         ("gpt-6-sol", "medium", {"type": "effort_change", "effort": "max"}, "gpt-6-sol", "max"),
+        (
+            "gpt-6-sol",
+            "medium",
+            {"type": "effort_change", "effort": "persistent", "rollback_on_refusal": True},
+            "gpt-6-sol",
+            "persistent",
+        ),
+        (
+            "gpt-5.4",
+            "high",
+            {"model": "gpt-6-sol", "effort": "Mode+β@2"},
+            "gpt-6-sol",
+            "Mode+β@2",
+        ),
+        (
+            "gpt-6-sol",
+            "persistent",
+            {"type": "model_change", "model": "gpt-5.4", "rollback_on_refusal": True},
+            "gpt-6-sol",
+            None,
+        ),
+        (
+            "gpt-5.4",
+            "medium",
+            {"type": "effort_change", "effort": "max", "rollback_on_refusal": True},
+            "gpt-5.4",
+            None,
+        ),
         ("gpt-5.4", None, {"type": "model_change", "model": "glm-5-2"}, "glm-5-2", "medium"),
         pytest.param(
             "gpt-5.4",
@@ -625,6 +663,7 @@ async def test_codex_native_model_switch_inherits_an_effort_whose_config_write_f
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-77a8e66c0d705d"
 )
+@pytest.mark.usefixtures("existing_codex_terminal")
 async def test_codex_native_settings_change_clamps_and_mirrors_effort(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -632,7 +671,7 @@ async def test_codex_native_settings_change_clamps_and_mirrors_effort(
     initial_effort: str | None,
     event: dict[str, Any],
     expected_model: str,
-    expected_effort: str,
+    expected_effort: str | None,
 ) -> None:
     """Immediate picker updates validate inherited effort and save the applied settings."""
     from omnigent.harnesses.codex_native import app_server as codex_native_app_server
@@ -673,7 +712,7 @@ async def test_codex_native_settings_change_clamps_and_mirrors_effort(
                     }
                     for model, levels in [
                         ("gpt-5.4", ["low", "medium", "high", "xhigh"]),
-                        ("gpt-6-sol", ["low", "medium", "high", "xhigh", "max", "ultra"]),
+                        ("gpt-6-sol", ["high", "max", "ultra", "persistent", "Mode+β@2"]),
                         ("glm-5-2", ["low", "medium", "high"]),
                     ]
                 ],
@@ -701,10 +740,20 @@ async def test_codex_native_settings_change_clamps_and_mirrors_effort(
         if initial_effort is not None:
             # A terminal-side pick can leave the runner's remembered choice stale.
             remembered_efforts[conv_id] = "minimal"
-        repetitions = 2 if event == {"type": "effort_change", "effort": "minimal"} else 1
+        repetitions = 2 if event.get("effort") == "persistent" else 1
         for _ in range(repetitions):
             if "type" in event:
                 response = await client.post(f"/v1/sessions/{conv_id}/events", json=event)
+                if expected_effort is None:
+                    assert response.status_code == 422, response.text
+                    assert "not supported" in response.json()["detail"]
+                    assert all(method != "thread/settings/update" for method, _ in fake.requests)
+                    assert codex_native_bridge.read_codex_config_model(bridge_dir) == initial_model
+                    assert (
+                        codex_native_bridge.read_codex_config_effort(bridge_dir) == initial_effort
+                    )
+                    assert remembered_efforts[conv_id] == "minimal"
+                    return
                 assert response.status_code == 204, response.text
             else:
                 assert controls is not None
@@ -741,6 +790,7 @@ async def test_codex_native_settings_change_clamps_and_mirrors_effort(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fca620e2356756"
 )
+@pytest.mark.usefixtures("existing_codex_terminal")
 async def test_codex_native_effort_uses_the_applied_model_after_a_failed_mirror(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -828,6 +878,11 @@ async def test_codex_native_effort_uses_the_applied_model_after_a_failed_mirror(
         picked = await client.post(
             f"/v1/sessions/{conv_id}/events", json={"type": "effort_change", "effort": "max"}
         )
+        if terminal_model is not None:
+            assert picked.status_code == 422, picked.text
+            assert expected_effort in picked.json()["detail"]
+            assert codex_native_bridge.read_codex_config_model(bridge_dir) == expected_config_model
+            return
         assert picked.status_code == 204, picked.text
     updates = [params for method, params in fake.requests if method == "thread/settings/update"]
     assert updates[-1] == {"threadId": "thread_codex", "effort": expected_effort}
@@ -838,6 +893,7 @@ async def test_codex_native_effort_uses_the_applied_model_after_a_failed_mirror(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6d2e217f357f15"
 )
+@pytest.mark.usefixtures("existing_codex_terminal")
 async def test_codex_native_concurrent_settings_use_the_applied_model(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -933,11 +989,8 @@ async def test_codex_native_concurrent_settings_use_the_applied_model(
             release_first_close.set()
             tasks = [first, *([second] if second is not None else [])]
             responses = await asyncio.wait_for(asyncio.gather(*tasks), timeout=2)
-        assert all(response.status_code == 204 for response in responses)
-    assert updates == [
-        {"threadId": "thread_codex", "model": "gpt-5.4", "effort": "xhigh"},
-        {"threadId": "thread_codex", "effort": "xhigh"},
-    ]
+        assert [response.status_code for response in responses] == [204, 422]
+    assert updates == [{"threadId": "thread_codex", "model": "gpt-5.4", "effort": "xhigh"}]
     assert native_settings == {"model": "gpt-5.4", "effort": "xhigh"}
     assert codex_native_bridge.read_codex_config_model(bridge_dir) == "gpt-5.4"
     assert codex_native_bridge.read_codex_config_effort(bridge_dir) == "xhigh"
@@ -5195,8 +5248,10 @@ async def test_external_idle_status_makes_required_terminal_exit_clean(tmp_path:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2bc7dc385f03ff"
 )
+@pytest.mark.parametrize("catalog", [False, True])
 async def test_events_effort_change_on_native_session_types_slash_command(
     monkeypatch: pytest.MonkeyPatch,
+    catalog: bool,
 ) -> None:
     """
     POST ``/events`` with ``{"type":"effort_change","effort":"high"}``
@@ -5233,6 +5288,23 @@ async def test_events_effort_change_on_native_session_types_slash_command(
 
     native_spec = _harness_spec("claude-native")
 
+    from omnigent.harnesses.claude_native import main as claude_main
+
+    accepted, rejected = ("Mode+β@2", "high") if catalog else ("high", "persistent")
+    rows = [
+        {"id": "other", "supportedReasoningEfforts": ["high"]},
+        {"id": "opus", "model": "claude-opus-5", "supportedReasoningEfforts": ["Mode+β@2"]},
+    ]
+    monkeypatch.setattr(claude_main, "resolve_native_claude_config", lambda **kwargs: None)
+    monkeypatch.setattr(
+        claude_main, "stored_claude_catalog_rows", lambda _: rows if catalog else None
+    )
+    monkeypatch.setattr(
+        claude_native_bridge, "read_claude_status_model", lambda _: "claude-opus-5"
+    )
+    monkeypatch.setattr(
+        "omnigent.runner.app._launch_native_terminal", AsyncMock(return_value=True)
+    )
     app, _ = await _build_app_for_spec(native_spec)
 
     async with _runner_client(app) as client:
@@ -5254,8 +5326,19 @@ async def test_events_effort_change_on_native_session_types_slash_command(
 
         resp = await client.post(
             "/v1/sessions/c7e9584b9bb34910a0068521106c1abc/events",
-            json={"type": "effort_change", "effort": "high"},
+            json={"type": "effort_change", "effort": accepted},
         )
+        refused = await client.post(
+            "/v1/sessions/c7e9584b9bb34910a0068521106c1abc/events",
+            json={"type": "effort_change", "effort": rejected},
+        )
+        assert refused.status_code == 422
+        assert rejected in refused.json()["detail"]
+        cleared = await client.post(
+            "/v1/sessions/c7e9584b9bb34910a0068521106c1abc/events",
+            json={"type": "effort_change", "effort": None},
+        )
+        assert cleared.status_code == 204
 
         # Drain the event queue before delete clears it, so we can
         # assert that effort_change does NOT enqueue spurious events
@@ -5291,7 +5374,7 @@ async def test_events_effort_change_on_native_session_types_slash_command(
     # accepts. A regression in shape (``/efforthigh``, ``effort high``,
     # missing leading slash) would either 404 on the slash router or
     # land as plain text in the prompt.
-    assert command == "/effort high", f"Expected '/effort high' literal, got {command!r}."
+    assert command == f"/effort {accepted}"
     # 1.0s short timeout: missing tmux.json means the pane isn't
     # attached; persisted effort still applies on next spawn. A 30s
     # default would hang the Omnigent PATCH whenever the pane is detached.

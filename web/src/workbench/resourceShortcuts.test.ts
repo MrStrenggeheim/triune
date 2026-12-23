@@ -79,6 +79,23 @@ beforeEach(() => {
   localStorage.setItem("triune:file-opening", "same");
 });
 
+it("keeps the live Finder shortcut separate from read-only answer tabs", async () => {
+  const capture: DockView = {
+    id: "capture",
+    kind: "files",
+    title: "Finder",
+    resource: { conversationId: "chat", capturedTurnId: "prompt" },
+  };
+  const context = setup([capture]);
+  fetch.mockResolvedValue(response(first));
+  await context.shortcuts.openFiles();
+  expect(context.openView).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: "files", workspace: first }),
+    { paneId: "main" },
+  );
+  expect(context.focusView).not.toHaveBeenCalled();
+});
+
 // TRIUNE-FULL-AUDIT-c910e322b60e5c
 it.skip("focuses the latest matching manual shell, excluding other workspaces and agent terminals", async () => {
   const views: DockView[] = [

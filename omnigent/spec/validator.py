@@ -1,12 +1,14 @@
 """Validate an AgentSpec against the rules defined in AGENTSPEC.md."""
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
 
 from omnigent.spec.types import AgentSpec, ToolRuntime
-from omnigent.util.reasoning_effort import EFFORT_VALUES, validate_effort
+from omnigent.util.reasoning_effort import validate_effort_id
 
 _SKILL_NAME_PATTERN = re.compile(r"^[a-z0-9-]+$")
 # Agent names appear as components of the ``model`` field in API responses
@@ -225,11 +227,7 @@ def _validate_llm(spec: AgentSpec, result: ValidationResult) -> None:
 
 def _validate_reasoning_effort(spec: AgentSpec, result: ValidationResult) -> None:
     """
-    Validate ``executor.reasoning_effort`` against the shared effort vocabulary.
-
-    Runs the same check as session create, so a spec that validates cannot be
-    rejected when a session is created; harness-specific support is enforced
-    downstream at launch.
+    Check the effort ID here and leave support checks to the resolved harness.
 
     :param spec: The agent spec to check.
     :param result: Accumulator for any validation errors found.
@@ -237,7 +235,7 @@ def _validate_reasoning_effort(spec: AgentSpec, result: ValidationResult) -> Non
     if spec.executor.reasoning_effort is None:
         return
     try:
-        validate_effort(spec.executor.reasoning_effort, "reasoning_effort", EFFORT_VALUES)
+        validate_effort_id(spec.executor.reasoning_effort)
     except ValueError as exc:
         result.add("executor.reasoning_effort", str(exc))
 

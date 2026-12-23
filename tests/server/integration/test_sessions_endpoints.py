@@ -3583,7 +3583,7 @@ async def test_patch_session_archive_hides_from_default_list(
     assert sid in default_ids_after, "unarchived session must reappear in the default list"
 
 
-@pytest.mark.parametrize("reasoning_effort", ["high", "xhigh", "max"])
+@pytest.mark.parametrize("reasoning_effort", ["high", "xhigh", "max", "bogus", "persistent"])
 async def test_patch_session_updates_reasoning_effort(
     client: httpx.AsyncClient,
     reasoning_effort: str,
@@ -3890,18 +3890,12 @@ async def test_patch_session_clears_extended_reasoning_effort(
     assert resp.json()["reasoning_effort"] is None
 
 
+@pytest.mark.parametrize("invalid", ["", "--flag", "a\n", "a b", "a" * 513])
 async def test_patch_session_rejects_invalid_reasoning_effort(
     client: httpx.AsyncClient,
+    invalid: str,
 ) -> None:
-    """
-    PATCH with an unsupported ``reasoning_effort`` value fails loud.
-
-    The route validates the body against
-    ``_SESSION_METADATA_REASONING_EFFORTS`` before any DB write, so the
-    request is rejected with a typed 400 and the session row is left
-    unchanged. Mirrors the POST-create validation contract — the two
-    write paths must reject the same set of values.
-    """
+    """PATCH rejects malformed identifiers before changing any setting."""
     agent = await create_test_agent(client)
     session = await _create_session(client, agent["id"])
     # Seed a known prior value so we can prove the row was untouched
@@ -3915,18 +3909,12 @@ async def test_patch_session_rejects_invalid_reasoning_effort(
 
     resp = await client.patch(
         f"/v1/sessions/{session['id']}",
-        json={"reasoning_effort": "bogus"},
+        json={"reasoning_effort": invalid, "model_override": "NewModel"},
     )
-    # 400 + typed code: required by DESIGN_PRINCIPLES.md §5 "fail
-    # loud." If this fails with 200, the route silently persisted
-    # an unsupported value.
     assert resp.status_code == 400, resp.text
     error = resp.json()["error"]
     assert error["code"] == "invalid_input"
-    # Message surfaces the offending value and the supported set so
-    # the caller can fix the request without reading server logs.
-    assert "bogus" in error["message"]
-    assert "none, minimal, low, medium, high, xhigh, max" in error["message"]
+    assert "invalid reasoning_effort" in error["message"]
 
     # The DB row keeps the prior value — validation runs before any
     # write. If this assertion fails, the route mutated state on a
@@ -3934,6 +3922,7 @@ async def test_patch_session_rejects_invalid_reasoning_effort(
     after = await client.get(f"/v1/sessions/{session['id']}")
     assert after.status_code == 200
     assert after.json()["reasoning_effort"] == "low"
+    assert after.json()["model_override"] is None
 
 
 async def test_patch_session_updates_multiple_fields(
@@ -8879,9 +8868,11 @@ async def test_post_external_model_options_rejects_non_pi_native_session(
     assert session["id"] not in _mod._pushed_model_options_cache
 
 
+@pytest.mark.parametrize("effort", ["medium", "off", "turbo", "Vendor:Think+β"])
 async def test_post_external_reasoning_effort_change_publishes_session_effort(
     client: httpx.AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
+    effort: str,
 ) -> None:
     """
     ``external_reasoning_effort_change`` persists effort and posts SSE.
@@ -8899,7 +8890,7 @@ async def test_post_external_reasoning_effort_change_publishes_session_effort(
         f"/v1/sessions/{session['id']}/events",
         json={
             "type": "external_reasoning_effort_change",
-            "data": {"reasoning_effort": "medium"},
+            "data": {"reasoning_effort": effort},
         },
     )
 
@@ -8907,10 +8898,10 @@ async def test_post_external_reasoning_effort_change_publishes_session_effort(
     assert resp.json() == {"queued": False}
     assert [event["type"] for _, event in published] == ["session.reasoning_effort"]
     assert published[0][1]["conversation_id"] == session["id"]
-    assert published[0][1]["reasoning_effort"] == "medium"
+    assert published[0][1]["reasoning_effort"] == effort
     # Persisted snapshot proves this was not just a transient SSE update.
     snapshot = (await client.get(f"/v1/sessions/{session['id']}")).json()
-    assert snapshot["reasoning_effort"] == "medium"
+    assert snapshot["reasoning_effort"] == effort
 
 
 async def test_post_external_reasoning_effort_change_clears_effort(
@@ -8954,12 +8945,7 @@ async def test_post_external_reasoning_effort_change_clears_effort(
 async def test_post_external_reasoning_effort_change_rejects_invalid_effort(
     client: httpx.AsyncClient,
 ) -> None:
-    """
-    Unsupported terminal-observed effort values fail loud.
-
-    This prevents a malformed Codex event from persisting a value the session
-    PATCH path and frontend picker do not understand.
-    """
+    """Malformed terminal values cannot become launch settings."""
     agent = await create_test_agent(client)
     session = await _create_session(client, agent["id"])
 
@@ -8967,7 +8953,7 @@ async def test_post_external_reasoning_effort_change_rejects_invalid_effort(
         f"/v1/sessions/{session['id']}/events",
         json={
             "type": "external_reasoning_effort_change",
-            "data": {"reasoning_effort": "turbo"},
+            "data": {"reasoning_effort": "turbo\nhigh"},
         },
     )
 
@@ -12777,10 +12763,9 @@ async def test_patch_session_effort_forwards_after_concurrent_silent_write(
         # skip injection (Claude has no slash for "use spawn default").
         # Before refactor, Omnigent would short-circuit and not POST at all.
         (True, "default", None, None),
-        # (4) Level in EFFORT_VALUES but not CLAUDE_EFFORTS (``none``,
-        # ``minimal``). After refactor Omnigent no longer filters — it
-        # forwards as-is, and the runner-side handler skips injection.
+        # Forward to the harness even when the server does not know this level.
         (True, "none", "none", "none"),
+        (True, "Think.β+3", "Think.β+3", "Think.β+3"),
     ],
 )
 async def test_patch_reasoning_effort_forwards_effort_change_event(

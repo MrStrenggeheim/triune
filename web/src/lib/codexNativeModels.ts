@@ -1,59 +1,16 @@
+// Modified for Triune.
 import type { NativeModelOption } from "./types";
 
-/** Catalog prefixes a gateway model id carries, mirroring the server's fold. */
-const CATALOG_PREFIXES = ["databricks-", "system.ai."] as const;
-
-/**
- * Fold a model id to the spelling Codex row ids compare in.
- *
- * Comparison only, never a value to send anywhere: Codex spells versions with
- * dots (``gpt-5.6-luna``) where the catalog spells them with dashes
- * (``databricks-gpt-5-6-luna``), and Codex's bundled rows carry its own
- * spelling in both ``id`` and ``model``. Mirrors the server's
- * ``comparable_model_id``.
- */
-function comparableModelId(model: string | null | undefined): string {
-  // Null-safe: a picker row may carry a null ``model`` (cursor rows have
-  // only ``id`` + ``displayName``), and folding it must not throw. An empty
-  // fold never equals a real (non-empty) target, so it simply never matches.
-  const raw = model?.trim();
-  if (!raw) return "";
-  let bare = raw.toLowerCase();
-  if (bare.endsWith("[1m]")) bare = bare.slice(0, -"[1m]".length);
-  for (const prefix of CATALOG_PREFIXES) {
-    if (bare.startsWith(prefix)) {
-      bare = bare.slice(prefix.length);
-      break;
-    }
-  }
-  return bare.replaceAll(".", "-");
-}
-
-/**
- * Find a native picker option by its UI alias or provider-facing model id.
- *
- * Falls back to comparing folded spellings so a session bound to a catalog id
- * still resolves to the Codex row naming the same model.
- *
- * @param options - Native model options from the session snapshot.
- * @param model - Candidate model id, e.g. ``"gpt-5.5"``.
- * @returns The matching option, or ``null`` when unknown.
- */
+/** Prefer the actual picker id over another row's provider alias. */
 export function findNativeModelOption(
   options: readonly NativeModelOption[],
   model: string | null | undefined,
 ): NativeModelOption | null {
-  const raw = model?.trim();
-  if (!raw) return null;
-  const exact = options.find((option) => option.id === raw || option.model === raw);
-  if (exact !== undefined) return exact;
-  const target = comparableModelId(raw);
+  if (!model) return null;
   return (
-    options.find(
-      (option) =>
-        (option.id != null && comparableModelId(option.id) === target) ||
-        (option.model != null && comparableModelId(option.model) === target),
-    ) ?? null
+    options.find((option) => option.id === model) ??
+    options.find((option) => option.model === model) ??
+    null
   );
 }
 
@@ -97,4 +54,17 @@ export function codexEffortLevelsForModel(
         .filter((effort): effort is string => typeof effort === "string" && effort.length > 0),
     ),
   );
+}
+
+/** An explicit list, including [], overrides any older harness-wide capability. */
+export function modelEffortLevels(
+  options: readonly NativeModelOption[],
+  model: string | null | undefined,
+  fallback: readonly string[] = [],
+): readonly string[] {
+  const row = model
+    ? findNativeModelOption(options, model)
+    : options.find((option) => option.isDefault);
+  if (row?.supportedReasoningEfforts != null) return codexEffortLevelsForModel(options, row.id);
+  return options.some((option) => option.supportedReasoningEfforts != null) ? [] : fallback;
 }

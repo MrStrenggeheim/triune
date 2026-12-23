@@ -623,6 +623,42 @@ it("keeps a temporary middle tab in place when Finder revisits it and a chat cit
   unregister();
 });
 
+it("keeps each answer in its own Finder without resolving a live workspace", async () => {
+  mountWorkbench();
+  await screen.findByRole("tab", { name: "Chat A" });
+  fireEvent.click(screen.getByRole("tab", { name: "Chat A" }));
+  const openAndCheck = async (capturedTurnId: string) => {
+    act(() =>
+      observed.workbench!.openView({
+        kind: "files",
+        conversationId: "workspace-a",
+        sourceViewId: "conversation:workspace-a",
+        capturedTurnId,
+      }),
+    );
+    await waitFor(() => {
+      const layout = observed.dock!.layout;
+      const pane = layout.panes.find((candidate) => candidate.id === layout.focusedPaneId)!;
+      const selected = layout.views.find((candidate) => candidate.id === pane.selectedViewId)!;
+      expect(selected.resource).toMatchObject({
+        conversationId: "workspace-a",
+        capturedTurnId,
+        changesOnly: true,
+      });
+      expect(selected.resource.workspace).toBeUndefined();
+    });
+  };
+  await openAndCheck("older");
+  await openAndCheck("newer");
+  await openAndCheck("older");
+  expect(observed.dock!.layout.views.filter((view) => view.resource.capturedTurnId)).toHaveLength(
+    2,
+  );
+  expect(
+    fetchMock.mock.calls.some(([url]) => String(url).endsWith("/workbench-workspaces/resolve")),
+  ).toBe(false);
+});
+
 it("opens a chat workspace reference without waiting for a capture request", async () => {
   mountWorkbench();
   await screen.findByRole("tab", { name: "Chat A" });

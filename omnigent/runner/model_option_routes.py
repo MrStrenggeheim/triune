@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Runner routes that list a session's models, model options, and resolvable skills."""
 
 from __future__ import annotations
@@ -301,7 +302,10 @@ def register_model_option_routes(
                     ),
                 },
             )
-        from omnigent.harnesses.claude_native.main import claude_launch_catalog
+        from omnigent.harnesses.claude_native.main import (
+            claude_effort_catalog,
+            claude_launch_catalog,
+        )
 
         rows: list[dict[str, object]] | None
         try:
@@ -354,6 +358,7 @@ def register_model_option_routes(
                 launch_env=None,
                 launch_model=None,
                 picker_values=picker_command_values(rows),
+                model_efforts=claude_effort_catalog(rows),
             )
         except Exception:  # vocabulary refresh is advisory
             _logger.debug(

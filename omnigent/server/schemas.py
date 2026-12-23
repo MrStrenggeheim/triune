@@ -1450,6 +1450,13 @@ class SessionEventInput(BaseModel):
     tools: list[dict[str, Any]] | None = None
     created_by: str | None = None
 
+    @field_validator("model_override")
+    @classmethod
+    def validate_event_model(cls, value: str | None) -> str | None:
+        from omnigent.models.model_override import validate_model_override
+
+        return validate_model_override(value) if value is not None else None
+
     @field_validator("data")
     @classmethod
     def reject_framework_blocks(cls, data: dict[str, Any]) -> dict[str, Any]:
@@ -1672,16 +1679,15 @@ class _SessionCreateRequestBase(BaseModel):
         Set by ``sys_session_send``'s per-dispatch ``model`` arg so the
         value is on the session row before the runner launches the
         harness (native CLIs read it as ``--model`` at terminal launch;
-        SDK harnesses via the spawn env). Validated server-side against
-        a conservative model-id charset. ``None`` = harness default.
+        SDK harnesses via the spawn env). The server checks identifier
+        safety. ``None`` = harness default.
     :param reasoning_effort: Optional per-session reasoning-effort
         override to persist at create time, e.g. ``"high"``. Set by the
         web UI's new-chat model/effort picker (claude-native today) so
         the value is on the session row before the runner launches the
         harness — native Claude Code reads it as ``--effort`` at terminal
-        launch; SDK harnesses via the spawn env. Validated server-side
-        against the shared effort vocabulary; provider-specific support
-        is enforced downstream at launch. ``None`` = harness default.
+        launch. The harness determines which effort IDs it supports.
+        ``None`` = harness default.
         Mirrors the multipart create path (:class:`SessionCreateMetadata`).
     :param cost_control_mode_override: Optional per-session
         cost-control switch to persist at create time: ``"on"``
@@ -1938,12 +1944,8 @@ class SessionCreateMetadata(BaseModel):
         e.g. ``"debugging auth flow"``.
     :param labels: Initial guardrails labels to set on the
         session. Empty dict (the default) starts with no labels.
-    :param reasoning_effort: Optional per-session reasoning-effort
-        hint. Accepted metadata values are ``"none"``,
-        ``"minimal"``, ``"low"``, ``"medium"``, ``"high"``,
-        ``"xhigh"``, ``"max"``, and ``"ultra"``. Provider-specific support is
-        validated when a turn executes. ``None`` means use the agent
-        default.
+    :param model_override: Literal model ID for the uploaded session.
+    :param reasoning_effort: Literal effort ID, or ``None`` for the agent default.
     :param host_id: Optional host to launch the runner on, e.g.
         ``"host_a1b2c3d4..."``. When set, the server generates a
         binding token, writes the expected runner_id to the session
@@ -1987,6 +1989,7 @@ class SessionCreateMetadata(BaseModel):
     title: str | None = Field(default=None, max_length=USER_SESSION_TITLE_MAX_CHARS)
     project_id: str | None = None
     labels: dict[str, str] = Field(default_factory=dict)
+    model_override: str | None = None
     reasoning_effort: str | None = None
     codex_service_tier: Literal["default", "priority"] | None = None
     host_id: str | None = None
@@ -2295,11 +2298,7 @@ class SessionResponse(BaseModel):
         path resumes the sandbox) versus the terminal ``host_offline``
         dead-end (reconnect from your machine / fork). ``False`` for
         non-managed or non-resumable hosts.
-    :param reasoning_effort: Per-session reasoning-effort hint.
-        Accepted metadata values are ``"none"``, ``"minimal"``,
-        ``"low"``, ``"medium"``, ``"high"``, ``"xhigh"``, and
-        ``"max"``. Provider-specific support is validated when a
-        turn executes. ``None`` means use the agent default.
+    :param reasoning_effort: Saved effort ID, or ``None`` for the agent default.
     :param items: Committed conversation items in chronological
         order. Empty for a freshly created session.
     :param sub_agent_name: For sub-agent sessions, the sub-agent
@@ -2583,12 +2582,10 @@ class UpdateSessionRequest(BaseModel):
         ``None`` leaves unchanged.
     :param labels: Guardrails labels to upsert. Merges with existing
         labels; keys not present are left untouched.
-    :param reasoning_effort: Per-session reasoning-effort hint.
-        Accepted metadata values are ``"none"``, ``"minimal"``,
-        ``"low"``, ``"medium"``, ``"high"``, ``"xhigh"``, and
-        ``"max"``. Provider-specific support is validated when a
-        turn executes. Clear aliases such as ``"default"`` remove
-        the session override. ``None`` leaves unchanged.
+    :param reasoning_effort: Effort ID or clear alias (``default``, ``off``,
+        ``reset``). ``None`` leaves the selection unchanged.
+    :param reasoning_effort_literal: Treat a clear alias as an exact effort ID.
+    :param model_override_literal: Treat a clear alias as an exact model ID.
     :param model_override: Per-session LLM model override, e.g.
         ``"claude-opus-4-7"``. The value is forwarded as-is to the
         executor at turn start; the server does not enumerate valid
@@ -2686,8 +2683,10 @@ class UpdateSessionRequest(BaseModel):
     title: str | None = Field(default=None, max_length=USER_SESSION_TITLE_MAX_CHARS)
     labels: dict[str, str] | None = None
     reasoning_effort: str | None = None
+    reasoning_effort_literal: bool = Field(default=False, strict=True)
     codex_service_tier: Literal["default", "priority"] | None = None
     model_override: str | None = None
+    model_override_literal: bool = Field(default=False, strict=True)
     collaboration_mode: str | None = None
     permission_mode: str | None = None
     approval_mode: str | None = None
@@ -2900,14 +2899,13 @@ class SessionForkRequest(BaseModel):
         the source's model (same as today, within the same provider
         family); an explicit value overrides it, and a clear alias
         (``"default"``, ``"off"``, ``"reset"``) resets the fork to the
-        bound agent's default. Validated against a conservative model-id
-        charset. Set by the web fork dialog's model picker.
+        bound agent's default.
+    :param model_override_literal: Treat a clear alias as an exact model ID.
+    :param reasoning_effort_literal: Treat a clear alias as an exact effort ID.
     :param reasoning_effort: Per-session reasoning-effort override to apply
         to the fork, e.g. ``"high"``. **Omitting** the field inherits the
         source's effort; an explicit value overrides it, and a clear alias
-        (``"default"``, ``"off"``, ``"reset"``) resets it. Validated
-        against the shared effort vocabulary; provider support is enforced
-        at launch. Set by the web fork dialog's effort picker.
+        (``"default"``, ``"off"``, ``"reset"``) resets it.
     :param terminal_launch_args: Per-session native-terminal pass-through
         args to apply to the fork, e.g. ``["--permission-mode", "auto"]``
         (the fork dialog's permission-/approval-mode selector).
@@ -2955,7 +2953,9 @@ class SessionForkRequest(BaseModel):
     empty_history: bool = False
     compaction_request_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     model_override: str | None = None
+    model_override_literal: bool = Field(default=False, strict=True)
     reasoning_effort: str | None = None
+    reasoning_effort_literal: bool = Field(default=False, strict=True)
     terminal_launch_args: list[str] | None = None
     codex_bypass_sandbox: bool = False
     host_type: Literal["external", "managed"] = "external"

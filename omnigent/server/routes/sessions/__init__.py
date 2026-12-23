@@ -71,7 +71,6 @@ from omnigent.harnesses.codex_native.elicitation import codex_elicitation_id
 from omnigent.host.frames import (
     HARNESS_NOT_CONFIGURED_ERROR_CODE as _HARNESS_NOT_CONFIGURED_ERROR_CODE,
 )
-from omnigent.models.model_override import validate_model_override
 from omnigent.native.native_coding_agents import (
     native_coding_agent_for_terminal_name,
 )
@@ -163,11 +162,6 @@ from omnigent.server.routes._errors import session_not_found as _session_not_fou
 from omnigent.server.routes._origin import require_trusted_origin
 from omnigent.util.cost_plan import (
     reserved_cost_control_keys,
-)
-from omnigent.util.reasoning_effort import (
-    EFFORT_CLEAR_VALUES,
-    EFFORT_VALUES,
-    validate_effort,
 )
 
 # Shared constants, state, and small dataclasses live in the _sessions.common

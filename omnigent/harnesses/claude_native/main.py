@@ -1129,6 +1129,54 @@ class ClaudeModelProbe:
     empty_picker: bool = False
 
 
+def _claude_effort_ids(row: Mapping[str, object]) -> list[str] | None:
+    """Distinguish a missing effort capability from an explicitly empty one."""
+    from omnigent.util.reasoning_effort import validate_effort_id
+
+    if row.get("supportsEffort") is False:
+        return []
+    levels = row.get("supportedEffortLevels", row.get("supportedReasoningEfforts"))
+    if not isinstance(levels, list):
+        return None
+    result = []
+    for level in levels:
+        if isinstance(level, dict):
+            level = level.get("reasoningEffort")
+        try:
+            result.append(validate_effort_id(level))
+        except ValueError:
+            continue
+    return result
+
+
+def claude_effort_catalog(
+    rows: Sequence[Mapping[str, object]] | None,
+) -> dict[str, list[str]]:
+    """Keep only model and effort IDs for the bridge. The empty key denotes Default."""
+    catalog: dict[str, list[str]] = {}
+    for row in rows or ():
+        levels = _claude_effort_ids(row)
+        if levels is None:
+            continue
+        if row.get("isDefault") is True:
+            catalog[""] = levels
+        if isinstance(model := row.get("model"), str) and model:
+            catalog.setdefault(model, levels)
+        if isinstance(alias := row.get("id"), str) and alias:
+            catalog[alias] = levels
+    return catalog
+
+
+def claude_model_efforts(
+    rows: Sequence[Mapping[str, object]] | None, model: str | None
+) -> frozenset[str]:
+    """Use the selected picker's exact capabilities, falling back to CLI help."""
+    from omnigent.util.reasoning_effort import CLAUDE_EFFORTS
+
+    levels = claude_effort_catalog(rows).get(model or "")
+    return CLAUDE_EFFORTS if levels is None else frozenset(levels)
+
+
 def _parse_claude_picker_models(stdout: str) -> list[dict[str, Any]] | None:
     """Read the CLI's actual picker, including availability, from initialize."""
     for line in stdout.splitlines():
@@ -1298,6 +1346,8 @@ async def probe_claude_model_options(
         if isinstance(label, str) and label:
             resolution["label"] = label
         row = _claude_alias_row(alias, resolution)
+        if (levels := _claude_effort_ids(model)) is not None:
+            row["supportedReasoningEfforts"] = [{"reasoningEffort": level} for level in levels]
         if row["model"] in disabled_models or row["model"] in seen_models:
             continue
         seen_models.add(row["model"])
@@ -5246,13 +5296,15 @@ async def _prepare_claude_terminal(
                 "session runner bound",
                 startup_progress=startup_progress,
             )
+        catalog = stored_claude_catalog_rows(claude_config)
         bridge_dir = prepare_bridge_dir(
             session_id,
             bridge_id=bridge_id,
             workspace=Path.cwd(),
             launch_model=claude_config.model if claude_config else None,
             launch_env=claude_config.env if claude_config else None,
-            picker_values=stored_claude_picker_values(claude_config),
+            picker_values=stored_claude_picker_values(claude_config, catalog),
+            model_efforts=claude_effort_catalog(catalog),
         )
         _mark_startup_step(
             startup_profiler,

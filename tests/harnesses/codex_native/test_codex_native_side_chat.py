@@ -54,6 +54,7 @@ _CATALOG: _JsonObject = {
             for model, efforts in (
                 ("gpt-5.5", ["low", "medium", "high", "xhigh"]),
                 ("gpt-6-sol", ["low", "medium", "high", "xhigh", "max", "ultra"]),
+                ("gpt-6.3-astra", ["high", "persistent", "Mode+β@2"]),
             )
         ],
         "nextCursor": None,
@@ -229,6 +230,11 @@ async def test_fork_sends_ephemeral_fork_rpc_and_returns_child_id() -> None:
     [
         # A web switch mirrored into config.toml.
         (("gpt-6-sol", "max"), {}, {"model": "gpt-6-sol", "effort": "max"}),
+        (
+            ("gpt-6.3-astra", "persistent"),
+            {},
+            {"model": "gpt-6.3-astra", "effort": "persistent"},
+        ),
         # A switch whose config.toml mirror failed.
         (
             ("gpt-5.5", "high"),

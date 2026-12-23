@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for :class:`omnigent_client._sessions.SessionsNamespace`.
 
 Mocks at the HTTP transport boundary via :class:`httpx.MockTransport`,
@@ -151,7 +152,8 @@ async def test_create_posts_bundle_and_returns_typed_session() -> None:
             filename="agent.tar.gz",
             title="debug title",
             labels={"env": "test"},
-            reasoning_effort="high",
+            model_override="Default",
+            reasoning_effort="Future.V2",
         )
     finally:
         await client.aclose()
@@ -166,7 +168,8 @@ async def test_create_posts_bundle_and_returns_typed_session() -> None:
     body = bytes(captured["body"])
     assert b'name="metadata"' in body
     assert (
-        b'{"title": "debug title", "labels": {"env": "test"}, "reasoning_effort": "high"}' in body
+        b'{"title": "debug title", "labels": {"env": "test"}, '
+        b'"model_override": "Default", "reasoning_effort": "Future.V2"}' in body
     )
     assert b'name="bundle"; filename="agent.tar.gz"' in body
     assert b"bundle-bytes" in body
@@ -408,6 +411,36 @@ async def test_set_reasoning_effort_none_sends_clear_alias() -> None:
 
     assert captured["body"] == {"reasoning_effort": "default"}
     assert session.reasoning_effort is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("alias", ["default", "off", "reset", "ReSet"])
+async def test_literal_selection_aliases_and_reset(alias: str) -> None:
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json=_session_response_body(status="idle"))
+
+    ns, client = _make_namespace(handler)
+    async with client:
+        await ns.create_from_agent_id("ag_abc", model_override=alias, reasoning_effort=alias)
+        await ns.set_model_override("conv_abc", model_override=alias, silent=True)
+        await ns.set_reasoning_effort("conv_abc", reasoning_effort=alias)
+        await ns.fork("conv_abc", model_override=alias, reasoning_effort=alias)
+        await ns.set_model_override("conv_abc", model_override=None)
+        await ns.fork("conv_abc", model_override=None, reasoning_effort=None)
+
+    model = {"model_override": alias, "model_override_literal": True}
+    effort = {"reasoning_effort": alias, "reasoning_effort_literal": True}
+    assert bodies == [
+        {"agent_id": "ag_abc", "model_override": alias, "reasoning_effort": alias},
+        {**model, "silent": True},
+        effort,
+        {**model, **effort},
+        {"model_override": "default"},
+        {"model_override": "default", "reasoning_effort": "default"},
+    ]
 
 
 # ── set_archived() ───────────────────────────────────────────────────

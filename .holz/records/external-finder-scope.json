@@ -4,17 +4,24 @@
   "status": "specified",
   "title": "Keep Finder preferences with the view across folders",
   "scope": "Find files, Changes and Search content across workspace roots",
-  "body": "Preserve query, sort, glob and match settings, hidden-files preference and replacement visibility as the pane moves between roots. Scope results by workspace and browse folder; reset replacement selections on scope changes. Keep Files and Changes comparison choices independently. Ctrl/Cmd+Shift+F enters Search content and focuses the shared field.",
-  "source": "Finder mode integration, 2026-12-07",
+  "body": "Preserve query, sort, glob and match settings, hidden-files preference and replacement visibility as the pane moves between roots. Scope results by workspace and browse folder; reset replacement selections on scope changes. Keep Files and Changes comparison choices independently. Ctrl/Cmd+Shift+F enters Search content and focuses the shared field.\nShow View changes on an answer only when the viewer can see a captured diff.\nOpen the first patch directly in Finder and show the selected file’s original directory.\nA saved comparison is read-only and leaves the chat workspace unchanged.",
+  "source": "Finder mode integration, 2026-12-07. Owner correction for exact answer navigation and saved outside-workspace patches, 2026-12-23, reviewed against 8880b2adc.",
   "files": [
     "feature-map/workspace-explorer.md",
     "feature-map/workspace-content-search.md",
-    "web/src/shell/WorkspacePanel.tsx"
+    "web/src/shell/WorkspacePanel.tsx",
+    "web/src/components/chat/chatBubbleParts.tsx",
+    "web/src/shell/CapturedChanges.tsx",
+    "web/src/workbench/ResourceView.tsx",
+    "web/src/workbench/WorkbenchShell.tsx"
   ],
   "exceptions": [
     "Legacy Changes takes precedence over a previously selected Content flag.",
     "An ordinary refresh within the same scope preserves excluded matches.",
-    "Changes can show deleted paths; Files lists existing paths only."
+    "Changes can show deleted paths; Files lists existing paths only.",
+    "The recent Chat comparison covers 20 prompts. Direct links can open older retained Codex patches.",
+    "Shared Codex patches belong to their exact response. Unavailable captures never fall back to another prompt or Git.",
+    "Owners can inspect authorized saved patches outside the workspace. The directory grants no live access and collaborators retain their existing scope."
   ],
   "evidence": [
     "Feature-map journeys cover mode switches, reload and historical paths."

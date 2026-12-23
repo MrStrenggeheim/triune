@@ -83,6 +83,7 @@ from omnigent.remote_launch import (
 )
 from omnigent.session_host import set_session_host
 from omnigent.spec.types import SkillSpec
+from omnigent.util.reasoning_effort import EFFORT_CLEAR_VALUES, EFFORT_ORDER, validate_effort_id
 
 if TYPE_CHECKING:
     from omnigent_client._tool_handler import ToolCallInfo
@@ -5016,10 +5017,6 @@ async def _cmd_theme(
     host.output(_build_preview(selected.name))
 
 
-_EFFORT_VALUES = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
-_EFFORT_CLEAR_ALIASES = {"default", "off", "reset"}
-
-
 async def _set_session_reasoning_effort(
     session: _ReplSession,
     effort: str | None,
@@ -5043,7 +5040,7 @@ async def _set_session_reasoning_effort(
         await result
 
 
-@_cmd("/effort", "Show/set reasoning effort; /effort lists options")
+@_cmd("/effort", "Show reasoning effort and examples or set a harness effort ID")
 async def _cmd_effort(
     arg: str,
     session: _ReplSession,
@@ -5054,48 +5051,26 @@ async def _cmd_effort(
     """Show or set the session-level reasoning effort override."""
     from rich.text import Text
 
-    value = arg.strip().lower()
+    value = arg.strip()
     if not value:
-        current = getattr(session, "reasoning_effort", None)
-        selected = current or "default"
-        label = "reasoning effort: default" if current is None else f"reasoning effort: {current}"
-        rendered_values = ", ".join(
-            f"[{opt}]" if opt == selected else opt for opt in _EFFORT_VALUES
-        )
-        rendered_default = "[default]" if selected == "default" else "default"
-        rendered_options = f"{rendered_values} {rendered_default}"
-        host.output(Text.from_markup(f"  [{fmt.muted}]{label}[/{fmt.muted}]"))
-        host.output(Text.from_markup(f"  [{fmt.muted}]options: {rendered_options}[/{fmt.muted}]"))
+        current = session.reasoning_effort or "default"
+        examples = ", ".join(f"[{opt}]" if opt == current else opt for opt in EFFORT_ORDER)
+        host.output(Text(f"  reasoning effort: {current}", style=fmt.muted))
+        host.output(Text(f"  examples: {examples} · /effort default to reset", style=fmt.muted))
         return
 
-    if value in _EFFORT_CLEAR_ALIASES:
-        await _set_session_reasoning_effort(session, None)
-        suffix = " (current response unchanged)" if session.is_streaming else ""
-        host.output(
-            Text.from_markup(
-                f"  [{fmt.muted}]reasoning effort reset to agent default{suffix}[/{fmt.muted}]"
-            )
-        )
+    try:
+        effort = None if value.lower() in EFFORT_CLEAR_VALUES else validate_effort_id(value)
+        await _set_session_reasoning_effort(session, effort)
+    except ValueError as exc:
+        host.output(Text(f"  Invalid effort: {exc}", style="bold red"))
         return
 
-    if value not in _EFFORT_VALUES:
-        host.output(
-            Text.from_markup(
-                "  [bold red]Invalid effort: "
-                f"{value} · expected none, minimal, low, medium, high, "
-                "xhigh, max, ultra, or default[/]"
-            )
-        )
-        return
-
-    await _set_session_reasoning_effort(session, value)
     suffix = " (current response unchanged)" if session.is_streaming else ""
-    host.output(
-        Text.from_markup(
-            f"  [{fmt.muted}]reasoning effort set to {value} "
-            f"for future responses{suffix}[/{fmt.muted}]"
-        )
+    action = (
+        "reset to agent default" if effort is None else f"set to {effort} for future responses"
     )
+    host.output(Text(f"  reasoning effort {action}{suffix}", style=fmt.muted))
 
 
 _MODEL_CLEAR_ALIASES = {"default", "off", "reset"}
@@ -5410,7 +5385,7 @@ async def _cmd_model(
         # actually authenticating the turn (matching routing), never a guess.
         config = effective_config_with_detected(load_config())
         for line in _build_model_readout_lines(config, harness, current):
-            host.output(Text.from_markup(f"  [{fmt.muted}]{line}[/{fmt.muted}]"))
+            host.output(Text(f"  {line}", style=fmt.muted))
 
     value = arg.strip()
     # Bare `/model` and the display keywords both just show the readout — never
@@ -5492,11 +5467,7 @@ async def _cmd_model(
             )
             return
         target = resolved
-        host.output(
-            Text.from_markup(
-                f"  [{fmt.muted}]resolved provider {value!r} → {target}[/{fmt.muted}]"
-            )
-        )
+        host.output(Text(f"  resolved provider {value!r} → {target}", style=fmt.muted))
 
     # Validate against the catalog — inform, but do NOT block (gateways and
     # brand-new models are legitimately absent from the bundled catalog, so
@@ -5504,7 +5475,7 @@ async def _cmd_model(
     if "/" in target:
         warning = _model_validation_warning(target)
         if warning is not None:
-            host.output(Text.from_markup(f"  [dim]note: {warning}[/dim]"))
+            host.output(Text(f"  note: {warning}", style="dim"))
 
     # set_model_override raises ValueError on empty-after-trim;
     # surface inline rather than letting it crash the REPL.
@@ -5513,15 +5484,11 @@ async def _cmd_model(
         if inspect.isawaitable(result):
             await result
     except ValueError as exc:
-        host.output(Text.from_markup(f"  [bold red]Invalid model: {exc}[/]"))
+        host.output(Text(f"  Invalid model: {exc}", style="bold red"))
         return
 
     suffix = " (current response unchanged)" if session.is_streaming else ""
-    host.output(
-        Text.from_markup(
-            f"  [{fmt.muted}]model set to {target} for future responses{suffix}[/{fmt.muted}]"
-        )
-    )
+    host.output(Text(f"  model set to {target} for future responses{suffix}", style=fmt.muted))
 
 
 async def _start_new_conversation(

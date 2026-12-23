@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Public effort updates preserve applied settings when the native runner refuses them."""
 
 from __future__ import annotations
@@ -68,7 +69,12 @@ class _CodexClient:
                         }
                         for model, default, levels in [
                             ("gpt-5.4", "medium", ("low", "medium", "high", "xhigh")),
-                            ("gpt-6-sol", "low", ("low", "medium", "high", "xhigh", "max")),
+                            (
+                                "gpt-6-sol",
+                                "low",
+                                ("low", "medium", "high", "xhigh", "max", "persistent", "off"),
+                            ),
+                            ("Acme/Next@2027+β", "Think.V2", ("Think.V2", "off")),
                         ]
                     ],
                     "nextCursor": None,
@@ -143,6 +149,8 @@ async def native_session(
         return build_native_controls(**kwargs)
 
     monkeypatch.setattr(runner_app, "build_native_controls", capture_controls)
+    # The fixture already owns a mock bridge. Never start a real terminal on session init.
+    monkeypatch.setattr(runner_app, "_launch_native_terminal", AsyncMock(return_value=True))
     app, _ = await _build_app_for_spec(_harness_spec("codex-native", model="gpt-5.4"))
     async with _runner_client(app) as runner:
         initialized = await runner.post(
@@ -156,17 +164,57 @@ async def native_session(
         yield _NativeSession(session_id, store, bridge_dir, codex, remembered_efforts, runner)
 
 
-@pytest.mark.parametrize(("requested", "applied"), [("minimal", "low"), ("default", "medium")])
+@pytest.mark.parametrize("combined", [False, True])
+async def test_live_unsupported_effort_restores_selection(
+    client: httpx.AsyncClient, native_session: _NativeSession, combined: bool
+) -> None:
+    session = native_session
+    session.codex.failure = None
+    url = f"/v1/sessions/{session.session_id}"
+    body = {"reasoning_effort": "minimal"}
+    if combined:
+        body["model_override"] = "gpt-6-sol"
+    response = await client.patch(url, json=body)
+    assert response.status_code == 400, response.text
+    assert "minimal" in response.text
+    assert "not supported" in response.text
+    assert [method for method, _ in session.codex.requests] == ["model/list"]
+    snapshot = (await client.get(url)).json()
+    assert snapshot["model_override"] == "gpt-5.4"
+    assert snapshot["reasoning_effort"] == "xhigh"
+    assert session.remembered_efforts[session.session_id] == "xhigh"
+
+
+@pytest.mark.parametrize("effort", ["Think.V2", "off"])
+async def test_live_literal_model_and_effort(
+    client: httpx.AsyncClient, native_session: _NativeSession, effort: str
+) -> None:
+    session = native_session
+    session.codex.failure = None
+    url = f"/v1/sessions/{session.session_id}"
+    model = "Acme/Next@2027+β"
+    selection = {"model_override": model, "reasoning_effort": effort}
+    response = await client.patch(url, json={**selection, "reasoning_effort_literal": True})
+    assert response.status_code == 200, response.text
+    assert session.codex.requests[-1] == (
+        "thread/settings/update",
+        {"threadId": "thread_codex", "model": model, "effort": effort},
+    )
+    assert selection.items() <= (await client.get(url)).json().items()
+    assert bridge.read_codex_config_model(session.bridge_dir) == model
+    assert bridge.read_codex_config_effort(session.bridge_dir) == effort
+    assert session.remembered_efforts[session.session_id] == effort
+
+
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-99e5c3a093b3fe"
 )
 async def test_successful_update_mirrors_unchanged_native_effort_without_notification(
     client: httpx.AsyncClient,
     native_session: _NativeSession,
-    requested: str,
-    applied: str,
 ) -> None:
     """Codex can acknowledge unchanged settings without emitting a notification."""
+    requested, applied = "default", "medium"
     session = native_session
     session.codex.failure = None
     session.store.update_conversation(session.session_id, reasoning_effort=applied)
@@ -189,7 +237,8 @@ async def test_successful_update_mirrors_unchanged_native_effort_without_notific
 
 @pytest.mark.parametrize("runner_ignores_combined_effort", [False, True])
 @pytest.mark.parametrize(
-    ("requested", "expected"), [("default", "low"), ("max", "max"), ("xhigh", "xhigh")]
+    ("requested", "expected"),
+    [("default", "low"), ("max", "max"), ("xhigh", "xhigh"), ("persistent", "persistent")],
 )
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7ef960ba029571"
@@ -364,7 +413,7 @@ async def test_legacy_combined_reset_failure_preserves_the_applied_model(
     assert bridge.read_codex_config_effort(session.bridge_dir) == "xhigh"
 
 
-@pytest.mark.parametrize("initial_effort", ["xhigh", "low"])
+@pytest.mark.parametrize("initial_effort", ["xhigh", "medium"])
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-aca1b7c7a304b8"
 )
@@ -395,12 +444,12 @@ async def test_forwarder_recovers_a_failed_immediate_effort_mirror(
 
     monkeypatch.setattr(client, "post", post)
     response = await client.patch(
-        f"/v1/sessions/{session.session_id}", json={"reasoning_effort": "minimal"}
+        f"/v1/sessions/{session.session_id}", json={"reasoning_effort": "default"}
     )
     assert response.status_code == 200, response.text
-    assert response.json()["reasoning_effort"] == "minimal"
-    assert bridge.read_codex_config_effort(session.bridge_dir) == "low"
-    assert session.remembered_efforts[session.session_id] == "low"
+    assert response.json()["reasoning_effort"] is None
+    assert bridge.read_codex_config_effort(session.bridge_dir) == "medium"
+    assert session.remembered_efforts[session.session_id] == "medium"
 
     forwarder._refresh_effort_from_config(session.bridge_dir, state)
     await forwarder._sync_reasoning_effort_change(
@@ -408,7 +457,7 @@ async def test_forwarder_recovers_a_failed_immediate_effort_mirror(
     )
 
     snapshot = await client.get(f"/v1/sessions/{session.session_id}")
-    assert snapshot.json()["reasoning_effort"] == "low"
+    assert snapshot.json()["reasoning_effort"] == "medium"
     assert attempts == 2
 
 
@@ -492,7 +541,8 @@ async def test_rejected_change_preserves_concurrent_selection_and_sibling_settin
         session.codex.release_catalog.set()
         response = await asyncio.wait_for(pending, timeout=5.0)
 
-    assert response.status_code == 503, response.text
+    expected_status = 503 if attempted == "default" else 400
+    assert response.status_code == expected_status, response.text
     saved = session.store.get_conversation(session.session_id)
     assert saved is not None
     assert saved.reasoning_effort == newer_effort
@@ -530,7 +580,8 @@ async def test_rejected_change_keeps_an_effort_the_terminal_reported_meanwhile(
         session.codex.release_catalog.set()
         response = await asyncio.wait_for(pending, timeout=5.0)
 
-    assert response.status_code == 503, response.text
+    assert response.status_code == 400, response.text
+    assert response.json()["error"]["code"] == "invalid_input"
     saved = session.store.get_conversation(session.session_id)
     assert saved is not None
     assert saved.reasoning_effort == "high"
@@ -573,7 +624,8 @@ async def test_rejected_change_restores_an_effort_the_terminal_reported_before_s
         resume.set()
     response = await asyncio.wait_for(pending, timeout=5.0)
 
-    assert response.status_code == 503, response.text
+    assert response.status_code == 400, response.text
+    assert response.json()["error"]["code"] == "invalid_input"
     saved = session.store.get_conversation(session.session_id)
     assert saved is not None
     assert saved.reasoning_effort == "xhigh"

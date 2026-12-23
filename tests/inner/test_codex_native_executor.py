@@ -2388,13 +2388,16 @@ def _catalog_client(supported: list[str]) -> type[_FakeCodexNativeClient]:
 @pytest.mark.parametrize(
     ("requested", "inherited", "supported", "expected", "model_override"),
     [
-        ("minimal", "medium", ["low", "medium", "high", "xhigh"], "low", None),
-        ("max", "medium", ["low", "medium", "high", "xhigh"], "xhigh", None),
+        ("minimal", "medium", ["low", "medium", "high", "xhigh"], None, None),
+        ("max", "medium", ["low", "medium", "high", "xhigh"], None, None),
         (None, "max", ["low", "medium", "high", "xhigh"], "xhigh", None),
         (None, "high", ["low", "medium", "high", "xhigh"], "high", None),
         ("max", "medium", ["low", "medium", "high", "xhigh", "max", "ultra"], "max", None),
         ("ultra", "medium", ["low", "medium", "high", "xhigh", "max", "ultra"], "ultra", None),
-        ("minimal", "medium", ["low", "medium", "high", "xhigh"], "low", "databricks-gpt-5-6-sol"),
+        ("persistent", "medium", ["low", "persistent"], "persistent", None),
+        ("Mode+β@2", "medium", ["high", "Mode+β@2"], "Mode+β@2", None),
+        ("off", "medium", ["off", "xhigh"], "off", None),
+        ("minimal", "medium", ["low", "medium", "high", "xhigh"], None, "databricks-gpt-5-6-sol"),
         (None, "high", ["low", "medium", "high", "xhigh"], "high", "databricks-gpt-5-6-sol"),
     ],
 )
@@ -2407,7 +2410,7 @@ def test_dispatch_uses_model_supported_effort(
     requested: str | None,
     inherited: str,
     supported: list[str],
-    expected: str,
+    expected: str | None,
     model_override: str | None,
 ) -> None:
     """Explicit and inherited efforts are checked before starting the next turn."""
@@ -2431,6 +2434,10 @@ def test_dispatch_uses_model_supported_effort(
     updates = [
         params for method, params in CatalogClient.requests if method == "thread/settings/update"
     ]
+    if expected is None:
+        assert [method for method, _ in CatalogClient.requests] == ["model/list"]
+        assert read_codex_config_effort(tmp_path) == inherited
+        return
     if requested is not None or inherited != expected:
         assert len(updates) == 1
         assert updates[0]["effort"] == expected
@@ -2441,7 +2448,7 @@ def test_dispatch_uses_model_supported_effort(
     assert CatalogClient.requests[-1][0] == "turn/start"
     assert read_codex_config_effort(tmp_path) == expected
 
-    if requested == "minimal" and model_override is None:
+    if requested == "persistent" and model_override is None:
         _start_state(tmp_path)
         _run_turn_with_config(
             CodexNativeExecutor(bridge_dir=tmp_path),
@@ -2638,7 +2645,7 @@ def test_settings_update_drops_invalid_effort_keeps_model(
     tmp_path: Path,
 ) -> None:
     """
-    An unsupported reasoning effort is dropped; the model still applies.
+    A malformed reasoning effort is dropped; the model still applies.
 
     A bad effort must not sink the turn (the bridge can't surface a
     validation error cleanly mid-dispatch), so it is logged and omitted
@@ -2658,7 +2665,7 @@ def test_settings_update_drops_invalid_effort_keeps_model(
     _run_turn_with_config(
         executor,
         "hi",
-        ExecutorConfig(model="gpt-5.3-codex", extra={"reasoning_effort": "bogus"}),
+        ExecutorConfig(model="gpt-5.3-codex", extra={"reasoning_effort": "high\n/model evil"}),
     )
 
     method, params = _FakeCodexNativeClient.requests[0]

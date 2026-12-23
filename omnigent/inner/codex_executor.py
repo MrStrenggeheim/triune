@@ -2238,7 +2238,7 @@ def _databricks_codex_config_overrides(
         if type(configured_timeout) is int and configured_timeout > 0:
             timeout_ms = configured_timeout
     return [
-        f"model={json.dumps(model)}",
+        f"model={json.dumps(model, ensure_ascii=False)}",
         f'model_provider="{provider_name}"',
         "model_supports_reasoning_summaries=true",
         (
@@ -2300,7 +2300,7 @@ def _provider_codex_config_overrides(
     effective_wire_api = "responses" if wire_api == "chat" else wire_api
     overrides: list[str] = []
     if model:
-        overrides.append(f"model={json.dumps(model)}")
+        overrides.append(f"model={json.dumps(model, ensure_ascii=False)}")
     overrides.append(f'model_provider="{provider_name}"')
     overrides.append(
         f"model_providers.{provider_name}="
@@ -2324,7 +2324,7 @@ def _brokered_codex_config_overrides(
     """Pin Codex to the signer relay placeholder without a host auth command."""
     provider_name = _BROKERED_CODEX_PROVIDER_NAME
     return [
-        f"model={json.dumps(model)}",
+        f"model={json.dumps(model, ensure_ascii=False)}",
         f'model_provider="{provider_name}"',
         "model_supports_reasoning_summaries=true",
         (

@@ -387,19 +387,10 @@ def _build_sys_session_send_schema(
                                     },
                                     "reasoning_effort": {
                                         "type": "string",
-                                        "enum": [
-                                            "none",
-                                            "minimal",
-                                            "low",
-                                            "medium",
-                                            "high",
-                                            "xhigh",
-                                            "max",
-                                            "ultra",
-                                        ],
+                                        "minLength": 1,
                                         "description": (
-                                            "Optional reasoning level for the "
-                                            "resolved sub-agent harness. Applies "
+                                            "Optional reasoning effort ID for the "
+                                            "resolved harness, e.g. 'high'. Applies "
                                             "only when this send CREATES the "
                                             "session; unsupported harness/value "
                                             "combinations are rejected. Omitted = "
@@ -1026,22 +1017,12 @@ class SysSessionCreateTool(Tool):
                         },
                         "reasoning_effort": {
                             "type": "string",
-                            "enum": [
-                                "none",
-                                "minimal",
-                                "low",
-                                "medium",
-                                "high",
-                                "xhigh",
-                                "max",
-                                "ultra",
-                            ],
+                            "minLength": 1,
                             "description": (
-                                "Optional reasoning level for the child "
-                                "session, e.g. 'high'. Only valid with "
-                                "'agent_id', and only for harnesses with "
-                                "effort plumbing; omit to use the agent's "
-                                "default."
+                                "Optional harness reasoning effort ID, e.g. 'high'. "
+                                "Only valid with 'agent_id' and a harness that "
+                                "supports the requested effort. Omit to use the "
+                                "agent's default."
                             ),
                         },
                     },

@@ -24,7 +24,7 @@ from omnigent.server.routes._auth_helpers import require_access
 from omnigent.stores import AgentStore, ConversationStore, PermissionStore
 from omnigent.stores.host_store import host_is_live
 from omnigent.stores.project_store import ProjectStore
-from omnigent.util.reasoning_effort import EFFORT_VALUES, validate_effort
+from omnigent.util.reasoning_effort import validate_effort_id
 
 _logger = logging.getLogger(__name__)
 
@@ -198,19 +198,11 @@ def validate_session_model_metadata(
                 code=ErrorCode.INVALID_INPUT,
             ) from exc
 
-    # Persisted effort reaches native CLIs as a ``--effort`` argv element at
-    # terminal launch (and SDK harnesses via the spawn env). Validate against
-    # the shared vocabulary before any row persists it; provider-specific
-    # support is enforced downstream at launch, mirroring the multipart
-    # metadata create path.
+    # Only the target harness knows which effort IDs its current model accepts.
     validated_effort: str | None = None
     if reasoning_effort is not None:
         try:
-            validated_effort = validate_effort(
-                reasoning_effort,
-                "session metadata",
-                EFFORT_VALUES,
-            )
+            validated_effort = validate_effort_id(reasoning_effort)
         except ValueError as exc:
             raise OmnigentError(
                 f"invalid reasoning_effort: {exc}",

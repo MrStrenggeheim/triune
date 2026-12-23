@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Conditional fallback bookkeeping must not erase a newer model selection."""
 
 from __future__ import annotations
@@ -137,7 +138,7 @@ async def test_conditional_reset_rechecks_selection_after_route_snapshot(
         ({"expected_model_override": ""}, 422),
         ({"expected_model_override": "   "}, 400),
         ({"expected_model_override": "a b"}, 400),
-        ({"expected_model_override": "a" * 257}, 400),
+        ({"expected_model_override": "a" * 513}, 400),
         ({"expected_model_override": _REJECTED_PICK, "model_override": "default"}, 422),
     ],
 )
