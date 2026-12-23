@@ -43,6 +43,7 @@ import {
 import {
   type ConnectionState,
   type TerminalActivityListener,
+  type SignInScreenListener,
   type TerminalInputListener,
   applyTerminalCopy,
   isUnexpectedTerminalClose,
@@ -105,7 +106,12 @@ interface TerminalClipboardRequest {
 interface TerminalViewProps {
   workspaceId?: string;
   /** One-shot sign-in on the selected host, never a session shell. */
-  signIn?: { hostId: string; harness: string; accountId?: string };
+  signIn?: {
+    hostId: string;
+    harness: string;
+    accountId?: string;
+    onScreen?: SignInScreenListener;
+  };
   /** Session/conversation identifier, e.g. ``"conv_abc123"``. */
   sessionId: string;
   /** Opaque terminal resource id, e.g. ``"terminal_bash_s1"``. */
@@ -182,6 +188,7 @@ export function TerminalView({
   const signInHostId = signIn?.hostId;
   const signInHarness = signIn?.harness;
   const signInAccountId = signIn?.accountId;
+  const signInScreen = signIn?.onScreen;
   const workspaceSwitching = useConversationEntryState(sessionId).workspaceSwitching;
   const readOnly = requestedReadOnly || (!workspaceId && workspaceSwitching);
   const openFile = useFileViewer();
@@ -619,6 +626,7 @@ export function TerminalView({
           focusOnConnectRef.current,
           terminalId === "terminal_codex_main",
           notifyFileLink,
+          signInScreen,
         );
         sessionRef.current = terminalSession;
         // Relay-connected with a direct URL on offer: negotiate the
@@ -657,6 +665,7 @@ export function TerminalView({
       signInHostId,
       signInHarness,
       signInAccountId,
+      signInScreen,
     ],
   );
 

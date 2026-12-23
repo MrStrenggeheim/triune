@@ -4,14 +4,29 @@ import { TooltipButton } from "@/components/ui/tooltip";
 import * as AccordionPrimitive from "radix-ui/accordion";
 import { useMcpServerTools, type McpServerTools } from "@/hooks/useMcpServerTools";
 import { useEffect, useState, type ReactNode } from "react";
-import { ArrowLeftIcon, ChevronRightIcon, PlugIcon, SparkleIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  PlugIcon,
+  SparkleIcon,
+} from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Link, useSearchParams } from "@/lib/routing";
 import { cn } from "@/lib/utils";
+import { harnessReadinessOnHost } from "@/lib/harnessSetup";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { BrandHarness } from "@/components/onboarding/harnessBrand";
-import type { Host } from "@/hooks/useHosts";
+import { harnessDisplayName, type BrandHarness } from "@/components/onboarding/harnessBrand";
+import { useHosts, type Host } from "@/hooks/useHosts";
 import {
+  installedHarnesses,
   INVENTORY_HARNESS_IDS,
   type InventoryMcpServer,
   type InventoryPlugin,
@@ -25,17 +40,6 @@ import { ApiError } from "@/lib/sessionsApi";
 import { Spinner } from "../../components/ui/spinner";
 
 type CatalogKind = "mcps" | "skills" | "plugins";
-
-const KINDS: { id: CatalogKind; label: string; noun: string }[] = [
-  { id: "mcps", label: "MCP servers", noun: "MCP servers" },
-  { id: "skills", label: "Skills", noun: "skills" },
-  { id: "plugins", label: "Plugins", noun: "plugins" },
-];
-
-interface OpenPlugin {
-  plugin: InventoryPlugin;
-  mcps: InventoryMcpServer[];
-}
 
 /** "← label" row above a page title: a link when `to` is set, else a button. */
 export function BackButton({
@@ -72,185 +76,289 @@ export function BackButton({
   );
 }
 
-/**
- * MCP servers / Skills / Plugins tabs of a harness, listed from the host, plus a
- * Settings tab showing `settings`. Opening a plugin replaces the page (header
- * included) with its skills and MCP servers; Back returns to the Plugins tab.
- */
-export function HarnessCatalog({
-  header,
-  settings,
-  host,
-  family,
-  defaultTab = "mcps",
+function CatalogFilter({
+  label,
+  value,
+  options,
+  onChange,
 }: {
-  header: ReactNode;
-  settings: ReactNode;
-  host: Host;
-  family: BrandHarness;
-  defaultTab?: CatalogKind | "settings";
+  label: "Machine" | "Harness";
+  value: string;
+  options: { id: string; name: string }[];
+  onChange: (value: string) => void;
 }) {
-  // `?tab=settings` (the grid card's gear) opens on Settings; otherwise MCP servers.
-  const [searchParams] = useSearchParams();
-  const [tab, setTab] = useState<CatalogKind | "settings">(
-    searchParams.get("tab") === "settings" ? "settings" : defaultTab,
+  const current = options.find((option) => option.id === value)?.name ?? "Unavailable";
+  return (
+    <div className="flex min-w-0 items-center gap-2 text-ui">
+      <span className="text-muted-foreground">{label}</span>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            menuFeedback="composer"
+            size="sm"
+            className="min-w-0 shrink"
+            aria-label={`${label}: ${current}`}
+            data-testid={label === "Machine" ? "catalog-host" : "catalog-harness"}
+          >
+            <span className="max-w-48 truncate">{current}</span>
+            <ChevronDownIcon aria-hidden />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="max-w-[min(22rem,85vw)]">
+          <DropdownMenuRadioGroup value={value} onValueChange={onChange}>
+            {options.map((option) => (
+              <DropdownMenuRadioItem key={option.id} value={option.id}>
+                <span className="wrap-anywhere">{option.name}</span>
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
   );
-  const [open, setOpen] = useState<OpenPlugin | null>(null);
-  const [selectedSkill, setSelectedSkill] = useState<{ name: string; sourceId?: string } | null>(
-    null,
+}
+
+export function HarnessCatalog({ kind }: { kind: CatalogKind }) {
+  const { data: hosts, isLoading, isError } = useHosts({ refetchOnFocus: true });
+  const [params, setParams] = useSearchParams();
+  const requestedHost = params.get("host");
+  const first = hosts?.find((machine) => machine.status === "online") ?? hosts?.[0];
+  const [defaultHost, setDefaultHost] = useState(first?.host_id);
+  useEffect(() => {
+    if (!defaultHost && first) setDefaultHost(first.host_id);
+  }, [first, defaultHost]);
+  const hostId = requestedHost ?? defaultHost ?? first?.host_id;
+  const host = hosts?.find((machine) => machine.host_id === hostId);
+  const families = host ? installedHarnesses(host) : [];
+  const requested = params.get("harness");
+  const filter = families.find(
+    (family) => family === requested || INVENTORY_HARNESS_IDS[family] === requested,
   );
+  const visible = filter ? [filter] : requested ? [] : families;
+  function select(machine: string, family?: string) {
+    const next = new URLSearchParams(params);
+    next.set("host", machine);
+    if (family) next.set("harness", family);
+    else next.delete("harness");
+    setParams(next, { replace: true });
+  }
+  if (isLoading) return <ContentSkeleton label="Loading machines…" />;
+  if (!hosts?.length)
+    return <Notice>{isError ? "Couldn't load machines." : "No machines connected."}</Notice>;
+  return (
+    <div data-testid={`catalog-${kind}`} className="min-w-0 space-y-4">
+      <div className="flex flex-wrap gap-x-5 gap-y-2">
+        <CatalogFilter
+          label="Machine"
+          value={hostId ?? ""}
+          options={hosts.map((machine) => ({
+            id: machine.host_id,
+            name: machine.status === "online" ? machine.name : `${machine.name} (offline)`,
+          }))}
+          onChange={(id) => {
+            if (id !== hostId) select(id);
+          }}
+        />
+        {host && families.length > 0 && (
+          <CatalogFilter
+            label="Harness"
+            value={filter ?? requested ?? ""}
+            options={[
+              { id: "", name: "All harnesses" },
+              ...families.map((family) => ({ id: family, name: harnessDisplayName(family) })),
+            ]}
+            onChange={(family) => select(host.host_id, family)}
+          />
+        )}
+      </div>
+      {!host ? (
+        <Notice>Machine unavailable.</Notice>
+      ) : host.status !== "online" ? (
+        <Notice>{host.name} is offline.</Notice>
+      ) : !visible.length ? (
+        <Notice>
+          {requested ? "Selected harness unavailable" : "No supported harnesses"} on {host.name}.
+        </Notice>
+      ) : (
+        <MachineCatalog
+          key={JSON.stringify([kind, host.host_id, filter])}
+          host={host}
+          kind={kind}
+          families={visible}
+          filtered={!!filter}
+        />
+      )}
+    </div>
+  );
+}
+
+function MachineCatalog({
+  host,
+  kind,
+  families,
+  filtered,
+}: {
+  host: Host;
+  kind: CatalogKind;
+  families: BrandHarness[];
+  filtered: boolean;
+}) {
+  const { context, status, unavailable, mcpUnsupported } = useHarnessInventory(host, {
+    includePluginMetadata: kind === "plugins" && families.includes("claude"),
+  });
+  const [selection, setSelection] = useState<Pick<InventoryPlugin, "id" | "harness">>();
+  const plugin = context.plugins.find(
+    (item) =>
+      item.id === selection?.id &&
+      item.harness === selection.harness &&
+      families.includes(item.harness),
+  );
+  const [skill, setSkill] = useState<{ name: string; harness: BrandHarness; sourceId?: string }>();
   const [contentSupported, setContentSupported] = useState(true);
-  const inventory = useHarnessInventory(host, { includePluginMetadata: family === "claude" });
-  const back = () => setOpen(null);
-
-  const { context, unavailable } = inventory;
-  const mine = <T extends { harness: BrandHarness }>(items: T[]) =>
-    items.filter((item) => item.harness === family);
-  const own = {
-    mcps: mine(context.mcps),
-    skills: mine(context.skills),
-    plugins: mine(context.plugins),
-  };
-  const pluginMcps = (plugin: InventoryPlugin) =>
-    plugin.mcp_entries?.map(({ id, name }) => ({
-      id,
-      name,
-      sourceId: id,
-      harness: family,
-      plugin: plugin.name,
-    })) ??
-    plugin.mcp_servers?.map((name) => ({
-      id: `${plugin.id}:${name}`,
-      name,
-      harness: family,
-      plugin: plugin.name,
-    })) ??
-    own.mcps.filter((server) => server.plugin === plugin.name);
-  const loading = inventory.status === "loading";
-  const failed = (kind: CatalogKind) =>
-    kind === "plugins" && family !== "claude"
-      ? unavailable.includes("skills") && unavailable.includes("mcps")
-      : unavailable.includes(kind);
-
-  if (selectedSkill !== null)
+  const noun = kind === "mcps" ? "MCP servers" : kind;
+  if (status === "loading") return <ContentSkeleton label={`Loading ${noun}…`} rows={4} />;
+  if (kind === "mcps" && mcpUnsupported)
+    return <Notice>Please update host {host.name} to list MCP servers.</Notice>;
+  if (kind === "mcps" && unavailable.includes("mcps"))
+    return <Notice>Couldn't load MCP servers from {host.name}.</Notice>;
+  if (skill && families.includes(skill.harness))
     return (
       <SkillPage
         host={host}
-        harness={INVENTORY_HARNESS_IDS[family]}
-        name={selectedSkill.name}
-        sourceId={selectedSkill.sourceId}
-        backLabel={open ? open.plugin.name : "Skills"}
-        onBack={() => setSelectedSkill(null)}
+        harness={INVENTORY_HARNESS_IDS[skill.harness]}
+        name={skill.name}
+        sourceId={skill.sourceId}
+        backLabel={plugin?.name ?? "Skills"}
+        onBack={() => setSkill(undefined)}
         onUnavailable={() => {
           setContentSupported(false);
-          setSelectedSkill(null);
+          setSkill(undefined);
         }}
       />
     );
-  if (open)
+  const pluginMcps = (source: InventoryPlugin) =>
+    source.mcp_entries?.map(({ id, name }) => ({
+      id,
+      name,
+      sourceId: id,
+      harness: source.harness,
+      plugin: source.name,
+    })) ??
+    source.mcp_servers?.map((name) => ({
+      id: `${source.id}:${name}`,
+      name,
+      harness: source.harness,
+      plugin: source.name,
+    })) ??
+    context.mcps.filter(
+      (server) => server.harness === source.harness && server.plugin === source.name,
+    );
+
+  if (plugin)
     return (
       <PluginPage
         host={host}
-        plugin={open.plugin}
-        mcps={open.mcps}
-        onBack={back}
+        plugin={plugin}
+        mcps={pluginMcps(plugin)}
+        onBack={() => setSelection(undefined)}
         onSkillOpen={
-          contentSupported ? (name, sourceId) => setSelectedSkill({ name, sourceId }) : undefined
+          contentSupported
+            ? (name, sourceId) => setSkill({ name, sourceId, harness: plugin.harness })
+            : undefined
         }
       />
     );
-
-  const ownList = (kind: CatalogKind, count: number, list: ReactNode) => {
-    const noun = KINDS.find((k) => k.id === kind)?.noun;
-    if (loading) return <ContentSkeleton label={`Loading ${noun}…`} rows={4} />;
-    if (kind === "mcps" && inventory.mcpUnsupported)
-      return <Notice>Please update host {host.name} to list MCP servers.</Notice>;
-    if (failed(kind))
-      return (
-        <Notice>
-          Couldn't load {noun} from {host.name}.
-        </Notice>
-      );
-    if (count === 0)
-      return (
-        <Notice>
-          No {noun} found on {host.name}.
-        </Notice>
-      );
-    return list;
-  };
-
+  const failed =
+    kind === "plugins"
+      ? (families.includes("claude") && unavailable.includes("plugins")) ||
+        (families.some((family) => family !== "claude") &&
+          unavailable.includes("skills") &&
+          unavailable.includes("mcps"))
+      : unavailable.includes(kind);
+  const populated = families.filter((family) =>
+    context[kind].some((item) => item.harness === family),
+  );
+  if (!populated.length)
+    return failed ? (
+      <Notice>
+        Couldn't load {noun} from {host.name}.
+      </Notice>
+    ) : (
+      <Notice>
+        No {noun} found on {host.name}.
+      </Notice>
+    );
   return (
     <>
-      {header}
-      <Tabs
-        value={tab}
-        onValueChange={(v) => setTab(v as CatalogKind | "settings")}
-        componentId="settings.harnesses.tab"
-        className="mt-8 gap-4"
-      >
-        <TabsList variant="line" className="w-full justify-start border-b border-border px-0">
-          {KINDS.map((k) => (
-            <TabsTrigger
-              key={k.id}
-              value={k.id}
-              className="flex-none"
-              data-testid={`harness-tab-${k.id}`}
-            >
-              {loading ? k.label : `${k.label} · ${own[k.id].length}`}
-            </TabsTrigger>
-          ))}
-          <TabsTrigger value="settings" className="flex-none" data-testid="harness-tab-settings">
-            Settings
-          </TabsTrigger>
-        </TabsList>
-        <TabsContent value="settings">{settings}</TabsContent>
-        <TabsContent value="mcps">
-          {ownList("mcps", own.mcps.length, <McpList host={host} servers={own.mcps} />)}
-        </TabsContent>
-        <TabsContent value="skills">
-          {ownList(
-            "skills",
-            own.skills.length,
+      {failed && (
+        <Notice>
+          Some {noun} couldn't be loaded from {host.name}.
+        </Notice>
+      )}
+      {populated.map((family) => (
+        <section key={family} data-testid={`catalog-source-${family}`} className="space-y-2">
+          <SourceHeading host={host} family={family} filtered={filtered} />
+          {kind === "mcps" ? (
+            <McpList host={host} servers={context.mcps.filter((item) => item.harness === family)} />
+          ) : (
             <ul className="flex flex-col gap-2">
-              {own.skills.map((skill) => (
-                <CatalogRow
-                  key={skill.id}
-                  icon={<SparkleIcon className="size-4 text-muted-foreground" />}
-                  name={skill.name}
-                  detail={skill.description}
-                  onOpen={
-                    contentSupported ? () => setSelectedSkill({ name: skill.name }) : undefined
-                  }
-                />
-              ))}
-            </ul>,
+              {kind === "skills"
+                ? context.skills
+                    .filter((item) => item.harness === family)
+                    .map((item) => (
+                      <CatalogRow
+                        key={item.id}
+                        icon={<SparkleIcon className="size-4 text-muted-foreground" />}
+                        name={item.name}
+                        detail={item.description}
+                        onOpen={
+                          contentSupported
+                            ? () => setSkill({ name: item.name, harness: family })
+                            : undefined
+                        }
+                      />
+                    ))
+                : context.plugins
+                    .filter((item) => item.harness === family)
+                    .map((item) => (
+                      <CatalogRow
+                        key={item.id}
+                        icon={<PlugIcon className="size-4 text-muted-foreground" />}
+                        name={item.name}
+                        detail={[pluginDetail(item, pluginMcps(item).length), item.description]
+                          .filter(Boolean)
+                          .join(" · ")}
+                        onOpen={() => setSelection({ id: item.id, harness: family })}
+                      />
+                    ))}
+            </ul>
           )}
-        </TabsContent>
-        <TabsContent value="plugins">
-          {ownList(
-            "plugins",
-            own.plugins.length,
-            <ul className="flex flex-col gap-2">
-              {own.plugins.map((plugin) => {
-                const mcps = pluginMcps(plugin);
-                return (
-                  <CatalogRow
-                    key={plugin.id}
-                    icon={<PlugIcon className="size-4 text-muted-foreground" />}
-                    name={plugin.name}
-                    detail={[pluginDetail(plugin, mcps.length), plugin.description]
-                      .filter(Boolean)
-                      .join(" · ")}
-                    onOpen={() => setOpen({ plugin, mcps })}
-                  />
-                );
-              })}
-            </ul>,
-          )}
-        </TabsContent>
-      </Tabs>
+        </section>
+      ))}
     </>
+  );
+}
+
+function SourceHeading({
+  host,
+  family,
+  filtered,
+}: {
+  host: Host;
+  family: BrandHarness;
+  filtered: boolean;
+}) {
+  const readiness = harnessReadinessOnHost(INVENTORY_HARNESS_IDS[family], host);
+  const note =
+    readiness.reason === "readiness-unknown" ? "Setup unknown" : readiness.explanation?.label;
+  if (filtered) return note ? <Notice>{note}</Notice> : null;
+  return (
+    <h3 className="text-sm font-medium">
+      {harnessDisplayName(family)}
+      {note && <span className="font-normal text-muted-foreground"> · {note}</span>}
+    </h3>
   );
 }
 
@@ -278,8 +386,10 @@ function CatalogRow({
   const main = (
     <>
       <span className="flex shrink-0 items-center">{icon}</span>
-      <span className="shrink-0 text-ui font-medium text-foreground">{name}</span>
-      {detail && <span className="min-w-0 truncate text-ui text-muted-foreground">{detail}</span>}
+      <span className="min-w-0 wrap-anywhere text-ui font-medium text-foreground">{name}</span>
+      {detail && (
+        <span className="min-w-0 flex-1 truncate text-ui text-muted-foreground">{detail}</span>
+      )}
     </>
   );
   const mainClass = "flex min-w-0 flex-1 items-center gap-2 px-4 py-2.5 text-left";
@@ -356,7 +466,10 @@ function PluginPage({
           <PlugIcon className="size-5 text-muted-foreground" />
         </span>
         <div className="flex min-w-0 flex-col">
-          <h1 className="settings-page-title truncate text-2xl font-semibold">{plugin.name}</h1>
+          <h2 className="truncate text-lg font-semibold">{plugin.name}</h2>
+          <span className="text-ui text-muted-foreground">
+            {harnessDisplayName(plugin.harness)}
+          </span>
           <span className="text-ui text-muted-foreground">{pluginDetail(plugin, mcps.length)}</span>
         </div>
       </div>
@@ -433,7 +546,7 @@ function SkillPage({
   return (
     <>
       <BackButton label={backLabel} onClick={onBack} />
-      <h1 className="settings-page-title truncate text-2xl font-semibold">{name}</h1>
+      <h2 className="wrap-anywhere text-lg font-semibold">{name}</h2>
       {query.isPending ? (
         <ContentSkeleton label="Loading skill contents…" rows={5} />
       ) : query.error ? (
@@ -573,7 +686,7 @@ function McpRow({
         >
           <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground group-aria-expanded:rotate-90" />
           <LetterAvatar name={server.name} />
-          <span className="shrink-0 font-medium text-foreground">{server.name}</span>
+          <span className="min-w-0 wrap-anywhere font-medium text-foreground">{server.name}</span>
           {data?.connection === "connected" && (
             <span className="shrink-0 text-muted-foreground">
               · {data.tools.length}

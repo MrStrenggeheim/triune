@@ -14,9 +14,6 @@ import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-quer
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { SkillContent } from "@/hooks/useSkillContent";
-import type { HarnessInventory } from "@/hooks/useHarnessInventory";
-import * as identity from "@/lib/identity";
 import { ApiError } from "@/lib/sessionsApi";
 import type { HarnessStartup, Host } from "@/hooks/useHosts";
 import { SettingsHarnessesSection } from "./SettingsHarnessesSection";
@@ -46,63 +43,6 @@ vi.mock("@/hooks/useAvailableAgents", () => ({
 
 vi.mock("@/hooks/useViewerId", () => ({ useViewerId: () => "me" }));
 
-let pluginMetadataRequested = false;
-const CONTENT: SkillContent = {
-  name: "review",
-  description: "Review diffs.",
-  content:
-    "## Instructions\nRead the diff.\n[guide](./GUIDE.md) [docs](https://example.test/docs)\n![private image](https://example.test/pixel)\n<script>secret()</script>",
-  truncated: false,
-};
-let contentQuery: { data?: SkillContent; error?: unknown; isPending: boolean } = {
-  data: CONTENT,
-  isPending: false,
-};
-let contentLookup: [string, string, string] | null = null;
-let contentSource: string | undefined;
-vi.mock("@/hooks/useSkillContent", () => ({
-  useSkillContent: (
-    hostId: string,
-    harness: string,
-    name: string,
-    { sourceId }: { sourceId?: string },
-  ) => {
-    contentLookup = [hostId, harness, name];
-    contentSource = sourceId;
-    return contentQuery;
-  },
-}));
-let mcpResult: {
-  data?: {
-    tools: { name: string; description: string | null }[];
-    connection: string;
-    truncated: boolean;
-  };
-  error?: unknown;
-  isPending: boolean;
-} = {
-  data: {
-    tools: [{ name: "read_docs", description: "Read documentation" }],
-    connection: "connected",
-    truncated: false,
-  },
-  isPending: false,
-};
-let mcpLookups: [string, string, string, string | undefined, boolean][] = [];
-let mcpSources: (string | undefined)[] = [];
-vi.mock("@/hooks/useMcpServerTools", () => ({
-  useMcpServerTools: (
-    host: string,
-    harness: string,
-    server: string,
-    plugin: string | undefined,
-    { enabled, sourceId }: { enabled: boolean; sourceId?: string },
-  ) => {
-    mcpLookups.push([host, harness, server, plugin, enabled]);
-    if (enabled) mcpSources.push(sourceId);
-    return enabled ? mcpResult : { isPending: true };
-  },
-}));
 const STARTUP: HarnessStartup = {
   command: "claude",
   resolved_path: "/opt/bin/claude",
@@ -136,44 +76,6 @@ vi.mock("@/hooks/useHosts", async (importActual) => ({
   useHarnessStartup: (hostId: string, harness: string) => {
     startupCalls(hostId, harness);
     return { data: startupError ? undefined : startupData, error: startupError, isPending: false };
-  },
-}));
-
-// Claude has two MCP servers (one from the toolkit plugin), a skill, and that
-// plugin; the Codex entries must not leak into Claude's tabs.
-const INVENTORY: HarnessInventory = {
-  status: "ready",
-  unavailable: [],
-  mcpUnsupported: false,
-  isEmpty: false,
-  context: {
-    credentials: [],
-    mcps: [
-      { id: "claude:github", name: "github", harness: "claude" },
-      {
-        id: "claude:plugin:toolkit:linear",
-        name: "linear",
-        harness: "claude",
-        detail: "toolkit plugin",
-        plugin: "toolkit",
-      },
-      { id: "codex:docs", name: "docs", harness: "codex" },
-    ],
-    skills: [
-      { id: "claude:review", name: "review", harness: "claude", description: "Review diffs." },
-      { id: "codex:fix", name: "fix", harness: "codex", description: "" },
-    ],
-    plugins: [
-      { id: "claude:toolkit", name: "toolkit", harness: "claude", skills: ["lint", "ship"] },
-    ],
-  },
-};
-let inventory: HarnessInventory = INVENTORY;
-vi.mock("@/hooks/useHarnessInventory", async (importActual) => ({
-  ...(await importActual()),
-  useHarnessInventory: (_host: Host, options: { includePluginMetadata: boolean }) => {
-    pluginMetadataRequested = options.includePluginMetadata;
-    return inventory;
   },
 }));
 
@@ -275,13 +177,6 @@ function renderHarnesses(harness?: string, search = "") {
   return queryClient;
 }
 
-// Radix Tabs activate on focus; jsdom's synthetic click doesn't move focus.
-function selectTab(name: string) {
-  const tab = screen.getByRole("tab", { name });
-  fireEvent.focus(tab);
-  fireEvent.click(tab);
-}
-
 const card = (harness: string) => screen.getByTestId(`harness-card-${harness}`);
 const option = (harness: string) => screen.getByTestId(`harness-option-${harness}`);
 function openAdd() {
@@ -299,22 +194,8 @@ const ONLINE: Host = {
 
 afterEach(() => {
   localStorage.removeItem(DEFAULT_AGENT_STORAGE_KEY);
-  contentQuery = { data: CONTENT, isPending: false };
-  contentLookup = null;
-  contentSource = undefined;
-  mcpResult = {
-    data: {
-      tools: [{ name: "read_docs", description: "Read documentation" }],
-      connection: "connected",
-      truncated: false,
-    },
-    isPending: false,
-  };
-  mcpLookups = [];
-  mcpSources = [];
   cleanup();
   hosts = [];
-  inventory = INVENTORY;
   harnessInstall = true;
   fixDialogProps.mockReset();
   installHarness.mockReset();
@@ -689,16 +570,15 @@ describe("Harnesses grid", () => {
 });
 
 describe("Harness card navigation", () => {
-  const selected = (name: string) =>
-    screen.getByRole("tab", { name }).getAttribute("aria-selected");
-
   // TRIUNE-FULL-AUDIT-796799136d6bb0
-  it("opens the details on MCP servers from the card", () => {
+  it("opens general controls directly from the card", () => {
     hosts = [ONLINE];
     renderHarnesses();
 
     fireEvent.click(within(card("claude-native")).getByRole("link", { name: "Claude Code" }));
-    expect(selected("MCP servers · 2")).toBe("true");
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.getByRole("combobox", { name: "Default model" })).toBeVisible();
+    expect(startupCalls).toHaveBeenLastCalledWith(ONLINE.host_id, "claude-native");
   });
 
   // TRIUNE-FULL-AUDIT-c1acc11c124e35
@@ -707,29 +587,20 @@ describe("Harness card navigation", () => {
     renderHarnesses();
 
     fireEvent.click(screen.getByTestId("harness-settings-claude-native"));
-    expect(selected("Settings")).toBe("true");
+    expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.getByRole("combobox", { name: "Default model" })).toBeVisible();
     expect(screen.queryByRole("region", { name: "Accounts" })).toBeNull();
   });
 
-  it("shows accounts in Settings for the selected supported host", async () => {
+  it("opens Accounts for the selected machine and harness", () => {
     hosts = [ONLINE, { ...ONLINE, host_id: "profile-host", harness_accounts: true }];
     harnessInstall = false;
-    const fetch = vi.spyOn(identity, "authenticatedFetch").mockImplementation(async (path) => {
-      expect(path).toBe("/v1/hosts/profile-host/harnesses/claude-native/accounts");
-      return Response.json({
-        accounts: [{ id: "0123456789abcdef0123456789abcdef", name: "Fixture profile" }],
-      });
-    });
-    try {
-      renderHarnesses("claude-native", "?host=profile-host&tab=settings");
-      expect(selected("Settings")).toBe("true");
-      const accounts = screen.getByRole("region", { name: "Accounts" });
-      expect(await within(accounts).findByText("Fixture profile", { exact: true })).toBeVisible();
-      expect(within(accounts).getByText("Default", { exact: true })).toBeVisible();
-    } finally {
-      fetch.mockRestore();
-    }
+    renderHarnesses("claude-native", "?host=profile-host&tab=settings");
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.getByRole("link", { name: "Manage accounts" })).toHaveAttribute(
+      "href",
+      "/settings/accounts?host=profile-host&harness=claude-native",
+    );
   });
 
   // TRIUNE-FULL-AUDIT-e5778a19fcb21d
@@ -806,20 +677,12 @@ describe("Harness card navigation", () => {
 });
 
 describe("Harness details", () => {
-  it("shows the header, gateway credential, and catalog tabs for an installed harness", () => {
+  it("shows the header, gateway credential, and launch settings for an installed harness", () => {
     hosts = [{ ...ONLINE, gateway_inference: { "claude-native": true } }];
     renderHarnesses("claude-native");
 
     expect(screen.getByRole("heading", { name: "Claude Code" })).toBeTruthy();
-    // Counts and rows cover this harness's family only.
-    expect(screen.getByRole("tab", { name: "MCP servers · 2" })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "Skills · 1" })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "Plugins · 1" })).toBeTruthy();
-    expect(screen.getByTestId("catalog-row-github")).toBeTruthy();
-    expect(screen.queryByTestId("catalog-row-docs")).toBeNull();
-
-    // The credential lives under the Settings tab.
-    selectTab("Settings");
+    expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.getByText("Isaac")).toBeTruthy();
     expect(screen.getByText("Databricks-managed credential via the Unity Gateway")).toBeTruthy();
     expect(screen.getByText("/opt/bin/claude")).toBeTruthy();
@@ -838,72 +701,6 @@ describe("Harness details", () => {
     expect(screen.getByText("Databricks-managed credential via the Unity Gateway")).toBeTruthy();
   });
 
-  // TRIUNE-FULL-AUDIT-c211315fb7e16e
-  it.skip("keeps tool discovery lazy and shows host-reported details", () => {
-    hosts = [ONLINE];
-    renderHarnesses("claude-native");
-
-    // Collapsed rows have no tool count or status until probed.
-    const linear = screen.getByTestId("catalog-row-linear");
-    expect(within(linear).getByText("toolkit plugin")).toBeTruthy();
-    expect(linear.tagName).toBe("BUTTON");
-    expect(mcpLookups.every((lookup) => !lookup[4])).toBe(true);
-    expect(screen.queryByText(/\d+ tools?/)).toBeNull();
-
-    selectTab("Skills · 1");
-    const review = screen.getByTestId("catalog-row-review");
-    expect(within(review).getByText("Review diffs.")).toBeTruthy();
-    expect(review.tagName).toBe("BUTTON");
-    expect(contentLookup).toBeNull();
-  });
-
-  // TRIUNE-FULL-AUDIT-60f5e7ac9d72b0
-  it.skip("shows a plugin's skills and bundled MCP servers", () => {
-    hosts = [ONLINE];
-    renderHarnesses("claude-native");
-
-    selectTab("Plugins · 1");
-    fireEvent.click(screen.getByTestId("catalog-row-toolkit"));
-
-    expect(screen.getByRole("heading", { name: "toolkit" })).toBeTruthy();
-    expect(screen.getByText("2 skills · 1 MCP")).toBeTruthy();
-    expect(screen.getByText("lint")).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: "Plugins" }));
-    expect(screen.getByRole("tab", { name: "Plugins · 1" }).getAttribute("aria-selected")).toBe(
-      "true",
-    );
-  });
-
-  // TRIUNE-FULL-AUDIT-02679b6b9ffd86
-  it.skip.each([false, true])("shows the MCP listing error (unsupported: %s)", (mcpUnsupported) => {
-    hosts = [ONLINE];
-    inventory = { ...INVENTORY, status: "loading" };
-    renderHarnesses("claude-native");
-    expect(screen.getByText("Loading MCP servers…")).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "MCP servers" })).toBeTruthy();
-    cleanup();
-
-    inventory = { ...INVENTORY, unavailable: ["mcps"], mcpUnsupported };
-    renderHarnesses("claude-native");
-    expect(
-      screen.getByText(
-        mcpUnsupported
-          ? "Please update host my-laptop to list MCP servers."
-          : "Couldn't load MCP servers from my-laptop.",
-      ),
-    ).toBeTruthy();
-  });
-
-  // TRIUNE-FULL-AUDIT-85191ef23610ce
-  it.skip("says the catalog isn't listed for a ready harness the inventory doesn't cover", () => {
-    hosts = [{ ...ONLINE, configured_harnesses: { "pi-native": true } }];
-    renderHarnesses("pi-native");
-
-    expect(screen.getByText(/aren't listed for Pi yet/)).toBeTruthy();
-    expect(screen.queryByRole("tab", { name: /MCP servers/ })).toBeNull();
-  });
-
   it("uses the credential card as the warning for a missing credential", () => {
     hosts = [ONLINE];
     renderHarnesses("codex-native");
@@ -917,7 +714,7 @@ describe("Harness details", () => {
     expect(screen.getByText("Not signed in")).toBeTruthy();
     expect(screen.getAllByRole("button", { name: "Set up" })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Reconfigure credential" })).toBeNull();
-    expect(screen.getByRole("tab", { name: /MCP servers/ })).toBeTruthy();
+    expect(screen.queryByRole("tablist")).toBeNull();
   });
 
   // TRIUNE-FULL-AUDIT-c44b96094ece24
@@ -1077,7 +874,6 @@ describe("Harness details", () => {
     hosts = [{ ...ONLINE, gateway_inference: { "claude-native": true } }];
     renderHarnesses("claude-native");
 
-    selectTab("Settings");
     expect(screen.getByText("Unity Gateway")).toBeTruthy();
     expect(screen.queryByText("Isaac")).toBeNull();
     expect(screen.queryByText("Machine")).toBeNull();
@@ -1130,7 +926,6 @@ describe("Launch settings compatibility", () => {
         },
       };
       renderHarnesses(harness);
-      selectTab("Settings");
       const startupSection = screen
         .getByRole("heading", { name: "Startup configuration" })
         .closest("section")!;
@@ -1179,7 +974,6 @@ describe("Launch settings compatibility", () => {
       environment: null,
     };
     renderHarnesses("claude-native");
-    selectTab("Settings");
     expect(screen.getByText(/Cannot separate environment values/)).toBeTruthy();
     expect(screen.getByText("/usr/bin/env")).toBeTruthy();
     expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
@@ -1195,7 +989,6 @@ describe("Launch settings compatibility", () => {
     hosts = [ONLINE];
     startupData = { ...STARTUP, configured_args: undefined, environment: undefined };
     renderHarnesses("claude-native");
-    selectTab("Settings");
     expect(screen.getByText("Update my-laptop to see environment settings.")).toBeTruthy();
     expect(screen.queryByText("Configured invocation")).toBeNull();
   });
@@ -1205,7 +998,6 @@ describe("Launch settings compatibility", () => {
     hosts = [ONLINE];
     startupData = { ...STARTUP, args: null, configured_args: null, environment: null };
     renderHarnesses("claude-native");
-    selectTab("Settings");
     expect(
       screen.getByText("4 configured arguments. Update my-laptop to view values."),
     ).toBeTruthy();
@@ -1216,7 +1008,6 @@ describe("Launch settings compatibility", () => {
     hosts = [ONLINE];
     startupError = new ApiError("unavailable", status, null);
     renderHarnesses("claude-native");
-    selectTab("Settings");
     expect(screen.getByText("Signed in")).toBeTruthy();
     expect(screen.queryByText("Startup configuration")).toBeNull();
     if (status === 501)
@@ -1237,314 +1028,4 @@ describe("Launch settings compatibility", () => {
     fireEvent.click(screen.getByTestId("harness-settings-claude-native"));
     expect(startupCalls).toHaveBeenLastCalledWith("h2", "claude-native");
   });
-});
-
-// TRIUNE-FULL-AUDIT-91746759f44ef8
-it.skip("shows installed plugin metadata and disabled bundled servers", () => {
-  hosts = [ONLINE];
-  inventory = {
-    ...INVENTORY,
-    context: {
-      ...INVENTORY.context,
-      plugins: [
-        {
-          id: "claude:hooks@market",
-          harness: "claude",
-          name: "hooks",
-          skills: [],
-          description: "Hook helpers",
-          marketplace: "market",
-          version: "1.2.3",
-          enabled: false,
-          mcp_servers: ["bundled"],
-          has_hooks: true,
-          has_commands: true,
-        },
-      ],
-    },
-  };
-  renderHarnesses("claude-native");
-  selectTab("Plugins · 1");
-  expect(screen.getByTestId("catalog-row-hooks").textContent).toContain("Disabled");
-  fireEvent.click(screen.getByTestId("catalog-row-hooks"));
-  expect(screen.getByText("Hook helpers")).toBeTruthy();
-  expect(screen.getByText(/v1\.2\.3 · market · Disabled/)).toBeTruthy();
-  selectTab("MCPs · 1");
-  expect(screen.getByTestId("catalog-row-bundled")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Plugins" }));
-  expect(screen.getByRole("tab", { name: "Plugins · 1" }).getAttribute("aria-selected")).toBe(
-    "true",
-  );
-});
-
-// TRIUNE-FULL-AUDIT-df0cc2372f8949
-it.skip.each(["codex-native", "cursor-native"])(
-  "does not request Claude plugin metadata on %s",
-  (harness) => {
-    hosts = [{ ...ONLINE, configured_harnesses: { [harness]: true } }];
-    renderHarnesses(harness);
-    expect(pluginMetadataRequested).toBe(false);
-  },
-);
-
-it("opens skill markdown only on demand and returns to Skills", () => {
-  hosts = [ONLINE];
-  renderHarnesses("claude-native");
-  expect(contentLookup).toBeNull();
-  selectTab("Skills · 1");
-  fireEvent.click(screen.getByTestId("catalog-row-review"));
-  expect(contentLookup).toEqual([ONLINE.host_id, "claude-native", "review"]);
-  expect(screen.getByRole("heading", { name: "Instructions" })).toBeTruthy();
-  expect(document.querySelector("img")).toBeNull();
-  expect(document.querySelector("script")).toBeNull();
-  expect(screen.queryByRole("link", { name: "guide" })).toBeNull();
-  expect(screen.getByRole("link", { name: "docs" }).getAttribute("href")).toBe(
-    "https://example.test/docs",
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Skills" }));
-  expect(screen.getByRole("tab", { name: "Skills · 1" }).getAttribute("aria-selected")).toBe(
-    "true",
-  );
-});
-
-it("opens a namespaced plugin skill and returns to that plugin", () => {
-  hosts = [ONLINE];
-  contentQuery = { data: { ...CONTENT, truncated: true }, isPending: false };
-  renderHarnesses("claude-native");
-  selectTab("Plugins · 1");
-  fireEvent.click(screen.getByTestId("catalog-row-toolkit"));
-  fireEvent.click(screen.getByTestId("catalog-row-lint"));
-  expect(contentLookup).toEqual([ONLINE.host_id, "claude-native", "toolkit:lint"]);
-  expect(screen.getByText(/Contents truncated/)).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "toolkit" }));
-  expect(screen.getByRole("heading", { name: "toolkit" })).toBeTruthy();
-});
-
-// TRIUNE-FULL-AUDIT-855bf808b0e106
-it.skip.each([501, 502, 504])("reports skill content failures (%s)", (status) => {
-  hosts = [ONLINE];
-  contentQuery = { error: new ApiError("private", status, null), isPending: false };
-  renderHarnesses("claude-native");
-  selectTab("Skills · 1");
-  fireEvent.click(screen.getByTestId("catalog-row-review"));
-  expect(
-    screen.getByText(
-      status === 501 ? "Update my-laptop to see skill contents." : "Couldn't load skill contents.",
-    ),
-  ).toBeTruthy();
-  expect(screen.queryByText("private")).toBeNull();
-});
-
-// TRIUNE-FULL-AUDIT-cefc2f741f28b8
-it.skip("disables plain and plugin skill links after an old-server 404", () => {
-  hosts = [ONLINE];
-  contentQuery = { error: new ApiError("404", 404, null), isPending: false };
-  renderHarnesses("claude-native");
-  selectTab("Skills · 1");
-  fireEvent.click(screen.getByTestId("catalog-row-review"));
-  expect(screen.getByTestId("catalog-row-review").tagName).not.toBe("BUTTON");
-  expect(screen.queryByText("Couldn't load skill contents.")).toBeNull();
-  selectTab("Plugins · 1");
-  fireEvent.click(screen.getByTestId("catalog-row-toolkit"));
-  expect(screen.getByTestId("catalog-row-lint").tagName).not.toBe("BUTTON");
-});
-
-it.each([false, true])("opens installed plugin skill IDs when enabled=%s", (enabled) => {
-  hosts = [ONLINE];
-  inventory = {
-    ...INVENTORY,
-    context: {
-      ...INVENTORY.context,
-      plugins: ["first", "second"].map((marketplace) => ({
-        id: marketplace,
-        name: "toolkit",
-        harness: "claude",
-        marketplace,
-        enabled,
-        skills: ["lint"],
-        skill_entries: [{ id: `${marketplace}-skill`, name: "lint" }],
-      })),
-    },
-  };
-  renderHarnesses("claude-native");
-  selectTab("Plugins · 2");
-  fireEvent.click(screen.getAllByTestId("catalog-row-toolkit")[1]);
-  fireEvent.click(screen.getByTestId("catalog-row-lint"));
-  expect(contentSource).toBe("second-skill");
-  expect(contentLookup).toEqual([ONLINE.host_id, "claude-native", "toolkit:lint"]);
-  expect(screen.getByRole("heading", { name: "Instructions" })).toBeTruthy();
-});
-
-// TRIUNE-FULL-AUDIT-928fb906fe0cd5
-it.skip("requests a host update instead of guessing installed skill identity", () => {
-  hosts = [ONLINE];
-  inventory = {
-    ...INVENTORY,
-    context: {
-      ...INVENTORY.context,
-      plugins: [
-        {
-          ...INVENTORY.context.plugins[0],
-          marketplace: "market",
-          enabled: true,
-        },
-      ],
-    },
-  };
-  renderHarnesses("claude-native");
-  selectTab("Plugins · 1");
-  fireEvent.click(screen.getByTestId("catalog-row-toolkit"));
-  expect(screen.getByText("Update my-laptop to read installed plugin skills.")).toBeTruthy();
-  expect(screen.getByTestId("catalog-row-lint").tagName).not.toBe("BUTTON");
-  expect(contentLookup).toBeNull();
-});
-
-it("probes only the expanded server, showing its tools, count and status", () => {
-  hosts = [ONLINE];
-  renderHarnesses("claude-native");
-  expect(mcpLookups.every((lookup) => !lookup[4])).toBe(true);
-  expect(screen.queryByRole("status")).toBeNull();
-  fireEvent.click(screen.getByTestId("catalog-row-linear"));
-  expect(mcpLookups).toContainEqual([ONLINE.host_id, "claude", "linear", "toolkit", true]);
-  expect(mcpLookups.some((lookup) => lookup[2] === "github" && lookup[4])).toBe(false);
-  expect(screen.getByText("read_docs")).toBeTruthy();
-  const toolDetails = screen.getByText("Read documentation").closest("details")!;
-  expect(toolDetails.open).toBe(false);
-  fireEvent.click(screen.getByText("read_docs"));
-  expect(toolDetails.open).toBe(true);
-  expect(screen.getByText("· 1 tool")).toBeTruthy();
-  expect(screen.getByRole("status").textContent).toBe("Connected");
-  expect(screen.getByRole("status").firstElementChild).toHaveClass("bg-success");
-  expect(screen.queryByText(/Tools reported when probed/)).toBeNull();
-  fireEvent.click(screen.getByTestId("catalog-row-linear"));
-  expect(screen.queryByText("read_docs")).toBeNull();
-});
-
-it("uses the same lazy tools accordion on plugin pages", () => {
-  hosts = [ONLINE];
-  renderHarnesses("claude-native");
-  selectTab("Plugins · 1");
-  fireEvent.click(screen.getByTestId("catalog-row-toolkit"));
-  selectTab("MCPs · 1");
-  expect(mcpLookups.every((lookup) => !lookup[4])).toBe(true);
-  fireEvent.click(screen.getByTestId("catalog-row-linear"));
-  expect(screen.getByText("read_docs")).toBeTruthy();
-  expect(mcpLookups).toContainEqual([ONLINE.host_id, "claude", "linear", "toolkit", true]);
-});
-
-// TRIUNE-FULL-AUDIT-a9899ea656f274
-it.skip.each([
-  [501, "Update my-laptop to list tools."],
-  [502, "Couldn't reach github."],
-  [503, "Host is busy probing other MCP servers. Collapse and reopen to retry."],
-  [504, "Couldn't reach github."],
-])("shows the MCP error for %s", (status, message) => {
-  hosts = [ONLINE];
-  mcpResult = { error: new ApiError("private", status, null), isPending: false };
-  renderHarnesses("claude-native");
-  fireEvent.click(screen.getByTestId("catalog-row-github"));
-  expect(screen.getByText(message)).toBeTruthy();
-  expect(screen.queryByText("private")).toBeNull();
-});
-
-// TRIUNE-FULL-AUDIT-f258e6a7117832
-it.skip("hides MCP expansion on old-server 404", () => {
-  hosts = [ONLINE];
-  mcpResult = { error: new ApiError("404", 404, null), isPending: false };
-  renderHarnesses("claude-native");
-  fireEvent.click(screen.getByTestId("catalog-row-github"));
-  expect(screen.getByTestId("catalog-row-github").tagName).not.toBe("BUTTON");
-  expect(screen.getByTestId("catalog-row-linear").tagName).not.toBe("BUTTON");
-  expect(screen.queryByText("Couldn't reach github.")).toBeNull();
-});
-
-// TRIUNE-FULL-AUDIT-ec53ec78312d5b
-it.skip.each([
-  [
-    "needs_auth",
-    "Needs auth",
-    "bg-warning",
-    "Authentication required. Harness sign-in credentials cannot be reused for this probe.",
-  ],
-  ["timeout", "Failed to connect", "bg-destructive", "MCP probe timed out."],
-  ["unreachable", "Failed to connect", "bg-destructive", "Couldn't reach this MCP server."],
-  [
-    "unsupported",
-    "Failed to connect",
-    "bg-destructive",
-    "This MCP configuration cannot be probed from the host.",
-  ],
-])("reports probe status %s without a tool count", (connection, statusLabel, color, detail) => {
-  hosts = [ONLINE];
-  mcpResult = { data: { tools: [], connection, truncated: false }, isPending: false };
-  renderHarnesses("claude-native");
-  fireEvent.click(screen.getByTestId("catalog-row-github"));
-  const status = screen.getByRole("status");
-  expect(status.textContent).toBe(statusLabel);
-  expect(status.firstElementChild).toHaveClass(color);
-  expect(screen.getByText(detail)).toBeTruthy();
-  expect(screen.queryByText(/· 0 tools/)).toBeNull();
-});
-
-// TRIUNE-FULL-AUDIT-136596dff3566c
-it.skip.each([false, true])("uses installed MCP identity and honors enabled=%s", (enabled) => {
-  hosts = [ONLINE];
-  inventory = {
-    ...INVENTORY,
-    context: {
-      ...INVENTORY.context,
-      plugins: ["first", "second"].map((marketplace) => ({
-        id: marketplace,
-        name: "toolkit",
-        harness: "claude",
-        marketplace,
-        enabled,
-        skills: [],
-        mcp_servers: ["docs"],
-        mcp_entries: [{ id: `${marketplace}-mcp`, name: "docs" }],
-      })),
-    },
-  };
-  renderHarnesses("claude-native");
-  selectTab("Plugins · 2");
-  fireEvent.click(screen.getAllByTestId("catalog-row-toolkit")[1]);
-  selectTab("MCPs · 1");
-  const row = screen.getByTestId("catalog-row-docs");
-  fireEvent.click(row);
-  if (enabled) {
-    expect(mcpSources).toContain("second-mcp");
-    expect(mcpSources).not.toContain("first-mcp");
-    expect(screen.getByText("read_docs")).toBeTruthy();
-  } else {
-    expect(row.tagName).not.toBe("BUTTON");
-    expect(screen.getByText(/This plugin is disabled/)).toBeTruthy();
-    expect(mcpSources).toEqual([]);
-    expect(mcpLookups.every((lookup) => !lookup[4])).toBe(true);
-  }
-});
-
-// TRIUNE-FULL-AUDIT-b004c1ee8bd9c8
-it.skip("requests a host update instead of guessing installed MCP identity", () => {
-  hosts = [ONLINE];
-  inventory = {
-    ...INVENTORY,
-    context: {
-      ...INVENTORY.context,
-      plugins: [
-        {
-          ...INVENTORY.context.plugins[0],
-          marketplace: "market",
-          enabled: true,
-          mcp_servers: ["docs"],
-        },
-      ],
-    },
-  };
-  renderHarnesses("claude-native");
-  selectTab("Plugins · 1");
-  fireEvent.click(screen.getByTestId("catalog-row-toolkit"));
-  selectTab("MCPs · 1");
-  expect(screen.getByText("Update my-laptop to inspect installed plugin MCP tools.")).toBeTruthy();
-  expect(screen.getByTestId("catalog-row-docs").tagName).not.toBe("BUTTON");
-  expect(mcpSources).toEqual([]);
 });

@@ -2,13 +2,16 @@
 import {
   ArchiveIcon,
   BlocksIcon,
+  BookOpenIcon,
   BotIcon,
+  ContactIcon,
   DownloadIcon,
   GitBranchIcon,
   KeyboardIcon,
   MonitorIcon,
   PaletteIcon,
   PlugIcon,
+  PuzzleIcon,
   SettingsIcon,
   Share2Icon,
   ShieldCheckIcon,
@@ -38,11 +41,14 @@ export type SettingsSectionId =
   | "usage"
   | "hosts"
   | "harnesses"
+  | "accounts"
   | "custom-agents"
   | "general"
   | "git"
   | "integrations"
   | "connectors"
+  | "skills"
+  | "plugins"
   | "vault"
   | "shortcuts"
   | "import"
@@ -59,11 +65,14 @@ const SECTION_IDS: readonly SettingsSectionId[] = [
   "usage",
   "hosts",
   "harnesses",
+  "accounts",
   "custom-agents",
   "general",
   "git",
   "integrations",
   "connectors",
+  "skills",
+  "plugins",
   "vault",
   "shortcuts",
   "import",
@@ -107,7 +116,10 @@ export function settingsNavGroups(
   const customize: SettingsNavItem[] = [
     { id: "hosts", label: "Hosts", icon: MonitorIcon },
     { id: "harnesses", label: "Harnesses", icon: VectorSquareIcon },
+    { id: "accounts", label: "Accounts", icon: ContactIcon },
     { id: "connectors", label: "Connectors", icon: PlugIcon },
+    { id: "skills", label: "Skills", icon: BookOpenIcon },
+    { id: "plugins", label: "Plugins", icon: PuzzleIcon },
     { id: "vault", label: "Vault", icon: VaultIcon },
   ];
   if (customAgentsEnabled) {
@@ -146,7 +158,8 @@ export function settingsNavGroups(
     });
   }
   const adminItems: SettingsNavItem[] = [];
-  if (hasAuthSession) adminItems.push({ id: "account", label: "Account", icon: UserCogIcon });
+  if (hasAuthSession)
+    adminItems.push({ id: "account", label: "Triune account", icon: UserCogIcon });
   if (isAdmin) {
     // Members (manage other accounts) and Sharing (grant sessions to other
     // users) have no meaning in single-user mode — there are no other users —
@@ -175,6 +188,7 @@ export function settingsNavGroups(
 export function useSettingsRoute(): {
   inSettings: boolean;
   section: SettingsSectionId;
+  redirectTo?: string;
   harness?: string;
   hostId?: string;
   agentId?: string;
@@ -182,7 +196,8 @@ export function useSettingsRoute(): {
   const info = useServerInfo();
   const defaultSection: SettingsSectionId = "general";
 
-  const segments = useLocation().pathname.split("/").filter(Boolean);
+  const { pathname, search, hash } = useLocation();
+  const segments = pathname.split("/").filter(Boolean);
   // The host ID itself may be "settings".
   const idx =
     segments.at(-3) === "settings" && segments.at(-2) === "hosts"
@@ -204,7 +219,25 @@ export function useSettingsRoute(): {
     !(next === "usage" && !isFeatureEnabled(info, "usage_page"));
   const section = isValidSection ? (next as SettingsSectionId) : defaultSection;
   const detail = segments[idx + 2];
-  if (section === "harnesses" && detail) return { inSettings: true, section, harness: detail };
+  if (section === "harnesses" && detail) {
+    const params = new URLSearchParams(search);
+    const tab = params.get("tab");
+    if (tab === "skills" || tab === "plugins" || tab === "mcps") {
+      const destination = tab === "mcps" ? "connectors" : tab;
+      params.delete("tab");
+      try {
+        params.set("harness", decodeURIComponent(detail));
+      } catch {
+        return { inSettings: true, section, harness: detail };
+      }
+      return {
+        inSettings: true,
+        section: destination,
+        redirectTo: `/settings/${destination}?${params}${hash}`,
+      };
+    }
+    return { inSettings: true, section, harness: detail };
+  }
   if ((section === "hosts" || section === "custom-agents") && detail) {
     try {
       const id = decodeURIComponent(detail);

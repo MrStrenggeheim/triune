@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supportsHarnessAccounts, useHarnessAccounts } from "@/hooks/useHarnessAccounts";
+import { labeledHarnessAccounts, useHarnessIdentities } from "@/hooks/useHarnessIdentities";
 import { useHosts } from "@/hooks/useHosts";
 import { useViewerId } from "@/hooks/useViewerId";
 import { useServerInfo } from "@/lib/CapabilitiesContext";
@@ -176,11 +177,15 @@ export function useSessionHarnessAccount({
       if (failure) await queryClient.invalidateQueries({ queryKey: accountKey, exact: true });
     },
   });
-  const namedAccounts = accounts.data ?? [];
-  const confirmedAccount = account.data;
-  const showAccount =
-    accountEnabled &&
-    (namedAccounts.length > 0 || account.data != null || account.isError || accounts.isError);
+  const { identities } = useHarnessIdentities(accountEnabled);
+  const { namedAccounts, machineName } = labeledHarnessAccounts(
+    accounts.data ?? [],
+    identities,
+    hostId,
+    harness,
+  );
+  const confirmedAccount = accountTarget ? account.data : undefined;
+  const showAccount = accountEnabled;
   const canSwitchAccount =
     accountEnabled &&
     idle &&
@@ -195,6 +200,7 @@ export function useSessionHarnessAccount({
 
   return {
     namedAccounts,
+    machineName,
     confirmedAccount,
     showAccount,
     canSwitchAccount,
@@ -203,7 +209,7 @@ export function useSessionHarnessAccount({
     pending,
     hideQuotas: pending || (accountEnabled && (account.isFetching || account.isError)),
     error: switchAccount.isError
-      ? harnessAccountSwitchError(switchAccount.error)
+      ? harnessAccountSwitchError(switchAccount.error, machineName)
       : account.isError || accounts.isError
         ? "Couldn't load accounts."
         : null,
@@ -224,7 +230,8 @@ export function useSessionHarnessAccount({
         !canSwitchAccount ||
         queryClient.isMutating(mutationFilter) > 0 ||
         next === confirmedAccount ||
-        (next !== null && !namedAccounts.some(({ id }) => id === next))
+        (next !== null &&
+          !namedAccounts.some(({ id, signed_in }) => id === next && signed_in !== false))
       )
         return;
       switchAccount.mutate(next);

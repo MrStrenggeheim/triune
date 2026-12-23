@@ -1,3 +1,5 @@
+// Modified for Triune.
+import { HarnessCatalog } from "./HarnessCatalog";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ExternalLinkIcon, PlusIcon, SearchIcon } from "lucide-react";
@@ -113,6 +115,10 @@ export function SettingsConnectorsSection() {
             Choose Add to browse services or enter a custom HTTPS address.
           </p>
         )}
+      </div>
+      <div className="min-w-0 space-y-2">
+        <h2 className="text-sm font-medium">MCP servers</h2>
+        <HarnessCatalog kind="mcps" />
       </div>
     </section>
   );

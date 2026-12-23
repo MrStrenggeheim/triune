@@ -34,6 +34,8 @@ it("opens existing settings and automation workflows only when invoked", () => {
     "custom-agents",
     "integrations",
     "connectors",
+    "skills",
+    "plugins",
     "git",
     "shortcuts",
     "import",
@@ -72,6 +74,15 @@ it("uses the settings capability, identity, platform and mobile gates", () => {
   expect(filterSearchActions(commands, "machines")[0]?.id).toBe("settings:hosts");
   expect(ids).toContain("settings:harnesses");
   expect(ids).toContain("settings:connectors");
+  for (const [term, section] of [
+    ["skills", "skills"],
+    ["plugins", "plugins"],
+    ["mcp", "connectors"],
+  ]) {
+    expect(filterSearchActions(commands, term).map((command) => command.id)).toEqual([
+      `settings:${section}`,
+    ]);
+  }
   for (const hidden of [
     "account",
     "custom-agents",

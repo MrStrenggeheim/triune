@@ -8,11 +8,8 @@ import {
 import { useLoadedConversations } from "@/hooks/useSidebarData";
 import { useComposerContext } from "@/hooks/useComposerContext";
 import { useSlashCompletion } from "@/hooks/useSlashCompletion";
-import {
-  supportsHarnessAccounts,
-  useHarnessAccounts,
-  usePreferredHarnessAccount,
-} from "@/hooks/useHarnessAccounts";
+import { supportsHarnessAccounts, useHarnessAccounts } from "@/hooks/useHarnessAccounts";
+import { labeledHarnessAccounts, useHarnessIdentities } from "@/hooks/useHarnessIdentities";
 import { hostSupportsHarnessAccounts } from "@/lib/harnessAccountBinding";
 import {
   HarnessPicker,
@@ -2200,7 +2197,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   const [defaultAgentId] = useState(readDefaultAgentId);
   const [preferredAgentId] = useState(() => defaultAgentId ?? readLastAgentId());
   const [cacheUser, setCacheUser] = useState(getCurrentUserId);
-  const [identityReady, setIdentityReady] = useState(() => getCurrentUserId() !== null);
   useEffect(() => {
     let cancelled = false;
     const unsubscribe = subscribeIdentity(() => setCacheUser(getCurrentUserId()));
@@ -2209,7 +2205,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       void resolveIdentity().then((user) => {
         if (cancelled) return;
         setCacheUser(user);
-        setIdentityReady(true);
       });
     }
     return () => {
@@ -3192,11 +3187,22 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       ? selectedHostId
       : null;
   const accountsSupported = !sandboxSelected && hostSupportsHarnessAccounts(selectedHost, viewerId);
-  const codexPreference = usePreferredHarnessAccount(viewerId, personalHostId, "codex-native");
-  const claudePreference = usePreferredHarnessAccount(viewerId, personalHostId, "claude-native");
+  // A transient /me failure resolves to null while the subscription waits for a retry.
+  const waitingForAccountViewer =
+    viewerId === null &&
+    !sandboxSelected &&
+    pickedHarness !== AUTO_NATIVE_HARNESS_ID &&
+    selectedHost?.harness_accounts === true &&
+    !selectedHost.sandbox_provider;
   const hasAccountHarness = (harness: string) =>
     pendingAgent?.harness === harness ||
     agentList.some((agent) => nativeCodingAgentForAvailableAgent(agent)?.harness === harness);
+  const identityList = useHarnessIdentities(
+    !!personalHostId && (hasAccountHarness("codex-native") || hasAccountHarness("claude-native")),
+  );
+  const preferredIdentity = (harness: string | null | undefined) =>
+    identityList.identities.find((item) => item.harness === harness && item.preferred);
+  const checkingPreferences = identityList.loading || identityList.refreshing;
   const codexAccounts = useHarnessAccounts(
     selectedHostId,
     "codex-native",
@@ -3240,8 +3246,14 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       harnessAccount.hostId === personalHostId &&
       harnessAccount.harness === rememberedNativeAgent?.harness
     ) &&
-    !(rememberedNativeAgent?.harness === "codex-native" && codexPreference.id) &&
-    !(rememberedNativeAgent?.harness === "claude-native" && claudePreference.id) &&
+    !(
+      supportsHarnessAccounts(rememberedNativeAgent?.harness) &&
+      (waitingForAccountViewer ||
+        (personalHostId &&
+          (checkingPreferences ||
+            identityList.error ||
+            preferredIdentity(rememberedNativeAgent.harness))))
+    ) &&
     !agentExplicitlySelectedRef.current &&
     rememberedNativeAgent != null &&
     rememberedHarnessResolution.source === "fallback"
@@ -3285,23 +3297,31 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     pickedHarness !== AUTO_NATIVE_HARNESS_ID &&
     supportsHarnessAccounts(selectedNativeHarness);
   const accounts = selectedNativeHarness === "codex-native" ? codexAccounts : claudeAccounts;
-  const namedAccounts = canListHarnessAccounts ? (accounts.data ?? []) : [];
+  const { namedAccounts, machineName } = labeledHarnessAccounts(
+    canListHarnessAccounts ? (accounts.data ?? []) : [],
+    identityList.identities,
+    personalHostId,
+    selectedNativeHarness,
+  );
   const accountMatchesTarget =
     harnessAccount !== undefined &&
     harnessAccount.viewerId === viewerId &&
     harnessAccount.hostId === personalHostId &&
     harnessAccount.harness === selectedNativeHarness &&
     pickedHarness !== AUTO_NATIVE_HARNESS_ID;
-  const preferredAccountId =
-    pickedHarness === AUTO_NATIVE_HARNESS_ID
-      ? null
-      : selectedNativeHarness === "codex-native"
-        ? codexPreference.id
-        : selectedNativeHarness === "claude-native"
-          ? claudePreference.id
-          : null;
-  const harnessAccountId =
-    (accountMatchesTarget ? harnessAccount.id : preferredAccountId) ?? undefined;
+  const useServerPreference =
+    !!personalHostId &&
+    !accountMatchesTarget &&
+    pickedHarness !== AUTO_NATIVE_HARNESS_ID &&
+    supportsHarnessAccounts(selectedNativeHarness);
+  const preferred = useServerPreference ? preferredIdentity(selectedNativeHarness) : undefined;
+  const linkedId = preferred?.profiles.find(
+    (profile) => profile.host_id === personalHostId,
+  )?.account_id;
+  const preferenceError = useServerPreference && identityList.error !== null;
+  const missingLink = !!preferred && linkedId === undefined;
+  const harnessAccountId = (accountMatchesTarget ? harnessAccount.id : linkedId) ?? undefined;
+  const selectedProfile = namedAccounts.find(({ id }) => id === harnessAccountId);
   const accountForModelOptions = useRef(restoredDraft?.harnessAccount?.id ?? undefined);
   useLayoutEffect(() => {
     if ((!selectedHost && !sandboxSelected) || viewerId === null) return;
@@ -3322,26 +3342,29 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   const defaultNeedsLogin =
     harnessReadinessOnHost(selectedNativeHarness, selectedHost).reason === "needs-auth";
   const checkingAccountIdentity =
-    viewerId === null &&
-    !identityReady &&
-    !sandboxSelected &&
-    pickedHarness !== AUTO_NATIVE_HARNESS_ID &&
-    selectedHost?.harness_accounts === true &&
-    !selectedHost.sandbox_provider &&
-    supportsHarnessAccounts(selectedNativeHarness);
-  const accountSelectionError = checkingAccountIdentity
-    ? "Checking account preferences…"
-    : harnessAccountId
-      ? !canListHarnessAccounts || accounts.isError
-        ? "Couldn’t verify the selected account. Choose Default or try again."
-        : accounts.isPending
-          ? "Checking the selected account…"
-          : namedAccounts.some(({ id }) => id === harnessAccountId)
-            ? null
-            : "The selected account is unavailable. Choose another account or Default."
-      : canListHarnessAccounts && namedAccounts.length > 0 && defaultNeedsLogin
-        ? "Sign in to Default or choose another account."
-        : null;
+    (useServerPreference && checkingPreferences) ||
+    (waitingForAccountViewer && supportsHarnessAccounts(selectedNativeHarness));
+  function accountValidationError() {
+    if (checkingAccountIdentity) return "Checking account preferences…";
+    if (preferenceError)
+      return "Couldn’t verify account preferences. Refresh or choose an account.";
+    if (missingLink)
+      return `${preferred.name} isn’t linked on this machine. Choose ${machineName} or another account.`;
+    if (harnessAccountId) {
+      if (!canListHarnessAccounts || accounts.isError)
+        return `Couldn’t verify the selected account. Choose ${machineName} or try again.`;
+      if (accounts.isPending || accounts.fetchStatus !== "idle")
+        return "Checking the selected account…";
+      if (!selectedProfile)
+        return `The selected account is unavailable. Choose ${machineName} or another account.`;
+      if (selectedProfile.signed_in === false)
+        return `Sign in to ${selectedProfile.name} in Settings → Accounts or choose another account.`;
+    } else if (canListHarnessAccounts && defaultNeedsLogin) {
+      return `Sign in to ${machineName} or choose another account.`;
+    }
+    return null;
+  }
+  const accountSelectionError = accountValidationError();
   // Probe only the selected, available harness. Older hosts without readiness
   // metadata remain eligible, matching the picker's setup warnings.
   const canLoadHostModels = (harness: string) =>
@@ -3609,7 +3632,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   }, [brainHarnessLabelsAll, brainRoutable]);
   const accountInventoryError = canListHarnessAccounts && accounts.isError;
   const showAccountChoices =
-    namedAccounts.length > 0 || harnessAccountId !== undefined || accountInventoryError;
+    canListHarnessAccounts || harnessAccountId !== undefined || missingLink || preferenceError;
   const isEntryConfigurable = (agent: AvailableAgent) =>
     ((accountsSupported || showAccountChoices) &&
       supportsHarnessAccounts(nativeCodingAgentForAvailableAgent(agent)?.harness)) ||
@@ -3728,7 +3751,13 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     pickedHarness,
     selectedNativeHarness,
   ]);
-  const accountAlias = namedAccounts.find(({ id }) => id === harnessAccountId)?.name;
+  const accountAlias =
+    selectedProfile?.name ??
+    (harnessAccountId || missingLink
+      ? preferred?.name
+      : showAccountChoices && !checkingAccountIdentity && !preferenceError
+        ? machineName
+        : undefined);
   const harnessTriggerDetails = configSummary.filter(
     (row) =>
       row.label === "SDK" ||
@@ -4220,7 +4249,9 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       !viewerId ||
       !personalHostId ||
       !supportsHarnessAccounts(selectedNativeHarness) ||
-      (id && (accounts.isError || !namedAccounts.some((account) => account.id === id)))
+      (id &&
+        (accounts.isError ||
+          !namedAccounts.some((account) => account.id === id && account.signed_in !== false)))
     )
       return;
     setHarnessAccount({
@@ -4234,18 +4265,22 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     ? {
         testId: "new-chat-landing-accounts",
         header: "Account",
+        manageAccounts: { hostId: personalHostId, harness: selectedNativeHarness },
         leading:
           accountSelectionError || accountInventoryError ? (
             <div className="flex items-center gap-2 px-2 py-1 text-xs text-muted-foreground">
               <p role="status" className="min-w-0 whitespace-normal">
                 {accountSelectionError ?? "Couldn’t load accounts."}
               </p>
-              {accountInventoryError && (
+              {(accountInventoryError || preferenceError) && (
                 <Button
                   variant="link"
                   size="xs"
                   disabled={accounts.isFetching}
-                  onClick={() => void accounts.refetch()}
+                  onClick={() => {
+                    if (accountInventoryError) void accounts.refetch();
+                    if (preferenceError) void identityList.refresh();
+                  }}
                 >
                   Refresh
                 </Button>
@@ -4255,16 +4290,17 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
         choices: [
           {
             key: "default",
-            label: "Default",
-            checked: !harnessAccountId,
+            label: machineName,
+            checked:
+              !harnessAccountId && !missingLink && !preferenceError && !checkingAccountIdentity,
             onSelect: () => selectLaunchAccount(undefined),
             testId: "new-chat-landing-account-default",
           },
-          ...namedAccounts.map(({ id, name }) => ({
+          ...namedAccounts.map(({ id, name, signed_in }) => ({
             key: id,
-            label: name,
-            checked: id === harnessAccountId,
-            disabled: accounts.isError,
+            label: signed_in === false ? name + " (signed out)" : name,
+            checked: id === harnessAccountId && !preferenceError && !checkingAccountIdentity,
+            disabled: accounts.isError || signed_in === false,
             onSelect: () => selectLaunchAccount(id),
             testId: `new-chat-landing-account-${id}`,
           })),
@@ -6069,7 +6105,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
             return {
               error:
                 harnessAccountId && /sign in to the selected harness account/i.test(error)
-                  ? "Sign in to the selected account in Settings → Harnesses, then try again."
+                  ? "Sign in to the selected account in Settings → Accounts, then try again."
                   : error,
             };
           }

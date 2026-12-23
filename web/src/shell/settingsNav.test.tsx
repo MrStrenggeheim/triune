@@ -394,7 +394,10 @@ describe("useSettingsRoute", () => {
       expect(links.map((link) => link.getAttribute("href"))).toEqual([
         "/settings/hosts",
         "/settings/harnesses",
+        "/settings/accounts",
         "/settings/connectors",
+        "/settings/skills",
+        "/settings/plugins",
         "/settings/vault",
         ...(customAgentsEnabled ? ["/settings/custom-agents"] : []),
       ]);
@@ -508,6 +511,17 @@ describe("useSettingsRoute", () => {
   });
 });
 
+it.each(["", "?tab=general", "?tab=settings"])(
+  "keeps harness General on the harness detail route for %s",
+  (suffix) => {
+    expect(routeHook(`/embed/settings/harnesses/claude-native${suffix}`)).toEqual({
+      inSettings: true,
+      section: "harnesses",
+      harness: "claude-native",
+    });
+  },
+);
+
 function routeHook(path: string) {
   const w = ({ children }: { children: ReactNode }) => (
     <MemoryRouter initialEntries={[path]}>{children}</MemoryRouter>
@@ -569,6 +583,16 @@ describe("custom agent settings availability", () => {
     }
   });
 
+  it("keeps harness Accounts separate from personal Account settings", () => {
+    expect(routeHook("/settings/accounts?host=one").section).toBe("accounts");
+    expect(routeHook("/settings/account").section).toBe("account");
+    renderBody();
+    expect(screen.getByRole("link", { name: "Accounts" })).toHaveAttribute(
+      "href",
+      "/settings/accounts",
+    );
+  });
+
   // TRIUNE-FULL-AUDIT-2df4361e66bcfd
   it.skip("groups Harnesses and Custom agents under Customize and parses embedded detail routes", () => {
     mocks.customAgentsEnabled = true;
@@ -582,7 +606,16 @@ describe("custom agent settings availability", () => {
     ]);
     expect(
       groups.find((group) => group.title === "Customize")?.items.map((item) => item.id),
-    ).toEqual(["hosts", "harnesses", "connectors", "vault", "custom-agents"]);
+    ).toEqual([
+      "hosts",
+      "harnesses",
+      "accounts",
+      "connectors",
+      "skills",
+      "plugins",
+      "vault",
+      "custom-agents",
+    ]);
     expect(
       groups.flatMap((group) => group.items).filter((item) => item.id === "harnesses"),
     ).toHaveLength(1);

@@ -77,7 +77,7 @@ class _SpaHandler(SimpleHTTPRequestHandler):
         self.path = "/index.html"
         super().do_GET()
 
-    def log_message(self, _format: str, *_args: object) -> None:
+    def log_message(self, format: str, *_args: object) -> None:
         return
 
 
@@ -97,7 +97,7 @@ def browser_base_url(_built_spa: None) -> Iterator[str]:
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        host, port = server.server_address
+        host, port = server.server_address[:2]
         yield f"http://{host}:{port}"
     finally:
         server.shutdown()
@@ -192,6 +192,13 @@ def browser_contract(
     context: BrowserContext,
     browser_base_url: str,
 ) -> Iterator[BrowserContract]:
+    yield from browser_contract_handle(context, browser_base_url)
+
+
+def browser_contract_handle(
+    context: BrowserContext, browser_base_url: str
+) -> Iterator[BrowserContract]:
+    """Apply the same network guards to each isolated browser profile in a journey."""
     contract = BrowserContract(context=context, base_url=browser_base_url)
 
     def deny_http(route: Route, request: Request) -> None:

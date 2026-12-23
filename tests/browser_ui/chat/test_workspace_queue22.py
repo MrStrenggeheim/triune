@@ -302,6 +302,10 @@ def test_harness_update_in_selected_host_header(
 
     browser_contract.json(f"/v1/hosts/{host}/harnesses/{harness}/install", update, method="POST")
     for slug, name, version in [(harness, "Qwen", "1.0.0"), ("kiro-native", "Kiro", "3.2.1")]:
+        browser_contract.json(
+            f"/v1/hosts/{host}/harnesses/{slug}/startup",
+            {"command": name.lower(), "command_source": "default", "arg_count": 0},
+        )
         page.goto(f"{chat.base_url}/settings/harnesses/{slug}")
         title = page.get_by_role("heading", level=1, name=re.compile(rf"^{name}\b"))
         button = page.get_by_role("button", name="Update", exact=True)

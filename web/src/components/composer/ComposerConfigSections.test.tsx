@@ -66,7 +66,7 @@ const accountSection = (onSelect = vi.fn()): ComposerConfigSection => ({
   testId: "accounts",
   header: "Account",
   choices: [
-    { key: "default", label: "Default", checked: false, testId: "account-default" },
+    { key: "default", label: "Claude Personal", checked: false, testId: "account-default" },
     {
       key: "work",
       label: "Work profile",
@@ -310,13 +310,15 @@ describe("ComposerConfigSections", () => {
       account: {
         testId: "accounts",
         header: "Account",
-        choices: [{ key: "default", label: "Default", checked: true, testId: "account-default" }],
+        choices: [
+          { key: "default", label: "Claude Personal", checked: true, testId: "account-default" },
+        ],
       },
       models: modelsSection("models"),
     });
 
-    expect(screen.getByText("Account: Default")).toBeVisible();
-    expect(screen.queryByRole("menuitem", { name: "Account: Default" })).toBeNull();
+    expect(screen.getByText("Account: Claude Personal")).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: "Account: Claude Personal" })).toBeNull();
     expect(screen.queryByTestId("account-default")).toBeNull();
   });
 

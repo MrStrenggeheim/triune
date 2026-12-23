@@ -120,7 +120,27 @@ it("keeps the confirmed Usage account selected until an idle switch completes", 
       });
     }
     if (path === "/v1/hosts/host-test/harnesses/codex-native/accounts") {
-      return Response.json({ accounts: [{ id: accountId, name: "Work profile" }] });
+      return Response.json({ accounts: [{ id: accountId, name: "Local" }] });
+    }
+    if (path === "/v1/harness-identities") {
+      return Response.json({
+        identities: [
+          {
+            id: "team",
+            name: "Work profile",
+            harness: "codex-native",
+            preferred: true,
+            profiles: [{ host_id: "host-test", account_id: accountId }],
+          },
+          {
+            id: "personal",
+            name: "Studio",
+            harness: "codex-native",
+            preferred: false,
+            profiles: [{ host_id: "host-test", account_id: null }],
+          },
+        ],
+      });
     }
     if (path === accountPath && init?.method === "PUT") {
       await pending;
@@ -143,7 +163,7 @@ it("keeps the confirmed Usage account selected until an idle switch completes", 
   const usageButton = screen.getByRole("button", { name: "Usage" });
   fireEvent.click(usageButton);
   const select = await screen.findByRole("combobox", { name: "Account" });
-  expect(select).toHaveTextContent("Default");
+  await waitFor(() => expect(select).toHaveTextContent("Studio"));
   expect(select).toBeDisabled();
   act(() => useChatStore.setState({ sessionStatus: "idle" }));
   await waitFor(() => expect(select).toBeEnabled());
@@ -152,7 +172,7 @@ it("keeps the confirmed Usage account selected until an idle switch completes", 
   await waitFor(() =>
     expect(fetch).toHaveBeenCalledWith(accountPath, expect.objectContaining({ method: "PUT" })),
   );
-  expect(select).toHaveTextContent("Default");
+  expect(select).toHaveTextContent("Studio");
   expect(usageButton).not.toHaveTextContent("25%");
   await act(async () => confirm());
   await waitFor(() => expect(select).toHaveTextContent("Work profile"));
@@ -206,7 +226,9 @@ it("clears previous quotas on a switch in another tab and remembers the boundary
   const view = render(header, { wrapper });
   const usageButton = screen.getByRole("button", { name: "Usage" });
   fireEvent.click(usageButton);
-  expect(await screen.findByRole("combobox", { name: "Account" })).toHaveTextContent("Default");
+  expect(await screen.findByRole("combobox", { name: "Account" })).toHaveTextContent(
+    "Codex Personal",
+  );
   fireEvent.keyDown(screen.getByRole("dialog", { name: "Conversation usage" }), { key: "Escape" });
   await waitFor(() =>
     expect(screen.queryByRole("dialog", { name: "Conversation usage" })).toBeNull(),
@@ -290,9 +312,9 @@ it("explains missing login and keeps the previous account after a failed switch"
   await waitFor(() => expect(select).toBeEnabled());
   fireEvent.keyDown(select, { key: "ArrowDown" });
   fireEvent.click(await screen.findByRole("option", { name: "Work profile" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Settings → Harnesses");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Settings → Accounts");
   await waitFor(() =>
-    expect(screen.getByRole("combobox", { name: "Account" })).toHaveTextContent("Default"),
+    expect(screen.getByRole("combobox", { name: "Account" })).toHaveTextContent("Codex Personal"),
   );
 });
 
@@ -339,13 +361,9 @@ it.each([false, true])(
       expect(fetch.mock.calls.some(([path]) => path === profilesPath)).toBe(true),
     );
     expect(within(popup).queryByRole("progressbar")).toBeNull();
-    if (hasProfile) {
-      expect(await within(popup).findByRole("combobox", { name: "Account" })).toHaveTextContent(
-        "Default",
-      );
-    } else {
-      expect(within(popup).queryByText("Account")).toBeNull();
-    }
+    const account = await within(popup).findByRole("combobox", { name: "Account" });
+    expect(account).toHaveTextContent("Claude Personal");
+    if (!hasProfile) expect(account).toBeDisabled();
   },
 );
 

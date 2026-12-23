@@ -2736,9 +2736,12 @@ function ComposerImpl(
         : hostMcpQuery.isError
           ? "Couldn’t load MCP servers from this session’s host."
           : undefined;
-  const mcpSettingsHref =
-    `/settings/harnesses${nativeMcpHarness ? `/${sessionHarness}` : ""}` +
-    (hostMcpRoutingId ? `?host=${encodeURIComponent(hostMcpRoutingId)}` : "");
+  const mcpSettingsParams = new URLSearchParams();
+  if (hostMcpRoutingId) mcpSettingsParams.set("host", hostMcpRoutingId);
+  if (nativeMcpHarness && sessionHarness) mcpSettingsParams.set("harness", sessionHarness);
+  const mcpSettingsHref = mcpSettingsParams.size
+    ? `/settings/connectors?${mcpSettingsParams}`
+    : "/settings/connectors";
   const composerBranch = useChatStore((s) => s.gitBranch);
   const claudePermissionMode = useChatStore((s) => s.claudePermissionMode);
   const codexApprovalMode = useChatStore((s) => s.codexApprovalMode);
@@ -5973,7 +5976,10 @@ function SessionHarnessPicker({
     staged ? { apply: applyCycle, cancel: cancelCycle } : undefined,
   );
   useEffect(() => dismissPreview(), [conversationId, disabled, dismissPreview]);
-  const accountProfiles = [{ id: null, name: "Default" }, ...account.namedAccounts];
+  const accountProfiles = [
+    { id: null, name: account.machineName, signed_in: null },
+    ...account.namedAccounts,
+  ];
   const unavailableAccount =
     account.confirmedAccount != null &&
     !account.namedAccounts.some(({ id }) => id === account.confirmedAccount)
@@ -5983,16 +5989,24 @@ function SessionHarnessPicker({
     ? {
         testId: "chat-accounts",
         header: "Account",
+        manageAccounts: {
+          hostId: accountSession?.hostId,
+          harness: accountSession?.harness ?? accountSession?.labels?.["omnigent.wrapper"],
+        },
         leading: <SessionAccountFeedback account={account} />,
         choices:
           account.confirmedAccount === undefined
             ? []
             : [
-                ...accountProfiles.map(({ id, name }) => ({
+                ...accountProfiles.map(({ id, name, signed_in }) => ({
                   key: id ?? "default",
-                  label: name,
+                  label: signed_in === false ? name + " (signed out)" : name,
                   checked: id === account.confirmedAccount,
-                  disabled: busy || pendingModelChange !== null || !account.canSwitchAccount,
+                  disabled:
+                    signed_in === false ||
+                    busy ||
+                    pendingModelChange !== null ||
+                    !account.canSwitchAccount,
                   onSelect: () => account.select(id),
                   testId: `chat-account-${id ?? "default"}`,
                 })),
@@ -6030,7 +6044,7 @@ function SessionHarnessPicker({
       {SMART_ROUTING_LABEL}
     </DropdownMenuItem>
   );
-  const accountName = account.namedAccounts.find(({ id }) => id === account.confirmedAccount)?.name;
+  const accountName = accountProfiles.find(({ id }) => id === account.confirmedAccount)?.name;
   const terms = modelSearch.trim().toLowerCase().split(/\s+/);
   const filteredModels = modelSection?.choices.filter((choice) =>
     terms.every((term) => `${choice.key} ${choice.label}`.toLowerCase().includes(term)),

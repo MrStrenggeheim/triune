@@ -22,16 +22,16 @@ export function isHarnessAccountId(value: unknown): value is string {
   return typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
 }
 
-export function harnessAccountSwitchError(error: Error) {
+export function harnessAccountSwitchError(error: Error, machineName: string) {
   if (error instanceof ApiError && error.status === 404) {
     return "This account is unavailable. Refresh accounts and choose another.";
   }
   if (error instanceof ApiError && !/^\d{3}(?:\s|$)/.test(error.message)) {
     if (/sign in to the default harness/i.test(error.message)) {
-      return "Sign in to Default in Settings → Harnesses before switching.";
+      return `Sign in to ${machineName} in Settings → Accounts before switching.`;
     }
     if (/sign in to the selected harness account/i.test(error.message)) {
-      return "Sign in to the selected account in Settings → Harnesses before switching.";
+      return "Sign in to the selected account in Settings → Accounts before switching.";
     }
     return error.message;
   }

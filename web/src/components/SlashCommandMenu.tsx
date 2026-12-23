@@ -380,7 +380,7 @@ function McpServerRows({
 }
 
 function McpServerMenu({
-  settingsHref = "/settings/harnesses",
+  settingsHref = "/settings/connectors",
   ...rowProps
 }: McpServerRowsProps & { settingsHref?: string }) {
   return (

@@ -10,7 +10,9 @@ import { authenticatedFetch } from "@/lib/identity";
 import { HarnessSetupDialog, ManualHarnessHint } from "@/shell/HarnessSetupDialog";
 import { HarnessFixDialog, type HarnessFixDialogProps } from "./HarnessFixDialog";
 
-vi.mock("@/lib/identity", () => ({ authenticatedFetch: vi.fn() }));
+const viewer = vi.hoisted(() => vi.fn<() => string | null>());
+vi.mock("@/lib/identity", () => ({ authenticatedFetch: vi.fn(), getCurrentUserId: viewer }));
+vi.mock("@/hooks/useViewerId", () => ({ useViewerId: viewer }));
 vi.mock("@/components/ui/toast", () => ({ showToast: vi.fn() }));
 vi.mock("@/lib/clipboard", () => ({ copyText: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("@/components/blocks/TerminalView", () => ({
@@ -178,6 +180,7 @@ function renderDialog(overrides: Partial<HarnessFixDialogProps> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  viewer.mockReturnValue("me");
   vi.mocked(authenticatedFetch).mockImplementation(async (input) => {
     if (String(input) === "/v1/harnesses") return json(catalog);
     if (String(input).endsWith("/credentials/detected")) return json({ credentials: [] });
@@ -591,10 +594,16 @@ describe("HarnessFixDialog", () => {
   it("refreshes the New Chat checklist through the same sign-in terminal", async () => {
     const host = {
       ...baseProps.host,
+      harness_accounts: true,
       login_harnesses: ["codex"],
       configured_harnesses: { "codex-native": "needs-auth" },
     };
-    vi.mocked(authenticatedFetch).mockImplementation(async (input) => {
+    const saved: unknown[] = [];
+    vi.mocked(authenticatedFetch).mockImplementation(async (input, init) => {
+      if (input === "/v1/harness-identities") {
+        if (init?.method === "POST") saved.push(JSON.parse(String(init.body)));
+        return json({ identities: [] });
+      }
       if (input === "/v1/hosts") return json({ hosts: [host] });
       if (input === "/v1/harnesses") return json(catalog);
       if (input === "/v1/hosts/host%2F1/harnesses/refresh")
@@ -615,8 +624,15 @@ describe("HarnessFixDialog", () => {
     );
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Sign in" }));
+    const field = await screen.findByPlaceholderText("Codex Personal");
+    expect(screen.queryByText(/Finish codex/)).toBeNull();
+    await user.type(field, "  Research  {Enter}");
+    expect(saved).toEqual([]);
     await user.click(await screen.findByRole("button", { name: "Finish codex sign-in on host/1" }));
     expect(await screen.findByRole("button", { name: "Done" })).toBeVisible();
+    expect(saved).toEqual([
+      { host_id: "host/1", harness: "codex-native", account_id: null, name: "Research" },
+    ]);
     expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
   });
 
@@ -768,6 +784,94 @@ describe("HarnessFixDialog", () => {
       }),
     );
   });
+
+  it("waits for the viewer and stops a machine sign-in when the session changes", async () => {
+    viewer.mockReturnValue(null);
+    const fetch = vi.mocked(authenticatedFetch);
+    fetch.mockImplementation(async (input) => {
+      if (input === "/v1/harnesses") return json(catalog);
+      if (input === "/v1/harness-identities") return json({ identities: [] });
+      if (String(input).endsWith("/credentials/detected")) return json({ credentials: [] });
+      throw new Error(`Unexpected URL: ${input}`);
+    });
+    const client = new QueryClient();
+    const host = { ...baseProps.host, harness_accounts: true, login_harnesses: ["codex"] };
+    const dialog = () => (
+      <QueryClientProvider client={client}>
+        <HarnessFixDialog {...baseProps} host={host} />
+      </QueryClientProvider>
+    );
+    const view = render(dialog());
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Sign in to ChatGPT" }));
+    expect(await screen.findByText("Checking your account…")).toBeVisible();
+    expect(screen.queryByText(/Finish codex/)).toBeNull();
+    viewer.mockReturnValue("me");
+    view.rerender(dialog());
+    await user.type(await screen.findByPlaceholderText("Codex Personal"), "Private{Enter}");
+    expect(await screen.findByText(/Finish codex/)).toBeVisible();
+    viewer.mockReturnValue("another");
+    view.rerender(dialog());
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(screen.queryByText(/Finish codex/)).toBeNull();
+    expect(fetch.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+  });
+
+  it.each(["first", "linked", "interrupted", "unverified", "shared", "session changed"])(
+    "handles %s Claude machine sign-in without changing other profiles",
+    async (scenario) => {
+      const harness = "claude-native";
+      const host = {
+        ...baseProps.host,
+        harness_accounts: true,
+        owner: scenario === "shared" ? "another" : "me",
+      };
+      const writes: unknown[] = [];
+      const profiles = [
+        { host_id: host.host_id, account_id: scenario === "linked" ? null : "a".repeat(32) },
+        { host_id: "other", account_id: null },
+      ];
+      vi.mocked(authenticatedFetch).mockImplementation(async (input, init) => {
+        if (input === "/v1/harnesses") return json(catalog);
+        if (String(input).endsWith("/credentials/detected")) return json({ credentials: [] });
+        if (input === "/v1/harness-identities") {
+          if (init?.method !== undefined) writes.push(JSON.parse(String(init.body)));
+          return json({ identities: [{ id: "one", harness, name: "Claude Personal", profiles }] });
+        }
+        if (input === "/v1/hosts/host%2F1/harnesses/refresh") {
+          if (scenario === "session changed") viewer.mockReturnValue("another");
+          return json({
+            configured_harnesses: { [harness]: scenario === "unverified" ? "needs-auth" : true },
+          });
+        }
+        throw new Error(`Unexpected URL: ${input}`);
+      });
+      const props = renderDialog({ host, harness, harnessLabel: "Claude Code" });
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole("button", { name: "Sign in to Claude" }));
+      if (scenario !== "linked" && scenario !== "shared") {
+        expect(await screen.findByPlaceholderText("Claude Personal")).toBeVisible();
+        await user.click(screen.getByRole("button", { name: "Continue" }));
+      }
+      const interrupted = scenario === "interrupted";
+      await user.click(
+        await screen.findByRole("button", {
+          name: interrupted ? "Disconnect" : "Finish claude sign-in on host/1",
+        }),
+      );
+      if (interrupted || scenario === "unverified") {
+        expect(await screen.findByRole("alert")).toBeVisible();
+        expect(props.onFixed).not.toHaveBeenCalled();
+      } else {
+        await waitFor(() => expect(props.onFixed).toHaveBeenCalledOnce());
+      }
+      expect(writes).toEqual(
+        scenario === "first"
+          ? [{ host_id: host.host_id, harness, account_id: null, name: "Claude Personal" }]
+          : [],
+      );
+    },
+  );
 
   it("signs in on the selected host and refreshes readiness when the terminal ends", async () => {
     vi.mocked(authenticatedFetch).mockImplementation(async (input) => {

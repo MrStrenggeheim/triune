@@ -1,0 +1,20 @@
+{
+  "id": "machine-harness-catalog",
+  "type": "decision",
+  "title": "Browse machine inventory under Customize",
+  "status": "active",
+  "action": "adopt",
+  "createdAt": "2026-12-23",
+  "source": "Owner decision NAV-022 on preview/current ef8f57153, 2026-12-23.",
+  "scope": "Settings → Customize → Skills, Plugins and the MCP servers list in Connectors.",
+  "body": "Keep harness details free of inventory tabs. Group entries by harness on the selected machine. Use shared neutral radio menus for Machine and Harness. Keep equal names distinct by source. Preserve skill reading, plugin drill-down and on-demand MCP tool status.",
+  "exceptions": ["Keep plugin detail tabs and existing connector management. Inventory does not grant access or change runtime configuration."],
+  "files": [
+    "web/src/pages/settings/HarnessCatalog.tsx",
+    "web/src/pages/settings/HarnessCatalog.test.tsx",
+    "web/src/pages/settings/SettingsConnectorsSection.tsx",
+    "feature-map/native-harnesses.md"
+  ],
+  "links": ["shared-dropdown-rows", "render-harness-settings-journeys"],
+  "check": {"kind":"scenario","id":"render-harness-settings-journeys"}
+}

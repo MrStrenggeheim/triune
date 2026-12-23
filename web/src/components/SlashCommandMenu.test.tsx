@@ -220,6 +220,14 @@ describe("/mcp panel connection state", () => {
     );
   }
 
+  it("opens Connectors when the session has no specific MCP settings link", () => {
+    renderPanel({});
+    expect(screen.getByRole("link", { name: "Go to Settings" })).toHaveAttribute(
+      "href",
+      "/settings/connectors",
+    );
+  });
+
   // TRIUNE-FULL-AUDIT-326b1cb2e39577
   it.skip("reserves initial MCP content and preserves loaded rows during refresh", () => {
     const view = renderPanel({ mcpServersLoading: true });

@@ -60,6 +60,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -291,6 +292,8 @@ import {
   readBackgroundSessionTitlesEnabled,
   writeBackgroundSessionTitlesEnabled,
 } from "@/lib/backgroundSessionTitlesPreferences";
+import { HarnessCatalog } from "./settings/HarnessCatalog";
+import { SettingsAccountsSection } from "./settings/SettingsAccountsSection";
 import { SettingsHarnessesSection } from "./settings/SettingsHarnessesSection";
 import { SettingsHostsSection } from "./settings/SettingsHostsSection";
 import { SettingsCustomAgentsSection } from "./settings/SettingsCustomAgentsSection";
@@ -316,7 +319,58 @@ export function SettingsPage() {
   // A login session exists (accounts OR OIDC) when the server advertises a
   // login_url; gates the Account section so SSO users get it too.
   const hasAuthSession = info !== "loading" && info.login_url !== null;
-  const { section } = useSettingsRoute();
+  const { section, harness, redirectTo } = useSettingsRoute();
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (redirectTo) void navigate(redirectTo, { replace: true });
+  }, [navigate, redirectTo]);
+
+  useLayoutEffect(() => {
+    if (
+      redirectTo ||
+      (!harness &&
+        section !== "accounts" &&
+        section !== "skills" &&
+        section !== "plugins" &&
+        section !== "connectors")
+    )
+      return;
+    const pane = detail.current;
+    const panes = pane?.parentElement;
+    const nav = directory.current;
+    // The Settings container query makes the panes scroll together only when stacked.
+    if (!pane || !panes || !nav || getComputedStyle(panes).overflowY !== "auto") return;
+    // Short catalogs and loading states still need room to scroll past the directory.
+    pane.style.minHeight = "100%";
+    pane.scrollIntoView({ block: "start" });
+
+    // The directory and host data can finish loading on different frames.
+    // Correct only the stacked scroller until the user takes over.
+    const align = () => {
+      const offset = pane.getBoundingClientRect().top - panes.getBoundingClientRect().top;
+      if (Math.abs(offset) >= 1 && getComputedStyle(panes).overflowY === "auto") {
+        panes.scrollTop += offset;
+      }
+    };
+    const frame = requestAnimationFrame(align);
+    const observer = new ResizeObserver(align);
+    observer.observe(nav);
+    observer.observe(panes);
+    observer.observe(pane);
+    const events = ["pointerdown", "touchstart", "wheel", "keydown", "click"];
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      for (const event of events) panes.removeEventListener(event, stop, true);
+    };
+    for (const event of events)
+      panes.addEventListener(event, stop, { capture: true, passive: true });
+    return () => {
+      stop();
+      pane.style.minHeight = "";
+    };
+  }, [section, harness, redirectTo]);
+
   // Per-section page view: `settings.appearance`, `settings.account`, etc. The
   // hook re-keys on pathname, so switching sections re-fires under the new id.
   // `section` is a closed SettingsSectionId union (no PII / unbounded values).
@@ -325,8 +379,11 @@ export function SettingsPage() {
   const pageWrapperSettings = useMemo(() => {
     if (
       section === "harnesses" ||
+      section === "accounts" ||
       section === "custom-agents" ||
       section === "connectors" ||
+      section === "skills" ||
+      section === "plugins" ||
       section === "vault" ||
       section === "usage"
     ) {
@@ -337,6 +394,8 @@ export function SettingsPage() {
     }
     return undefined;
   }, [section]);
+
+  if (redirectTo) return null;
 
   // Members / Policies are admin-only management surfaces that own their full
   // layout (their own PageScroll + admin gating), so they render directly —
@@ -376,10 +435,25 @@ export function SettingsPage() {
         {section === "general" && <GeneralSection />}
         {section === "hosts" && <SettingsHostsSection />}
         {section === "harnesses" && <SettingsHarnessesSection />}
+        {section === "accounts" && (
+          <Section title="Accounts">
+            <SettingsAccountsSection />
+          </Section>
+        )}
         {section === "custom-agents" && <SettingsCustomAgentsSection />}
         {section === "git" && <GitSection />}
         {section === "integrations" && <IntegrationsSection />}
         {section === "connectors" && <SettingsConnectorsSection />}
+        {section === "skills" && (
+          <Section title="Skills">
+            <HarnessCatalog kind="skills" />
+          </Section>
+        )}
+        {section === "plugins" && (
+          <Section title="Plugins">
+            <HarnessCatalog kind="plugins" />
+          </Section>
+        )}
         {section === "vault" && <SettingsVaultSection />}
         {section === "shortcuts" && <ShortcutsSection />}
         {section === "import" && <ImportSection />}
@@ -416,7 +490,11 @@ export function SettingsPage() {
           <Button
             variant="ghost"
             className="settings-directory-back"
-            onClick={() => directory.current?.focus()}
+            onClick={() => {
+              const nav = directory.current;
+              if (nav?.parentElement) nav.parentElement.scrollTop = 0;
+              nav?.focus({ preventScroll: true });
+            }}
           >
             ↑ Settings sections
           </Button>
@@ -2814,11 +2892,11 @@ function AccountSection() {
   }, [oldPw, newPw, confirmPw]);
 
   if (me === "unknown" || me === null) {
-    return <Section title="Account">{null}</Section>;
+    return <Section title="Triune account">{null}</Section>;
   }
 
   return (
-    <Section title="Account">
+    <Section title="Triune account">
       <div className="flex flex-col gap-6">
         <div className="flex items-center gap-3">
           <span className="flex size-10 shrink-0 items-center justify-center rounded-md border border-border">

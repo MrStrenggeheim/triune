@@ -37,7 +37,8 @@ import {
 } from "@/lib/harnessSetup";
 import { ApiError } from "@/lib/sessionsApi";
 import { HarnessCredentialForm } from "@/shell/HarnessCredentialForm";
-import { HarnessLogin, SetupCommandRow } from "@/shell/HarnessLogin";
+import { SetupCommandRow } from "@/shell/HarnessLogin";
+import { MachineLogin } from "@/shell/MachineLogin";
 
 /** A read-only reminder for the composer and picker when UI setup is unavailable. */
 export function ManualHarnessHint({
@@ -195,7 +196,7 @@ export function HarnessSetupDialog({
     if (!open || failedLogin !== loginKey) setFailedLogin(null);
   }, [open, loginKey, activeLogin, failedLogin]);
 
-  const checkAgain = (afterLogin = false) => {
+  const checkAgain = (afterLogin = false, saveName?: () => Promise<void>) => {
     if (!canCheck || refresh.isPending || savingCredential || !harness) return;
     refresh.mutate(host.host_id, {
       onSuccess: (result) => {
@@ -206,6 +207,8 @@ export function HarnessSetupDialog({
           showToast(
             `${name} is available on ${host.name}. The host can’t verify provider sign-in.`,
           );
+        } else if (!result.gateway_inference?.[harness]) {
+          void saveName?.();
         }
       },
       onError: (reason) => {
@@ -330,12 +333,13 @@ export function HarnessSetupDialog({
             </>
           )
         ) : signingIn && login ? (
-          <HarnessLogin
-            hostId={host.host_id}
+          <MachineLogin
+            host={host}
+            harness={harness}
             slug={login}
-            onExit={(completed) => {
+            onExit={(completed, saveName) => {
               setActiveLogin(null);
-              if (completed) checkAgain(true);
+              if (completed) checkAgain(true, saveName);
               else {
                 setFailedLogin(loginKey);
                 showToast("Sign-in was interrupted. Retry or use the host command.", {

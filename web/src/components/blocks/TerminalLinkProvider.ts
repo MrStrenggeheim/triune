@@ -91,7 +91,7 @@ function logicalLine(term: Terminal, lineIndex: number): [string[], number] {
 }
 
 /** Whether the row at ``rowIndex`` continues the logical line of the row above it. */
-function continuesRowAbove(term: Terminal, rowIndex: number): boolean {
+export function continuesRowAbove(term: Terminal, rowIndex: number): boolean {
   const buffer = term.buffer.active;
   const row = buffer.getLine(rowIndex);
   const above = buffer.getLine(rowIndex - 1);

@@ -55,8 +55,6 @@ import {
 } from "@/hooks/useHosts";
 import { supportsHarnessAccounts } from "@/hooks/useHarnessAccounts";
 import { ApiError } from "@/lib/sessionsApi";
-import { INVENTORY_HARNESS_IDS } from "@/hooks/useHarnessInventory";
-import { BRAND_HARNESSES } from "@/components/onboarding/harnessBrand";
 import {
   DEEPSEEK_HARNESS_ID,
   DEEPSEEK_NODE_REQUIREMENT,
@@ -69,7 +67,7 @@ import {
   type HarnessCredentialKind,
 } from "@/lib/harnessSetup";
 import { NATIVE_CODING_AGENTS, nativeCodingAgentForHarness } from "@/lib/nativeCodingAgents";
-import { BackButton, HarnessCatalog } from "./HarnessCatalog";
+import { BackButton } from "./HarnessCatalog";
 import {
   AcpHarnessOptions,
   AcpHarnessSettings,
@@ -87,7 +85,6 @@ import {
   type HarnessFixMode,
   type HarnessFixResult,
 } from "./HarnessFixDialog";
-import { HarnessAccountsSettings } from "./HarnessAccountsSettings";
 import { useSettingsRoute } from "../../shell/settingsNav";
 
 interface HarnessEntry {
@@ -932,10 +929,7 @@ function HarnessCard({
             data-testid={`harness-settings-${entry.harness}`}
             className="text-muted-foreground"
           >
-            <Link
-              to={`${detail}?tab=settings&${hostParam}`}
-              componentId="settings.harnesses.open_settings"
-            >
+            <Link to={`${detail}?${hostParam}`} componentId="settings.harnesses.open_settings">
               <SettingsIcon aria-hidden />
             </Link>
           </Button>
@@ -1055,64 +1049,31 @@ function HarnessDetail({
     ) : null;
   const accounts =
     host?.harness_accounts === true && supportsHarnessAccounts(entry.harness) ? (
-      <HarnessAccountsSettings
-        key={`${host.host_id}:${entry.harness}`}
-        host={host}
-        harness={entry.harness}
-      />
+      <Button variant="secondary" size="sm" className="self-start" asChild>
+        <Link
+          to={`/settings/accounts?host=${encodeURIComponent(host.host_id)}&harness=${entry.harness}`}
+        >
+          Manage accounts
+        </Link>
+      </Button>
     ) : null;
-  const settings = host ? (
-    <div className="flex flex-col gap-6">
-      <DefaultModelSettings harness={entry.harness} hostId={host.host_id} />
-      {status.needsSetup && !credentialProblem && (
-        <HarnessWarning entry={entry} host={host} reason={status.reason} />
-      )}
-      {credentialCard}
-      {accounts}
-      <StartupSettings host={host} harness={entry.harness} />
-    </div>
-  ) : null;
-  // The host inventory only covers these families' MCP servers, skills, and plugins.
-  const family = BRAND_HARNESSES.find((f) => INVENTORY_HARNESS_IDS[f] === entry.harness);
-  if (host && family && (status.ready || canFix)) {
-    return (
-      <HarnessCatalog
-        header={header}
-        settings={settings}
-        host={host}
-        family={family}
-        defaultTab={status.ready ? "mcps" : "settings"}
-      />
-    );
-  }
   return (
     <>
       {header}
       <div className="mt-6 flex flex-col gap-6">
-        {!host ? (
-          noHostNotice
-        ) : status.ready ? (
+        {host ? (
           <>
             <DefaultModelSettings harness={entry.harness} hostId={host.host_id} />
-            <p className="text-ui text-muted-foreground">
-              MCP servers, skills, and plugins aren't listed for {entry.name} yet.
-            </p>
-            {credentialCard}
-          </>
-        ) : canFix ? (
-          <>
             {status.needsSetup && !credentialProblem && (
               <HarnessWarning entry={entry} host={host} reason={status.reason} />
             )}
             {credentialCard}
+            {accounts}
             <StartupSettings host={host} harness={entry.harness} />
           </>
         ) : (
-          <p className="text-ui text-muted-foreground">
-            Set up {entry.name} on {host.name} to manage its MCP servers, skills, and plugins.
-          </p>
+          noHostNotice
         )}
-        {accounts}
       </div>
     </>
   );

@@ -21,7 +21,7 @@ const settingsKeywords: Record<string, string[]> = {
   usage: ["cost", "costs", "tokens", "spending"],
   general: ["defaults", "model", "agent", "preferences"],
   hosts: ["machines", "computers", "reconnect"],
-  harnesses: ["agents", "models", "machines", "hosts", "plugins"],
+  harnesses: ["agents", "models", "machines", "hosts"],
   "custom-agents": ["agents", "install", "create agent"],
   integrations: ["integrations", "connections", "credentials", "providers"],
   connectors: ["mcp", "integrations", "tools", "servers", "connections"],

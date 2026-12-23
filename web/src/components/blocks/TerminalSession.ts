@@ -249,6 +249,7 @@ export type ConnectionStateListener = (state: ConnectionState) => void;
 
 /** Listener for terminal output activity from the server. */
 export type TerminalActivityListener = () => void;
+export type SignInScreenListener = (terminal: Terminal) => void;
 /** Listener for user keyboard input sent to the terminal. */
 export type TerminalInputListener = () => void;
 
@@ -725,6 +726,7 @@ export class TerminalSession {
     focusOnConnect = true,
     adaptCodexPalette = false,
     onFileLink?: TerminalFileLinkListener,
+    onSignInScreen?: SignInScreenListener,
   ) {
     this.container = container;
     this.codexPalette = adaptCodexPalette ? new CodexTerminalPalette() : null;
@@ -750,16 +752,23 @@ export class TerminalSession {
       // xterm ignores OSC 8 file:// links unless non-HTTP protocols are
       // enabled. openTerminalLink keeps activation safe by consuming local
       // workspace files and refusing every non-HTTP fallback.
-      linkHandler: { activate: activateLink, allowNonHttpProtocols: true },
+      linkHandler: onSignInScreen
+        ? { activate: (event) => event.preventDefault() }
+        : { activate: activateLink, allowNonHttpProtocols: true },
     });
     // Control mode forwards raw pane output. Consume pane OSC 52 so clipboard
     // writes can only arrive through validated tmux `clipboard-write` frames.
     this.osc52Dispose = this.term.parser.registerOscHandler(52, () => true);
     this.fit = new FitAddon();
     this.term.loadAddon(this.fit);
-    // Turn bare URLs in terminal output into clickable links; xterm alone
-    // renders them as plain text.
-    this.term.registerLinkProvider(new TerminalLinkProvider(this.term, activateLink));
+    // Guided sign-in exposes only destinations accepted by the harness adapter.
+    if (onSignInScreen) {
+      this.term.onWriteParsed(() => {
+        if (!this.disposed) onSignInScreen(this.term);
+      });
+    } else {
+      this.term.registerLinkProvider(new TerminalLinkProvider(this.term, activateLink));
+    }
     this.term.open(container);
     // Load the GPU renderer after open() (it needs the mounted canvas).
     // Falls back to the DOM renderer when WebGL is unavailable.

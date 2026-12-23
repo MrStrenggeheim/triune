@@ -101,10 +101,19 @@ implements them separately, so a fix for one harness does not reach the others.
 - `mcp-tools`: expand a configured or plugin MCP server to probe its tools,
   with connected/auth/timeout/unreachable/unsupported and mixed-version states.
 
-- `plugin-inventory`: installed Claude plugins, including disabled and hook/command-only plugins, report metadata and bundled skills/MCPs in Settings → Harnesses.
+- `plugin-inventory`: Settings → Customize → Plugins shows installed Claude plugins, including disabled and hook/command-only plugins, with their bundled skills and MCPs.
+- `machine-inventory` (NAV-022) groups Skills, Plugins and the MCP servers in Connectors by harness on one machine.
+  The `host` and `harness` query parameters scope each page.
+  Changing machines clears the harness filter.
+  Unavailable links stay unavailable until the user chooses another source.
+  Listing a server grants no access and never probes tools.
 - `harness-settings-navigation`: Harnesses is always available in Settings and
   through direct links. The import review modal's See more opens Harnesses and
   dismisses the modal. Import sessions contains only session imports.
+- `harness-general` opens the harness’s general settings directly without a tab bar.
+  The former Settings link (`?tab=settings`) still opens this page.
+  Legacy inventory links lead to the corresponding [Customize pages](./preferences.md) for the selected machine and harness.
+  Check both the gallery gear and the direct route on desktop and phone, then verify the saved default model remains selected.
 - `harness-gallery`: The selected machine’s gallery shows configured harnesses.
   The default star and available Update action precede each card’s settings gear.
 - `harness-add`: **+ Add** sits immediately to the right of the **Harnesses** title on the same row at every viewport width.
@@ -860,12 +869,13 @@ Cross-harness journeys:
 - **`skill-contents`:** run `tests/host/test_skill_content.py`,
   `tests/server/routes/test_skill_content.py`, and the real-host test
   `tests/e2e/test_host_skill_content_e2e.py::test_host_skill_content` with plain
-  pytest. Web coverage is in `web/src/pages/settings/SettingsHarnessesSection.test.tsx`.
+  pytest.
+  Web coverage is in `web/src/pages/settings/HarnessCatalog.test.tsx`.
   Open installed plugin skills while the plugin is disabled and when the skill
   is not user-invocable. With matching names in two marketplaces or a plain skill,
   verify each plugin page shows its own instructions.
-  For both card and gear entry points, open a plain skill and a plugin skill;
-  verify markdown, Back, and the truncation note for a body over 256 KiB.
+  Open a plain skill in Skills and a bundled skill in Plugins.
+  Verify markdown, Back, and the truncation note for a body over 256 KiB.
   Remote markdown images must not load. A 501 shows an update hint; inject a
   404 from the contents route and verify the list remains with nonclickable
   skill rows. A 502/504 shows a generic failure. Bodies must be absent from
@@ -874,12 +884,12 @@ Cross-harness journeys:
 - **`mcp-tools`:** run `tests/host/test_mcp_tools.py`,
   `tests/server/routes/test_mcp_tools.py`, and the real-host test
   `tests/e2e/test_host_mcp_tools_e2e.py::test_host_mcp_tools` with plain pytest.
-  Web coverage is in `web/src/pages/settings/SettingsHarnessesSection.test.tsx`.
+  Web coverage is in `web/src/pages/settings/HarnessCatalog.test.tsx`.
   Disabled plugin MCP rows stay visible without expansion or probes. Check
   same-name plugins from different marketplaces return their respective tools.
   HTTP probes honor the host's proxy and certificate environment settings.
-  From both card and gear entry points, expand a standalone and a plugin server;
-  verify the left chevron, immediate expansion, names, count and status dot.
+  Expand a standalone server in Connectors and a bundled server in Plugins.
+  Verify the left chevron, immediate expansion, names, count and status dot.
   Collapsed rows must not send probes or start processes. Reopen within five
   minutes to reuse results. Test an HTTP 401, a hanging stdio process and a
   missing executable; expect auth, timeout and unreachable states.
@@ -1002,13 +1012,12 @@ Cross-harness journeys:
   host against the test server and checks metadata and secret exclusion.
   `tests/host/test_plugins.py`, `tests/server/routes/test_plugins.py`, and
   `tests/server/integration/test_host_tunnel_route.py::test_host_tunnel_routes_plugins_result_to_future`.
-  Run `pnpm --dir web test src/hooks/useHarnessInventory.test.tsx src/pages/settings/SettingsHarnessesSection.test.tsx`.
-  Open Settings → Harnesses, select the test
-  host and Claude Code, then Plugins. Verify name, version, marketplace, enabled
-  state, and hook/command labels from the host. Open a plugin, inspect its
-  description and Skills/MCPs tabs, then return with Plugins. Repeat via the
-  harness card's Settings gear and switch to Plugins. Installed disabled plugins
-  remain visible. For an older host (501) or server (404), verify that the
+  Run `heavy-job -- pnpm --dir web exec vitest run src/hooks/useHarnessInventory.test.tsx src/pages/settings/HarnessCatalog.test.tsx`.
+  Open Settings → Customize → Plugins and select the test machine and Claude Code.
+  Verify name, version, marketplace, enabled state, and hook/command labels from the host.
+  Open a plugin, inspect its description and Skills/MCPs tabs, then return with Plugins.
+  Installed disabled plugins remain visible.
+  For an older host (501) or server (404), verify that the
   derived skill/MCP plugin listing still works; a 502 shows an inventory error.
   Codex and Cursor keep their existing derived listings.
 

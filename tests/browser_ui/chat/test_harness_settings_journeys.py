@@ -5,6 +5,7 @@ import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import NamedTuple
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 from playwright.sync_api import Locator, Page, Request, expect
@@ -275,7 +276,7 @@ def test_managed_harness_install(
     assert installs == [chat.base_url + path]
     # The strict browser contract also rejects unsolicited login sockets and credential writes.
     expect(setup.locator("[data-harness-login]")).to_have_count(0)
-    expect(page).to_have_url(gallery)
+    expect(page).to_have_url(f"{gallery}?host={chat.host_id}")
     assert page.context.pages == [page]
 
 
@@ -377,7 +378,8 @@ def test_harness_dropdowns_match_composer(
     chat = chat_session_contract
     _stub_harnesses(chat)
     assert page.viewport_size
-    open_landing(page, chat, dict(page.viewport_size))
+    viewport = page.viewport_size
+    open_landing(page, chat, {"width": viewport["width"], "height": viewport["height"]})
     composer = page.get_by_test_id("new-chat-landing-agent-select")
     expect(composer).to_have_accessible_name(re.compile("Claude"))
     reference = _trigger_states(page, composer, output_path, "composer")
@@ -457,7 +459,7 @@ def test_harness_settings_journey(
 
     activate(claude.get_by_role("link", name="Claude Code settings", exact=True))
     expect(page.get_by_role("heading", level=1, name="Claude Code")).to_be_visible()
-    expect(page.get_by_test_id("harness-tab-settings")).to_have_attribute("aria-selected", "true")
+    expect(page.get_by_role("tablist")).to_have_count(0)
     model = page.get_by_role("combobox", name="Default model")
     activate(model)
     activate(page.get_by_role("option", name="Fixture model", exact=True))
@@ -467,6 +469,13 @@ def test_harness_settings_journey(
     model.scroll_into_view_if_needed()
     _capture(page, output_path, "default-model")
 
+    detail = f"{chat.base_url}/settings/harnesses/claude-native?host={chat.host_id}"
+    for url in (detail, f"{detail}&tab=settings", f"{detail}&tab=general"):
+        page.goto(url)
+        expect(model).to_contain_text("Fixture model")
+        expect(model).to_be_in_viewport()
+        expect(page.get_by_role("tablist")).to_have_count(0)
+
     page.goto(f"{chat.base_url}/settings/general")
     sessions = page.get_by_test_id("settings-group-sessions")
     expect(sessions.get_by_role("switch", name="Automatically name new sessions")).to_be_visible()
@@ -474,6 +483,177 @@ def test_harness_settings_journey(
     expect(preferences).to_have_count(1)
     sessions.scroll_into_view_if_needed()
     _capture(page, output_path, "general-sessions")
+
+
+@pytest.mark.browser_context_args(has_touch=True, is_mobile=True)
+@pytest.mark.parametrize("section", ["accounts", "skills", "plugins", "connectors", "harnesses"])
+def test_phone_settings_deep_link_opens_detail(
+    page: Page, chat_session_contract: ChatSessionContract, section: str, output_path: str
+) -> None:
+    chat = chat_session_contract
+    _stub_harnesses(chat)
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.emulate_media(reduced_motion="reduce")
+    chat.contract.json("/v1/info", {"single_user": True, "accounts_enabled": False})
+    host = {
+        "host_id": chat.host_id,
+        "owner": "local",
+        "name": "Workbench",
+        "status": "online",
+        "configured_harnesses": {"claude-native": True},
+        "harness_accounts": True,
+    }
+    chat.contract.json("/v1/hosts", {"hosts": [host]})
+    chat.contract.json("/v1/mcp-presets", {"presets": []})
+    chat.contract.json(
+        f"/v1/hosts/{chat.host_id}/harnesses/claude-native/accounts", {"accounts": []}
+    )
+    target = "harnesses/claude-native" if section == "harnesses" else section
+    page.goto(f"{chat.base_url}/settings/{target}?host={chat.host_id}&harness=claude-native")
+    detail = page.get_by_role("region", name="Settings detail")
+    heading = detail.get_by_role("heading", level=1).first
+    expect(heading).to_be_visible()
+    control = (
+        detail.get_by_test_id("settings-default-model")
+        if section == "harnesses"
+        else detail.get_by_test_id("accounts-machine" if section == "accounts" else "catalog-host")
+    )
+    expect(control).to_be_visible()
+    directory = page.get_by_role("navigation", name="Settings sections")
+    expect(directory.get_by_role("link").last).not_to_be_in_viewport()
+    expect(heading).to_be_in_viewport()
+    expect(control).to_be_in_viewport()
+    _capture(page, output_path, f"direct-{section}")
+    detail.get_by_role("button", name=re.compile("Settings sections")).tap()
+    expect(directory.get_by_role("link").first).to_be_in_viewport()
+
+
+def test_customize_inventory_preserves_machine_harness_and_access(
+    page: Page,
+    chat_session_contract: ChatSessionContract,
+    appearance: tuple[str, str, str],
+    output_path: str,
+) -> None:
+    chat = chat_session_contract
+    contract = chat.contract
+    touch = appearance[0] == "phone"
+    _stub_harnesses(chat)
+    personal = {
+        "host_id": chat.host_id,
+        "owner": "local",
+        "name": "Workbench",
+        "status": "online",
+        "configured_harnesses": {"claude-native": True, "codex-native": True},
+    }
+    restricted = {**personal, "host_id": "limited", "name": "Limited"}
+    contract.json("/v1/hosts", {"hosts": [personal, restricted]})
+    contract.json("/v1/mcp-presets", {"presets": []})
+    api = f"/v1/hosts/{chat.host_id}"
+    skill = {"name": "outlines", "description": "Outline a document"}
+    plugin = {
+        "name": "editing",
+        "marketplace": "fixture",
+        "harness": "claude",
+        "skills": ["proofread"],
+        "enabled": False,
+        "mcp_servers": ["disabled-tools"],
+    }
+    server = {
+        "name": "documents",
+        "harness": "claude",
+        "scope": "user",
+        "transport": "stdio",
+        "source_id": "fixture-documents",
+    }
+
+    def skills(request: Request) -> dict:
+        scope = parse_qs(urlparse(request.url).query)
+        if scope.get("host_id") != [chat.host_id] or scope.get("path") != ["~"]:
+            return {"skills": []}
+        if scope["harness"] == ["claude-native"]:
+            return {"skills": [skill]}
+        return {"skills": [{"name": "indexing", "description": "Build an index"}]}
+
+    contract.json("/v1/skills", skills)
+    contract.json(
+        f"{api}/harnesses/claude-native/skills/outlines",
+        {**skill, "content": "Synthetic outline instructions", "truncated": False},
+    )
+    contract.json(f"{api}/plugins", {"plugins": [plugin]})
+    contract.json(
+        f"{api}/mcp-servers",
+        {
+            "mcp_servers": [
+                server,
+                {**server, "harness": "codex", "name": "index", "source_id": "fixture-index"},
+            ]
+        },
+    )
+    for endpoint in ("plugins", "mcp-servers"):
+        contract.json(f"/v1/hosts/limited/{endpoint}", {"detail": "Access denied"}, status=403)
+    probes: list[dict] = []
+
+    def tools(request: Request) -> dict:
+        body = request.post_data_json
+        assert isinstance(body, dict)
+        probes.append(body)
+        return {"tools": [], "connection": "needs_auth", "truncated": False}
+
+    contract.json(f"{api}/mcp-servers/tools", tools, method="POST")
+    page.goto(f"{chat.base_url}/settings")
+    customize = page.get_by_role("region", name="Customize", exact=True)
+    for name in ("Skills", "Plugins", "Connectors"):
+        expect(customize.get_by_role("link", name=name, exact=True)).to_be_visible()
+    _activate(customize.get_by_role("link", name="Skills", exact=True), touch)
+    expect(page.get_by_test_id("catalog-row-indexing")).to_be_visible()
+    expect(page.get_by_test_id("catalog-row-outlines")).to_be_visible()
+    _capture(page, output_path, "skills-all")
+
+    detail = f"{chat.base_url}/settings/harnesses/claude-native?host={chat.host_id}"
+    for tab, destination, name in (
+        ("skills", "skills", "outlines"),
+        ("plugins", "plugins", "editing"),
+        ("mcps", "connectors", "documents"),
+    ):
+        page.goto(f"{detail}&tab={tab}")
+        expect(page).to_have_url(re.compile(rf"/settings/{destination}\?"))
+        query = parse_qs(urlparse(page.url).query)
+        assert query["host"] == [chat.host_id]
+        assert query["harness"] in (["claude-native"], ["claude"])
+        catalog = page.get_by_test_id(f"catalog-{tab}")
+        expect(catalog.get_by_test_id("catalog-host")).to_contain_text("Workbench")
+        expect(catalog.get_by_test_id("catalog-host")).to_be_in_viewport()
+        expect(catalog.get_by_test_id("catalog-harness")).to_contain_text("Claude")
+        expect(catalog.get_by_test_id("catalog-source-codex")).to_have_count(0)
+        row = catalog.get_by_test_id("catalog-source-claude").get_by_test_id(f"catalog-row-{name}")
+        expect(row).to_be_visible()
+        _capture(page, output_path, f"landing-{tab}")
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        assert probes == []
+        _activate(row, touch)
+        if tab == "skills":
+            expect(page.get_by_text("Synthetic outline instructions", exact=True)).to_be_visible()
+        elif tab == "plugins":
+            expect(page.get_by_test_id("catalog-row-proofread")).to_be_visible()
+            _activate(page.get_by_role("tab", name=re.compile("^MCPs")), touch)
+            disabled = page.get_by_test_id("catalog-row-disabled-tools")
+            expect(disabled).to_be_visible()
+            expect(disabled).not_to_have_role("button")
+        else:
+            expect(row.get_by_role("status")).to_contain_text("Needs auth")
+            assert probes == [
+                {"harness": "claude", "server": name, "source_id": "fixture-documents"}
+            ]
+        _capture(page, output_path, f"inventory-{tab}")
+
+    _activate(page.get_by_test_id("catalog-host"), touch)
+    _activate(page.get_by_role("menuitemradio", name="Limited", exact=True), touch)
+    expect(page.get_by_test_id("catalog-harness")).to_contain_text("All harnesses")
+    expect(page.get_by_test_id("catalog-row-documents")).to_have_count(0)
+    expect(page.get_by_test_id("catalog-row-index")).to_have_count(0)
+    expect(page.get_by_test_id("catalog-mcps")).to_contain_text("Couldn't load")
+    assert len(probes) == 1
+    _capture(page, output_path, "limited-inventory")
 
 
 def _check_add_pages(page: Page, touch: bool, output_path: str) -> None:

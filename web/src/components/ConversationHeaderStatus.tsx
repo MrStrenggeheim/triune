@@ -449,16 +449,16 @@ function UsagePopover({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="default">Default</SelectItem>
+                    <SelectItem value="default">{account.machineName}</SelectItem>
                     {confirmedAccount !== null &&
                       !namedAccounts.some(({ id }) => id === confirmedAccount) && (
                         <SelectItem value={confirmedAccount} disabled>
                           {account.inventoryPending ? "Loading account…" : "Unavailable account"}
                         </SelectItem>
                       )}
-                    {namedAccounts.map(({ id, name }) => (
-                      <SelectItem key={id} value={id}>
-                        {name}
+                    {namedAccounts.map(({ id, name, signed_in }) => (
+                      <SelectItem key={id} value={id} disabled={signed_in === false}>
+                        {signed_in === false ? name + " (signed out)" : name}
                       </SelectItem>
                     ))}
                   </SelectContent>

@@ -9,6 +9,8 @@ local; automatic client sync and shared/machine scope controls remain deferred.
 ## Sub-features
 
 - `default-models`: A configured harness’s settings hold its default model where supported. Explicit choices override project defaults, then the harness-specific global default.
+- `subscription-identities`: The [account star](./harness-accounts.md) chooses a subscription for new chats across browsers per user and harness.
+  Clearing it selects the machine login and preserves the harness and model defaults.
 - `unavailable-model`: a configured model missing from the current catalog uses the harness default; project settings can explicitly select Harness default without a catalog or inherit the global choice.
 - `default-agent`: Settings → Harnesses → New sessions use offers Last used and the configured harnesses. The star on a configured card also sets the default for this browser/app. Explicit choices and project defaults take precedence, and an unavailable configured agent is reported instead of silently substituted.
 - `last-used-agent`: With Last used selected, the app remembers the agent after a successful session create. A picker change or rejected create leaves the remembered agent as it was.
@@ -81,9 +83,13 @@ pass-through arguments. The native entry points and prerequisites are listed in
 
 **Web and desktop:** the new-session composer, in-session configuration menu,
 native terminal controls, and fork dialog have separate selection paths; see
-[Composer](./composer.md). Settings → Harnesses → select a host → a Claude or
-Codex card/gear → Settings shows read-only startup configuration. The Plugins
-tab shows inventory; both are covered in [Native harnesses](./native-harnesses.md).
+[Composer](./composer.md).
+Open **Settings → Harnesses**, select a machine and open a Claude or Codex card to see general settings and read-only startup configuration directly.
+Under **Customize**, open **Skills**, **Plugins** or **Connectors** for the selected machine’s skills, plugins or MCP servers.
+The former `?tab=skills`, `?tab=plugins` and `?tab=mcps` links should preserve the machine and harness when redirecting.
+Confirm that viewing inventory leaves existing permissions unchanged.
+On a phone, open each page from a direct link and check the requested controls appear above the fold.
+Use **Settings sections** to return to the directory.
 In Settings → Harnesses, choose a **Machine** and set the default agent under **New sessions use** or with the star on a configured card.
 Open the gear to change **Default model** where supported.
 These three selectors reuse the [composer’s borderless treatment](../.holz/records/harness-gallery-and-new-session-controls.json).

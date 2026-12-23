@@ -34,7 +34,8 @@ import {
 import { ApiError } from "@/lib/sessionsApi";
 import { cn } from "@/lib/utils";
 import { HarnessCredentialForm } from "@/shell/HarnessCredentialForm";
-import { HarnessLogin, SetupCommandRow } from "@/shell/HarnessLogin";
+import { SetupCommandRow } from "@/shell/HarnessLogin";
+import { MachineLogin } from "@/shell/MachineLogin";
 
 export type HarnessFixMode = "setup" | "reconfigure" | "update" | "install";
 
@@ -232,7 +233,11 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
     };
   };
 
-  const checkAgain = async (from = phase, installedVersion = version) => {
+  const checkAgain = async (
+    from = phase,
+    installedVersion = version,
+    saveName?: () => Promise<void>,
+  ) => {
     if (checking || saving || !canCheck) return;
     const id = ++runId.current;
     setChecking(true);
@@ -259,6 +264,10 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
       ) {
         setPhase("setup");
       } else if (availability === true) {
+        if (saveName && !unverifiedAuth && !result.gateway_inference?.[harness]) {
+          await saveName();
+          if (runId.current !== id) return;
+        }
         const kind = result.gateway_inference?.[harness]
           ? "isaac"
           : canStore && (from === "login" || (from === "setup" && loginCommand))
@@ -391,12 +400,13 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
               </p>
             </>
           ) : phase === "login" && slug && open ? (
-            <HarnessLogin
-              hostId={hostId}
+            <MachineLogin
+              host={host}
+              harness={harness}
               slug={slug}
-              onExit={(completed) => {
+              onExit={(completed, saveName) => {
                 setPhase("setup");
-                if (completed) void checkAgain();
+                if (completed) void checkAgain("login", version, saveName);
                 else setError("Sign-in was interrupted. Retry or use the host command.");
               }}
             />

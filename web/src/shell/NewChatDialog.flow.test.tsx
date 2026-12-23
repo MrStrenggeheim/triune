@@ -41,8 +41,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 
-import { authenticatedFetch, getCurrentUserId } from "@/lib/identity";
+import { authenticatedFetch, getCurrentUserId, subscribeIdentity } from "@/lib/identity";
 import { preferredHarnessAccountKey } from "@/lib/harnessAccountBinding";
+import { sessionMetadataAuthority } from "@/lib/sessionsApi";
 import { readQueuedMessages } from "@/lib/queuedMessagePersistence";
 import { authorizeRegistryService, registryRequest } from "@/lib/mcpRegistry";
 
@@ -136,7 +137,7 @@ vi.mock("@/lib/sessionUpdatesSocket", () => ({
 }));
 
 vi.mock("@/lib/identity", () => ({
-  subscribeIdentity: () => () => {},
+  subscribeIdentity: vi.fn(() => () => {}),
   authenticatedFetch: vi.fn(),
   getCurrentUserId: vi.fn(() => null),
   resolveIdentity: vi.fn(async () => null),
@@ -277,10 +278,8 @@ function renderLanding(
   cachedSessionIds: string[] = [],
   infoOverrides: Partial<ServerInfo> = {},
   embedded?: EmbeddedNewChat,
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
 ) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
   if (cachedSessionIds.length > 0) {
     // Sessions already on screen when the create starts. "Never seen by this
     // tab" is part of how the screen recognizes its own announced row, so the
@@ -475,15 +474,129 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.mocked(subscribeIdentity).mockReset();
   localStorage.clear();
   sessionStorage.clear();
   vi.unstubAllGlobals();
 });
 
 describe("NewChatLandingScreen create flow", () => {
+  it("blocks machine login during identity retry and launches with the recovered viewer’s preference", async () => {
+    const listeners = new Set<() => void>();
+    vi.mocked(subscribeIdentity).mockImplementation((listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    });
+    setHosts([host({ harness_accounts: true })]);
+    setAgents([agent({ id: "ag_codex", name: "codex-native-ui", display_name: "Codex" })]);
+    const accountId = "a".repeat(32);
+    const submitted = vi.fn();
+    vi.mocked(authenticatedFetch).mockImplementation(async (path, init) => {
+      if (path === "/v1/harness-identities")
+        return Response.json({
+          identities: [
+            {
+              id: "team",
+              name: "Team",
+              harness: "codex-native",
+              preferred: true,
+              profiles: [{ host_id: "host_1", account_id: accountId }],
+            },
+          ],
+        });
+      if (path === "/v1/hosts/host_1/harnesses/codex-native/accounts")
+        return Response.json({ accounts: [{ id: accountId, name: "Local" }] });
+      if (path === "/v1/sessions" && init?.method === "POST") {
+        submitted(JSON.parse(String(init.body)));
+        return Response.json({ id: "conv_recovered" });
+      }
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    renderLanding();
+    await waitForWorkspaceSeed();
+    typeMessage("start after retry");
+    const send = screen.getByTestId("new-chat-landing-submit");
+    expect(send).toBeDisabled();
+    fireEvent.keyDown(screen.getByTestId("new-chat-landing-input"), { key: "Enter" });
+    expect(submitted).not.toHaveBeenCalled();
+    vi.mocked(getCurrentUserId).mockReturnValue("corey");
+    act(() => listeners.forEach((notify) => notify()));
+    await waitFor(() => expect(send).toBeEnabled());
+    fireEvent.click(send);
+    await waitFor(() =>
+      expect(submitted).toHaveBeenCalledWith(
+        expect.objectContaining({ harness_account_id: accountId }),
+      ),
+    );
+  });
+
+  it.each([true, false])(
+    "waits for fresh preferences with explicit override=%s",
+    async (override) => {
+      vi.mocked(getCurrentUserId).mockReturnValue("corey");
+      setHosts([host({ harness_accounts: true })]);
+      setAgents([agent({ id: "ag_codex", name: "codex-native-ui", display_name: "Codex" })]);
+      const client = new QueryClient();
+      const queryKey = ["harness-identities", sessionMetadataAuthority()];
+      client.setQueryData(queryKey, []);
+      let resolve!: (response: Response) => void;
+      const lookup = new Promise<Response>((done) => {
+        resolve = done;
+      });
+      const id = "a".repeat(32);
+      vi.mocked(authenticatedFetch).mockImplementation(async (path) => {
+        if (path === "/v1/harness-identities") return lookup;
+        if (path === "/v1/hosts/host_1/harnesses/codex-native/accounts")
+          return Response.json({ accounts: [{ id, name: "Local" }] });
+        throw new Error(`Unexpected request: ${path}`);
+      });
+      renderLanding([], {}, undefined, client);
+      await waitForWorkspaceSeed();
+      typeMessage("start this chat");
+      openAgentModels("ag_codex");
+      const row = await screen.findByTestId(`new-chat-landing-account-${id}`);
+      const send = screen.getByTestId("new-chat-landing-submit");
+      expect(send).toBeDisabled();
+      if (override) {
+        fireEvent.click(row);
+        await waitFor(() => expect(send).toBeEnabled());
+      }
+      await act(async () => {
+        resolve(
+          Response.json({
+            identities: [
+              {
+                id: "work",
+                name: "Team",
+                harness: "codex-native",
+                preferred: true,
+                profiles: [{ host_id: "host_2", account_id: id }],
+              },
+            ],
+          }),
+        );
+        await lookup;
+      });
+      await waitFor(() => expect(client.getQueryData(queryKey)).toHaveLength(1));
+      if (override) {
+        expect(row).toHaveAttribute("aria-checked", "true");
+        expect(send).toBeEnabled();
+      } else {
+        expect(await screen.findAllByText(/isn’t linked/i)).not.toHaveLength(0);
+        expect(send).toBeDisabled();
+      }
+    },
+  );
+
   it.each([
-    { choice: "preferred", useNamed: true },
-    { choice: "explicit Default", useNamed: false },
+    { choice: "stale browser preference", useNamed: false },
+    { choice: "explicit local", useNamed: true },
+    { choice: "central", useNamed: true },
+    { choice: "unlinked", useNamed: false },
+    { choice: "signed out", useNamed: false },
+    { choice: "lookup failed", useNamed: false },
+    { choice: "explicit machine", useNamed: false },
+    { choice: "preferred machine", useNamed: false },
     { choice: "removed", useNamed: false },
     { choice: "empty", useNamed: false },
     { choice: "another viewer", useNamed: false },
@@ -504,11 +617,43 @@ describe("NewChatLandingScreen create flow", () => {
     }
     const submitted = vi.fn();
     vi.mocked(authenticatedFetch).mockImplementation(async (path, init) => {
+      if (path === "/v1/harness-identities") {
+        if (choice === "lookup failed") throw new Error("offline");
+        return Response.json({
+          identities: [
+            "central",
+            "unlinked",
+            "signed out",
+            "removed",
+            "explicit machine",
+            "preferred machine",
+            "explicit local",
+          ].includes(choice)
+            ? [
+                {
+                  id: "subscription",
+                  name: "Team",
+                  harness: "codex-native",
+                  preferred: true,
+                  profiles: [
+                    {
+                      host_id: choice === "unlinked" ? "host_2" : "host_1",
+                      account_id: choice === "preferred machine" ? null : "b".repeat(32),
+                    },
+                  ],
+                },
+              ]
+            : [],
+        });
+      }
       if (path === "/v1/hosts/host_1/harnesses/codex-native/accounts") {
         return Response.json({
-          accounts: ["empty", "removed"].includes(choice)
+          accounts: ["empty", "removed", "unlinked"].includes(choice)
             ? []
-            : [{ id: accountId, name: "Work profile" }],
+            : [
+                { id: accountId, name: "Work profile" },
+                { id: "b".repeat(32), name: "Local", signed_in: choice !== "signed out" },
+              ],
         });
       }
       if (path === "/v1/sessions" && init?.method === "POST") {
@@ -520,13 +665,32 @@ describe("NewChatLandingScreen create flow", () => {
     renderLanding();
     await waitForWorkspaceSeed();
     typeMessage("start this chat");
-    if (choice === "explicit Default" || choice === "removed") {
+    if (["unlinked", "signed out", "lookup failed"].includes(choice)) {
+      openAgentModels("ag_codex");
+      expect(
+        await screen.findAllByText(/isn’t linked|Sign in to Team|verify account preferences/i),
+      ).not.toHaveLength(0);
+      expect(screen.getByTestId("new-chat-landing-submit")).toBeDisabled();
+      const machine = screen.getByTestId("new-chat-landing-account-default");
+      expect(machine).toHaveAttribute("aria-checked", "false");
+      fireEvent.click(machine);
+    } else if (choice === "explicit local") {
+      openAgentModels("ag_codex");
+      fireEvent.click(await screen.findByTestId(`new-chat-landing-account-${accountId}`));
+    } else if (choice === "preferred machine") {
+      openAgentModels("ag_codex");
+      const machine = await screen.findByTestId("new-chat-landing-account-default");
+      await waitFor(() => expect(machine).toHaveTextContent("Team"));
+      expect(machine).toHaveAttribute("aria-checked", "true");
+    } else if (choice === "explicit machine" || choice === "removed") {
       openAgentModels("ag_codex");
       if (choice === "removed") {
         expect(await screen.findAllByText(/selected account is unavailable/i)).not.toHaveLength(0);
         expect(screen.getByTestId("new-chat-landing-submit")).toBeDisabled();
       }
-      fireEvent.click(await screen.findByTestId("new-chat-landing-account-default"));
+      const machine = await screen.findByTestId("new-chat-landing-account-default");
+      expect(machine).toHaveTextContent("Codex Personal");
+      fireEvent.click(machine);
     }
     const send = screen.getByTestId("new-chat-landing-submit");
     await waitFor(() => expect(send).toBeEnabled());
@@ -534,7 +698,7 @@ describe("NewChatLandingScreen create flow", () => {
     await waitFor(() => expect(submitted).toHaveBeenCalledOnce());
     const payload = submitted.mock.calls[0][0];
     if (useNamed) {
-      expect(payload.harness_account_id).toBe(accountId);
+      expect(payload.harness_account_id).toBe(choice === "central" ? "b".repeat(32) : accountId);
       expect(payload).not.toHaveProperty("model_override");
     } else {
       expect(payload).not.toHaveProperty("harness_account_id");
@@ -555,6 +719,7 @@ describe("NewChatLandingScreen create flow", () => {
       setAgents([agent({ id: "ag_codex", name: "codex-native-ui", display_name: "Codex" })]);
       const submitted = vi.fn();
       vi.mocked(authenticatedFetch).mockImplementation(async (path, init) => {
+        if (path === "/v1/harness-identities") return Response.json({ identities: [] });
         if (path === "/v1/hosts/host_1/harnesses/codex-native/accounts") {
           return Response.json({ accounts: [{ id: accountId, name: "Work profile" }] });
         }

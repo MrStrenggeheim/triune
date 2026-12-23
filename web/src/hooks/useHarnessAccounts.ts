@@ -1,13 +1,11 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
-import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { authenticatedFetch } from "@/lib/identity";
 import { randomUUID } from "@/lib/randomUUID";
 import {
   harnessAccountStorageKey,
   isHarnessAccountId,
-  preferredHarnessAccountKey,
-  readPreferredHarnessAccount,
   subscribeHarnessAccountStorage,
 } from "@/lib/harnessAccountBinding";
 import { apiErrorFromResponse, sessionMetadataAuthority } from "@/lib/sessionsApi";
@@ -17,6 +15,7 @@ export type HarnessAccountHarness = "codex-native" | "claude-native";
 export interface HarnessAccount {
   id: string;
   name: string;
+  signed_in?: boolean | null;
 }
 
 export function supportsHarnessAccounts(
@@ -37,49 +36,7 @@ function accountKey(
   return ["harness-accounts", authority, hostId ?? null, harness ?? null] as const;
 }
 
-const PREFERRED_ACCOUNT_CHANGE = "omnigent:preferred-harness-account-change";
-
-export function usePreferredHarnessAccount(
-  viewerId: string | null,
-  hostId: string | null | undefined,
-  harness: HarnessAccountHarness,
-) {
-  const key = preferredHarnessAccountKey(viewerId, hostId, harness);
-  const subscribe = useCallback(
-    (notify: () => void) => {
-      if (!key) return () => {};
-      const unsubscribe = subscribeHarnessAccountStorage(key, notify);
-      const onChange = (event: Event) => {
-        if ((event as CustomEvent<string>).detail === key) notify();
-      };
-      window.addEventListener(PREFERRED_ACCOUNT_CHANGE, onChange);
-      return () => {
-        unsubscribe();
-        window.removeEventListener(PREFERRED_ACCOUNT_CHANGE, onChange);
-      };
-    },
-    [key],
-  );
-  const id = useSyncExternalStore(
-    subscribe,
-    () => readPreferredHarnessAccount(key),
-    () => null,
-  );
-  function setPreferredAccount(accountId: string | null) {
-    if (!key) return false;
-    try {
-      if (accountId === null) localStorage.removeItem(key);
-      else localStorage.setItem(key, accountId);
-    } catch {
-      return false;
-    }
-    window.dispatchEvent(new CustomEvent(PREFERRED_ACCOUNT_CHANGE, { detail: key }));
-    return true;
-  }
-  return { id, setPreferredAccount };
-}
-
-/** Named host profiles only. Callers provide the implicit Default option. */
+/** Named host profiles only. Callers provide the machine login. */
 export function useHarnessAccounts(
   hostId: string | null | undefined,
   harness: string | null | undefined,
@@ -117,7 +74,7 @@ export function useHarnessAccounts(
       if (sessionMetadataAuthority() !== authority) throw new Error("Identity changed.");
       return accounts
         .filter(({ id }) => isHarnessAccountId(id))
-        .map(({ id, name }) => ({ id, name }));
+        .map(({ id, name, signed_in }) => ({ id, name, signed_in }));
     },
   });
 }
@@ -128,15 +85,27 @@ export function useHarnessAccountMutations(hostId: string, harness: HarnessAccou
   const path = accountPath(hostId, harness);
   const queryKey = accountKey(authority, hostId, harness);
   const query = { queryKey, exact: true };
-  function refreshAccounts() {
+  async function refreshAccounts() {
     if (sessionMetadataAuthority() !== authority) return;
-    void client.invalidateQueries(query);
+    const refreshed = client.invalidateQueries(query);
     const key = harnessAccountStorageKey("inventory", authority, hostId, harness);
     try {
       localStorage.setItem(key, randomUUID());
     } catch {
       // Other tabs still refetch when focused.
     }
+    await refreshed;
+  }
+  async function check(accountId: string): Promise<void> {
+    if (sessionMetadataAuthority() !== authority) throw new Error("Identity changed.");
+    const response = await authenticatedFetch(`${path}/${encodeURIComponent(accountId)}/check`, {
+      method: "POST",
+    });
+    if (!response.ok) throw await apiErrorFromResponse(response);
+    if ((await response.json()).signed_in !== true) throw new Error("Sign in to this account.");
+    if (sessionMetadataAuthority() !== authority) throw new Error("Identity changed.");
+    await client.cancelQueries(query);
+    await refreshAccounts();
   }
   const create = useMutation({
     mutationFn: async (name: string): Promise<HarnessAccount> => {
@@ -174,5 +143,5 @@ export function useHarnessAccountMutations(hostId: string, harness: HarnessAccou
       refreshAccounts();
     },
   });
-  return { create, remove, refreshAccounts };
+  return { create, remove, refreshAccounts, check };
 }

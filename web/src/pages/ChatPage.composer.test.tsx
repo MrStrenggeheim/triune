@@ -3698,7 +3698,7 @@ describe("Composer MCP status command", () => {
     expect(panel).not.toHaveTextContent("wrong-server");
     expect(within(panel).getByRole("link", { name: "Go to Settings" })).toHaveAttribute(
       "href",
-      "/settings/harnesses",
+      "/settings/connectors",
     );
 
     fireEvent.keyDown(textarea(), { key: "ArrowDown" });
@@ -3957,7 +3957,7 @@ describe("Composer MCP status command", () => {
     expect(screen.queryByTestId("slash-menu-item-mcp")).toBeNull();
   });
 
-  it("shows native MCPs and navigates to their harness settings without blurring", async () => {
+  it("shows native MCPs and opens Connectors for their host and harness without blurring", async () => {
     const user = userEvent.setup();
     function Location() {
       const location = useLocation();
@@ -4031,7 +4031,7 @@ describe("Composer MCP status command", () => {
     await user.pointer({ keys: "[/MouseLeft]" });
     await user.click(within(panel).getByRole("link", { name: "Go to Settings" }));
     expect(screen.getByTestId("location")).toHaveTextContent(
-      "/settings/harnesses/codex-native?host=host_native",
+      "/settings/connectors?host=host_native&harness=codex-native",
     );
   });
 
@@ -7442,7 +7442,20 @@ describe("Composer config gear", () => {
       .spyOn(identity, "authenticatedFetch")
       .mockImplementation(async (path, init) => {
         if (path === profilesPath) {
-          return Response.json({ accounts: [{ id: accountId, name: "Work" }] });
+          return Response.json({ accounts: [{ id: accountId, name: "Local" }] });
+        }
+        if (path === "/v1/harness-identities") {
+          return Response.json({
+            identities: [
+              {
+                id: "team",
+                name: "Work",
+                harness: "claude-native",
+                preferred: true,
+                profiles: [{ host_id: hostId, account_id: accountId }],
+              },
+            ],
+          });
         }
         if (path === bindingPath && init?.method === "PUT") {
           await pending;
@@ -7452,7 +7465,10 @@ describe("Composer config gear", () => {
         return Response.json({});
       });
     const accountCalls = () =>
-      fetch.mock.calls.filter(([path]) => path === profilesPath || path === bindingPath);
+      fetch.mock.calls.filter(
+        ([path]) =>
+          path === profilesPath || path === bindingPath || path === "/v1/harness-identities",
+      );
     const switchCalls = () => accountCalls().filter(([, init]) => init?.method === "PUT");
     const user = userEvent.setup();
     renderWithTooltips(
@@ -7475,6 +7491,7 @@ describe("Composer config gear", () => {
     }
     const work = await screen.findByTestId(`chat-account-${accountId}`);
     const defaultAccount = screen.getByTestId("chat-account-default");
+    expect(defaultAccount).toHaveTextContent("Claude Personal");
     expect(defaultAccount).toHaveAttribute("aria-checked", "true");
     expect(work).toHaveAttribute("data-disabled");
     expect(switchCalls()).toHaveLength(0);

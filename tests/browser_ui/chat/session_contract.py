@@ -183,7 +183,7 @@ class _ChatSseStream:
                         if not stream._clients:
                             stream._connected.clear()
 
-            def log_message(self, _format: str, *_args: object) -> None:
+            def log_message(self, format: str, *_args: object) -> None:
                 return
 
         self._server = _ChatSseServer(("127.0.0.1", 0), Handler)
@@ -192,7 +192,7 @@ class _ChatSseStream:
             daemon=True,
         )
         self._thread.start()
-        host, port = self._server.server_address
+        host, port = self._server.server_address[:2]
         self.url = f"http://{host}:{port}/stream"
 
     @property
@@ -395,6 +395,7 @@ def install_chat_session_routes(handle: ChatSessionContract) -> None:
     """Register every backend dependency needed by an idle live-chat page."""
     contract = handle.contract
     empty = list_payload([])
+    contract.json("/v1/harness-identities", {"identities": []})
 
     def matcher(path: str) -> re.Pattern[str]:
         return re.compile(rf"^{re.escape(contract.base_url + path)}(?:\?.*)?$")

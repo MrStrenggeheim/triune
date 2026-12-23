@@ -18,6 +18,7 @@ import {
 import { useIsCoarsePointer } from "@/hooks/useIsCoarsePointer";
 import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
 import { cn } from "@/lib/utils";
+import { useNavigate } from "@/lib/routing";
 import { PickerSectionHeader } from "./HarnessMenuRow";
 import {
   CONFIG_SUBMENU_SIDE_OFFSET,
@@ -48,7 +49,19 @@ export interface ComposerConfigSection {
   // Rendered between the header and the choices — e.g. a model search box or a
   // loading/empty note. Page-local because it varies per surface.
   leading?: ReactNode;
+  manageAccounts?: { hostId?: string | null; harness?: string | null };
   choices: ComposerConfigChoice[];
+}
+
+function ManageAccounts({ target }: { target: ComposerConfigSection["manageAccounts"] }) {
+  const navigate = useNavigate();
+  if (!target?.hostId || !target.harness) return null;
+  const search = new URLSearchParams({ host: target.hostId, harness: target.harness });
+  return (
+    <DropdownMenuItem onSelect={() => navigate(`/settings/accounts?${search}`)}>
+      Manage accounts
+    </DropdownMenuItem>
+  );
 }
 
 function ConfigChoices({
@@ -105,7 +118,7 @@ function AccountConfigSection({
   const backRef = useRef<HTMLDivElement>(null);
   const returnFocus = useRef(false);
   const selected = section?.choices.find((choice) => choice.checked);
-  const hasChoices = (section?.choices.length ?? 0) > 1;
+  const hasChoices = (section?.choices.length ?? 0) > 1 || !!section?.manageAccounts;
   const open = hasChoices && accountOpen;
   const pageOpen = mobile && open;
   const trigger = () => summaryRef.current?.querySelector<HTMLElement>('[role="menuitem"]');
@@ -168,18 +181,21 @@ function AccountConfigSection({
     </span>
   );
   const choices = (
-    <ConfigChoices
-      choices={section.choices.map((choice) => ({
-        ...choice,
-        title: choice.title ?? (typeof choice.label === "string" ? choice.label : undefined),
-        className: cn("whitespace-normal [overflow-wrap:anywhere]", choice.className),
-      }))}
-      onChoose={
-        hasChoices
-          ? closeAndFocus
-          : () => summaryRef.current?.closest<HTMLElement>('[role="menu"]')?.focus()
-      }
-    />
+    <>
+      <ConfigChoices
+        choices={section.choices.map((choice) => ({
+          ...choice,
+          title: choice.title ?? (typeof choice.label === "string" ? choice.label : undefined),
+          className: cn("whitespace-normal [overflow-wrap:anywhere]", choice.className),
+        }))}
+        onChoose={
+          hasChoices
+            ? closeAndFocus
+            : () => summaryRef.current?.closest<HTMLElement>('[role="menu"]')?.focus()
+        }
+      />
+      {section.manageAccounts && <ManageAccounts target={section.manageAccounts} />}
+    </>
   );
 
   if (pageOpen) {
@@ -357,6 +373,7 @@ function ConfigColumns({
                       <PickerSectionHeader>{section.header}</PickerSectionHeader>
                       {section.leading}
                       <ConfigChoices choices={section.choices} />
+                      {section.manageAccounts && <ManageAccounts target={section.manageAccounts} />}
                     </div>
                   ),
               )}

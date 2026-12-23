@@ -1,8 +1,8 @@
 {
   "id": "render-harness-accounts",
   "type": "scenario",
-  "title": "Select native harness accounts with a synthetic personal Linux host",
-  "body": "Use a matching built SPA with mocked host and session account APIs. Use Default and distinct named accounts to verify Settings, both model/harness pickers, and the Usage shortcut. Open the model pill in a new chat and an existing chat. On desktop choose an eligible account directly in the Account column and check that its models remain usable in the same menu. On phones open Account, use Back and verify the selection and trigger focus are preserved. Reopen Account and select another login. Check that the model list returns with the updated Account row focused. Check that the star is scoped to the browser, Triune server, user, host, and harness. Check account controls on a capable personal Linux host and their absence for ineligible hosts, including managed sandboxes. Check idle switching and cases with an unavailable profile, active or pending work, and shared chats.\n\nUse the separate host and runner checks in the feature map to verify that removal deletes the local sign-in and retires the profile, no credentials are copied between profiles, and the next turn replays committed context to the provider under the selected login in the same workspace, including on return to Default.",
+  "title": "Manage one subscription across two synthetic personal machines",
+  "body": "Use a matching built SPA with mocked host and session account APIs. Use a renamed machine login and distinct named accounts to verify Settings, both model/harness pickers, and the Usage shortcut. Open the model pill in a new chat and an existing chat. On desktop choose an eligible account directly in the Account column and check that its models remain usable in the same menu. On phones open Account, use Back and verify the selection and trigger focus are preserved. Reopen Account and select another login. Check that the model list returns with the updated Account row focused. Check the optional machine login name in New Chat and Settings setup with synthetic readiness responses. Confirm interruption saves nothing, verify a renamed machine login with null account_id, and check the suggested name for blank input. Add an account with a stub terminal, close it and check the unknown sign-in status. Link an existing second profile to the same identity. Take both hosts offline without account capability and verify management remains available without sign-in actions. Reconnect and unlink before removing a local profile. Check that the preferred identity selects different local IDs for the same harness on two machines. Clear the server star from another client. Verify a fresh draft uses the machine login despite a stale browser preference and the old profile remains selectable. Remove one linked profile and confirm the draft requires an explicit override even with another profile of the same name. Check account controls on a capable personal Linux host and their absence for ineligible hosts, including managed sandboxes. Check idle switching and cases with an unavailable profile, active or pending work, and shared chats.\n\nUse the separate host and runner checks in the feature map to verify that removal deletes the local sign-in and retires the profile, no credentials are copied between profiles, and the next turn replays committed context to the provider under the selected login in the same workspace, including on return to the machine login.",
   "files": [
     "web/src/shell/NewChatDialog.tsx",
     "web/src/pages/ChatPage.tsx",
@@ -10,6 +10,12 @@
     "web/src/components/composer/HarnessPicker.tsx",
     "web/src/components/ConversationHeaderStatus.tsx",
     "web/src/pages/settings/HarnessAccountsSettings.tsx",
+    "web/src/pages/settings/SettingsAccountsSection.tsx",
+    "web/src/hooks/useHarnessIdentities.ts",
+    "web/src/pages/settings/HarnessFixDialog.tsx",
+    "web/src/shell/HarnessSetupDialog.tsx",
+    "web/src/shell/HarnessLogin.tsx",
+    "web/src/shell/MachineLogin.tsx",
     "web/src/pages/settings/SettingsHarnessesSection.tsx",
     "web/src/lib/harnessAccountBinding.ts",
     "feature-map/harness-accounts.md",
