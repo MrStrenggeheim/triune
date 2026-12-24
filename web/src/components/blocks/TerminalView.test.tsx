@@ -202,6 +202,20 @@ describe("buildAttachPath", () => {
 });
 
 describe("private sign-in terminal", () => {
+  it("never attaches a session shell for an incomplete login target", async () => {
+    render(
+      <TerminalView
+        sessionId=""
+        terminalId="claude-sign-in"
+        signIn={{ hostId: "", harness: "claude" }}
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("terminal-view")).toHaveAttribute("data-state", "error"),
+    );
+    expect(terminalSessionMock.instances).toHaveLength(0);
+  });
+
   it.each([undefined, "0123456789abcdef0123456789abcdef"])(
     "uses only the selected host relay for account %s and does not reconnect after an interruption",
     async (accountId) => {
@@ -220,6 +234,9 @@ describe("private sign-in terminal", () => {
       await waitFor(() => expect(terminalSessionMock.instances).toHaveLength(1));
       const terminal = terminalSessionMock.instances[0];
       const url = new URL(terminal.url);
+      expect(terminal.clipboardEnabled).toBe(false);
+      expect(terminal.onClipboardRequest).toBeUndefined();
+      expect(terminal.onFileLink).toBeUndefined();
       expect(url.pathname).toBe("/v1/hosts/host%2F1/harnesses/codex/login");
       expect(url.searchParams.get("omnigent_slice_key")).toBe("host/1");
       expect(url.searchParams.get("account_id")).toBe(accountId ?? null);

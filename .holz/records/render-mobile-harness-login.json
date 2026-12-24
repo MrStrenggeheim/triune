@@ -1,0 +1,18 @@
+{
+  "id": "render-mobile-harness-login",
+  "type": "scenario",
+  "title": "Copy a Codex code, cancel sign-in and submit a Claude code on a phone",
+  "body": "Use simulated login prompts and intercepted provider links in Settings harness setup. Check that the phone can open the link, copy the Codex code and cancel the connection. For Claude, paste a synthetic code and verify that only Submit code sends it.",
+  "files": [
+    "web/src/pages/settings/HarnessFixDialog.tsx",
+    "web/src/shell/HarnessLogin.tsx",
+    "web/src/shell/GuidedSignIn.tsx",
+    "web/src/shell/harnessSignIn.ts",
+    "tests/browser_ui/chat/test_mobile_harness_login.py"
+  ],
+  "command": [
+    "heavy-job", "--", ".venv/bin/python", "-m", "pytest", "-q", "--browser-ui-skip-build",
+    "tests/browser_ui/chat/test_mobile_harness_login.py"
+  ],
+  "links": ["guided-harness-sign-in"]
+}

@@ -857,21 +857,23 @@ def test_settings_from_closed_navigation_retains_draft_and_approved_chrome(
         page.set_viewport_size({"width": width, "height": height})
         _close_navigation(page)
         _navigation(page).get_by_test_id("settings-button").click()
-        expect(page).to_have_url(
-            re.compile(re.escape(chat.contract.base_url) + r"/settings(?:/general)?$")
-        )
-        expect(page.get_by_test_id("settings-group-composer")).to_be_visible()
-        if name == "desktop":
-            expect(page.get_by_test_id("settings-nav-general")).to_be_in_viewport()
-            expect(page.get_by_test_id("settings-nav-appearance")).to_be_in_viewport()
-        else:
-            _close_navigation(page)
-            chooser = page.get_by_role("combobox", name="Settings section", exact=True)
-            expect(chooser).to_be_in_viewport()
-            chooser.click()
-            expect(page.get_by_role("option", name="Appearance", exact=True)).to_be_visible()
-            page.keyboard.press("Escape")
+        root = f"{chat.contract.base_url}/settings"
+        directory = page.get_by_role("navigation", name="Settings sections")
+        detail = page.get_by_role("region", name="Settings detail")
+        general = directory.get_by_role("link", name="General", exact=True)
+        expect(general).to_be_in_viewport()
+        expect(directory.get_by_role("link", name="Appearance", exact=True)).to_be_in_viewport()
         _capture(page, output_path, f"{name}-settings-navigation")
+        if name == "phone":
+            expect(page).to_have_url(root)
+            expect(detail).to_be_hidden()
+            general.click()
+            expect(directory).to_be_hidden()
+        else:
+            expect(general).to_have_attribute("aria-current", "page")
+        expect(page).to_have_url(f"{root}/general")
+        expect(detail.get_by_test_id("settings-group-composer")).to_be_visible()
+        _capture(page, output_path, f"{name}-settings-general")
         heading_bounds = page.get_by_role("heading", name="General", level=1).bounding_box()
         appbar_bounds = appbar.bounding_box()
         (Path(output_path) / f"{name}-settings-geometry.json").write_text(
@@ -891,6 +893,11 @@ def test_settings_from_closed_navigation_retains_draft_and_approved_chrome(
             heading_bounds,
             appbar_bounds,
         )
+        if name == "phone":
+            page.go_back()
+            expect(page).to_have_url(root)
+            expect(general).to_be_in_viewport()
+            expect(detail).to_be_hidden()
         page.go_back()
         expect(page).to_have_url(chat.url)
         expect(composer).to_have_value("Draft survives settings on desktop and phone")

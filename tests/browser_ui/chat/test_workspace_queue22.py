@@ -176,12 +176,13 @@ def test_footer_settings_tab_geometry(
     _capture(page, output_path, "sessions-footer")
     settings_box = box(settings)
     settings.click()
-    back = navigation.get_by_role("link", name="Back", exact=True)
+    back = _navigation(page).get_by_role("button", name="Back", exact=True)
     assert box(back) == pytest.approx(settings_box, abs=1)
     _capture(page, output_path, "settings-back")
     back.click()
     _navigation(page).get_by_test_id("settings-button").click()
-    expect(page).to_have_url(browser_contract.base_url + "/settings/general")
+    destination = "/settings" if appearance[0] == "phone" else "/settings/general"
+    expect(page).to_have_url(browser_contract.base_url + destination)
     _capture(page, output_path, "sidebar-settings-navigation")
     assert browser_errors == []
 

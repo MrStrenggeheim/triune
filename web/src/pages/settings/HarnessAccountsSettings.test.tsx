@@ -233,7 +233,7 @@ it("creates a named profile on this machine, opens its login, and confirms remov
   expect(screen.getByRole("alert")).toHaveTextContent("Sign-in was interrupted.");
   await user.click(screen.getByRole("button", { name: "Retry" }));
   await user.click(screen.getByRole("button", { name: "Interrupt sign-in" }));
-  await user.click(screen.getByRole("button", { name: "Close sign-in" }));
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
 
   const row = await accountRow(ACCOUNT.name);
   const signIn = row.getByRole("button", { name: "Fixture machine · Sign-in unknown · Sign in" });
@@ -381,8 +381,8 @@ it("keeps duplicate subscriptions distinct for sign-in, preference and rename", 
     slug: "codex",
     accountId: secondId,
   });
-  await user.click(screen.getByRole("button", { name: "Interrupt sign-in" }));
-  await user.click(screen.getByRole("button", { name: "Close sign-in" }));
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
   await user.click(row.getByRole("button", { name: "Preferred for new chats: Work · 222222" }));
   expect(identities).toEqual([first, { ...second, preferred: true }]);
   await action(user, "Work · 222222", "Rename");

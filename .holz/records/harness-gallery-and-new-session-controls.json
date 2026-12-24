@@ -24,6 +24,7 @@
     "web/src/shell/NewChatDialog.tsx"
   ],
   "links": [
+    "guided-harness-sign-in",
     "external-preferences-precedence",
     "external-settings-back",
     "triune-button-unify-28-composer",

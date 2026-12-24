@@ -1,0 +1,19 @@
+{
+  "id": "render-settings-navigation",
+  "type": "scenario",
+  "title": "Open Settings from a draft on desktop and phone",
+  "body": "Open Settings from a chat with a draft. On a phone, follow General from the directory and use browser Back to restore the directory. On desktop check that both panes appear together. Return to the chat and check the draft.",
+  "files": [
+    "web/src/App.tsx",
+    "web/src/workbench/WorkbenchShell.tsx",
+    "web/src/shell/Sidebar.tsx",
+    "web/src/pages/SettingsPage.tsx",
+    "web/src/shell/settingsNav.tsx",
+    "tests/browser_ui/chat/test_workspace_selection_design.py"
+  ],
+  "command": [
+    "heavy-job", "--", ".venv/bin/python", "-m", "pytest", "-q", "--browser-ui-skip-build",
+    "tests/browser_ui/chat/test_workspace_selection_design.py::test_settings_from_closed_navigation_retains_draft_and_approved_chrome"
+  ],
+  "links": ["external-settings-back"]
+}

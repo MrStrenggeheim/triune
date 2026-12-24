@@ -609,11 +609,27 @@ describe("HarnessFixDialog", () => {
     });
   });
 
+  it("cancels the private sign-in without checking readiness and allows a new attempt", async () => {
+    const props = renderDialog({ host: { ...baseProps.host, login_harnesses: ["codex"] } });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Sign in to ChatGPT" }));
+    const terminal = await screen.findByText(/Finish codex/);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(terminal).not.toBeInTheDocument();
+    expect(props.onFixed).not.toHaveBeenCalled();
+    expect(
+      vi.mocked(authenticatedFetch).mock.calls.some(([, init]) => init?.method === "POST"),
+    ).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Sign in to ChatGPT" }));
+    expect(await screen.findByText(/Finish codex/)).not.toBe(terminal);
+  });
+
   it("lets a user retry a disconnected Codex login without installing or claiming readiness", async () => {
     const props = renderDialog({ host: { ...baseProps.host, login_harnesses: ["codex"] } });
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Sign in to ChatGPT" }));
     expect(screen.getByText(/one-time code/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Show terminal" }));
     await user.click(await screen.findByRole("button", { name: "Disconnect" }));
     expect(screen.getByRole("alert")).toBeVisible();
     expect(screen.getByText("codex login --device-auth")).toBeVisible();
@@ -622,7 +638,10 @@ describe("HarnessFixDialog", () => {
       vi.mocked(authenticatedFetch).mock.calls.every(([, init]) => init?.method !== "POST"),
     ).toBe(true);
     await user.click(screen.getByRole("button", { name: "Sign in to ChatGPT" }));
-    expect(screen.getByRole("button", { name: "Finish codex sign-in on host/1" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Show terminal" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
   });
 
   it("keeps New Chat sign-in available after an inconclusive Claude check", async () => {
@@ -657,7 +676,7 @@ describe("HarnessFixDialog", () => {
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith("Couldn’t verify sign-in on Local laptop."),
     );
-    expect(await screen.findByRole("button", { name: "Sign in again" })).toBeEnabled();
+    expect(await screen.findByRole("button", { name: "Sign in to Claude" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
   });
 
@@ -693,17 +712,18 @@ describe("HarnessFixDialog", () => {
       </QueryClientProvider>,
     );
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in to ChatGPT" }));
     const field = await screen.findByPlaceholderText("Codex Personal");
     expect(screen.queryByText(/Finish codex/)).toBeNull();
     await user.type(field, "  Research  {Enter}");
     expect(saved).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Show terminal" }));
     await user.click(await screen.findByRole("button", { name: "Finish codex sign-in on host/1" }));
     expect(await screen.findByRole("button", { name: "Done" })).toBeVisible();
     expect(saved).toEqual([
       { host_id: "host/1", harness: "codex-native", account_id: null, name: "Research" },
     ]);
-    expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sign in to ChatGPT" })).toBeNull();
   });
 
   it("retains the manual /auth step when the host only verifies the Qwen binary", async () => {
@@ -816,7 +836,7 @@ describe("HarnessFixDialog", () => {
     expect(props.onOpenChange).not.toHaveBeenCalledWith(false);
   });
 
-  it("shows Claude's server command and succeeds after Check again", async () => {
+  it("shows Claude's server command without interactive login and succeeds after Check again", async () => {
     vi.mocked(authenticatedFetch).mockImplementation(async (input, init) => {
       const url = String(input);
       if (url === "/v1/harnesses") return json(catalog);
@@ -830,7 +850,11 @@ describe("HarnessFixDialog", () => {
       }
       throw new Error(`Unexpected URL: ${url}`);
     });
-    const props = renderDialog({ harness: "claude-native", harnessLabel: "Claude Code" });
+    const props = renderDialog({
+      harness: "claude-native",
+      harnessLabel: "Claude Code",
+      host: { ...baseProps.host, login_harnesses: [] },
+    });
     const user = userEvent.setup();
 
     await screen.findByRole("button", { name: "Copy login command" });
@@ -926,6 +950,7 @@ describe("HarnessFixDialog", () => {
         await user.click(screen.getByRole("button", { name: "Continue" }));
       }
       const interrupted = scenario === "interrupted";
+      await user.click(await screen.findByRole("button", { name: "Show terminal" }));
       await user.click(
         await screen.findByRole("button", {
           name: interrupted ? "Disconnect" : "Finish claude sign-in on host/1",
@@ -957,8 +982,10 @@ describe("HarnessFixDialog", () => {
     });
     const props = renderDialog({ harness: "claude-native", harnessLabel: "Claude Code" });
     const user = userEvent.setup();
-    await screen.findByRole("button", { name: "Copy login command" });
-    await user.click(screen.getByRole("button", { name: "Sign in to Claude" }));
+    const signIn = await screen.findByRole("button", { name: "Sign in to Claude" });
+    expect(screen.queryByRole("button", { name: "Copy login command" })).toBeNull();
+    await user.click(signIn);
+    await user.click(screen.getByRole("button", { name: "Show terminal" }));
     await user.click(
       await screen.findByRole("button", { name: "Finish claude sign-in on host/1" }),
     );

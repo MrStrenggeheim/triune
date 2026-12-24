@@ -40,7 +40,7 @@ it.each(["managed", "manual", "failed", "probe-failed"])(
           {
             kind: "auth",
             title: "Connect Codex",
-            detail: "",
+            detail: "Run the command in a terminal.",
             action: "auth",
             command: "codex login --device-auth",
             status_key: "authed",
@@ -110,12 +110,21 @@ it.each(["managed", "manual", "failed", "probe-failed"])(
     }
     if (path === "manual" || path === "failed") {
       expect(await screen.findByRole("button", { name: "Copy install command" })).toBeVisible();
-      expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+      expect(screen.queryByRole("button", { name: /Sign in/ })).toBeNull();
       expect(writes).toEqual(expected);
       await user.click(screen.getByRole("button", { name: "Check again" }));
     }
     if (path !== "managed") expected.push("/v1/hosts/host%2F1/harnesses/refresh");
-    expect(await screen.findByRole("button", { name: "Sign in" })).toBeEnabled();
+    const signIn = await screen.findByRole("button", { name: "Sign in to ChatGPT" });
+    expect(signIn).toBeEnabled();
+    expect(screen.queryByText(/Run the command in a terminal/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Copy login command" })).toBeNull();
+    if (path === "managed") {
+      await user.click(signIn);
+      await screen.findByTestId("login-terminal");
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(onOpenChange).not.toHaveBeenCalled();
+    }
     const adopt = await screen.findByRole("button", { name: "Use it" });
     expect(screen.getByLabelText("API key")).toBeVisible();
     expect(adopt).toBeEnabled();
@@ -123,7 +132,7 @@ it.each(["managed", "manual", "failed", "probe-failed"])(
     expect(writes).toEqual(expected);
     await user.click(adopt);
     expect(screen.getByRole("button", { name: "Close" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Sign in" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Sign in to ChatGPT" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Check again" })).toBeDisabled();
     await user.keyboard("{Escape}");
     expect(onOpenChange).not.toHaveBeenCalled();
@@ -131,7 +140,7 @@ it.each(["managed", "manual", "failed", "probe-failed"])(
     if (path === "failed") {
       finishSave(Response.json({ detail: "Not saved" }, { status: 500 }));
       await waitFor(() => expect(adopt).toBeEnabled());
-      expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Sign in to ChatGPT" })).toBeEnabled();
       expect(screen.getByRole("button", { name: "Check again" })).toBeEnabled();
       await user.keyboard("{Escape}");
       expect(onOpenChange).toHaveBeenCalledWith(false);

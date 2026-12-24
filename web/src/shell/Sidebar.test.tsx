@@ -913,14 +913,20 @@ describe("Sidebar session list", () => {
     expect(onOpenSearch).not.toHaveBeenCalled();
   });
 
-  // TRIUNE-FULL-AUDIT-c23a6da28201b4
-  it.skip("keeps sessions accessible and remembers the last settings section", () => {
+  it.each([false, true])("reopens Settings after leaving Appearance (mobile %s)", (mobile) => {
     mockConversations(THREE_TYPE_CONVERSATIONS);
-    renderSidebar(true, "/settings/appearance");
-    expect(screen.getByTestId("sidebar-conversation-list")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(screen.getByTestId("settings-button")).toHaveAttribute("href", "/settings/appearance");
+    const media = mockSidebarViewport(mobile);
+    try {
+      renderSidebar(true, "/settings/appearance");
+      expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
+      fireEvent.click(screen.getByTestId("settings-back-button"));
+      expect(screen.getByTestId("settings-button")).toHaveAttribute(
+        "href",
+        mobile ? "/settings" : "/settings/appearance",
+      );
+    } finally {
+      media.mockRestore();
+    }
   });
 
   // TRIUNE-FULL-AUDIT-200dece18e6345
@@ -1032,10 +1038,9 @@ describe("Sidebar session list", () => {
     expect(screen.queryByRole("link", { name: "Usage" })).toBeNull();
   });
 
-  it.each([false, true])("omits the primary Custom agents link (mobile %s)", (mobile) => {
-    mockConversations(THREE_TYPE_CONVERSATIONS);
+  function mockSidebarViewport(mobile: boolean) {
     const matchMedia = window.matchMedia.bind(window);
-    const media = vi.spyOn(window, "matchMedia").mockImplementation((query) => {
+    return vi.spyOn(window, "matchMedia").mockImplementation((query) => {
       const result = matchMedia(query);
       if (query === "(min-width: 768px)")
         Object.defineProperty(result, "matches", { value: !mobile });
@@ -1043,6 +1048,11 @@ describe("Sidebar session list", () => {
         Object.defineProperty(result, "matches", { value: mobile });
       return result;
     });
+  }
+
+  it.each([false, true])("omits the primary Custom agents link (mobile %s)", (mobile) => {
+    mockConversations(THREE_TYPE_CONVERSATIONS);
+    const media = mockSidebarViewport(mobile);
     try {
       renderSidebar(true, "/", undefined, {
         ...FALLBACK_SERVER_INFO,

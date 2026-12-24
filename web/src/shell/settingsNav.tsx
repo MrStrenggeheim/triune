@@ -4,6 +4,7 @@ import {
   BlocksIcon,
   BookOpenIcon,
   BotIcon,
+  ChevronRightIcon,
   ContactIcon,
   DownloadIcon,
   GitBranchIcon,
@@ -277,11 +278,17 @@ function useSettingsNavGroups(): SettingsNavGroup[] {
 export function SettingsDirectory({
   onNavClick,
   directoryRef,
+  onScroll,
+  mobile = false,
 }: {
+  mobile?: boolean;
   onNavClick: React.MouseEventHandler<HTMLAnchorElement>;
   directoryRef?: React.Ref<HTMLElement>;
+  onScroll?: React.UIEventHandler<HTMLElement>;
 }) {
-  const { section } = useSettingsRoute();
+  const { search, hash } = useLocation();
+  const route = useSettingsRoute();
+  const section = mobile ? undefined : route.section;
   const groups = useSettingsNavGroups();
   const serverPicker = supportsNativeServerPicker();
   if (serverPicker && !groups.some((group) => group.title === "Admin")) {
@@ -294,11 +301,13 @@ export function SettingsDirectory({
   return (
     <nav
       ref={directoryRef}
+      onScroll={onScroll}
       tabIndex={-1}
       aria-label="Settings sections"
       className="settings-directory group/sidebar flex flex-col gap-4 p-3"
       data-input="mouse"
     >
+      {mobile && <h1 className="settings-page-title px-2 font-bold">Settings</h1>}
       {groups.map((group) => (
         <section key={group.title} aria-label={group.title}>
           <h2 className="flex h-7 items-center px-2 text-sm font-normal text-muted-foreground">
@@ -312,7 +321,8 @@ export function SettingsDirectory({
                 className={cn(hideOnMobile && "max-md:hidden")}
               >
                 <Link
-                  to={`/settings/${id}`}
+                  to={mobile ? { pathname: `/settings/${id}`, search, hash } : `/settings/${id}`}
+                  state={mobile ? { fromSettingsDirectory: true } : undefined}
                   onClick={onNavClick}
                   aria-current={section === id ? "page" : undefined}
                   componentId={`settings.nav.${id}`}
@@ -320,6 +330,12 @@ export function SettingsDirectory({
                 >
                   <Icon aria-hidden className="ui-icon text-muted-foreground" />
                   {label}
+                  {mobile && (
+                    <ChevronRightIcon
+                      aria-hidden
+                      className="ui-icon ml-auto text-muted-foreground"
+                    />
+                  )}
                 </Link>
               </SidebarNavAction>
             ))}

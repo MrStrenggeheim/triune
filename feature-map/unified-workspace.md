@@ -53,9 +53,11 @@ Conversation and tool views share resizable, dockable panes while keeping their 
 - Use the combined workspace selector in the composer or resource-view toolbar; Host and Path are both directly reachable in its modal.
 - Use Up before the Finder workspace path to make its parent folder the root.
 - Open Settings from the fixed sidebar footer; reveal navigation first when it is closed.
-- While Settings is open, the footer changes to Back. With navigation closed, Back appears in the application bar.
-- Back or Escape restores the prior route, focused Workbench view and draft. Open menus, dialogs and controls that handle Escape get the key first.
-- From a direct Settings link, Back reveals the saved Workbench when it has open views or opens New session.
+- On phones, **Back to Settings** from a [top-level section](./preferences.md#settings-navigation) returns to the section list, including after a direct link.
+- In the sidebar footer, **Back** replaces **Settings**. With navigation closed, look in the application bar on desktop or at the phone section list.
+- Leave Settings with workspace **Back** or Escape to restore the prior route, focused Workbench view and draft.
+- Menus, dialogs and controls that handle Escape get the key first.
+- When leaving Settings after a direct link, expect the saved Workbench if it has open views or New session otherwise.
 - Open Settings → Appearance for Color theme or list density. [Theme settings verification](./preferences.md#driving-it-with-the-repro-environment)
 - In Appearance → On startup, choose Continue last session (default) or New chat; continuation restores the layout owner rather than whichever embedded chat last had focus.
 

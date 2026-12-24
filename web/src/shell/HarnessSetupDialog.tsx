@@ -40,6 +40,7 @@ import {
 } from "@/lib/harnessSetup";
 import { ApiError } from "@/lib/sessionsApi";
 import { HarnessCredentialForm } from "@/shell/HarnessCredentialForm";
+import { signInAdapter } from "@/shell/harnessSignIn";
 import { SetupCommandRow } from "@/shell/HarnessLogin";
 import { MachineLogin } from "@/shell/MachineLogin";
 
@@ -200,6 +201,7 @@ export function HarnessSetupDialog({
     host?.status === "online" && steps.length > 0 && steps.every((step) => step.status === "done");
   const installedOnly = readiness.reason === "ready" && authStep?.status_key === null;
   const login = harnessLoginOnHost(info, host, authStep);
+  const guided = !!login && !!signInAdapter(login);
   const [activeLogin, setActiveLogin] = useState<string | null>(null);
   const [failedLogin, setFailedLogin] = useState<string | null>(null);
   const [savingCredential, setSavingCredential] = useState(false);
@@ -316,7 +318,7 @@ export function HarnessSetupDialog({
         showCloseButton={!savingCredential}
         className={
           signingIn
-            ? "max-h-[90dvh] overflow-y-auto sm:max-w-3xl"
+            ? "max-h-[90dvh] auto-rows-max overflow-y-auto overscroll-contain scroll-pb-24 wrap-anywhere sm:max-w-3xl"
             : "max-h-[90dvh] overflow-y-auto sm:max-w-lg"
         }
         data-testid="harness-setup-dialog"
@@ -390,7 +392,8 @@ export function HarnessSetupDialog({
                 installComplete={installComplete}
                 installing={installingThisHarness}
                 installFailed={installFailed}
-                hideLoginCommand={managedCli && !!login && failedLogin !== loginKey}
+                guided={guided}
+                hideLoginCommand={(guided || (managedCli && !!login)) && failedLogin !== loginKey}
                 busy={checking || savingCredential}
                 onPendingChange={setSavingCredential}
                 update={update}
@@ -414,14 +417,14 @@ export function HarnessSetupDialog({
           </p>
         )}
 
-        <DialogFooter>
+        <DialogFooter className={signingIn ? "sticky bottom-0 z-10 bg-popover" : undefined}>
           <Button
             type="button"
             variant="outline"
             disabled={savingCredential}
             onClick={() => (signingIn ? setActiveLogin(null) : onOpenChange(false))}
           >
-            {signingIn ? "Back" : allDone || installedOnly ? "Done" : "Close"}
+            {signingIn ? "Cancel" : allDone || installedOnly ? "Done" : "Close"}
           </Button>
           {!signingIn && !allDone && !installingThisHarness && canCheck && (
             <Button
@@ -466,6 +469,7 @@ function SetupStepRow({
   installComplete,
   installing,
   installFailed,
+  guided,
   hideLoginCommand,
   busy,
   onPendingChange,
@@ -482,6 +486,7 @@ function SetupStepRow({
   installComplete: boolean;
   installing: boolean;
   installFailed: boolean;
+  guided: boolean;
   hideLoginCommand: boolean;
   busy: boolean;
   onPendingChange: (pending: boolean) => void;
@@ -511,6 +516,8 @@ function SetupStepRow({
     detail = `Couldn’t verify sign-in on ${host.name}.`;
   } else if (done) {
     detail = doneDetail(step.kind);
+  } else if (readyForAuth && guided) {
+    detail = null;
   } else if (needsNode) {
     detail = `Install ${DEEPSEEK_NODE_REQUIREMENT} on ${host?.name}.`;
   } else if (managedCli && (installFailed || !showInstall) && command) {
@@ -562,7 +569,7 @@ function SetupStepRow({
             {update ? "Update" : "Install"}
           </Button>
         )}
-        {readyForAuth && onSignIn && (
+        {readyForAuth && onSignIn && !(guided && showForm) && (
           <Button type="button" size="sm" disabled={busy} onClick={onSignIn}>
             {unverified ? "Sign in again" : "Sign in"}
           </Button>
@@ -591,6 +598,7 @@ function SetupStepRow({
             label={label}
             host={host}
             command={command}
+            onSignIn={guided ? onSignIn : undefined}
             disabled={busy}
             onPendingChange={onPendingChange}
           />

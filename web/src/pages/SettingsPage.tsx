@@ -89,6 +89,7 @@ import {
   UserCogIcon,
   XIcon,
   ClockIcon,
+  ChevronLeftIcon,
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { PageScroll } from "@/components/PageScroll";
@@ -155,7 +156,8 @@ import {
 } from "@/hooks/useConversations";
 import { conversationDisplayLabel } from "@/shell/sidebarNav";
 import { absoluteTime } from "@/lib/relativeTime";
-import { Link, useNavigate } from "@/lib/routing";
+import { Link, useLocation, useNavigate } from "@/lib/routing";
+import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
 import { SettingsDirectory, useSettingsRoute } from "@/shell/settingsNav";
 import { ImportSessionsPanel } from "@/shell/ImportSessionsPanel";
 import { isThemeMode, normalizeThemeMode, type ThemeMode } from "@/components/theme/themeMode";
@@ -319,62 +321,33 @@ export function SettingsPage() {
   // A login session exists (accounts OR OIDC) when the server advertises a
   // login_url; gates the Account section so SSO users get it too.
   const hasAuthSession = info !== "loading" && info.login_url !== null;
-  const { section, harness, redirectTo } = useSettingsRoute();
+  const { section, harness, hostId, agentId, redirectTo } = useSettingsRoute();
+  const mobile = useIsMobileViewport();
+  const { pathname, search, hash, state } = useLocation();
+  const nested = !!(harness || hostId || agentId);
+  const showList = mobile && !nested && /\/settings\/?$/.test(pathname);
+  const listScroll = useRef(0);
   const navigate = useNavigate();
   useEffect(() => {
     if (redirectTo) void navigate(redirectTo, { replace: true });
   }, [navigate, redirectTo]);
 
   useLayoutEffect(() => {
-    if (
-      redirectTo ||
-      (!harness &&
-        section !== "accounts" &&
-        section !== "skills" &&
-        section !== "plugins" &&
-        section !== "connectors")
-    )
+    if (!mobile || redirectTo) return;
+    if (showList) {
+      const list = directory.current;
+      if (!list) return;
+      list.scrollTop = listScroll.current;
+      list.focus({ preventScroll: true });
       return;
-    const pane = detail.current;
-    const panes = pane?.parentElement;
-    const nav = directory.current;
-    // The Settings container query makes the panes scroll together only when stacked.
-    if (!pane || !panes || !nav || getComputedStyle(panes).overflowY !== "auto") return;
-    // Short catalogs and loading states still need room to scroll past the directory.
-    pane.style.minHeight = "100%";
-    pane.scrollIntoView({ block: "start" });
-
-    // The directory and host data can finish loading on different frames.
-    // Correct only the stacked scroller until the user takes over.
-    const align = () => {
-      const offset = pane.getBoundingClientRect().top - panes.getBoundingClientRect().top;
-      if (Math.abs(offset) >= 1 && getComputedStyle(panes).overflowY === "auto") {
-        panes.scrollTop += offset;
-      }
-    };
-    const frame = requestAnimationFrame(align);
-    const observer = new ResizeObserver(align);
-    observer.observe(nav);
-    observer.observe(panes);
-    observer.observe(pane);
-    const events = ["pointerdown", "touchstart", "wheel", "keydown", "click"];
-    const stop = () => {
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-      for (const event of events) panes.removeEventListener(event, stop, true);
-    };
-    for (const event of events)
-      panes.addEventListener(event, stop, { capture: true, passive: true });
-    return () => {
-      stop();
-      pane.style.minHeight = "";
-    };
-  }, [section, harness, redirectTo]);
+    }
+    detail.current?.focus({ preventScroll: true });
+  }, [mobile, showList, pathname, redirectTo]);
 
   // Per-section page view: `settings.appearance`, `settings.account`, etc. The
   // hook re-keys on pathname, so switching sections re-fires under the new id.
   // `section` is a closed SettingsSectionId union (no PII / unbounded values).
-  useOmnigentPageView(`settings.${section}`);
+  useOmnigentPageView(showList ? "settings" : `settings.${section}`);
 
   const pageWrapperSettings = useMemo(() => {
     if (
@@ -467,39 +440,51 @@ export function SettingsPage() {
   return (
     <div className="settings-layout">
       <div className="settings-panes">
-        <SettingsDirectory
-          directoryRef={directory}
-          onNavClick={(event) => {
-            if (
-              event.button === 0 &&
-              !event.ctrlKey &&
-              !event.metaKey &&
-              !event.altKey &&
-              !event.shiftKey
-            )
-              requestAnimationFrame(() => detail.current?.focus());
-          }}
-        />
-        <div
-          ref={detail}
-          tabIndex={-1}
-          className="settings-detail"
-          role="region"
-          aria-label="Settings detail"
-        >
-          <Button
-            variant="ghost"
-            className="settings-directory-back"
-            onClick={() => {
-              const nav = directory.current;
-              if (nav?.parentElement) nav.parentElement.scrollTop = 0;
-              nav?.focus({ preventScroll: true });
+        {(!mobile || showList) && (
+          <SettingsDirectory
+            mobile={mobile}
+            directoryRef={directory}
+            onScroll={(event) => {
+              if (mobile) listScroll.current = event.currentTarget.scrollTop;
             }}
+            onNavClick={(event) => {
+              if (
+                !mobile &&
+                event.button === 0 &&
+                !event.ctrlKey &&
+                !event.metaKey &&
+                !event.altKey &&
+                !event.shiftKey
+              )
+                requestAnimationFrame(() => detail.current?.focus());
+            }}
+          />
+        )}
+        {!showList && (
+          <div
+            ref={detail}
+            tabIndex={-1}
+            className="settings-detail"
+            role="region"
+            aria-label="Settings detail"
           >
-            ↑ Settings sections
-          </Button>
-          {content}
-        </div>
+            {mobile && !nested && (
+              <Button
+                variant="ghost"
+                className="self-start mx-1"
+                aria-label="Back to Settings"
+                onClick={() => {
+                  if (state?.fromSettingsDirectory) void navigate(-1);
+                  else void navigate({ pathname: "/settings", search, hash }, { replace: true });
+                }}
+              >
+                <ChevronLeftIcon aria-hidden />
+                Settings
+              </Button>
+            )}
+            {content}
+          </div>
+        )}
       </div>
     </div>
   );

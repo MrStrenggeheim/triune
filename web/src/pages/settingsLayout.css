@@ -1,5 +1,4 @@
 .settings-layout {
-  container-type: inline-size;
   display: flex;
   flex: 1;
   min-width: 0;
@@ -23,22 +22,14 @@
   min-height: 0;
   min-width: 0;
 }
-.settings-detail .settings-directory-back {
-  display: none;
-}
-@container (max-width: 540px) {
+@media (width < 48rem) {
   .settings-panes {
-    display: block;
-    overflow-y: auto;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
   }
   .settings-directory {
-    overflow: visible;
     border-inline-end: 0;
-    border-bottom: 1px solid var(--border);
-  }
-  .settings-detail .settings-directory-back {
-    display: inline-flex;
-    align-self: start;
+    padding-bottom: calc(1rem + var(--omnigent-inset-bottom, 0px));
   }
 }
 .settings-layout .settings-page-title {

@@ -9,7 +9,7 @@ import type * as AvailableAgentsModule from "@/hooks/useAvailableAgents";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Link, MemoryRouter, useLocation } from "react-router-dom";
+import { Link, MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { Conversation } from "@/hooks/useConversations";
@@ -301,8 +301,19 @@ function conv(id: string, partial: Partial<Conversation> = {}): Conversation {
 
 /** Exposes the router location so navigation assertions read the real URL. */
 function LocationProbe() {
-  const { pathname, search } = useLocation();
-  return <span data-testid="location">{pathname + search}</span>;
+  const { pathname, search, hash } = useLocation();
+  const navigate = useNavigate();
+  return (
+    <>
+      <span data-testid="location">{pathname + search + hash}</span>
+      <button type="button" onClick={() => navigate(-1)}>
+        Browser Back
+      </button>
+      <button type="button" onClick={() => navigate(1)}>
+        Browser Forward
+      </button>
+    </>
+  );
 }
 
 function renderPage(path = "/settings") {
@@ -512,96 +523,55 @@ function installUpdateBridge(config: UpdateConfig = DEFAULT_UPDATE_CONFIG) {
 }
 
 describe("SettingsPage", () => {
-  it.each(["accounts", "skills", "plugins", "connectors", "harnesses/claude-native"])(
-    "reveals %s on direct entry when the Settings panes stack",
-    (section) => {
-      render(<style>{".settings-panes { overflow-y: auto }"}</style>);
-      const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+  it("restores the mobile directory and its scroll position on Back and Forward", async () => {
+    mocks.isMobile = true;
+    const user = userEvent.setup();
+    renderPage("/settings?host=one%2Ftwo#here");
+    const directory = () => screen.getByRole("navigation", { name: "Settings sections" });
+    expect(screen.queryByRole("region", { name: "Settings detail" })).toBeNull();
+    expect(directory().querySelector("[aria-current]")).toBeNull();
+    directory().scrollTop = 320;
+    fireEvent.scroll(directory());
+    await user.click(screen.getByTestId("settings-nav-skills"));
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/settings/skills?host=one%2Ftwo#here",
+    );
+    expect(screen.queryByRole("navigation", { name: "Settings sections" })).toBeNull();
+    expect(screen.getByRole("region", { name: "Settings detail" })).toHaveFocus();
+    await user.click(screen.getByText("Browser Back"));
+    expect(directory().scrollTop).toBe(320);
+    await user.click(screen.getByText("Browser Forward"));
+    await user.click(screen.getByRole("button", { name: "Back to Settings" }));
+    expect(directory()).toHaveFocus();
+    expect(directory().scrollTop).toBe(320);
+    await user.click(screen.getByText("Browser Forward"));
+    expect(screen.getByTestId("catalog-skills")).toBeVisible();
+  });
+
+  it.each(["accounts", "skills", "plugins", "connectors"])(
+    "opens mobile %s directly and returns to Settings without losing the query",
+    async (section) => {
+      mocks.isMobile = true;
       renderPage(`/settings/${section}?host=first`);
-      const detail = screen.getByRole("region", { name: "Settings detail" });
-      expect(scroll.mock.contexts).toContain(detail);
-      expect(scroll).toHaveBeenCalledWith({ block: "start" });
-      expect(detail.style.minHeight).toBe("100%");
-      expect(detail).not.toHaveFocus();
+      expect(screen.queryByRole("navigation", { name: "Settings sections" })).toBeNull();
+      expect(screen.getByRole("heading", { level: 1 })).toBeVisible();
+      await userEvent.setup().click(screen.getByRole("button", { name: "Back to Settings" }));
+      expect(screen.getByTestId("location").textContent).toBe("/settings?host=first");
     },
   );
 
-  it.each(["accounts", "harnesses/claude-native", "connectors", "skills", "plugins"])(
-    "aligns %s after cold layout changes and releases the pane on Back",
-    (section) => {
-      render(<style>{".settings-panes { overflow-y: auto }"}</style>);
-      const observed = new Map<Element, () => void>();
-      class LayoutObserver {
-        private callback: ResizeObserverCallback;
-        constructor(callback: ResizeObserverCallback) {
-          this.callback = callback;
-        }
-        observe(element: Element) {
-          observed.set(element, () => this.callback([], this));
-        }
-        unobserve(element: Element) {
-          observed.delete(element);
-        }
-        disconnect() {
-          observed.clear();
-        }
-      }
-      vi.stubGlobal("ResizeObserver", LayoutObserver);
-      renderPage(`/settings/${section}?host=first`);
-      const detail = screen.getByRole("region", { name: "Settings detail" });
-      const panes = detail.parentElement!;
-      const nav = screen.getByRole("navigation", { name: "Settings sections" });
-      expect(observed.has(detail)).toBe(true);
-      expect(observed.has(panes)).toBe(true);
-      vi.spyOn(panes, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 36, 390, 808));
-      vi.spyOn(detail, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 627, 390, 808));
-      observed.get(nav)!();
-      expect(panes.scrollTop).toBe(591);
-      fireEvent.click(screen.getByRole("button", { name: /Settings sections/ }));
-      expect(observed.has(nav)).toBe(false);
-      expect(panes.scrollTop).toBe(0);
-      expect(nav).toHaveFocus();
-    },
-  );
-
-  it("keeps the harness gallery and host changes from scrolling the stacked panes", async () => {
-    render(<style>{".settings-panes { overflow-y: auto }"}</style>);
-    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
-    const gallery = renderPage("/settings/harnesses?host=first");
-    const detail = () => screen.getByRole("region", { name: "Settings detail" });
-    expect(scroll.mock.contexts).not.toContain(detail());
-    gallery.unmount();
-
+  it("leaves nested mobile harness navigation and scrolling to the harness page", async () => {
+    mocks.isMobile = true;
     renderPage("/settings/harnesses/claude-native?host=first");
-    expect(scroll.mock.contexts).toContain(detail());
-    scroll.mockClear();
+    expect(screen.queryByRole("button", { name: "Back to Settings" })).toBeNull();
+    const detail = screen.getByRole("region", { name: "Settings detail" });
+    const pane = detail.firstElementChild!;
+    pane.scrollTop = 250;
     await userEvent.setup().click(screen.getByRole("link", { name: "Change machine" }));
     expect(screen.getByTestId("location")).toHaveTextContent(
       "/settings/harnesses/claude-native?host=second",
     );
-    expect(scroll.mock.contexts).not.toContain(detail());
-  });
-
-  it("keeps the stacked pane position on host changes and preserves keyboard navigation", async () => {
-    render(<style>{".settings-panes { overflow-y: auto }"}</style>);
-    const user = userEvent.setup();
-    renderPage("/settings/skills?host=first");
-    const detail = screen.getByRole("region", { name: "Settings detail" });
-    const panes = detail.parentElement!;
-    panes.scrollTop = 850;
-    const disconnect = vi.spyOn(ResizeObserver.prototype, "disconnect");
-    const scroll = vi.spyOn(detail, "scrollIntoView");
-    await user.click(screen.getByTestId("catalog-skills"));
-    expect(screen.getByTestId("location")).toHaveTextContent("/settings/skills?host=second");
-    expect(scroll).not.toHaveBeenCalled();
-    expect(disconnect).toHaveBeenCalled();
-    expect(panes.scrollTop).toBe(850);
-    await user.click(screen.getByRole("button", { name: /Settings sections/ }));
-    expect(screen.getByRole("navigation", { name: "Settings sections" })).toHaveFocus();
-    screen.getByRole("link", { name: "Plugins" }).focus();
-    await user.keyboard("{Enter}");
-    await waitFor(() => expect(detail).toHaveFocus());
-    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(detail.firstElementChild?.scrollTop).toBe(250);
   });
 
   it("leaves side-by-side Settings panes in place on direct entry", () => {
@@ -659,7 +629,7 @@ describe("SettingsPage", () => {
     };
     const loadReport = vi.mocked(fetchUsageReport).mockReset();
     loadReport.mockRejectedValueOnce(new Error("Fixture fetch failed")).mockResolvedValue(report);
-    renderPage("/settings/appearance");
+    renderPage(mobile ? "/settings" : "/settings/appearance");
     const directory = screen.getByRole("navigation", { name: "Settings sections" });
     expect(loadReport).not.toHaveBeenCalled();
     fireEvent.click(within(directory).getByRole("link", { name: "Usage" }));
@@ -727,25 +697,6 @@ describe("SettingsPage", () => {
     expect(getCompletionMode()).toBe("off");
     expect(preview).toBeEnabled();
   });
-
-  // TRIUNE-FULL-AUDIT-8a541c7c680946
-  it.skip.each(["general", "members", "policies"])(
-    "keeps the mobile section chooser outside scrolling %s content",
-    async (section) => {
-      mocks.isMobile = true;
-      renderPage(`/settings/${section}`);
-      const directory = screen.getByRole("navigation", { name: "Settings sections" });
-      const link = within(directory).getByRole("link", { name: "Appearance" });
-      fireEvent.click(link);
-      expect(
-        await screen.findByRole("heading", { name: "Appearance", level: 1 }),
-      ).toBeInTheDocument();
-      expect(link).toHaveAttribute("aria-current", "page");
-      await waitFor(() =>
-        expect(screen.getByRole("region", { name: "Settings detail" })).toHaveFocus(),
-      );
-    },
-  );
 
   describe("Server access", () => {
     beforeEach(() => {

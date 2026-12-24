@@ -91,6 +91,7 @@ import { authenticatedFetch } from "@/lib/identity";
 import { ApiError, apiErrorFromResponse, interrupt } from "@/lib/sessionsApi";
 import { Sidebar, isMobileViewport } from "@/shell/Sidebar";
 import { useSettingsRoute } from "@/shell/settingsNav";
+import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
 import { NewChatLandingScreen } from "@/shell/NewChatDialog";
 import { ContextSearchProvider } from "@/shell/ContextSearchContext";
 import { CommandPalette } from "@/shell/CommandPalette";
@@ -392,6 +393,7 @@ function WorkbenchShellBody({
   const serverInfo = useServerInfo();
   const canvasEnabled = isFeatureEnabled(serverInfo, "canvas");
   const dockContainer = useRef<HTMLDivElement>(null);
+  const mobileViewport = useIsMobileViewport();
   const [sidebarOpen, setSidebarOpen] = useState(() => !isMobileViewport());
   const [sidebarDragProgress, setSidebarDragProgress] = useState<number | null>(null);
   const handleSidebarDrag = useCallback<Parameters<typeof onNativeSidebarDrag>[0]>(
@@ -2448,7 +2450,11 @@ function WorkbenchShellBody({
                       setPaletteOpen(true);
                     }}
                     onBackFromSettings={
-                      inSettings && (!sidebarOpen || search.open) ? closeSettings : undefined
+                      inSettings &&
+                      (!sidebarOpen || search.open) &&
+                      (!mobileViewport || /\/settings\/?$/.test(location.pathname))
+                        ? closeSettings
+                        : undefined
                     }
                     openActions={newViewActions}
                     onOpenMenuChange={(open) => setHeaderSource(open ? focusedView : undefined)}

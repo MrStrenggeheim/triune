@@ -1512,7 +1512,7 @@ function SidebarImpl({
 
           <SidebarSettingsFooter
             inSettings={inSettings}
-            to={settingsPath}
+            to={mobileViewport ? "/settings" : settingsPath}
             onClick={onNavClick}
             onBack={onBackFromSettings}
           />

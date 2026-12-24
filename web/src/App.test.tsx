@@ -3,6 +3,9 @@ import { Outlet, MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FALLBACK_SERVER_INFO } from "@/lib/capabilities";
 import { CapabilitiesProvider } from "@/lib/CapabilitiesContext";
+import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
+
+vi.mock("@/hooks/useIsMobileViewport", () => ({ useIsMobileViewport: vi.fn(() => false) }));
 
 vi.mock("@/lib/analytics", () => ({
   useOmnigentPageView: vi.fn(),
@@ -259,15 +262,25 @@ describe("Settings routes", () => {
     expect(location).toHaveAttribute("data-navigation-type", "REPLACE");
   });
 
-  // TRIUNE-FULL-AUDIT-6e4698cf149fc9
-  it.skip("redirects bare settings to the canonical General section", async () => {
+  it("keeps the mobile directory URL intact", async () => {
+    vi.mocked(useIsMobileViewport).mockReturnValue(true);
+    try {
+      renderRoute("/settings?host=one#list");
+      expect((await screen.findByTestId("settings-location")).textContent).toBe(
+        "/settings?host=one#list",
+      );
+    } finally {
+      vi.mocked(useIsMobileViewport).mockReturnValue(false);
+    }
+  });
+
+  it("redirects bare desktop settings to the canonical General section", async () => {
     renderRoute("/settings");
 
     expect(await screen.findByTestId("settings-location")).toHaveTextContent("/settings/general");
   });
 
-  // TRIUNE-FULL-AUDIT-2994f1bb630848
-  it.skip("preserves an explicit settings section", async () => {
+  it("preserves an explicit settings section", async () => {
     renderRoute("/settings/appearance");
 
     expect(await screen.findByTestId("settings-location")).toHaveTextContent(

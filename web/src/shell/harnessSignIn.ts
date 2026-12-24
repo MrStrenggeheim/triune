@@ -11,11 +11,26 @@ export interface SignInPrompt {
 export function signInLines(term: Terminal): string[] {
   const buffer = term.buffer.active;
   const lines: string[] = [];
-  const start = Math.max(0, buffer.baseY + buffer.cursorY - 64);
+  const start = Math.max(0, buffer.baseY + buffer.cursorY - 256);
+  let previous = "";
   for (let row = start; row <= buffer.baseY + buffer.cursorY; row++) {
     const text = buffer.getLine(row)?.translateToString(true) ?? "";
-    if (row > start && continuesRowAbove(term, row)) lines[lines.length - 1] += text;
-    else lines.push(text);
+    // Some CLIs hard-wrap an indented URL inside the pane margins.
+    // Only rejoin aligned URL fragments after a full line, never prompt prose.
+    const indent = previous.length - previous.trimStart().length;
+    const wrappedUrl =
+      previous.length >= term.cols - Math.max(indent, 2) &&
+      text.length - text.trimStart().length === indent &&
+      /^[A-Za-z0-9._~%&=:+/?-]+$/.test(text.trimStart()) &&
+      lines.at(-1)?.trimStart().startsWith("https://");
+    const continues = row > start && continuesRowAbove(term, row);
+    // A URL ending exactly at the right edge can be followed by a hard
+    // newline and the CLI's input prompt. Keep that prompt separate.
+    const prose = !buffer.getLine(row)?.isWrapped && /\s/.test(text.trim());
+    if (wrappedUrl || (continues && !prose)) {
+      lines[lines.length - 1] += wrappedUrl ? text.trimStart() : text;
+    } else lines.push(text);
+    previous = text;
   }
   // The cursor may still be in the middle of a URL split across frames.
   lines.pop();

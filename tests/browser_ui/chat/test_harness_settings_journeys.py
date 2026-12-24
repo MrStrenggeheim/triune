@@ -260,7 +260,7 @@ def test_managed_harness_install(
     setup = _open_setup(page, item, touch)
     expect(setup).to_contain_text("Selected machine")
     expect(setup.locator("code")).to_have_text("~/.local/bin")
-    sign_in = setup.get_by_role("button", name=f"Sign in to {item.label}")
+    sign_in = setup.get_by_role("button", name=f"Sign in to {item.label}", exact=True)
     expect(sign_in).to_have_count(0)
     confirm = setup.get_by_role("button", name="Install", exact=True)
     expect(confirm).to_be_enabled()

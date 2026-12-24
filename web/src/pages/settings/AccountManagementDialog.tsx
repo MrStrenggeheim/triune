@@ -6,6 +6,7 @@ import { canAddProfile } from "./HarnessAccountsSettings";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -343,6 +344,7 @@ export function AccountManagementDialog({
     else close();
   }
 
+  const signingIn = dialog.kind === "sign-in" || dialog.kind === "machine-login";
   const title =
     dialog.kind === "prefer"
       ? "Set preferred account"
@@ -382,8 +384,8 @@ export function AccountManagementDialog({
       <DialogContent
         role={dialog?.kind === "remove" || dialog?.kind === "unlink" ? "alertdialog" : "dialog"}
         className={
-          dialog?.kind === "sign-in" || dialog?.kind === "machine-login"
-            ? "max-h-[85dvh] overflow-y-auto sm:max-w-3xl"
+          signingIn
+            ? "max-h-[85dvh] auto-rows-max overflow-y-auto overscroll-contain scroll-pb-24 wrap-anywhere sm:max-w-3xl"
             : "max-h-[85dvh] overflow-y-auto"
         }
         showCloseButton={!pending}
@@ -409,7 +411,7 @@ export function AccountManagementDialog({
                       ? `Save this profile on ${host.name} as a named account.`
                       : dialog?.kind === "rename"
                         ? "Change the account name across all linked machines."
-                        : dialog?.kind === "sign-in" || dialog?.kind === "machine-login"
+                        : signingIn
                           ? `Sign in on ${host.name} only.`
                           : `Choose a profile on ${host.name}.`}
           </DialogDescription>
@@ -578,21 +580,13 @@ export function AccountManagementDialog({
             </DialogFooter>
           </>
         )}
-        {(dialog?.kind === "sign-in" || dialog?.kind === "machine-login") &&
+        {signingIn &&
           (!online ? (
             <p role="alert">Machine offline.</p>
           ) : interrupted ? (
-            <>
-              <p role="alert" className="text-sm text-destructive">
-                Sign-in was interrupted.
-              </p>
-              <DialogFooter>
-                <Button variant="ghost" onClick={() => close()}>
-                  Close sign-in
-                </Button>
-                <Button onClick={() => setInterrupted(false)}>Retry</Button>
-              </DialogFooter>
-            </>
+            <p role="alert" className="text-sm text-destructive">
+              Sign-in was interrupted.
+            </p>
           ) : dialog.kind === "machine-login" ? (
             dialog.firstLogin ? (
               <MachineLogin host={host} harness={harness} slug={slug} onExit={finishMachineLogin} />
@@ -622,6 +616,16 @@ export function AccountManagementDialog({
               }}
             />
           ))}
+        {signingIn && (
+          <DialogFooter className="sticky bottom-0 z-10 flex-row justify-end bg-popover">
+            <DialogClose asChild>
+              <Button type="button" variant="outline" disabled={pending}>
+                Cancel
+              </Button>
+            </DialogClose>
+            {online && interrupted && <Button onClick={() => setInterrupted(false)}>Retry</Button>}
+          </DialogFooter>
+        )}
       </DialogContent>
     </Dialog>
   );

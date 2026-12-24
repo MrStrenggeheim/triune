@@ -1,10 +1,13 @@
-import { lazy, Suspense, useCallback, useRef, useState } from "react";
+// Modified for Triune.
+import { lazy, Suspense, useCallback, useLayoutEffect, useRef, useState } from "react";
+import type { Terminal } from "@xterm/xterm";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import type { SignInScreenListener } from "@/components/blocks/TerminalSession";
 import { OperationStatus } from "@/components/ui/loading";
 import { Button } from "@/components/ui/button";
 import { showToast } from "@/components/ui/toast";
 import { copyText } from "@/lib/clipboard";
+import { GuidedSignIn } from "./GuidedSignIn";
 import { signInAdapter, signInLines, type SignInPrompt } from "./harnessSignIn";
 
 const TerminalView = lazy(() =>
@@ -29,54 +32,90 @@ function LoginAttempt({ hostId, slug, accountId, onExit, onComplete }: HarnessLo
   const [prompt, setPrompt] = useState<SignInPrompt | null>(null);
   const closed = useRef(false);
   const adapter = signInAdapter(slug);
+  const [showTerminal, setShowTerminal] = useState(!adapter);
+  const pane = useRef<Terminal | null>(null);
+  const submitted = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+      pane.current = null;
+      submitted.current = null;
+    };
+  }, []);
   const onScreen = useCallback<SignInScreenListener>(
     (terminal) => {
-      if (!closed.current && adapter) setPrompt(adapter(signInLines(terminal)));
+      if (closed.current || !adapter) return;
+      const next = adapter(signInLines(terminal));
+      pane.current = next && slug === "claude" && next.href !== submitted.current ? terminal : null;
+      setPrompt(next);
     },
-    [adapter],
+    [adapter, slug],
   );
 
   return (
     <>
-      {prompt && (
-        <div className="flex flex-wrap items-center gap-2">
-          <Button asChild variant="outline" size="sm">
-            <a href={prompt.href} target="_blank" rel="noopener noreferrer">
-              Open {new URL(prompt.href).hostname}
-            </a>
-          </Button>
-          {prompt.code && (
-            <code className="select-all font-mono text-sm text-foreground">{prompt.code}</code>
-          )}
-        </div>
-      )}
-      <p className="text-sm text-muted-foreground">
-        {slug === "claude"
-          ? "Open the sign-in link, then paste the code from your browser into the terminal."
-          : slug === "codex"
-            ? "Open the sign-in link and enter the one-time code in your browser."
-            : "Follow the prompts below to sign in. Open any sign-in link in your browser."}
-      </p>
-      <div className="flex h-[min(26rem,50dvh)] min-h-0 overflow-hidden rounded-lg border border-border">
-        <Suspense fallback={<OperationStatus>Opening sign-in…</OperationStatus>}>
-          <TerminalView
-            signIn={{ hostId, harness: slug, accountId, onScreen: adapter && onScreen }}
-            sessionId=""
-            terminalId={accountId ? `${slug}-sign-in-${accountId}` : `${slug}-sign-in`}
-            onStateChange={(state) => {
-              // tmux can report "terminal gone" after the login process exits.
-              if (state?.kind === "closed" && !closed.current) {
-                closed.current = true;
-                setPrompt(null);
-                onComplete?.();
-                onExit(
-                  (state.code === 1000 && state.reason !== "Sign-in timed out") ||
-                    (state.code === 4404 && state.reason === "terminal session ended"),
-                );
-              }
+      {adapter ? (
+        <>
+          <GuidedSignIn
+            key={prompt?.href}
+            slug={slug}
+            prompt={prompt}
+            onSubmit={(code) => {
+              const terminal = pane.current;
+              if (closed.current || !terminal || !prompt) return false;
+              // Recheck the live prompt before sending to this attempt's xterm.
+              if (adapter(signInLines(terminal))?.href !== prompt.href) return false;
+              pane.current = null;
+              submitted.current = prompt.href;
+              terminal.input(code + "\r", true);
+              return true;
             }}
           />
-        </Suspense>
+          <Button
+            type="button"
+            className="self-start"
+            variant="ghost"
+            aria-expanded={showTerminal}
+            onClick={() => setShowTerminal(!showTerminal)}
+          >
+            {showTerminal ? "Hide terminal" : "Show terminal"}
+          </Button>
+        </>
+      ) : (
+        <p className="text-sm text-muted-foreground">Follow the prompts below to sign in.</p>
+      )}
+      {/* Keep xterm measurable and attached while the guide owns keyboard focus. */}
+      <div
+        aria-hidden={!showTerminal}
+        className={showTerminal ? undefined : "invisible h-0 overflow-hidden"}
+      >
+        <div className="flex h-[min(26rem,50dvh)] min-h-0 overflow-hidden rounded-lg border border-border">
+          <Suspense fallback={<OperationStatus>Opening sign-in…</OperationStatus>}>
+            <TerminalView
+              signIn={{ hostId, harness: slug, accountId, onScreen: adapter && onScreen }}
+              active={showTerminal}
+              sessionId=""
+              terminalId={accountId ? `${slug}-sign-in-${accountId}` : `${slug}-sign-in`}
+              onStateChange={(state) => {
+                if (!closed.current && state?.kind !== "connected") {
+                  pane.current = null;
+                  submitted.current = null;
+                  setPrompt(null);
+                }
+                // tmux can report "terminal gone" after the login process exits.
+                if (state?.kind === "closed" && !closed.current) {
+                  closed.current = true;
+                  onComplete?.();
+                  onExit(
+                    (state.code === 1000 && state.reason !== "Sign-in timed out") ||
+                      (state.code === 4404 && state.reason === "terminal session ended"),
+                  );
+                }
+              }}
+            />
+          </Suspense>
+        </div>
       </div>
     </>
   );

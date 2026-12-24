@@ -2,6 +2,7 @@
 import { ContentSkeleton } from "@/components/ui/loading";
 import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
+import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
 import { ChatPageRoute } from "@/pages/ChatPage";
 import { ConversationNavigationProvider } from "@/workbench/ConversationNavigation";
 import { NewChatLandingScreen } from "@/shell/NewChatDialog";
@@ -11,7 +12,7 @@ import { PageLoading } from "@/components/PageLoading";
 import { ChunkLoadErrorBoundary } from "@/components/ChunkLoadErrorBoundary";
 import { isFeatureEnabled, type FeatureKey } from "@/lib/capabilities";
 import { useServerInfo } from "@/lib/CapabilitiesContext";
-import { useLocation } from "@/lib/routing";
+import { useLocation, useParams } from "@/lib/routing";
 import { AppShell } from "@/shell/AppShell";
 import { ExtensionPageRoute } from "@/extensions/ExtensionPageRoute";
 
@@ -70,6 +71,20 @@ const TasksPage = withPageView(
 const SettingsPage = lazy(() =>
   import("@/pages/SettingsPage").then((m) => ({ default: m.SettingsPage })),
 );
+
+function SettingsRoute({ prefix }: { prefix: string }) {
+  const { section } = useParams();
+  const mobile = useIsMobileViewport();
+  const { search, hash } = useLocation();
+  if (!section && !mobile) {
+    return <Navigate to={{ pathname: `${prefix}/settings/general`, search, hash }} replace />;
+  }
+  return (
+    <Suspense fallback={<ContentSkeleton label="Loading settings…" rows={6} />}>
+      <SettingsPage />
+    </Suspense>
+  );
+}
 
 function LegacyUsageRedirect({ pathname }: { pathname: string }) {
   const { search, hash } = useLocation();
@@ -205,22 +220,9 @@ function AppRoutes({ basename }: AppProps) {
             path={`${prefix}/usage`}
             element={<LegacyUsageRedirect pathname={`${prefix}/settings/usage`} />}
           />
-          {/* Settings renders into the chat outlet so the conversations
-              sidebar stays put — entering settings only swaps the card's
-              content (the section nav) and the main area. The active section
-              is carried in the URL (/settings/<section>); bare /settings
-              redirects to the canonical General section. */}
           <Route
-            path={`${prefix}/settings`}
-            element={<Navigate to={`${prefix}/settings/general`} replace />}
-          />
-          <Route
-            path={`${prefix}/settings/:section/:subSection?`}
-            element={
-              <Suspense fallback={<ContentSkeleton label="Loading settings…" rows={6} />}>
-                <SettingsPage />
-              </Suspense>
-            }
+            path={`${prefix}/settings/:section?/:subSection?`}
+            element={<SettingsRoute prefix={prefix} />}
           />
           <Route path={`${prefix}/extensions/:extensionId/*`} element={<ExtensionPageRoute />} />
           {/* Members / Policies are now settings sub-categories

@@ -50,6 +50,21 @@ local; automatic client sync and shared/machine scope controls remain deferred.
 - `configuration-onboarding`: offer save/import once per interactive login
   context; declining is remembered and headless startup never prompts.
 
+## Settings navigation
+
+Start with an unsent chat draft and open **Settings** from the sidebar.
+Check the [Settings navigation decision](../.holz/records/external-settings-back.json) at both widths.
+
+| Entry | Expected result |
+| --- | --- |
+| Phone, `/settings` | Only the section list appears. Scroll down and choose a section. |
+| Phone, section | One header and the selected page replace the list. Use **Back to Settings** to return to the same list position. |
+| Phone, direct link | Open `/settings/accounts?host=one` with a synthetic host. Check that [Accounts](./harness-accounts.md) opens directly, retains the query and offers **Back to Settings**. |
+| Phone, browser history | From the list open **Appearance**. Browser Back restores the list and Forward reopens Appearance. |
+| Desktop | The directory stays beside **General** on entry and beside **Appearance** after selection. |
+
+Leave Settings using the [workspace Back control](./unified-workspace.md) and check that the draft survives.
+
 ## Server access
 
 On desktop or mobile, open **Settings → General → Server access** as an administrator.

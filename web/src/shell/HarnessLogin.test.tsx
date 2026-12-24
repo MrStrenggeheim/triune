@@ -1,6 +1,9 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { Terminal } from "@xterm/xterm";
+import userEvent from "@testing-library/user-event";
+import { copyText } from "@/lib/clipboard";
+import { showToast } from "@/components/ui/toast";
 import { afterEach, expect, it, vi } from "vitest";
 import type { ComponentProps } from "react";
 import type { TerminalView } from "@/components/blocks/TerminalView";
@@ -8,6 +11,8 @@ import { HarnessLogin } from "./HarnessLogin";
 import { signInAdapter, signInLines } from "./harnessSignIn";
 
 let view: ComponentProps<typeof TerminalView>;
+vi.mock("@/lib/clipboard", () => ({ copyText: vi.fn().mockResolvedValue(undefined) }));
+vi.mock("@/components/ui/toast", () => ({ showToast: vi.fn() }));
 vi.mock("@/components/blocks/TerminalView", () => ({
   TerminalView: (props: ComponentProps<typeof TerminalView>) => {
     view = props;
@@ -46,6 +51,19 @@ it("recognizes complete wrapped Claude prompts without echoing browser codes", a
   term.dispose();
 });
 
+it.each([
+  { outcome: "accepts", suffix: "" },
+  { outcome: "rejects", suffix: "&access_token=SYNTHETIC" },
+])("$outcome a long indented Claude URL split into hard rows", async ({ suffix }) => {
+  const term = new Terminal({ cols: 24, rows: 8 });
+  const parse = signInAdapter("claude")!;
+  const long = authorize + "&scope=" + "user%3Aprofile+".repeat(96) + "user%3Ainference";
+  const rows = (long + suffix).match(/.{1,20}/g)!;
+  await write(term, "  " + rows.join("\r\n  ") + "\r\nPaste code: ");
+  expect(parse(signInLines(term))).toEqual(suffix ? null : { href: long });
+  term.dispose();
+});
+
 it("rejects unexpected Claude fields, including encoded names and nested parameters", () => {
   const parse = signInAdapter("claude")!;
   for (const extra of [
@@ -64,6 +82,39 @@ it("rejects unexpected Claude fields, including encoded names and nested paramet
   expect(parse([authorize + "%26access_token%3DSYNTHETIC"])).toBeNull();
 });
 
+it("submits a single Claude browser code through the same PTY and waits for exit", async () => {
+  const user = userEvent.setup();
+  const onExit = vi.fn();
+  const { unmount } = render(<HarnessLogin hostId="host" slug="claude" onExit={onExit} />);
+  await screen.findByText("Manual terminal");
+  const term = new Terminal({ cols: 40 });
+  const input = vi.fn();
+  term.onData(input);
+  await write(term, authorize + "\r\nPaste code:");
+  act(() => view.signIn!.onScreen!(term));
+  const field = screen.getByLabelText("Code from Claude");
+  await user.click(field);
+  await user.paste("fake\nsecond");
+  expect(screen.getByRole("alert")).toBeVisible();
+  expect(input).not.toHaveBeenCalled();
+  await user.paste("fake-code#synthetic");
+  await user.click(screen.getByRole("button", { name: "Submit code" }));
+  expect(input).toHaveBeenCalledExactlyOnceWith("fake-code#synthetic\r");
+  expect(field).toHaveValue("");
+  // A repaint of the same prompt must not rearm the completed submission.
+  act(() => view.signIn!.onScreen!(term));
+  await user.click(field);
+  await user.paste("duplicate");
+  await user.click(screen.getByRole("button", { name: "Submit code" }));
+  expect(input).toHaveBeenCalledOnce();
+  expect(screen.getByRole("alert")).toBeVisible();
+  expect(onExit).not.toHaveBeenCalled();
+  unmount();
+  act(() => view.onStateChange!({ kind: "closed", code: 1000, reason: "" }));
+  expect(onExit).not.toHaveBeenCalled();
+  term.dispose();
+});
+
 it("removes the Claude link and keeps manual entry when a later prompt fails verification", async () => {
   render(<HarnessLogin hostId="host" slug="claude" onExit={vi.fn()} />);
   const terminal = await screen.findByText("Manual terminal");
@@ -75,6 +126,8 @@ it("removes the Claude link and keeps manual entry when a later prompt fails ver
   await write(term, valid + "&access_token=SYNTHETIC\r\n");
   act(() => view.signIn!.onScreen!(term));
   expect(screen.queryByRole("link")).toBeNull();
+  expect(screen.queryByLabelText("Code from Claude")).toBeNull();
+  await userEvent.setup().click(screen.getByRole("button", { name: "Show terminal" }));
   expect(terminal).toBeVisible();
   term.dispose();
 });
@@ -115,7 +168,19 @@ it("keeps the host terminal mounted and clears prompts on profile change and clo
   expect(screen.getByRole("link")).toHaveAttribute("href", device);
   expect(screen.getByRole("link")).toHaveAttribute("rel", "noopener noreferrer");
   expect(screen.getByText("FAKE-CODE")).toBeVisible();
-  expect(screen.getByText("Manual terminal")).toBeVisible();
+  const user = userEvent.setup();
+  expect(view.active).toBe(false);
+  await user.click(screen.getByRole("button", { name: "Copy link" }));
+  expect(copyText).toHaveBeenLastCalledWith(device);
+  expect(screen.getByRole("button", { name: "Copy link" })).toHaveTextContent("Copied");
+  await user.click(screen.getByRole("button", { name: "Copy code" }));
+  expect(copyText).toHaveBeenLastCalledWith("FAKE-CODE");
+  expect(screen.getByRole("button", { name: "Copy code" })).toHaveTextContent("Copied");
+  expect(showToast).not.toHaveBeenCalled();
+  const terminal = screen.getByText("Manual terminal");
+  await user.click(screen.getByRole("button", { name: "Show terminal" }));
+  expect(view.active).toBe(true);
+  expect(screen.getByText("Manual terminal")).toBe(terminal);
   rerender(<HarnessLogin {...props} accountId="second" />);
   expect(screen.queryByRole("link")).toBeNull();
   expect(onComplete).not.toHaveBeenCalled();

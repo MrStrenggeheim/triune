@@ -37,6 +37,7 @@ import { ApiError } from "@/lib/sessionsApi";
 import { cn } from "@/lib/utils";
 import { HarnessCredentialForm } from "@/shell/HarnessCredentialForm";
 import { SetupCommandRow } from "@/shell/HarnessLogin";
+import { signInAdapter } from "@/shell/harnessSignIn";
 import { MachineLogin } from "@/shell/MachineLogin";
 
 export type HarnessFixMode = "setup" | "reconfigure" | "update" | "install";
@@ -131,6 +132,7 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
   // A true result for a binary-only probe confirms installation, not sign-in.
   const offerProviderSetup = props.mode !== "update" && (unverifiedAuth || (managedCli && !auth));
   const slug = harnessLoginOnHost(info, host, auth);
+  const guided = !!slug && !!signInAdapter(slug);
   const canCheck =
     isFeatureEnabled(info, "harness_install") && host.status === "online" && !host.sandbox_provider;
   const canStore = harnessAuthableOnHost(info, harness, host);
@@ -379,7 +381,9 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
         className="min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain wrap-anywhere"
         data-harness-login={phase === "login" || undefined}
       >
-        <div className="flex min-w-0 flex-col gap-4 px-6 pb-2">
+        <div
+          className={cn("flex min-w-0 flex-col px-6 pb-2", phase === "login" ? "gap-2" : "gap-4")}
+        >
           {phase === "check" ? (
             <DialogDescription>
               Check whether {harnessLabel} is ready on {hostName} before choosing a setup step.
@@ -456,7 +460,7 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
                   harness={harness}
                   label={harnessLabel}
                   host={host}
-                  command={loginCommand}
+                  command={guided && !error ? null : loginCommand}
                   onSignIn={slug ? signIn : undefined}
                   onPendingChange={onPendingChange}
                   disabled={checking || saving}
@@ -468,18 +472,20 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
               ) : (
                 <>
                   <DialogDescription>
-                    {auth?.detail && !/(omni|omnigent|triune) setup/i.test(auth.detail)
-                      ? auth.detail
-                      : loginCommand
-                        ? `Run this in a terminal on ${hostName} and follow the sign-in prompts.`
-                        : `Open ${harnessLabel} on ${hostName} and configure its provider credentials.`}
+                    {guided
+                      ? `Continue in your browser to sign in on ${hostName}.`
+                      : auth?.detail && !/(omni|omnigent|triune) setup/i.test(auth.detail)
+                        ? auth.detail
+                        : loginCommand
+                          ? `Run this in a terminal on ${hostName} and follow the sign-in prompts.`
+                          : `Open ${harnessLabel} on ${hostName} and configure its provider credentials.`}
                   </DialogDescription>
                   {slug && (
                     <Button className="self-start" disabled={checking} onClick={signIn}>
                       Sign in to {harnessLabel}
                     </Button>
                   )}
-                  {loginCommand && (!managedCli || !slug || error) && (
+                  {loginCommand && ((!guided && !managedCli) || !slug || error) && (
                     <SetupCommandRow command={loginCommand} label="Copy login command" />
                   )}
                 </>
@@ -506,17 +512,23 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
           )}
         </div>
 
-        <DialogFooter className="mx-0 -mb-0 mt-4 rounded-none border-t border-border px-6 py-4">
+        <DialogFooter
+          className={cn(
+            "mx-0 -mb-0 rounded-none border-t border-border px-6",
+            phase === "login" ? "sticky bottom-0 z-10 bg-popover py-2" : "mt-4 py-4",
+          )}
+        >
           {phase === "login" || phase === "isaac" ? (
             <Button
               variant="outline"
               disabled={checking}
               onClick={() => {
+                runId.current += 1;
                 setError("");
                 setPhase("setup");
               }}
             >
-              {onBack ? "Sign-in options" : "Back"}
+              Cancel
             </Button>
           ) : (
             <Button

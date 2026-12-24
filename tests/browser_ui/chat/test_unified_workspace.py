@@ -815,9 +815,16 @@ def test_settings_back_preserves_focused_view_and_draft(
     if touch:
         page.get_by_role("button", name="Open navigation", exact=True).tap()
         page.get_by_role("link", name="Settings", exact=True).tap()
+        directory = page.get_by_role("navigation", name="Settings sections")
+        expect(directory).to_be_visible()
+        directory.get_by_role("link", name="Appearance", exact=True).tap()
+        expect(page.get_by_role("heading", name="Appearance", level=1)).to_be_visible()
+        expect(page.get_by_role("button", name="Back", exact=True)).to_have_count(0)
+        page.get_by_role("button", name="Back to Settings", exact=True).tap()
+        expect(directory).to_be_visible()
     else:
         page.get_by_role("link", name="Settings", exact=True).click()
-    expect(page.get_by_role("heading", name="General", level=1, exact=True)).to_be_visible()
+        expect(page.get_by_role("heading", name="General", level=1, exact=True)).to_be_visible()
     back = page.get_by_role("button", name="Back", exact=True)
     expect(back).to_be_visible()
     expect(page.get_by_role("link", name="Settings", exact=True)).to_have_count(0)
@@ -851,8 +858,9 @@ def test_settings_back_preserves_focused_view_and_draft(
     # A fresh document at Settings can still reveal the saved Workbench.
     page.goto(f"{chat.base_url}/settings/appearance?view=workbench")
     expect(page.get_by_role("heading", name="Appearance", exact=True)).to_be_visible()
-    expect(back).to_be_visible()
     if touch:
+        page.get_by_role("button", name="Back to Settings", exact=True).tap()
+        expect(page).to_have_url(f"{chat.base_url}/settings?view=workbench")
         back.tap()
     else:
         back.click()

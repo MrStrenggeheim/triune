@@ -348,14 +348,24 @@ def test_settings_manage_profiles_on_the_selected_personal_host(
     sign_in = page.get_by_role("dialog", name=sign_in_name, exact=True)
     terminal = sign_in.get_by_test_id("terminal-view")
     expect(terminal).to_have_attribute("data-state", "connected")
+    expect(terminal).to_be_hidden()
+    cancel = sign_in.get_by_role("button", name="Cancel", exact=True)
+    expect(cancel).to_be_in_viewport()
     guidance = sign_in.get_by_role("link")
     if slug == "codex":
         expect(guidance).to_have_attribute("href", device_url)
         expect(sign_in.locator("code")).to_have_text("FAKE-CODE")
         expect(guidance).to_be_in_viewport()
-        assert box(guidance)["y"] < box(terminal)["y"]
         _capture(page, output_path, "guided-sign-in")
-    _activate(sign_in.get_by_role("button", name="Close", exact=True), touch)
+    _activate(sign_in.get_by_role("button", name="Show terminal", exact=True), touch)
+    expect(terminal).to_be_visible()
+    if slug == "codex":
+        assert box(guidance)["y"] < box(terminal)["y"]
+    _activate(sign_in.get_by_role("button", name="Hide terminal", exact=True), touch)
+    expect(terminal).to_be_hidden()
+    expect(terminal).to_have_attribute("data-state", "connected")
+    assert len(login_queries) == 1
+    _activate(cancel, touch)
     expect(sign_in).to_have_count(0)
     assert created == [{"name": RESEARCH["name"]}]
     assert changes == [
@@ -441,7 +451,7 @@ def test_settings_manage_profiles_on_the_selected_personal_host(
     _activate(lab_chip, touch)
     expect(terminal).to_have_attribute("data-state", "connected")
     assert [query["account_id"] for query in lab_logins] == [[REMOTE["id"]]]
-    _activate(sign_in.get_by_role("button", name="Close", exact=True), touch)
+    _activate(cancel, touch)
     expect(sign_in).to_be_hidden()
     _account_action(page, "Research", "Check sign-in on Lab machine", touch)
     expect(research.get_by_label("Lab machine · Signed in", exact=True)).to_be_visible()

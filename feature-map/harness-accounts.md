@@ -35,11 +35,11 @@ See the [owner-approved interaction](../.holz/records/harness-account-selection.
 - Use the same menu to rename the account, unlink a machine or remove an unlinked local profile.
 - With multiple linked machines, check the target in **Check sign-in on …**, **Sign in again on …** and **Unlink from …**.
 - Start the first machine sign-in from **Accounts**, **New Chat → Set up** or **Settings → Harnesses → Set up** (including **+ Add**).
-- Enter **Account name (optional)** or leave it empty to use the suggestion, then choose **Continue** to open the terminal.
+- Enter **Account name (optional)** or leave it empty to use the suggestion, then choose **Continue** for [guided sign-in](#guided-sign-in).
 - Wait for readiness verification before checking the saved name in Accounts.
 - Without a saved name, look for **Claude Personal** or **Codex Personal** and use **Rename** to change it.
 - Open the single **Add account** action and choose a harness, then a machine if several are eligible.
-- Accept the suggested name or enter another name, then choose an existing local profile or sign in through the new profile’s terminal.
+- Accept the suggested name or enter another name, then choose an existing local profile or sign in to a new one.
 - On an unconnected machine’s chip, choose **Link** and explicitly select a local profile or sign in there.
 - Check that the original machine keeps its credentials and that matching names never link accounts automatically.
 - Star the identity to use it for new chats across machines, or clear its star to return to the machine login.
@@ -57,6 +57,23 @@ Both actions return to the models and restore focus to **Account**.
 
 An eligible chat is unarchived, with a ready workspace and no active turn, startup, background work, pending terminal operation, queued input, approval, or question.
 
+## Guided sign-in
+
+Check the machine and account before you start.
+On a phone or desktop, choose **Open** followed by the provider hostname, or use **Copy link** to open the link in your browser.
+Keep the [sign-in dialog](../.holz/records/guided-harness-sign-in.json) open while you switch apps.
+
+| Harness | Where to enter the code |
+| --- | --- |
+| Codex | Choose **Copy code** in Triune. Sign in to ChatGPT and enter the one-time code in the browser. |
+| Claude | Sign in to Claude in the browser. Copy the returned code into **Code from Claude** in Triune and choose **Submit code**. |
+
+Wait for Triune to verify the sign-in.
+If the link never appears, choose **Show terminal** to inspect the same attempt.
+In **Accounts**, choose **Cancel** to dismiss sign-in or **Retry** after an interruption.
+In **Settings → Harnesses** or **New Chat** setup, choose **Cancel** to stop the attempt and retry from setup.
+The **Back** arrow at the top of **+ Add** returns to the filtered harness list.
+
 ## Driving it with the repro environment
 
 Use a matching built SPA with two synthetic personal Linux hosts advertising `harness_accounts: true`, no managed sandbox provider and a configured `codex-native` or `claude-native` harness.
@@ -72,6 +89,8 @@ Use the following checks for any journey or process boundary the browser case le
 
 | Check | Action and evidence |
 | --- | --- |
+| Phone sign-in | Use simulated prompts and intercepted links as in `tests/browser_ui/chat/test_mobile_harness_login.py`. Check that the controls fit, Cancel disconnects Codex and only Submit code sends the pasted Claude code. |
+| Retry | Cancel during setup from New Chat, Harnesses and + Add. Start again and verify that a late response from the first attempt cannot complete the second. |
 | Account rows | Check desktop and phone with matching account names. Distinguish rows by harness and machine chips without redundant machine suffixes. Verify static chips show status without button styling or a Details action. |
 | Accessible names | Check **Preferred for new chats** and **Actions for** identify the account. Focus a static chip and verify its machine and status. Action buttons also announce **Link** or **Sign in**. |
 | Stale selection | Change a binding while an action is open. Verify the action cannot target the replacement profile. |

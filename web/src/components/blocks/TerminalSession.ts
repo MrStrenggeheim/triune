@@ -741,7 +741,8 @@ export class TerminalSession {
       openTerminalLink(event, uri, onFileLink);
     this.term = new Terminal({
       ...terminalFontOptions(readCodeFont()),
-      scrollback: 20000,
+      // Bound the private login buffer to the prompt reader's window.
+      scrollback: onSignInScreen ? 256 : 20000,
       cursorBlink: true,
       theme: this.theme(isDark),
       // Keep fixed-color CLI text readable against each cell's background
@@ -764,7 +765,7 @@ export class TerminalSession {
     // Guided sign-in exposes only destinations accepted by the harness adapter.
     if (onSignInScreen) {
       this.term.onWriteParsed(() => {
-        if (!this.disposed) onSignInScreen(this.term);
+        if (!this.disposed && this.ws.readyState === WebSocket.OPEN) onSignInScreen(this.term);
       });
     } else {
       this.term.registerLinkProvider(new TerminalLinkProvider(this.term, activateLink));
@@ -859,6 +860,7 @@ export class TerminalSession {
     );
 
     this.dataDispose = this.term.onData((d) => {
+      if (this.disposed) return;
       onInput?.();
       // Stamp before the readyState guard so clipboard trust still reflects
       // local input during a momentary WebSocket hiccup.

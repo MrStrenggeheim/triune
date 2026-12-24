@@ -592,6 +592,11 @@ export function TerminalView({
           const h = getSessionHost(sessionId);
           return h && (!isDatabricksWorkspace() || !isHostKeyless(h)) ? h : undefined;
         })();
+        // A malformed sign-in target must never fall back to a shell attach.
+        if (signInHostId !== undefined && (!signInHostId || !signInHarness)) {
+          notifyState({ kind: "error" });
+          return;
+        }
         let signInPath: string | null = null;
         if (signInHostId && signInHarness) {
           const params = new URLSearchParams();
@@ -621,12 +626,12 @@ export function TerminalView({
           isDarkRef.current,
           notifyActivity,
           notifyInput,
-          !readOnly && activeRef.current,
-          notifyClipboardRequest,
+          !signInPath && !readOnly && activeRef.current,
+          signInPath ? undefined : notifyClipboardRequest,
           focusOnConnectRef.current,
           terminalId === "terminal_codex_main",
-          notifyFileLink,
-          signInScreen,
+          signInPath ? undefined : notifyFileLink,
+          signInPath ? signInScreen : undefined,
         );
         sessionRef.current = terminalSession;
         // Relay-connected with a direct URL on offer: negotiate the
@@ -689,8 +694,8 @@ export function TerminalView({
   }, [isDark]);
 
   useEffect(() => {
-    sessionRef.current?.setClipboardEnabled(!readOnly && active);
-  }, [readOnly, active]);
+    sessionRef.current?.setClipboardEnabled(!signInHostId && !readOnly && active);
+  }, [readOnly, active, signInHostId]);
 
   // On the hidden→visible edge of a pre-warmed surface: focus the
   // terminal (the session's WS-open focus is a no-op while the element is
