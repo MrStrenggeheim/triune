@@ -1,7 +1,7 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import { useState } from "react";
 import { ChevronDownIcon } from "lucide-react";
-import type { AccountInventory, AccountChip } from "@/hooks/useAccountOverview";
+import type { AccountInventory, LocalAccount } from "@/hooks/useAccountOverview";
 import { canAddProfile } from "./HarnessAccountsSettings";
 import { Button } from "@/components/ui/button";
 import {
@@ -90,12 +90,12 @@ function AccountChoice({
 }
 
 export type AccountDialog =
-  | { kind: "promote"; source: AccountChip; prefer?: boolean }
+  | { kind: "promote"; source: LocalAccount }
   | { kind: "prefer"; identity: HarnessIdentity }
   | { kind: "add" }
   | { kind: "sign-out"; accountId: string | null; identityId?: string; label: string }
-  | { kind: "rename-local"; source: AccountChip }
-  | { kind: "rename" | "link" | "unlink"; identity: HarnessIdentity }
+  | { kind: "rename-local"; source: LocalAccount }
+  | { kind: "rename" | "link" | "unlink" | "forget"; identity: HarnessIdentity }
   | { kind: "machine-login"; label: string; firstLogin: boolean }
   | { kind: "sign-in" | "remove"; account: HarnessAccount };
 
@@ -113,7 +113,6 @@ export function AccountManagementDialog({
   harness,
   directory,
   inventory,
-  inventories,
   restoreFocus,
   close,
   unconfirmed,
@@ -123,7 +122,6 @@ export function AccountManagementDialog({
   harness: HarnessAccountHarness;
   directory: ReturnType<typeof useHarnessIdentities>;
   inventory: AccountInventory;
-  inventories: AccountInventory[];
   restoreFocus: () => void;
   close: (problem?: string) => void;
   unconfirmed: boolean;
@@ -162,7 +160,7 @@ export function AccountManagementDialog({
   ]);
   const suggestion = suggestedName(harness, [
     ...rawIdentities.map((item) => item.name),
-    ...inventories.flatMap((item) => item.accounts).map((item) => item.name),
+    ...inventory.accounts.map((item) => item.name),
     ...(showMachine ? [machineName] : []),
   ]);
   const unlinked = profiles.map((item, index) => ({
@@ -173,18 +171,16 @@ export function AccountManagementDialog({
   const [current, setCurrent] = useState(initial);
   const [promotionName, setPromotionName] = useState<string | null>(null);
   const source = current.kind === "promote" ? current.source : null;
-  const original = source && inventories.find((item) => item.host.host_id === source.host.host_id);
   const identity =
     source &&
     rawIdentities.find((item) =>
       item.profiles.some(
-        (profile) =>
-          profile.host_id === source.host.host_id && profile.account_id === source.accountId,
+        (profile) => profile.host_id === host.host_id && profile.account_id === source.accountId,
       ),
     );
   // Capture the exact source binding once. Later refreshes cannot redirect this dialog.
   if (current.kind === "promote" && identity && identity.name === promotionName) {
-    setCurrent(current.prefer ? { kind: "prefer", identity } : { kind: "link", identity });
+    setCurrent({ kind: "prefer", identity });
     setPromotionName(null);
   }
   const dialog = current;
@@ -205,10 +201,8 @@ export function AccountManagementDialog({
   const canAdd = canAddProfile(inventory, harness) && !pending;
   const canPromote =
     source &&
-    original &&
-    canAddProfile(original, harness) &&
     !identity &&
-    (source.accountId === null || original.accounts.some((item) => item.id === source.accountId));
+    (source.accountId === null || inventory.accounts.some((item) => item.id === source.accountId));
   const localId = dialog.kind === "rename-local" ? dialog.source.accountId : undefined;
   const canRenameLocal =
     canAdd && (localId === null ? showMachine : profiles.some((profile) => profile.id === localId));
@@ -220,6 +214,13 @@ export function AccountManagementDialog({
   const profileOptions = [
     ...profileActions,
     ...disambiguateAccountNames([...profileActions, ...unlinked]).slice(profileActions.length),
+  ];
+
+  // Accounts saved from other machines can reuse their name and star here.
+  const linkable = rawIdentities.filter((item) => !local(item));
+  const accountOptions = [
+    { id: "new", name: "New account" },
+    ...disambiguateAccountNames(linkable),
   ];
 
   async function save(operation: () => Promise<void>) {
@@ -267,12 +268,12 @@ export function AccountManagementDialog({
   async function submit() {
     if (!dialog || pending || !inputName) return;
     if (dialog.kind === "promote") {
-      if (!canPromote || !source || source.accountId === undefined || !canAdd) return;
+      if (!canPromote || !source || !canAdd) return;
       try {
         await directory.create({
           harness,
           name: inputName,
-          host_id: source.host.host_id,
+          host_id: host.host_id,
           account_id: source.accountId,
         });
       } catch (reason) {
@@ -362,22 +363,22 @@ export function AccountManagementDialog({
       : dialog.kind === "prefer"
         ? "Set preferred account"
         : dialog.kind === "promote"
-          ? dialog.prefer
-            ? "Save account for new chats"
-            : "Save account and link"
-          : dialog?.kind === "remove"
-            ? `Remove ${dialog.account.name}?`
-            : dialog?.kind === "machine-login"
-              ? `Sign in to ${dialog.label}`
-              : dialog?.kind === "sign-in"
-                ? `Sign in to ${dialog.account.name}`
-                : dialog?.kind === "link"
-                  ? `Link ${dialog.identity.name}`
-                  : dialog?.kind === "unlink"
-                    ? `Unlink ${dialog.identity.name}?`
-                    : dialog?.kind === "rename" || dialog?.kind === "rename-local"
-                      ? "Rename account"
-                      : "Add account";
+          ? "Save account for new chats"
+          : dialog.kind === "forget"
+            ? `Remove ${dialog.identity.name}?`
+            : dialog?.kind === "remove"
+              ? `Remove ${dialog.account.name}?`
+              : dialog?.kind === "machine-login"
+                ? `Sign in to ${dialog.label}`
+                : dialog?.kind === "sign-in"
+                  ? `Sign in to ${dialog.account.name}`
+                  : dialog?.kind === "link"
+                    ? `Link ${dialog.identity.name}`
+                    : dialog?.kind === "unlink"
+                      ? `Unlink ${dialog.identity.name}?`
+                      : dialog?.kind === "rename" || dialog?.kind === "rename-local"
+                        ? "Rename account"
+                        : "Add account";
   const alert = error && (
     <p role="alert" className="text-sm wrap-anywhere text-destructive">
       {error}
@@ -396,7 +397,7 @@ export function AccountManagementDialog({
     >
       <DialogContent
         role={
-          dialog.kind === "sign-out" || dialog?.kind === "remove" || dialog?.kind === "unlink"
+          ["sign-out", "remove", "unlink", "forget"].includes(dialog.kind)
             ? "alertdialog"
             : "dialog"
         }
@@ -424,15 +425,13 @@ export function AccountManagementDialog({
             ) : dialog.kind === "prefer" ? (
               `Use ${dialog.identity.name} for new chats?`
             ) : dialog.kind === "promote" ? (
-              dialog.prefer ? (
-                `Save this profile on ${host.name} as an account before setting your preference.`
-              ) : (
-                `Save the profile from ${dialog.source.host.name}, then choose a profile on ${host.name}.`
-              )
+              `Save this profile on ${host.name} as an account before setting your preference.`
+            ) : dialog.kind === "forget" ? (
+              "Its machine is no longer connected. This removes the saved name and preference. Any sign-in stored on that machine stays there."
             ) : dialog?.kind === "remove" ? (
               `Delete this profile and its saved sign-in only on ${host.name}.`
             ) : dialog?.kind === "unlink" ? (
-              `Keep the profile and saved sign-in on ${host.name}. ${dialog.identity.profiles.length === 1 ? "This is the last machine, so the account will disappear from Accounts." : "Other machines stay linked."}`
+              `Keep the profile and saved sign-in on ${host.name}. ${dialog.identity.profiles.length === 1 ? "This is the last machine, so the saved name and preference go too." : "Other machines stay linked."}`
             ) : dialog?.kind === "rename-local" ? (
               `Save this profile on ${host.name} as a named account.`
             ) : dialog?.kind === "rename" ? (
@@ -461,6 +460,21 @@ export function AccountManagementDialog({
               void save(submit);
             }}
           >
+            {initial.kind === "add" && linkable.length > 0 && !createdId && (
+              <AccountChoice
+                label="Account"
+                value={dialog.kind === "link" ? dialog.identity.id : "new"}
+                disabled={pending}
+                options={accountOptions}
+                onSelect={(id) => {
+                  const chosen = linkable.find((item) => item.id === id);
+                  setCurrent(chosen ? { kind: "link", identity: chosen } : { kind: "add" });
+                  setName(chosen?.name ?? "");
+                  setProfileId(unconfirmed ? "" : "new");
+                  setError("");
+                }}
+              />
+            )}
             {dialog.kind !== "link" && (
               <label className="flex flex-col gap-1.5">
                 Name
@@ -562,7 +576,7 @@ export function AccountManagementDialog({
             </Button>
           </DialogFooter>
         )}
-        {dialog?.kind === "unlink" && (
+        {(dialog.kind === "unlink" || dialog.kind === "forget") && (
           <DialogFooter>
             <Button variant="ghost" disabled={pending} onClick={() => close()}>
               Cancel
@@ -573,12 +587,20 @@ export function AccountManagementDialog({
               disabled={pending}
               onClick={() =>
                 void save(async () => {
-                  await directory.unlink(dialog.identity.id, host.host_id);
+                  const bound =
+                    dialog.kind === "forget"
+                      ? (rawIdentities.find((item) => item.id === dialog.identity.id)?.profiles ??
+                        [])
+                      : [{ host_id: host.host_id }];
+                  // Account changes run one at a time. The account goes with its last link.
+                  await Promise.all(
+                    bound.map(({ host_id }) => directory.unlink(dialog.identity.id, host_id)),
+                  );
                   close();
                 })
               }
             >
-              Unlink profile
+              {dialog.kind === "forget" ? "Remove account" : "Unlink profile"}
             </Button>
           </DialogFooter>
         )}

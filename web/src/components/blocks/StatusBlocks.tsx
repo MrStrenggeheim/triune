@@ -43,6 +43,7 @@ import { copyText } from "@/lib/clipboard";
 import { Link } from "@/lib/routing";
 import { getSessionSignInLink } from "@/lib/sessionsApi";
 import { useChatStore } from "@/store/chatStore";
+import { useSessionHostIdentity } from "@/shell/FileViewerContext";
 import { useForkDialog } from "@/shell/ForkDialogContext";
 import type { RelatedRenderError, RenderErrorDetails } from "@/lib/renderItems";
 import {
@@ -350,6 +351,8 @@ export function ErrorBanner({
             error.message.trim(),
           ))),
   );
+  // Harnesses shows one machine at a time, so open the one this chat runs on.
+  const hostId = useSessionHostIdentity();
   const signInComplete = notice && SIGN_IN_COMPLETED_CODES.has(code);
   const diagnostics = useMemo(
     () =>
@@ -640,7 +643,14 @@ export function ErrorBanner({
         {accountRecovery && (
           <div className="mx-1 mt-1.5 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <Button asChild size="sm" variant="secondary">
-              <Link to="/settings/harnesses" onClick={(event) => event.stopPropagation()}>
+              <Link
+                to={
+                  hostId
+                    ? `/settings/harnesses?host=${encodeURIComponent(hostId)}`
+                    : "/settings/harnesses"
+                }
+                onClick={(event) => event.stopPropagation()}
+              >
                 Manage accounts
               </Link>
             </Button>

@@ -80,7 +80,7 @@ implements them separately, so a fix for one harness does not reach the others.
   CLI disconnect, a runner going offline, and a browser stream reconnect.
 
 - `launch-settings`: Settings → Harnesses → a configured Claude or Codex →
-  **General** on the target machine row.
+  **General** on the target machine’s tab.
   One Startup configuration block shows Command,
   Environment, and Arguments, unmasked and read-only, with the selected host's source.
   Env wrappers are split into these fields, without a duplicate raw invocation.
@@ -110,16 +110,21 @@ implements them separately, so a fix for one harness does not reach the others.
   Unavailable links stay unavailable until the user chooses another source.
   Listing a server grants no access and never probes tools.
 - `harness-settings-navigation`: Harnesses is always available in Settings and
-  through direct links. The import review modal's See more opens Harnesses and
-  dismisses the modal. Import sessions contains only session imports.
-- `harness-general` opens the harness’s general settings directly without a tab bar.
+  through direct links. The import review modal's See more opens Harnesses on the
+  reviewed machine's tab and dismisses the modal. Import sessions contains only session imports.
+- `harness-general` opens the harness’s general settings directly under the same machine header.
   The former Settings link (`?tab=settings`) still opens this page.
   Legacy inventory links lead to the corresponding [Customize pages](./preferences.md) for the selected machine and harness.
-  Check both the machine’s **General** action and the direct route on desktop and phone, then verify the saved default model remains selected.
-- `harness-gallery`: Show one card for each harness set up on any machine, including the last reported setup while offline.
-  Keep the default harness star in the card header and show setup status and available actions for each machine below it.
+  Check both the card’s **General** action and the direct route on desktop and phone, then verify the saved default model remains selected.
+- `harness-machine-tabs`: Harnesses and harness pages show one machine at a time under a large header with one tab per machine.
+  The header stays visible while scrolling and also appears for a single machine. There is no combined view.
+  The `host` query parameter holds the selection. Without it the first online machine opens. An unavailable link waits for a choice.
+  Offline tabs stay selectable, label the last known setup and offer no local actions.
+  Settings above the header, **New sessions use** and **Default model**, apply to every machine.
+  The tabs scroll sideways inside the header when they do not fit.
+- `harness-gallery`: Show one card for each harness set up on the selected machine, with its status and available actions in the card header.
   Codex and Claude cards show [linked accounts](./harness-accounts.md) with separate sign-in status for each profile.
-- `harness-add`: **+ Add harness** sits immediately to the right of the **Harnesses** title on the same row at every viewport width.
+- `harness-add`: **+ Add harness** sits on the row that names the selected machine and always targets it.
   It opens a searchable list of supported agents.
   Managed harnesses and custom ACP each open a setup page in the same dialog.
   The page header’s **Back** button restores the filtered list.
@@ -198,9 +203,9 @@ Probes run only on expansion.
 shown for a newly connected or requested host → See more. The modal auto-opens
 only when the server enables the `import_review` release feature.
 
-**Harness gallery and Add** — Open Settings → Harnesses and choose a **Machine**.
-Changing **Machine** targets setup and keeps all harness cards visible.
-Choose **Set up**, **Update** or **General** on the intended machine row when available.
+**Harness gallery and Add** — Open Settings → Harnesses and choose the machine’s tab.
+Only that machine’s harnesses and accounts appear below it.
+Choose **Set up**, **Update** or **General** on a card when available.
 To add a harness, choose **+ Add harness**, search for a managed harness or custom ACP and choose **Set up**.
 Use **Back** at the top to return to the same search results.
 
@@ -394,7 +399,7 @@ quality. Broader Smart Routing journeys remain outside this Pi-specific recipe.
 **Launch settings (own environment):** connect a host with Claude/Codex
 configured, and put a command and two args under
 `harness.claude-native` / `harness.codex-native` in its `~/.omnigent/config.yaml`.
-Open **General** on the target machine row and repeat through its direct link.
+Open **General** on the target machine’s tab and repeat through its direct link.
 Check one Startup
 configuration block with Command, Environment, and Arguments, plus source and
 credential. Repeat with `command: /usr/bin/env`
@@ -524,10 +529,11 @@ Cross-harness journeys:
   heavy-job -- .venv/bin/python -m pytest -q tests/browser_ui/chat/test_harness_settings_journeys.py --browser-ui-skip-build
   ```
 
+  Run the [machine tab journeys](../tests/browser_ui/chat/test_harness_machine_tabs.py) the same way.
   Set up one harness on two machines and another on only the second machine.
-  Switch **Machine** and verify both cards remain visible exactly once.
-  Open **General** from each machine row and verify the selected host.
-  On desktop and phone, check that **+ Add harness** stays immediately to the right of the **Harnesses** title as the viewport narrows.
+  Switch tabs and verify each machine shows only its own cards and accounts.
+  Open **General** on each tab and verify the same machine stays selected.
+  Check an offline machine, a removed machine’s link, a single machine and no machines.
   Open **+ Add harness**, filter the list and open a managed harness, then repeat with custom ACP.
   Confirm each setup page replaces the list inside one dialog and its header’s **Back** button restores the search and results.
   With a simulated host, check that **Set up** waits for **Install** confirmation before sending an installation request.
@@ -542,7 +548,7 @@ Cross-harness journeys:
   heavy-job -- .venv/bin/python -m pytest -q tests/onboarding/test_harness_install.py tests/server/integration/test_hosts_install_harness.py
   ```
 
-  Check the [three Harnesses selectors](./preferences.md#how-to-get-to-it-user-pov) at rest, on hover and with keyboard focus.
+  Check the [two Harnesses selectors](./preferences.md#how-to-get-to-it-user-pov) at rest, on hover and with keyboard focus.
   The [Holz decision](../.holz/records/harness-gallery-and-new-session-controls.json) records the approved scope.
 
 - **`harness-settings-navigation`:** run
