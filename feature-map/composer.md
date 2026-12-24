@@ -51,6 +51,7 @@ and steers messages while the agent is busy.
 - `question-batches`: Questions counts actual elicitation batches; each popup entry opens one batch and one question page, retaining drafts across switching and closing.
 - `question-forward`: one counted primary action says Skip or Next before the final page, then Submit; only Submit sends the complete permitted partial/empty batch.
 - `question-receipts`: pending questions transform into one durable answered batch, preserving original questions, category pills and exact non-secret answers; correlated native echoes stay represented once.
+- `question-declined`: a declined batch shows a compact **Question declined** card with the question as context, never an answer or the raw application notice; without its receipt the card carries the label only, and user-authored text stays as written.
 - `activity-card-header`: System, peer, task, reply and question message cards reserve header geometry while complete content expands below the text column.
 
 - `attention-shelf`: original inset tray above input, with Questions, Approvals, Notices, Shells, Agents and Plan; no chevrons, measured compact labels, hidden when empty.

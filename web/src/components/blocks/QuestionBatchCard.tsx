@@ -34,15 +34,17 @@ export function QuestionBatchCard({
 }) {
   const [expanded, setExpanded] = useState(status === "pending");
   const current = questions[index] ?? questions[0];
-  if (!current) return null;
   const pending = status === "pending";
   const action = response?.action;
+  const declined = !pending && action === "decline";
+  // A decline notice can outlive its questions; every other state needs one.
+  if (!current && !declined) return null;
   const label = pending
     ? "Needs input"
     : action === "accept"
       ? "Answered"
       : action === "decline"
-        ? "Declined"
+        ? "Question declined"
         : action === "cancel"
           ? "Cancelled"
           : response?.reason === "unanswered"
@@ -57,11 +59,12 @@ export function QuestionBatchCard({
         : response?.reason === "unanswered"
           ? ClockIcon
           : InfoIcon;
-  const value = questionAnswer(current, response?.content);
+  const value = current && questionAnswer(current, response?.content);
   const redacted =
-    (current.isSecret && value !== undefined) ||
-    (Array.isArray(response?.["_meta"]?.redacted_questions) &&
-      response["_meta"].redacted_questions.includes(current.id || current.question));
+    current &&
+    ((current.isSecret && value !== undefined) ||
+      (Array.isArray(response?.["_meta"]?.redacted_questions) &&
+        response["_meta"].redacted_questions.includes(current.id || current.question)));
   const answer =
     action === "accept"
       ? redacted
@@ -82,8 +85,10 @@ export function QuestionBatchCard({
       title={
         <>
           <strong className="shrink-0 font-semibold">{label}</strong>
-          <span className="shrink-0 text-muted-foreground">·</span>
-          {current.header && (
+          {(current?.header || (current && !declined)) && (
+            <span className="shrink-0 text-muted-foreground">·</span>
+          )}
+          {current?.header && (
             <Badge
               variant="secondary"
               className="max-w-[25%] shrink overflow-hidden font-normal text-muted-foreground"
@@ -91,15 +96,26 @@ export function QuestionBatchCard({
               {current.header}
             </Badge>
           )}
-          <span className="question-preview min-w-0 truncate text-muted-foreground">
-            <QuestionMarkdown>{current.question}</QuestionMarkdown>
-          </span>
+          {current && !declined && (
+            <span className="question-preview min-w-0 truncate text-muted-foreground">
+              <QuestionMarkdown>{current.question}</QuestionMarkdown>
+            </span>
+          )}
         </>
       }
       summary={
-        pending ? "" : <span className="question-answer-preview text-foreground">{answer}</span>
+        declined && current ? (
+          // With no answer to show, the answer line carries the question as context.
+          <span className="question-answer-preview question-preview text-muted-foreground">
+            <QuestionMarkdown>{current.question}</QuestionMarkdown>
+          </span>
+        ) : pending || !current || declined ? (
+          ""
+        ) : (
+          <span className="question-answer-preview text-foreground">{answer}</span>
+        )
       }
-      descriptionText={`${current.question}${pending ? "" : ` ${answer}`}`}
+      descriptionText={current && `${current.question}${pending || declined ? "" : ` ${answer}`}`}
       actions={
         <QuestionPaginator
           compactWhenNarrow={!pending}
@@ -111,6 +127,12 @@ export function QuestionBatchCard({
     >
       {pending ? (
         children
+      ) : declined ? (
+        current && (
+          <div className="min-w-0 break-words text-muted-foreground">
+            <QuestionMarkdown>{current.question}</QuestionMarkdown>
+          </div>
+        )
       ) : (
         <div className="min-w-0 whitespace-pre-wrap break-words">
           <p className="text-foreground">{answer}</p>

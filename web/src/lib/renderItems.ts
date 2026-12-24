@@ -3,6 +3,7 @@ import type { RunnerApprovalDelivery } from "./runnerApprovalDelivery";
 import { canonicalSubagentCards, hiddenChildCompletionWakes } from "./subagentActivity";
 import { projectionStructureStamp, type TranscriptAnchor } from "./transcriptOrder";
 import { messageInputKind, type MessageCommunication } from "./messageCommunication";
+import { withoutReceiptedQuestionInputs } from "./questionBatches";
 import type { StartupInputReceipt } from "./startupInputReceipts";
 import type { ChatAttachmentContent } from "./chatAttachments";
 import type { NativePermissionDelivery } from "./nativePermissionDelivery";
@@ -682,7 +683,7 @@ export function buildBubbles(
   interruptedResponseIds: readonly string[] = EMPTY_INTERRUPTED_RESPONSE_IDS,
   sessionRunning = false,
 ): Bubble[] {
-  let blocks = projectCapturedAnswers(inputBlocks);
+  let blocks = withoutReceiptedQuestionInputs(projectCapturedAnswers(inputBlocks));
   const interruptedResponses = new Set(interruptedResponseIds);
   // The newest turn spins its trailing tools only while the session runs; an
   // already-streaming `activeResponse` covers the in-process harnesses without

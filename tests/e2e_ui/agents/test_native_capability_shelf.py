@@ -713,7 +713,7 @@ def _assert_answered_question_batch(
     )
     expect(same_batch).to_have_count(1)
     expect(card.locator("strong").first).to_have_text(
-        "Declined" if response == "declined" else "Answered"
+        "Question declined" if response == "declined" else "Answered"
     )
     _expand_activity(card)
     progress = card.get_by_test_id("ask-user-question-progress")

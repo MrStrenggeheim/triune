@@ -1,7 +1,8 @@
 // Triune additions: PolyForm Noncommercial 1.0.0; see LICENSING.md.
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import type { ClaudeQuestion } from "./askUserQuestion";
-import type { AnyBlock, BlockContext, ElicitationBlock } from "./blocks";
+import type { AnyBlock, BlockContext, ElicitationBlock, MessageContentBlock } from "./blocks";
+import type { MessageCommunication } from "./messageCommunication";
 
 export type QuestionAnswer = string | string[];
 export interface QuestionReceipt {
@@ -142,41 +143,75 @@ export function questionReceiptBlock(
   };
 }
 
-/** Replace the matching pending card at its original position, preserving its context/key. */
-export function reconcileQuestionBatches(blocks: AnyBlock[], sessionId: string): AnyBlock[] {
-  const receipts = new Map<string, ElicitationBlock>();
-  const submission = (block: ElicitationBlock) =>
-    object(block.response?.["_meta"]?.question_submission);
-  const batchKey = (block: ElicitationBlock) =>
-    `${block.targetSessionId ?? sessionId}:${block.elicitationId}`;
-  for (const block of blocks)
-    if (block.type === "elicitation" && typeof submission(block)?.submission_id === "string")
-      receipts.set(batchKey(block), block);
-  const frameworkInputs = new Set(
-    [...receipts.values()].flatMap((block) => {
-      const identity = submission(block);
-      return typeof identity?.framework_input_id === "string" && identity.framework_input_id
+const submissionIdentity = (block: ElicitationBlock) =>
+  object(block.response?.["_meta"]?.question_submission);
+
+/** Drop the application inputs that a loaded receipt card already represents. */
+export function withoutReceiptedQuestionInputs(blocks: AnyBlock[]): AnyBlock[] {
+  const inputs = new Set(
+    blocks.flatMap((block) => {
+      if (block.type !== "elicitation") return [];
+      const identity = submissionIdentity(block);
+      return typeof identity?.submission_id === "string" &&
+        typeof identity.framework_input_id === "string" &&
+        identity.framework_input_id
         ? [JSON.stringify([identity.session_id, identity.framework_input_id])]
         : [];
     }),
   );
-  const shown = new Set<string>();
-  return blocks.flatMap<AnyBlock>((block) => {
-    if (
-      block.type === "user_message" &&
-      block.communication?.kind === "system" &&
-      frameworkInputs.has(
+  if (!inputs.size) return blocks;
+  const kept = blocks.filter(
+    (block) =>
+      block.type !== "user_message" ||
+      block.communication?.kind !== "system" ||
+      !inputs.has(
         JSON.stringify([
           block.communication.destination_conversation_id,
           block.communication.message_id,
         ]),
-      )
+      ),
+  );
+  return kept.length === blocks.length ? blocks : kept;
+}
+
+/** Recognize a decline notice the application authored; ordinary input never qualifies. */
+export function isDeclinedQuestionInput(
+  communication: MessageCommunication | undefined,
+  content: MessageContentBlock[],
+): boolean {
+  if (communication?.kind !== "system") return false;
+  let text = content
+    .map((part) => (part.type === "input_text" ? part.text : ""))
+    .join("")
+    .trim();
+  // The model-facing copy prefixes a framework header to the same JSON.
+  if (text.startsWith("Framework event: ")) text = text.slice(text.indexOf("{"));
+  try {
+    const event = object(JSON.parse(text));
+    return event?.event === "question_submission" && event.action === "decline";
+  } catch {
+    // Other application messages are prose, not JSON.
+    return false;
+  }
+}
+
+/** Replace the matching pending card at its original position, preserving its context/key. */
+export function reconcileQuestionBatches(blocks: AnyBlock[], sessionId: string): AnyBlock[] {
+  const receipts = new Map<string, ElicitationBlock>();
+  const batchKey = (block: ElicitationBlock) =>
+    `${block.targetSessionId ?? sessionId}:${block.elicitationId}`;
+  for (const block of blocks)
+    if (
+      block.type === "elicitation" &&
+      typeof submissionIdentity(block)?.submission_id === "string"
     )
-      return [];
+      receipts.set(batchKey(block), block);
+  const shown = new Set<string>();
+  return withoutReceiptedQuestionInputs(blocks).flatMap<AnyBlock>((block) => {
     if (block.type !== "elicitation") return [block];
-    const receipt = submission(block) ? block : receipts.get(batchKey(block));
+    const receipt = submissionIdentity(block) ? block : receipts.get(batchKey(block));
     if (!receipt) return [block];
-    const key = JSON.stringify([batchKey(receipt), submission(receipt)?.submission_id]);
+    const key = JSON.stringify([batchKey(receipt), submissionIdentity(receipt)?.submission_id]);
     if (shown.has(key)) return [];
     shown.add(key);
     return [{ ...receipt, ctx: block.ctx }];

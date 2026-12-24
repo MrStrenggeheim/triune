@@ -101,3 +101,33 @@ it("never displays a secret value in the answered card or its title attributes",
   fireEvent.click(screen.getByRole("button", { name: "Expand activity" }));
   expect(container.innerHTML).not.toContain("DO-NOT-DISPLAY");
 });
+it("shows a declined batch with its questions and no invented answer", () => {
+  const { container, rerender } = render(
+    <QuestionBatchCard
+      questions={questions}
+      index={0}
+      onIndexChange={vi.fn()}
+      status="responded"
+      response={{ action: "decline", content: { q0: "DO-NOT-DISPLAY" } }}
+    />,
+  );
+  expect(screen.getByText("Question declined")).toHaveClass("font-semibold");
+  expect(screen.getByTestId("ask-user-question-progress")).toHaveTextContent("Question 1 of 2");
+  expect(screen.getAllByText("Original question?")).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "Expand activity" }));
+  expect(container.querySelector(".activity-message-body")).toHaveTextContent(
+    /^Original question\?$/,
+  );
+  expect(container.innerHTML).not.toContain("DO-NOT-DISPLAY");
+  rerender(
+    <QuestionBatchCard
+      questions={[]}
+      index={0}
+      onIndexChange={vi.fn()}
+      status="responded"
+      response={{ action: "decline" }}
+    />,
+  );
+  expect(container).toHaveTextContent(/^Question declined$/);
+  expect(screen.queryByRole("button")).toBeNull();
+});
