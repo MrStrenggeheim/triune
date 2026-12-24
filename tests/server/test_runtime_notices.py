@@ -409,6 +409,88 @@ def test_claude_healthy_quota_is_not_a_notice_and_preserves_sdk_provenance(db_ur
     assert quota.used_percent is None
 
 
+def _claude_limits(sequence: int, windows: dict, **overrides) -> dict:
+    return {
+        "provider": "claude",
+        "source_instance": "claude-native:native-a",
+        "source_kind": "native",
+        "native_session_id": "native-a",
+        "kind": "rate_limit",
+        "sequence": sequence,
+        "observed_at": 1_000,
+        "state": {"rate_limits": windows},
+        **overrides,
+    }
+
+
+def test_claude_native_windows_persist_together_and_follow_each_snapshot(db_uri):
+    store = SqlAlchemyConversationStore(db_uri)
+    conv = store.create_conversation()
+    five_hour = {"used_percentage": 6, "resets_at": 2_000, "observed_at": 900}
+    seven_day = {"used_percentage": 2, "resets_at": 9_000, "observed_at": 800}
+    assert observe_runtime_notice(
+        store, conv.id, _claude_limits(50, {"five_hour": five_hour, "seven_day": seven_day})
+    )
+    # A new store reads the saved row, as a reload or server restart does.
+    saved = SqlAlchemyConversationStore(db_uri).get_conversation(conv.id)
+    quotas = runtime_quotas(saved)
+    assert [(q.window, q.used_percent, q.reset_at, q.observed_at) for q in quotas] == [
+        ("five_hour", 6, 2_000, 900),
+        ("seven_day", 2, 9_000, 800),
+    ]
+    assert {q.source_kind for q in quotas} == {"native"}
+    assert runtime_notices(saved) == []
+
+    # The hook feed has its own clock: an earlier hook still arrives and keeps the limits.
+    assert observe_runtime_notice(
+        store,
+        conv.id,
+        _claude_limits(
+            40,
+            {},
+            kind="nativeNotification",
+            observed_at=950,
+            state={"message": "Permission needed"},
+        ),
+    )
+    saved = store.get_conversation(conv.id)
+    assert [row.message for row in runtime_notices(saved)] == ["Permission needed"]
+    assert len(runtime_quotas(saved)) == 2
+    assert not observe_runtime_notice(store, conv.id, _claude_limits(50, {}))
+
+    assert observe_runtime_notice(
+        store,
+        conv.id,
+        _claude_limits(60, {"seven_day": {"used_percentage": 250, "resets_at": 9_000}}),
+    )
+    [quota] = runtime_quotas(store.get_conversation(conv.id))
+    assert (quota.window, quota.used_percent, quota.reset_at) == ("seven_day", None, 9_000)
+
+    assert observe_runtime_notice(store, conv.id, _claude_limits(70, {}))
+    saved = store.get_conversation(conv.id)
+    assert runtime_quotas(saved) == []
+    assert len(runtime_notices(saved)) == 1
+
+
+def test_claude_native_limits_disappear_when_an_account_switch_retires_the_runner(db_uri):
+    store = SqlAlchemyConversationStore(db_uri)
+    conv = store.create_conversation()
+    store.set_runner_id(conv.id, "runner-a")
+    window = {"used_percentage": 80, "observed_at": 900}
+    assert observe_runtime_notice(store, conv.id, _claude_limits(1, {"five_hour": window}))
+    assert len(runtime_quotas(store.get_conversation(conv.id))) == 1
+
+    store.clear_runner_id(conv.id)
+    assert runtime_quotas(store.get_conversation(conv.id)) == []
+    store.set_runner_id(conv.id, "runner-b")
+    assert runtime_quotas(store.get_conversation(conv.id)) == []
+
+    window = {"used_percentage": 5, "observed_at": 950}
+    assert observe_runtime_notice(store, conv.id, _claude_limits(2, {"five_hour": window}))
+    [quota] = runtime_quotas(store.get_conversation(conv.id))
+    assert quota.used_percent == 5
+
+
 @pytest.mark.parametrize("change", [{"rate_limit_type": "seven_day"}, {"resets_at": 200}])
 def test_claude_sparse_new_window_has_no_previous_utilization(db_uri, change):
     store = SqlAlchemyConversationStore(db_uri)

@@ -518,6 +518,10 @@ Offline shell history stays passive and readable, with typed authorization/routi
 Shared shell labels retain acknowledged Stop and distinguish unknown outcomes from known success.
 Exceptional provider Notices and a compact Usage control live in the conversation header.
 Usage shows one reported allowance with its percentage or two stacked meters.
+Native Claude chats read their five-hour and weekly limits from the data Claude Code sends to its status line.
+Claude Code sends them for Pro, Max and Ultra logins once it has contacted the service, and each chat only hears its own reports.
+A Claude report older than five minutes mutes its meter and shows its age.
+The same data carries a session cost but no session token total, so Usage says that tokens are unavailable.
 Open Usage for provider limits, resets and session totals, or the composer ring for context consumption.
 Interactive popup surfaces use opaque theme colors so their text and controls remain readable in dark mobile views.
 Information retains agent/session details, MCP controls, policies and version diagnostics.

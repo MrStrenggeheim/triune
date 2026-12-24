@@ -120,6 +120,60 @@ def test_header_usage_updates_without_opening_popup(
     expect(page.get_by_role("dialog", name="Conversation usage")).to_have_count(0)
 
 
+@pytest.mark.parametrize("width", [390, 1280])
+def test_claude_plan_limits_arrive_live_and_survive_reload(
+    page: Page, chat_session_contract: ChatSessionContract, width: int
+) -> None:
+    chat = chat_session_contract
+    chat.harness = "claude-native"
+    page.set_viewport_size({"width": width, "height": 844})
+    notices = f"/v1/sessions/{chat.session_id}/runtime-notices"
+    chat.contract.json(notices, {"data": [], "quotas": []})
+    page.goto(chat.url)
+    chat.wait_for_stream()
+    usage = page.get_by_role("button", name="Usage", exact=True)
+    popup = page.get_by_role("dialog", name="Conversation usage")
+    usage.click()
+    expect(popup).to_contain_text("No plan limits reported yet.")
+    expect(usage).not_to_contain_text("d")
+    page.keyboard.press("Escape")
+
+    now = int(time.time())
+    window = {"provider": "claude", "source_kind": "native", "observed_at": now}
+    five_hour = {"id": "a", "window": "five_hour", "used_percent": 6, "reset_at": now + 9_000}
+    seven_day = {"id": "b", "window": "seven_day", "used_percent": 2, "reset_at": now + 90_000}
+    quotas = [{**window, **five_hour}, {**window, **seven_day, "observed_at": now - 7_200}]
+    chat.contract.json(notices, {"data": [], "quotas": quotas})
+    chat.emit({"event": "session.runtime_notices", "data": {"conversation_id": chat.session_id}})
+    expect(usage).to_have_text("5h7d", timeout=5_000)
+
+    page.reload()
+    expect(usage).to_have_text("5h7d")
+    expect(usage).to_be_in_viewport()
+    usage.click()
+    expect(popup.get_by_role("progressbar")).to_have_count(2)
+    expect(popup).to_contain_text("6% used")
+    expect(popup.get_by_text("Reported 2h ago. Usage may have changed.")).to_have_count(1)
+    assert popup.evaluate("node => node.scrollWidth <= node.clientWidth")
+
+    # A sub-agent runs in its parent's process, so it never reports limits itself.
+    chat.contract.json(notices, {"data": [], "quotas": []})
+    parent = {**chat.session_snapshot(), "id": "parent-chat", "title": "Parent"}
+    chat.contract.json("/v1/sessions/parent-chat", parent)
+    chat.contract.json(
+        f"/v1/sessions/{chat.session_id}/native-child-capabilities",
+        {"version": 1, "state": "unavailable", "can_reply": False, "can_stop": False},
+    )
+    chat.update_session(
+        kind="sub_agent",
+        parent_session_id="parent-chat",
+        labels={"omnigent.wrapper": "claude-code-native-ui-subagent"},
+    )
+    page.reload()
+    usage.click()
+    expect(popup).to_contain_text("Plan limits appear in the parent chat.")
+
+
 @pytest.mark.parametrize("width", [375, 1280])
 def test_idle_shelf_keeps_shell_row_height_during_grace(
     page: Page, chat_session_contract: ChatSessionContract, width: int

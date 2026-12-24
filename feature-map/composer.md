@@ -514,6 +514,9 @@ sends a message. Run e2e tests through the instance:
   Expect a provider event or turn completion to refresh the meter without waiting for a poll.
   At a reported reset, expect a refresh request and removal of the expired meter even if the response still contains the old window.
   Never treat a deadline as evidence of zero usage.
+- Native Claude limits: `tests/browser_ui/chat/test_status_indicators.py::test_claude_plan_limits_arrive_live_and_survive_reload` covers a chat before its first report, a live report, a reload and an old report at phone and desktop widths.
+  Capture, redraw, expiry and relaunch rules: `tests/harnesses/claude_native/test_claude_native_status.py`.
+  Launching a chat on another login discards the previous login's saved limits.
 - Check request timing with synthetic responses in `web/src/hooks/useRuntimeNotices.test.tsx` and `web/src/components/ConversationHeaderStatus.test.tsx`.
   Activate the chat, restore visibility or open Usage before and after the five-second freshness threshold.
   Expect a read for missing, invalidated or stale observations.

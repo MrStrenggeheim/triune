@@ -56,7 +56,7 @@ from omnigent.harnesses.claude_native.bridge import (
 from omnigent.harnesses.claude_native.diagnostics import ClaudeDebugLogFollower
 from omnigent.harnesses.claude_native.message_display_hook import MESSAGE_DELTAS_FILE
 from omnigent.harnesses.claude_native.shell_resources import ClaudeShellResources
-from omnigent.harnesses.claude_native.status import sync_raw_status_context
+from omnigent.harnesses.claude_native.status import read_rate_limits, sync_raw_status_context
 from omnigent.inner.hook_scripts.subagent_router import AGENT_TOOL_NAMES
 from omnigent.models.model_metadata import concrete_reported_model
 from omnigent.native._native_post_delivery import (
@@ -229,6 +229,8 @@ _SUPERVISOR_HEALTHY_UPTIME_S = 60.0
 # this delay and logs its traceback once per streak, then at most this often.
 _LOOP_FAILURE_MAX_BACKOFF_S = 30.0
 _LOOP_FAILURE_LOG_INTERVAL_S = 300.0
+# Plan limits change slowly, so a failed report waits before the next attempt.
+_RATE_LIMITS_RETRY_DELAY_S = 30.0
 
 # Claude Code hook event names → Omnigent session-status values
 # published on the per-conversation SSE stream. Unmapped events emit
@@ -928,6 +930,10 @@ class _ForwardDedupeState:
     # prevents the limiter from recovering.
     cost_retry_not_before: float = 0.0
     cost_retry_failures: int = 0
+    # Last ``(Claude session id, allowance windows)`` delivered as a runtime
+    # notice, plus the same kind of retry gate as the cost report.
+    posted_rate_limits: tuple[str, dict[str, object]] | None = None
+    rate_limits_retry_not_before: float = 0.0
     # The ``PreCompact`` ``seq`` to dismiss when the transcript phase sees a
     # ``/compact`` refusal (``is_compact_noop``), else ``None``. The dismissal
     # is DEFERRED until after the hook phase, because the ``PreCompact`` hook
@@ -1651,6 +1657,12 @@ async def forward_claude_transcript_to_session(
                         # before the user's next message, so model-gated policies
                         # (cost-budget hard cap) no longer lag a switch by one turn.
                         await _forward_model_from_status(
+                            client=client,
+                            session_id=current_session_id,
+                            bridge_dir=bridge_dir,
+                            dedupe=dedupe,
+                        )
+                        await _forward_rate_limits(
                             client=client,
                             session_id=current_session_id,
                             bridge_dir=bridge_dir,
@@ -6718,6 +6730,67 @@ async def _forward_model_from_status(
         dedupe=dedupe,
         model=model.strip() if isinstance(model, str) and model.strip() else None,
     )
+
+
+async def _forward_rate_limits(
+    *,
+    client: httpx.AsyncClient,
+    session_id: str,
+    bridge_dir: Path,
+    dedupe: _ForwardDedupeState,
+) -> None:
+    """
+    Report the plan allowance windows Claude Code gave its statusLine.
+
+    An empty set of windows is reported too: it withdraws limits Claude no
+    longer reports. Best-effort; a failed post is retried after a delay.
+
+    :param client: Omnigent HTTP client.
+    :param session_id: Omnigent session/conversation id.
+    :param bridge_dir: Native Claude bridge directory.
+    :param dedupe: Shared per-session dedupe and retry state.
+    """
+    if time.monotonic() < dedupe.rate_limits_retry_not_before:
+        return
+    record = await asyncio.to_thread(read_rate_limits, bridge_dir)
+    if record is None:
+        return
+    native_session_id = record.get("session_id")
+    windows = record.get("windows")
+    if not isinstance(native_session_id, str) or not isinstance(windows, dict):
+        return
+    observation = (native_session_id, windows)
+    if observation == dedupe.posted_rate_limits:
+        return
+    try:
+        response = await client.post(
+            f"/v1/sessions/{session_id}/events",
+            json={
+                "type": "external_runtime_notice",
+                "data": {
+                    "provider": "claude",
+                    "kind": "rate_limit",
+                    "source_instance": f"claude-native:{native_session_id}",
+                    "source_kind": "native",
+                    "native_session_id": native_session_id,
+                    "sequence": time.time_ns(),
+                    "observed_at": time.time(),
+                    "state": {"rate_limits": windows},
+                },
+            },
+        )
+        response.raise_for_status()
+    except httpx.HTTPError as exc:
+        dedupe.rate_limits_retry_not_before = time.monotonic() + _RATE_LIMITS_RETRY_DELAY_S
+        _logger.warning(
+            "Failed to forward Claude plan limits; session=%s http_status=%s retry_in=%.0fs",
+            session_id,
+            _http_status_for_log(exc),
+            _RATE_LIMITS_RETRY_DELAY_S,
+            extra={"session_id": session_id},
+        )
+        return
+    dedupe.posted_rate_limits = observation
 
 
 async def _post_external_compaction_status(

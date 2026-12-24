@@ -28,6 +28,7 @@ import {
   type WorkspaceEnvironment,
 } from "@/hooks/useWorkspaceChangedFiles";
 import { FileViewerContext } from "@/shell/FileViewerContext";
+import { nativeCodingAgentForSubagentWrapper, WRAPPER_LABEL_KEY } from "@/lib/nativeCodingAgents";
 import { isEditorLevel, isOwnerLevel, workspaceSharingBlocked } from "@/lib/permissionsApi";
 import { HeaderConversationMenu } from "@/shell/HeaderConversationMenu";
 import {
@@ -312,7 +313,10 @@ const ConversationViewContent = memo(function ConversationViewContent({
           conversationId={conversationId}
           active={visible}
           permissionLevel={session.permissionLevel}
-          harness={session.harness ?? session.labels?.["omnigent.wrapper"]}
+          harness={session.harness ?? session.labels?.[WRAPPER_LABEL_KEY]}
+          nativeSubagent={
+            nativeCodingAgentForSubagentWrapper(session.labels?.[WRAPPER_LABEL_KEY]) !== undefined
+          }
           hostId={session.parentSessionId || session.archived ? null : session.hostId}
         />
       )}
