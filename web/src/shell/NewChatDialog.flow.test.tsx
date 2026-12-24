@@ -705,23 +705,37 @@ describe("NewChatLandingScreen create flow", () => {
     }
   });
 
-  it.each([false, true])(
-    "launches the chosen harness account with multipart=%s",
-    async (multipart) => {
+  it.each([
+    { harness: "codex-native", multipart: false, readiness: true },
+    { harness: "codex-native", multipart: true, readiness: "needs-auth" },
+    { harness: "claude-native", multipart: false, readiness: "needs-auth" },
+    { harness: "claude-native", multipart: false, readiness: "auth-probe-failed" },
+  ])(
+    "launches the chosen $harness account with readiness=$readiness and multipart=$multipart",
+    async ({ harness, multipart, readiness }) => {
       vi.mocked(getCurrentUserId).mockReturnValue("corey");
       const accountId = "a".repeat(32);
       setHosts([
         host({
           harness_accounts: true,
-          ...(multipart && { configured_harnesses: { "codex-native": "needs-auth" } }),
+          configured_harnesses: { [harness]: readiness },
         }),
       ]);
-      setAgents([agent({ id: "ag_codex", name: "codex-native-ui", display_name: "Codex" })]);
+      setAgents([agent({ id: "ag_native", name: `${harness}-ui`, display_name: harness })]);
+      const modelsForHost = [{ id: "opus", displayName: "Opus" }];
+      vi.mocked(useHostModelOptions).mockImplementation(
+        (hostId, requested, enabled) =>
+          ({
+            data:
+              enabled && hostId === "host_1" && requested === harness ? modelsForHost : undefined,
+            isLoading: false,
+          }) as unknown as ReturnType<typeof useHostModelOptions>,
+      );
       const submitted = vi.fn();
       vi.mocked(authenticatedFetch).mockImplementation(async (path, init) => {
         if (path === "/v1/harness-identities") return Response.json({ identities: [] });
-        if (path === "/v1/hosts/host_1/harnesses/codex-native/accounts") {
-          return Response.json({ accounts: [{ id: accountId, name: "Work profile" }] });
+        if (path === `/v1/hosts/host_1/harnesses/${harness}/accounts`) {
+          return Response.json({ accounts: [{ id: accountId, name: "Uni", signed_in: true }] });
         }
         if (path === "/v1/sessions" && init?.method === "POST") {
           const body = init.body;
@@ -739,7 +753,9 @@ describe("NewChatLandingScreen create flow", () => {
       await waitFor(() =>
         expect(screen.queryByTestId("new-chat-landing-agent-warning")).toBeNull(),
       );
-      openAgentModels("ag_codex");
+      typeMessage("use the selected account");
+      if (readiness !== true) expect(screen.getByTestId("new-chat-landing-submit")).toBeDisabled();
+      openAgentModels("ag_native");
       const accounts = await screen.findByTestId("new-chat-landing-accounts");
       const models = screen.getByTestId("new-chat-landing-agent-models");
       expect(
@@ -749,9 +765,11 @@ describe("NewChatLandingScreen create flow", () => {
       expect(named).toHaveAttribute("aria-checked", "false");
       fireEvent.click(named);
       expect(named).toHaveAttribute("aria-checked", "true");
-      expect(screen.getByTestId("new-chat-landing-agent-select")).toHaveTextContent("Work profile");
+      expect(screen.getByTestId("new-chat-landing-agent-select")).toHaveTextContent("Uni");
       expect(models).toBeVisible();
-      typeMessage("use the selected account");
+      if (harness === "claude-native") {
+        fireEvent.click(await screen.findByTestId("new-chat-landing-agent-model-opus"));
+      }
       if (multipart) {
         const file = new File(["fixture"], "context.txt", { type: "text/plain" });
         fireEvent.change(screen.getByTestId("new-chat-landing-file-input"), {
@@ -768,7 +786,9 @@ describe("NewChatLandingScreen create flow", () => {
         }),
       );
       expect(submitted.mock.calls[0][0].labels).not.toHaveProperty("omnigent.harness_account_id");
-      expect(submitted.mock.calls[0][0].model_override).toBeUndefined();
+      expect(submitted.mock.calls[0][0].model_override).toBe(
+        harness === "claude-native" ? "opus" : undefined,
+      );
     },
   );
 

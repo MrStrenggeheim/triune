@@ -39,6 +39,7 @@ from omnigent._platform import IS_WINDOWS, resolve_cli_binary
 from omnigent.harness_aliases import HARNESS_ALIASES, NATIVE_HARNESSES, canonicalize_harness
 from omnigent.harness_availability import (
     CODEX_CANONICAL_HARNESSES,
+    HARNESS_AUTH_PROBE_FAILED,
     HARNESS_BINARY_MISSING,
     HARNESS_NEEDS_AUTH,
     HARNESS_VERSION_TOO_LOW,
@@ -900,6 +901,16 @@ def _binary_availability_reason(install_key: str) -> HarnessAvailability:
     return harness_cli_readiness(install_key, timeout=READINESS_CLI_PROBE_TIMEOUT_S)
 
 
+def claude_provider_configured() -> bool:
+    """A provider can serve native Claude independently of its CLI login."""
+    return (
+        _family_provider_configured("claude-native")
+        or _claude_managed_gateway_configured()
+        or _ambient_family_env_key_configured(ANTHROPIC_FAMILY)
+        or _claude_token_env_configured()
+    )
+
+
 def _cli_family_availability(canonical: str, install_key: str) -> HarnessAvailability:
     """Two-step availability for a login-command CLI harness.
 
@@ -921,23 +932,20 @@ def _cli_family_availability(canonical: str, install_key: str) -> HarnessAvailab
     # the same probe the setup wizard uses; runs off the event loop on the
     # throttled readiness refresh). Checking the config first avoids the
     # subprocess on the common key-configured path.
-    from omnigent.onboarding.harness_install import harness_cli_logged_in
+    from omnigent.onboarding.harness_install import LoginProbeFailed, harness_cli_logged_in
 
-    if _family_provider_configured(canonical):
+    if install_key == ANTHROPIC_FAMILY:
+        if claude_provider_configured():
+            return True
+    elif _family_provider_configured(canonical):
         return True
-    # Claude Code's own managed settings can carry a complete gateway credential
-    # (enterprise ``ANTHROPIC_BASE_URL`` + ``apiKeyHelper``) that omnigent's
-    # config knows nothing about, and that is what a claude-native launch
-    # actually routes through. Credit it structurally (one local file read, no
-    # subprocess) before the status probe, so an enterprise host reads ready
-    # without depending on the probe resolving the CLI on PATH.
-    if install_key == ANTHROPIC_FAMILY and _claude_managed_gateway_configured():
-        return True
-    return (
-        True
-        if harness_cli_logged_in(install_key, timeout=READINESS_CLI_PROBE_TIMEOUT_S)
-        else "needs-auth"
-    )
+    try:
+        signed_in = harness_cli_logged_in(
+            install_key, timeout=READINESS_CLI_PROBE_TIMEOUT_S, strict=True
+        )
+    except LoginProbeFailed:
+        return HARNESS_AUTH_PROBE_FAILED
+    return True if signed_in else HARNESS_NEEDS_AUTH
 
 
 def _harness_availability(canonical: str) -> HarnessAvailability:

@@ -1,5 +1,6 @@
 // Modified for Triune.
 import { useEffect, useRef, useState } from "react";
+import { useMutation } from "@tanstack/react-query";
 import { CircleCheckIcon, CircleDashedIcon, InfoIcon } from "lucide-react";
 
 import { OperationStatus } from "@/components/ui/loading";
@@ -15,6 +16,8 @@ import { Button } from "@/components/ui/button";
 import { showToast } from "@/components/ui/toast";
 import { useServerInfo } from "@/lib/CapabilitiesContext";
 import { isFeatureEnabled } from "@/lib/capabilities";
+import { checkClaudeMachineLogin, hostSupportsHarnessAccounts } from "@/lib/harnessAccountBinding";
+import { getCurrentUserId } from "@/lib/identity";
 import {
   useHosts,
   useInstallHarness,
@@ -96,6 +99,13 @@ export function ManualHarnessHint({
         .
       </>
     );
+  if (reason === "auth-probe-failed") {
+    return (
+      <>
+        Couldn’t verify {label} sign-in on {machine}. Check sign-in or sign in again.
+      </>
+    );
+  }
   if (reason === "needs-auth" || (!install && auth && !cursor)) {
     return (
       <>
@@ -165,6 +175,10 @@ export function HarnessSetupDialog({
   const update = !!harness && host?.configured_harnesses?.[harness] === "version-too-low";
   const install = useInstallHarness(host?.host_id ?? "", update);
   const refresh = useRefreshHarnesses();
+  const verifyLogin = useMutation({
+    mutationFn: (hostId: string) => checkClaudeMachineLogin(hostId),
+  });
+  const checking = refresh.isPending || verifyLogin.isPending;
   const canCheck =
     isFeatureEnabled(info, "harness_install") &&
     host?.status === "online" &&
@@ -197,32 +211,48 @@ export function HarnessSetupDialog({
   }, [open, loginKey, activeLogin, failedLogin]);
 
   const checkAgain = (afterLogin = false, saveName?: () => Promise<void>) => {
-    if (!canCheck || refresh.isPending || savingCredential || !harness) return;
-    refresh.mutate(host.host_id, {
-      onSuccess: (result) => {
-        if (result.configured_harnesses[harness] !== true) {
+    if (!canCheck || checking || savingCredential || !harness) return;
+    const personal = host.harness_accounts && hostSupportsHarnessAccounts(host, getCurrentUserId());
+    const refreshHost = () =>
+      refresh.mutate(host.host_id, {
+        onSuccess: (result) => {
+          if (result.configured_harnesses[harness] !== true) {
+            if (afterLogin) setFailedLogin(loginKey);
+            if (!needsCheck) showToast(`${name} still needs setup on ${host.name}.`);
+          } else if (authStep?.status_key === null) {
+            showToast(
+              `${name} is available on ${host.name}. The host can’t verify provider sign-in.`,
+            );
+          } else if (!result.gateway_inference?.[harness]) {
+            void saveName?.();
+          }
+        },
+        onError: (reason) => {
           if (afterLogin) setFailedLogin(loginKey);
-          if (!needsCheck) showToast(`${name} still needs setup on ${host.name}.`);
-        } else if (authStep?.status_key === null) {
-          showToast(
-            `${name} is available on ${host.name}. The host can’t verify provider sign-in.`,
-          );
-        } else if (!result.gateway_inference?.[harness]) {
-          void saveName?.();
-        }
-      },
-      onError: (reason) => {
-        if (afterLogin) setFailedLogin(loginKey);
-        if (
-          reason instanceof ApiError &&
-          (reason.code === "refresh_unsupported" || reason.status === 504)
-        ) {
-          void refetch().then(({ error }) => {
-            if (error) showToast(error.message, { duration: 0 });
-          });
-        } else showToast(reason.message, { duration: 0 });
-      },
-    });
+          if (
+            !personal &&
+            reason instanceof ApiError &&
+            (reason.code === "refresh_unsupported" || reason.status === 504)
+          ) {
+            void refetch().then(({ error }) => {
+              if (error) showToast(error.message, { duration: 0 });
+            });
+          } else showToast(reason.message, { duration: 0 });
+        },
+      });
+    if (
+      personal &&
+      harness === "claude-native" &&
+      (afterLogin || readiness.reason === "auth-probe-failed" || readiness.reason === "needs-auth")
+    ) {
+      verifyLogin.mutate(host.host_id, {
+        onSuccess: (signedIn) => {
+          if (signedIn) refreshHost();
+          else showToast(`Still not signed in on ${host.name}.`);
+        },
+        onError: () => showToast(`Couldn’t verify sign-in on ${host.name}.`),
+      });
+    } else refreshHost();
   };
 
   // Start after Strict Mode has replayed the mount so the surviving mutation
@@ -361,13 +391,13 @@ export function HarnessSetupDialog({
                 installing={installingThisHarness}
                 installFailed={installFailed}
                 hideLoginCommand={managedCli && !!login && failedLogin !== loginKey}
-                busy={refresh.isPending || savingCredential}
+                busy={checking || savingCredential}
                 onPendingChange={setSavingCredential}
                 update={update}
                 host={host}
                 onInstall={startInstall}
                 onSignIn={
-                  login && installComplete && !refresh.isPending
+                  login && installComplete && !checking
                     ? () => {
                         setFailedLogin(null);
                         setActiveLogin(loginKey);
@@ -397,11 +427,11 @@ export function HarnessSetupDialog({
             <Button
               type="button"
               variant="outline"
-              loading={refresh.isPending}
+              loading={checking}
               disabled={savingCredential}
               onClick={() => checkAgain()}
             >
-              Check again
+              {readiness.reason === "auth-probe-failed" ? "Check sign-in" : "Check again"}
             </Button>
           )}
         </DialogFooter>
@@ -475,7 +505,11 @@ function SetupStepRow({
   const showForm = readyForAuth && authable;
   const managedCli = isInstall && usesManagedCliInstaller(step.harness);
   let detail: React.ReactNode = step.detail;
-  if (done) {
+  const unverified =
+    readyForAuth && host?.configured_harnesses?.[step.harness] === "auth-probe-failed";
+  if (unverified) {
+    detail = `Couldn’t verify sign-in on ${host.name}.`;
+  } else if (done) {
     detail = doneDetail(step.kind);
   } else if (needsNode) {
     detail = `Install ${DEEPSEEK_NODE_REQUIREMENT} on ${host?.name}.`;
@@ -530,7 +564,7 @@ function SetupStepRow({
         )}
         {readyForAuth && onSignIn && (
           <Button type="button" size="sm" disabled={busy} onClick={onSignIn}>
-            Sign in
+            {unverified ? "Sign in again" : "Sign in"}
           </Button>
         )}
       </div>

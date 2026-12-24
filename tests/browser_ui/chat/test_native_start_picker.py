@@ -26,6 +26,23 @@ def _open_picker(
     sdk_kimi: bool = False,
     second_harness: str | None = None,
 ) -> list[dict[str, Any]]:
+    creates = _picker_routes(
+        page, chat, harness, models=models, sdk_kimi=sdk_kimi, second_harness=second_harness
+    )
+    page.goto(chat.base_url)
+    expect(page.get_by_test_id("new-chat-landing-input")).to_be_visible()
+    return creates
+
+
+def _picker_routes(
+    page: Page,
+    chat: ChatSessionContract,
+    harness: str,
+    *,
+    models: list[dict] | None = None,
+    sdk_kimi: bool = False,
+    second_harness: str | None = None,
+) -> list[dict[str, Any]]:
     harnesses = [harness, second_harness] if second_harness else [harness]
     agents = [
         {
@@ -93,8 +110,6 @@ def _open_picker(
     page.add_init_script(
         f"localStorage.setItem('omnigent:recent-workspaces', JSON.stringify({recent}))"
     )
-    page.goto(chat.base_url)
-    expect(page.get_by_test_id("new-chat-landing-input")).to_be_visible()
     return creates
 
 

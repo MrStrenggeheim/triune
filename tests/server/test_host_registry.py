@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the in-memory host connection registry."""
 
 from __future__ import annotations
@@ -6,16 +7,22 @@ import asyncio
 import os
 import uuid
 from dataclasses import dataclass, field
+from unittest.mock import AsyncMock, Mock
 
+import httpx
 import pytest
+from fastapi import FastAPI, WebSocketDisconnect
 
 from omnigent.db.db_models import workspace_scope
+from omnigent.harness_availability import harness_launch_availability
 from omnigent.host.frames import (
     CAP_CODEX_SIDE_CHAT,
     CAP_HARNESS_ACCOUNTS,
     HOST_CAPABILITIES,
+    HostHarnessReadinessFrame,
     HostHelloFrame,
     HostLaunchRunnerFrame,
+    HostRefreshHarnessesResultFrame,
     decode_host_frame,
     encode_host_frame,
 )
@@ -111,6 +118,81 @@ def test_harness_account_inventory_only_accepts_boolean_status() -> None:
     for status in (True, False, None, "true", 1, {"private": "fixture"}):
         reply = _public_harness_account({**profile, "signed_in": status, "private": "fixture"})
         assert reply == {**profile, "signed_in": status if isinstance(status, bool) else None}
+
+
+@pytest.mark.parametrize(("status", "http_status"), [(True, 200), (False, 200), ("true", 502)])
+async def test_default_claude_status_route(monkeypatch, status, http_status):
+    from omnigent.server.auth import RESERVED_USER_LOCAL
+    from omnigent.server.routes.hosts import create_hosts_router
+
+    registry = HostRegistry()
+    hello = _make_hello()
+    hello.capabilities = [CAP_HARNESS_ACCOUNTS]
+    conn = registry.register("fixture", FakeWebSocket(), hello, owner=RESERVED_USER_LOCAL)
+    store = Mock()
+    store.get_host.return_value = Mock(
+        host_id="fixture",
+        user_id=RESERVED_USER_LOCAL,
+        sandbox_provider=None,
+        account_generation=conn.account_generation,
+    )
+    request = AsyncMock(return_value={"signed_in": status, "private": "fixture"})
+    monkeypatch.setattr(
+        "omnigent.server.workbench_terminal_service.request_host_terminal", request
+    )
+    app = FastAPI()
+    app.include_router(create_hosts_router(registry, store, Mock()), prefix="/v1")
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post(
+            "/v1/hosts/fixture/harnesses/claude-native/accounts/default/check"
+        )
+    assert response.status_code == http_status, response.text
+    assert "private" not in response.text
+    assert request.await_args.args[2].params == {
+        "action": "check_default",
+        "harness": "claude-native",
+    }
+    if http_status == 200:
+        assert response.json() == {"signed_in": status}
+
+
+async def test_refresh_persists_advisory_auth_failure_before_reply():
+    from omnigent.server.routes.host_tunnel import _receive_loop
+
+    registry = HostRegistry()
+    conn = registry.register("fixture", FakeWebSocket(), _make_hello(), owner="alice")
+    future = asyncio.get_running_loop().create_future()
+    conn.pending_harness_refreshes["check"] = future
+    frame = HostRefreshHarnessesResultFrame("check", "ok", {"claude-native": "auth-probe-failed"})
+    repeat = HostHarnessReadinessFrame({"claude-native": "auth-probe-failed"})
+    ws = AsyncMock()
+    ws.receive.side_effect = [
+        {"type": "websocket.receive", "text": encode_host_frame(frame)},
+        {"type": "websocket.receive", "text": encode_host_frame(repeat)},
+        {"type": "websocket.disconnect"},
+    ]
+    store = Mock()
+
+    def assert_pending(*_args):
+        assert not future.done()
+
+    store.update_harness_readiness.side_effect = assert_pending
+    notify = AsyncMock()
+    with pytest.raises(WebSocketDisconnect):
+        await _receive_loop(ws, conn, "fixture", store, registry, None, None, notify)
+    notify.assert_awaited_once_with("fixture", "alice")
+    store.update_harness_readiness.assert_called_once_with("fixture", frame.configured_harnesses)
+    assert future.result()["configured_harnesses"] == conn.hello.configured_harnesses
+    assert harness_launch_availability("claude-native", conn.hello.configured_harnesses) == (
+        None,
+        "auth-probe-failed",
+    )
+    assert harness_launch_availability("claude-native", {"claude-native": "probe-failed"}) == (
+        False,
+        "probe-failed",
+    )
 
 
 def test_harness_account_launch_frame_preserves_legacy_wire() -> None:

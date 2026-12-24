@@ -23,7 +23,7 @@ from tests.browser_ui.chat.session_contract import (
     model_option,
 )
 from tests.browser_ui.chat.test_harness_settings_journeys import _activate
-from tests.browser_ui.chat.test_native_start_picker import _open_picker
+from tests.browser_ui.chat.test_native_start_picker import _open_picker, _picker_routes
 from tests.browser_ui.chat.test_unified_workspace import (
     WorkspaceJourney,
     _admission_payload,
@@ -118,6 +118,19 @@ def _settings_routes(contract: BrowserContract, host_id: str, harness: str, *mod
     contract.json(f"{host_api}/plugins", {"plugins": []})
 
 
+def _login_step(contract: BrowserContract, slug: str) -> None:
+    harness = f"{slug}-native"
+    step = {
+        "kind": "auth",
+        "title": f"Connect {slug.title()}",
+        "action": "command",
+        "command": f"{slug} login",
+        "login_harness": slug,
+        "status_key": "authed",
+    }
+    contract.json("/v1/harnesses", {"data": [], "setup_steps": {harness: [step]}})
+
+
 def _account_star(page: Page, name: str) -> Locator:
     return page.get_by_role("button", name=f"Preferred for new chats: {name}", exact=True)
 
@@ -171,6 +184,16 @@ def test_settings_manage_profiles_on_the_selected_personal_host(
     metadata: dict[str, list[dict]] = {"identities": [writing]}
     for host_id in (chat.host_id, OTHER_HOST):
         contract.json(_account_path(host_id, sibling), {"accounts": []})
+        contract.json(
+            f"{_account_path(host_id, 'claude-native')}/default/check",
+            {"signed_in": True},
+            method="POST",
+        )
+    contract.json(
+        f"/v1/hosts/{chat.host_id}/harnesses/refresh",
+        {"configured_harnesses": personal["configured_harnesses"]},
+        method="POST",
+    )
     _settings_routes(contract, chat.host_id, sibling, model)
     changes: list[dict] = []
 
@@ -1253,15 +1276,7 @@ def test_machine_login_name_waits_for_readiness(
     contract.json("/v1/info", {"single_user": True, "features": {"harness_install": True}})
     contract.json(OWN_AGENTS, list_payload([]))
     contract.json("/v1/skills", {"skills": []})
-    step = {
-        "kind": "auth",
-        "title": f"Connect {slug.title()}",
-        "action": "command",
-        "command": f"{slug} login",
-        "login_harness": slug,
-        "status_key": "authed",
-    }
-    contract.json("/v1/harnesses", {"data": [], "setup_steps": {harness: [step]}})
+    _login_step(contract, slug)
     _settings_routes(contract, chat.host_id, harness)
     sockets: list[WebSocketRoute] = []
     events: list[object] = []
@@ -1273,15 +1288,26 @@ def test_machine_login_name_waits_for_readiness(
     contract.websocket(f"**/v1/hosts/{chat.host_id}/harnesses/{slug}/login*", attach)
 
     def refresh(_: Request) -> dict:
-        events.append("ready")
-        host["configured_harnesses"][harness] = True
+        # General may recheck the ready host after the dialog saves the name.
+        if slug == "codex" and not events:
+            events.append("ready")
         return {"configured_harnesses": host["configured_harnesses"]}
+
+    def check_claude(_: Request) -> dict:
+        ready = host["configured_harnesses"][harness] is True
+        if ready and not events:
+            events.append("ready")
+        return {"signed_in": ready}
 
     def register(request: Request) -> dict:
         body = _request_body(request)
         events.append(body)
         return {"identities": [_identity(harness, body["name"], {chat.host_id: None})]}
 
+    if slug == "claude":
+        contract.json(
+            f"{_account_path(chat.host_id, harness)}/default/check", check_claude, method="POST"
+        )
     contract.json(f"/v1/hosts/{chat.host_id}/harnesses/refresh", refresh, method="POST")
     contract.json(f"/v1/hosts/{chat.host_id}/credentials/detected", {"credentials": []})
     contract.json(IDENTITIES, register, method="POST")
@@ -1298,7 +1324,7 @@ def test_machine_login_name_waits_for_readiness(
         _activate(login, touch)
     else:
         page.goto(f"{chat.base_url}/settings/harnesses/{harness}?host={chat.host_id}")
-        _activate(page.get_by_role("button", name="Set up", exact=True), touch)
+        _activate(page.get_by_role("button", name="Sign in", exact=True), touch)
         _activate(dialog.get_by_role("button", name=re.compile("^Sign in to ")), touch)
     name = dialog.get_by_role("textbox", name="Account name (optional)", exact=True)
     expect(name).to_have_attribute("placeholder", suggestion)
@@ -1311,6 +1337,7 @@ def test_machine_login_name_waits_for_readiness(
     expect(dialog.get_by_test_id("terminal-view")).to_have_attribute("data-state", "connected")
     assert "account_id" not in parse_qs(urlparse(sockets[0].url).query)
     assert not events
+    host["configured_harnesses"][harness] = True
     sockets[0].close(code=1000)
     expect(dialog).to_be_hidden()
     assert events == [
@@ -1386,6 +1413,137 @@ def test_conditional_host_actions_use_the_same_list(
         _activate(chip, touch)
         reconnect.click()
         page.wait_for_function("window.fixtureHostAction === 'start'")
+
+
+def _claude_accounts(page: Page, chat: ChatSessionContract) -> tuple[dict, dict, dict, list[dict]]:
+    contract = chat.contract
+    harness = chat.harness = "claude-native"
+    host = _host(chat.host_id, "Studio", harness, supports_accounts=True)
+    uni = {"id": "d" * 32, "name": "Uni", "signed_in": True}
+    machine = _identity(harness, "Personal", {chat.host_id: None})
+    school = {**_identity(harness, "Uni", {chat.host_id: uni["id"]}), "id": "4" * 32}
+    directory = {"identities": [machine, school]}
+
+    def prefer(request: Request) -> dict:
+        machine.update(_request_body(request))
+        return directory
+
+    contract.json(IDENTITIES, directory)
+    contract.json(f"{IDENTITIES}/{machine['id']}", prefer, method="PATCH")
+    accounts = _account_path(chat.host_id, harness)
+    models = [model_option("sonnet", is_default=True), model_option("opus", display_name="Opus")]
+    creates = _picker_routes(page, chat, harness, models=models)
+    contract.json(accounts, {"accounts": [uni]})
+    contract.json(_account_path(chat.host_id, "codex-native"), {"accounts": []})
+    contract.json("/v1/info", {"single_user": True, "features": {"harness_install": True}})
+    contract.json("/v1/hosts", {"hosts": [host]})
+    contract.json(f"/v1/hosts/{chat.host_id}/credentials/detected", {"credentials": []})
+    _settings_routes(contract, chat.host_id, harness, *models)
+    _login_step(contract, "claude")
+    return host, machine, uni, creates
+
+
+def test_claude_machine_login_recovery(
+    page: Page, chat_session_contract: ChatSessionContract, preview_appearance: bool
+) -> None:
+    chat = chat_session_contract
+    contract = chat.contract
+    touch = preview_appearance
+    host, machine, uni, creates = _claude_accounts(page, chat)
+    harness = chat.harness
+    accounts = _account_path(chat.host_id, harness)
+
+    # Hold the reply while the host list still advertises a ready machine.
+    pending: list[Route] = []
+    check_url = f"{chat.base_url}{accounts}/default/check"
+    contract.route(check_url, lambda route: pending.append(route))
+    with page.expect_request(check_url):
+        page.goto(f"{chat.base_url}/settings/harnesses/{harness}?host={chat.host_id}")
+    check = page.get_by_role("button", name="Check sign-in", exact=True)
+    expect(check).to_be_disabled()
+    expect(page.get_by_text(re.compile("Signed in"))).to_have_count(0)
+    assert len(pending) == 1 and pending[0].request.method == "POST"
+    host["configured_harnesses"][harness] = "needs-auth"
+    with page.expect_response(f"{chat.base_url}/v1/hosts"):
+        pending.pop().fulfill(json={"signed_in": False})
+    login = page.get_by_role("button", name="Sign in", exact=True)
+    expect(login).to_be_enabled()
+    _activate(login, touch)
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_role("button", name=re.compile("^Sign in to Claude"))).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+
+    with page.expect_request(check_url):
+        _activate(check, touch)
+    expect(check).to_be_disabled()
+    pending.pop().fulfill(status=502, json={"detail": "Login check timed out"})
+    expect(page.get_by_role("button", name="Sign in again", exact=True)).to_be_enabled()
+    expect(page.get_by_text(re.compile("Signed in"))).to_have_count(0)
+    contract.json(f"{accounts}/default/check", {"signed_in": False}, method="POST")
+    _activate(check, touch)
+    expect(login).to_be_enabled()
+    _activate(page.get_by_role("link", name="Manage accounts"), touch)
+    expect(page).to_have_url(
+        f"{chat.base_url}/settings/accounts?host={chat.host_id}&harness={harness}"
+    )
+    expect(
+        _account_row(page, "Personal").get_by_label("Studio · Not signed in · Sign in")
+    ).to_be_visible()
+    expect(_account_row(page, "Uni").get_by_label("Studio · Signed in")).to_be_visible()
+    star = _account_star(page, "Personal")
+    _activate(star, touch)
+    expect(star).to_have_attribute("aria-pressed", "true")
+
+    # Stay in the same SPA so a reload cannot hide stale host or preference data.
+    if touch:
+        _activate(page.get_by_role("button", name="Open navigation", exact=True), touch)
+    _activate(page.get_by_test_id("new-chat-button"), touch)
+    _launch_uni(page, chat, touch, uni, creates)
+    assert machine["preferred"] is True
+
+
+def test_claude_inconclusive_machine_login_allows_uni(
+    page: Page, chat_session_contract: ChatSessionContract, preview_appearance: bool
+) -> None:
+    chat = chat_session_contract
+    host, machine, uni, creates = _claude_accounts(page, chat)
+    machine["preferred"] = True
+    host["configured_harnesses"][chat.harness] = "auth-probe-failed"
+    page.goto(chat.base_url)
+    warning = page.get_by_role("alert").filter(has_text="verify sign-in for Personal")
+    expect(warning).to_be_visible()
+    _launch_uni(page, chat, preview_appearance, uni, creates)
+
+
+def _launch_uni(
+    page: Page, chat: ChatSessionContract, touch: bool, uni: dict, creates: list[dict]
+) -> None:
+    draft = page.get_by_test_id("new-chat-landing-input")
+    draft.fill("Review the course notes")
+    submit = page.get_by_test_id("new-chat-landing-submit")
+    picker = page.get_by_test_id("new-chat-landing-agent-select")
+    expect(picker).to_have_accessible_name(re.compile("Personal"))
+    expect(submit).to_be_disabled()
+    _activate(picker, touch)
+    trigger = (
+        page.get_by_test_id("new-chat-landing-accounts-trigger")
+        if touch
+        else page.locator('[data-config-column="account"]')
+    )
+    catalog = page.get_by_test_id("new-chat-landing-agent-models")
+    choice = page.get_by_test_id(f"new-chat-landing-account-{uni['id']}")
+    _open_account_choices(trigger, catalog, choice, touch)
+    _activate(choice, touch)
+    _assert_account_summary(trigger, catalog, "Uni")
+    _activate(page.get_by_test_id("new-chat-landing-agent-model-opus"), touch)
+    _dismiss_account_picker(page)
+    expect(submit).to_be_enabled()
+    _activate(submit, touch)
+    expect(page).to_have_url(chat.url)
+    assert len(creates) == 1
+    assert creates[0]["harness_account_id"] == uni["id"]
+    assert creates[0]["model_override"] == "opus"
 
 
 def test_legacy_host_keeps_model_picker_launch_and_usage(

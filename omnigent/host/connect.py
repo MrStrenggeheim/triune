@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Host process main loop for ``omnigent host``.
 
 Connects to the server via WebSocket, registers as a host, and
@@ -63,6 +64,7 @@ from omnigent.errors import (
 from omnigent.gateway_inference import gateway_inference_map
 from omnigent.harness_aliases import canonicalize_harness, is_claude_sdk_harness_name
 from omnigent.harness_availability import (
+    HARNESS_AUTH_PROBE_FAILED,
     HARNESS_BINARY_MISSING,
     HARNESS_NEEDS_AUTH,
     HARNESS_PROBE_FAILED,
@@ -170,6 +172,7 @@ from omnigent.onboarding.harness_install import (
     ui_install_key,
 )
 from omnigent.onboarding.harness_readiness import (
+    claude_provider_configured,
     configured_harness_map,
     harness_is_configured,
     harness_launch_readiness,
@@ -1939,7 +1942,9 @@ class HostProcess:
                         )
                         account_home = home
                     except (OSError, ValueError) as exc:
-                        _, message = harness_accounts.account_error_response(exc)
+                        status, message = harness_accounts.account_error_response(exc)
+                        if status >= 500:
+                            return self._launch_failed(frame, message)
                         return self._launch_failed(
                             frame,
                             message,
@@ -3256,12 +3261,12 @@ class HostProcess:
             invalidate_harness_probe_caches()
             configured = configured_harness_map()
             gateway = gateway_inference_map()
-        except Exception as exc:
-            _logger.exception("Forced harness readiness refresh failed")
+        except Exception as exc:  # noqa: BLE001 — keep host diagnostics off the tunnel
+            _logger.warning("Forced harness readiness refresh failed (%s)", type(exc).__name__)
             return HostRefreshHarnessesResultFrame(
                 request_id=frame.request_id,
                 status="failed",
-                error=f"readiness refresh failed: {exc}",
+                error="Host could not refresh harness readiness",
             )
         return HostRefreshHarnessesResultFrame(
             request_id=frame.request_id,
@@ -5367,6 +5372,17 @@ class HostProcess:
             raise ValueError("Unsupported harness account type")
         if action == "list":
             return {"accounts": harness_accounts.list_harness_accounts(harness)}
+        if action == "check_default" and harness == "claude-native":
+            from omnigent.onboarding.harness_install import (
+                LoginProbeFailed,
+                check_default_claude_login,
+            )
+
+            try:
+                env = harness_accounts.account_login_env(harness, None)
+                return {"signed_in": check_default_claude_login(env)}
+            except (LoginProbeFailed, OSError, ValueError):
+                raise harness_accounts.HarnessAccountProbeFailed from None
         if action == "create":
             name = params.get("name")
             if not isinstance(name, str):
@@ -5383,6 +5399,31 @@ class HostProcess:
             with harness_accounts.use_harness_account(harness, account_id) as home:
                 harness_accounts.require_account_login(harness, home)
         return {}
+
+    async def _publish_claude_login(
+        self, ws: websockets.asyncio.client.ClientConnection, signed_in: object
+    ) -> None:
+        """Publish the auth change before replying, preserving binary and provider readiness."""
+        ready = signed_in is True or await asyncio.to_thread(claude_provider_configured)
+        verdict: HarnessAvailability = True
+        if not ready:
+            verdict = HARNESS_NEEDS_AUTH if signed_in is False else HARNESS_AUTH_PROBE_FAILED
+        current = self._configured_harnesses
+        if not current:
+            return
+        updated = dict(current)
+        for key in ("claude-native", "native-claude"):
+            if current.get(key) in (
+                True,
+                HARNESS_NEEDS_AUTH,
+                HARNESS_AUTH_PROBE_FAILED,
+            ):
+                updated[key] = verdict
+        # A periodic probe already in flight must not overwrite this check.
+        self._replace_capabilities(updated, self._gateway_inference)
+        if updated != current:
+            frame = HostHarnessReadinessFrame(updated, self._gateway_inference)
+            await self._send_text(ws, encode_host_frame(frame))
 
     async def _dispatch_host_frame(
         self,
@@ -5580,6 +5621,11 @@ class HostProcess:
                     result = HostTerminalResultFrame(
                         frame.request_id, error=message, error_status=status
                     )
+                if (
+                    frame.params.get("action") == "check_default"
+                    and frame.params.get("harness") == "claude-native"
+                ):
+                    await self._publish_claude_login(ws, result.payload.get("signed_in"))
                 await self._send_text(ws, encode_host_frame(result))
                 return
             try:

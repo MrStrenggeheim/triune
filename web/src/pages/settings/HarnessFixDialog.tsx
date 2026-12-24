@@ -17,6 +17,8 @@ import { showToast } from "@/components/ui/toast";
 import { fetchHosts, refreshHarnessesOnHost, useInstallHarness, type Host } from "@/hooks/useHosts";
 import { useServerInfo } from "@/lib/CapabilitiesContext";
 import { isFeatureEnabled } from "@/lib/capabilities";
+import { checkClaudeMachineLogin, hostSupportsHarnessAccounts } from "@/lib/harnessAccountBinding";
+import { useViewerId } from "@/hooks/useViewerId";
 import {
   DEEPSEEK_HARNESS_ID,
   DEEPSEEK_NODE_REQUIREMENT,
@@ -92,6 +94,7 @@ function setupMode(harness: string, host: Host) {
     case "unconfigured":
       return "install";
     case "needs-auth":
+    case "auth-probe-failed":
       return "reconfigure";
     default:
       return "check";
@@ -113,6 +116,7 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
   );
   const [checkedHost, setCheckedHost] = useState<Host | null>(null);
   const host = checkedHost ?? props.host;
+  const personal = hostSupportsHarnessAccounts(host, useViewerId());
   const mode = checkedHost || props.mode === "setup" ? setupMode(harness, host) : props.mode;
   const hostId = host.host_id;
   const hostName = host.name;
@@ -191,7 +195,11 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
         return;
       }
       setVersion(result.version);
-      if (availability === "needs-auth" || availability === true) {
+      if (
+        availability === "needs-auth" ||
+        availability === "auth-probe-failed" ||
+        availability === true
+      ) {
         setPhase("setup");
       } else if (
         availability === "binary-missing" ||
@@ -248,6 +256,7 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
         result = await refreshHarnessesOnHost(hostId);
       } catch (reason) {
         if (
+          !personal &&
           reason instanceof ApiError &&
           (reason.code === "refresh_unsupported" || reason.status === 504)
         ) {
@@ -258,12 +267,30 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
       }
       if (runId.current !== id) return;
       const availability = result.configured_harnesses[harness];
+      if (availability === "auth-probe-failed") {
+        setPhase("setup");
+        setError(`Couldn’t verify sign-in on ${hostName}. Check again or sign in again.`);
+        return;
+      }
       if (
         (from === "manual" || from === "error" || from === "check") &&
         (availability === "needs-auth" || (availability === true && offerProviderSetup))
       ) {
         setPhase("setup");
       } else if (availability === true) {
+        if (
+          personal &&
+          harness === "claude-native" &&
+          (from === "login" || from === "setup") &&
+          !result.gateway_inference?.[harness]
+        ) {
+          const signedIn = await checkClaudeMachineLogin(hostId);
+          if (runId.current !== id) return;
+          if (!signedIn) {
+            setError(`Still not signed in on ${hostName}.`);
+            return;
+          }
+        }
         if (saveName && !unverifiedAuth && !result.gateway_inference?.[harness]) {
           await saveName();
           if (runId.current !== id) return;

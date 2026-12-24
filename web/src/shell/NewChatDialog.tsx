@@ -671,6 +671,10 @@ export async function describeCreateError(res: Response): Promise<string> {
   return `Couldn't create the session (HTTP ${res.status}).`;
 }
 
+function isMachineLoginIssue(reason: string) {
+  return reason === "needs-auth" || reason === "auth-probe-failed";
+}
+
 /**
  * The picker and feature-off composer share the host's manual setup instructions.
  */
@@ -681,6 +685,9 @@ function harnessWarningMessage(
   harness: string | null | undefined,
 ): ReactNode {
   const isCodex = !!harness && isCodexHarness(harness);
+  if (reason === "auth-probe-failed") {
+    return `Couldn’t verify ${agentName ?? harness} sign-in on ${hostName}. Check the account and try again.`;
+  }
   if (reason === "probe-failed") {
     return (
       <>
@@ -750,7 +757,7 @@ function HarnessSetupNotice({
       {acpSettings || featureEnabled ? (
         <>
           <span>
-            {reason === "probe-failed"
+            {reason === "probe-failed" || reason === "auth-probe-failed"
               ? harnessWarningMessage(agentName, hostName, reason, harness)
               : `${agentName ?? harness} isn't ready on ${hostName}.`}
           </span>
@@ -1413,9 +1420,12 @@ export function AgentHarnessPicker({
     (agent) => agent.id === effectiveAgentId,
   );
   const selectedReadiness = harnessReadinessOnHost(selectedEntry?.harness, host);
-  const needsDefaultLogin = (agent: AvailableAgent | undefined, reason: string | null) =>
-    reason === "needs-auth" &&
-    accountHarnesses?.has(nativeCodingAgentForAvailableAgent(agent)?.harness ?? "");
+  const hasAlternativeAccount = useCallback(
+    (agent: AvailableAgent, reason: string) =>
+      isMachineLoginIssue(reason) &&
+      accountHarnesses?.has(nativeCodingAgentForAvailableAgent(agent)?.harness ?? ""),
+    [accountHarnesses],
+  );
   const pickerWarning = (agent: AvailableAgent, reason: string | null) => {
     if (
       agent.harness &&
@@ -1431,7 +1441,7 @@ export function AgentHarnessPicker({
     selectedEntry != null &&
     !selectedReadiness.selectable &&
     selectedReadiness.fallbackRelevant &&
-    !needsDefaultLogin(selectedEntry, selectedReadiness.reason);
+    !hasAlternativeAccount(selectedEntry, selectedReadiness.reason);
   const selectedWarningMessage = selectedUnavailable
     ? pickerWarning(selectedEntry, selectedReadiness.reason)
     : null;
@@ -1535,7 +1545,7 @@ export function AgentHarnessPicker({
       blockedReason !== undefined ||
       (!readiness.selectable &&
         readiness.fallbackRelevant &&
-        !needsDefaultLogin(agent, readiness.reason));
+        !hasAlternativeAccount(agent, readiness.reason));
     const warning =
       blockedReason !== undefined
         ? "No models available"
@@ -1595,10 +1605,7 @@ export function AgentHarnessPicker({
       const unavailable =
         !readiness.selectable &&
         readiness.fallbackRelevant &&
-        !(
-          readiness.reason === "needs-auth" &&
-          accountHarnesses?.has(nativeCodingAgentForAvailableAgent(agent)?.harness ?? "")
-        );
+        !hasAlternativeAccount(agent, readiness.reason);
       if (!selected && hideUnconfigured && unavailable) continue;
       const key = nativeCodingAgentForAvailableAgent(agent)?.iconKind ?? "";
       const primary = primaryOrder.includes(key) || agent.id === promotedHarnessId;
@@ -1621,7 +1628,7 @@ export function AgentHarnessPicker({
     hideUnconfigured,
     effectiveAgentId,
     promotedHarnessId,
-    accountHarnesses,
+    hasAlternativeAccount,
   ]);
   // Opening by hotkey skips onOpenChange, so prefetch here like a pointer open.
   const prefetchedOpenNonce = useRef(0);
@@ -3339,8 +3346,8 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     });
     _setCostControlMode(null);
   }, [harnessAccountId, sandboxSelected, selectedHost, viewerId]);
-  const defaultNeedsLogin =
-    harnessReadinessOnHost(selectedNativeHarness, selectedHost).reason === "needs-auth";
+  const readinessReason = harnessReadinessOnHost(selectedNativeHarness, selectedHost).reason;
+  const loginIssue = isMachineLoginIssue(readinessReason);
   const checkingAccountIdentity =
     (useServerPreference && checkingPreferences) ||
     (waitingForAccountViewer && supportsHarnessAccounts(selectedNativeHarness));
@@ -3359,19 +3366,22 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
         return `The selected account is unavailable. Choose ${machineName} or another account.`;
       if (selectedProfile.signed_in === false)
         return `Sign in to ${selectedProfile.name} in Settings → Accounts or choose another account.`;
-    } else if (canListHarnessAccounts && defaultNeedsLogin) {
+    } else if (canListHarnessAccounts && loginIssue) {
+      if (readinessReason === "auth-probe-failed")
+        return `Couldn’t verify sign-in for ${machineName}. Check it in Settings → Accounts or choose another account.`;
       return `Sign in to ${machineName} or choose another account.`;
     }
     return null;
   }
   const accountSelectionError = accountValidationError();
+  const usingAlternativeAccount = loginIssue && !!selectedProfile && !accountSelectionError;
   // Probe only the selected, available harness. Older hosts without readiness
   // metadata remain eligible, matching the picker's setup warnings.
   const canLoadHostModels = (harness: string) =>
     selectedNativeHarness === harness &&
     hostSelected &&
     selectedHost?.status === "online" &&
-    !harnessUnconfiguredOnHost(harness, selectedHost);
+    (usingAlternativeAccount || !harnessUnconfiguredOnHost(harness, selectedHost));
   const {
     data: hostClaudeModelOptions,
     isLoading: hostClaudeModelsLoading,
@@ -3900,9 +3910,10 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     (!harnessTriggerDetails.some((row) => row.label === "Model") ||
       pickerModelOptions.length > 0 ||
       routingOn);
-  // Keep the menu open while only the sandbox catalog loads; submit stays gated.
+  // Keep account and sandbox pickers open during catalog loads. Submit stays gated.
   const pickerInteractiveWhileLoading =
     interactiveWhileLoading ||
+    (usingAlternativeAccount && pickerModelsLoading) ||
     (sandboxPreviewEnabled && selectedAgent !== undefined && !pickerDataLoadingBesidesCatalog);
   const pickerOptions = useMemo<NewChatPickerOptions | null>(
     () =>
@@ -4363,8 +4374,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     (!pickerLoading || pickerInteractiveWhileLoading) &&
     !(sandboxSelected && sandboxBlockedReasons.has(selectedAgent.id)) &&
     (!harnessUnconfiguredOnHost(selectedAgent.harness, harnessWarningHost) ||
-      (harnessReadinessOnHost(selectedAgent.harness, harnessWarningHost).reason === "needs-auth" &&
-        accountHarnesses.has(selectedNativeHarness ?? "")));
+      (loginIssue && accountHarnesses.has(selectedNativeHarness ?? "")));
   const { speedChoice, speed } = useDraftSpeed({
     model:
       selectedNativeHarness === "codex-native" &&
@@ -4718,8 +4728,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   // Native harnesses receive skill invocations as plain text for their CLI to interpret.
   const isNativeTerminalAgent = selectedNativeAgent !== undefined;
   const selectedAgentUnconfigured =
-    (!harnessAccountId ||
-      harnessReadinessOnHost(selectedNativeHarness, selectedHost).reason !== "needs-auth") &&
+    !usingAlternativeAccount &&
     harnessUnconfiguredOnHost(selectedAgent?.harness, harnessWarningHost);
   // Smart Routing routes between native Claude Code and Codex, so both wrapper
   // agents must be registered and both CLIs ready on the target host — a router

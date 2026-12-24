@@ -28,6 +28,10 @@ See the [owner-approved interaction](../.holz/records/harness-account-selection.
 - Find one flat row per identity or unlinked profile, with its name shown once and no subtitle or disclosure arrow.
 - Read each machine’s status on its chip and choose **Sign in** directly when offered.
 - Open the account’s **…** menu for **Check sign-in** or **Sign in again** where available.
+- If a Claude check times out, retry **Check sign-in** before assuming your subscription has expired.
+- If Claude reports that you are signed out, choose **Sign in** on that machine and finish the provider's sign-in flow.
+- To use a different subscription for a draft, choose it in the model picker and check that the draft and model are still selected.
+- Star the other account in **Settings → Accounts** if you also want it for future chats.
 - Use the same menu to rename the account, unlink a machine or remove an unlinked local profile.
 - With multiple linked machines, check the target in **Check sign-in on …**, **Sign in again on …** and **Unlink from …**.
 - Start the first machine sign-in from **Accounts**, **New Chat → Set up** or **Settings → Harnesses → Set up** (including **+ Add**).
@@ -98,6 +102,7 @@ Use the following checks for any journey or process boundary the browser case le
 | Unlink | `DELETE /v1/harness-identities/{id}/profiles/{host_id}` removes only metadata. Each metadata mutation returns the updated identity list. |
 | List named profiles | `GET /v1/hosts/{host_id}/harnesses/{harness}/accounts` returns `{accounts: [{id, name, signed_in?}]}`. |
 | Check login | Send a bodyless `POST /v1/hosts/{host_id}/harnesses/{harness}/accounts/{account_id}/check` and inspect `signed_in`. |
+| Check the Claude machine login | `POST /v1/hosts/{host_id}/harnesses/claude-native/accounts/default/check` verifies the CLI login independently of provider readiness. |
 | Add a profile | `POST /v1/hosts/{host_id}/harnesses/{harness}/accounts` accepts `{name}` and returns `201` with `{id, name}`. |
 | Remove a profile | `DELETE /v1/hosts/{host_id}/harnesses/{harness}/accounts/{account_id}` returns `204` after deleting the local sign-in and retiring the profile. |
 | Sign in | The existing WebSocket at `/v1/hosts/{host_id}/harnesses/{slug}/login?account_id={id}` opens login for the selected profile. |
@@ -107,6 +112,8 @@ Use the following checks for any journey or process boundary the browser case le
 ## Gotchas
 
 - The machine login has no row in the named-profile API.
+- A timeout or invalid CLI response leaves Claude sign-in unverified.
+- A missing or unverified machine login still permits an explicitly selected named profile to pass its own sign-in check.
 - An explicit `account_id: null` links the machine login to an identity.
 - A missing link blocks implicit selection, even if a local profile has the same name.
 - Named profiles have 32 lowercase hexadecimal IDs and a suggested or user-entered nickname set at creation.

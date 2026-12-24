@@ -509,6 +509,11 @@ def test_phone_settings_deep_link_opens_detail(
         chat.contract.json(
             f"/v1/hosts/{chat.host_id}/harnesses/{harness}/accounts", {"accounts": []}
         )
+    chat.contract.json(
+        f"/v1/hosts/{chat.host_id}/harnesses/claude-native/accounts/default/check",
+        {"signed_in": True},
+        method="POST",
+    )
     target = "harnesses/claude-native" if section == "harnesses" else section
     page.goto(f"{chat.base_url}/settings/{target}?host={chat.host_id}&harness=claude-native")
     detail = page.get_by_role("region", name="Settings detail")

@@ -6,6 +6,23 @@ import { authenticatedFetch } from "@/lib/identity";
 import { ApiError, apiErrorFromResponse, sessionMetadataAuthority } from "@/lib/sessionsApi";
 import { readResourceViewState, writeResourceViewState } from "@/lib/resourceViewStorage";
 
+// A configured provider can make the harness ready without a Claude CLI login.
+export async function checkClaudeMachineLogin(
+  hostId: string,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const response = await authenticatedFetch(
+    `/v1/hosts/${encodeURIComponent(hostId)}/harnesses/claude-native/accounts/default/check`,
+    { method: "POST", signal },
+  );
+  if (!response.ok) throw await apiErrorFromResponse(response);
+  const result = await response.json();
+  if (typeof result?.signed_in !== "boolean") {
+    throw new Error("Machine did not confirm Claude sign-in.");
+  }
+  return result.signed_in;
+}
+
 export function hostSupportsHarnessAccounts(
   host: Host | null | undefined,
   viewerId: string | null,

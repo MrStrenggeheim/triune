@@ -105,6 +105,42 @@ def _isolate_cli_credentials(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     monkeypatch.setattr(platform, "_cli_fallback_dirs", lambda: ())
 
 
+@pytest.mark.parametrize(
+    ("code", "output", "expected"),
+    [
+        (0, '{"loggedIn":true}', True),
+        (1, '{"loggedIn":false}', "needs-auth"),
+        (1, '{"loggedIn":true}', "auth-probe-failed"),
+        (2, '{"loggedIn":false}', "auth-probe-failed"),
+        (0, "private fixture", "auth-probe-failed"),
+        (0, None, "auth-probe-failed"),
+    ],
+)
+def test_claude_login_probe_verdict(monkeypatch, caplog, code, output, expected):
+    monkeypatch.setattr(hr, "_binary_availability_reason", lambda key: True)
+    monkeypatch.setattr(hr, "_family_provider_configured", lambda harness: False)
+    monkeypatch.setattr(hi, "harness_cli_binary", lambda key: "/synthetic/claude")
+
+    def run(argv, **kwargs):
+        if output is None:
+            raise subprocess.TimeoutExpired(argv, 10, output="private fixture")
+        hi.invalidate_harness_probe_caches()
+        return subprocess.CompletedProcess(argv, code, stdout=output)
+
+    monkeypatch.setattr(hi.subprocess, "run", run)
+    assert hr._cli_family_availability("claude-native", "anthropic") == expected
+    assert not hi._LOGIN_PROBE_CACHE
+    assert "private fixture" not in caplog.text
+
+
+def test_claude_api_key_keeps_launch_ready_without_cli_login(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "synthetic")
+    monkeypatch.setattr(hr, "_binary_availability_reason", lambda key: True)
+    monkeypatch.setattr(hr, "_family_provider_configured", lambda harness: False)
+    monkeypatch.setattr(hi, "harness_cli_logged_in", lambda *args, **kwargs: False)
+    assert hr._cli_family_availability("claude-native", "anthropic") is True
+
+
 def _all_clis_installed(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make every harness CLI binary appear installed.
 

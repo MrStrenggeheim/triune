@@ -814,22 +814,38 @@ async def _receive_loop(
             )
             continue
 
-        if isinstance(frame, HostHarnessReadinessFrame):
+        readiness = frame if isinstance(frame, HostHarnessReadinessFrame) else None
+        if isinstance(frame, HostRefreshHarnessesResultFrame):
+            pending = conn.pending_harness_refreshes.get(frame.request_id)
+            if pending is None or pending.done():
+                continue
+            if frame.status == "ok" and frame.configured_harnesses is not None:
+                readiness = HostHarnessReadinessFrame(
+                    frame.configured_harnesses, frame.gateway_inference
+                )
+        # A forced check can also arrive on the next periodic publication.
+        if readiness is not None and (
+            readiness.configured_harnesses != conn.hello.configured_harnesses
+            or readiness.gateway_inference != conn.hello.gateway_inference
+        ):
             await asyncio.to_thread(
                 host_store.update_harness_readiness,
                 host_id,
-                frame.configured_harnesses,
+                readiness.configured_harnesses,
             )
-            conn.hello.configured_harnesses = dict(frame.configured_harnesses)
+            conn.hello.configured_harnesses = dict(readiness.configured_harnesses)
             conn.hello.gateway_inference = (
-                dict(frame.gateway_inference) if frame.gateway_inference is not None else None
+                dict(readiness.gateway_inference)
+                if readiness.gateway_inference is not None
+                else None
             )
-            host_registry.record_gateway_inference(host_id, frame.gateway_inference)
+            host_registry.record_gateway_inference(host_id, readiness.gateway_inference)
             if on_host_update is not None:
                 try:
                     await on_host_update(host_id, conn.owner)
                 except Exception:
                     _logger.exception("on_host_update callback failed for %s", host_id)
+        if isinstance(frame, HostHarnessReadinessFrame):
             continue
 
         if isinstance(frame, HostLaunchRunnerResultFrame):

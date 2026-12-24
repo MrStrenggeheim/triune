@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { copyText } from "@/lib/clipboard";
 import { getSessionSignInLink } from "@/lib/sessionsApi";
 import { useChatStore } from "@/store/chatStore";
@@ -255,6 +256,36 @@ describe("ErrorBanner", () => {
       "Try this: Run the host as a non-root user (uid != 0).",
     );
     expect(screen.queryByRole("button", { name: "Copy recovery command" })).toBeNull();
+  });
+
+  it.each([
+    ["native_turn_error", "Not logged in · Please run /login"],
+    ["codex_reauth_required", "Login expired"],
+  ])("opens Accounts directly from a collapsed %s", async (code, message) => {
+    render(
+      <MemoryRouter>
+        <Routes>
+          <Route
+            path="/"
+            element={<ErrorBanner message={message} source="execution" code={code} />}
+          />
+          <Route path="/settings/accounts" element={<h1>Accounts</h1>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("link", { name: "Manage accounts" }));
+    expect(await screen.findByRole("heading", { name: "Accounts" })).toBeVisible();
+  });
+
+  it("does not offer local account recovery for unrelated service errors", () => {
+    render(
+      <ErrorBanner
+        message="Tool error: 401 Unauthorized. Please run /login"
+        source="execution"
+        code="native_turn_error"
+      />,
+    );
+    expect(screen.queryByRole("link", { name: "Manage accounts" })).toBeNull();
   });
 
   // TRIUNE-FULL-AUDIT-326fa9c11b28eb

@@ -73,9 +73,11 @@ it("binds links by machine and harness and reads each eligible inventory once", 
       { ...first, host_id: "legacy", harness_accounts: false },
     ],
     (url) =>
-      Response.json({
-        accounts: url.includes("codex-native") ? [{ ...account, signed_in: url === path }] : [],
-      }),
+      url.endsWith("/default/check")
+        ? Response.json({ signed_in: url.includes(first.host_id) })
+        : Response.json({
+            accounts: url.includes("codex-native") ? [{ ...account, signed_in: url === path }] : [],
+          }),
   );
   const { result } = renderHook(useAccountOverview, { wrapper });
   await waitFor(() => expect(result.current.refreshing).toBe(false));
@@ -84,6 +86,9 @@ it("binds links by machine and harness and reads each eligible inventory once", 
     [
       "/v1/hosts",
       "/v1/harness-identities",
+      ...[first, second].map(
+        (host) => `/v1/hosts/${host.host_id}/harnesses/claude-native/accounts/default/check`,
+      ),
       ...[first, second].flatMap((host) =>
         ["codex-native", "claude-native"].map(
           (harness) => `/v1/hosts/${host.host_id}/harnesses/${harness}/accounts`,
@@ -111,6 +116,38 @@ it("binds links by machine and harness and reads each eligible inventory once", 
     [true, null, null, null],
     [null, false, null, null],
   ]);
+});
+
+it("keeps the machine row when a fresh check finds expired or unknown CLI credentials", async () => {
+  const host = { ...first, login_harnesses: ["claude"] };
+  let signedIn: boolean | null = true;
+  const { wrapper, client } = setup([host], (url) =>
+    url === "/v1/hosts/office-1/harnesses/claude-native/accounts/default/check"
+      ? Response.json({ signed_in: signedIn })
+      : Response.json({ accounts: [] }),
+  );
+  const { result } = renderHook(useAccountOverview, { wrapper });
+  const group = () => result.current.groups[1];
+  await waitFor(() => expect(group().rows[0]?.machines[0].signedIn).toBe(true));
+  const checkProfile = vi.fn();
+  signedIn = null;
+  await act(() => client.invalidateQueries({ queryKey: ["machine-sign-in"] }));
+  await waitFor(() => expect(group().rows[0].machines[0].signedIn).toBeNull());
+  const check = () => group().inventories[0].checkSignIn(null, checkProfile);
+  async function expectFailedCheck(status: false | null) {
+    signedIn = status;
+    await act(async () => {
+      await expect(check()).rejects.toThrow(status === false ? /Not signed in/ : /verify|confirm/);
+    });
+    await waitFor(() => expect(group().rows[0]?.machines[0].signedIn).toBe(status));
+  }
+  await expectFailedCheck(false);
+  await expectFailedCheck(null);
+  signedIn = true;
+  await act(check);
+  await waitFor(() => expect(group().rows[0].machines[0].signedIn).toBe(true));
+  expect(group().rows).toHaveLength(1);
+  expect(checkProfile).not.toHaveBeenCalled();
 });
 
 it("shares results with the single-machine hook and keeps links across failure, retry and disconnect", async () => {

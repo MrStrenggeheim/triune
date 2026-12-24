@@ -98,6 +98,7 @@ const catalog = {
         detail: "",
         action: "command",
         command: "claude auth login --claudeai",
+        login_harness: "claude",
         status_key: "authed",
       },
     ],
@@ -189,6 +190,39 @@ beforeEach(() => {
 });
 
 describe("HarnessFixDialog", () => {
+  it("does not accept provider readiness as proof of Claude sign-in", async () => {
+    const host = {
+      ...baseProps.host,
+      harness_accounts: true,
+      configured_harnesses: { "claude-native": "auth-probe-failed" },
+    };
+    const replies = [json({ signed_in: false }), json({}), json({ signed_in: true })];
+    vi.mocked(authenticatedFetch).mockImplementation(async (input) => {
+      if (input === "/v1/harnesses") return json(catalog);
+      if (String(input).endsWith("/credentials/detected")) return json({ credentials: [] });
+      if (String(input).endsWith("/harnesses/refresh"))
+        return json({ configured_harnesses: { "claude-native": true } });
+      if (input === "/v1/hosts/host%2F1/harnesses/claude-native/accounts/default/check")
+        return replies.shift()!;
+      throw new Error(`Unexpected URL: ${input}`);
+    });
+    const props = renderDialog({
+      host,
+      mode: "setup",
+      harness: "claude-native",
+      harnessLabel: "Claude",
+    });
+    const user = userEvent.setup();
+    const check = await screen.findByRole("button", { name: "Check again" });
+    await user.click(check);
+    expect(await screen.findByText(/Still not signed in/)).toBeVisible();
+    await user.click(check);
+    expect(await screen.findByText(/did not confirm Claude sign-in/)).toBeVisible();
+    expect(props.onFixed).not.toHaveBeenCalled();
+    await user.click(check);
+    await waitFor(() => expect(props.onFixed).toHaveBeenCalledTimes(1));
+  });
+
   describe.each(["Settings", "New Chat"])("%s managed installers", (surface) => {
     it.each([
       ["cursor-native", "cursor", true],
@@ -591,6 +625,42 @@ describe("HarnessFixDialog", () => {
     expect(screen.getByRole("button", { name: "Finish codex sign-in on host/1" })).toBeVisible();
   });
 
+  it("keeps New Chat sign-in available after an inconclusive Claude check", async () => {
+    const host = {
+      ...baseProps.host,
+      harness_accounts: true,
+      login_harnesses: ["claude"],
+      configured_harnesses: { "claude-native": "auth-probe-failed" },
+    };
+    vi.mocked(authenticatedFetch).mockImplementation(async (input) => {
+      if (input === "/v1/hosts") return json({ hosts: [host] });
+      if (input === "/v1/harnesses") return json(catalog);
+      if (String(input).endsWith("/credentials/detected")) return json({ credentials: [] });
+      if (String(input).endsWith("/default/check"))
+        return json({ detail: "timeout" }, { status: 504 });
+      throw new Error(`Unexpected URL: ${input}`);
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <HarnessSetupDialog
+          open
+          host={host}
+          harness="claude-native"
+          agentName="Claude"
+          onOpenChange={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Check sign-in" }));
+    await waitFor(() =>
+      expect(showToast).toHaveBeenCalledWith("Couldn’t verify sign-in on Local laptop."),
+    );
+    expect(await screen.findByRole("button", { name: "Sign in again" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+  });
+
   it("refreshes the New Chat checklist through the same sign-in terminal", async () => {
     const host = {
       ...baseProps.host,
@@ -844,6 +914,8 @@ describe("HarnessFixDialog", () => {
             configured_harnesses: { [harness]: scenario === "unverified" ? "needs-auth" : true },
           });
         }
+        if (input === "/v1/hosts/host%2F1/harnesses/claude-native/accounts/default/check")
+          return json({ signed_in: true });
         throw new Error(`Unexpected URL: ${input}`);
       });
       const props = renderDialog({ host, harness, harnessLabel: "Claude Code" });

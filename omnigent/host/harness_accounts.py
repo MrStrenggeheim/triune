@@ -33,7 +33,11 @@ class HarnessAccountInUse(ValueError):
 
 
 class HarnessAccountLoginRequired(ValueError):
-    """The local CLI could not confirm a managed login."""
+    """The managed account needs sign-in."""
+
+
+class HarnessAccountProbeFailed(OSError):
+    """The CLI could not verify the managed login."""
 
 
 def account_error_response(error: Exception) -> tuple[int, str]:
@@ -42,6 +46,8 @@ def account_error_response(error: Exception) -> tuple[int, str]:
         return 409, "Harness account is in use"
     if isinstance(error, HarnessAccountLoginRequired):
         return 409, "Sign in to the selected harness account first"
+    if isinstance(error, HarnessAccountProbeFailed):
+        return 502, "Could not verify the selected account sign-in"
     if isinstance(error, FileNotFoundError):
         return 404, "Managed harness account or sign-in CLI unavailable"
     if isinstance(error, ValueError):
@@ -156,7 +162,9 @@ def profile_home(harness: str, account_id: str) -> Path:
 
 
 # Inventory hints only. Launch and switch always verify with the CLI.
-_verified: TTLCache[tuple[str, Path], tuple[int, ...]] = TTLCache(maxsize=256, ttl=300)
+_verified: TTLCache[tuple[str, Path], tuple[tuple[int, ...], bool]] = TTLCache(
+    maxsize=256, ttl=300
+)
 _verified_lock = threading.Lock()
 
 
@@ -182,7 +190,8 @@ def _signed_in(harness: str, home: Path, directory: int) -> bool | None:
     if stamp is None:
         return False
     with _verified_lock:
-        return True if _verified.get((harness, home)) == stamp else None
+        cached = _verified.get((harness, home))
+        return cached[1] if cached and cached[0] == stamp else None
 
 
 def list_harness_accounts(harness: str) -> list[HarnessAccountInfo]:
@@ -313,17 +322,17 @@ def isolated_account_env(inherited: Mapping[str, str]) -> dict[str, str]:
     }
 
 
-def account_login_env(harness: str, home: Path) -> dict[str, str]:
+def account_login_env(harness: str, home: Path | None) -> dict[str, str]:
     # The login command has no need for the daemon's provider or server environment.
     names = {"HOME", "PATH", "LANG", "TERM", "SHELL", "USER", "LOGNAME"}
-    return {
-        **{
-            key: value
-            for key, value in os.environ.items()
-            if key in names or key.startswith("LC_")
-        },
-        PROFILE_ENV[harness]: str(home),
+    if home is None:
+        names.add(PROFILE_ENV[harness])
+    env = {
+        key: value for key, value in os.environ.items() if key in names or key.startswith("LC_")
     }
+    if home is not None:
+        env[PROFILE_ENV[harness]] = str(home)
+    return env
 
 
 def validate_account_settings(harness: str, home: Path) -> tuple[int, ...] | None:
@@ -339,7 +348,11 @@ def validate_account_settings(harness: str, home: Path) -> tuple[int, ...] | Non
 
 
 def require_account_login(harness: str, home: Path) -> None:
-    from omnigent.onboarding.harness_install import ui_login_binary
+    from omnigent.onboarding.harness_install import (
+        LoginProbeFailed,
+        claude_login_status,
+        ui_login_binary,
+    )
 
     with _verified_lock:
         _verified.pop((harness, home), None)
@@ -347,11 +360,11 @@ def require_account_login(harness: str, home: Path) -> None:
     if stamp is None:
         raise HarnessAccountLoginRequired("Sign in to the selected harness account first")
     slug = harness.removesuffix("-native")
-    binary = ui_login_binary(slug)
-    if not binary:
-        raise ValueError("The sign-in CLI is not available on this host")
     args = ["login", "status"] if slug == "codex" else ["auth", "status"]
     try:
+        binary = ui_login_binary(slug)
+        if not binary:
+            raise LoginProbeFailed
         result = subprocess.run(
             [binary, *args],
             env=account_login_env(harness, home),
@@ -361,13 +374,17 @@ def require_account_login(harness: str, home: Path) -> None:
             timeout=10,
             check=False,
         )
-        logged_in = result.returncode == 0
-        if slug == "claude":
-            status = json.loads(result.stdout)
-            logged_in = logged_in and isinstance(status, dict) and status.get("loggedIn") is True
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        raise HarnessAccountLoginRequired("Could not verify the account sign-in") from None
+        logged_in = (
+            claude_login_status(result.returncode, result.stdout)
+            if slug == "claude"
+            else result.returncode == 0
+        )
+    except (OSError, ValueError, subprocess.TimeoutExpired, LoginProbeFailed):
+        raise HarnessAccountProbeFailed from None
+    if validate_account_settings(harness, home) != stamp:
+        raise HarnessAccountProbeFailed
+    if logged_in or slug == "claude":
+        with _verified_lock:
+            _verified[harness, home] = stamp, logged_in
     if not logged_in:
         raise HarnessAccountLoginRequired("Sign in to the selected harness account first")
-    with _verified_lock:
-        _verified[harness, home] = stamp

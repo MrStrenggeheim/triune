@@ -178,6 +178,17 @@ describe("harnessUnconfiguredOnHost", () => {
 });
 
 describe("harnessReadinessOnHost", () => {
+  it("distinguishes an inconclusive machine login from a broken CLI", () => {
+    const host = hostWith({ "claude-native": "auth-probe-failed" });
+    expect(harnessUnavailableReasonOnHost("claude-native", host)).toBe("auth-probe-failed");
+    expect(harnessReadinessOnHost("claude-native", host)).toMatchObject({
+      state: "setup-required",
+      reason: "auth-probe-failed",
+      selectable: false,
+      fallbackRelevant: true,
+    });
+  });
+
   it("keeps ready and legacy-unknown harnesses selectable", () => {
     expect(harnessReadinessOnHost("codex-native", hostWith({ "codex-native": true }))).toEqual({
       state: "available",

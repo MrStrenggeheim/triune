@@ -274,9 +274,12 @@ async def test_unsigned_profile_preserves_current_account_and_runner(
     assert conv.labels[HARNESS_ACCOUNT_LABEL] == previous_account_id
 
 
+@pytest.mark.parametrize(("reason", "status"), [("needs-auth", 409), ("auth-probe-failed", 503)])
 async def test_unsigned_default_preserves_named_runner(
     account_app: tuple[FastAPI, SqlAlchemyConversationStore, str, str],
     monkeypatch: pytest.MonkeyPatch,
+    reason: str,
+    status: int,
 ) -> None:
     app, store, session_id, _ = account_app
     previous_runner_id = uuid4().hex
@@ -284,9 +287,7 @@ async def test_unsigned_default_preserves_named_runner(
     store.set_runner_id(session_id, previous_runner_id)
     monkeypatch.setattr(
         "omnigent.server.routes.hosts._proxy_refresh_harnesses",
-        AsyncMock(
-            return_value={"status": "ok", "configured_harnesses": {"codex-native": "needs-auth"}}
-        ),
+        AsyncMock(return_value={"status": "ok", "configured_harnesses": {"codex-native": reason}}),
     )
     stop = AsyncMock()
     monkeypatch.setattr(
@@ -300,7 +301,8 @@ async def test_unsigned_default_preserves_named_runner(
             headers=_OWNER,
             json={"harness_account_id": None},
         )
-    assert response.status_code == 409, response.text
+    assert response.status_code == status, response.text
+    assert ("Sign in" in response.text) == (reason == "needs-auth")
     stop.assert_not_awaited()
     conv = store.get_conversation(session_id)
     assert conv is not None and conv.runner_id == previous_runner_id

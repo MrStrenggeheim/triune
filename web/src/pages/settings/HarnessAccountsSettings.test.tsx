@@ -69,6 +69,7 @@ const HOST: Host = {
 const LAPTOP = { ...HOST, host_id: "laptop", name: "Laptop" };
 const ACCOUNT = { id: "0123456789abcdef0123456789abcdef", name: "Fixture account" };
 const PATH = "/v1/hosts/fixture%2Fhost/harnesses/codex-native/accounts";
+const CLAUDE_CHECK = "/v1/hosts/fixture%2Fhost/harnesses/claude-native/accounts/default/check";
 const OTHER_PATH = "/v1/hosts/laptop/harnesses/claude-native/accounts";
 let accounts: HarnessAccount[];
 let laptopAccounts: HarnessAccount[];
@@ -130,9 +131,12 @@ beforeEach(() => {
   identities = [];
   failLink = false;
   refreshMachine.mockReset();
+  refreshMachine.mockImplementation(async (id) => machines.find((host) => host.host_id === id));
   signInTarget.mockClear();
   fetch.mockReset();
   fetch.mockImplementation(async (path, options) => {
+    if (path === CLAUDE_CHECK && options?.method === "POST")
+      return Response.json({ signed_in: true });
     if (String(path).startsWith(identityPath)) {
       const body = JSON.parse(String(options?.body ?? "{}"));
       if (options?.method === "POST" && path === identityPath) {
@@ -410,6 +414,85 @@ it("replaces a stale signed-in status with a direct sign-in action after verific
   expect(signInTarget).not.toHaveBeenCalled();
 });
 
+it.each(["claude", "codex"] as const)(
+  "checks and renews the linked %s machine login without creating a profile",
+  async (slug) => {
+    const user = userEvent.setup();
+    const harness = `${slug}-native` as const;
+    identities = [
+      {
+        ...subscription,
+        harness,
+        id: "personal",
+        name: "Personal",
+        profiles: [{ host_id: HOST.host_id, account_id: null }],
+      },
+      { ...subscription, harness },
+    ];
+    renderAccounts({ ...HOST, login_harnesses: [slug], configured_harnesses: { [harness]: true } });
+    const row = await accountRow("Personal");
+    const signedIn = "Fixture machine · Signed in";
+    expect(await row.findByLabelText(signedIn)).toBeVisible();
+    if (slug === "claude") fetch.mockRejectedValueOnce(new Error("Check unavailable"));
+    else refreshMachine.mockRejectedValueOnce(new Error("Check unavailable"));
+    await action(user, "Personal", "Check sign-in");
+    expect(await row.findByRole("alert")).toHaveTextContent("Check unavailable");
+    expect(row.queryByLabelText(signedIn)).toBeNull();
+    expect(signInTarget).not.toHaveBeenCalled();
+    const star = screen.getByRole("button", { name: "Preferred for new chats: Work" });
+    await user.click(star);
+    await waitFor(() => expect(star).toHaveAttribute("aria-pressed", "true"));
+    expect(row.getByRole("button", { name: /Sign-in unknown · Sign in/ })).toBeVisible();
+    await action(user, "Personal", "Sign in again");
+    expect(signInTarget).toHaveBeenLastCalledWith({
+      hostId: HOST.host_id,
+      slug,
+      accountId: undefined,
+    });
+    refreshMachine.mockResolvedValueOnce({ configured_harnesses: { [harness]: true } });
+    await user.click(screen.getByRole("button", { name: "Finish sign-in" }));
+    expect(await row.findByLabelText(signedIn)).toBeVisible();
+    if (slug === "codex") expect(refreshMachine.mock.calls).toEqual(Array(2).fill([HOST.host_id]));
+    expect(
+      fetch.mock.calls.filter(([, options]) => options?.method === "POST").map(([url]) => url),
+    ).toEqual(slug === "claude" ? Array(3).fill(CLAUDE_CHECK) : []);
+  },
+);
+
+it("offers a retry for an inconclusive Claude probe without adding a second machine login", async () => {
+  const user = userEvent.setup();
+  const normal = fetch.getMockImplementation()!;
+  fetch.mockImplementation(async (path, options) =>
+    path === CLAUDE_CHECK
+      ? Response.json({ detail: "Couldn’t verify login" }, { status: 502 })
+      : normal(path, options),
+  );
+  renderAccounts({
+    ...HOST,
+    login_harnesses: ["claude"],
+    configured_harnesses: { "claude-native": "auth-probe-failed" },
+  });
+  const row = await accountRow("Claude Personal");
+  expect(row.getByRole("button", { name: /Sign-in unknown · Sign in/ })).toBeVisible();
+  await action(user, "Claude Personal", "Check sign-in");
+  expect(await row.findByRole("alert")).toHaveTextContent(/verify/);
+  expect(screen.getAllByRole("listitem")).toHaveLength(1);
+  expect(signInTarget).not.toHaveBeenCalled();
+});
+
+it("keeps a failed profile check unknown when the inventory repeats a stale positive", async () => {
+  const user = userEvent.setup();
+  accounts = [{ ...ACCOUNT, signed_in: true }];
+  renderAccounts(HOST);
+  const row = await accountRow(ACCOUNT.name);
+  fetch.mockResolvedValueOnce(Response.json({ detail: "Unavailable" }, { status: 503 }));
+  await action(user, ACCOUNT.name, "Check sign-in");
+  expect(await row.findByRole("alert")).toBeVisible();
+  expect(row.getByRole("button", { name: /Sign-in unknown · Sign in/ })).toBeVisible();
+  await action(user, ACCOUNT.name, "Check sign-in");
+  expect(await row.findByLabelText("Fixture machine · Signed in")).toBeVisible();
+});
+
 it("blocks a stale rename until the replacement profile is explicitly chosen", async () => {
   const user = userEvent.setup();
   accounts = [ACCOUNT];
@@ -641,23 +724,39 @@ it("recovers a committed local promotion after a lost response without saving it
   expect(signInTarget).not.toHaveBeenCalled();
 });
 
-it("requires confirmation before making a local profile preferred", async () => {
+it("stars the existing unlinked Uni profile while the Claude machine login is missing", async () => {
   const user = userEvent.setup();
-  accounts = [ACCOUNT];
-  renderAccounts(HOST);
-  const local = await accountRow(ACCOUNT.name);
-  const star = `Preferred for new chats: ${ACCOUNT.name}`;
+  const normal = fetch.getMockImplementation()!;
+  const uni = { ...ACCOUNT, name: "Uni", signed_in: true };
+  fetch.mockImplementation(async (path, options) => {
+    if (path === CLAUDE_CHECK) return Response.json({ signed_in: false });
+    if (path === CLAUDE_CHECK.replace("/default/check", "") && !options?.method)
+      return Response.json({ accounts: [uni] });
+    return normal(path, options);
+  });
+  renderAccounts({
+    ...HOST,
+    login_harnesses: ["claude"],
+    configured_harnesses: { "claude-native": "needs-auth" },
+  });
+  const local = await accountRow(uni.name);
+  const star = "Preferred for new chats: Uni";
   await user.click(local.getByRole("button", { name: star }));
-  expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue(ACCOUNT.name);
+  expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue(uni.name);
   expect(identities).toEqual([]);
   await user.click(screen.getByRole("button", { name: "Save and continue" }));
   const confirm = await screen.findByRole("button", { name: "Set preferred" });
-  expect(identities).toEqual([{ ...subscription, name: ACCOUNT.name }]);
+  expect(identities).toEqual([{ ...subscription, harness: "claude-native", name: uni.name }]);
   await user.click(confirm);
   await waitFor(() =>
     expect(screen.getByRole("button", { name: star })).toHaveAttribute("aria-pressed", "true"),
   );
   expect(identities[0].preferred).toBe(true);
+  expect(
+    fetch.mock.calls.filter(
+      ([url, options]) => String(url).endsWith("/accounts") && options?.method === "POST",
+    ),
+  ).toHaveLength(0);
   expect(signInTarget).not.toHaveBeenCalled();
 });
 

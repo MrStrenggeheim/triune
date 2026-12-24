@@ -42,6 +42,7 @@ export type HarnessReadinessReason =
   | "host-unavailable"
   | "binary-missing"
   | "needs-auth"
+  | "auth-probe-failed"
   | "unconfigured"
   | "version-too-low"
   | "probe-failed"
@@ -154,6 +155,12 @@ export function harnessReadinessOnHost(
       description: "Update this harness before starting a session with it.",
     });
   }
+  if (availability === "auth-probe-failed") {
+    return harnessReadinessResult("setup-required", "auth-probe-failed", true, {
+      label: "Sign-in check failed",
+      description: "The machine couldn’t verify sign-in. Check the account and try again.",
+    });
+  }
   if (availability === "probe-failed") {
     return harnessReadinessResult("broken", "probe-failed", true, {
       label: "Version check failed",
@@ -256,6 +263,7 @@ export function harnessUnavailableReasonOnHost(
   if (
     availability === "binary-missing" ||
     availability === "needs-auth" ||
+    availability === "auth-probe-failed" ||
     availability === "version-too-low" ||
     availability === "probe-failed"
   ) {
@@ -306,6 +314,7 @@ export function harnessUnconfiguredOnHost(
  * flag-off path renders byte-for-byte the original text.
  */
 export function harnessWarningBadgeText(reason: string | null, collapsed = false): string {
+  if (reason === "auth-probe-failed") return "sign-in check failed";
   if (reason === "probe-failed") return "check failed";
   if (collapsed) return "needs setup";
   if (reason === "binary-missing") return "binary missing";
@@ -484,6 +493,7 @@ function stepStatus(
     availability === "binary-missing" ||
     availability === "version-too-low";
   if (statusKey === "installed") return notInstalled ? "todo" : "done";
+  if (statusKey === "authed" && availability === "auth-probe-failed") return "unknown";
   if (statusKey === "authed") return availability === true ? "done" : "todo";
   return "unknown";
 }

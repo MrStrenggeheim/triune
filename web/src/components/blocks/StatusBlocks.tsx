@@ -40,6 +40,7 @@ import { shortModelName } from "@/components/CostRoutingControl";
 import { DisabledActionTooltip } from "@/components/DisabledActionTooltip";
 import { useScopedConversationId } from "@/components/chat/conversationScope";
 import { copyText } from "@/lib/clipboard";
+import { Link } from "@/lib/routing";
 import { getSessionSignInLink } from "@/lib/sessionsApi";
 import { useChatStore } from "@/store/chatStore";
 import { useForkDialog } from "@/shell/ForkDialogContext";
@@ -339,6 +340,16 @@ export function ErrorBanner({
     return parts.join("\n\n");
   }, [cause, code, headline, parsed.message, remediation]);
   const signIn = SIGN_IN_PENDING_CODES.has(code);
+  const accountRecovery = [{ code, message, title, source }, ...relatedErrors].some(
+    (error) =>
+      error.source !== "tool" &&
+      (error.code === "codex_reauth_required" ||
+        (error.code === "required_terminal_exited" && error.title === "Agent isn't signed in") ||
+        (error.code === "native_turn_error" &&
+          /^(?:API Error:\s*)?(?:Not logged in|Login expired|OAuth token revoked|Invalid API key)?\s*[·.:-]?\s*(?:Please )?run `?\/login\b/i.test(
+            error.message.trim(),
+          ))),
+  );
   const signInComplete = notice && SIGN_IN_COMPLETED_CODES.has(code);
   const diagnostics = useMemo(
     () =>
@@ -626,6 +637,16 @@ export function ErrorBanner({
             <ErrorForkAction label="Fork session…" icon={SplitIcon} />
           </div>
         ) : null}
+        {accountRecovery && (
+          <div className="mx-1 mt-1.5 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+            <Button asChild size="sm" variant="secondary">
+              <Link to="/settings/accounts" onClick={(event) => event.stopPropagation()}>
+                Manage accounts
+              </Link>
+            </Button>
+            Sign in again or switch accounts in the model picker.
+          </div>
+        )}
         {signInComplete && parsed.message ? (
           <p
             data-testid="error-notice-body"

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Harness CLI install + auth operations — shared by ``run`` and ``configure``.
 
 A coding harness is "ready" along two independent axes:
@@ -967,6 +968,7 @@ READINESS_CLI_PROBE_TIMEOUT_S = 10.0
 # Launchers can delegate to an updated executable without changing themselves.
 _VERSION_PROBE_CACHE: dict[tuple[str, int, int], tuple[str, float]] = {}
 _LOGIN_PROBE_CACHE: dict[tuple[str, str], float] = {}
+_login_probe_generation = 0
 _PROBE_CACHE_LOCK = threading.Lock()
 # ponytail: a 60s TTL bounds staleness without tracking launcher dependencies.
 _VERSION_PROBE_CACHE_TTL_S = 60.0
@@ -1000,7 +1002,9 @@ def _cli_probe_cwd() -> str | None:
 
 def invalidate_harness_probe_caches() -> None:
     """Force fresh CLI version and login probes after refresh or installation."""
+    global _login_probe_generation
     with _PROBE_CACHE_LOCK:
+        _login_probe_generation += 1
         _VERSION_PROBE_CACHE.clear()
         _LOGIN_PROBE_CACHE.clear()
         _agy_login_help.cache_clear()
@@ -1609,7 +1613,43 @@ def install_harness_cli(key: str) -> bool:
     return try_install_harness_cli(key).installed
 
 
-def harness_cli_logged_in(key: str, timeout: float = _DEFAULT_CLI_PROBE_TIMEOUT_S) -> bool:
+class LoginProbeFailed(Exception):
+    """The CLI did not provide a reliable sign-in verdict."""
+
+
+def claude_login_status(returncode: int, output: str | bytes) -> bool:
+    """Accept only Claude's explicit status verdict and expected exit codes."""
+    try:
+        payload = json.loads(output)
+    except (ValueError, TypeError, RecursionError):
+        raise LoginProbeFailed from None
+    if isinstance(payload, dict) and not payload.get("error"):
+        if returncode == 0 and payload.get("loggedIn") is True:
+            return True
+        if returncode in (0, 1) and payload.get("loggedIn") is False:
+            return False
+    raise LoginProbeFailed
+
+
+def check_default_claude_login(env: dict[str, str]) -> bool:
+    """Check the selected Claude CLI independently of provider readiness."""
+    global _login_probe_generation
+    with _PROBE_CACHE_LOCK:
+        _login_probe_generation += 1
+        for key in list(_LOGIN_PROBE_CACHE):
+            if key[0] == ANTHROPIC_FAMILY:
+                del _LOGIN_PROBE_CACHE[key]
+    binary = ui_login_binary("claude")
+    if not binary:
+        raise LoginProbeFailed
+    return _probe_cli_login(
+        ANTHROPIC_FAMILY, READINESS_CLI_PROBE_TIMEOUT_S, binary=binary, env=env
+    )
+
+
+def harness_cli_logged_in(
+    key: str, timeout: float = _DEFAULT_CLI_PROBE_TIMEOUT_S, *, strict: bool = False
+) -> bool:
     """Return whether the harness CLI itself reports a usable login.
 
     Asks the CLI's own status command (``claude auth status`` /
@@ -1633,29 +1673,42 @@ def harness_cli_logged_in(key: str, timeout: float = _DEFAULT_CLI_PROBE_TIMEOUT_
         ``"openai"`` (Codex), or ``"gemini"`` (Antigravity, via ``agy models``).
     :param timeout: Seconds to wait for the status subprocess, e.g. ``10.0`` on
         the readiness path where a hung CLI must not stall the refresh.
+    :param strict: Raise LoginProbeFailed for an inconclusive Claude status check.
     :returns: ``True`` when the CLI reports a usable login; ``False`` when the
         key has no status command, the CLI binary is missing, the status
         process failed to spawn, or the CLI reports no login.
     """
+    try:
+        return _probe_cli_login(key, timeout)
+    except LoginProbeFailed:
+        if strict and key == ANTHROPIC_FAMILY:
+            raise
+        return False
+
+
+def _probe_cli_login(
+    key: str, timeout: float, *, binary: str | None = None, env: dict[str, str] | None = None
+) -> bool:
     spec = harness_install_spec(key)
     if spec is None or spec.status_args is None:
-        return False
-    binary = harness_cli_binary(key)
+        raise LoginProbeFailed
+    binary = binary or harness_cli_binary(key)
     if binary is None:
-        return False
+        raise LoginProbeFailed
     probe_cwd = _cli_probe_cwd()
     if probe_cwd is not None and not os.path.isabs(binary):
         # The daemon's starting cwd is gone, so the probe would run under a
         # fallback dir; a relative discovered path re-resolves there to a
-        # different executable, so report not-logged-in instead of probing it.
-        return False
+        # different executable, so skip the probe.
+        raise LoginProbeFailed
     # Positive verdicts are TTL-cached (see the cache block above): logins
     # are sticky, and the readiness loop re-probing a logged-in CLI every
     # refresh is the ambient storm. Negatives always re-probe so a login
     # made a moment ago is seen immediately.
     cache_key = (key, binary)
     with _PROBE_CACHE_LOCK:
-        if time.monotonic() < _LOGIN_PROBE_CACHE.get(cache_key, 0.0):
+        generation = _login_probe_generation
+        if env is None and time.monotonic() < _LOGIN_PROBE_CACHE.get(cache_key, 0.0):
             return True
     status_args = spec.status_args
     if key == GEMINI_FAMILY and agy_supports_login(binary):
@@ -1663,6 +1716,7 @@ def harness_cli_logged_in(key: str, timeout: float = _DEFAULT_CLI_PROBE_TIMEOUT_
     try:
         result = subprocess.run(
             [binary, *status_args],
+            env=env,
             check=False,
             timeout=timeout,
             # Concurrent probes must not change or restore a shared terminal's input mode.
@@ -1671,12 +1725,14 @@ def harness_cli_logged_in(key: str, timeout: float = _DEFAULT_CLI_PROBE_TIMEOUT_
             text=True,
             cwd=probe_cwd,
         )
-    except (OSError, subprocess.TimeoutExpired):
-        return False
+    except (OSError, subprocess.TimeoutExpired, UnicodeError):
+        raise LoginProbeFailed from None
     # Only parse commands with a documented JSON result.
     status_key = spec.login_status_key
     logged_in = result.returncode == 0
-    if status_key is not None or key == KIRO_KEY:
+    if key == ANTHROPIC_FAMILY:
+        logged_in = claude_login_status(result.returncode, result.stdout)
+    elif status_key is not None or key == KIRO_KEY:
         try:
             payload = json.loads(result.stdout)
         except (json.JSONDecodeError, ValueError):
@@ -1693,6 +1749,8 @@ def harness_cli_logged_in(key: str, timeout: float = _DEFAULT_CLI_PROBE_TIMEOUT_
             logged_in = isinstance(payload, dict) and payload.get(status_key) is True
     if logged_in:
         with _PROBE_CACHE_LOCK:
+            if generation != _login_probe_generation:
+                return True
             if len(_LOGIN_PROBE_CACHE) >= _PROBE_CACHE_MAX_ENTRIES:
                 _LOGIN_PROBE_CACHE.clear()
             _LOGIN_PROBE_CACHE[cache_key] = time.monotonic() + _LOGIN_PROBE_CACHE_TTL_S

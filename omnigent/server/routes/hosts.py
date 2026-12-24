@@ -942,6 +942,12 @@ def create_hosts_router(
         )
         return HostHarnessAccount(**reply)
 
+    @router.post("/hosts/{host_id}/harnesses/claude-native/accounts/default/check")
+    async def check_default_claude_account(request: Request, host_id: str) -> dict[str, bool]:
+        """Check Claude's local status even when a provider makes the harness ready."""
+        conn = await harness_accounts_connection(account_owner(request), host_id, "claude-native")
+        return await host_registry.request_harness_accounts(conn, "claude-native", "check_default")
+
     @router.post("/hosts/{host_id}/harnesses/{harness}/accounts/{account_id}/check")
     async def check_harness_account(
         request: Request, host_id: str, harness: str, account_id: ProfileId

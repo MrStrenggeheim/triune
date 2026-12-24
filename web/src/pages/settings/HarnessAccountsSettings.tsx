@@ -143,6 +143,11 @@ function AccountLine({ group, directory, open, row, onChipFocus }: Props & { row
   const starLabel = `Preferred for new chats: ${row.name}`;
   const actions = `Actions for ${row.name}`;
   const labeled = identity && { ...identity, name };
+  const canCheck = (item: AccountChip) =>
+    item.accountId === null
+      ? item.machineSignedIn !== undefined
+      : !!item.account && canAddProfile(item, harness);
+  const manageable = identity || canCheck(source);
 
   async function star() {
     setPending(true);
@@ -158,16 +163,17 @@ function AccountLine({ group, directory, open, row, onChipFocus }: Props & { row
 
   function choose(item: AccountChip, dialog: AccountDialog) {
     if (!menu.current) return;
+    setError("");
     opening.current = true;
     open(item, dialog, menu.current);
   }
 
   async function verify(item: AccountChip, check: (id: string) => Promise<void>) {
-    if (!item.account || checking || !canAddProfile(item, harness)) return;
+    if (item.accountId === undefined || checking || !canCheck(item)) return;
     setChecking(item);
     setError("");
     try {
-      await check(item.account.id);
+      await item.checkSignIn(item.accountId, check);
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : "Couldn’t check sign-in.";
       setError(multiple ? item.host.name + ": " + message : message);
@@ -178,7 +184,7 @@ function AccountLine({ group, directory, open, row, onChipFocus }: Props & { row
 
   function signIn(item: AccountChip): AccountDialog | undefined {
     const { host, account, accountId, signedIn } = item;
-    if (host.status !== "online" || !canAddProfile(item, harness)) return;
+    if (host.status !== "online" || !canCheck(item)) return;
     if (
       accountId === null &&
       isFeatureEnabled(info, "harness_install") &&
@@ -199,7 +205,7 @@ function AccountLine({ group, directory, open, row, onChipFocus }: Props & { row
       (!canAddProfile(item, harness) || (!identity && !canAddProfile(source, harness)))
     )
       return null;
-    const setup = needsSetup(host, harness);
+    const setup = needsSetup(host, harness) && !canCheck(item);
     const status = !online
       ? host.status === "offline"
         ? "Offline"
@@ -254,7 +260,11 @@ function AccountLine({ group, directory, open, row, onChipFocus }: Props & { row
         className="h-auto min-h-8 max-w-full rounded-lg border border-border px-1.5 py-1 text-left text-xs whitespace-normal"
         aria-label={label + " · " + action}
         tooltip={label + " · " + action}
-        onClick={(event) => open(item, dialog, event.currentTarget)}
+        disabled={checking?.host.host_id === host.host_id}
+        onClick={(event) => {
+          setError("");
+          open(item, dialog, event.currentTarget);
+        }}
       >
         {unlinked ? (
           <span
@@ -303,7 +313,7 @@ function AccountLine({ group, directory, open, row, onChipFocus }: Props & { row
               <StarIcon fill={selected ? "currentColor" : "none"} aria-hidden />
             </Button>
           )}
-          {(identity || canAddProfile(source, harness)) && (
+          {manageable && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
@@ -326,6 +336,7 @@ function AccountLine({ group, directory, open, row, onChipFocus }: Props & { row
                 }}
               >
                 <DropdownMenuItem
+                  disabled={!identity && !canAddProfile(source, harness)}
                   onSelect={() =>
                     choose(
                       source,
@@ -339,11 +350,14 @@ function AccountLine({ group, directory, open, row, onChipFocus }: Props & { row
                   Rename
                 </DropdownMenuItem>
                 {bound.map((item) => {
-                  const dialog = item.signedIn ? signIn(item) : undefined;
+                  const dialog =
+                    item.signedIn || (item.accountId === null && item.signedIn === null)
+                      ? signIn(item)
+                      : undefined;
                   const suffix = multiple ? " on " + item.host.name : "";
                   return (
                     <Fragment key={item.host.host_id}>
-                      {item.account && canAddProfile(item, harness) && (
+                      {canCheck(item) && (
                         <CheckSignIn
                           item={item}
                           harness={harness}

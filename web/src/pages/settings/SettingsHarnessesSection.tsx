@@ -46,11 +46,14 @@ import {
 } from "@/lib/agentLabels";
 import { isAcpHarnessAgent } from "@/lib/agentGrouping";
 import { ComposerAgentIcon } from "@/shell/NewChatDialog";
+import { checkClaudeMachineLogin, hostSupportsHarnessAccounts } from "@/lib/harnessAccountBinding";
+import { useViewerId } from "@/hooks/useViewerId";
 import {
   useHarnessStartup,
   useHarnessVersion,
   useHosts,
   useInstallingHarnesses,
+  useRefreshHarnesses,
   type Host,
 } from "@/hooks/useHosts";
 import { supportsHarnessAccounts } from "@/hooks/useHarnessAccounts";
@@ -250,6 +253,9 @@ export const SettingsHarnessesSection = () => {
       ),
     );
     const versionKey = ["harness-version", fixedHost.host_id, entry.harness];
+    void queryClient.invalidateQueries({
+      queryKey: ["harness-login", fixedHost.host_id, entry.harness],
+    });
     if (version) queryClient.setQueryData(versionKey, version);
     void queryClient.invalidateQueries({ queryKey: versionKey });
     if (credentialKind) {
@@ -974,11 +980,66 @@ function HarnessDetail({
   credentialKind?: HarnessCredentialKind;
   onFix: (mode: HarnessFixMode) => void;
 }) {
-  const status = harnessStatus(entry.harness, host);
+  const reported = harnessStatus(entry.harness, host);
   const version = useHarnessVersion(host?.host_id, entry.harness);
-  const credentialProblem = status.reason === "needs-auth";
   const canFix = canSetup && !!host && !host.sandbox_provider;
+  const hasAccounts = host?.harness_accounts === true && supportsHarnessAccounts(entry.harness);
   const gateway = host?.gateway_inference?.[entry.harness] === true;
+  const viewerId = useViewerId();
+  const queryClient = useQueryClient();
+  const canCheck =
+    canFix &&
+    hasAccounts &&
+    hostSupportsHarnessAccounts(host, viewerId) &&
+    entry.tracksAuth &&
+    !gateway &&
+    (reported.ready || reported.reason === "needs-auth" || reported.reason === "auth-probe-failed");
+  const { mutateAsync: refresh } = useRefreshHarnesses();
+  const login = useQuery({
+    queryKey: [
+      "harness-login",
+      host?.host_id,
+      entry.harness,
+      viewerId,
+      reported.ready,
+      reported.reason,
+    ],
+    enabled: !!canCheck && reported.ready,
+    gcTime: 0,
+    retry: false,
+    refetchOnMount: "always",
+    queryFn: async ({ signal }) => {
+      if (!host) throw new Error("Machine unavailable.");
+      if (entry.harness === "claude-native") {
+        const signedIn = await checkClaudeMachineLogin(host.host_id, signal);
+        // The host publishes both native aliases and preserves provider readiness.
+        if (!signal.aborted && signedIn !== reported.ready) {
+          void queryClient.invalidateQueries({ queryKey: ["hosts"] });
+        }
+        return signedIn;
+      }
+      const result = await refresh(host.host_id);
+      const availability = result.configured_harnesses[entry.harness];
+      if (availability === "needs-auth") return false;
+      if (availability === true && !result.gateway_inference?.[entry.harness]) return true;
+      throw new Error("Couldn’t verify sign-in.");
+    },
+  });
+  const checking = canCheck && login.isFetching;
+  const unverified =
+    (hasAccounts && !gateway && reported.ready && !viewerId) ||
+    (canCheck &&
+      (checking || login.isError || (login.isPending && reported.reason !== "needs-auth")));
+  const status: ReturnType<typeof harnessStatus> =
+    canCheck && login.isSuccess
+      ? {
+          ...reported,
+          ready: login.data,
+          needsSetup: !login.data,
+          reason: login.data ? null : "needs-auth",
+        }
+      : reported;
+  const credentialProblem = status.reason === "needs-auth";
   const credential = canSetup
     ? credentialPresentation(host, entry.harness, credentialKind)
     : gateway
@@ -995,20 +1056,26 @@ function HarnessDetail({
           <HarnessIcon entry={entry} />
           <div className="flex min-w-0 flex-col">
             <h1 className="settings-page-title truncate text-2xl font-semibold">{entry.name}</h1>
-            <HarnessStatusText
-              status={status}
-              installedOnly={!entry.tracksAuth}
-              enhanced={canSetup}
-              installedVersion={
-                version.data || (version.isFetching ? undefined : "Version unavailable")
-              }
-              configuredCredential={
-                status.ready && canSetup && entry.tracksAuth ? credential.label : undefined
-              }
-            />
+            {unverified ? (
+              <span role="status" className="text-xs text-muted-foreground">
+                {checking ? "Checking sign-in…" : "Couldn’t verify sign-in"}
+              </span>
+            ) : (
+              <HarnessStatusText
+                status={status}
+                installedOnly={!entry.tracksAuth}
+                enhanced={canSetup}
+                installedVersion={
+                  version.data || (version.isFetching ? undefined : "Version unavailable")
+                }
+                configuredCredential={
+                  status.ready && canSetup && entry.tracksAuth ? credential.label : undefined
+                }
+              />
+            )}
           </div>
         </div>
-        {(status.ready || canFix) && (
+        {!unverified && (status.ready || (canFix && !canCheck)) && (
           <Button
             size="sm"
             variant="secondary"
@@ -1040,15 +1107,32 @@ function HarnessDetail({
         label={credentialProblem ? "Not signed in" : credential.label}
         description={
           credentialProblem && host
-            ? missingHarnessCredentialCopy(entry.harness, entry.name, host.name)
+            ? hasAccounts
+              ? `The machine login on ${host.name} needs credentials. Sign in here or choose another account in the model picker.`
+              : missingHarnessCredentialCopy(entry.harness, entry.name, host.name)
             : credential.description
         }
         warning={credentialProblem}
         showStatus={canSetup}
       />
     ) : null;
-  const accounts =
-    host?.harness_accounts === true && supportsHarnessAccounts(entry.harness) ? (
+  const accounts = hasAccounts ? (
+    <div className="flex flex-wrap gap-2">
+      {canCheck && (
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={checking}
+          onClick={() => void login.refetch()}
+        >
+          Check sign-in
+        </Button>
+      )}
+      {canCheck && !checking && (
+        <Button variant="secondary" size="sm" onClick={() => onFix("reconfigure")}>
+          {credentialProblem && !unverified ? "Sign in" : "Sign in again"}
+        </Button>
+      )}
       <Button variant="secondary" size="sm" className="self-start" asChild>
         <Link
           to={`/settings/accounts?host=${encodeURIComponent(host.host_id)}&harness=${entry.harness}`}
@@ -1056,7 +1140,8 @@ function HarnessDetail({
           Manage accounts
         </Link>
       </Button>
-    ) : null;
+    </div>
+  ) : null;
   return (
     <>
       {header}
@@ -1064,10 +1149,10 @@ function HarnessDetail({
         {host ? (
           <>
             <DefaultModelSettings harness={entry.harness} hostId={host.host_id} />
-            {status.needsSetup && !credentialProblem && (
+            {!unverified && status.needsSetup && !credentialProblem && (
               <HarnessWarning entry={entry} host={host} reason={status.reason} />
             )}
-            {credentialCard}
+            {!unverified && credentialCard}
             {accounts}
             <StartupSettings host={host} harness={entry.harness} />
           </>
@@ -1091,13 +1176,15 @@ function HarnessWarning({
   const copy =
     entry.harness === DEEPSEEK_HARNESS_ID && reason === "version-too-low"
       ? `Install ${DEEPSEEK_NODE_REQUIREMENT} on ${host.name}, then refresh host readiness.`
-      : reason === "probe-failed"
-        ? `The ${entry.name} CLI’s --version command failed or took more than 10 seconds on ${host.name}. The host may be busy.`
-        : reason === "readiness-error"
-          ? `${entry.name} isn’t working on ${host.name}. Run setup again to fix it.`
-          : reason === "version-too-low"
-            ? `${entry.name} is out of date on ${host.name}. Update it so new sessions can use ${entry.name}.`
-            : `${entry.name} isn’t set up on ${host.name}, so new sessions can’t use ${entry.name}.`;
+      : reason === "auth-probe-failed"
+        ? `Couldn’t verify sign-in for ${entry.name} on ${host.name}.`
+        : reason === "probe-failed"
+          ? `The ${entry.name} CLI’s --version command failed or took more than 10 seconds on ${host.name}. The host may be busy.`
+          : reason === "readiness-error"
+            ? `${entry.name} isn’t working on ${host.name}. Run setup again to fix it.`
+            : reason === "version-too-low"
+              ? `${entry.name} is out of date on ${host.name}. Update it so new sessions can use ${entry.name}.`
+              : `${entry.name} isn’t set up on ${host.name}, so new sessions can’t use ${entry.name}.`;
   return (
     <div className="flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-ui">
       <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-500" />

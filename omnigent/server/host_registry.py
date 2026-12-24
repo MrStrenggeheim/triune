@@ -871,7 +871,7 @@ class HostRegistry:
         self,
         conn: HostConnection,
         harness: str,
-        action: Literal["list", "create", "remove", "check"],
+        action: Literal["list", "create", "remove", "check", "check_default"],
         *,
         name: str | None = None,
         account_id: str | None = None,
@@ -915,6 +915,11 @@ class HostRegistry:
             raise HTTPException(409, "Host connection changed")
         if action == "create":
             return dict(_public_harness_account(reply))
+        if action == "check_default":
+            signed_in = reply.get("signed_in")
+            if not isinstance(signed_in, bool):
+                raise HTTPException(502, "Host did not confirm default sign-in")
+            return {"signed_in": signed_in}
         if action == "list":
             accounts = reply.get("accounts")
             if not isinstance(accounts, list):

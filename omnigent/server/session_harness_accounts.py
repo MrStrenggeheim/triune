@@ -12,7 +12,7 @@ from fastapi import HTTPException, Request
 from omnigent.db.workspace_cache import WorkspaceScopedCache
 from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.harness_aliases import canonicalize_harness
-from omnigent.harness_availability import reported_harness_availability
+from omnigent.harness_availability import HARNESS_NEEDS_AUTH, reported_harness_availability
 from omnigent.host.frames import CAP_HARNESS_ACCOUNTS, CAP_REFRESH_HARNESSES
 from omnigent.server.auth import RESERVED_USER_LOCAL
 from omnigent.server.host_registry import HARNESS_ACCOUNT_HARNESSES, HostConnection, HostRegistry
@@ -66,7 +66,11 @@ async def validate_harness_account_on_connection(
             raise OmnigentError(
                 "Harness account not found on this machine", code=ErrorCode.NOT_FOUND
             ) from exc
-        if exc.status_code in {400, 409}:
+        if exc.status_code == 400:
+            raise OmnigentError(
+                "Invalid or unavailable managed harness account", code=ErrorCode.CONFLICT
+            ) from exc
+        if exc.status_code == 409:
             raise OmnigentError(
                 "Sign in to the selected harness account first", code=ErrorCode.CONFLICT
             ) from exc
@@ -104,8 +108,13 @@ async def require_default_harness_ready(
         raise OmnigentError(
             "Machine did not confirm default harness readiness", code=ErrorCode.RUNNER_UNAVAILABLE
         )
-    if reported_harness_availability(harness, readiness)[0] is not True:
+    available, reason = reported_harness_availability(harness, readiness)
+    if reason == HARNESS_NEEDS_AUTH:
         raise OmnigentError("Sign in to the default harness first", code=ErrorCode.CONFLICT)
+    if available is not True:
+        raise OmnigentError(
+            "Machine did not confirm default harness readiness", code=ErrorCode.RUNNER_UNAVAILABLE
+        )
 
 
 async def validate_session_harness_account(

@@ -32,7 +32,6 @@ import {
   type useHarnessIdentities,
   type HarnessIdentity,
 } from "@/hooks/useHarnessIdentities";
-import { useRefreshHarnesses } from "@/hooks/useHosts";
 
 import { isHarnessAccountId } from "@/lib/harnessAccountBinding";
 import { ApiError } from "@/lib/sessionsApi";
@@ -130,7 +129,6 @@ export function AccountManagementDialog({
 }) {
   const { host } = inventory;
   const online = host.status === "online";
-  const refresh = useRefreshHarnesses();
   const slug = harness === "codex-native" ? "codex" : "claude";
   const { create, remove, refreshAccounts, check } = useHarnessAccountMutations(
     host.host_id,
@@ -241,10 +239,7 @@ export function AccountManagementDialog({
     }
     void save(async () => {
       try {
-        const result = await refresh.mutateAsync(host.host_id);
-        if (result.configured_harnesses[harness] !== true || result.gateway_inference?.[harness]) {
-          throw new Error(`Couldn’t verify sign-in on ${host.name}.`);
-        }
+        await inventory.checkSignIn(null, check);
         await saveName?.();
       } catch (reason) {
         close(reason instanceof Error ? reason.message : "Couldn’t verify sign-in.");
@@ -613,7 +608,7 @@ export function AccountManagementDialog({
                 if (completed) {
                   void save(async () => {
                     try {
-                      await check(dialog.account.id);
+                      await inventory.checkSignIn(dialog.account.id, check);
                     } catch (reason) {
                       close(reason instanceof Error ? reason.message : "Couldn’t verify sign-in.");
                       return;

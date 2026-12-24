@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Shared harness-readiness states and harness-family identifiers."""
 
 from __future__ import annotations
@@ -7,11 +8,12 @@ from typing import Final, Literal, TypeGuard
 
 HARNESS_BINARY_MISSING: Final[Literal["binary-missing"]] = "binary-missing"
 HARNESS_NEEDS_AUTH: Final[Literal["needs-auth"]] = "needs-auth"
+HARNESS_AUTH_PROBE_FAILED: Final[Literal["auth-probe-failed"]] = "auth-probe-failed"
 HARNESS_VERSION_TOO_LOW: Final[Literal["version-too-low"]] = "version-too-low"
 HARNESS_PROBE_FAILED: Final[Literal["probe-failed"]] = "probe-failed"
 
 HarnessUnavailableReason = Literal[
-    "binary-missing", "needs-auth", "version-too-low", "probe-failed"
+    "binary-missing", "needs-auth", "auth-probe-failed", "version-too-low", "probe-failed"
 ]
 HarnessCliReadiness = Literal[True, "binary-missing", "version-too-low", "probe-failed"]
 HarnessAvailability = Literal[
@@ -19,6 +21,7 @@ HarnessAvailability = Literal[
     False,
     "binary-missing",
     "needs-auth",
+    "auth-probe-failed",
     "version-too-low",
     "probe-failed",
 ]
@@ -34,6 +37,7 @@ def is_harness_availability(value: object) -> TypeGuard[HarnessAvailability]:
     return isinstance(value, bool) or value in (
         HARNESS_BINARY_MISSING,
         HARNESS_NEEDS_AUTH,
+        HARNESS_AUTH_PROBE_FAILED,
         HARNESS_VERSION_TOO_LOW,
         HARNESS_PROBE_FAILED,
     )
@@ -65,4 +69,6 @@ def harness_launch_availability(
 ) -> tuple[bool | None, str | None]:
     """Treat host auth reports as advisory; sessions can supply credentials."""
     available, reason = reported_harness_availability(harness, readiness)
-    return (None if reason == HARNESS_NEEDS_AUTH else available), reason
+    if reason in (HARNESS_NEEDS_AUTH, HARNESS_AUTH_PROBE_FAILED):
+        return None, reason
+    return available, reason

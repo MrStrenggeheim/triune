@@ -15,6 +15,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/lib/sessionsApi";
+import * as identity from "@/lib/identity";
 import type { HarnessStartup, Host } from "@/hooks/useHosts";
 import { SettingsHarnessesSection } from "./SettingsHarnessesSection";
 import type * as HarnessFixModule from "./HarnessFixDialog";
@@ -193,6 +194,7 @@ const ONLINE: Host = {
 };
 
 afterEach(() => {
+  vi.restoreAllMocks();
   localStorage.removeItem(DEFAULT_AGENT_STORAGE_KEY);
   cleanup();
   hosts = [];
@@ -699,6 +701,64 @@ describe("Harness details", () => {
     fireEvent.click(screen.getByTestId("harness-settings-claude-native"));
     expect(screen.getByText("Isaac")).toBeTruthy();
     expect(screen.getByText("Databricks-managed credential via the Unity Gateway")).toBeTruthy();
+  });
+
+  it("checks the machine login before showing cached success and keeps profiles reachable", async () => {
+    hosts = [{ ...ONLINE, harness_accounts: true }];
+    const request = vi
+      .spyOn(identity, "authenticatedFetch")
+      .mockResolvedValueOnce(Response.json({ detail: "timeout" }, { status: 504 }))
+      .mockResolvedValueOnce(Response.json({ signed_in: false }));
+    const client = renderHarnesses("claude-native");
+    expect(screen.queryByText(/Signed in/)).toBeNull();
+    expect(await screen.findByText("Couldn’t verify sign-in")).toBeVisible();
+    expect(screen.queryByText(/Signed in/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Sign in again" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Set up" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Manage accounts" })).toHaveAttribute(
+      "href",
+      "/settings/accounts?host=h1&harness=claude-native",
+    );
+    hosts = [
+      {
+        ...hosts[0],
+        configured_harnesses: { "claude-native": "needs-auth", "native-claude": "needs-auth" },
+      },
+    ];
+    fireEvent.click(screen.getByRole("button", { name: "Check sign-in" }));
+    expect(await screen.findByText(/machine login on my-laptop/)).toBeVisible();
+    expect(
+      client.getQueryData<Host[]>(["hosts", { includeSandbox: false }])?.[0].configured_harnesses,
+    ).toEqual(hosts[0].configured_harnesses);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenCalledWith(
+      "/v1/hosts/h1/harnesses/claude-native/accounts/default/check",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(screen.queryByText("Configured")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Set up" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(screen.getByTestId("fix-dialog")).toHaveAttribute("data-mode", "reconfigure");
+  });
+
+  it("keeps sign-in recovery separate from CLI repair", async () => {
+    hosts = [
+      {
+        ...ONLINE,
+        harness_accounts: true,
+        configured_harnesses: { "claude-native": "auth-probe-failed" },
+      },
+    ];
+    const request = vi
+      .spyOn(identity, "authenticatedFetch")
+      .mockResolvedValueOnce(Response.json({ signed_in: true }));
+    renderHarnesses("claude-native");
+    expect(screen.getByRole("button", { name: "Sign in again" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Set up" })).toBeNull();
+    expect(screen.queryByText(/Signed in|Version check failed/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Check sign-in" }));
+    expect(await screen.findByText("Signed in")).toBeVisible();
+    expect(request).toHaveBeenCalledTimes(1);
   });
 
   it("uses the credential card as the warning for a missing credential", () => {

@@ -273,15 +273,19 @@ def test_switch_check_verifies_only_selected_profile(
     assert accounts.list_harness_accounts(harness)[0]["signed_in"] is None
     assert HostProcess._harness_account_request(frame) == {}
     exit_code = 1
+    if harness == "claude-native":
+        status_output = b'{"loggedIn":false}'
     with pytest.raises(ValueError, match="Sign in"):
         HostProcess._harness_account_request(frame)
-    assert accounts.list_harness_accounts(harness)[0]["signed_in"] is None
+    expected = False if harness == "claude-native" else None
+    assert accounts.list_harness_accounts(harness)[0]["signed_in"] is expected
 
 
 @pytest.mark.parametrize(
-    "output", [b'{"loggedIn":false}', b'{"loggedIn":"true"}', b"invalid JSON"]
+    ("code", "output"),
+    [(1, b'{"loggedIn":true}'), (0, b'{"loggedIn":"true"}'), (0, b"private fixture")],
 )
-def test_claude_readiness_requires_positive_status_json(monkeypatch, output):
+async def test_claude_readiness_requires_positive_status_json(monkeypatch, code, output, caplog):
     harness = "claude-native"
     account_id = accounts.create_harness_account(harness, "Selected")["id"]
     home = accounts.profile_home(harness, account_id)
@@ -290,10 +294,98 @@ def test_claude_readiness_requires_positive_status_json(monkeypatch, output):
     monkeypatch.setattr(
         accounts.subprocess,
         "run",
-        lambda argv, **_kwargs: subprocess.CompletedProcess(argv, 0, stdout=output),
+        lambda argv, **_kwargs: subprocess.CompletedProcess(argv, code, stdout=output),
     )
-    with pytest.raises(accounts.HarnessAccountLoginRequired):
+    with pytest.raises(accounts.HarnessAccountProbeFailed) as exc:
         accounts.require_account_login(harness, home)
+    assert accounts.account_error_response(exc.value)[0] == 502
+    assert accounts.list_harness_accounts(harness)[0]["signed_in"] is None
+    host = HostProcess(HostIdentity("host_synthetic", "Test"), "http://localhost:8000")
+    result = await host._handle_launch(
+        HostLaunchRunnerFrame(
+            "launch", "fixture", str(home), harness=harness, harness_account_id=account_id
+        )
+    )
+    assert result.status == "failed" and result.error_code is None
+    assert result.error and "Could not verify" in result.error
+    assert "private fixture" not in result.error + caplog.text
+
+
+def test_default_claude_check_ignores_cached_positive(monkeypatch):
+    binary = "/synthetic/claude"
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "synthetic")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", "/synthetic/default")
+    monkeypatch.setattr(harness_install, "ui_login_binary", lambda slug: binary)
+    monkeypatch.setattr(harness_install, "harness_cli_binary", lambda key: binary)
+    monkeypatch.setattr(harness_install, "_LOGIN_PROBE_CACHE", {})
+    frame = HostTerminalRequestFrame(
+        "check",
+        "accounts",
+        "~",
+        "harness_accounts",
+        {"action": "check_default", "harness": "claude-native"},
+    )
+    outputs = iter(['{"loggedIn":true}', '{"loggedIn":false}', "private fixture"])
+
+    def run(argv, **kwargs):
+        assert argv == [binary, "auth", "status"]
+        assert kwargs["env"]["CLAUDE_CONFIG_DIR"] == "/synthetic/default"
+        assert "ANTHROPIC_API_KEY" not in kwargs["env"]
+        return subprocess.CompletedProcess(argv, 0, stdout=next(outputs))
+
+    monkeypatch.setattr(accounts.subprocess, "run", run)
+    assert HostProcess._harness_account_request(frame) == {"signed_in": True}
+    assert harness_install.harness_cli_logged_in("anthropic")
+    assert HostProcess._harness_account_request(frame) == {"signed_in": False}
+    with pytest.raises(accounts.HarnessAccountProbeFailed):
+        HostProcess._harness_account_request(frame)
+
+
+@pytest.mark.parametrize(
+    ("before", "login", "provider", "after"),
+    [
+        ("needs-auth", True, False, True),
+        (True, False, False, "needs-auth"),
+        (True, None, False, "auth-probe-failed"),
+        (True, False, True, True),
+        ("needs-auth", False, True, True),
+        ("probe-failed", True, False, "probe-failed"),
+        ("version-too-low", True, False, "version-too-low"),
+    ],
+)
+async def test_default_check_publishes_before_reply(monkeypatch, before, login, provider, after):
+    host = HostProcess(HostIdentity("host_synthetic", "Test"), "http://localhost:8000")
+    host._replace_capabilities(
+        {"claude-native": before, "native-claude": before, "claude-sdk": False}, {}
+    )
+    monkeypatch.setattr("omnigent.host.connect.claude_provider_configured", lambda: provider)
+
+    def check(env):
+        if login is None:
+            raise harness_install.LoginProbeFailed
+        return login
+
+    monkeypatch.setattr(harness_install, "check_default_claude_login", check)
+    sent = AsyncMock()
+    monkeypatch.setattr(host, "_send_text", sent)
+    frame = HostTerminalRequestFrame(
+        "request",
+        "accounts",
+        "~",
+        "harness_accounts",
+        {"action": "check_default", "harness": "claude-native"},
+    )
+    await host._dispatch_host_frame(object(), frame)
+    *updates, reply = [decode_host_frame(call.args[1]) for call in sent.await_args_list]
+    if login is None:
+        assert reply.error_status == 502 and not reply.payload
+    else:
+        assert reply.payload == {"signed_in": login}
+    expected = {"claude-native": after, "native-claude": after, "claude-sdk": False}
+    assert host._configured_harnesses == expected
+    assert [update.configured_harnesses for update in updates] == (
+        [expected] if before != after else []
+    )
 
 
 def test_codex_readiness_rejects_non_file_auth_config(monkeypatch):

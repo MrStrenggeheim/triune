@@ -1,7 +1,7 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
-import { hostSupportsHarnessAccounts } from "@/lib/harnessAccountBinding";
+import { checkClaudeMachineLogin, hostSupportsHarnessAccounts } from "@/lib/harnessAccountBinding";
 import { harnessReadinessOnHost } from "@/lib/harnessSetup";
 import { sessionMetadataAuthority } from "@/lib/sessionsApi";
 import {
@@ -17,7 +17,7 @@ import {
   type HarnessIdentity,
   type HarnessIdentityProfile,
 } from "./useHarnessIdentities";
-import { useHosts, type Host } from "./useHosts";
+import { useHosts, useRefreshHarnesses, type Host } from "./useHosts";
 import { useViewerId } from "./useViewerId";
 
 const harnesses = ["codex-native", "claude-native"] as const;
@@ -30,6 +30,12 @@ export interface AccountInventory {
   loading: boolean;
   error: string | null;
   refresh: (cancelRefetch?: boolean) => Promise<void>;
+  checkSignIn: (
+    accountId: string | null,
+    checkProfile: (id: string) => Promise<void>,
+  ) => Promise<void>;
+  // Undefined means no local machine login to show. Null means the check is inconclusive.
+  machineSignedIn: boolean | null | undefined;
 }
 
 export interface AccountChip extends AccountInventory {
@@ -60,9 +66,18 @@ export function distinctHostNames(hosts: readonly Host[]): Host[] {
 }
 
 function machineSignIn(host: AccountMachine, harness: HarnessAccountHarness) {
-  if (host.status !== "online" || host.gateway_inference?.[harness]) return null;
+  if (host.status !== "online" || host.gateway_inference?.[harness]) return undefined;
   const { reason } = harnessReadinessOnHost(harness, host);
-  return reason === "ready" ? true : reason === "needs-auth" ? false : null;
+  if (reason === "ready") return true;
+  if (reason === "needs-auth") return false;
+  const slug = harness === "codex-native" ? "codex" : "claude";
+  if (reason === "auth-probe-failed") return null;
+  if (
+    host.login_harnesses?.includes(slug) &&
+    ["readiness-unknown", "readiness-error"].includes(reason)
+  )
+    return null;
+  return undefined;
 }
 
 function accountRows(
@@ -76,7 +91,7 @@ function accountRows(
       const accountId = profiles.find((profile) => profile.host_id === host.host_id)?.account_id;
       const account = accounts.find(({ id }) => id === accountId) ?? null;
       const signedIn =
-        accountId === null ? machineSignIn(host, harness) : (account?.signed_in ?? null);
+        (accountId === null ? inventory.machineSignedIn : account?.signed_in) ?? null;
       return { ...inventory, accountId, account, signedIn };
     });
   }
@@ -88,7 +103,7 @@ function accountRows(
     identity,
     machines: chips(identity.profiles),
   }));
-  for (const { host, accounts } of inventories) {
+  for (const { host, accounts, machineSignedIn } of inventories) {
     if (host.status === "unavailable") continue;
     const host_id = host.host_id;
     const linked = new Set(
@@ -99,7 +114,7 @@ function accountRows(
     const local: { id: string | null; name: string }[] = accounts.filter(
       ({ id }) => !linked.has(id),
     );
-    if (!linked.has(null) && machineSignIn(host, harness) !== null) {
+    if (!linked.has(null) && machineSignedIn !== undefined) {
       local.unshift({ id: null, name: machineAccountName(harness) });
     }
     for (const { id, name } of disambiguateAccountNames(local)) {
@@ -126,6 +141,9 @@ export function useAccountOverview() {
   const client = useQueryClient();
   const hosts = useHosts({ enabled: viewerId !== null, refetchOnFocus: true });
   const directory = useHarnessIdentities(viewerId !== null);
+  const { mutateAsync: refreshHarnesses } = useRefreshHarnesses();
+  // A failed check can be followed by a list response with the old positive status.
+  const [unverified, setUnverified] = useState(new Set<string>());
   const personal = useMemo(
     () =>
       (hosts.data ?? []).filter((host) =>
@@ -165,16 +183,83 @@ export function useAccountOverview() {
       })),
     ),
   });
+  // Host summaries can outlive a login. Recheck while Accounts is visible and on focus.
+  const checks = useQueries({
+    queries: harnesses.flatMap((harness) =>
+      machines.map((host) => ({
+        queryKey: [
+          "machine-sign-in",
+          authority,
+          viewerId,
+          host.host_id,
+          harness,
+          machineSignIn(host, harness),
+        ],
+        // Codex only has a full host refresh. Reserve it for explicit checks and login.
+        enabled: harness === "claude-native" && machineSignIn(host, harness) !== undefined,
+        retry: false,
+        gcTime: 0,
+        refetchOnWindowFocus: "always" as const,
+        refetchInterval: 5 * 60_000,
+        queryFn: async ({ signal }: { signal: AbortSignal }) => {
+          if (authority !== sessionMetadataAuthority()) throw new Error("Identity changed.");
+          if (harness === "claude-native") return checkClaudeMachineLogin(host.host_id, signal);
+          const result = await refreshHarnesses(host.host_id);
+          const status = result.configured_harnesses[harness];
+          if (status === "needs-auth") return false;
+          if (status === true && !result.gateway_inference?.[harness]) return true;
+          throw new Error(`Couldn’t verify sign-in on ${host.name}.`);
+        },
+      })),
+    ),
+  });
   const groups = harnesses.map((harness, index): AccountGroup => {
     const inventories = machines.map((host, offset): AccountInventory => {
       const query = queries[index * machines.length + offset];
+      const check = checks[index * machines.length + offset];
       const online = host.status === "online";
       // Keep local names during outages, but never present cached sign-in as live.
       const accounts = host.status === "unavailable" ? [] : (query.data ?? []);
+      const key = (id: string | null) =>
+        JSON.stringify([authority, viewerId, host.host_id, harness, id]);
+      const machine = machineSignIn(host, harness);
       return {
         host,
+        machineSignedIn:
+          machine === undefined
+            ? undefined
+            : check.isError || check.isFetching
+              ? null
+              : harness === "codex-native"
+                ? machine
+                : (check.data ?? null),
         accounts:
-          online && query.isSuccess ? accounts : accounts.map(({ id, name }) => ({ id, name })),
+          online && query.isSuccess
+            ? accounts.map((account) =>
+                account.signed_in && unverified.has(key(account.id))
+                  ? { ...account, signed_in: null }
+                  : account,
+              )
+            : accounts.map(({ id, name }) => ({ id, name })),
+        checkSignIn: async (accountId, checkProfile) => {
+          if (!online || authority !== sessionMetadataAuthority())
+            throw new Error("Machine unavailable.");
+          if (accountId === null) {
+            const result = await check.refetch({ throwOnError: true });
+            if (result.data === false)
+              throw new Error(`Not signed in on ${host.name}. Sign in to continue.`);
+            if (result.data !== true) throw new Error(`Couldn’t verify sign-in on ${host.name}.`);
+            return;
+          }
+          const target = key(accountId);
+          setUnverified((previous) => new Set(previous).add(target));
+          await checkProfile(accountId);
+          setUnverified((previous) => {
+            const next = new Set(previous);
+            next.delete(target);
+            return next;
+          });
+        },
         loading: online && query.isPending,
         error: online ? (query.error?.message ?? null) : null,
         refresh: async (cancelRefetch = true) => {
@@ -201,13 +286,19 @@ export function useAccountOverview() {
     groups,
     loading: viewerId === null || hosts.isPending || directory.loading,
     refreshing:
-      hosts.isFetching || directory.refreshing || queries.some((query) => query.isFetching),
+      hosts.isFetching ||
+      directory.refreshing ||
+      queries.some((query) => query.isFetching) ||
+      checks.some((check) => check.isFetching),
     error: hosts.error?.message ?? directory.error,
     refresh: async () => {
       if (viewerId === null || authority !== sessionMetadataAuthority()) return;
       await Promise.all([
         hosts.refetch({ cancelRefetch: false }),
         directory.refresh(),
+        ...checks
+          .filter((check) => check.isEnabled)
+          .map((check) => check.refetch({ cancelRefetch: false })),
         ...groups.flatMap(({ inventories }) =>
           inventories.map((inventory) => inventory.refresh(false)),
         ),
