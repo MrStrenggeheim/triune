@@ -19,8 +19,11 @@ from fastapi import WebSocket
 
 from omnigent.host.frames import HostTerminalRequestFrame, HostTerminalStreamFrame
 from omnigent.host.harness_accounts import (
+    PROFILE_ENV,
     account_login_env,
+    supports_harness_accounts,
     use_harness_account,
+    use_machine_login,
     validate_account_settings,
 )
 from omnigent.inner.datamodel import OSEnvSpec, TerminalEnvSpec
@@ -383,6 +386,8 @@ class HostWorkbenchTerminals:
             )
             if profile is not None:
                 validate_account_settings(native_harness, profile)
+            elif native_harness in PROFILE_ENV and supports_harness_accounts():
+                account_lease.enter_context(use_machine_login(native_harness))
             created = create_terminal_instance(
                 f"{harness}-login",
                 channel_id,

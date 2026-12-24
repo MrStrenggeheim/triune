@@ -3384,10 +3384,10 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       if (!selectedProfile)
         return `The selected account is unavailable. Choose ${machineName} or another account.`;
       if (selectedProfile.signed_in === false)
-        return `Sign in to ${selectedProfile.name} in Settings → Accounts or choose another account.`;
+        return `Sign in to ${selectedProfile.name} in Settings → Harnesses or choose another account.`;
     } else if (canListHarnessAccounts && loginIssue) {
       if (readinessReason === "auth-probe-failed")
-        return `Couldn’t verify sign-in for ${machineName}. Check it in Settings → Accounts or choose another account.`;
+        return `Couldn’t verify sign-in for ${machineName}. Check it in Settings → Harnesses or choose another account.`;
       return `Sign in to ${machineName} or choose another account.`;
     }
     return null;
@@ -6152,7 +6152,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
             return {
               error:
                 harnessAccountId && /sign in to the selected harness account/i.test(error)
-                  ? "Sign in to the selected account in Settings → Accounts, then try again."
+                  ? "Sign in to the selected account in Settings → Harnesses, then try again."
                   : error,
             };
           }

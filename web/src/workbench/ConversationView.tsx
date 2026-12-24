@@ -14,6 +14,7 @@ import { PermissionsModal } from "@/components/PermissionsModal";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { TooltipButton } from "@/components/ui/tooltip";
 import { useSession } from "@/hooks/useSession";
+import { SidebarDataContext } from "@/hooks/useSidebarData";
 import { useSessionAgent } from "@/hooks/useAgents";
 import { useSessionActionRestrictions } from "@/hooks/useSessionActionRestrictions";
 import { useRunnerHealthRegistration } from "@/hooks/RunnerHealthProvider";
@@ -56,6 +57,12 @@ export function conversationBranchSource(
     session.parentSessionId ??
     null
   );
+}
+
+function BreadcrumbTitle({ id, fallback }: { id: string; fallback: string }) {
+  // Automatic naming can reach the tab's list row before the session snapshot.
+  const row = useContext(SidebarDataContext)?.loadedRows.find((item) => item.id === id);
+  return row?.title || fallback;
 }
 
 function Ancestor({ id, seen }: { id: string; seen: string[] }) {
@@ -291,8 +298,8 @@ const ConversationViewContent = memo(function ConversationViewContent({
       >
         {parent && <Ancestor id={parent} seen={[conversationId]} />}
         <span className="min-w-0 truncate">
-          {session ? (
-            sessionTitle
+          {sessionTitle != null ? (
+            <BreadcrumbTitle id={conversationId} fallback={sessionTitle} />
           ) : error ? (
             "Conversation unavailable"
           ) : (

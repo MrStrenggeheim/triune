@@ -7,7 +7,7 @@
   "title": "Navigate mobile Settings one level at a time and return to the workspace",
   "scope": "Settings directory, section routes, direct links and workspace return on phones and desktop",
   "body": "On phones, open /settings as a list of sections only. Selecting a section replaces the list with its page and one header. Back from a section returns to the list at its previous scroll position. Open direct section links immediately with their query parameters intact. Preserve browser Back and Forward through visited pages. Avoid duplicate headers, section dropdowns and jump links between the list and content.\n\nKeep the desktop directory beside the selected page, with General as the default. The workspace Back control replaces the Settings entry and restores the preceding workbench view. Escape may close Settings even with a field focused if the current interaction leaves the key unhandled.",
-  "exceptions": ["Back inside the + Add dialog returns to the filtered harness list. Cancel ends the active sign-in attempt."],
+  "exceptions": ["Back inside the + Add harness dialog returns to the filtered harness list. Cancel ends the active sign-in attempt."],
   "source": "SETTINGS-BACK-40, 061a8c929 and 0f70de526. Owner direction for mobile Settings hierarchy on 2026-12-24 against preview/current 752fdfe56.",
   "files": [
     "web/src/App.tsx",

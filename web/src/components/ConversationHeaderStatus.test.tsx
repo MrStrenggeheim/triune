@@ -312,7 +312,7 @@ it("explains missing login and keeps the previous account after a failed switch"
   await waitFor(() => expect(select).toBeEnabled());
   fireEvent.keyDown(select, { key: "ArrowDown" });
   fireEvent.click(await screen.findByRole("option", { name: "Work profile" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Settings → Accounts");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Settings → Harnesses");
   await waitFor(() =>
     expect(screen.getByRole("combobox", { name: "Account" })).toHaveTextContent("Codex Personal"),
   );

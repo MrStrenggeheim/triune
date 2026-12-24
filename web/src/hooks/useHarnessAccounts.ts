@@ -175,5 +175,32 @@ export function useHarnessAccountMutations(hostId: string, harness: HarnessAccou
     onSuccess: (_, accountId) =>
       reconcile((accounts) => accounts.filter(({ id }) => id !== accountId)),
   });
-  return { create, remove, refreshAccounts: () => reconcile(), check };
+  async function signOut(accountId: string | null) {
+    if (sessionMetadataAuthority() !== authority) throw new Error("Identity changed.");
+    const response = await authenticatedFetch(
+      `${path}/${encodeURIComponent(accountId ?? "default")}/logout`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirm: true }),
+      },
+    );
+    if (!response.ok) throw await apiErrorFromResponse(response);
+    if ((await response.json()).signed_in !== false) throw new Error("Couldn’t confirm sign-out.");
+    if (sessionMetadataAuthority() !== authority) return;
+    if (accountId !== null) {
+      await reconcile((accounts) =>
+        accounts.map((account) =>
+          account.id === accountId ? { ...account, signed_in: false } : account,
+        ),
+      );
+      return;
+    }
+    // The host publishes readiness for all aliases before acknowledging a machine logout.
+    await Promise.all([
+      client.invalidateQueries({ queryKey: ["hosts"] }),
+      client.invalidateQueries({ queryKey: ["machine-sign-in", authority, hostId, harness] }),
+    ]);
+  }
+  return { create, remove, refreshAccounts: () => reconcile(), check, signOut };
 }

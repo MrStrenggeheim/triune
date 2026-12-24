@@ -5,7 +5,6 @@ import {
   BookOpenIcon,
   BotIcon,
   ChevronRightIcon,
-  ContactIcon,
   DownloadIcon,
   GitBranchIcon,
   KeyboardIcon,
@@ -42,7 +41,6 @@ export type SettingsSectionId =
   | "usage"
   | "hosts"
   | "harnesses"
-  | "accounts"
   | "custom-agents"
   | "general"
   | "git"
@@ -66,7 +64,6 @@ const SECTION_IDS: readonly SettingsSectionId[] = [
   "usage",
   "hosts",
   "harnesses",
-  "accounts",
   "custom-agents",
   "general",
   "git",
@@ -117,7 +114,6 @@ export function settingsNavGroups(
   const customize: SettingsNavItem[] = [
     { id: "hosts", label: "Hosts", icon: MonitorIcon },
     { id: "harnesses", label: "Harnesses", icon: VectorSquareIcon },
-    { id: "accounts", label: "Accounts", icon: ContactIcon },
     { id: "connectors", label: "Connectors", icon: PlugIcon },
     { id: "skills", label: "Skills", icon: BookOpenIcon },
     { id: "plugins", label: "Plugins", icon: PuzzleIcon },
@@ -205,6 +201,13 @@ export function useSettingsRoute(): {
       ? segments.length - 3
       : segments.lastIndexOf("settings");
   if (idx === -1) return { inSettings: false, section: defaultSection };
+  if (segments[idx + 1] === "accounts") {
+    return {
+      inSettings: true,
+      section: "harnesses",
+      redirectTo: `/settings/harnesses${search}${hash}`,
+    };
+  }
   // Keep existing OAuth callbacks and bookmarked MCP settings links working.
   const next = segments[idx + 1] === "mcp" ? "connectors" : segments[idx + 1];
   // Members / Policies / Sharing are admin sections valid in ANY multi-user

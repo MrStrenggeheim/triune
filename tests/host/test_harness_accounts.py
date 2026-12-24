@@ -388,6 +388,138 @@ async def test_default_check_publishes_before_reply(monkeypatch, before, login, 
     )
 
 
+@pytest.mark.parametrize("slug", ["claude", "codex"])
+@pytest.mark.parametrize("machine", [False, True])
+async def test_logout_only_selected_subscription(tmp_path, monkeypatch, slug, machine):
+    harness = f"{slug}-native"
+    key = accounts.PROFILE_ENV[harness]
+    monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "ambient")
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "ambient")
+    profile = accounts.create_harness_account(harness, "Work")
+    named = accounts.profile_home(harness, profile["id"])
+    default = tmp_path / f".{slug}"
+    default.mkdir()
+    home, sibling = (default, named) if machine else (named, default)
+    account_id = "default" if machine else profile["id"]
+    credential = "auth.json" if slug == "codex" else ".credentials.json"
+    selected = write_fixture(home / credential)
+    other = write_fixture(sibling / credential)
+    marker = write_fixture(home / "history")
+    monkeypatch.setattr(harness_install, "ui_login_binary", lambda name: f"/synthetic/{name}")
+    monkeypatch.setattr("omnigent.host.connect.harness_launch_readiness", lambda _: "needs-auth")
+    monkeypatch.setattr("omnigent.host.connect.claude_provider_configured", lambda: False)
+    calls = []
+
+    def run(argv, *, env, cwd, **kwargs):
+        assert cwd == home and env.get(key) == (None if machine else str(home))
+        assert "OPENAI_API_KEY" not in env and "CLAUDE_CODE_OAUTH_TOKEN" not in env
+        assert argv[0] == f"/synthetic/{slug}"
+        calls.append(argv[1:])
+        if argv[-1] == "logout":
+            selected.unlink()
+            return subprocess.CompletedProcess(argv, 0, b"", b"")
+        if slug == "codex":
+            output = b"Logged in using ChatGPT" if selected.exists() else b"Not logged in"
+            return subprocess.CompletedProcess(argv, int(not selected.exists()), b"", output)
+        output = (
+            b'{"loggedIn":true,"authMethod":"claude.ai"}'
+            if selected.exists()
+            else b'{"loggedIn":false}'
+        )
+        return subprocess.CompletedProcess(argv, 0, output, b"")
+
+    monkeypatch.setattr(accounts.subprocess, "run", run)
+    host = HostProcess(HostIdentity("host_synthetic", "Test"), "http://localhost:8000")
+    host._replace_capabilities({harness: True}, {})
+    sent = AsyncMock()
+    monkeypatch.setattr(host, "_send_text", sent)
+    frame = HostTerminalRequestFrame(
+        "logout",
+        "accounts",
+        "~",
+        "harness_accounts",
+        {"action": "logout", "harness": harness, "account_id": account_id},
+    )
+    lease = (
+        accounts.use_machine_login(harness)
+        if machine
+        else accounts.use_harness_account(harness, account_id)
+    )
+    with lease, pytest.raises(accounts.HarnessAccountInUse):
+        host._harness_account_request(frame)
+    assert not calls
+    await host._dispatch_host_frame(object(), frame)
+    reply = decode_host_frame(sent.await_args.args[1])
+    assert reply.payload == {"signed_in": False}, reply.error
+    assert host._configured_harnesses == {harness: "needs-auth" if machine else True}
+    status = ["login", "status"] if slug == "codex" else ["auth", "status"]
+    assert calls == [status, ["logout"] if slug == "codex" else ["auth", "logout"], status]
+    assert marker.exists() and other.exists() and not selected.exists()
+    assert accounts.profile_home(harness, profile["id"]) == named
+    if not machine:
+        assert accounts.list_harness_accounts(harness) == [{**profile, "signed_in": False}]
+
+
+@pytest.mark.parametrize(
+    "case", ["external", "redirect", "keyring", "timeout", "failed", "ambiguous", "still-in"]
+)
+def test_logout_refuses_external_or_unverified_result(tmp_path, monkeypatch, case):
+    home = tmp_path / ".codex"
+    home.mkdir()
+    credential = write_fixture(home / "auth.json")
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path if case == "redirect" else home))
+    if case == "keyring":
+        write_fixture(home / "config.toml").write_text('cli_auth_credentials_store = "keyring"')
+    monkeypatch.setattr(harness_install, "ui_login_binary", lambda _: "/synthetic/codex")
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append(argv[-1])
+        if case == "timeout":
+            raise subprocess.TimeoutExpired(argv, 5)
+        if case == "external":
+            return subprocess.CompletedProcess(argv, 0, b"", b"API key configured")
+        if case == "failed" and argv[-1] == "logout":
+            return subprocess.CompletedProcess(argv, 1, b"", b"private-marker")
+        if case == "ambiguous" and len(calls) == 3:
+            return subprocess.CompletedProcess(argv, 1, b"", b"Error checking login status")
+        return subprocess.CompletedProcess(argv, 0, b"", b"Logged in using ChatGPT")
+
+    monkeypatch.setattr(accounts.subprocess, "run", run)
+    with pytest.raises((ValueError, accounts.HarnessAccountProbeFailed)) as exc:
+        accounts.logout_harness_account("codex-native", "default")
+    assert "private-marker" not in str(exc.value)
+    assert credential.exists()
+    assert ("logout" in calls) == (case in {"failed", "ambiguous", "still-in"})
+
+
+def test_claude_logout_rejects_external_login_and_credential_replacement(monkeypatch):
+    harness = "claude-native"
+    account_id = accounts.create_harness_account(harness, "Work")["id"]
+    home = accounts.profile_home(harness, account_id)
+    credential = write_fixture(home / ".credentials.json")
+    monkeypatch.setattr(harness_install, "ui_login_binary", lambda _: "/synthetic/claude")
+    replace = False
+
+    def run(argv, **kwargs):
+        assert argv[1:] == ["auth", "status"]
+        if replace:
+            credential.rename(home / "old")
+            write_fixture(credential)
+            return subprocess.CompletedProcess(
+                argv, 0, b'{"loggedIn":true,"authMethod":"claude.ai"}'
+            )
+        return subprocess.CompletedProcess(argv, 0, b'{"loggedIn":true,"authMethod":"api_key"}')
+
+    monkeypatch.setattr(accounts.subprocess, "run", run)
+    with pytest.raises(ValueError, match="subscription"):
+        accounts.logout_harness_account(harness, account_id)
+    replace = True
+    with pytest.raises(accounts.HarnessAccountInUse):
+        accounts.logout_harness_account(harness, account_id)
+
+
 def test_codex_readiness_rejects_non_file_auth_config(monkeypatch):
     harness = "codex-native"
     account_id = accounts.create_harness_account(harness, "Selected")["id"]
@@ -403,7 +535,10 @@ def test_codex_readiness_rejects_non_file_auth_config(monkeypatch):
         accounts.require_account_login(harness, home)
 
 
-async def test_named_login_uses_private_tty_and_holds_account_until_close(tmp_path, monkeypatch):
+@pytest.mark.parametrize("machine", [False, True])
+async def test_named_login_uses_private_tty_and_holds_account_until_close(
+    tmp_path, monkeypatch, machine
+):
     account_id = accounts.create_harness_account("claude-native", "Test")["id"]
     home = accounts.profile_home("claude-native", account_id)
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "ambient-fixture")
@@ -414,20 +549,24 @@ async def test_named_login_uses_private_tty_and_holds_account_until_close(tmp_pa
     )
 
     def create(_name, _channel, spec):
-        assert spec.env["CLAUDE_CONFIG_DIR"] == str(home)
-        assert "CLAUDE_CODE_OAUTH_TOKEN" not in spec.env
-        assert spec.inherit_env is False and spec.log_file is None
+        if not machine:
+            assert spec.env["CLAUDE_CONFIG_DIR"] == str(home)
+            assert "CLAUDE_CODE_OAUTH_TOKEN" not in spec.env
+        assert spec.inherit_env is machine and spec.log_file is None
         return SimpleNamespace(instance=instance, cwd=home)
 
     async def bridge(channel, **_kwargs):
         with pytest.raises(accounts.HarnessAccountInUse):
-            accounts.remove_harness_account("claude-native", account_id)
-        write_fixture(home / ".credentials.json")
+            accounts.logout_harness_account("claude-native", "default" if machine else account_id)
+        if not machine:
+            write_fixture(home / ".credentials.json")
         await channel.close(code=workbench_terminals.WS_CLOSE_TERMINAL_NOT_FOUND)
 
     async def send(frame):
         assert frame.event == "close"
-        assert accounts.list_harness_accounts("claude-native")[0]["signed_in"] is None
+        assert accounts.list_harness_accounts("claude-native")[0]["signed_in"] is (
+            False if machine else None
+        )
 
     monkeypatch.setattr(
         accounts.subprocess,
@@ -443,13 +582,16 @@ async def test_named_login_uses_private_tty_and_holds_account_until_close(tmp_pa
     monkeypatch.setattr(workbench_terminals, "bridge_tmux_control_to_websocket", bridge)
     async with asyncio.timeout(5):
         await registry.attach_harness_login(
-            "claude", "private", send, AsyncMock(), account_id=account_id
+            "claude", "private", send, AsyncMock(), account_id=None if machine else account_id
         )
     instance.close.assert_awaited_once()
     accounts.remove_harness_account("claude-native", account_id)
 
 
-async def test_named_runner_uses_trusted_environment_and_holds_lease(tmp_path, monkeypatch):
+@pytest.mark.parametrize("machine", [False, True])
+async def test_named_runner_uses_trusted_environment_and_holds_lease(
+    tmp_path, monkeypatch, machine
+):
     harness = "codex-native"
     account_id = accounts.create_harness_account(harness, "Selected")["id"]
     home = accounts.profile_home(harness, account_id)
@@ -479,6 +621,7 @@ async def test_named_runner_uses_trusted_environment_and_holds_lease(tmp_path, m
 
     monkeypatch.setattr(asyncio, "to_thread", immediate)
     monkeypatch.setattr(harness_install, "required_cli_readiness", lambda _harness: True)
+    monkeypatch.setattr("omnigent.host.connect.harness_launch_readiness", lambda _: True)
     host = HostProcess(HostIdentity("host_synthetic", "Test"), "http://localhost:8000")
     monkeypatch.setattr(host, "_current_auth_token", lambda **_kwargs: None)
     invoked = []
@@ -491,9 +634,12 @@ async def test_named_runner_uses_trusted_environment_and_holds_lease(tmp_path, m
     process.poll = lambda: process.returncode
 
     def spawn(env, *_args):
-        assert invoked == [(harness, home)]
-        assert env[accounts.ACCOUNT_ENV] == account_id and env["CODEX_HOME"] == str(home)
-        assert "OPENAI_API_KEY" not in env
+        if machine:
+            assert not invoked and accounts.ACCOUNT_ENV not in env
+        else:
+            assert invoked == [(harness, home)]
+            assert env[accounts.ACCOUNT_ENV] == account_id and env["CODEX_HOME"] == str(home)
+            assert "OPENAI_API_KEY" not in env
         return process, tmp_path / "synthetic.log"
 
     async def stop(_proc, _reason):
@@ -508,14 +654,16 @@ async def test_named_runner_uses_trusted_environment_and_holds_lease(tmp_path, m
                 "test-token",
                 str(tmp_path),
                 harness=harness,
-                harness_account_id=account_id,
+                harness_account_id="default" if machine else account_id,
             )
         )
         assert result.status == "launched" and result.runner_id is not None, result.error
         with pytest.raises(accounts.HarnessAccountInUse):
-            accounts.remove_harness_account(harness, account_id)
+            accounts.logout_harness_account(harness, "default" if machine else account_id)
         stopped = await host._handle_stop(HostStopRunnerFrame("stop", result.runner_id))
         assert stopped.status == "stopped"
+        with accounts.use_machine_login(harness, exclusive=True):
+            pass
         accounts.remove_harness_account(harness, account_id)
     finally:
         for task in host._watcher_tasks:

@@ -86,12 +86,16 @@ const subscription: HarnessIdentity = {
 };
 
 function renderAccounts(...hosts: Host[]) {
+  return renderHarness("codex-native", ...hosts);
+}
+
+function renderHarness(harness: string, ...hosts: Host[]) {
   machines = hosts;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={["/settings/accounts"]}>
-        <SettingsAccountsSection />
+      <MemoryRouter initialEntries={["/settings/harnesses"]}>
+        <SettingsAccountsSection harnessId={harness} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -109,12 +113,11 @@ async function action(user: User, label: string, name: string | RegExp) {
   await user.click(await screen.findByRole("menuitem", { name }));
 }
 
-async function addAccount(user: User, harness = "Codex", machine?: string) {
+async function addAccount(user: User, machine?: string) {
   const add = await screen.findByRole("button", { name: "Add account" });
   await waitFor(() => expect(add).toBeEnabled());
   await user.click(add);
   const dialog = within(screen.getByRole("dialog", { name: "Add account" }));
-  await user.click(dialog.getByRole("button", { name: harness }));
   if (machine) await user.click(dialog.getByRole("button", { name: machine }));
   return within(await screen.findByRole("dialog", { name: "Add account" }));
 }
@@ -312,8 +315,7 @@ it("sets and clears the star without changing the same-name preference in anothe
   };
   identities = [subscription, other];
   renderAccounts({ ...HOST, status: "offline" });
-  const group = within(await screen.findByRole("region", { name: "Codex" }));
-  const star = group.getByRole("button", { name: "Preferred for new chats: Work" });
+  const star = await screen.findByRole("button", { name: "Preferred for new chats: Work" });
   expect(star).toHaveAttribute("aria-pressed", "false");
   await user.click(star);
   await waitFor(() => expect(star).toHaveAttribute("aria-pressed", "true"));
@@ -321,11 +323,7 @@ it("sets and clears the star without changing the same-name preference in anothe
   await user.click(star);
   await waitFor(() => expect(star).toHaveAttribute("aria-pressed", "false"));
   expect(identities).toEqual([subscription, other]);
-  const sibling = within(screen.getByRole("region", { name: "Claude" }));
-  expect(sibling.getByRole("button", { name: "Preferred for new chats: Work" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  expect(screen.queryByRole("heading")).toBeNull();
 });
 
 it("requires an explicit link for a same-name profile and checks only the selected machine", async () => {
@@ -429,7 +427,11 @@ it.each(["claude", "codex"] as const)(
       },
       { ...subscription, harness },
     ];
-    renderAccounts({ ...HOST, login_harnesses: [slug], configured_harnesses: { [harness]: true } });
+    renderHarness(harness, {
+      ...HOST,
+      login_harnesses: [slug],
+      configured_harnesses: { [harness]: true },
+    });
     const row = await accountRow("Personal");
     const signedIn = "Fixture machine · Signed in";
     expect(await row.findByLabelText(signedIn)).toBeVisible();
@@ -467,7 +469,7 @@ it("offers a retry for an inconclusive Claude probe without adding a second mach
       ? Response.json({ detail: "Couldn’t verify login" }, { status: 502 })
       : normal(path, options),
   );
-  renderAccounts({
+  renderHarness("claude-native", {
     ...HOST,
     login_harnesses: ["claude"],
     configured_harnesses: { "claude-native": "auth-probe-failed" },
@@ -545,13 +547,14 @@ it("refreshes the matching inventory on a change from another tab", async () => 
   expect(fetch.mock.calls.filter(([url]) => url === PATH)).toHaveLength(2);
 });
 
-it("shows both harness inventories and routes a same-name sign-in through its own machine", async () => {
+it("loads only the selected harness across machines and routes sign-in to the right profile", async () => {
   accounts = [{ ...ACCOUNT, signed_in: true }];
   laptopAccounts = [{ ...ACCOUNT, signed_in: false }];
   const user = userEvent.setup();
-  renderAccounts(HOST, LAPTOP);
+  renderHarness("claude-native", HOST, LAPTOP);
 
-  await waitFor(() => expect(screen.getAllByText(ACCOUNT.name)).toHaveLength(2));
+  await screen.findByText(ACCOUNT.name);
+  expect(fetch.mock.calls.some(([url]) => String(url).includes("codex-native"))).toBe(false);
   expect(screen.queryByRole("button", { name: ACCOUNT.name })).toBeNull();
   expect(screen.queryByText(/Machine login|Local only|Details/)).toBeNull();
   expect(screen.queryByLabelText(/Details/)).toBeNull();
@@ -562,20 +565,9 @@ it("shows both harness inventories and routes a same-name sign-in through its ow
   expect(screen.queryByRole("menuitem")).toBeNull();
   expect(screen.queryByRole("button", { name: /Check sign-in/ })).toBeNull();
 
-  function profile(harness: string) {
-    const group = screen.getByRole("region", { name: harness });
-    const name = within(group).getByText(ACCOUNT.name);
-    return within(name.closest("li")!);
-  }
-  const statusLabel = "Fixture machine · Signed in";
-  const signedIn = profile("Codex").getByLabelText(statusLabel);
-  const laptop = profile("Claude");
+  const laptop = await accountRow(ACCOUNT.name);
   const link = laptop.getByRole("button", { name: "Fixture machine · Not linked · Link" });
   const signIn = laptop.getByRole("button", { name: "Laptop · Not signed in · Sign in" });
-  expect(signedIn.closest("button, [role=button]")).toBeNull();
-  expect(signedIn).toHaveTextContent("Fixture machine");
-  await user.hover(signedIn);
-  expect(await screen.findByRole("tooltip")).toHaveTextContent(statusLabel);
   expect(link).toHaveTextContent(/^Fixture machine[ ·]*Link$/);
   expect(signIn).toHaveTextContent(/^Laptop[ ·]*Sign in$/);
   await user.click(signIn);
@@ -588,8 +580,8 @@ it("shows both harness inventories and routes a same-name sign-in through its ow
 
 it("creates and signs in only on the chosen harness and machine", async () => {
   const user = userEvent.setup();
-  renderAccounts({ ...HOST, name: LAPTOP.name }, LAPTOP);
-  const dialog = await addAccount(user, "Claude", "Laptop · laptop");
+  renderHarness("claude-native", { ...HOST, name: LAPTOP.name }, LAPTOP);
+  const dialog = await addAccount(user, "Laptop · laptop");
   const suggestion = dialog.getByRole("textbox", { name: "Name" }).getAttribute("placeholder");
   expect(suggestion).toMatch(/^Claude /);
   await user.click(dialog.getByRole("button", { name: "Add account" }));
@@ -608,6 +600,115 @@ it("creates and signs in only on the chosen harness and machine", async () => {
     slug: "claude",
     accountId: ACCOUNT.id,
   });
+});
+
+it("confirms sign-out for one named profile and keeps the linked machine and preference", async () => {
+  const user = userEvent.setup();
+  accounts = [{ ...ACCOUNT, signed_in: true }];
+  const linked = {
+    ...subscription,
+    preferred: true,
+    profiles: [...subscription.profiles, { host_id: LAPTOP.host_id, account_id: null }],
+  };
+  identities = [linked];
+  renderAccounts(HOST, LAPTOP);
+  const row = await accountRow("Work");
+  const statusLabel = "Fixture machine · Signed in";
+  const signedIn = await row.findByLabelText(statusLabel);
+  expect(signedIn.closest("button, [role=button]")).toBeNull();
+  await user.hover(signedIn);
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(statusLabel);
+  await action(user, "Work", "Sign out on Fixture machine");
+  const confirm = screen.getByRole("alertdialog", { name: "Sign out of Work?" });
+  expect(confirm).toHaveAccessibleDescription(/Codex CLI.*Fixture machine.*profile.*links/);
+  expect(confirm).not.toHaveTextContent("outside Triune");
+  await user.click(within(confirm).getByRole("button", { name: "Cancel" }));
+  expect(fetch.mock.calls.filter(([, options]) => options?.method)).toEqual([]);
+  await action(user, "Work", "Sign out on Fixture machine");
+  fetch.mockImplementationOnce(async () => {
+    accounts = [{ ...ACCOUNT, signed_in: false }];
+    return Response.json({ signed_in: false });
+  });
+  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  expect(await row.findByRole("button", { name: /Fixture machine · Not signed in/ })).toBeVisible();
+  expect(row.getByLabelText("Laptop · Signed in")).toBeVisible();
+  expect(identities).toEqual([linked]);
+  expect(fetch.mock.calls.filter(([, options]) => options?.method)).toEqual([
+    [
+      `${PATH}/${ACCOUNT.id}/logout`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirm: true }),
+      },
+    ],
+  ]);
+});
+
+it("warns about the external CLI for the original login and surfaces a refused logout", async () => {
+  const user = userEvent.setup();
+  renderAccounts(HOST);
+  await action(user, "Codex Personal", "Sign out");
+  const confirm = screen.getByRole("alertdialog", { name: "Sign out of Codex Personal?" });
+  expect(confirm).toHaveAccessibleDescription(/Codex CLI.*Fixture machine.*outside Triune/);
+  fetch.mockResolvedValueOnce(Response.json({ detail: "Account in use" }, { status: 409 }));
+  await user.click(within(confirm).getByRole("button", { name: "Sign out" }));
+  expect(await within(confirm).findByRole("alert")).toHaveTextContent("Account in use");
+  expect(fetch).toHaveBeenCalledWith(
+    `${PATH}/default/logout`,
+    expect.objectContaining({ method: "POST", body: JSON.stringify({ confirm: true }) }),
+  );
+  expect(signInTarget).not.toHaveBeenCalled();
+});
+
+it("disables confirmation when a profile is replaced during sign-out", async () => {
+  const user = userEvent.setup();
+  accounts = [{ ...ACCOUNT, signed_in: true }];
+  renderAccounts(HOST);
+  await action(user, ACCOUNT.name, "Sign out");
+  const confirm = screen.getByRole("button", { name: "Sign out" });
+  expect(confirm).toBeEnabled();
+  accounts = [{ ...ACCOUNT, id: "a".repeat(32), signed_in: true }];
+  act(() => {
+    const key = harnessAccountStorageKey(
+      "inventory",
+      sessionMetadataAuthority(),
+      HOST.host_id,
+      "codex-native",
+    );
+    window.dispatchEvent(new StorageEvent("storage", { key, newValue: "changed" }));
+  });
+  await waitFor(() => expect(confirm).toBeDisabled());
+  expect(fetch.mock.calls.filter(([, options]) => options?.method)).toEqual([]);
+});
+
+it("signs out the original Claude login and offers sign-in again on that machine", async () => {
+  const user = userEvent.setup();
+  let signedIn = true;
+  const normal = fetch.getMockImplementation()!;
+  fetch.mockImplementation(async (path, options) => {
+    if (path === CLAUDE_CHECK.replace("/check", "/logout")) signedIn = false;
+    else if (path !== CLAUDE_CHECK) return normal(path, options);
+    return Response.json({ signed_in: signedIn });
+  });
+  renderHarness("claude-native", {
+    ...HOST,
+    login_harnesses: ["claude"],
+    configured_harnesses: { "claude-native": true },
+  });
+  const row = await accountRow("Claude Personal");
+  await row.findByLabelText("Fixture machine · Signed in");
+  await action(user, "Claude Personal", "Sign out");
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleDescription(
+    /Claude Code CLI.*Fixture machine.*outside Triune/,
+  );
+  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  expect(await row.findByRole("button", { name: /Not signed in · Sign in/ })).toBeVisible();
+  expect(fetch).toHaveBeenCalledWith(
+    CLAUDE_CHECK.replace("/check", "/logout"),
+    expect.objectContaining({ method: "POST", body: JSON.stringify({ confirm: true }) }),
+  );
+  expect(signInTarget).not.toHaveBeenCalled();
 });
 
 it("unlinks just the selected machine and leaves both local sign-ins alone", async () => {
@@ -734,7 +835,7 @@ it("stars the existing unlinked Uni profile while the Claude machine login is mi
       return Response.json({ accounts: [uni] });
     return normal(path, options);
   });
-  renderAccounts({
+  renderHarness("claude-native", {
     ...HOST,
     login_harnesses: ["claude"],
     configured_harnesses: { "claude-native": "needs-auth" },
@@ -870,7 +971,8 @@ it("opens harness setup on the correct machine when the binary is missing", asyn
     login_harnesses: ["codex"],
     configured_harnesses: { "codex-native": "binary-missing" },
   });
-  const group = within(await screen.findByRole("region", { name: "Codex" }));
+  await screen.findByRole("link", { name: "Set up" });
+  const group = screen;
   expect(group.queryByText("Codex Personal")).toBeNull();
   expect(group.getByRole("link", { name: "Set up" })).toHaveAttribute(
     "href",

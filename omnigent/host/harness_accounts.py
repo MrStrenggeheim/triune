@@ -18,6 +18,7 @@ from pathlib import Path
 
 from cachetools import TTLCache
 
+from omnigent.harness_availability import CODEX_CANONICAL_HARNESSES
 from omnigent.host.frames import HarnessAccountInfo
 from omnigent.process_logging import data_dir
 
@@ -253,6 +254,27 @@ def _account_lease(directory: int, *, exclusive: bool) -> Iterator[None]:
         yield
 
 
+def machine_login_harness(harness: str) -> str | None:
+    if harness in CODEX_CANONICAL_HARNESSES:
+        return "codex-native"
+    if harness in ("claude-native", "native-claude", "claude", "claude-sdk", "claude_sdk"):
+        return "claude-native"
+    return None
+
+
+@contextmanager
+def use_machine_login(harness: str, *, exclusive: bool = False) -> Iterator[None]:
+    """Lock the harness directory for the machine login, independently of named leases."""
+    import fcntl
+
+    with _harness_dir(harness, create=True) as (_, directory):
+        try:
+            fcntl.flock(directory, fcntl.LOCK_NB | (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH))
+        except BlockingIOError:
+            raise HarnessAccountInUse("Machine login is in use") from None
+        yield
+
+
 @contextmanager
 def use_harness_account(
     harness: str, account_id: str, *, exclusive: bool = False
@@ -388,3 +410,118 @@ def require_account_login(harness: str, home: Path) -> None:
             _verified[harness, home] = stamp, logged_in
     if not logged_in:
         raise HarnessAccountLoginRequired("Sign in to the selected harness account first")
+
+
+def _logout_target(harness: str, home: Path, *, machine: bool) -> tuple[int, ...]:
+    """Refuse redirects, shared stores and provider-managed authentication."""
+    entry = home.lstat()
+    if not stat.S_ISDIR(entry.st_mode) or entry.st_uid != os.getuid() or entry.st_mode & 0o022:
+        raise ValueError("Unsafe login directory")
+    if machine:
+        override = os.environ.get(PROFILE_ENV[harness])
+        if override and Path(override) != home:
+            raise ValueError("Custom machine login directory")
+    else:
+        _validate_private(entry, stat.S_IFDIR)
+    credential = (home / _CREDENTIAL_FILE[harness]).lstat()
+    _validate_private(credential, stat.S_IFREG)
+    if harness == "codex-native":
+        from omnigent.onboarding.codex_auth_readiness import effective_codex_model_provider
+
+        try:
+            config = tomllib.loads(_read_private(home / "config.toml", limit=65536))
+        except FileNotFoundError:
+            if not machine:
+                raise
+            config = {}
+        if config.get("cli_auth_credentials_store", "file" if machine else None) != "file" or (
+            effective_codex_model_provider(config) not in (None, "openai")
+        ):
+            raise ValueError("External Codex login")
+    else:
+        with suppress(FileNotFoundError):
+            _private_entry(home / ".claude.json", stat.S_IFREG)
+        if machine:
+            with suppress(FileNotFoundError):
+                _private_entry(Path.home() / ".claude.json", stat.S_IFREG)
+    return entry.st_dev, entry.st_ino, credential.st_dev, credential.st_ino, credential.st_ctime_ns
+
+
+def logout_harness_account(harness: str, account_id: str) -> None:
+    """Run only the selected subscription CLI and require an explicit signed-out verdict."""
+    from omnigent.onboarding.harness_install import (
+        UI_LOGIN_COMMANDS,
+        LoginProbeFailed,
+        claude_login_status,
+        harness_install_spec,
+        invalidate_harness_probe_caches,
+        ui_login_binary,
+    )
+
+    if harness not in PROFILE_ENV or not supports_harness_accounts():
+        raise ValueError("Unsupported harness account")
+    slug = harness.removesuffix("-native")
+    machine = account_id == "default"
+    with ExitStack() as stack:
+        if machine:
+            stack.enter_context(use_machine_login(harness, exclusive=True))
+            home = Path.home() / f".{slug}"
+        else:
+            home = stack.enter_context(use_harness_account(harness, account_id, exclusive=True))
+        target = _logout_target(harness, home, machine=machine)
+        binary = ui_login_binary(slug)
+        spec = harness_install_spec(UI_LOGIN_COMMANDS[slug].key)
+        if not binary or not spec or not spec.logout_args or not spec.status_args:
+            raise FileNotFoundError("Sign-out unavailable")
+        env = account_login_env(harness, None if machine else home)
+
+        def run(args: tuple[str, ...]) -> subprocess.CompletedProcess[bytes]:
+            return subprocess.run(
+                [binary, *args],
+                env=env,
+                cwd=home,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=5,
+                check=False,
+            )
+
+        with _verified_lock:
+            _verified.pop((harness, home), None)
+        try:
+            before = run(spec.status_args)
+            if slug == "claude":
+                if not claude_login_status(before.returncode, before.stdout) or (
+                    json.loads(before.stdout).get("authMethod") != "claude.ai"
+                ):
+                    raise ValueError("Not a local Claude subscription")
+            elif (
+                before.returncode != 0
+                or b"Logged in using ChatGPT" not in (before.stdout + before.stderr).splitlines()
+            ):
+                raise ValueError("Not a local Codex subscription")
+            if _logout_target(harness, home, machine=machine) != target:
+                raise HarnessAccountInUse("Login changed during verification")
+            if run(spec.logout_args).returncode != 0:
+                raise HarnessAccountProbeFailed
+            after = run(spec.status_args)
+            if slug == "claude":
+                signed_out = not claude_login_status(after.returncode, after.stdout)
+            else:
+                signed_out = (
+                    after.returncode == 1
+                    and (after.stdout + after.stderr).strip() == b"Not logged in"
+                )
+            if not signed_out:
+                raise HarnessAccountProbeFailed
+            if not machine:
+                # The CLI may retain a credential container with other, unrelated entries.
+                stamp = validate_account_settings(harness, home)
+                if stamp is not None:
+                    with _verified_lock:
+                        _verified[harness, home] = stamp, False
+        except (subprocess.TimeoutExpired, LoginProbeFailed):
+            raise HarnessAccountProbeFailed from None
+        finally:
+            if machine:
+                invalidate_harness_probe_caches()

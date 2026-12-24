@@ -216,10 +216,20 @@ def managed_harness(
     return item
 
 
-def _open_setup(page: Page, item: ManagedHarness, touch: bool) -> Locator:
+def _open_setup(
+    page: Page, item: ManagedHarness, touch: bool, *, switch_machine: bool = False
+) -> Locator:
     _activate(page.get_by_test_id("harness-add"), touch)
     catalog = page.get_by_role("dialog", name="Add harness")
-    catalog.get_by_role("searchbox").fill(item.label)
+    search = catalog.get_by_role("searchbox")
+    search.fill(item.label)
+    if switch_machine:
+        machine = catalog.get_by_test_id("harness-host-select")
+        expect(machine).to_contain_text("Older machine")
+        _activate(machine, touch)
+        _activate(page.get_by_role("menuitem", name="Selected machine"), touch)
+        expect(machine).to_contain_text("Selected machine")
+        expect(search).to_have_value(item.label)
     title = f"Set up {item.label}"
     _activate(catalog.get_by_role("button", name=title, exact=True), touch)
     setup = page.get_by_role("dialog", name=title, exact=True)
@@ -254,10 +264,7 @@ def test_managed_harness_install(
 
     chat.contract.json(path, install, method="POST")
     page.goto(gallery)
-    expect(page.get_by_test_id("harness-host-select")).to_contain_text("Older machine")
-    _activate(page.get_by_test_id("harness-host-select"), touch)
-    _activate(page.get_by_role("menuitem", name="Selected machine"), touch)
-    setup = _open_setup(page, item, touch)
+    setup = _open_setup(page, item, touch, switch_machine=True)
     expect(setup).to_contain_text("Selected machine")
     expect(setup.locator("code")).to_have_text("~/.local/bin")
     sign_in = setup.get_by_role("button", name=f"Sign in to {item.label}", exact=True)
@@ -276,7 +283,7 @@ def test_managed_harness_install(
     assert installs == [chat.base_url + path]
     # The strict browser contract also rejects unsolicited login sockets and credential writes.
     expect(setup.locator("[data-harness-login]")).to_have_count(0)
-    expect(page).to_have_url(f"{gallery}?host={chat.host_id}")
+    expect(page).to_have_url(gallery)
     assert page.context.pages == [page]
 
 
@@ -398,7 +405,7 @@ def test_harness_dropdowns_match_composer(
     machine = page.get_by_test_id("harness-host-select")
     menu = page.get_by_role("menu")
     options = page.get_by_role("listbox")
-    check_dropdown("machine", machine, menu)
+    expect(machine).to_have_count(0)
     check_dropdown("sessions", page.get_by_role("combobox", name="New sessions use"), options)
     _activate(page.get_by_test_id("harness-settings-claude-native"), appearance[0] == "phone")
     check_dropdown("model", page.get_by_role("combobox", name="Default model"), options)
@@ -436,12 +443,15 @@ def test_harness_settings_journey(
     qwen = page.get_by_test_id("harness-card-qwen-native")
     expect(claude).to_be_visible()
     expect(qwen).to_be_visible()
-    expect(page.locator('[data-testid^="harness-card-"]')).to_have_count(2)
+    expect(page.get_by_test_id("harness-card-pi-native")).to_be_visible()
+    expect(page.get_by_test_id("harness-card-cursor-native")).to_be_visible()
+    expect(page.locator('[data-testid^="harness-card-"]')).to_have_count(4)
     heading = page.get_by_role("heading", level=1, name="Harnesses")
     heading.evaluate("element => element.scrollIntoView({block: 'start'})")
     _capture(page, output_path, "gallery")
 
     add = page.get_by_test_id("harness-add")
+    expect(add).to_have_accessible_name("Add harness")
     label = box(heading)
     button = box(add)
     gap = button["x"] - (label["x"] + label["width"])
@@ -451,13 +461,17 @@ def test_harness_settings_journey(
     _check_add_pages(page, touch, output_path)
     expect(page.get_by_test_id("harness-card-codex-native")).to_have_count(0)
 
-    activate(qwen.get_by_role("button", name="Update", exact=True))
+    activate(qwen.get_by_role("button", name="Update Qwen Code on Synthetic host", exact=True))
     expect(
         page.get_by_test_id("toast").filter(has_text="1.1.0 is ready on Synthetic host")
     ).to_be_visible()
     _capture(page, output_path, "updated")
 
-    activate(claude.get_by_role("link", name="Claude Code settings", exact=True))
+    activate(
+        claude.get_by_role(
+            "link", name="General settings for Claude Code on Synthetic host", exact=True
+        )
+    )
     expect(page.get_by_role("heading", level=1, name="Claude Code")).to_be_visible()
     expect(page.get_by_role("tablist")).to_have_count(0)
     model = page.get_by_role("combobox", name="Default model")
@@ -521,18 +535,30 @@ def test_phone_settings_deep_link_opens_detail(
     expect(heading).to_be_visible()
     control = {
         "harnesses": detail.get_by_test_id("settings-default-model"),
-        "accounts": detail.get_by_role("button", name="Add account", exact=True),
+        "accounts": detail.get_by_test_id("harness-card-claude-native").get_by_role(
+            "button", name="Add account", exact=True
+        ),
         "connectors": detail.get_by_test_id("catalog-host"),
         "skills": detail.get_by_test_id("catalog-filters"),
         "plugins": detail.get_by_test_id("catalog-filters"),
     }[section]
     expect(control).to_be_visible()
     directory = page.get_by_role("navigation", name="Settings sections")
-    expect(directory.get_by_role("link").last).not_to_be_in_viewport()
-    expect(heading).to_be_in_viewport()
+    expect(directory).to_have_count(0)
+    if section == "accounts":
+        expect(page).to_have_url(
+            f"{chat.base_url}/settings/harnesses?host={chat.host_id}&harness=claude-native"
+        )
+        expect(heading).to_have_text("Harnesses")
+    else:
+        expect(heading).to_be_in_viewport()
     expect(control).to_be_in_viewport()
     _capture(page, output_path, f"direct-{section}")
-    detail.get_by_role("button", name=re.compile("Settings sections")).tap()
+    if section == "harnesses":
+        detail.get_by_role("link", name="Harnesses", exact=True).tap()
+        expect(detail.get_by_test_id("harness-card-claude-native")).to_be_visible()
+    detail.get_by_role("button", name="Back to Settings", exact=True).tap()
+    expect(detail).to_have_count(0)
     expect(directory.get_by_role("link").first).to_be_in_viewport()
 
 
@@ -792,7 +818,7 @@ def _check_add_pages(page: Page, touch: bool, output_path: str) -> None:
     expect(page.get_by_role("dialog")).to_have_count(0)
 
 
-def test_harness_default_selector_and_card_stay_in_sync(
+def test_harness_default_selector_persists_across_reload(
     page: Page,
     chat_session_contract: ChatSessionContract,
     appearance: tuple[str, str, str],
@@ -810,14 +836,10 @@ def test_harness_default_selector_and_card_stay_in_sync(
     _capture(page, output_path, "default-options")
     _activate(default_options.get_by_role("option", name="Claude Code", exact=True), touch)
     expect(defaults).to_contain_text("Claude Code")
-    expect(page.get_by_test_id("harness-default-claude-native")).to_have_attribute(
-        "aria-pressed", "true"
-    )
-    qwen_star = page.get_by_test_id("harness-default-qwen-native")
-    expect(qwen_star).to_have_accessible_name("Make Qwen Code the default")
-    _activate(qwen_star, touch)
+    expect(page.locator('[data-testid^="harness-default-"]')).to_have_count(0)
+    _activate(defaults, touch)
+    _activate(default_options.get_by_role("option", name="Qwen Code", exact=True), touch)
     expect(defaults).to_contain_text("Qwen")
     page.reload()
-    expect(qwen_star).to_have_attribute("aria-pressed", "true")
-    qwen_star.scroll_into_view_if_needed()
+    expect(defaults).to_contain_text("Qwen Code")
     _capture(page, output_path, "saved-default")

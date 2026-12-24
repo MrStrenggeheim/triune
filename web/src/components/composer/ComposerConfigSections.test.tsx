@@ -5,6 +5,7 @@ import { DropdownMenu, DropdownMenuContent } from "@/components/ui/dropdown-menu
 import { HarnessPicker, HarnessPickerConfigPage } from "./HarnessPicker";
 import { ComposerPermissionPicker } from "./ComposerControls";
 import { useState } from "react";
+import { createMemoryRouter, RouterProvider } from "react-router-dom";
 
 afterEach(() => {
   cleanup();
@@ -78,6 +79,35 @@ const accountSection = (onSelect = vi.fn()): ComposerConfigSection => ({
 });
 
 describe("ComposerConfigSections", () => {
+  it("opens Harnesses for the account menu’s machine and provider", () => {
+    const router = createMemoryRouter([
+      {
+        path: "/",
+        element: (
+          <DropdownMenu open>
+            <DropdownMenuContent>
+              <ComposerConfigSections
+                columns
+                models={modelsSection("models")}
+                account={{
+                  ...accountSection(),
+                  manageAccounts: { hostId: "one/two", harness: "claude-native" },
+                }}
+              />
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ),
+      },
+      { path: "/settings/harnesses", element: null },
+    ]);
+    render(<RouterProvider router={router} />);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Manage accounts" }));
+    expect(router.state.location).toMatchObject({
+      pathname: "/settings/harnesses",
+      search: "?host=one%2Ftwo&harness=claude-native",
+    });
+  });
+
   it("restores keyboard focus styling when Escape follows a mouse pick that replaced the focused row", async () => {
     function Picker() {
       const [open, setOpen] = useState(false);

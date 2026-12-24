@@ -10,41 +10,37 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ContentSkeleton } from "@/components/ui/loading";
-import {
-  useAccountOverview,
-  type AccountGroup,
-  type AccountInventory,
-} from "@/hooks/useAccountOverview";
-import type { HarnessAccountHarness } from "@/hooks/useHarnessAccounts";
-import { ComposerAgentIcon } from "@/shell/NewChatDialog";
+import { useAccountOverview, type AccountInventory } from "@/hooks/useAccountOverview";
+import { supportsHarnessAccounts, type HarnessAccountHarness } from "@/hooks/useHarnessAccounts";
 import { AccountManagementDialog, type AccountDialog } from "./AccountManagementDialog";
 import { HarnessAccountsSettings, canAddProfile } from "./HarnessAccountsSettings";
 
-function HarnessLabel({ harness }: { harness: HarnessAccountHarness }) {
-  const name = harness === "codex-native" ? "Codex" : "Claude";
-  return (
-    <>
-      <ComposerAgentIcon agent={{ name, harness }} />
-      {name}
-    </>
-  );
-}
-
 interface Target {
-  harness: HarnessAccountHarness;
   inventory: AccountInventory;
   dialog: AccountDialog;
 }
 
-export function SettingsAccountsSection() {
-  const overview = useAccountOverview();
+export function SettingsAccountsSection({ harnessId }: { harnessId: string }) {
+  if (!supportsHarnessAccounts(harnessId)) return null;
+  return <HarnessOverview key={harnessId} harness={harnessId} />;
+}
+
+function HarnessOverview({ harness }: { harness: HarnessAccountHarness }) {
+  const overview = useAccountOverview(harness);
   return <Accounts key={overview.viewerId} overview={overview} />;
 }
 
 function Accounts({ overview }: { overview: ReturnType<typeof useAccountOverview> }) {
-  const { groups, directory, machines, loading, error, refresh } = overview;
+  const {
+    groups: [group],
+    directory,
+    machines,
+    loading,
+    error,
+    refresh,
+  } = overview;
+  const { harness, inventories } = group;
   const [adding, setAdding] = useState(false);
-  const [selected, setSelected] = useState<HarnessAccountHarness | null>(null);
   const [target, setTarget] = useState<Target | null>(null);
   const [message, setMessage] = useState("");
   const addButton = useRef<HTMLButtonElement>(null);
@@ -52,7 +48,7 @@ function Accounts({ overview }: { overview: ReturnType<typeof useAccountOverview
   const triggerRow = useRef<HTMLElement | null>(null);
   const restoringFocus = useRef(false);
   const [unconfirmed, setUnconfirmed] = useState(new Set<string>());
-  const targetKey = JSON.stringify([target?.harness, target?.inventory.host.host_id]);
+  const targetKey = JSON.stringify([harness, target?.inventory.host.host_id]);
   function restoreFocus() {
     const button = trigger.current;
     // A successful sign-in replaces the action with a status in the same row.
@@ -81,16 +77,11 @@ function Accounts({ overview }: { overview: ReturnType<typeof useAccountOverview
     setTarget(next);
   }
 
-  function eligible(group: AccountGroup) {
-    return group.inventories.filter((item) => canAddProfile(item, group.harness));
+  const eligible = inventories.filter((item) => canAddProfile(item, harness));
+  function add(inventory: AccountInventory) {
+    if (addButton.current) open({ inventory, dialog: { kind: "add" } }, addButton.current);
   }
-  function add(group: AccountGroup, inventory: AccountInventory) {
-    if (addButton.current)
-      open({ harness: group.harness, inventory, dialog: { kind: "add" } }, addButton.current);
-  }
-  const chosen = groups.find((group) => group.harness === selected);
-  const active = groups.find((group) => group.harness === target?.harness);
-  const inventory = active?.inventories.find(
+  const inventory = inventories.find(
     (item) => item.host.host_id === target?.inventory.host.host_id,
   );
 
@@ -120,12 +111,12 @@ function Accounts({ overview }: { overview: ReturnType<typeof useAccountOverview
           ref={addButton}
           size="sm"
           variant="secondary"
-          disabled={!!error || !groups.some((group) => eligible(group).length)}
+          disabled={!!error || !eligible.length}
           onClick={() => {
             trigger.current = null;
             triggerRow.current = null;
-            setSelected(null);
-            setAdding(true);
+            if (eligible.length === 1) add(eligible[0]);
+            else setAdding(true);
           }}
         >
           <PlusIcon aria-hidden />
@@ -137,29 +128,17 @@ function Accounts({ overview }: { overview: ReturnType<typeof useAccountOverview
           {message}
         </p>
       )}
-      {!error &&
-        groups.map((group) => (
-          <section
-            key={group.harness}
-            aria-labelledby={group.harness + "-accounts"}
-            className="flex min-w-0 flex-col gap-2"
-          >
-            <h3 id={group.harness + "-accounts"} className="flex items-center gap-2 font-medium">
-              <HarnessLabel harness={group.harness} />
-            </h3>
-            <HarnessAccountsSettings
-              group={group}
-              directory={directory}
-              onChipFocus={(event) => {
-                // Keep the restored chip’s tooltip from covering the row menu on phones.
-                if (restoringFocus.current) event.preventDefault();
-              }}
-              open={(item, dialog, button) =>
-                open({ harness: group.harness, inventory: item, dialog }, button)
-              }
-            />
-          </section>
-        ))}
+      {!error && (
+        <HarnessAccountsSettings
+          group={group}
+          directory={directory}
+          onChipFocus={(event) => {
+            // Keep the restored chip’s tooltip from covering the row menu on phones.
+            if (restoringFocus.current) event.preventDefault();
+          }}
+          open={(item, dialog, button) => open({ inventory: item, dialog }, button)}
+        />
+      )}
       {adding && (
         <Dialog open onOpenChange={setAdding}>
           <DialogContent
@@ -171,46 +150,20 @@ function Accounts({ overview }: { overview: ReturnType<typeof useAccountOverview
           >
             <DialogHeader>
               <DialogTitle>Add account</DialogTitle>
-              <DialogDescription>
-                {chosen ? "Where do you want to sign in?" : "Choose a harness."}
-              </DialogDescription>
+              <DialogDescription>Where do you want to sign in?</DialogDescription>
             </DialogHeader>
             <div className="flex min-w-0 flex-col gap-2">
-              {chosen ? (
-                <>
-                  {eligible(chosen).map((item) => (
-                    <Button
-                      variant="outline"
-                      key={item.host.host_id}
-                      className="h-auto min-h-10 justify-start whitespace-normal"
-                      onClick={() => add(chosen, item)}
-                    >
-                      <span className="wrap-anywhere">{item.host.name}</span>
-                    </Button>
-                  ))}
-                  {!eligible(chosen).length && <p role="status">No machine available.</p>}
-                  <Button variant="ghost" onClick={() => setSelected(null)}>
-                    Back
-                  </Button>
-                </>
-              ) : (
-                groups.map((group) => {
-                  const options = eligible(group);
-                  return (
-                    <Button
-                      variant="outline"
-                      key={group.harness}
-                      className="justify-start"
-                      disabled={!options.length}
-                      onClick={() =>
-                        options.length === 1 ? add(group, options[0]) : setSelected(group.harness)
-                      }
-                    >
-                      <HarnessLabel harness={group.harness} />
-                    </Button>
-                  );
-                })
-              )}
+              {eligible.map((item) => (
+                <Button
+                  variant="outline"
+                  key={item.host.host_id}
+                  className="h-auto min-h-10 justify-start whitespace-normal"
+                  onClick={() => add(item)}
+                >
+                  <span className="wrap-anywhere">{item.host.name}</span>
+                </Button>
+              ))}
+              {!eligible.length && <p role="status">No machine available.</p>}
             </div>
           </DialogContent>
         </Dialog>
@@ -227,9 +180,9 @@ function Accounts({ overview }: { overview: ReturnType<typeof useAccountOverview
             })
           }
           initial={target.dialog}
-          harness={target.harness}
+          harness={harness}
           directory={directory}
-          inventories={active?.inventories ?? []}
+          inventories={inventories}
           inventory={
             !error && inventory
               ? inventory

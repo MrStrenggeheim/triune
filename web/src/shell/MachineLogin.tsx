@@ -66,7 +66,7 @@ function AccountLogin({
         name,
       });
     } catch {
-      showToast("Signed in, but couldn’t save the account name. Check Settings → Accounts.", {
+      showToast("Signed in, but couldn’t save the account name. Check Settings → Harnesses.", {
         duration: 0,
       });
     }

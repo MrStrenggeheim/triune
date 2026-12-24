@@ -5,6 +5,7 @@ import {
   CheckIcon,
   CircleHelpIcon,
   LogInIcon,
+  LogOutIcon,
   EllipsisIcon,
   PencilIcon,
   StarIcon,
@@ -350,6 +351,7 @@ function AccountLine({ group, directory, open, row, onChipFocus }: Props & { row
                   Rename
                 </DropdownMenuItem>
                 {bound.map((item) => {
+                  const { accountId } = item;
                   const dialog =
                     item.signedIn || (item.accountId === null && item.signedIn === null)
                       ? signIn(item)
@@ -372,6 +374,22 @@ function AccountLine({ group, directory, open, row, onChipFocus }: Props & { row
                           <span className="whitespace-normal wrap-anywhere">
                             Sign in again{suffix}
                           </span>
+                        </DropdownMenuItem>
+                      )}
+                      {item.signedIn && canCheck(item) && accountId !== undefined && (
+                        <DropdownMenuItem
+                          disabled={!!checking}
+                          onSelect={() =>
+                            choose(item, {
+                              kind: "sign-out",
+                              accountId,
+                              identityId: identity?.id,
+                              label: name,
+                            })
+                          }
+                        >
+                          <LogOutIcon aria-hidden />
+                          <span className="whitespace-normal wrap-anywhere">Sign out{suffix}</span>
                         </DropdownMenuItem>
                       )}
                     </Fragment>

@@ -45,10 +45,10 @@ export function harnessAccountSwitchError(error: Error, machineName: string) {
   }
   if (error instanceof ApiError && !/^\d{3}(?:\s|$)/.test(error.message)) {
     if (/sign in to the default harness/i.test(error.message)) {
-      return `Sign in to ${machineName} in Settings → Accounts before switching.`;
+      return `Sign in to ${machineName} in Settings → Harnesses before switching.`;
     }
     if (/sign in to the selected harness account/i.test(error.message)) {
-      return "Sign in to the selected account in Settings → Accounts before switching.";
+      return "Sign in to the selected account in Settings → Harnesses before switching.";
     }
     return error.message;
   }

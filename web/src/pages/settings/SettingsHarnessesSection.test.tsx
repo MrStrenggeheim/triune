@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/lib/sessionsApi";
 import * as identity from "@/lib/identity";
+import type { HarnessIdentity } from "@/hooks/useHarnessIdentities";
 import type { HarnessStartup, Host } from "@/hooks/useHosts";
 import { SettingsHarnessesSection } from "./SettingsHarnessesSection";
 import type * as HarnessFixModule from "./HarnessFixDialog";
@@ -43,6 +44,18 @@ vi.mock("@/hooks/useAvailableAgents", () => ({
 }));
 
 vi.mock("@/hooks/useViewerId", () => ({ useViewerId: () => "me" }));
+
+let identities: HarnessIdentity[] = [];
+vi.mock("@/hooks/useHarnessIdentities", async (importActual) => ({
+  ...(await importActual()),
+  useHarnessIdentities: () => ({ identities }),
+}));
+
+vi.mock("./SettingsAccountsSection", () => ({
+  SettingsAccountsSection: ({ harnessId }: { harnessId: string }) => (
+    <section aria-label={`Accounts for ${harnessId}`} />
+  ),
+}));
 
 const STARTUP: HarnessStartup = {
   command: "claude",
@@ -198,6 +211,7 @@ afterEach(() => {
   localStorage.removeItem(DEFAULT_AGENT_STORAGE_KEY);
   cleanup();
   hosts = [];
+  identities = [];
   harnessInstall = true;
   fixDialogProps.mockReset();
   installHarness.mockReset();
@@ -208,6 +222,118 @@ afterEach(() => {
 });
 
 describe("Harnesses grid", () => {
+  it("groups setups by harness, scopes accounts and repairs the intended machine", () => {
+    hosts = [
+      ONLINE,
+      {
+        ...ONLINE,
+        host_id: "lab",
+        name: "Lab",
+        configured_harnesses: {
+          "codex-native": true,
+          "claude-native": "auth-probe-failed",
+          "cursor-native": "probe-failed",
+          "qwen-native": "binary-missing",
+          "pi-native": false,
+        },
+      },
+    ];
+    renderHarnesses(undefined, "?host=lab&harness=claude-native");
+    expect(screen.queryByTestId("harness-host-select")).toBeNull();
+    expect(screen.getByRole("button", { name: "Add harness" })).toBeEnabled();
+    for (const id of ["codex-native", "claude-native"]) {
+      const group = within(card(id));
+      expect(group.getByRole("region", { name: `Accounts for ${id}` })).toBeVisible();
+      expect(group.getAllByRole("listitem")).toHaveLength(2);
+      expect(group.getAllByText("Configured")).toHaveLength(2);
+      expect(group.queryByRole("button", { name: /Set up/ })).toBeNull();
+    }
+    expect(card("codex-native")).toHaveTextContent("Configured");
+    expect(card("cursor-native")).toHaveTextContent("Version check failed");
+    expect(within(card("cursor-native")).queryByRole("region")).toBeNull();
+    expect(screen.queryByTestId("harness-card-qwen-native")).toBeNull();
+    expect(screen.queryByTestId("harness-card-pi-native")).toBeNull();
+    expect(screen.getByTestId("harness-settings-claude-native")).toHaveAttribute(
+      "href",
+      "/settings/harnesses/claude-native?host=lab",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Set up Cursor on Lab" }));
+    expect(screen.getByTestId("fix-dialog")).toHaveAttribute("data-host", "lab");
+    expect(screen.getByTestId("fix-dialog")).toHaveAttribute("data-mode", "setup");
+  });
+
+  it.each(["needs-auth", "auth-probe-failed"])(
+    "keeps Codex and Claude configured when sign-in reports %s",
+    (reason) => {
+      hosts = [
+        {
+          ...ONLINE,
+          harness_accounts: true,
+          configured_harnesses: {
+            "codex-native": reason,
+            "claude-native": reason,
+          },
+        },
+      ];
+      renderHarnesses();
+      for (const id of ["codex-native", "claude-native"]) {
+        const group = within(card(id));
+        expect(group.getByText("Configured")).toBeVisible();
+        expect(group.queryByRole("button", { name: /Set up/ })).toBeNull();
+        expect(group.queryByText(/Signed in/)).toBeNull();
+        expect(group.getByRole("region", { name: `Accounts for ${id}` })).toBeVisible();
+      }
+    },
+  );
+
+  it("keeps broken offline setups and identities linked to missing machines accessible", () => {
+    hosts = [
+      {
+        ...ONLINE,
+        status: "offline",
+        configured_harnesses: {
+          "claude-native": "needs-auth",
+          "cursor-native": "version-too-low",
+        },
+      },
+    ];
+    identities = [
+      {
+        id: "personal",
+        name: "Personal",
+        harness: "codex-native",
+        preferred: false,
+        profiles: [{ host_id: "missing", account_id: null }],
+      },
+    ];
+    renderHarnesses(undefined, "?host=missing&harness=codex-native");
+    expect(card("cursor-native")).toHaveTextContent("Offline");
+    for (const id of ["codex-native", "claude-native"]) {
+      expect(within(card(id)).getByRole("region", { name: `Accounts for ${id}` })).toBeVisible();
+      expect(within(card(id)).queryByRole("button")).toBeNull();
+    }
+    expect(screen.getByTestId("harness-add")).toBeDisabled();
+  });
+
+  it("switches the setup machine inside Add without changing the search or gallery", async () => {
+    hosts = [
+      ONLINE,
+      { ...ONLINE, host_id: "lab", name: "Lab", configured_harnesses: { "codex-native": true } },
+    ];
+    const user = userEvent.setup();
+    renderHarnesses();
+    const add = openAdd();
+    await user.type(add.getByRole("searchbox"), "Codex");
+    expect(option("codex-native")).toHaveTextContent("Missing credentials");
+    await user.click(add.getByTestId("harness-host-select"));
+    await user.click(screen.getByRole("menuitem", { name: "Lab" }));
+    expect(add.getByRole("searchbox")).toHaveValue("Codex");
+    expect(option("codex-native")).toHaveTextContent("Configured");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByTestId("harness-host-select")).toBeNull();
+    expect(card("codex-native")).toHaveTextContent("Configured");
+  });
+
   it("protects the active credential save from Back, Close, outside click and Escape", async () => {
     hosts = [ONLINE];
     let finish!: (result: unknown) => void;
@@ -278,7 +404,7 @@ describe("Harnesses grid", () => {
     await client.refetchQueries({ queryKey: ["hosts"] });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(installHarness).not.toHaveBeenCalled();
-    expect(screen.getByTestId("harness-host-select")).toHaveTextContent("other");
+    expect(openAdd().getByTestId("harness-host-select")).toHaveTextContent("other");
   });
 
   it("ignores a late credential completion after switching to a new host", async () => {
@@ -351,7 +477,7 @@ describe("Harnesses grid", () => {
     renderHarnesses("claude-native", "?host=host%20%26%20two&tab=settings");
     expect(startupCalls).toHaveBeenCalledWith("host & two", "claude-native");
     fireEvent.click(screen.getByRole("link", { name: /Harnesses/ }));
-    expect(screen.getByRole("button", { name: "session-host" })).toBeInTheDocument();
+    expect(openAdd().getByRole("button", { name: "session-host" })).toBeInTheDocument();
   });
 
   it.each(["offline", "unavailable"] as const)(
@@ -376,7 +502,7 @@ describe("Harnesses grid", () => {
     },
   );
 
-  it("keeps the explicit grid machine through refresh and restores its harnesses when it returns", async () => {
+  it("keeps all machine statuses visible while the targeted machine disconnects and returns", async () => {
     const linked = { ...ONLINE, host_id: "linked", name: "Linked laptop" };
     hosts = [ONLINE, linked];
     const client = renderHarnesses(undefined, "?host=linked");
@@ -385,14 +511,18 @@ describe("Harnesses grid", () => {
     hosts = [ONLINE, { ...linked, status: "offline" }];
     await client.refetchQueries({ queryKey: ["hosts"] });
     expect(await screen.findByTestId("harness-no-host")).toHaveTextContent("offline");
-    expect(screen.getByTestId("harness-host-select")).toHaveTextContent(linked.name);
+    expect(screen.queryByTestId("harness-host-select")).toBeNull();
     expect(screen.getByTestId("harness-add")).toBeDisabled();
-    expect(screen.queryByTestId("harness-card-claude-native")).toBeNull();
+    expect(card("claude-native")).toHaveTextContent("Offline");
+    expect(card("claude-native")).toHaveTextContent("Configured");
+    expect(within(card("claude-native")).queryByRole("link", { name: /Linked laptop/ })).toBeNull();
 
     hosts = [ONLINE, linked];
     await client.refetchQueries({ queryKey: ["hosts"] });
-    expect(await screen.findByTestId("harness-card-claude-native")).toBeVisible();
-    expect(screen.getByTestId("harness-host-select")).toHaveTextContent(linked.name);
+    expect(
+      await within(card("claude-native")).findByRole("link", { name: /Linked laptop/ }),
+    ).toBeVisible();
+    expect(openAdd().getByTestId("harness-host-select")).toHaveTextContent(linked.name);
   });
 
   it("shows configured credentials and offers sign-in for a missing credential in Add", () => {
@@ -400,10 +530,10 @@ describe("Harnesses grid", () => {
     renderHarnesses();
 
     expect(within(card("claude-native")).getByText("Configured")).toBeTruthy();
-    expect(within(card("claude-native")).getByText("· Signed in")).toBeTruthy();
+    expect(within(card("claude-native")).queryByText("· Signed in")).toBeNull();
     expect(screen.queryByTestId("harness-action-claude-native")).toBeNull();
 
-    expect(screen.queryByTestId("harness-card-codex-native")).toBeNull();
+    expect(card("codex-native")).toHaveTextContent("Configured");
     const add = openAdd();
     expect(within(option("codex-native")).getByText("Missing credentials")).toBeVisible();
     fireEvent.click(add.getByRole("button", { name: "Set up Codex" }));
@@ -435,7 +565,7 @@ describe("Harnesses grid", () => {
     expect(installHarness).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.getByRole("searchbox")).toHaveValue("codeX");
-    expect(screen.queryByTestId("harness-card-codex-native")).toBeNull();
+    expect(card("codex-native")).toHaveTextContent("Not installed");
   });
 
   // TRIUNE-FULL-AUDIT-0732a388387f4a
@@ -463,7 +593,7 @@ describe("Harnesses grid", () => {
     hosts = [{ ...ONLINE, gateway_inference: { "claude-native": false } }];
     renderHarnesses();
 
-    expect(within(card("claude-native")).getByText("· Signed in")).toBeTruthy();
+    expect(within(card("claude-native")).queryByText("· Signed in")).toBeNull();
     expect(within(card("claude-native")).queryByText(/Personal subscription/)).toBeNull();
   });
 
@@ -493,7 +623,11 @@ describe("Harnesses grid", () => {
     ];
     renderHarnesses();
 
-    expect(within(card("claude-native")).getByRole("button", { name: "Update" })).toBeDisabled();
+    expect(
+      within(card("claude-native")).getByRole("button", {
+        name: /Update Claude Code on my-laptop/,
+      }),
+    ).toBeDisabled();
     openAdd();
     expect(option("codex-native")).toHaveTextContent("Not installed");
     expect(screen.queryByTestId("harness-action-codex-native")).toBeNull();
@@ -528,7 +662,7 @@ describe("Harnesses grid", () => {
     expect(add.getByRole("button", { name: "Add custom ACP" })).toBeVisible();
   });
 
-  it("shows only ready native and server ACP entries, without managed actions for custom ACP", () => {
+  it("shows native and server ACP setups, without managed actions for custom ACP", () => {
     hosts = [
       {
         ...ONLINE,
@@ -538,10 +672,8 @@ describe("Harnesses grid", () => {
     renderHarnesses();
     expect(card("claude-native")).toBeTruthy();
     expect(card("grok")).toHaveTextContent("Grok Build");
-    expect(screen.queryByTestId("harness-card-codex-native")).toBeNull();
+    expect(card("codex-native")).toHaveTextContent("Configured");
     expect(card("acp:fixture")).toHaveTextContent("Fixture");
-    fireEvent.click(screen.getByTestId("harness-default-acp:fixture"));
-    expect(readDefaultAgentId()).toBe("fixture");
     expect(within(card("acp:fixture")).queryByRole("button", { name: "Update" })).toBeNull();
     fireEvent.click(screen.getByTestId("harness-settings-acp:fixture"));
     expect(screen.getByRole("heading", { name: "Fixture" })).toBeVisible();
@@ -551,21 +683,23 @@ describe("Harnesses grid", () => {
   });
 
   // TRIUNE-FULL-AUDIT-3b0671e816a0fa
-  it("shares the selected default between the star and the selector, with Last used on clear", async () => {
-    hosts = [ONLINE];
+  it("chooses defaults from all online machines without an extra harness star", async () => {
+    hosts = [
+      { ...ONLINE, configured_harnesses: {} },
+      { ...ONLINE, host_id: "h2" },
+    ];
     localStorage.setItem(DEFAULT_AGENT_STORAGE_KEY, "mine");
     renderHarnesses();
     const selector = screen.getByRole("combobox", { name: "New sessions use" });
     expect(selector).toHaveTextContent("Custom");
-    const star = screen.getByRole("button", { name: "Make Claude Code the default" });
-    expect(star).toHaveAttribute("aria-pressed", "false");
-    fireEvent.click(star);
-    expect(star).toHaveAttribute("aria-pressed", "true");
-    await userEvent.hover(star);
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("Last used");
+    expect(screen.queryByTestId("harness-default-claude-native")).toBeNull();
+    const user = userEvent.setup();
+    await user.click(selector);
+    await user.click(screen.getByRole("option", { name: "Claude Code" }));
     expect(selector).toHaveTextContent("Claude Code");
     expect(readDefaultAgentId()).toBe("stock");
-    fireEvent.click(star);
+    await user.click(selector);
+    await user.click(screen.getByRole("option", { name: "Last used" }));
     expect(selector).toHaveTextContent("Last used");
     expect(readDefaultAgentId()).toBeNull();
   });
@@ -577,7 +711,9 @@ describe("Harness card navigation", () => {
     hosts = [ONLINE];
     renderHarnesses();
 
-    fireEvent.click(within(card("claude-native")).getByRole("link", { name: "Claude Code" }));
+    fireEvent.click(
+      within(card("claude-native")).getByRole("link", { name: /General settings for Claude Code/ }),
+    );
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.getByRole("combobox", { name: "Default model" })).toBeVisible();
     expect(startupCalls).toHaveBeenLastCalledWith(ONLINE.host_id, "claude-native");
@@ -601,17 +737,19 @@ describe("Harness card navigation", () => {
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.getByRole("link", { name: "Manage accounts" })).toHaveAttribute(
       "href",
-      "/settings/accounts?host=profile-host&harness=claude-native",
+      "/settings/harnesses?host=profile-host&harness=claude-native",
     );
   });
 
   // TRIUNE-FULL-AUDIT-e5778a19fcb21d
   it("updates the selected host from a configured card without navigating", async () => {
-    hosts = [ONLINE, { ...ONLINE, host_id: "h2", harness_update: true }];
+    hosts = [ONLINE, { ...ONLINE, host_id: "h2", name: "Lab", harness_update: true }];
     renderHarnesses(undefined, "?host=h2");
-    const update = within(card("claude-native")).getByRole("button", { name: "Update" });
+    const update = within(card("claude-native")).getByRole("button", {
+      name: "Update Claude Code on Lab",
+    });
     await userEvent.hover(update);
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("Update Claude Code on my-laptop");
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Update Claude Code on Lab");
     fireEvent.click(update);
     const dialog = screen.getByTestId("fix-dialog");
     expect(dialog).toHaveAttribute("data-host", "h2");
@@ -626,7 +764,7 @@ describe("Harness card navigation", () => {
     expect(screen.getByRole("combobox", { name: "New sessions use" })).toHaveTextContent(
       "Claude Code (unavailable)",
     );
-    expect(screen.getByTestId("harness-default-codex-native")).toBeDisabled();
+    expect(screen.queryByTestId("harness-default-codex-native")).toBeNull();
     expect(readDefaultAgentId()).toBe("stock");
   });
 
@@ -635,7 +773,9 @@ describe("Harness card navigation", () => {
     async (supported) => {
       hosts = [{ ...ONLINE, harness_update: supported }];
       renderHarnesses();
-      const update = within(card("claude-native")).getByRole("button", { name: "Update" });
+      const update = within(card("claude-native")).getByRole("button", {
+        name: /Update Claude Code on my-laptop/,
+      });
       await userEvent.hover(update);
       expect(await screen.findByRole("tooltip")).toHaveTextContent(/manual update/);
       fireEvent.click(update);
@@ -717,7 +857,7 @@ describe("Harness details", () => {
     expect(screen.queryByRole("button", { name: "Set up" })).toBeNull();
     expect(screen.getByRole("link", { name: "Manage accounts" })).toHaveAttribute(
       "href",
-      "/settings/accounts?host=h1&harness=claude-native",
+      "/settings/harnesses?host=h1&harness=claude-native",
     );
     hosts = [
       {
@@ -1077,15 +1217,18 @@ describe("Launch settings compatibility", () => {
     if (status === 404) expect(screen.queryByText(/launch settings/)).toBeNull();
   });
 
-  it("uses the host selected on the grid", () => {
+  it("opens General for the chosen machine and keeps the machine switch there", () => {
     hosts = [ONLINE, { ...ONLINE, host_id: "h2", name: "second-host" }];
     renderHarnesses();
+    fireEvent.click(
+      within(card("claude-native")).getByRole("link", { name: /General.*my-laptop/ }),
+    );
+    expect(startupCalls).toHaveBeenLastCalledWith("h1", "claude-native");
     fireEvent.pointerDown(screen.getByRole("button", { name: "my-laptop" }), {
       button: 0,
       ctrlKey: false,
     });
     fireEvent.click(screen.getByRole("menuitem", { name: "second-host" }));
-    fireEvent.click(screen.getByTestId("harness-settings-claude-native"));
     expect(startupCalls).toHaveBeenLastCalledWith("h2", "claude-native");
   });
 });

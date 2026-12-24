@@ -394,7 +394,6 @@ describe("useSettingsRoute", () => {
       expect(links.map((link) => link.getAttribute("href"))).toEqual([
         "/settings/hosts",
         "/settings/harnesses",
-        "/settings/accounts",
         "/settings/connectors",
         "/settings/skills",
         "/settings/plugins",
@@ -583,14 +582,15 @@ describe("custom agent settings availability", () => {
     }
   });
 
-  it("keeps harness Accounts separate from personal Account settings", () => {
-    expect(routeHook("/settings/accounts?host=one").section).toBe("accounts");
+  it("redirects legacy Accounts links and keeps personal Account settings separate", () => {
+    expect(routeHook("/embed/settings/accounts")).toEqual({
+      inSettings: true,
+      section: "harnesses",
+      redirectTo: "/settings/harnesses",
+    });
     expect(routeHook("/settings/account").section).toBe("account");
     renderBody();
-    expect(screen.getByRole("link", { name: "Accounts" })).toHaveAttribute(
-      "href",
-      "/settings/accounts",
-    );
+    expect(screen.queryByRole("link", { name: "Accounts" })).toBeNull();
   });
 
   // TRIUNE-FULL-AUDIT-2df4361e66bcfd
@@ -606,16 +606,7 @@ describe("custom agent settings availability", () => {
     ]);
     expect(
       groups.find((group) => group.title === "Customize")?.items.map((item) => item.id),
-    ).toEqual([
-      "hosts",
-      "harnesses",
-      "accounts",
-      "connectors",
-      "skills",
-      "plugins",
-      "vault",
-      "custom-agents",
-    ]);
+    ).toEqual(["hosts", "harnesses", "connectors", "skills", "plugins", "vault", "custom-agents"]);
     expect(
       groups.flatMap((group) => group.items).filter((item) => item.id === "harnesses"),
     ).toHaveLength(1);

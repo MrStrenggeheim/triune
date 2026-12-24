@@ -871,7 +871,7 @@ class HostRegistry:
         self,
         conn: HostConnection,
         harness: str,
-        action: Literal["list", "create", "remove", "check", "check_default"],
+        action: Literal["list", "create", "remove", "check", "check_default", "logout"],
         *,
         name: str | None = None,
         account_id: str | None = None,
@@ -881,9 +881,9 @@ class HostRegistry:
 
         if harness not in HARNESS_ACCOUNT_HARNESSES:
             raise HTTPException(404, "Harness accounts are unavailable for this harness")
-        if action in {"remove", "check"} and (
-            account_id is None or not re.fullmatch(HARNESS_ACCOUNT_ID_PATTERN, account_id)
-        ):
+        if (
+            action in {"remove", "check"} or (action == "logout" and account_id != "default")
+        ) and (account_id is None or not re.fullmatch(HARNESS_ACCOUNT_ID_PATTERN, account_id)):
             raise HTTPException(422, "Invalid harness account ID")
         if conn.registered_with_managed_token:
             raise HTTPException(403, "Harness accounts require a personal host")
@@ -915,6 +915,10 @@ class HostRegistry:
             raise HTTPException(409, "Host connection changed")
         if action == "create":
             return dict(_public_harness_account(reply))
+        if action == "logout":
+            if reply.get("signed_in") is not False:
+                raise HTTPException(502, "Host did not confirm sign-out")
+            return {"signed_in": False}
         if action == "check_default":
             signed_in = reply.get("signed_in")
             if not isinstance(signed_in, bool):

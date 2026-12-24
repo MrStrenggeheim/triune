@@ -12,6 +12,7 @@ See the [owner-approved interaction](../.holz/records/harness-account-selection.
 
 - `manage-profiles` creates an identity from a new or existing local profile and links profiles on other machines.
 - `prefer-profile` sets one preferred identity per Triune user and harness for new chats.
+- `sign-out` ends one machine’s CLI login while preserving the profile, links and preference.
 - `unlink-profile` detaches one machine, preserving its sign-in and deleting the identity only after its last link disappears.
 - `remove-profile` deletes a local sign-in and retires the unlinked profile.
 - `pick-at-launch` selects the machine login or a named profile through Account in the existing model/harness picker.
@@ -22,23 +23,24 @@ See the [owner-approved interaction](../.holz/records/harness-account-selection.
 
 ## How to get to it (user POV)
 
-- Open **Settings → Accounts**, or choose **Manage accounts** directly in the machine’s Codex or Claude harness settings.
-- In the composer’s Account menu, **Manage accounts** opens the same overview.
-- On desktop and phone, check that all accounts appear under harness headings with icons, without choosing a harness or machine.
+- Open **Settings → Harnesses** and find the Codex or Claude card.
+- Choose **Manage accounts** from harness details or the composer’s Account menu to reach the same card.
+- Older `/settings/accounts` links redirect to `/settings/harnesses` with the query and fragment intact.
+- Check setup on the machine row and sign-in on each account’s machine chip separately.
 - Find one flat row per identity or unlinked profile, with its name shown once and no subtitle or disclosure arrow.
 - Read each machine’s status on its chip and choose **Sign in** directly when offered.
 - Open the account’s **…** menu for **Check sign-in** or **Sign in again** where available.
 - If a Claude check times out, retry **Check sign-in** before assuming your subscription has expired.
 - If Claude reports that you are signed out, choose **Sign in** on that machine and finish the provider's sign-in flow.
 - To use a different subscription for a draft, choose it in the model picker and check that the draft and model are still selected.
-- Star the other account in **Settings → Accounts** if you also want it for future chats.
+- Star the other account on its harness card if you also want it for future chats.
 - Use the same menu to rename the account, unlink a machine or remove an unlinked local profile.
-- With multiple linked machines, check the target in **Check sign-in on …**, **Sign in again on …** and **Unlink from …**.
-- Start the first machine sign-in from **Accounts**, **New Chat → Set up** or **Settings → Harnesses → Set up** (including **+ Add**).
+- With multiple linked machines, check the target in **Check sign-in on …**, **Sign in again on …**, **Sign out on …** and **Unlink from …**.
+- Start the first machine sign-in from the harness card, **New Chat → Set up** or **+ Add harness**.
 - Enter **Account name (optional)** or leave it empty to use the suggestion, then choose **Continue** for [guided sign-in](#guided-sign-in).
-- Wait for readiness verification before checking the saved name in Accounts.
+- Wait for readiness verification before checking the saved name on the harness card.
 - Without a saved name, look for **Claude Personal** or **Codex Personal** and use **Rename** to change it.
-- Open the single **Add account** action and choose a harness, then a machine if several are eligible.
+- Choose **Add account** on the desired harness card and select a machine if several are eligible.
 - Accept the suggested name or enter another name, then choose an existing local profile or sign in to a new one.
 - On an unconnected machine’s chip, choose **Link** and explicitly select a local profile or sign in there.
 - Check that the original machine keeps its credentials and that matching names never link accounts automatically.
@@ -57,6 +59,21 @@ Both actions return to the models and restore focus to **Account**.
 
 An eligible chat is unarchived, with a ready workspace and no active turn, startup, background work, pending terminal operation, queued input, approval, or question.
 
+## Renew or sign out
+
+Open the account’s **…** menu and choose **Sign in again** to renew the login on one machine.
+For a signed-in profile, choose **Sign out** and check the account name, machine and CLI before confirming.
+Signing out of the original machine login also signs you out of that machine’s Codex CLI or Claude Code CLI outside Triune.
+
+| Action | Expected result |
+| --- | --- |
+| **Cancel** | The login stays active and Triune sends no sign-out request. |
+| **Sign out** | Only the chosen profile on that machine changes to **Not signed in** and offers **Sign in**. |
+| **Sign in** | Complete [guided sign-in](#guided-sign-in) again using the same profile. |
+
+The harness card, profile, links and preferred account stay in place.
+Other profiles and machines keep their logins.
+
 ## Guided sign-in
 
 Check the machine and account before you start.
@@ -70,9 +87,9 @@ Keep the [sign-in dialog](../.holz/records/guided-harness-sign-in.json) open whi
 
 Wait for Triune to verify the sign-in.
 If the link never appears, choose **Show terminal** to inspect the same attempt.
-In **Accounts**, choose **Cancel** to dismiss sign-in or **Retry** after an interruption.
+In the account dialog, choose **Cancel** to dismiss sign-in or **Retry** after an interruption.
 In **Settings → Harnesses** or **New Chat** setup, choose **Cancel** to stop the attempt and retry from setup.
-The **Back** arrow at the top of **+ Add** returns to the filtered harness list.
+The **Back** arrow at the top of **+ Add harness** returns to the filtered harness list.
 
 ## Driving it with the repro environment
 
@@ -90,9 +107,11 @@ Use the following checks for any journey or process boundary the browser case le
 | Check | Action and evidence |
 | --- | --- |
 | Phone sign-in | Use simulated prompts and intercepted links as in `tests/browser_ui/chat/test_mobile_harness_login.py`. Check that the controls fit, Cancel disconnects Codex and only Submit code sends the pasted Claude code. |
-| Retry | Cancel during setup from New Chat, Harnesses and + Add. Start again and verify that a late response from the first attempt cannot complete the second. |
+| Retry | Cancel during setup from New Chat, Harnesses and + Add harness. Start again and verify that a late response from the first attempt cannot complete the second. |
 | Account rows | Check desktop and phone with matching account names. Distinguish rows by harness and machine chips without redundant machine suffixes. Verify static chips show status without button styling or a Details action. |
 | Accessible names | Check **Preferred for new chats** and **Actions for** identify the account. Focus a static chip and verify its machine and status. Action buttons also announce **Link** or **Sign in**. |
+| Sign-out scope | Link Work on Desk and Lab. Cancel, then confirm on Desk. Check the CLI warning for the original login only. Verify Lab stays signed in and the star remains selected. |
+| Independent status | Keep a named profile signed in while the original login needs credentials. Check both statuses and verify the harness card stays visible. |
 | Stale selection | Change a binding while an action is open. Verify the action cannot target the replacement profile. |
 | First sign-in | Try both setup dialogs with a simulated terminal. Confirm interruption leaves no new identity. Verify the name after successful readiness. |
 | Machine login | Rename the machine login. Check both pickers and Usage use the saved name and session creation omits the profile ID. |
@@ -123,6 +142,7 @@ Use the following checks for any journey or process boundary the browser case le
 | Check login | Send a bodyless `POST /v1/hosts/{host_id}/harnesses/{harness}/accounts/{account_id}/check` and inspect `signed_in`. |
 | Check the Claude machine login | `POST /v1/hosts/{host_id}/harnesses/claude-native/accounts/default/check` verifies the CLI login independently of provider readiness. |
 | Add a profile | `POST /v1/hosts/{host_id}/harnesses/{harness}/accounts` accepts `{name}` and returns `201` with `{id, name}`. |
+| Sign out | `POST /v1/hosts/{host_id}/harnesses/{harness}/accounts/{account_id}/logout` with `{"confirm": true}` returns `{"signed_in": false}` on success. Use `default` for the original machine login. |
 | Remove a profile | `DELETE /v1/hosts/{host_id}/harnesses/{harness}/accounts/{account_id}` returns `204` after deleting the local sign-in and retiring the profile. |
 | Sign in | The existing WebSocket at `/v1/hosts/{host_id}/harnesses/{slug}/login?account_id={id}` opens login for the selected profile. |
 | Create a chat | JSON and multipart creation accept the optional `harness_account_id` string. |

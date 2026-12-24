@@ -4,11 +4,11 @@
   "status": "active",
   "action": "adopt",
   "title": "Configure harnesses in Settings and reuse chat controls before launch",
-  "scope": "Settings → General → Sessions, Settings → Harnesses on the selected host, and the new-session composer",
-  "body": "Keep only automatic titles in General → Sessions.\nOpen general harness settings directly without a tab bar. Keep legacy Settings links on this page. Redirect inventory links to Skills, Plugins or Connectors under Customize and preserve the machine and harness.\nPut each supported default model in its harness settings.\nShow Last used and the configured harnesses under New sessions use.\nShow configured harnesses in the gallery, with the default star and available Update action before the gear.\n\nIn Settings → Harnesses, reuse the composer’s borderless trigger treatment for Machine and New sessions use in the gallery and Default model in harness settings.\nKeep subtle hover feedback and visible keyboard focus on all three.\n\nPlace + Add immediately to the right of the Harnesses title on the same row at every viewport width.\n+ Add opens a searchable list of supported agents in one dialog.\nChoosing a managed harness or custom ACP opens a setup page inside that same dialog, replacing the list.\nGive each setup page a header with a Back button at the top.\nBack restores the previous list and search filter on the selected machine.\n\nUse Set up at every entry point for an unconfigured harness, including Settings and New Chat.\nThe guided dialog automates installation, authentication and configuration wherever the selected machine and harness support them.\nRequire explicit Install confirmation before installing software.\nFor Cursor, Kiro, Antigravity, Grok, Jcode and Goose, use the built-in user-local installer when supported on the selected machine. Verify the installed executable before proceeding to authentication or configuration. If inline installation is unavailable or fails, show the applicable manual commands for that harness and machine.\nKeep sign-in and credential entry interactive, and give exact instructions for remaining manual steps.\nKeep Update for configured harnesses.\n\nReuse the existing chat-style control in new sessions and offer approvals specific to the selected harness.",
-  "source": "Owner direction on preview baf76314e and approval of + Add placement, single-dialog navigation, borderless selectors and guided Set up on preview 7bbce8c4b. Owner approved the six built-in installers against 1aedff3e0 on 2026-12-20. Owner decision SETTINGS-GENERAL-020 on 2026-12-23 against preview/current ef8f57153 covered harness detail tabs. Owner decision NAV-022 on 2026-12-23 against preview/current ef8f57153 supersedes the tab arrangement and opens General directly.",
+  "scope": "Settings → General → Sessions, Settings → Harnesses across all machines, and the new-session composer",
+  "body": "Keep only automatic titles in General → Sessions.\nOpen general harness settings directly without a tab bar. Keep legacy Settings links on this page. Redirect inventory links to Skills, Plugins or Connectors under Customize and preserve the machine and harness.\nPut each supported default model in its harness settings.\nShow Last used and the configured harnesses under New sessions use.\nShow one card per harness set up on any machine. Keep the card visible when sign-in expires or a machine goes offline.\nKeep the default harness star in the card header. List all machines with their own setup status and available Set up, Update and General actions. Machine selects the target for Add harness without filtering the cards.\nShow flat account rows inside supported cards. Keep setup status independent of each profile’s sign-in state and the account preference separate from the default harness.\n\nIn Settings → Harnesses, reuse the composer’s borderless trigger treatment for Machine and New sessions use in the gallery and Default model in harness settings.\nKeep subtle hover feedback and visible keyboard focus on all three.\n\nPlace a prominent + Add harness button immediately to the right of the Harnesses title on the same row at every viewport width.\n+ Add harness opens a searchable list of supported agents in one dialog.\nChoosing a managed harness or custom ACP opens a setup page inside that same dialog, replacing the list.\nGive each setup page a header with a Back button at the top.\nBack restores the previous list and search filter on the selected machine.\n\nUse Set up at every entry point for an unconfigured harness, including Settings and New Chat.\nThe guided dialog automates installation, authentication and configuration wherever the selected machine and harness support them.\nRequire explicit Install confirmation before installing software.\nFor Cursor, Kiro, Antigravity, Grok, Jcode and Goose, use the built-in user-local installer when supported on the selected machine. Verify the installed executable before proceeding to authentication or configuration. If inline installation is unavailable or fails, show the applicable manual commands for that harness and machine.\nKeep sign-in and credential entry interactive, and give exact instructions for remaining manual steps.\nKeep Update for configured harnesses.\n\nReuse the existing chat-style control in new sessions and offer approvals specific to the selected harness.",
+  "source": "Owner direction on preview baf76314e and approval of + Add placement, single-dialog navigation, borderless selectors and guided Set up on preview 7bbce8c4b. Owner approved the six built-in installers against 1aedff3e0 on 2026-12-20. Owner decision SETTINGS-GENERAL-020 on 2026-12-23 against preview/current ef8f57153 covered harness detail tabs. Owner decision NAV-022 on 2026-12-23 against preview/current ef8f57153 supersedes the tab arrangement and opens General directly. Owner approval on 2026-12-24 against preview/current 6c6f30999 merges Accounts into Harnesses and supersedes the separate overview, selected-machine gallery and Add label.",
   "exceptions": [
-    "The Add navigation applies only to setup entered through + Add. The Settings Back control keeps its own destination.",
+    "The Add navigation applies only to setup entered through + Add harness. The Settings Back control keeps its own destination.",
     "Keep the existing menus and selection behavior. The trigger treatment leaves other Settings controls unchanged.",
     "The installer extension applies to the six named built-ins. Custom ACP continues through registration."
   ],
@@ -21,7 +21,9 @@
     "web/src/pages/settings/HarnessFixDialog.tsx",
     "web/src/pages/settings/DefaultModelSettings.tsx",
     "web/src/shell/HarnessSetupDialog.tsx",
-    "web/src/shell/NewChatDialog.tsx"
+    "web/src/shell/NewChatDialog.tsx",
+    "feature-map/native-harnesses.md",
+    "feature-map/preferences.md"
   ],
   "links": [
     "guided-harness-sign-in",
@@ -30,7 +32,11 @@
     "triune-button-unify-28-composer",
     "triune-button-unify-28-ghost-menu",
     "triune-keyboard-focus",
-    "render-harness-settings-journeys"
+    "render-harness-settings-journeys",
+    "harness-account-selection"
   ],
-  "check": {"kind": "scenario", "id": "render-harness-settings-journeys"}
+  "check": {
+    "kind": "scenario",
+    "id": "render-harness-settings-journeys"
+  }
 }

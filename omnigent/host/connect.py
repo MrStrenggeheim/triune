@@ -1159,6 +1159,7 @@ class _RunnerHandle:
     connect_marker: Path | None = None
     stop_requested: bool = False
     account_lease: contextlib.ExitStack | None = None
+    named_account: bool = False
 
 
 @dataclass(frozen=True)
@@ -1929,6 +1930,7 @@ class HostProcess:
             )
             with contextlib.ExitStack() as account_lease:
                 account_home = None
+                machine = None
                 if frame.harness_account_id not in (None, "default"):
                     harness = frame.harness
                     if harness is None or harness not in harness_accounts.PROFILE_ENV:
@@ -1950,8 +1952,21 @@ class HostProcess:
                             message,
                             error_code=HARNESS_NOT_CONFIGURED_ERROR_CODE,
                         )
+                elif frame.harness and harness_accounts.supports_harness_accounts():
+                    machine = harness_accounts.machine_login_harness(frame.harness)
+                    if machine:
+                        try:
+                            account_lease.enter_context(
+                                harness_accounts.use_machine_login(machine)
+                            )
+                        except (OSError, ValueError) as exc:
+                            return self._launch_failed(
+                                frame, harness_accounts.account_error_response(exc)[1]
+                            )
                 return await self._handle_launch_impl(
-                    frame, account_home=account_home, account_lease=account_lease
+                    frame,
+                    account_home=account_home,
+                    account_lease=account_lease if account_home is not None or machine else None,
                 )
 
     async def _handle_launch_impl(
@@ -1959,7 +1974,7 @@ class HostProcess:
         frame: HostLaunchRunnerFrame,
         *,
         account_home: Path | None,
-        account_lease: contextlib.ExitStack,
+        account_lease: contextlib.ExitStack | None,
     ) -> HostLaunchRunnerResultFrame:
         """Handle a launch_runner request from the server.
 
@@ -2131,7 +2146,7 @@ class HostProcess:
             except asyncio.CancelledError:
                 task = asyncio.create_task(
                     self._stop_abandoned_spawn(
-                        spawn, account_lease.pop_all() if account_home is not None else None
+                        spawn, account_lease.pop_all() if account_lease else None
                     ),
                     name="host-stop-abandoned-runner-spawn",
                 )
@@ -2195,7 +2210,8 @@ class HostProcess:
             log_path=log_path,
             session_id=frame.session_id or None,
             connect_marker=_connect_marker_path(log_path),
-            account_lease=account_lease.pop_all() if account_home is not None else None,
+            account_lease=account_lease.pop_all() if account_lease else None,
+            named_account=account_home is not None,
         )
         watcher = asyncio.create_task(self._watch_runner(runner_id))
         self._watcher_tasks.add(watcher)
@@ -2633,7 +2649,7 @@ class HostProcess:
             # Pre-connect code 0 is a failed launch; send its cause to the server.
             error = (
                 "Managed account runner exited before connecting"
-                if handle.account_lease is not None
+                if handle.named_account
                 else _runner_exit_error(handle.proc.returncode, handle.log_path)
             )
             _logger.info(
@@ -2644,7 +2660,7 @@ class HostProcess:
             return
         error = (
             f"Managed account runner exited (code {handle.proc.returncode})"
-            if handle.account_lease is not None
+            if handle.named_account
             else _runner_exit_error(handle.proc.returncode, handle.log_path)
         )
         # A credential refusal before connecting needs renewed sign-in.
@@ -5388,11 +5404,14 @@ class HostProcess:
             if not isinstance(name, str):
                 raise ValueError("Enter a harness account name")
             return dict(harness_accounts.create_harness_account(harness, name))
-        if action not in ("remove", "check"):
+        if action not in ("remove", "check", "logout"):
             raise ValueError("Unsupported harness account operation")
         account_id = params.get("account_id")
         if not isinstance(account_id, str):
             raise ValueError("Invalid harness account ID")
+        if action == "logout":
+            harness_accounts.logout_harness_account(harness, account_id)
+            return {"signed_in": False}
         if action == "remove":
             harness_accounts.remove_harness_account(harness, account_id)
         else:
@@ -5621,11 +5640,24 @@ class HostProcess:
                     result = HostTerminalResultFrame(
                         frame.request_id, error=message, error_status=status
                     )
+                machine_logout = (
+                    frame.params.get("action") == "logout"
+                    and frame.params.get("account_id") == "default"
+                    and result.payload.get("signed_in") is False
+                )
                 if (
-                    frame.params.get("action") == "check_default"
-                    and frame.params.get("harness") == "claude-native"
-                ):
+                    frame.params.get("action") == "check_default" or machine_logout
+                ) and frame.params.get("harness") == "claude-native":
                     await self._publish_claude_login(ws, result.payload.get("signed_in"))
+                elif machine_logout and self._configured_harnesses:
+                    verdict = await asyncio.to_thread(harness_launch_readiness, "codex-native")
+                    updated = dict(self._configured_harnesses)
+                    for key in updated:
+                        if harness_accounts.machine_login_harness(key) == "codex-native":
+                            updated[key] = verdict
+                    self._replace_capabilities(updated, self._gateway_inference)
+                    readiness = HostHarnessReadinessFrame(updated, self._gateway_inference)
+                    await self._send_text(ws, encode_host_frame(readiness))
                 await self._send_text(ws, encode_host_frame(result))
                 return
             try:

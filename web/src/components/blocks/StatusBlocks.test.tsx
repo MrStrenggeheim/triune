@@ -261,7 +261,7 @@ describe("ErrorBanner", () => {
   it.each([
     ["native_turn_error", "Not logged in · Please run /login"],
     ["codex_reauth_required", "Login expired"],
-  ])("opens Accounts directly from a collapsed %s", async (code, message) => {
+  ])("opens Harnesses directly from a collapsed %s", async (code, message) => {
     render(
       <MemoryRouter>
         <Routes>
@@ -269,12 +269,12 @@ describe("ErrorBanner", () => {
             path="/"
             element={<ErrorBanner message={message} source="execution" code={code} />}
           />
-          <Route path="/settings/accounts" element={<h1>Accounts</h1>} />
+          <Route path="/settings/harnesses" element={<h1>Harnesses</h1>} />
         </Routes>
       </MemoryRouter>,
     );
     fireEvent.click(screen.getByRole("link", { name: "Manage accounts" }));
-    expect(await screen.findByRole("heading", { name: "Accounts" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Harnesses" })).toBeVisible();
   });
 
   it("does not offer local account recovery for unrelated service errors", () => {

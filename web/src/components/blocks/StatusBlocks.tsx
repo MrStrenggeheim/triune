@@ -640,7 +640,7 @@ export function ErrorBanner({
         {accountRecovery && (
           <div className="mx-1 mt-1.5 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <Button asChild size="sm" variant="secondary">
-              <Link to="/settings/accounts" onClick={(event) => event.stopPropagation()}>
+              <Link to="/settings/harnesses" onClick={(event) => event.stopPropagation()}>
                 Manage accounts
               </Link>
             </Button>

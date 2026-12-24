@@ -132,6 +132,11 @@ class CreateHarnessAccountRequest(BaseModel):
     name: AccountName
 
 
+class LogoutHarnessAccountRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirm: StrictBool
+
+
 class LinkProfileRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     host_id: ProfileId
@@ -956,6 +961,22 @@ def create_hosts_router(
         conn = await harness_accounts_connection(account_owner(request), host_id, harness)
         await host_registry.request_harness_accounts(conn, harness, "check", account_id=account_id)
         return {"signed_in": True}
+
+    @router.post("/hosts/{host_id}/harnesses/{harness}/accounts/{account_id}/logout")
+    async def logout_harness_account(
+        request: Request,
+        host_id: str,
+        harness: str,
+        account_id: ProfileId | Literal["default"],
+        body: LogoutHarnessAccountRequest,
+    ) -> dict[str, bool]:
+        """Sign out one local login while retaining its profile and identity links."""
+        conn = await harness_accounts_connection(account_owner(request), host_id, harness)
+        if not body.confirm:
+            raise HTTPException(422, "Confirm harness sign-out")
+        return await host_registry.request_harness_accounts(
+            conn, harness, "logout", account_id=account_id
+        )
 
     @router.delete(
         "/hosts/{host_id}/harnesses/{harness}/accounts/{account_id}",

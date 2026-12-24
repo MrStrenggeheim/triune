@@ -58,7 +58,7 @@ function ManageAccounts({ target }: { target: ComposerConfigSection["manageAccou
   if (!target?.hostId || !target.harness) return null;
   const search = new URLSearchParams({ host: target.hostId, harness: target.harness });
   return (
-    <DropdownMenuItem onSelect={() => navigate(`/settings/accounts?${search}`)}>
+    <DropdownMenuItem onSelect={() => navigate(`/settings/harnesses?${search}`)}>
       Manage accounts
     </DropdownMenuItem>
   );

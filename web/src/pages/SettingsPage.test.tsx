@@ -548,7 +548,22 @@ describe("SettingsPage", () => {
     expect(screen.getByTestId("catalog-skills")).toBeVisible();
   });
 
-  it.each(["accounts", "skills", "plugins", "connectors"])(
+  it.each([false, true])("redirects legacy Accounts links (mobile %s)", async (mobile) => {
+    mocks.isMobile = mobile;
+    const suffix = "?host=one%2Ftwo&harness=codex-native#profile";
+    renderPage(`/settings/accounts${suffix}`);
+    expect(await screen.findByRole("link", { name: "Change machine" })).toBeVisible();
+    expect(screen.getByTestId("location").textContent).toBe(`/settings/harnesses${suffix}`);
+    if (mobile) {
+      expect(screen.queryByRole("navigation", { name: "Settings sections" })).toBeNull();
+      await userEvent.setup().click(screen.getByRole("button", { name: "Back to Settings" }));
+      expect(screen.getByTestId("location").textContent).toBe(`/settings${suffix}`);
+    } else {
+      expect(screen.getByTestId("settings-nav-harnesses")).toHaveAttribute("aria-current", "page");
+    }
+  });
+
+  it.each(["skills", "plugins", "connectors"])(
     "opens mobile %s directly and returns to Settings without losing the query",
     async (section) => {
       mocks.isMobile = true;

@@ -59,7 +59,7 @@ Check the [Settings navigation decision](../.holz/records/external-settings-back
 | --- | --- |
 | Phone, `/settings` | Only the section list appears. Scroll down and choose a section. |
 | Phone, section | One header and the selected page replace the list. Use **Back to Settings** to return to the same list position. |
-| Phone, direct link | Open `/settings/accounts?host=one` with a synthetic host. Check that [Accounts](./harness-accounts.md) opens directly, retains the query and offers **Back to Settings**. |
+| Phone, direct link | Open `/settings/accounts?host=one#profiles` and verify the redirect to `/settings/harnesses?host=one#profiles` retains the query and fragment and offers **Back to Settings**. |
 | Phone, browser history | From the list open **Appearance**. Browser Back restores the list and Forward reopens Appearance. |
 | Desktop | The directory stays beside **General** on entry and beside **Appearance** after selection. |
 
@@ -99,7 +99,7 @@ pass-through arguments. The native entry points and prerequisites are listed in
 **Web and desktop:** the new-session composer, in-session configuration menu,
 native terminal controls, and fork dialog have separate selection paths; see
 [Composer](./composer.md).
-Open **Settings → Harnesses**, select a machine and open a Claude or Codex card to see general settings and read-only startup configuration directly.
+Open **Settings → Harnesses**, find the Claude or Codex card and choose **General** on the target machine row to see general settings and read-only startup configuration directly.
 Under **Customize**, **Skills** and **Plugins** show [all available inventories](./native-harnesses.md) grouped by machine and harness.
 Use **Filters** to narrow either list.
 **Connectors** shows MCP servers for the selected machine.
@@ -108,7 +108,8 @@ Confirm that viewing inventory leaves existing permissions unchanged.
 On a phone, open each page from a direct link and check the requested controls appear above the fold.
 Use **Settings sections** to return to the directory.
 In Settings → Harnesses, choose a **Machine** and set the default agent under **New sessions use** or with the star on a configured card.
-Open the gear to change **Default model** where supported.
+Open that machine’s **General** settings to change **Default model** where supported.
+The [account star](./harness-accounts.md) on a profile row changes only the preferred account for that harness.
 These three selectors reuse the [composer’s borderless treatment](../.holz/records/harness-gallery-and-new-session-controls.json).
 Open General → Sessions to change automatic titles.
 Use the [harness settings browser command](./native-harnesses.md#driving-it-with-the-repro-environment) for this Settings journey.

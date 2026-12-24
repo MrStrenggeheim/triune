@@ -823,6 +823,34 @@ it.skip("retargets only the invoking editor and clears citation state under Alwa
   expect(updated.resource.fileOptions).not.toHaveProperty("pdfDestination");
 });
 
+it("keeps the breadcrumb and tab in sync across automatic naming and session switches", async () => {
+  mountWorkbench();
+  const sidebar = await screen.findByRole("complementary");
+  const select = (name: string) => fireEvent.click(within(sidebar).getByText(name));
+  const expectTitle = async (name: string) => {
+    expect(await screen.findByRole("tab", { name })).toHaveAttribute("aria-selected", "true");
+    await waitFor(() =>
+      expect(screen.getByRole("navigation", { name: "Conversation ancestry" })).toHaveTextContent(
+        name,
+      ),
+    );
+  };
+  select("Chat B");
+  await expectTitle("Chat B");
+
+  // The list receives the generated name while the session snapshot still says Chat B.
+  const generated = "Review workspace changes";
+  act(() => {
+    const data = rows.map((row) => (row.id === "workspace-b" ? { ...row, title: generated } : row));
+    client.setQueryData(mineKey, { pages: [{ ...page, data }], pageParams: [undefined] });
+  });
+  await expectTitle(generated);
+  select("Chat A");
+  await expectTitle("Chat A");
+  select(generated);
+  await expectTitle(generated);
+}, 15000);
+
 // TRIUNE-FULL-AUDIT-309861db714b8c
 it.skip("projects cached Chat B after the real sidebar changes a split file layout to its real conversation", async () => {
   const router = mountWorkbench();

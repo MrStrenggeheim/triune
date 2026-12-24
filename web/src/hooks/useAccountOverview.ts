@@ -20,7 +20,7 @@ import {
 import { useHosts, useRefreshHarnesses, type Host } from "./useHosts";
 import { useViewerId } from "./useViewerId";
 
-const harnesses = ["codex-native", "claude-native"] as const;
+const allHarnesses = ["codex-native", "claude-native"] as const;
 
 export type AccountMachine = Host | { host_id: string; name: string; status: "unavailable" };
 
@@ -135,7 +135,8 @@ function accountRows(
   });
 }
 
-export function useAccountOverview() {
+export function useAccountOverview(scope?: HarnessAccountHarness) {
+  const harnesses = useMemo(() => (scope ? [scope] : allHarnesses), [scope]);
   const viewerId = useViewerId();
   const authority = sessionMetadataAuthority();
   const client = useQueryClient();
@@ -163,10 +164,11 @@ export function useAccountOverview() {
         ),
       );
     return () => subscriptions.forEach((unsubscribe) => unsubscribe());
-  }, [authority, client, personal]);
+  }, [authority, client, personal, harnesses]);
 
   const machines: AccountMachine[] = distinctHostNames(personal);
-  for (const { profiles } of directory.identities) {
+  for (const { harness, profiles } of directory.identities) {
+    if (scope && harness !== scope) continue;
     for (const { host_id } of profiles) {
       if (!machines.some((host) => host.host_id === host_id)) {
         machines.push({ host_id, name: host_id, status: "unavailable" });
@@ -190,9 +192,9 @@ export function useAccountOverview() {
         queryKey: [
           "machine-sign-in",
           authority,
-          viewerId,
           host.host_id,
           harness,
+          viewerId,
           machineSignIn(host, harness),
         ],
         // Codex only has a full host refresh. Reserve it for explicit checks and login.

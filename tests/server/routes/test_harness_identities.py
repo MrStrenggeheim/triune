@@ -272,6 +272,48 @@ async def test_removal_invalidates_inflight_inventory(api):
     assert (await client.get(ROOT)).json() == {"identities": []}
 
 
+@pytest.mark.parametrize("account_id", [ACCOUNT, "default"])
+async def test_logout_requires_confirmation_and_preserves_owned_links(api, account_id):
+    client, connections, rpc = api
+    body = {**CREATE, "account_id": None if account_id == "default" else ACCOUNT}
+    linked = (await client.post(ROOT, json=body)).json()
+    assert linked["identities"]
+    rpc.reset_mock()
+    url = f"{LOCAL}/{account_id}/logout"
+    confirm = {"confirm": True}
+    for invalid in (
+        {},
+        {"confirm": False},
+        {"confirm": 1},
+        {"confirm": "true"},
+        {**confirm, "all": True},
+    ):
+        assert (await client.post(url, json=invalid)).status_code == 422
+    assert (await client.post(url, headers=OTHER, json=confirm)).status_code == 403
+    assert (await client.post(f"{LOCAL}/unknown/logout", json=confirm)).status_code == 422
+    assert (
+        await client.post(url.replace("codex-native", "claude-sdk"), json=confirm)
+    ).status_code == 404
+    connections[HOST].account_generation = "stale"
+    assert (await client.post(url, json=confirm)).status_code == 403
+    connections[HOST].account_generation = None
+    rpc.assert_not_awaited()
+    rpc.return_value = {"signed_in": False, "ignored": "private-marker"}
+    assert (await client.post(url, json=confirm)).json() == {"signed_in": False}
+    assert rpc.await_args.args[1] is connections[HOST]
+    assert rpc.await_args.args[2].params == {
+        "action": "logout",
+        "account_id": account_id,
+        "harness": "codex-native",
+    }
+    rpc.return_value = {"signed_in": 0}
+    assert (await client.post(url, json=confirm)).status_code == 502
+    rpc.side_effect = HTTPException(409, "private-marker")
+    failed = await client.post(url, json=confirm)
+    assert failed.status_code == 409 and "private-marker" not in failed.text
+    assert (await client.get(ROOT)).json() == linked
+
+
 async def test_inventory_and_explicit_check(api):
     client, connections, rpc = api
     check = f"{LOCAL}/{ACCOUNT}/check"

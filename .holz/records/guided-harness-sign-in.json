@@ -5,11 +5,11 @@
   "action": "adopt",
   "createdAt": "2026-12-24",
   "title": "Guide native account sign-in and label setup cancellation Cancel",
-  "scope": "Native Codex and Claude machine and named profile sign-in from Accounts, Settings harness setup including + Add, and New Chat setup on phones and desktop. Use Cancel in active sign-in footers across all three entry points.",
+  "scope": "Native Codex and Claude machine and named profile sign-in from account rows in Harnesses, Settings setup including + Add harness, and New Chat setup on phones and desktop. Use Cancel in active sign-in footers across all three entry points.",
   "source": "Owner direction on mobile sign-in and Cancel on 2026-12-24 against preview/current 752fdfe56. Guide steps follow the shared native harness sign-in flow.",
-  "body": "Lead with touch controls for the current attempt. Offer Open with the provider hostname and Copy link only for a recognized provider HTTPS prompt. For Codex, show the one-time code with Copy code for entry in the browser. For Claude, accept the returned code in Code from Claude and send it only on Submit code. Keep Show terminal available for missing prompts and troubleshooting without starting a second login. Verify completion for the selected machine and profile before reporting success.\n\nUse Cancel instead of Back or Sign-in options when the footer stops sign-in. End the attempt and ignore late completion. Return to setup in Harnesses and New Chat or dismiss the sign-in dialog in Accounts. Offer Retry in Accounts after an interruption.",
+  "body": "Lead with touch controls for the current attempt. Offer Open with the provider hostname and Copy link only for a recognized provider HTTPS prompt. For Codex, show the one-time code with Copy code for entry in the browser. For Claude, accept the returned code in Code from Claude and send it only on Submit code. Keep Show terminal available for missing prompts and troubleshooting without starting a second login. Verify completion for the selected machine and profile before reporting success.\n\nUse Cancel instead of Back or Sign-in options when the footer stops sign-in. End the attempt and ignore late completion. Return to setup in Harnesses and New Chat or dismiss the sign-in dialog opened from an account row. Offer Retry in that dialog after an interruption.",
   "exceptions": [
-    "Keep the + Add header Back action for returning to the filtered list. Keep the Settings section Back action for navigation.",
+    "Keep the + Add harness header Back action for returning to the filtered list. Keep the Settings section Back action for navigation.",
     "Other harnesses can continue to use terminal prompts. Keep completed-dialog actions unchanged."
   ],
   "aliases": ["mobile account sign-in", "Cancel sign-in", "Sign-in options", "GuidedSignIn"],

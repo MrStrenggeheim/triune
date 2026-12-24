@@ -93,6 +93,7 @@ export type AccountDialog =
   | { kind: "promote"; source: AccountChip; prefer?: boolean }
   | { kind: "prefer"; identity: HarnessIdentity }
   | { kind: "add" }
+  | { kind: "sign-out"; accountId: string | null; identityId?: string; label: string }
   | { kind: "rename-local"; source: AccountChip }
   | { kind: "rename" | "link" | "unlink"; identity: HarnessIdentity }
   | { kind: "machine-login"; label: string; firstLogin: boolean }
@@ -131,7 +132,7 @@ export function AccountManagementDialog({
   const { host } = inventory;
   const online = host.status === "online";
   const slug = harness === "codex-native" ? "codex" : "claude";
-  const { create, remove, refreshAccounts, check } = useHarnessAccountMutations(
+  const { create, remove, refreshAccounts, check, signOut } = useHarnessAccountMutations(
     host.host_id,
     harness,
   );
@@ -345,26 +346,38 @@ export function AccountManagementDialog({
   }
 
   const signingIn = dialog.kind === "sign-in" || dialog.kind === "machine-login";
+  const cli = slug === "codex" ? "Codex CLI" : "Claude Code CLI";
+  const canSignOut =
+    dialog.kind === "sign-out" &&
+    online &&
+    rawIdentities.find((item) => local(item)?.account_id === dialog.accountId)?.id ===
+      dialog.identityId &&
+    (dialog.accountId === null
+      ? inventory.machineSignedIn === true
+      : canAddProfile(inventory, harness) &&
+        localAccounts.some((item) => item.id === dialog.accountId && item.signed_in));
   const title =
-    dialog.kind === "prefer"
-      ? "Set preferred account"
-      : dialog.kind === "promote"
-        ? dialog.prefer
-          ? "Save account for new chats"
-          : "Save account and link"
-        : dialog?.kind === "remove"
-          ? `Remove ${dialog.account.name}?`
-          : dialog?.kind === "machine-login"
-            ? `Sign in to ${dialog.label}`
-            : dialog?.kind === "sign-in"
-              ? `Sign in to ${dialog.account.name}`
-              : dialog?.kind === "link"
-                ? `Link ${dialog.identity.name}`
-                : dialog?.kind === "unlink"
-                  ? `Unlink ${dialog.identity.name}?`
-                  : dialog?.kind === "rename" || dialog?.kind === "rename-local"
-                    ? "Rename account"
-                    : "Add account";
+    dialog.kind === "sign-out"
+      ? `Sign out of ${dialog.label}?`
+      : dialog.kind === "prefer"
+        ? "Set preferred account"
+        : dialog.kind === "promote"
+          ? dialog.prefer
+            ? "Save account for new chats"
+            : "Save account and link"
+          : dialog?.kind === "remove"
+            ? `Remove ${dialog.account.name}?`
+            : dialog?.kind === "machine-login"
+              ? `Sign in to ${dialog.label}`
+              : dialog?.kind === "sign-in"
+                ? `Sign in to ${dialog.account.name}`
+                : dialog?.kind === "link"
+                  ? `Link ${dialog.identity.name}`
+                  : dialog?.kind === "unlink"
+                    ? `Unlink ${dialog.identity.name}?`
+                    : dialog?.kind === "rename" || dialog?.kind === "rename-local"
+                      ? "Rename account"
+                      : "Add account";
   const alert = error && (
     <p role="alert" className="text-sm wrap-anywhere text-destructive">
       {error}
@@ -382,7 +395,11 @@ export function AccountManagementDialog({
       }}
     >
       <DialogContent
-        role={dialog?.kind === "remove" || dialog?.kind === "unlink" ? "alertdialog" : "dialog"}
+        role={
+          dialog.kind === "sign-out" || dialog?.kind === "remove" || dialog?.kind === "unlink"
+            ? "alertdialog"
+            : "dialog"
+        }
         className={
           signingIn
             ? "max-h-[85dvh] auto-rows-max overflow-y-auto overscroll-contain scroll-pb-24 wrap-anywhere sm:max-w-3xl"
@@ -397,23 +414,34 @@ export function AccountManagementDialog({
         <DialogHeader>
           <DialogTitle className="wrap-anywhere">{title}</DialogTitle>
           <DialogDescription className="wrap-anywhere">
-            {dialog.kind === "prefer"
-              ? `Use ${dialog.identity.name} for new chats?`
-              : dialog.kind === "promote"
-                ? dialog.prefer
-                  ? `Save this profile on ${host.name} as an account before setting your preference.`
-                  : `Save the profile from ${dialog.source.host.name}, then choose a profile on ${host.name}.`
-                : dialog?.kind === "remove"
-                  ? `Delete this profile and its saved sign-in only on ${host.name}.`
-                  : dialog?.kind === "unlink"
-                    ? `Keep the profile and saved sign-in on ${host.name}. ${dialog.identity.profiles.length === 1 ? "This is the last machine, so the account will disappear from Accounts." : "Other machines stay linked."}`
-                    : dialog?.kind === "rename-local"
-                      ? `Save this profile on ${host.name} as a named account.`
-                      : dialog?.kind === "rename"
-                        ? "Change the account name across all linked machines."
-                        : signingIn
-                          ? `Sign in on ${host.name} only.`
-                          : `Choose a profile on ${host.name}.`}
+            {dialog.kind === "sign-out" ? (
+              <>
+                Sign out of the {cli} on {host.name} for this account only.{" "}
+                {dialog.accountId === null &&
+                  "This is the original machine login. This also signs you out of the CLI outside Triune. "}
+                Your profile and account links stay in place. Other machines are unaffected.
+              </>
+            ) : dialog.kind === "prefer" ? (
+              `Use ${dialog.identity.name} for new chats?`
+            ) : dialog.kind === "promote" ? (
+              dialog.prefer ? (
+                `Save this profile on ${host.name} as an account before setting your preference.`
+              ) : (
+                `Save the profile from ${dialog.source.host.name}, then choose a profile on ${host.name}.`
+              )
+            ) : dialog?.kind === "remove" ? (
+              `Delete this profile and its saved sign-in only on ${host.name}.`
+            ) : dialog?.kind === "unlink" ? (
+              `Keep the profile and saved sign-in on ${host.name}. ${dialog.identity.profiles.length === 1 ? "This is the last machine, so the account will disappear from Accounts." : "Other machines stay linked."}`
+            ) : dialog?.kind === "rename-local" ? (
+              `Save this profile on ${host.name} as a named account.`
+            ) : dialog?.kind === "rename" ? (
+              "Change the account name across all linked machines."
+            ) : signingIn ? (
+              `Sign in on ${host.name} only.`
+            ) : (
+              `Choose a profile on ${host.name}.`
+            )}
           </DialogDescription>
         </DialogHeader>
         {recovered ? (
@@ -553,6 +581,29 @@ export function AccountManagementDialog({
               Unlink profile
             </Button>
           </DialogFooter>
+        )}
+        {dialog.kind === "sign-out" && (
+          <>
+            {!canSignOut && !pending && <p role="alert">This sign-in is no longer available.</p>}
+            <DialogFooter>
+              <Button variant="ghost" disabled={pending} onClick={() => close()}>
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                loading={pending}
+                disabled={pending || !canSignOut}
+                onClick={() =>
+                  void save(async () => {
+                    await signOut(dialog.accountId);
+                    close();
+                  })
+                }
+              >
+                Sign out
+              </Button>
+            </DialogFooter>
+          </>
         )}
         {dialog?.kind === "remove" && (
           <>

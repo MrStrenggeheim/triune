@@ -295,7 +295,6 @@ import {
   writeBackgroundSessionTitlesEnabled,
 } from "@/lib/backgroundSessionTitlesPreferences";
 import { HarnessCatalog } from "./settings/HarnessCatalog";
-import { SettingsAccountsSection } from "./settings/SettingsAccountsSection";
 import { SettingsHarnessesSection } from "./settings/SettingsHarnessesSection";
 import { SettingsHostsSection } from "./settings/SettingsHostsSection";
 import { SettingsCustomAgentsSection } from "./settings/SettingsCustomAgentsSection";
@@ -352,7 +351,6 @@ export function SettingsPage() {
   const pageWrapperSettings = useMemo(() => {
     if (
       section === "harnesses" ||
-      section === "accounts" ||
       section === "custom-agents" ||
       section === "connectors" ||
       section === "skills" ||
@@ -408,11 +406,6 @@ export function SettingsPage() {
         {section === "general" && <GeneralSection />}
         {section === "hosts" && <SettingsHostsSection />}
         {section === "harnesses" && <SettingsHarnessesSection />}
-        {section === "accounts" && (
-          <Section title="Accounts">
-            <SettingsAccountsSection />
-          </Section>
-        )}
         {section === "custom-agents" && <SettingsCustomAgentsSection />}
         {section === "git" && <GitSection />}
         {section === "integrations" && <IntegrationsSection />}
