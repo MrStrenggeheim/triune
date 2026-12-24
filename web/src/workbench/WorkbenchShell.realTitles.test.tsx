@@ -18,6 +18,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { CapabilitiesProvider } from "@/lib/CapabilitiesContext";
 import { FALLBACK_SERVER_INFO } from "@/lib/capabilities";
 import { WorkbenchShell } from "./WorkbenchShell";
+import { LandingDockContext } from "@/shell/NewChatDialog";
 import { useWorkbench } from "./WorkbenchContext";
 import { CONVERSATION_DRAG_MIME } from "./DockWorkspace";
 import { getSessionDraft, setSessionDraft } from "@/lib/sessionDrafts";
@@ -28,6 +29,7 @@ import {
   updateDockConversationTitles,
 } from "./dockPersistence";
 import type * as DockHookModule from "./useDockLayout";
+import type * as OpenLocationModule from "./OpenLocationDialog";
 import type * as DockPersistenceModule from "./dockPersistence";
 import type * as HostModule from "@/lib/host";
 
@@ -89,7 +91,10 @@ vi.mock("@/components/blocks/TerminalView", () => ({
   ),
 }));
 vi.mock("@/shell/CommandPalette", () => ({ CommandPalette: () => null }));
-vi.mock("./OpenLocationDialog", () => ({ OpenLocationDialog: () => null }));
+vi.mock("./OpenLocationDialog", async (original) => ({
+  ...(await original<typeof OpenLocationModule>()),
+  OpenLocationDialog: ({ open }: { open: boolean }) => (open ? <p>Pick workspace</p> : null),
+}));
 vi.mock("@/components/onboarding/HostImportReview", () => ({ ImportReviewGate: () => null }));
 vi.mock("@/components/OverlayScrollbars", () => ({ OverlayScrollbars: () => null }));
 vi.mock("@/components/ui/sonner", () => ({ Toaster: () => null }));
@@ -370,13 +375,33 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+function LandingProbe() {
+  const dock = useContext(LandingDockContext)!;
+  return (
+    <>
+      <input aria-label="Draft message" />
+      <button
+        type="button"
+        onClick={() => {
+          dock.workspace.current = { hostId: "chosen", root: "/project" };
+        }}
+      >
+        Choose project
+      </button>
+      <button type="button" onClick={() => dock.pane?.onCreated("workspace-b")}>
+        Admit draft
+      </button>
+    </>
+  );
+}
+
 function mountWorkbench(path = "/c/workspace-a", canvasEnabled = false) {
   const router = createMemoryRouter(
     [
       {
         element: <WorkbenchShell />,
         children: [
-          { path: "/", element: null },
+          { path: "/", element: <LandingProbe /> },
           { path: "/c/:conversationId", element: null },
           { path: "/canvas", element: null },
           { path: "/canvas/c/:conversationId", element: null },
@@ -408,6 +433,55 @@ function mountWorkbench(path = "/c/workspace-a", canvasEnabled = false) {
   );
   return router;
 }
+
+it("keeps a routed draft mounted, resets on explicit New Session and adopts only its own workspace", async () => {
+  const router = mountWorkbench("/c/workspace-a", true);
+  const original = observed.dock!.layout;
+  await act(() => router.navigate("/"));
+  const input = screen.getByLabelText("Draft message");
+  fireEvent.change(input, { target: { value: "still here" } });
+  expect(screen.queryAllByRole("tab")).toHaveLength(0);
+  expect(observed.workbench!.focusedConversationId).toBeUndefined();
+  act(() => observed.commands!.find((item) => item.id === "open-files")!.run());
+  await screen.findByText("Pick workspace");
+  act(() => observed.workbench!.openView({ kind: "canvas" }));
+  expect(input).toHaveValue("still here");
+  expect(router.state.location.search).toBe("");
+  expect(observed.dock!.layout.views.map((view) => view.kind)).toEqual(["conversation", "canvas"]);
+  await act(() => router.navigate("/"));
+  expect(screen.queryAllByRole("tab")).toHaveLength(0);
+  expect(screen.queryByText("Pick workspace")).toBeNull();
+  fireEvent.click(screen.getByText("Choose project"));
+  const fallback = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((url, init) =>
+    String(url).endsWith("/workbench-workspaces")
+      ? Promise.resolve(json({ id: "chosen-files", host_id: "chosen", root: "/project" }))
+      : fallback(url, init),
+  );
+  act(() => observed.commands!.find((item) => item.id === "open-files")!.run());
+  await screen.findByRole("tab", { name: "Finder" });
+  expect(
+    fetchMock.mock.calls
+      .filter(
+        ([url, init]) => init?.method === "POST" && String(url).includes("workbench-workspaces"),
+      )
+      .map(([, init]) => JSON.parse(init.body)),
+  ).toEqual([{ host_id: "chosen", root: "/project" }]);
+  expect(
+    fetchMock.mock.calls.some(
+      ([url, init]) => init?.method === "POST" && String(url).endsWith("/sessions"),
+    ),
+  ).toBe(false);
+  act(() => observed.dock!.applyPreset("columns"));
+  fireEvent.click(screen.getByText("Admit draft"));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/c/workspace-b"));
+  expect(observed.dock!.activeConversationId).toBe("workspace-b");
+  expect(observed.dock!.layout.panes).toHaveLength(2);
+  await act(() => router.navigate("/"));
+  expect(screen.queryAllByRole("tab")).toHaveLength(0);
+  await act(() => router.navigate("/c/workspace-a"));
+  expect(observed.dock!.layout).toEqual(original);
+});
 
 it.each([600, 900])("admits a Canvas deep link once in a %spx dock", async (width) => {
   localStorage.clear();

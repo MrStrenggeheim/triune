@@ -1,0 +1,24 @@
+{
+  "id": "render-new-session-draft-layout",
+  "type": "scenario",
+  "title": "Carry a private New Session layout through first send",
+  "body": "With Finder and an unsent message in chat A, choose New Session, type a message and open Canvas. Verify the draft survives and A stays hidden and unchanged.\nUse two columns on desktop or return to the draft tab on mobile. Send once and verify chat B owns the arrangement with Canvas retained. Choose New Session again, then revisit A and check its Finder and draft.\nAlso follow the manual New Session draft layout checks in the feature map for Finder, manual Terminal, project and machine selection, split sizes and delayed creation. Verify Add view → New chat stays in the chosen pane.",
+  "files": [
+    "web/src/workbench/WorkbenchShell.tsx",
+    "web/src/workbench/DockWorkspace.tsx",
+    "web/src/shell/NewChatDialog.tsx",
+    "feature-map/unified-workspace.md",
+    "tests/browser_ui/chat/test_new_session_layout.py"
+  ],
+  "command": [
+    "heavy-job",
+    "--",
+    ".venv/bin/python",
+    "-m",
+    "pytest",
+    "-q",
+    "tests/browser_ui/chat/test_new_session_layout.py::test_new_session_layout",
+    "--browser-ui-skip-build"
+  ],
+  "links": ["new-session-draft-layout"]
+}

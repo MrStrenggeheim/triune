@@ -1,0 +1,25 @@
+{
+  "id": "new-session-draft-layout",
+  "type": "decision",
+  "status": "active",
+  "action": "adopt",
+  "title": "Keep Open view in the New Session draft until first send",
+  "scope": "Full-screen New Session, Finder and manual Terminal from Open view, and the first send that creates a chat.",
+  "source": "Owner direction on 2026-12-24 against preview/current 90b77614f.",
+  "createdAt": "2026-12-24",
+  "body": "Give each New Session a private layout with the composer filling the workspace. Preserve standalone project selection, prefill and unsent drafts.\nOpen views in that draft without showing or changing the last session. Use the chosen project and machine for Finder and manual Terminal. Never inherit the prior chat’s workspace or agent from its layout.\nWhen the first send creates the chat, replace the draft in place and keep its tabs, order, splits and pane sizes. If the user has switched away, a late result must leave the current destination and draft intact.\nChoosing New Session again starts a fresh full-screen layout. Keep the previous arrangement with the created chat.",
+  "exceptions": [
+    "Add view → New chat stays in the chosen pane of the current layout.",
+    "Continue last session still applies to an unqualified cold start. Sidebar navigation restores the selected chat’s arrangement."
+  ],
+  "files": [
+    "web/src/workbench/WorkbenchShell.tsx",
+    "web/src/workbench/WorkbenchAppBar.tsx",
+    "web/src/workbench/DockWorkspace.tsx",
+    "web/src/shell/NewChatDialog.tsx",
+    "feature-map/unified-workspace.md",
+    "feature-map/sessions.md"
+  ],
+  "links": ["triune-chat-layout", "external-navigation-restore", "render-new-session-draft-layout"],
+  "check": {"kind": "scenario", "id": "render-new-session-draft-layout"}
+}

@@ -20,7 +20,9 @@ import {
 import {
   type ComponentProps,
   type ReactNode,
+  createContext,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -2029,6 +2031,7 @@ interface LandingDraft {
 }
 
 interface LandingDraftStore {
+  pendingToken?: string;
   id?: string;
   draft: LandingDraft | null;
   owner: string | null;
@@ -2154,6 +2157,15 @@ export interface EmbeddedNewChat {
   onCreated: (id: string) => void | Promise<void>;
 }
 
+/** The routed composer keeps its URL parameters and draft store when its first sibling opens. */
+export const LandingDockContext = createContext<
+  | {
+      pane?: EmbeddedNewChat;
+      workspace: { current: { hostId: string; root: string } | null };
+    }
+  | undefined
+>(undefined);
+
 // A fixed wrapper must not inherit top-level Smart Routing from a previous launch.
 // Bundle agents retain their independent brain override.
 function initialAgentHarness(agentId: string | null, fixed: boolean) {
@@ -2163,10 +2175,17 @@ function initialAgentHarness(agentId: string | null, fixed: boolean) {
 
 export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat } = {}) {
   const [draftStore] = useState(() => getLandingDraftStore(embedded?.draftId));
+  const landingDock = useContext(LandingDockContext);
+  const dock = embedded ?? landingDock?.pane;
   restoreLandingDraft(draftStore);
-  const landingDraft = draftStore.draft;
-  const embeddedRef = useRef(embedded);
-  embeddedRef.current = embedded;
+  const landingDraft =
+    landingDock &&
+    draftStore.pendingToken &&
+    draftStore.draft?.createToken === draftStore.pendingToken
+      ? null
+      : draftStore.draft;
+  const embeddedRef = useRef(dock);
+  embeddedRef.current = dock;
   const saveDraft = useCallback(
     (draft: LandingDraft | null) => writeLandingDraft(draft, draftStore),
     [draftStore],
@@ -2335,7 +2354,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   // the in-session view shows too — the picker stays reachable while starting
   // a new session. The hook hides it whenever the sidebar covers the surface.
   const [landingSurface, setLandingSurface] = useState<HTMLElement | null>(null);
-  useNativeServerSwitcherForMainSurface(landingSurface, embedded?.active ?? true);
+  useNativeServerSwitcherForMainSurface(landingSurface, dock?.active ?? true);
 
   // Draft restore is project-scoped: the user's text and attachments always
   // come back, but agent/host/workspace slots parked under another project's
@@ -2378,9 +2397,9 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     remaining.delete("prompt");
     navigate(
       { search: remaining.toString(), hash: location.hash },
-      { replace: true, state: location.state },
+      { replace: true, state: { ...location.state, resumeLanding: location.key } },
     );
-  }, [linkedPrompt, searchParams, location.hash, location.state, navigate]);
+  }, [linkedPrompt, searchParams, location.hash, location.state, location.key, navigate]);
   // Composer text captured when voice dictation starts, so Esc can revert to it.
   const voiceSnapshotRef = useRef("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -2728,7 +2747,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   // existing-chat model-picker shortcut. The picker owns model selection on the
   // landing, so the hotkey bumps a nonce the picker opens on.
   const [modelPickerOpenNonce, setModelPickerOpenNonce] = useState(0);
-  useModelPickerHotkey(() => setModelPickerOpenNonce((n) => n + 1), embedded?.active ?? true);
+  useModelPickerHotkey(() => setModelPickerOpenNonce((n) => n + 1), dock?.active ?? true);
 
   // Mirror the current draft fields into a ref every render so the unmount
   // cleanup below can snapshot the latest values without re-subscribing.
@@ -4248,7 +4267,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   const { preview, dismissPreview } = useComposerConfigCycleHotkeys(
     modelSection?.choices,
     effortSection?.choices ?? fusionSections?.[1]?.choices.filter(({ key }) => key !== "__fast__"),
-    (embedded?.active ?? true) &&
+    (dock?.active ?? true) &&
       !!selectedAgent &&
       isEntryConfigurable(selectedAgent) &&
       !noExecutionTargetSelected &&
@@ -5338,6 +5357,16 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       ? storedWorkspacePreview
       : null;
   const visibleWorkspace = cachedWorkspace?.workspace ?? workspaceTrimmed;
+  const landingWorkspace = landingDock?.workspace;
+  useLayoutEffect(() => {
+    if (!landingWorkspace) return;
+    landingWorkspace.current = workspacePreview
+      ? { hostId: workspacePreview.hostId, root: workspacePreview.workspace }
+      : null;
+    return () => {
+      landingWorkspace.current = null;
+    };
+  }, [landingWorkspace, workspacePreview]);
   const defaultWorktreeBaseBranch = () => projectBaseBranch ?? readDefaultBaseBranch() ?? "";
   const workspacePickerBaseBranch = baseBranchEdited ? baseBranch : defaultWorktreeBaseBranch();
 
@@ -5626,6 +5655,12 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   // including when they navigated away and the unmount cleanup already
   // dropped it on the strength of the submit.
   function returnDraftToUser(temporaryConversationId?: string, error?: string) {
+    if (
+      landingDock &&
+      !onScreenRef.current &&
+      submittedDraftRevisionRef.current !== draftStore.revision
+    )
+      return;
     submittedRef.current = false;
     submittedDraftRevisionRef.current = null;
     const originalDraft =
@@ -5653,7 +5688,8 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     // Mirror the Send button's disabled condition (canSubmit) so the Enter-key
     // and form-submit paths that call this directly can't create a session with
     // a blank message, host, agent, or workspace.
-    if (embeddedRef.current && !embeddedRef.current.isCurrent()) return;
+    const submittedPane = embeddedRef.current;
+    if (submittedPane && !submittedPane.isCurrent()) return;
     if (!canSubmit) {
       if (submitDisabledReason !== null) setSubmitTooltipState("pinned");
       return;
@@ -5720,9 +5756,11 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
           : newTempConversation().token;
       const submittedDraft = { ...submission, createToken, startupError: undefined };
       submittedDraftRef.current = submittedDraft;
-      await saveDraft(submittedDraft);
+      const saved = saveDraft(submittedDraft);
+      if (landingDock) draftStore.pendingToken = createToken;
       submittedDraftRevisionRef.current = draftStore.revision;
       submittedRef.current = true;
+      await saved;
       trackClick("new_chat.start_session", "button");
       if (sandboxRepoSelections.length > 0) {
         writeLastSandboxRepos(sandboxRepoSelections);
@@ -5950,7 +5988,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
         // Normal path: bind to an existing registered agent.
         const provisional = { ...newTempConversation(), token: createToken };
         try {
-          localConv = embeddedRef.current
+          localConv = submittedPane
             ? null
             : beginLocalConversation(initialPrompt, files, provisional, localProject, {
                 // Seed the temp session with the NORMALIZED create identity so the
@@ -6275,8 +6313,8 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
             stableId: createToken,
             onAccepted: clearAcceptedDraft,
           });
-        if (embeddedRef.current) {
-          await embeddedRef.current.onCreated(data.id);
+        if (submittedPane) {
+          await submittedPane.onCreated(data.id);
         } else if (onScreenRef.current && window.location.href === createLocation) {
           navigate(sessionLocation(data.id));
         }
@@ -6290,6 +6328,8 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       else setCreateError(msg);
     } finally {
       if (createAttemptRef.current === createAttempt) {
+        if (landingDock && draftStore.pendingToken === submittedDraftRef.current?.createToken)
+          delete draftStore.pendingToken;
         createAttemptRef.current = null;
         setCreating(false);
       }
@@ -6609,14 +6649,16 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
                           }
                           const params = new URLSearchParams(searchParams);
                           params.set("project", name);
-                          navigate(`/?${params.toString()}`);
+                          navigate(`/?${params.toString()}`, {
+                            state: { resumeLanding: location.key },
+                          });
                           requestAnimationFrame(() => textareaRef.current?.focus());
                         }}
                       />
                     </div>
                     <ComposerMicButton
                       className="size-8 md:size-7"
-                      enableHotkey={embedded?.active ?? true}
+                      enableHotkey={dock?.active ?? true}
                       disabled={creating}
                       onVoiceStart={() => {
                         voiceSnapshotRef.current = message;

@@ -6,6 +6,7 @@ import { flushSync } from "react-dom";
 import { describe, expect, it } from "vitest";
 import { addDockView, createDockLayout, dockPaneForView, type DockView } from "./dockLayout";
 import { useDockLayout } from "./useDockLayout";
+import { parseDockPersistence } from "./dockPersistence";
 
 const owner = {
   id: "conversation:a",
@@ -21,9 +22,100 @@ const draft: DockView = {
 };
 const scope = { accountId: "account", serverId: "server", clientId: "browser" };
 
+const finder: DockView = { id: "finder", kind: "files", title: "Finder", resource: {} };
+const nextDraft = { ...draft, id: "draft:next", resource: { draftId: "next" } };
+
+describe("New Session layout", () => {
+  it.each(["current", "hidden", "replaced"])(
+    "adopts a %s draft once, without changing old layouts",
+    async (destination) => {
+      let raw = "";
+      const storage = {
+        getItem: () => raw || null,
+        setItem: (_key: string, value: string) => {
+          raw = value;
+        },
+      };
+      const { result } = renderHook(() =>
+        useDockLayout({ scope, storage, initialLayout: createDockLayout([owner]) }),
+      );
+      act(() => {
+        result.current.addView({ ...finder, id: "old" }, { edge: "right" });
+        result.current.saveChatLayout("a");
+      });
+      const original = raw;
+      await act(() => result.current.openDraft(draft));
+      expect(result.current.layout.views).toEqual([draft]);
+      act(() => {
+        result.current.addView(finder, { edge: "right" });
+        result.current.addView({ ...finder, id: "second" });
+        result.current.focusView(draft.id);
+      });
+      const submitted = result.current.draft!;
+      expect(raw).toBe(original);
+      expect(result.current.activeConversationId).toBeNull();
+      if (destination === "hidden")
+        act(() => {
+          result.current.navigateConversation("a");
+        });
+      if (destination === "replaced") await act(() => result.current.openDraft(nextDraft));
+      act(() => {
+        expect(result.current.promoteConversationDraft(draft.id, "fresh", "Fresh", submitted)).toBe(
+          true,
+        );
+        expect(result.current.promoteConversationDraft(draft.id, "fresh", "Fresh", submitted)).toBe(
+          false,
+        );
+      });
+      if (destination === "replaced") expect(result.current.layout.views).toEqual([nextDraft]);
+      if (destination === "hidden") expect(result.current.activeConversationId).toBe("a");
+      if (destination !== "current")
+        act(() => {
+          result.current.navigateConversation("fresh");
+        });
+      expect(result.current.activeConversationId).toBe("fresh");
+      expect(result.current.layout.tree).toEqual(submitted.layout.tree);
+      expect(result.current.layout.panes[1]).toEqual(submitted.layout.panes[1]);
+      expect(result.current.layout.panes[0].selectedViewId).toBe("conversation:fresh");
+      const saved = parseDockPersistence(raw)!;
+      expect(saved.shared).toEqual(parseDockPersistence(original)!.shared);
+      expect(saved.chats[0]).toEqual(parseDockPersistence(original)!.chats[0]);
+      expect(raw).not.toContain("draft:");
+      await act(() => result.current.openDraft(nextDraft));
+      expect(result.current.layout).toEqual(createDockLayout([nextDraft]));
+    },
+  );
+
+  it("keeps a private editor on cancellation and restores global pins only after adoption", async () => {
+    let discard = false;
+    const { result } = renderHook(() =>
+      useDockLayout({
+        scope,
+        storage: null,
+        initialLayout: createDockLayout([owner, finder]),
+        onBeforeClose: () => discard,
+      }),
+    );
+    act(() => result.current.pinView(finder.id));
+    await act(() => result.current.openDraft(draft));
+    expect(result.current.layout.views).toEqual([draft]);
+    act(() => result.current.addView({ ...finder, kind: "preview", id: "editor" }));
+    await act(() => result.current.openDraft(nextDraft));
+    expect(result.current.layout.views.map((view) => view.id)).toEqual([draft.id, "editor"]);
+    discard = true;
+    await act(() => result.current.openDraft(nextDraft));
+    expect(result.current.layout.views).toEqual([nextDraft]);
+    act(() => {
+      result.current.promoteConversationDraft(nextDraft.id, "fresh");
+    });
+    expect(result.current.layout.views.filter((view) => view.id === finder.id)).toHaveLength(1);
+    expect(result.current.pinnedViewIds).toEqual([finder.id]);
+  });
+});
+
 describe("pane chat draft promotion", () => {
   // TRIUNE-FULL-AUDIT-1651f6f029b5dd
-  it.skip("retains a new global owner through an intervening synchronous render", async () => {
+  it("retains a new global owner through an intervening synchronous render", async () => {
     const paneChat = { ...owner, id: "conversation:pane", resource: { conversationId: "pane" } };
     const globalChat = {
       ...owner,
@@ -57,7 +149,7 @@ describe("pane chat draft promotion", () => {
   });
 
   // TRIUNE-FULL-AUDIT-30d824ba79e541
-  it.skip.each([false, true])("retains its pane and owner when hidden=%s", async (hidden) => {
+  it.each([false, true])("retains its pane and owner when hidden=%s", async (hidden) => {
     const layout = addDockView(createDockLayout([owner]), draft, { edge: "right" });
     const { result } = renderHook(() =>
       useDockLayout({ scope, initialLayout: layout, storage: null }),
@@ -91,7 +183,7 @@ describe("pane chat draft promotion", () => {
   });
 
   // TRIUNE-FULL-AUDIT-a9e97320ef09b8
-  it.skip("ignores a completion after the draft closes", async () => {
+  it("ignores a completion after the draft closes", async () => {
     const { result } = renderHook(() =>
       useDockLayout({ scope, initialLayout: createDockLayout([draft]), storage: null }),
     );
@@ -105,7 +197,7 @@ describe("pane chat draft promotion", () => {
   });
 
   // TRIUNE-FULL-AUDIT-84521a8353f4e2
-  it.skip("rejects a callback retained across account changes", () => {
+  it("rejects a callback retained across account changes", () => {
     const { result, rerender } = renderHook(
       ({ accountId }) =>
         useDockLayout({
@@ -124,7 +216,7 @@ describe("pane chat draft promotion", () => {
   });
 
   // TRIUNE-FULL-AUDIT-98535f7768220b
-  it.skip("promotes a pinned draft once and retains its reservation", () => {
+  it("promotes a pinned draft once and retains its reservation", () => {
     const { result } = renderHook(() =>
       useDockLayout({
         scope,

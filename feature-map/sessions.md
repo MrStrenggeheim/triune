@@ -9,6 +9,8 @@ the header menu), and each place is a separate entry point.
 
 ## Sub-features
 
+- `new-session`: **New Session** opens a fresh full-screen draft with the usual project defaults and prefill.
+  Views opened before first send stay in the [draft’s private layout](unified-workspace.md#new-session-draft-layout) and carry over to the created chat.
 - `sidebar-open-scroll`: opening a session selects its row and preserves the sidebar list's scroll position.
 - Hover a clipped session title in navigation or bulk selection for half a second, then read through to the ending and move away to reset.
   Short titles stay still, and reduced motion exposes the full clipped name through the native title tooltip.

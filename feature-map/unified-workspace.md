@@ -39,7 +39,7 @@ Conversation and tool views share resizable, dockable panes while keeping their 
 - Presets distribute views in pane and tab order, placing surplus tabs in the final panel and showing Open view in empty panels.
 - Drag a divider or use its arrow keys to resize adjacent panes while other divider positions stay fixed.
 - Drag a tab within or between pane headers to preview its insertion. Drop beyond the plus button to append, or press Escape to restore the previous order.
-- A new chat starts in its own arrangement.
+- **Add view → New chat** adds a draft in the chosen pane of the current layout.
 - Expand conversations with children to revisit subchats; use the trailing count/chevron to expand subchats; draft, unread and running markers remain on the right, beside hover actions.
 - A visible subchat transcript advances its read timestamp in a foreground window, including a split with focus in the parent pane. Hidden tabs, blurred windows and explicit unread flags retain their state.
 - Use New subchat in the composer Add menu or `/side` to open a durable child with an unsent draft.
@@ -61,6 +61,24 @@ Conversation and tool views share resizable, dockable panes while keeping their 
 - Open Settings → Appearance for Color theme or list density. [Theme settings verification](./preferences.md#driving-it-with-the-repro-environment)
 - In Appearance → On startup, choose Continue last session (default) or New chat; continuation restores the layout owner rather than whichever embedded chat last had focus.
 
+### New Session draft layout
+
+1. Start in a chat with a recognizable split and **Continue last session** enabled.
+   Choose **New Session** from another project with different machine and agent defaults.
+   Check the project and prefilled values, then type a message without sending.
+2. Use **Open view** to open Finder and a manual Terminal in the [draft’s private layout](../.holz/records/new-session-draft-layout.json).
+   Try each tool first in separate runs.
+   Check the selected machine and project folder in both tools and the chosen agent in the composer.
+   The previous chat must never appear, and the unsent message must survive.
+3. On desktop, group the tools as tabs beside the composer and resize the split.
+   On mobile, switch back to the draft tab.
+   Send the first message.
+   The created chat takes the draft’s place with the same tab order, splits and pane sizes.
+4. Choose **New Session** again and expect a fresh full-screen draft.
+   Reopen both chats from the sidebar and check that each kept its own arrangement.
+5. Repeat with a slow first send and switch away before creation finishes.
+   The late result must leave the current view and any new unsent text intact.
+
 ## Driving it with the repro environment
 
 Preconditions: follow the [verification skill](skills/verify-omnigent/SKILL.md), build the checkout and use an isolated environment or the sealed browser-contract lane.
@@ -68,6 +86,7 @@ Preconditions: follow the [verification skill](skills/verify-omnigent/SKILL.md),
 The [fork guide](../docs/custom-fork.md#iteration6-source-status) records verified iteration6 activation and retained browser evidence.
 Integration7 checks below describe a source candidate awaiting combined release verification and activation.
 
+- New Session with Canvas, desktop splits, mobile tabs, first send and reset — `tests/browser_ui/chat/test_new_session_layout.py::test_new_session_layout`.
 - Startup ownership, explicit destinations, saved drafts and missing-owner fallback: `tests/browser_ui/chat/test_iteration6.py::test_startup_restores_owner_and_respects_explicit_destinations` and `tests/browser_ui/chat/test_iteration6.py::test_startup_missing_owner_falls_back_without_erasing_layout`.
 - Current-filter collapsed status membership, expanded own-only state and revoked projection: `tests/browser_ui/chat/test_iteration6.py::test_sidebar_rollup_uses_revealable_children_only_while_collapsed`.
 - Compact shelves, active plan boxes, row-edge popup gaps, mobile Open and synthetic top paint: `tests/browser_ui/chat/test_iteration6.py::test_queue_plan_popup_and_synthetic_safe_top_follow_density`.

@@ -5,7 +5,9 @@ import {
   addDockView,
   arrangeDockViews,
   closeDockView,
+  createDockLayout,
   dockPaneForView,
+  keepDockView,
   parseDockLayout,
   sameDockResource,
   selectDockView,
@@ -54,12 +56,33 @@ function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
 
+// The landing layout belongs to this tab only. The persisted owner stays intact until creation.
+type DockState = DockPersistence & {
+  draft?: { viewId: string; layout: DockLayout; active: boolean; expanded: boolean };
+};
+
+function activeLayout(state: DockState) {
+  return state.draft?.active ? state.draft.layout : composeDockLayout(state);
+}
+
+function allViews(state: DockState) {
+  if (!state.draft) return retainedDockViews(state);
+  return retainedDockViews({
+    ...state,
+    chats: [...state.chats, { conversationId: state.draft.viewId, layout: state.draft.layout }],
+  });
+}
+
+function layoutOwner(state: DockState) {
+  return state.draft?.active ? state.draft.viewId : state.activeConversationId;
+}
+
 function loadSession(
   key: string,
   initialLayout: DockLayout | undefined,
   storage: DockStorage | null | undefined,
 ) {
-  let state = createDockPersistence(initialLayout);
+  let state: DockState = createDockPersistence(initialLayout);
   let error: Error | null = null;
   let resolvedStorage = storage;
   try {
@@ -138,9 +161,9 @@ export function useDockLayout({
   // Renders can lag behind commits; only commits and scope resets advance this ref.
   const current = useRef(session);
   const layoutCache = useRef<{ state: DockPersistence; layout: DockLayout } | null>(null);
-  const layoutFor = useCallback((state: DockPersistence) => {
+  const layoutFor = useCallback((state: DockState) => {
     if (layoutCache.current?.state !== state)
-      layoutCache.current = { state, layout: composeDockLayout(state) };
+      layoutCache.current = { state, layout: activeLayout(state) };
     return layoutCache.current.layout;
   }, []);
   const alive = useRef(true);
@@ -160,18 +183,27 @@ export function useDockLayout({
   const closing = useRef(new Map<string, Promise<boolean>>());
 
   const commit = useCallback(
-    (change: (state: DockPersistence) => DockPersistence) => {
+    (change: (state: DockState) => DockState) => {
       const previous = current.current;
       if (!alive.current || previous.key !== scopeKey || previous.suppliedStorage !== storage)
         return;
       const state = change(previous.state);
       if (state === previous.state) return;
-      retainedDockViews(state);
-      let error: Error | null = null;
-      try {
-        previous.storage?.setItem(scopeKey, JSON.stringify(state));
-      } catch (cause) {
-        error = asError(cause);
+      allViews(state);
+      const { draft, ...saved } = state;
+      let error = previous.error;
+      const savedChanged =
+        draft === previous.state.draft ||
+        (Object.keys(saved) as (keyof DockPersistence)[]).some(
+          (key) => saved[key] !== previous.state[key],
+        );
+      if (savedChanged) {
+        try {
+          previous.storage?.setItem(scopeKey, JSON.stringify(saved));
+          error = null;
+        } catch (cause) {
+          error = asError(cause);
+        }
       }
       const next = { ...previous, state, error };
       current.current = next;
@@ -185,7 +217,10 @@ export function useDockLayout({
       commit((state) => {
         const layout = layoutFor(state);
         const next = typeof update === "function" ? update(layout) : update;
-        return next === layout ? state : applyDockLayout(state, next);
+        if (next === layout) return state;
+        if (!state.draft?.active) return applyDockLayout(state, next);
+        if (!parseDockLayout(next)) throw new Error("Invalid draft layout");
+        return { ...state, draft: { ...state.draft, layout: next, expanded: true } };
       });
     },
     [commit, layoutFor],
@@ -200,7 +235,12 @@ export function useDockLayout({
 
   const applyPreset = useCallback(
     (preset: DockPreset) =>
-      commit((state) => applyDockLayout(state, arrangeDockViews(layoutFor(state), preset), true)),
+      commit((state) => {
+        const layout = arrangeDockViews(layoutFor(state), preset);
+        return state.draft?.active
+          ? { ...state, draft: { ...state.draft, layout, expanded: true } }
+          : applyDockLayout(state, layout, true);
+      }),
     [commit, layoutFor],
   );
   const focusView = useCallback(
@@ -251,21 +291,21 @@ export function useDockLayout({
       const pending = closing.current.get(lockKey);
       if (pending) return pending;
       const captured = current.current;
-      const view = composeDockLayout(captured.state).views.find((item) => item.id === id);
+      const view = activeLayout(captured.state).views.find((item) => item.id === id);
       if (!view || captured.key !== scopeKey) return Promise.resolve(false);
       const task = (async () => {
         if (guard.current && !(await guard.current(view))) return false;
         const latest = current.current;
         if (!alive.current || latest.generation !== captured.generation) return false;
         if (
-          latest.state.activeConversationId !== captured.state.activeConversationId &&
+          layoutOwner(latest.state) !== layoutOwner(captured.state) &&
           !(
             captured.state.pins.views.some((item) => item.id === id) &&
             latest.state.pins.views.some((item) => item.id === id)
           )
         )
           return false;
-        const stillOpen = composeDockLayout(latest.state).views.find((item) => item.id === id);
+        const stillOpen = activeLayout(latest.state).views.find((item) => item.id === id);
         if (!stillOpen || !sameDockResource(view, stillOpen)) return false;
         setLayout((layout) => closeDockView(layout, id));
         return true;
@@ -288,7 +328,7 @@ export function useDockLayout({
     ): Promise<boolean> => {
       const captured = current.current;
       if (captured.key !== scopeKey) return false;
-      const view = retainedDockViews(captured.state).find((item) => item.id === id);
+      const view = allViews(captured.state).find((item) => item.id === id);
       if (!view || (guardedView && !sameDockResource(guardedView, view))) return false;
       const updated = { ...view, ...patch, id };
       const replacing = !sameDockResource(view, updated);
@@ -312,7 +352,7 @@ export function useDockLayout({
         return false;
       const latest = current.current;
       if (!alive.current || latest.generation !== captured.generation) return false;
-      const latestView = retainedDockViews(latest.state).find((item) => item.id === id);
+      const latestView = allViews(latest.state).find((item) => item.id === id);
       // Focus/resizing can change while the dirty-resource decision is pending.
       // Only an actual replacement of the captured resource invalidates it.
       if (!latestView || !sameDockResource(view, latestView)) return false;
@@ -328,16 +368,53 @@ export function useDockLayout({
         if (!parseDockLayout(next)) throw new Error("Invalid dock view update");
         return next;
       };
-      commit((state) => ({
-        ...state,
-        shared: replace(state.shared),
-        pins: replace(state.pins),
-        pinFrame: state.pinFrame ? replace(state.pinFrame) : undefined,
-        chats: state.chats.map((chat) => ({ ...chat, layout: replace(chat.layout) })),
-      }));
+      commit((state) => {
+        if (state.draft?.layout.views.some((item) => item.id === id))
+          return { ...state, draft: { ...state.draft, layout: replace(state.draft.layout) } };
+        return {
+          ...state,
+          shared: replace(state.shared),
+          pins: replace(state.pins),
+          pinFrame: state.pinFrame ? replace(state.pinFrame) : undefined,
+          chats: state.chats.map((chat) => ({ ...chat, layout: replace(chat.layout) })),
+        };
+      });
       return true;
     },
     [commit, scopeKey],
+  );
+
+  const openDraft = useCallback(
+    async (view: DockView, resume = false, relevant: () => boolean = () => true) => {
+      const captured = current.current;
+      const previous = captured.state.draft;
+      let keepDraft = resume;
+      if (previous && !resume && guard.current) {
+        for (const resource of previous.layout.views) {
+          // Ask before discarding the only copy of a private editor.
+          if (resource.kind !== "preview") continue;
+          // eslint-disable-next-line no-await-in-loop
+          if (!(await guard.current(resource))) {
+            keepDraft = true;
+            break;
+          }
+        }
+      }
+      if (
+        !relevant() ||
+        captured.generation !== current.current.generation ||
+        previous?.viewId !== current.current.state.draft?.viewId
+      )
+        return;
+      commit((state) => ({
+        ...state,
+        draft:
+          keepDraft && state.draft
+            ? { ...state.draft, active: true }
+            : { viewId: view.id, layout: createDockLayout([view]), active: true, expanded: false },
+      }));
+    },
+    [commit],
   );
 
   const navigateConversation = useCallback(
@@ -347,7 +424,10 @@ export function useDockLayout({
       if (!alive.current || captured.key !== scopeKey || captured.suppliedStorage !== storage)
         return false;
       // Navigation retains every saved resource; only close and replacement need a guard.
-      commit((state) => navigateDockConversation(state, id));
+      commit((state) => {
+        const next = navigateDockConversation(state, id);
+        return state.draft?.active ? { ...next, draft: { ...state.draft, active: false } } : next;
+      });
       return true;
     },
     [commit, scopeKey, storage],
@@ -355,10 +435,19 @@ export function useDockLayout({
 
   /** Accepted startup replaces its draft in place, including a now-hidden owner. */
   const promoteConversationDraft = useCallback(
-    (viewId: string, id: string, title = "Conversation"): boolean => {
+    (
+      viewId: string,
+      id: string,
+      title = "Conversation",
+      submitted?: DockState["draft"],
+    ): boolean => {
       const captured = current.current;
       if (!alive.current || captured.key !== scopeKey || !id) return false;
-      const draft = retainedDockViews(captured.state).find((view) => view.id === viewId);
+      const latest = captured.state.draft;
+      const detached = submitted?.viewId === viewId && latest?.viewId !== viewId;
+      const draft = (detached ? submitted.layout.views : allViews(captured.state)).find(
+        (view) => view.id === viewId,
+      );
       if (draft?.kind !== "conversation" || typeof draft.resource.draftId !== "string")
         return false;
       const view: DockView = {
@@ -381,6 +470,24 @@ export function useDockLayout({
           })),
         };
       };
+      const landing = detached ? submitted : latest;
+      if (landing?.layout.views.some((item) => item.id === viewId)) {
+        const layout = promote(landing.layout);
+        if (viewId !== landing.viewId) {
+          commit((state) => ({ ...state, draft: { ...landing, layout } }));
+          return true;
+        }
+        if (captured.state.chats.some((chat) => chat.conversationId === id)) return false;
+        const activate = !detached && landing.active;
+        commit((state) => ({
+          ...state,
+          draft: detached ? state.draft : undefined,
+          activeConversationId: activate ? id : state.activeConversationId,
+          focusedViewId: activate ? null : state.focusedViewId,
+          chats: [...state.chats, { conversationId: id, layout }],
+        }));
+        return true;
+      }
       commit((state) => ({
         ...state,
         focusedViewId: state.focusedViewId === viewId ? view.id : state.focusedViewId,
@@ -409,7 +516,12 @@ export function useDockLayout({
     [commit],
   );
   const keepView = useCallback(
-    (id: string) => commit((state) => keepDockViewInLayouts(state, id)),
+    (id: string) =>
+      commit((state) =>
+        state.draft?.active
+          ? { ...state, draft: { ...state.draft, layout: keepDockView(state.draft.layout, id) } }
+          : keepDockViewInLayouts(state, id),
+      ),
     [commit],
   );
   const unpinView = useCallback(
@@ -419,16 +531,22 @@ export function useDockLayout({
   // The commit ref can lead a pending React update; render its state snapshot.
   const state = session.state;
   const layout = layoutFor(state);
-  const retainedViews = useMemo(() => retainedDockViews(state), [state]);
+  const retainedViews = useMemo(() => allViews(state), [state]);
+  const draft = state.draft?.active ? state.draft : undefined;
   return {
     scopeKey,
     layout,
     retainedViews,
     // Saved layouts own resource/reader metadata, not all loaded blocks.
     savedConversationIds: state.chats.map((chat) => chat.conversationId),
-    pinnedViewIds: state.pins.views.map((view) => view.id),
-    activeConversationId: state.activeConversationId,
-    hasChatLayout: state.chats.some((chat) => chat.conversationId === state.activeConversationId),
+    pinnedViewIds: draft ? [] : state.pins.views.map((view) => view.id),
+    activeConversationId: draft ? null : state.activeConversationId,
+    layoutOwner: layoutOwner(state),
+    landingViewId: state.draft?.viewId,
+    draft,
+    openDraft,
+    hasChatLayout:
+      !draft && state.chats.some((chat) => chat.conversationId === state.activeConversationId),
     error: session.error,
     setLayout,
     applyPreset,

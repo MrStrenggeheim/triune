@@ -33,7 +33,16 @@ import { useIsEmbedded } from "@/lib/embedded";
 import { legacyWorkspaceViews } from "./legacyLayout";
 import { dockStorageKey } from "./dockPersistence";
 import { readSessionWorkspaceState } from "@/lib/sessionWorkspaceState";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Undo2Icon,
@@ -92,7 +101,11 @@ import { ApiError, apiErrorFromResponse, interrupt } from "@/lib/sessionsApi";
 import { Sidebar, isMobileViewport } from "@/shell/Sidebar";
 import { useSettingsRoute } from "@/shell/settingsNav";
 import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
-import { NewChatLandingScreen } from "@/shell/NewChatDialog";
+import {
+  LandingDockContext,
+  NewChatLandingScreen,
+  type EmbeddedNewChat,
+} from "@/shell/NewChatDialog";
 import { ContextSearchProvider } from "@/shell/ContextSearchContext";
 import { CommandPalette } from "@/shell/CommandPalette";
 import { searchActions, type ActionCommand } from "@/shell/contextSearch/actions";
@@ -144,7 +157,7 @@ import {
   type DockPlacement,
   type DockLayout,
 } from "./dockLayout";
-import { OpenLocationDialog } from "./OpenLocationDialog";
+import { OpenLocationDialog, openHostWorkspace } from "./OpenLocationDialog";
 import { WorkbenchLinkDestination } from "./WorkbenchLinkDestination";
 import "./workbenchShell.css";
 import "./workbenchSurfaces.css";
@@ -326,6 +339,30 @@ function activitySource(
       : undefined;
 }
 
+function LandingOutlet({
+  pane,
+  workspace,
+}: NonNullable<React.ContextType<typeof LandingDockContext>>) {
+  const value = useMemo(() => ({ pane, workspace }), [pane, workspace]);
+  return (
+    <LandingDockContext.Provider value={value}>
+      <div className="workbench-routed-page flex h-full min-h-0 flex-col overflow-auto">
+        <Outlet />
+      </div>
+    </LandingDockContext.Provider>
+  );
+}
+
+function draftView(projectName?: string): DockView {
+  const id = randomUUID();
+  return {
+    id: `draft:${id}`,
+    kind: "conversation",
+    title: "New chat",
+    resource: { draftId: id, ...(projectName ? { projectName } : {}) },
+  };
+}
+
 export function WorkbenchShell({
   active = true,
   settingsReturnLocation = null,
@@ -390,6 +427,14 @@ function WorkbenchShellBody({
   settingsReturnLocation: ReturnType<typeof useLocation> | null;
 }) {
   const queryClient = useQueryClient();
+  const home = useRebasePath()("/");
+  const workbenchRoute = new URLSearchParams(linkSearch).get("view") === "workbench";
+  const landingRoute =
+    active &&
+    !inSettings &&
+    !workbenchRoute &&
+    location.pathname.replace(/\/$/, "") === home.replace(/\/$/, "");
+  const landingWorkspace = useRef<{ hostId: string; root: string } | null>(null);
   const serverInfo = useServerInfo();
   const canvasEnabled = isFeatureEnabled(serverInfo, "canvas");
   const dockContainer = useRef<HTMLDivElement>(null);
@@ -496,13 +541,13 @@ function WorkbenchShellBody({
     undoViews: closedViews,
   });
   const lastClosed = closedEntries.findLast(
-    (entry) => entry.scope === dock.scopeKey && entry.owner === dock.activeConversationId,
+    (entry) => entry.scope === dock.scopeKey && entry.owner === dock.layoutOwner,
   );
   useEffect(() => {
     // Pane IDs can be reused after a split collapses. Forget a vanished destination.
     const vanished = (entry: (typeof closedEntries)[number]) =>
       entry.scope === dock.scopeKey &&
-      entry.owner === dock.activeConversationId &&
+      entry.owner === dock.layoutOwner &&
       !!entry.paneId &&
       !dock.layout.panes.some((pane) => pane.id === entry.paneId);
     if (closedEntries.some(vanished))
@@ -511,7 +556,7 @@ function WorkbenchShellBody({
           vanished(entry) ? { ...entry, paneId: undefined, index: undefined } : entry,
         ),
       );
-  }, [closedEntries, dock.scopeKey, dock.activeConversationId, dock.layout.panes]);
+  }, [closedEntries, dock.scopeKey, dock.layoutOwner, dock.layout.panes]);
   const dockRef = useRef(dock);
   dockRef.current = dock;
   const openedFileLink = useRef<{ href: string; key: string } | null>(null);
@@ -522,7 +567,10 @@ function WorkbenchShellBody({
       const { pathname, search, hash, state } = settingsReturnLocation;
       const returnHref = pathname + search + hash;
       if (openedFileLink.current?.href === returnHref) fileLinkSettingsReturn.current = returnHref;
-      navigate({ pathname, search, hash }, { replace: true, state });
+      navigate(
+        { pathname, search, hash },
+        { replace: true, state: { ...state, resumeLanding: settingsReturnLocation.key } },
+      );
     } else {
       navigate(dockRef.current.layout.views.length ? "/?view=workbench" : "/", { replace: true });
     }
@@ -533,12 +581,12 @@ function WorkbenchShellBody({
     closeSettings();
   });
   const attachmentOpenGeneration = useRef(0);
-  const attachmentOpenScope = useRef({ key: dock.scopeKey, owner: dock.activeConversationId });
+  const attachmentOpenScope = useRef({ key: dock.scopeKey, owner: dock.layoutOwner });
   if (
     attachmentOpenScope.current.key !== dock.scopeKey ||
-    attachmentOpenScope.current.owner !== dock.activeConversationId
+    attachmentOpenScope.current.owner !== dock.layoutOwner
   ) {
-    attachmentOpenScope.current = { key: dock.scopeKey, owner: dock.activeConversationId };
+    attachmentOpenScope.current = { key: dock.scopeKey, owner: dock.layoutOwner };
     attachmentOpenGeneration.current++;
   }
 
@@ -642,7 +690,7 @@ function WorkbenchShellBody({
     !inSettings &&
     (canvasRoute
       ? canvasEnabled
-      : !!conversationId || new URLSearchParams(linkSearch).get("view") === "workbench");
+      : !!conversationId || workbenchRoute || (landingRoute && !!dock.draft));
   const showDockRef = useRef(showDock);
   showDockRef.current = showDock;
   const activeRef = useRef(active);
@@ -791,9 +839,26 @@ function WorkbenchShellBody({
     },
     [beginComposerFocus, acceptComposerFocus],
   );
+  const resumeCancelledDraft = useRef(false);
   const acceptConversation = useCallback(
-    (id: string) => dockRef.current.navigateConversation(id),
-    [],
+    (id: string) => {
+      const current = dockRef.current;
+      const editors = current.draft?.layout.views.filter((view) => guards.current.has(view.id));
+      if (!editors?.length) return current.navigateConversation(id);
+      return (async () => {
+        for (const editor of editors) {
+          // eslint-disable-next-line no-await-in-loop
+          const allowed = await closeGuard(editor);
+          if (current.layoutOwner !== dockRef.current.layoutOwner) return false;
+          if (!allowed) {
+            resumeCancelledDraft.current = true;
+            return false;
+          }
+        }
+        return current.navigateConversation(id);
+      })();
+    },
+    [closeGuard],
   );
   const hasLinkedMessage = new URLSearchParams(linkSearch).has(MESSAGE_QUERY_PARAM);
   const onConversationAccepted = useCallback(
@@ -825,6 +890,27 @@ function WorkbenchShellBody({
     navigate,
     onError: onRouteError,
   });
+  const landingEntry = useRef<string | null>(null);
+  const previousLanding = useRef<typeof location | null>(null);
+  const { openDraft } = dock;
+  useLayoutEffect(() => {
+    if (!landingRoute) {
+      landingEntry.current = null;
+      return;
+    }
+    if (startupPending || landingEntry.current === location.key) return;
+    const previous = previousLanding.current;
+    const resume =
+      resumeCancelledDraft.current ||
+      previous?.key === location.key ||
+      (location.state?.resumeLanding === previous?.key && !!previous);
+    resumeCancelledDraft.current = false;
+    previousLanding.current = location;
+    landingEntry.current = location.key;
+    void openDraft(draftView(), resume, () => landingEntry.current === location.key).catch(
+      onRouteError,
+    );
+  }, [landingRoute, startupPending, location, openDraft, onRouteError]);
   const acceptedHref = useAcceptedConversationRoute({
     // Keep the accepted route so returning from Settings doesn't reselect its chat tab.
     active: active && !inSettings,
@@ -839,10 +925,10 @@ function WorkbenchShellBody({
     onRejected: cancelComposerFocus,
   });
   useEffect(() => {
-    if (!active || !focusedChatId) return;
+    if (!showDock || !focusedChatId) return;
     setLastConversation(focusedChatId);
     void useChatStore.getState().switchTo(focusedChatId);
-  }, [active, focusedChatId]);
+  }, [showDock, focusedChatId]);
   const ensureVisible = useCallback(() => {
     if (!activeRef.current) return;
     if (!showDockRef.current) navigate("/?view=workbench");
@@ -915,19 +1001,13 @@ function WorkbenchShellBody({
   useEffect(() => {
     setOpenMenuPaneId(null);
     setEmptyViewMenuOpen(false);
-  }, [dock.scopeKey, dock.activeConversationId, active]);
+    setLocationRequest(null);
+    setHeaderSource(undefined);
+    setPaletteSource(undefined);
+  }, [dock.scopeKey, dock.layoutOwner, active]);
   const createPaneChat = useCallback(
     (placement: DockPlacement = {}, projectName?: string) => {
-      const id = randomUUID();
-      dockRef.current.addView(
-        {
-          id: `draft:${id}`,
-          kind: "conversation",
-          title: "New chat",
-          resource: { draftId: id, ...(projectName ? { projectName } : {}) },
-        },
-        placement,
-      );
+      dockRef.current.addView(draftView(projectName), placement);
       ensureVisible();
     },
     [ensureVisible],
@@ -1033,7 +1113,7 @@ function WorkbenchShellBody({
         eligible && options?.previewTab && !overridePane && options?.beside === undefined;
       const generation = eligible ? ++fileOpenGeneration.current : undefined;
       const capturedScope = dockRef.current.scopeKey;
-      const capturedOwner = dockRef.current.activeConversationId;
+      const capturedOwner = dockRef.current.layoutOwner;
       const mode = options?.fileOpening ?? (options?.beside === true ? "split" : readFileOpening());
       const layout = dockRef.current.layout;
       const origin = previewPlacement(
@@ -1054,7 +1134,7 @@ function WorkbenchShellBody({
           mounted.current &&
           activeRef.current &&
           current.scopeKey === capturedScope &&
-          current.activeConversationId === capturedOwner &&
+          current.layoutOwner === capturedOwner &&
           (!temporary || fileOpenGeneration.current === generation) &&
           (!targetPane || current.layout.panes.some((pane) => pane.id === targetPane)) &&
           (!captured.sourceViewId ||
@@ -1283,6 +1363,16 @@ function WorkbenchShellBody({
           return;
         }
         let workspace = selected ?? captured.workspace;
+        const draftTarget = landingWorkspace.current;
+        if (
+          needsFiles &&
+          !workspace &&
+          !captured.conversationId &&
+          draftTarget &&
+          dockRef.current.draft
+        ) {
+          workspace = await openHostWorkspace(draftTarget.hostId, draftTarget.root);
+        }
         if (needsFiles && !workspace && captured.conversationId) {
           try {
             workspace = await resolveChatWorkspace(captured.conversationId);
@@ -1413,8 +1503,7 @@ function WorkbenchShellBody({
     createWorkbenchResourceShortcuts({
       getLayout: () => dockRef.current.layout,
       getPinnedIds: () => dockRef.current.pinnedViewIds,
-      getOwner: () =>
-        JSON.stringify([dockRef.current.scopeKey, dockRef.current.activeConversationId]),
+      getOwner: () => JSON.stringify([dockRef.current.scopeKey, dockRef.current.layoutOwner]),
       openView: (request, options) =>
         shortcutCallbacks.current.openView(request, { originPaneId: options?.paneId }),
       focusView: (id) => {
@@ -1561,7 +1650,7 @@ function WorkbenchShellBody({
     const position = {
       paneId: pane?.id,
       index: pane?.viewIds.indexOf(id),
-      owner: current.activeConversationId,
+      owner: current.layoutOwner,
       scope: current.scopeKey,
     };
     const historyId = view?.resource.conversationId;
@@ -1632,7 +1721,7 @@ function WorkbenchShellBody({
               const current = dockRef.current;
               const originalPane =
                 entry.scope === current.scopeKey &&
-                entry.owner === current.activeConversationId &&
+                entry.owner === current.layoutOwner &&
                 current.layout.panes.some((pane) => pane.id === entry.paneId);
               current.addView(
                 { ...entry.view, temporary: undefined },
@@ -1729,7 +1818,7 @@ function WorkbenchShellBody({
         if (
           !accepted ||
           latest.scopeKey !== current.scopeKey ||
-          latest.activeConversationId !== current.activeConversationId ||
+          latest.layoutOwner !== current.layoutOwner ||
           !dockPaneForView(latest.layout, existing.id)
         )
           return;
@@ -1770,28 +1859,43 @@ function WorkbenchShellBody({
             {resource.unavailableReason} The linked location has been retained.
           </p>
         );
-      else if (view.kind === "conversation" && typeof resource.draftId === "string")
-        content = (
-          <NewChatLandingScreen
-            embedded={{
-              draftId: resource.draftId,
-              projectName:
-                typeof resource.projectName === "string" ? resource.projectName : undefined,
-              active: showDock && visibility.focused,
-              isCurrent: () => {
-                const latest = dockRef.current;
-                const pane = latest.layout.panes.find(
-                  (item) => item.id === latest.layout.focusedPaneId,
-                );
-                return activeRef.current && showDockRef.current && pane?.selectedViewId === view.id;
-              },
-              onCreated: (id) => {
-                dockRef.current.promoteConversationDraft(view.id, id, titlesRef.current.get(id));
-              },
-            }}
-          />
-        );
-      else if (
+      else if (view.kind === "conversation" && typeof resource.draftId === "string") {
+        const paneChat: EmbeddedNewChat = {
+          draftId: resource.draftId,
+          projectName: typeof resource.projectName === "string" ? resource.projectName : undefined,
+          active: showDock && visibility.focused,
+          isCurrent: () => {
+            const latest = dockRef.current;
+            const pane = latest.layout.panes.find(
+              (item) => item.id === latest.layout.focusedPaneId,
+            );
+            return activeRef.current && showDockRef.current && pane?.selectedViewId === view.id;
+          },
+          onCreated: (id) => {
+            const latest = dockRef.current;
+            const current = latest.draft?.viewId === view.id;
+            const promoted = latest.promoteConversationDraft(
+              view.id,
+              id,
+              titlesRef.current.get(id),
+              dock.draft,
+            );
+            if (promoted && current && landingEntry.current && showDockRef.current)
+              navigate(`/c/${encodeURIComponent(id)}`, { replace: true });
+          },
+        };
+        content =
+          view.id === dock.landingViewId ? (
+            landingRoute && dock.draft ? (
+              <LandingOutlet
+                pane={dock.draft.expanded ? paneChat : undefined}
+                workspace={landingWorkspace}
+              />
+            ) : null
+          ) : (
+            <NewChatLandingScreen embedded={paneChat} />
+          );
+      } else if (
         view.kind === "preview" &&
         resource.attachment &&
         typeof resource.attachment === "object" &&
@@ -2203,6 +2307,10 @@ function WorkbenchShellBody({
     },
     [
       explorerSearch,
+      landingRoute,
+      dock.draft,
+      dock.landingViewId,
+      navigate,
       syncSnapshotTitle,
       showDock,
       debug,
@@ -2244,7 +2352,7 @@ function WorkbenchShellBody({
           layout.panes.find((pane) => pane.id === layout.focusedPaneId)?.selectedViewId;
         if (!sourceViewId) return;
         const capturedScopeKey = dockRef.current.scopeKey;
-        const layoutOwner = dockRef.current.activeConversationId;
+        const layoutOwner = dockRef.current.layoutOwner;
         try {
           const response = await authenticatedFetch(
             `/v1/sessions/${encodeURIComponent(request.sessionId)}/attachments/references/${encodeURIComponent(request.itemId)}/location?${new URLSearchParams({ path: request.reference })}`,
@@ -2258,8 +2366,7 @@ function WorkbenchShellBody({
           )
             throw new Error("The original file location is unavailable");
           const current = dockRef.current;
-          if (current.scopeKey !== capturedScopeKey || current.activeConversationId !== layoutOwner)
-            return;
+          if (current.scopeKey !== capturedScopeKey || current.layoutOwner !== layoutOwner) return;
           await openExplorerForFile(sourceViewId, target.path, target.workspace, request.sessionId);
         } catch (error) {
           toast.error("Could not reveal file", {
@@ -2278,13 +2385,13 @@ function WorkbenchShellBody({
         options?: { placement: AttachmentPreviewPlacement },
       ) => {
         const capturedScope = dockRef.current.scopeKey;
-        const capturedOwner = dockRef.current.activeConversationId;
+        const capturedOwner = dockRef.current.layoutOwner;
         const openingGeneration = ++attachmentOpenGeneration.current;
         const stillCurrent = () =>
           mounted.current &&
           attachmentOpenGeneration.current === openingGeneration &&
           dockRef.current.scopeKey === capturedScope &&
-          dockRef.current.activeConversationId === capturedOwner;
+          dockRef.current.layoutOwner === capturedOwner;
         let live: { workspace: WorkbenchWorkspace; path: string } | undefined;
         try {
           if (
@@ -2322,8 +2429,7 @@ function WorkbenchShellBody({
         }
         if (!stillCurrent()) return;
         const current = dockRef.current;
-        if (current.scopeKey !== capturedScope || current.activeConversationId !== capturedOwner)
-          return;
+        if (current.scopeKey !== capturedScope || current.layoutOwner !== capturedOwner) return;
         const origin = request.sourceViewId
           ? current.layout.views.find((view) => view.id === request.sourceViewId)
           : current.layout.views.find(
@@ -2485,6 +2591,7 @@ function WorkbenchShellBody({
                       inert={!showDock}
                     >
                       <DockWorkspace
+                        fullScreenDraft={!!dock.draft && !dock.draft.expanded && !openMenuPaneId}
                         observeConversations
                         active={showDock}
                         openActions={newViewActions}
@@ -2499,7 +2606,7 @@ function WorkbenchShellBody({
                           }
                         }}
                         scopeKey={dock.scopeKey}
-                        layoutKey={dock.activeConversationId ?? "shared"}
+                        layoutKey={dock.layoutOwner ?? "shared"}
                         canSuspendView={canSuspendView}
                         layout={dock.layout}
                         retainedViews={dock.retainedViews}
@@ -2512,8 +2619,8 @@ function WorkbenchShellBody({
                         onOpenConversationAt={(id, placement, title) =>
                           openConversationAt(id, { ...placement, moveExisting: true }, title)
                         }
-                        onPinView={(id) => dock.pinView(id)}
-                        onUnpinView={(id) => dock.unpinView(id)}
+                        onPinView={dock.draft ? undefined : (id) => dock.pinView(id)}
+                        onUnpinView={dock.draft ? undefined : (id) => dock.unpinView(id)}
                       />
                       {dock.layout.tree === null && (
                         <EmptyDockPane
@@ -2528,7 +2635,7 @@ function WorkbenchShellBody({
                     </div>
                     {active && !showDock && (
                       <div className="workbench-routed-page flex min-h-0 flex-1 flex-col overflow-auto">
-                        {startupPending ? (
+                        {startupPending || landingRoute ? (
                           <div role="status" className="p-4 text-sm">
                             Restoring session…
                           </div>

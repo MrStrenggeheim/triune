@@ -100,6 +100,8 @@ export interface DockWorkspaceProps {
   observeConversations?: boolean;
   /** Hidden workbenches retain resources while suspending their presentation work. */
   active?: boolean;
+  /** A standalone landing composer has no tab strip until another view opens. */
+  fullScreenDraft?: boolean;
   openActions?: WorkbenchOpenAction[];
   onOpenAction?: (paneId: string, action: WorkbenchOpenAction) => void;
   openMenuPaneId?: string | null;
@@ -572,6 +574,7 @@ function DockSurface(props: DockWorkspaceProps) {
         )}
         <div ref={canvasRef} className="dock-canvas">
           {geometry.panes.map((rect) => {
+            if (props.fullScreenDraft) return null;
             const pane = layout.panes.find((item) => item.id === rect.key)!;
             const focused = pane.id === layout.focusedPaneId;
             if (compact && !focused) return null;
@@ -634,7 +637,7 @@ function DockSurface(props: DockWorkspaceProps) {
                   paneId={pane?.id}
                   visible={visible}
                   focused={visible && focused}
-                  style={rectStyle(compact ? fullRect : rect, true)}
+                  style={rectStyle(compact ? fullRect : rect, !props.fullScreenDraft)}
                   bottomEdge={compact || Math.abs(rect.top + rect.height - 100) < 0.001}
                   rightEdge={compact || Math.abs(rect.left + rect.width - 100) < 0.001}
                   onFocus={() => {
