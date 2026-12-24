@@ -223,7 +223,7 @@ The unified Select sessions control stays on Projects in the default grouping.
 With the flag off, the session filter offers Display only.
 Hovering a row opens its tooltip; repo and PR details load from the session's GitHub information only once the tooltip opens.
 
-**Canvas:** choose **Canvas** in the sidebar or the workbench’s view actions to open or focus its tab.
+**Canvas:** choose **Canvas** from **Add view to pane** or the application bar’s **Open view** menu to open or focus its tab.
 Select Main or a project in the board and open a card to view its chat through the normal workbench.
 Use the regular tab and split controls to keep Canvas beside a chat on desktop or switch tabs on a phone.
 The plus button opens a new chat for the selected board.
@@ -691,8 +691,10 @@ plain `uv run pytest`, which starts a private server for the test.
   Chrome profile, so it is manual: sign into a site in Chrome, open that site in
   the pane, click the cookie button, confirm the native prompt, and check the
   page is signed in while an unrelated site in the same session is not.
-- **`canvas-workspace`:** use the [Canvas tab scenario](../.holz/records/render-canvas-workbench-tab.json) to check sidebar entry, card navigation, legacy links and the feature gate.
-  Reopen Canvas from the workbench view actions and verify the existing tab is focused.
+- **`canvas-workspace`:** use the [Canvas tab scenario](../.holz/records/render-canvas-workbench-tab.json) to check card navigation, legacy links and the feature gate.
+  On desktop and phone, open the sidebar and verify its top menu omits Canvas.
+  Close the phone sidebar, then choose **Add view to pane → Canvas** on both devices.
+  Reopen Canvas from **Open view** and verify the existing tab is focused.
   Select a board, open a card, and use normal tabs or a split to return to the board.
   Check that navigation stays in its current state, the board fits at phone width, and old Canvas links enter the workbench.
   Drag a card without opening its session, and use the plus button to start a draft for the selected board.

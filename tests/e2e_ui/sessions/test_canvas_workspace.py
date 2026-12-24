@@ -81,7 +81,7 @@ def test_canvas_uses_the_macos_workbench_header(
         close.click()
     expect(expand).to_be_visible()
     expand.click()
-    expect(page.get_by_test_id("canvas-nav")).to_be_visible()
+    expect(page.get_by_test_id("sidebar-primary-nav")).to_be_visible()
     if width < 768:
         page.get_by_test_id("sidebar-scrim").click(position={"x": width - 28, "y": 100})
     else:
@@ -141,9 +141,9 @@ def test_canvas_keeps_board_drafts_and_sidebar_while_switching_sessions(
     nav_open = page.get_by_role("button", name="Open navigation", exact=True)
     if nav_open.is_visible():
         nav_open.click()
-    expect(page.get_by_test_id("canvas-nav")).to_be_visible()
+    expect(page.get_by_test_id("sidebar-primary-nav")).to_be_visible()
     second_card.click()
-    expect(page.get_by_test_id("canvas-nav")).to_be_visible()
+    expect(page.get_by_test_id("sidebar-primary-nav")).to_be_visible()
     expect(second_card).to_have_attribute("aria-pressed", "true")
     expect(first_card).to_have_attribute("aria-pressed", "false")
     expect(second_chat.get_by_label("Message the agent", exact=True)).to_have_value("")
@@ -262,7 +262,7 @@ def test_canvas_deep_link_and_mobile_return_keep_the_project(
     for key in ("x", "y", "width", "height"):
         assert board_bounds[key] == pytest.approx(ordinary_bounds[key], abs=1)
     menu.click()
-    expect(page.get_by_test_id("canvas-nav")).to_be_visible()
+    expect(page.get_by_test_id("sidebar-primary-nav")).to_be_visible()
     page.get_by_test_id("sidebar-scrim").click(position={"x": width - 28, "y": 100})
     expect(menu).to_be_visible()
 
@@ -275,7 +275,10 @@ def test_canvas_deep_link_and_mobile_return_keep_the_project(
     for key in ("x", "y", "width", "height"):
         assert conversation_bounds[key] == pytest.approx(ordinary_bounds[key], abs=1)
     menu.click()
-    page.get_by_test_id("canvas-nav").click()
+    expect(page.get_by_test_id("sidebar-primary-nav")).to_be_visible()
+    page.get_by_test_id("sidebar-scrim").click(position={"x": width - 28, "y": 100})
+    page.get_by_role("button", name="Add view to pane", exact=True).click()
+    page.get_by_role("menuitem", name="Canvas", exact=True).click()
     expect(first_card).to_be_visible()
     expect(menu).to_be_visible()
     first_card.click()

@@ -36,7 +36,10 @@ def test_canvas_uses_standard_sidebar_navigation(
     assert ordinary_bounds is not None
 
     toggle.click()
-    primary.get_by_role("link", name="Canvas", exact=True).click()
+    expect(primary).to_be_visible()
+    expect(primary.get_by_text("Canvas", exact=True)).to_have_count(0)
+    page.get_by_role("button", name="Add view to pane", exact=True).click()
+    page.get_by_role("menuitem", name="Canvas", exact=True).click()
     page.get_by_role("button", name="Close navigation", exact=True).click()
     project = page.get_by_role("tab", name=re.compile("Canvas review"))
     project.click()
@@ -70,7 +73,9 @@ def test_canvas_uses_standard_sidebar_navigation(
     expect(board).to_be_visible()
     expect(toggle).to_have_count(1)
     toggle.click()
-    primary.get_by_role("link", name="Canvas", exact=True).click()
+    expect(primary).to_be_visible()
+    page.get_by_role("button", name="Open view", exact=True).click()
+    page.get_by_role("menuitem", name="Canvas", exact=True).click()
     expect(project).to_have_attribute("aria-selected", "true")
     page.reload()
     expect(project).to_have_attribute("aria-selected", "true")

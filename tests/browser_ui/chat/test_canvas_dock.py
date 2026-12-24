@@ -7,6 +7,7 @@ from tests.browser_ui.chat.session_contract import list_payload
 from tests.browser_ui.chat.test_unified_workspace import (
     WorkspaceJourney,
     _capture,
+    _open,
     _view,
 )
 from tests.browser_ui.chat.test_unified_workspace import (
@@ -57,7 +58,7 @@ def canvas_journey(
     ],
     ids=["desktop", "phone"],
 )
-def test_canvas_uses_the_workbench_from_the_sidebar(
+def test_canvas_opens_from_add_view(
     page: Page,
     canvas_journey: WorkspaceJourney,
     output_path: str,
@@ -73,7 +74,13 @@ def test_canvas_uses_the_workbench_from_the_sidebar(
     expect(app_header).to_have_count(1)
     if viewport == "phone":
         app_header.get_by_role("button", name="Open navigation", exact=True).click()
-    page.get_by_test_id("canvas-nav").click()
+    primary = page.get_by_test_id("sidebar-primary-nav")
+    expect(primary).to_be_visible()
+    expect(primary.get_by_text("Canvas", exact=True)).to_have_count(0)
+    if viewport == "phone":
+        page.get_by_test_id("sidebar-scrim").click(position={"x": width - 28, "y": 100})
+    page.get_by_role("button", name="Add view to pane", exact=True).click()
+    page.get_by_role("menuitem", name="Canvas", exact=True).click()
 
     dock = page.locator(".dock-workspace")
     canvas_tab = dock.get_by_role("tab", name="Canvas", exact=True)
@@ -93,7 +100,8 @@ def test_canvas_uses_the_workbench_from_the_sidebar(
         expect(board).not_to_be_visible()
         expect(dock.get_by_role("separator", name="Resize panes")).to_have_count(0)
 
-    canvas_tab.click()
+    _open(page, "Canvas")
+    expect(canvas_tab).to_have_attribute("aria-selected", "true")
     expect(board.get_by_role("tab", name=PROJECT_NAME, exact=True)).to_have_attribute(
         "aria-selected", "true"
     )
@@ -130,7 +138,10 @@ def test_canvas_routes_are_unavailable_when_disabled(
     first, _ = workspace_journey.chats
     page.goto(first.url)
     expect(_view(page, "Chat A")).to_be_visible()
-    expect(page.get_by_test_id("canvas-nav")).to_have_count(0)
+    page.get_by_role("button", name="Add view to pane", exact=True).click()
+    menu = page.get_by_role("menu", name="Add view to pane", exact=True)
+    expect(menu).to_be_visible()
+    expect(menu.get_by_role("menuitem", name="Canvas", exact=True)).to_have_count(0)
     for path in ("/canvas", f"/canvas/c/{first.session_id}?canvas={PROJECT_ID}"):
         page.goto(f"{browser_contract.base_url}{path}")
         expect(page.get_by_role("heading", name="Page not found")).to_be_visible()

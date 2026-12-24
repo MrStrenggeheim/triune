@@ -148,7 +148,7 @@ Expect visible focused controls and logical menu focus return without losing sel
 - Unknown delivery or process state is not successful consumption or a confirmed exit.
 - Legacy branches with missing provenance stay unknown; unsupported native recovery fails visibly without deleting readable history.
 - Browser contracts and scripted providers do not prove live-provider behavior or physical mobile-wrapper support.
-- [Canvas](../.holz/records/canvas-workbench-tab.json) opens in a reusable workbench tab with the standard sidebar and split controls.
+- [Canvas](../.holz/records/canvas-workbench-tab.json) opens from **Add view to pane** or **Open view** in a reusable workbench tab with the standard sidebar and split controls.
 
 ### Approved iteration acceptance
 

@@ -76,7 +76,7 @@ def test_canvas_page_is_absent_while_the_feature_is_off(page: Page, live_server:
     page.goto(f"{live_server}/canvas")
 
     expect(page.get_by_role("heading", name="Page not found")).to_be_visible(timeout=30_000)
-    expect(page.get_by_test_id("canvas-nav")).to_have_count(0)
+    expect(page.get_by_role("tab", name="Canvas", exact=True)).to_have_count(0)
 
     page.goto(f"{live_server}/canvas/c/any-session")
     expect(page.get_by_role("heading", name="Page not found")).to_be_visible()
@@ -122,7 +122,10 @@ def test_canvas_page_groups_sessions_by_project_and_opens_them(
     if width < 768:
         page.get_by_role("button", name="Open navigation", exact=True).click()
     expect(page.get_by_text("Main session 0", exact=True).first).to_be_visible()
-    page.get_by_test_id("canvas-nav").click()
+    if width < 768:
+        page.get_by_test_id("sidebar-scrim").click(position={"x": width - 28, "y": 100})
+    page.get_by_role("button", name="Open view", exact=True).click()
+    page.get_by_role("menuitem", name="Canvas", exact=True).click()
 
     expect(page).to_have_url(f"{live_server}/?view=workbench")
     expect(page.get_by_role("tab", name="Canvas", exact=True)).to_be_visible()
@@ -148,12 +151,15 @@ def test_canvas_page_groups_sessions_by_project_and_opens_them(
     expect(page.get_by_text("1 session", exact=True)).to_be_visible()
     expect(cards).to_have_count(1)
 
-    # Leaving and coming back through the sidebar reopens the last selected canvas.
+    # Opening Canvas again from the application bar restores the selected project.
     page.goto(live_server)
     if width < 768:
         page.get_by_role("button", name="Open navigation", exact=True).click()
     expect(page.get_by_text("Main session 0", exact=True).first).to_be_visible()
-    page.get_by_test_id("canvas-nav").click()
+    if width < 768:
+        page.get_by_test_id("sidebar-scrim").click(position={"x": width - 28, "y": 100})
+    page.get_by_role("button", name="Open view", exact=True).click()
+    page.get_by_role("menuitem", name="Canvas", exact=True).click()
     expect(page).to_have_url(f"{live_server}/?view=workbench")
     expect(page.get_by_role("tab", name="Release", exact=True)).to_have_attribute(
         "aria-selected", "true"

@@ -1065,40 +1065,17 @@ describe("Sidebar session list", () => {
     }
   });
 
-  // TRIUNE-FULL-AUDIT-2ef65390906267
-  it.skip("hides Canvas navigation while the release feature is off", () => {
-    mockConversations(THREE_TYPE_CONVERSATIONS);
-    renderSidebar(true, "/canvas");
-
-    expect(screen.queryByTestId("canvas-nav")).toBeNull();
-  });
-
-  it("renders and highlights the Canvas nav row without lighting New session", () => {
-    mockConversations(THREE_TYPE_CONVERSATIONS);
-    renderSidebar(true, "/canvas", undefined, {
-      ...FALLBACK_SERVER_INFO,
-      features: { canvas: true },
-    });
-
-    const canvas = screen.getByTestId("canvas-nav");
-    expect(canvas).toHaveAttribute("href", "/canvas");
-    expect(canvas).toHaveAttribute("aria-current", "page");
-    expect(canvas).toHaveClass("bg-[var(--sidebar-active)]");
-    expect(screen.getByTestId("new-chat-button")).not.toHaveClass("bg-[var(--sidebar-active)]");
-  });
-
-  // TRIUNE-FULL-AUDIT-34b280d0deb5fb
-  it.skip.each(["/canvas", "/canvas/c/conv_one"])(
-    "keeps the Canvas navigation destination on the selected project at %s",
+  it.each(["/canvas", "/canvas/c/conv_one?canvas=project"])(
+    "omits Canvas from sidebar navigation and keeps New chat inactive at %s",
     (pathname) => {
       mockConversations(THREE_TYPE_CONVERSATIONS);
-      renderSidebar(true, `${pathname}?canvas=project`, undefined, {
+      renderSidebar(true, pathname, undefined, {
         ...FALLBACK_SERVER_INFO,
         features: { canvas: true },
       });
 
-      expect(screen.getByTestId("canvas-nav")).toHaveAttribute("href", "/canvas?canvas=project");
-      expect(screen.getByTestId("canvas-nav")).toHaveAttribute("aria-current", "page");
+      expect(screen.queryByRole("link", { name: "Canvas" })).toBeNull();
+      expect(screen.getByTestId("new-chat-button")).not.toHaveClass("bg-[var(--sidebar-active)]");
     },
   );
 

@@ -144,14 +144,7 @@ import {
 import { useProjectOrder, useSaveProjectOrder } from "@/hooks/useProjectOrder";
 import { useIsMutating, useQueryClient } from "@tanstack/react-query";
 import { PIN_WRITE_MUTATION_KEY } from "@/lib/sessionListCache";
-import {
-  Link,
-  useLocation,
-  useNavigate,
-  useParams,
-  useRebasePath,
-  useSearchParams,
-} from "@/lib/routing";
+import { Link, useLocation, useNavigate, useParams, useRebasePath } from "@/lib/routing";
 import {
   SidebarActionGroup,
   SidebarHeaderActions,
@@ -289,7 +282,6 @@ import {
   type SidebarViewPreferences,
 } from "@/lib/sidebarViewPreferences";
 import { ExtensionPrimaryNavigation } from "@/extensions/ExtensionPrimaryNavigation";
-import { PrimaryNavLink } from "@/shell/PrimaryNavLink";
 import { useViewerId } from "@/hooks/useViewerId";
 import { useExtensions } from "@/extensions/ExtensionProvider";
 import { extensionPathParts, resolveExtensionPageFromPath } from "@/extensions/catalog";
@@ -355,8 +347,7 @@ import {
   SidebarListEntryControls,
   useSidebarMenuFocus,
 } from "./SidebarListEntry";
-import { MAIN_CANVAS_ID } from "@/canvas/canvasLayout";
-import { CANVAS_QUERY_PARAM, canvasLocation, isCanvasPathname } from "@/canvas/canvasNavigation";
+import { isCanvasPathname } from "@/canvas/canvasNavigation";
 import { reorderOffset } from "@/lib/reorderMotion";
 import { toast } from "@/lib/notifications";
 import {
@@ -583,7 +574,6 @@ interface SidebarProps {
 function useActiveNavItem(): {
   isNewChatPage: boolean;
   isInboxPage: boolean;
-  isCanvasPage: boolean;
   isTasksPage: boolean;
   activeExtensionPageId: string | null;
   newSessionProjectName: string | null;
@@ -621,7 +611,6 @@ function useActiveNavItem(): {
   return {
     isNewChatPage,
     isInboxPage,
-    isCanvasPage,
     isTasksPage,
     activeExtensionPageId,
     newSessionProjectName,
@@ -784,10 +773,6 @@ function SidebarImpl({
   const mobileViewport = useIsMobileViewport();
   const sidebarData = useSidebarData();
   const branding = useBranding();
-  const serverInfo = useServerInfo();
-  const canvasEnabled = isFeatureEnabled(serverInfo, "canvas");
-  const [searchParams] = useSearchParams();
-  const canvasDestination = canvasLocation(searchParams.get(CANVAS_QUERY_PARAM) ?? MAIN_CANVAS_ID);
   const [selectionMode, setSelectionMode] = useState(false);
   // Which rows the current selection targets: the flat "Sessions" list, or the
   // sessions nested inside project folders. Set when selection mode is entered
@@ -924,7 +909,6 @@ function SidebarImpl({
   const {
     isNewChatPage: isNewChatRoute,
     isInboxPage,
-    isCanvasPage,
     isTasksPage,
     activeExtensionPageId,
     newSessionProjectName,
@@ -1420,31 +1404,6 @@ function SidebarImpl({
                   )}
                 />
               </SidebarNavAction>
-            )}
-            {canvasEnabled && (
-              <PrimaryNavLink
-                to={canvasDestination.pathname + canvasDestination.search}
-                label="Canvas"
-                icon={LayoutDashboardIcon}
-                active={isCanvasPage || canvasFocused}
-                onClick={(event) => {
-                  if (
-                    !event.defaultPrevented &&
-                    event.button === 0 &&
-                    !event.metaKey &&
-                    !event.ctrlKey &&
-                    !event.shiftKey &&
-                    !event.altKey &&
-                    workbenchActions
-                  ) {
-                    event.preventDefault();
-                    workbenchActions.openView({ kind: "canvas" });
-                  }
-                  onNavClick(event);
-                }}
-                componentId="sidebar.canvas"
-                testId="canvas-nav"
-              />
             )}
             <ExtensionPrimaryNavigation
               activePageId={activeExtensionPageId}
