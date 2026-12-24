@@ -9,6 +9,7 @@ from collections.abc import Callable
 
 from tiktoken.registry import ENCODINGS
 
+from omnigent.entities.compaction import replaces_history
 from omnigent.util.json_types import JsonObject
 
 _DEFAULT_WINDOW = 128_000
@@ -60,7 +61,12 @@ def latest_snapshot(items: list[JsonObject]) -> tuple[int, list[JsonObject]]:
     for index in reversed(range(len(items))):
         item = items[index]
         snapshot = item.get("compacted_messages")
-        if item.get("type") == "compaction" and isinstance(snapshot, list) and snapshot:
+        if (
+            item.get("type") == "compaction"
+            and isinstance(snapshot, list)
+            and snapshot
+            and replaces_history(item)
+        ):
             if not all(isinstance(entry, dict) for entry in snapshot):
                 raise ValueError("Invalid compaction snapshot in conversation history.")
             return index, snapshot

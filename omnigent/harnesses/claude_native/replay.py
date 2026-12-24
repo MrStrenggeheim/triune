@@ -6,6 +6,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable
 
+from omnigent.entities.compaction import replaces_history
 from omnigent.harnesses.replay_budget import crossing_calls
 from omnigent.harnesses.resume_policy import ResumeUnavailable
 from omnigent.util.json_types import JsonObject
@@ -28,7 +29,7 @@ def select_history(
     ]
     raw = [(i, row) for i, row in active if row.get("type") != "compaction"]
     for index, marker in reversed(active):
-        if marker.get("type") != "compaction":
+        if marker.get("type") != "compaction" or not replaces_history(marker):
             continue
         snapshot = marker.get("compacted_messages")
         if not snapshot:

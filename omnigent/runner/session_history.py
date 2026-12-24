@@ -12,6 +12,7 @@ from typing import Any, Protocol, cast
 import httpx
 
 from omnigent.debug_logging import runner_primary_session_id
+from omnigent.entities.compaction import replaces_history
 from omnigent.inner.native_attachments import has_unresolved_file_id
 from omnigent.runner.app_support import (
     _resolve_forwarded_message_content,
@@ -174,7 +175,7 @@ def build_session_history(
     ) -> list[_JsonObject]:
         compaction_idx: int | None = None
         for i, item in enumerate(items):
-            if item.get("type") == "compaction":
+            if item.get("type") == "compaction" and replaces_history(item):
                 compaction_idx = i
 
         result: list[_JsonObject] = []
@@ -347,6 +348,8 @@ def build_session_history(
                 extra={"session_id": conv},
             )
 
+        if not replaces_history(compaction_event):
+            return
         if compacted_messages:
             _session_histories[conv] = compacted_messages
         else:

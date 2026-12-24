@@ -616,6 +616,9 @@ class CompactionData(BaseModel):
         Codex writes a UUID string to ``payload.window_id`` on its
         ``type == "compacted"`` rollout JSONL record; older Codex rollouts
         used integer counters there.
+    :param compaction_id: The harness's own id for this compaction, e.g. the
+        uuid of Claude's summary record. It proves that this chat was
+        compacted and keeps a repeated report from adding a second marker.
     """
 
     summary: str
@@ -624,6 +627,7 @@ class CompactionData(BaseModel):
     token_count: int
     compacted_messages: list[dict[str, Any]] | None = None
     window_id: int | str | None = None
+    compaction_id: str | None = Field(default=None, min_length=1, max_length=256)
 
     @field_validator("compacted_messages")
     @classmethod
