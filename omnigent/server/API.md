@@ -1177,7 +1177,8 @@ For runtime-managed loops, `response.incomplete` (reason `"user_interrupt"`) clo
 the response stream and `session.interrupted` carries the cancellation to session-aware clients.
 For Codex-native, the route emits `session.interrupted` only for a confirmed interruption
 that still matches the active turn on the same runner.
-Stop alone cannot establish whether an agent read a waiting message, so it keeps waiting on every harness.
+An interrupt alone cannot establish whether an agent read a waiting message, so it keeps waiting on every harness.
+`stop_session` ends the agent and can end its runner, so the server first asks that runner for up to five seconds what was never read.
 The bound runner reports `accepted_steer_ids` and `unconsumed_steer_ids` on the terminal `external_session_status` for the actual response.
 For Codex, a cancelled turn with the same stable ID in both lists returns a tracked follow-up to the shelf.
 On other native harnesses a message returns once its runner confirms that neither it nor the running agent process has it.

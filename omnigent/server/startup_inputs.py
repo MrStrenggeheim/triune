@@ -457,6 +457,8 @@ class ManagedStartupInputs:
                 delay = _SWEEP_MIN_DELAY_S if busy else min(delay * 2, _SWEEP_MAX_DELAY_S)
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(wake.wait(), timeout=delay)
+                    # What woke it can take a few more looks to settle.
+                    delay = _SWEEP_MIN_DELAY_S
                 wake.clear()
 
         task = asyncio.create_task(serve(), name=f"startup-inputs-{host_id}")

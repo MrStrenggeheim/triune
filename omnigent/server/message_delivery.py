@@ -44,6 +44,8 @@ _logger = logging.getLogger(__name__)
 # Rows saved by older releases can also say "unknown", which means still waiting.
 _WAITING = "pending"
 _UNREAD = "interrupted"
+# An ended agent's last records can take a moment to reach the server.
+_STOP_SETTLE_DELAYS_S = (0.0, 0.1, 0.2, 0.4, 0.8, 1.5, 2.0)
 
 
 def identities(value: object) -> set[str]:
@@ -344,6 +346,28 @@ async def reconcile(
             exc_info=True,
             extra={"session_id": session_id},
         )
+
+
+async def settle_stopped(
+    store: ConversationStore,
+    session_id: str,
+    connect: Callable[[], Awaitable[httpx.AsyncClient | None]],
+) -> None:
+    """Return what a stopped agent never read, while its runner can still tell.
+
+    Stopping a session usually ends the runner too. A message it could not judge in time
+    keeps waiting in the chat until the session's next runner answers.
+    """
+    for delay in _STOP_SETTLE_DELAYS_S:
+        await asyncio.sleep(delay)
+        state = await asyncio.to_thread(MessageQueueStore(store).read, session_id)
+        # A message in the conversation stays there, and the agent's next turn has it.
+        if not any(
+            row["state"] != _UNREAD and not row.get("request")
+            for row in state.get("followups", {}).values()
+        ):
+            return
+        await reconcile(store, session_id, connect)
 
 
 async def _add_to_conversation(store: ConversationStore, session_id: str, stable: str) -> None:

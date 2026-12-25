@@ -11,6 +11,7 @@ import time
 import weakref
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from typing import Annotated, Any, Literal, cast
 
 import httpx
@@ -2705,6 +2706,12 @@ def register_events_routes(
                 raise
             if stop_delivered and active_id is not None:
                 _stop_turn_retry(session_id, active_id)
+            if stop_delivered:
+                await message_delivery.settle_stopped(
+                    conversation_store,
+                    session_id,
+                    partial(_get_runner_client, session_id, runner_router),
+                )
             if not stop_delivered:
                 # No runner resolved: nothing else lifts the fence (same as interrupt).
                 _interrupt_fenced_sessions.discard(session_id)

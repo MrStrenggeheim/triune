@@ -333,7 +333,7 @@ The [owner decision](../.holz/records/message-delivery-places.json) applies to e
 | Chat, waiting | **Waiting for the agent to read this** | The message is sent | Read, or proven unread |
 | Chat, read | The message without a mark | The agent’s own record or its started answer contains it | Never |
 
-Turn changes, Stop, reloads and restarts prove nothing about reading, so the message keeps waiting through them.
+Turn changes, an interrupted turn, reloads and restarts prove nothing about reading, so the message keeps waiting through them.
 
 | Harness | Proof that the agent read a message |
 | --- | --- |
@@ -343,6 +343,8 @@ Turn changes, Stop, reloads and restarts prove nothing about reading, so the mes
 | Others | The model started answering a turn that includes the message, or confirmed taking it mid-turn. |
 
 Once the machine confirms that neither it nor the running agent has the message, a native message returns to the shelf as **Not read**.
+**Stop session** ends the agent, so its unread messages return before the command completes, usually within a second.
+If the machine cannot answer within five seconds, the message keeps its waiting mark until the session’s next start settles it.
 On other harnesses the message already belongs to the conversation, so the machine gets it again instead.
 For a returned message, open **Unread message actions** with an empty composer and choose **Edit in composer**.
 Check the text and attachments before pressing Send.

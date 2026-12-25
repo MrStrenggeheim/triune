@@ -1,4 +1,4 @@
-"""A runner names the messages that its headless agents have read.
+"""A runner says what became of the messages it was sent.
 
 SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
@@ -7,6 +7,7 @@ Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStr
 from __future__ import annotations
 
 import asyncio
+import importlib
 from collections.abc import AsyncIterator
 from typing import Any
 from uuid import uuid4
@@ -14,8 +15,9 @@ from uuid import uuid4
 import httpx
 import pytest
 
+from omnigent.runner import app as runner_app
 from omnigent.runner import create_runner_app
-from omnigent.spec.types import AgentSpec
+from omnigent.spec.types import AgentSpec, ExecutorSpec
 from tests._helpers.polling import poll_until_async
 from tests.runner.conftest import (
     NullServerClient,
@@ -156,3 +158,89 @@ async def test_message_is_named_once_the_model_has_it(steerable: bool) -> None:
         await asyncio.sleep(0.1)
         assert len(agent.posted_bodies) == (1 if steerable else 2)
         agent.finish.set()
+
+
+class _Typing(_ScriptedHarnessClient):
+    """Keep typing the message into a terminal until the runner gives the turn up."""
+
+    def __init__(self) -> None:
+        super().__init__([])
+        self.given_up = 0
+
+    def stream(self, method: str, url: str, *, json: dict[str, Any], timeout: Any) -> Any:
+        self.posted_bodies.append(json)
+        harness = self
+
+        class _Turn:
+            status_code = 200
+
+            async def __aenter__(self) -> _Turn:
+                return self
+
+            async def __aexit__(self, *_: Any) -> None:
+                harness.given_up += 1
+
+            async def aiter_text(self) -> AsyncIterator[str]:
+                yield _sse({"type": "response.created", "response": {"id": "resp"}})
+                await asyncio.Event().wait()
+
+        return _Turn()
+
+
+@pytest.mark.parametrize("harness", ["claude", "cursor"])
+async def test_stop_gives_up_what_was_still_being_typed(
+    harness: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def terminal_exists(*_: Any, **__: Any) -> bool:
+        return True
+
+    monkeypatch.setattr(runner_app, "_launch_native_terminal", terminal_exists)
+    bridge = importlib.import_module(f"omnigent.harnesses.{harness}_native.bridge")
+    monkeypatch.setattr(bridge, "kill_session", lambda *_, **__: None)
+    typing = _Typing()
+    spec = AgentSpec(
+        spec_version=1,
+        name="t",
+        executor=ExecutorSpec(type="omnigent", config={"harness": f"{harness}-native"}),
+    )
+
+    async def resolve(agent_id: str, session_id: str | None = None) -> AgentSpec:
+        return spec
+
+    app = create_runner_app(
+        process_manager=_FakeProcessManager(typing),  # type: ignore[arg-type]
+        spec_resolver=resolve,
+        server_client=NullServerClient(),  # type: ignore[arg-type]
+    )
+    sid = uuid4().hex
+    async with _runner_client(app) as client:
+        await client.post("/v1/sessions", json={"session_id": sid, "agent_id": uuid4().hex})
+
+        async def send(stable_id: str) -> int:
+            message = {**_message(stable_id), "harness": f"{harness}-native"}
+            return (await client.post(f"/v1/sessions/{sid}/events", json=message)).status_code
+
+        async def unread() -> list[str]:
+            answer = await client.post(
+                f"/v1/sessions/{sid}/inputs/unread", json={"input_stable_ids": [FIRST, SECOND]}
+            )
+            return answer.json()["input_stable_ids"]
+
+        assert await send(FIRST) == 202
+        await poll_until_async(lambda: typing.posted_bodies)
+        # The second one waits in the runner until the first one is typed.
+        assert await send(SECOND) == 202
+        assert await unread() == []
+
+        stopped = await client.post(f"/v1/sessions/{sid}/events", json={"type": "stop_session"})
+        assert stopped.status_code == 204
+        assert await unread() == [FIRST, SECOND]
+        assert typing.given_up == 1
+        # A copy that is still on its way must not reach the next terminal.
+        assert await send(FIRST) == 409
+        assert len(typing.posted_bodies) == 1
+
+        events = app.state.session_event_queues[sid]
+        while not events.empty():
+            assert (events.get_nowait() or {}).get("status") != "failed"
+        assert "interrupted" not in str(runner_app._session_histories_ref.get(sid))

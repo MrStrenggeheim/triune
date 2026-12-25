@@ -3621,7 +3621,7 @@ def create_runner_app(
     @app.delete("/v1/sessions/{session_id}")
     async def delete_session(session_id: str) -> JSONResponse:
         resource_registry.note_terminal_control_request(session_id, "delete_session")
-        _cancel_claude_prompt_waiter(session_id)
+        _discard_waiting_input(session_id)
         _session_message_buffers.pop(session_id, None)
         _input_custody.forget_session(session_id)
         # Stop initialization before it can recreate resources during teardown.
@@ -4092,12 +4092,16 @@ def create_runner_app(
         _session_spec_cache=_session_spec_cache,
         server_client=server_client,
     )
-    _append_cancellation_items = _session_history.append_cancellation_items
     _convert_raw_items_to_input = _session_history.convert_raw_items_to_input
     _extract_last_assistant_text = _session_history.extract_last_assistant_text
     _handle_harness_compaction = _session_history.handle_harness_compaction
     _load_history_as_input = _session_history.load_history_as_input
     _seed_last_server_item_id = _session_history.seed_last_server_item_id
+
+    def _append_cancellation_items(conv_id: str) -> None:
+        # A terminal agent records its own end, and the server mirrors that.
+        if not _is_native_harness(conv_id):
+            _session_history.append_cancellation_items(conv_id)
 
     _sign_in_watch = build_sign_in_watch(
         _background_tasks=_background_tasks,
@@ -4547,10 +4551,10 @@ def create_runner_app(
             return bridge_dir
         return None
 
-    def _cancel_claude_prompt_waiter(session_id: str) -> None:
+    def _discard_waiting_input(session_id: str) -> None:
         """Discard waiting input before stopping or deleting the session."""
         waiter = _claude_prompt_waiters.pop(session_id, None)
-        if waiter is not None or _session_harness_name(session_id) == "claude-native":
+        if waiter is not None or _is_native_harness(session_id):
             # Cancel queued work even if the terminal control fails; restoring it
             # could restart a session the user explicitly ended.
             discarded = _session_message_buffers.pop(session_id, [])
@@ -7630,11 +7634,15 @@ def create_runner_app(
 
         if body_type == "stop_session":
             resource_registry.note_terminal_control_request(conversation_id, "stop_session")
-            _cancel_claude_prompt_waiter(conversation_id)
+            _discard_waiting_input(conversation_id)
             _harness = _session_harness_name(conversation_id)
             _stop_resp = await _native_interrupt_runner.stop(_harness, conversation_id)
-            if _stop_resp is not None:
+            if _stop_resp is not None and (
+                _stop_resp.status_code != 204 or _live_agent_process(conversation_id) is not None
+            ):
                 return _stop_resp
+            # Typing into an ended terminal would go on for seconds and then fail the turn.
+            # Nobody could say until then that the message was never read.
             await _cancel_inprocess_turn(conversation_id)
             return Response(status_code=204)
 

@@ -46,6 +46,7 @@ class _Machine:
     def __init__(self, env: _Env, sid: str, harness: str, headers: dict[str, str]) -> None:
         self.env, self.sid, self.harness, self.headers = env, sid, harness, headers
         self.native = harness != "headless"
+        self.turn_id = "codex_turn" if harness == "codex-native" else "turn"
         self.url = f"/v1/sessions/{sid}"
         self.shelf = f"{self.url}/queued-messages"
         self.runner = httpx.AsyncClient(
@@ -55,24 +56,34 @@ class _Machine:
         self.unread: dict[str, dict[str, Any]] = {}
         self.seen: set[str] = set()
         self.lose: str | None = None
+        self.gone = False
         self.asked = 0
+        # How often it answers before an ended agent's last records are complete.
+        self.unsure = 0
 
     def _handle(self, request: httpx.Request) -> httpx.Response:
+        if self.gone:
+            raise httpx.ConnectError("The runner has ended")
         body = json.loads(request.content or b"{}")
         if request.url.path.endswith("/inputs/unread"):
             self.asked += 1
             known = {*self.unread, *self.seen}
             asked = body["conversation_input_ids"]
+            judged = body["input_stable_ids"] if self.asked > self.unsure else []
             return httpx.Response(
                 200,
                 json={
-                    "input_stable_ids": [i for i in body["input_stable_ids"] if i not in known],
+                    "input_stable_ids": [i for i in judged if i not in known],
                     "read_input_ids": [i for i in asked if i in self.seen],
                     "missing_input_ids": [i for i in asked if i not in known],
                 },
             )
         if not request.url.path.endswith("/events") or body.get("type") != "message":
-            return httpx.Response(200, json={"interrupt_outcome": "interrupted"})
+            if body.get("type") == "stop_session" and self.native:
+                # This ends the agent's own process, with everything it had not read.
+                self.unread.clear()
+            answer = {"response_id": self.turn_id, "interrupt_outcome": "interrupted"}
+            return httpx.Response(200, json=answer)
         lost, self.lose = self.lose, None
         if lost == "message":
             raise httpx.ConnectError("The machine never got it")
@@ -92,7 +103,7 @@ class _Machine:
         data = {
             "item_type": "message",
             "item_data": {"role": "user", "content": body["content"]},
-            "response_id": "turn",
+            "response_id": self.turn_id,
             "source_id": f"record-{stable}",
             # Only Codex names the message. Terminals record what was typed into them.
             **({"input_stable_id": stable} if self.harness == "codex-native" else {}),
@@ -108,11 +119,11 @@ class _Machine:
         """Start or end a turn."""
         _session_status_cache[self.sid] = status
         if status == "running":
-            _session_active_response_cache[self.sid] = "turn"
+            _session_active_response_cache[self.sid] = self.turn_id
         else:
             _session_active_response_cache.pop(self.sid, None)
         queue = self.env.app.state.startup_inputs.message_queue
-        await queue.status(self.env.app, self.sid, status, "turn")
+        await queue.status(self.env.app, self.sid, status, self.turn_id)
         session_stream.publish(self.sid, {"type": "session.status", "status": status})
 
     async def send(self, body: dict[str, Any]) -> None:
@@ -239,26 +250,54 @@ async def test_identical_messages_are_read_one_by_one(machine: _Machine):
     assert machine.given == [first["stableId"], second["stableId"]]
 
 
-async def test_stop_moves_only_what_the_agent_never_read(machine: _Machine):
+@pytest.mark.parametrize("proof", ["in time", "after a restart"])
+async def test_stop_returns_only_what_the_agent_never_read(
+    machine: _Machine, proof: str, monkeypatch: pytest.MonkeyPatch
+):
     read, unread, shelved = message("Before Stop"), message("After Stop"), message("Later")
+    machine.env.conv_store.set_host_id(machine.sid, uuid4().hex, "/tmp/managed-workspace")
+    left_behind: list[str] = []
+
+    async def end_runner(*_: Any, **__: Any) -> bool:
+        """Stopping a session on a managed machine ends its runner as well."""
+        left_behind.extend(await machine.places(unread))
+        machine.gone = True
+        return True
+
+    monkeypatch.setattr("omnigent.server.routes.sessions._stop_session_host_runner", end_runner)
+
+    async def stop(kind: str) -> list[str]:
+        stopped = await machine.env.client.post(
+            f"{machine.url}/events", json={"type": kind, "data": {"response_id": machine.turn_id}}
+        )
+        assert stopped.status_code == 202, stopped.text
+        return await machine.places(read, unread, shelved)
+
     await machine.turn("running")
     await machine.send(read)
     await machine.send(unread)
     await machine.queue(shelved)
     await machine.read(read["stableId"])
-    stopped = await machine.env.client.post(
-        f"{machine.url}/events", json={"type": "stop_session", "data": {}}
-    )
-    assert stopped.status_code == 202, stopped.text
-    # Stop itself proves nothing: an agent can still take what it already holds.
-    assert await machine.places(read, unread, shelved) == [READ, WAITING, SHELF]
-    # Its process has ended, so it never will.
-    machine.restart()
-    await machine.reconcile()
-    # A message that is part of the conversation cannot leave it, so the agent gets it again.
+    # Stopping the turn proves nothing: the agent can still take what it already holds.
+    assert await stop("interrupt") == [READ, WAITING, SHELF]
+
+    if proof == "in time":
+        machine.unsure = machine.asked + 2
+    else:
+        machine.unsure = machine.asked + 10**6
+        monkeypatch.setattr(message_delivery, "_STOP_SETTLE_DELAYS_S", (0.0, 0.0))
+    # Stopping the session ends the agent. A message of the conversation cannot leave it.
     after = NOT_READ if machine.native else WAITING
+    now = after if proof == "in time" else WAITING
+    assert await stop("stop_session") == [READ, now, SHELF]
+    # Once the runner has ended too, nobody can be asked until the session starts again.
+    assert left_behind == [now]
+    await machine.reconcile()
+    assert await machine.places(unread) == [now]
+    machine.gone, machine.unsure = False, 0
+    await machine.reconcile()
     assert await machine.places(read, unread, shelved) == [READ, after, SHELF]
-    assert machine.given.count(unread["stableId"]) == (1 if machine.native else 2)
+    assert machine.given == [read["stableId"], unread["stableId"]]
 
 
 @pytest.mark.parametrize("lost", ["message", "answer"])
@@ -326,20 +365,27 @@ async def test_message_with_a_file_is_settled_like_any_other(machine: _Machine):
     assert await machine.places(body) == [READ]
 
 
+@pytest.mark.parametrize("chat", ["main", "sub-agent"])
 async def test_recovery_worker_settles_waiting_messages_by_itself(
-    machine: _Machine, monkeypatch: pytest.MonkeyPatch
+    machine: _Machine, chat: str, monkeypatch: pytest.MonkeyPatch
 ):
     """Nobody has to reload or send anything after an agent ended with unread messages."""
     env, startup = machine.env, machine.env.app.state.startup_inputs
     host_id = uuid4().hex
-    env.conv_store.set_host_id(machine.sid, host_id, "/tmp/managed-workspace")
+    hosted = machine.sid
+    if chat == "sub-agent":
+        # Its session names no machine, only the runner of the chat that started it.
+        hosted = await session(env)
+        shared = env.conv_store.get_conversation(machine.sid).runner_id
+        env.conv_store.replace_runner_id(hosted, shared)
+    env.conv_store.set_host_id(hosted, host_id, "/tmp/managed-workspace")
     _connect_host(env, host_id)
 
     async def runner(*_: Any, **__: Any) -> httpx.AsyncClient:
         return machine.runner
 
     monkeypatch.setattr("omnigent.server.routes._sessions.helpers._get_runner_client", runner)
-    # Only a wakeup can trigger a second look within this test.
+    # A worker with nothing to do has slowed down to one look every 30 seconds.
     monkeypatch.setattr(startup_inputs, "_SWEEP_MIN_DELAY_S", 30.0)
     body = message("Still there?")
     await machine.turn("running")
@@ -349,7 +395,9 @@ async def test_recovery_worker_settles_waiting_messages_by_itself(
     try:
         await poll_until_async(lambda: machine.asked)
         assert await machine.places(body) == [WAITING]
+        monkeypatch.setattr(startup_inputs, "_SWEEP_MIN_DELAY_S", 0.01)
         machine.restart()
+        machine.unsure = machine.asked + 1
         if machine.native:
             # The agent's process ended, and with it the turn.
             _publish_status(machine.sid, "failed")

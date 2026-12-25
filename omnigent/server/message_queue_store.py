@@ -209,7 +209,15 @@ class MessageQueueStore:
         state["completed_receipt_change"] = intent["token"]
 
     def host_session_ids(self, host_id: str) -> list[str]:
-        """Sessions on *host_id* with messages on the shelf or waiting for the agent."""
+        """Sessions on *host_id* with messages on the shelf or waiting for the agent.
+
+        A sub-agent's session names no host; it uses the runner of one that does.
+        """
+        runners = select(SqlConversationMetadata.runner_id).where(
+            SqlConversationMetadata.workspace_id == current_workspace_id(),
+            SqlConversationMetadata.host_id == host_id,
+            SqlConversationMetadata.runner_id.is_not(None),
+        )
         with self.session("list_host_queues") as session:
             return list(
                 session.scalars(
@@ -221,7 +229,10 @@ class MessageQueueStore:
                     )
                     .where(
                         queue_table.c.workspace_id == current_workspace_id(),
-                        SqlConversationMetadata.host_id == host_id,
+                        or_(
+                            SqlConversationMetadata.host_id == host_id,
+                            SqlConversationMetadata.runner_id.in_(runners),
+                        ),
                         # Every queued message carries this key; drained queues keep their row.
                         or_(
                             queue_table.c.payload.contains('"stableId"'),
