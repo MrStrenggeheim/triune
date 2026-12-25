@@ -1,27 +1,18 @@
-"""Transcript inactivity must stay separate from authoritative completion.
+# Modified for Triune.
+"""An authoritative idle status delivers a child's result to the parent inbox.
 
-A lull emits subagent.status with idle=true; genuine external_session_status
-idle still delivers the child's result to the parent inbox. Server route tests
-cover publishing the observation without forwarding it to the runner.
+A quiet transcript is no such status: the Claude forwarder's run tests cover
+that, and server route tests cover observations that never reach the runner.
 """
 
 from __future__ import annotations
 
 import asyncio
-import json
-import time
 from collections.abc import Iterator
-from pathlib import Path
 from typing import Any
 
 import pytest
 
-from omnigent.harnesses.claude_native.forwarder import (
-    SubagentEntry,
-    SubagentForwardState,
-    _forward_available_subagents,
-    _PostRetryTracker,
-)
 from omnigent.runner import create_runner_app, subagent_work
 from omnigent.spec.types import AgentSpec, ExecutorSpec
 from tests.runner.conftest import (
@@ -33,7 +24,6 @@ from tests.runner.helpers import NullServerClient
 
 PARENT_SESSION_ID = "conv_parent_idle"
 CHILD_SESSION_ID = "conv_child_idle"
-SUBAGENT_ID = "afalsecompletelull"
 
 
 @pytest.fixture
@@ -60,33 +50,6 @@ def _clean_registry() -> Iterator[None]:
         subagent_work._session_inboxes_ref.update(saved[2])
         subagent_work._drained_delivered_subagent_children.clear()
         subagent_work._drained_delivered_subagent_children.update(saved[3])
-
-
-class _CapturingForwarderClient:
-    """Fake Omnigent HTTP client recording the forwarder's status posts.
-
-    Stands in for the AP-server client the forwarder posts to; every
-    status payload is captured so the test can distinguish idle observations
-    from authoritative completion events.
-    """
-
-    def __init__(self) -> None:
-        self.status_posts: list[dict[str, Any]] = []
-
-    class _Resp:
-        status_code = 200
-
-        def json(self) -> dict[str, Any]:
-            return {}
-
-        def raise_for_status(self) -> None:
-            return None
-
-    async def post(self, url: str, **kwargs: Any) -> Any:
-        body = kwargs.get("json") or {}
-        if body.get("type") in {"external_session_status", "subagent.status"}:
-            self.status_posts.append(body)
-        return self._Resp()
 
 
 class _SnapshotServerClient(NullServerClient):
@@ -121,65 +84,6 @@ class _SnapshotServerClient(NullServerClient):
         if url.rstrip("/").endswith("/items"):
             return self._ChildResp({"data": [], "has_more": False})
         return self._Response()
-
-
-async def _run_forwarder_inactivity_tick(tmp_path: Path) -> list[dict[str, Any]]:
-    """Run one real forwarder tick over a still-running sub-agent's lull.
-
-    Lays out the on-disk shape Claude Code produces for a Task-tool sub-agent
-    (``<session>/subagents/agent-<id>.meta.json`` + ``agent-<id>.jsonl``) with
-    a transcript that has been quiet for 60 s but carries no done record, then
-    runs :func:`_forward_available_subagents` for real.
-
-    :param tmp_path: Pytest tmp dir for the bridge dir and transcript tree.
-    :returns: The status event payloads posted during the tick.
-    """
-    bridge_dir = tmp_path / "bridge"
-    bridge_dir.mkdir()
-    transcript_path = tmp_path / "project" / "parent-session.jsonl"
-    subagents_dir = transcript_path.parent / transcript_path.stem / "subagents"
-    subagents_dir.mkdir(parents=True)
-    (subagents_dir / f"agent-{SUBAGENT_ID}.meta.json").write_text(
-        json.dumps(
-            {
-                "agentType": "general-purpose",
-                "description": "long-running background research task",
-                "toolUseId": "toolu_longtask",
-            }
-        ),
-        encoding="utf-8",
-    )
-    # The sub-agent's transcript exists but has produced nothing new this
-    # tick — the mid-task lull (e.g. a long tool call still executing).
-    (subagents_dir / f"agent-{SUBAGENT_ID}.jsonl").write_text("", encoding="utf-8")
-
-    state = SubagentForwardState(
-        subagents={
-            SUBAGENT_ID: SubagentEntry(
-                subagent_id=SUBAGENT_ID,
-                child_conversation_id=CHILD_SESSION_ID,
-                byte_offset=0,
-                seen_source_ids=(),
-                # Last item flowed 60 s ago — beyond the 5 s inactivity
-                # window — while the sub-agent is still running.
-                last_activity_ts=time.time() - 60.0,
-                last_status="running",
-            )
-        }
-    )
-    client = _CapturingForwarderClient()
-    await _forward_available_subagents(
-        client=client,  # type: ignore[arg-type]
-        parent_session_id=PARENT_SESSION_ID,
-        bridge_dir=bridge_dir,
-        transcript_path=transcript_path,
-        state=state,
-        agent_name="claude-native",
-        start_retry_tracker=_PostRetryTracker(),
-        item_retry_tracker=_PostRetryTracker(),
-        status_retry_tracker=_PostRetryTracker(),
-    )
-    return client.status_posts
 
 
 async def _post_status_to_runner(
@@ -236,15 +140,6 @@ async def _post_status_to_runner(
         while not inbox.empty():
             items.append(inbox.get_nowait())
     return resp.status_code, items
-
-
-@pytest.mark.asyncio
-async def test_inactivity_lull_does_not_deliver_false_completion(
-    tmp_path: Path,
-) -> None:
-    """A mid-task lull must emit an observation without a terminal status."""
-    status_posts = await _run_forwarder_inactivity_tick(tmp_path)
-    assert status_posts == [{"type": "subagent.status", "data": {"idle": True}}]
 
 
 @pytest.mark.asyncio

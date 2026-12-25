@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Subagent status tests for Claude-native forwarding."""
 
 from __future__ import annotations
@@ -7,9 +8,7 @@ import contextlib
 import json
 import logging
 import os
-import time
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -25,6 +24,27 @@ from tests.harnesses.claude_native.forwarder._support import (
     _seed_subagent_on_disk,
     _start_recording_server,
 )
+
+_FINISHED_RUN: list[dict[str, Any]] = [
+    {
+        "isSidechain": True,
+        "type": "user",
+        "uuid": "prompt",
+        "timestamp": "2026-01-01T00:00:00Z",
+        "message": {"role": "user", "content": "Explore"},
+    },
+    {
+        "isSidechain": True,
+        "type": "assistant",
+        "uuid": "answer",
+        "timestamp": "2026-01-01T00:00:01Z",
+        "message": {
+            "role": "assistant",
+            "content": [{"type": "text", "text": "Done"}],
+            "stop_reason": "end_turn",
+        },
+    },
+]
 
 
 @pytest.mark.asyncio
@@ -616,114 +636,8 @@ async def test_forwarder_ignores_subagent_stop_hook(
     }
 
 
-@pytest.mark.parametrize("supports_idle", [True, False], ids=["new-server", "old-server"])
-async def test_subagent_idle_observation_preserves_timing_and_deduplication(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    supports_idle: bool,
-) -> None:
-    """The same five-second gap emits once, resets on activity, and survives restart."""
-    now = 1000.0
-    monkeypatch.setattr(
-        forwarder, "time", SimpleNamespace(time=lambda: now, monotonic=time.monotonic)
-    )
-    bridge_dir = tmp_path / "bridge"
-    transcript_path = tmp_path / "session.jsonl"
-    transcript_path.touch()
-    child_path = _seed_subagent_on_disk(
-        transcript_path=transcript_path,
-        subagent_id="idle-worker",
-        agent_type="Explore",
-        description="long-running task",
-        tool_use_id="toolu_idle",
-    )
-    state = forwarder.SubagentForwardState(
-        subagents={
-            "idle-worker": forwarder.SubagentEntry(
-                subagent_id="idle-worker", child_conversation_id="conv_child"
-            )
-        }
-    )
-    status_events: list[dict[str, Any]] = []
-    capability = forwarder._SubagentStatusCapability()
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url.path == "/v1/sessions/conv_child/events"
-        body = json.loads(request.content)
-        if isinstance(body, list):
-            return httpx.Response(202, json=[{"item_id": "item"} for _ in body])
-        status_events.append(body)
-        if body["type"] == "subagent.status" and not supports_idle:
-            return httpx.Response(
-                400,
-                json={
-                    "error": {
-                        "code": "invalid_input",
-                        "message": "Unknown event type: 'subagent.status'. Allowed types: []",
-                    }
-                },
-            )
-        return httpx.Response(202, json={"queued": False})
-
-    async with httpx.AsyncClient(
-        transport=httpx.MockTransport(handler), base_url="http://ap"
-    ) as client:
-
-        async def tick() -> None:
-            nonlocal state
-            state = await forwarder._forward_available_subagents(
-                client=client,
-                parent_session_id="conv_parent",
-                bridge_dir=bridge_dir,
-                transcript_path=transcript_path,
-                state=state,
-                agent_name="claude-native-ui",
-                start_retry_tracker=forwarder._PostRetryTracker(),
-                item_retry_tracker=forwarder._PostRetryTracker(),
-                status_retry_tracker=forwarder._PostRetryTracker(),
-                status_capability=capability,
-            )
-
-        await tick()
-        assert status_events == []  # No idle observation before the first activity.
-        for cycle in range(2):
-            with child_path.open("a", encoding="utf-8") as handle:
-                handle.write(
-                    json.dumps(
-                        {
-                            "isSidechain": True,
-                            "type": "assistant",
-                            "uuid": f"message-{cycle}",
-                            "message": {
-                                "role": "assistant",
-                                "content": [{"type": "text", "text": f"working {cycle}"}],
-                            },
-                        }
-                    )
-                    + "\n"
-                )
-            await tick()
-            assert status_events[-1] == {
-                "type": "external_session_status",
-                "data": {"status": "running"},
-            }
-            now += forwarder._SUBAGENT_IDLE_THRESHOLD_S
-            await tick()
-            count = len(status_events)
-            assert count == cycle * 2 + 1
-            now += 0.001
-            await tick()
-            if supports_idle or cycle == 0:
-                count += 1
-                assert status_events[-1] == {"type": "subagent.status", "data": {"idle": True}}
-            await tick()
-            state = forwarder._read_subagent_forward_state(bridge_dir)
-            await tick()
-            assert len(status_events) == count
-
-
-async def test_subagent_idle_unsupported_cache_covers_other_children(tmp_path: Path) -> None:
-    """One old-server rejection suppresses other children's idle events, not failures."""
+async def test_unsupported_run_end_cache_covers_other_children(tmp_path: Path) -> None:
+    """One old-server rejection suppresses the event for every child, not their start."""
     transcript_path = tmp_path / "session.jsonl"
     transcript_path.touch()
     bridge_dir = tmp_path / "bridge"
@@ -733,6 +647,8 @@ async def test_subagent_idle_unsupported_cache_covers_other_children(tmp_path: P
 
     def handler(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
+        if isinstance(body, list):
+            return httpx.Response(202, json=[{"item_id": "item"} for _ in body])
         events.append(body)
         if body["type"] == "subagent.status":
             return httpx.Response(
@@ -749,20 +665,17 @@ async def test_subagent_idle_unsupported_cache_covers_other_children(tmp_path: P
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(handler), base_url="http://ap"
     ) as client:
-        for child_id in ("first", "second", "failed"):
+        for child_id in ("first", "second"):
             _seed_subagent_on_disk(
                 transcript_path=transcript_path,
                 subagent_id=child_id,
                 agent_type="Explore",
                 description="worker",
                 tool_use_id=f"toolu_{child_id}",
+                transcript_records=_FINISHED_RUN,
             )
             state.subagents[child_id] = forwarder.SubagentEntry(
-                subagent_id=child_id,
-                child_conversation_id=f"conv_{child_id}",
-                last_activity_ts=time.time() - 60,
-                last_status="running",
-                delivery_error="lost output" if child_id == "failed" else None,
+                subagent_id=child_id, child_conversation_id=f"conv_{child_id}"
             )
             state = await forwarder._forward_available_subagents(
                 client=client,
@@ -776,9 +689,50 @@ async def test_subagent_idle_unsupported_cache_covers_other_children(tmp_path: P
                 status_retry_tracker=forwarder._PostRetryTracker(),
                 status_capability=capability,
             )
-    assert events == [
-        {"type": "subagent.status", "data": {"idle": True}},
-        {"type": "external_session_status", "data": {"status": "failed", "output": "lost output"}},
+    run = {"id": "prompt", "outcome": "completed"}
+    assert events == [{"type": "subagent.status", "data": {"idle": True, "run": run}}]
+    assert {entry.last_status for entry in state.subagents.values()} == {"completed"}
+
+
+async def test_lost_output_turns_a_completed_run_into_a_failure(tmp_path: Path) -> None:
+    transcript_path = tmp_path / "session.jsonl"
+    transcript_path.touch()
+    _seed_subagent_on_disk(
+        transcript_path=transcript_path,
+        subagent_id="worker",
+        agent_type="Explore",
+        description="worker",
+        tool_use_id="toolu_worker",
+        transcript_records=_FINISHED_RUN,
+    )
+    entry = forwarder.SubagentEntry(
+        subagent_id="worker", child_conversation_id="conv_worker", delivery_error="lost output"
+    )
+    events: list[Any] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if isinstance(body, list):
+            return httpx.Response(202, json=[{"item_id": "item"} for _ in body])
+        events.append(body)
+        return httpx.Response(202, json={})
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler), base_url="http://ap"
+    ) as client:
+        await forwarder._forward_available_subagents(
+            client=client,
+            parent_session_id="conv_parent",
+            bridge_dir=tmp_path / "bridge",
+            transcript_path=transcript_path,
+            state=forwarder.SubagentForwardState(subagents={"worker": entry}),
+            agent_name="claude-native-ui",
+            start_retry_tracker=forwarder._PostRetryTracker(),
+            item_retry_tracker=forwarder._PostRetryTracker(),
+            status_retry_tracker=forwarder._PostRetryTracker(),
+        )
+    assert [event["data"]["run"] for event in events] == [
+        {"id": "prompt", "outcome": "failed", "reason": "lost output"}
     ]
 
 
@@ -795,7 +749,7 @@ async def test_subagent_idle_unsupported_cache_covers_other_children(tmp_path: P
         (503, {"error": {"code": "unavailable"}}),
     ],
 )
-async def test_subagent_idle_other_errors_are_not_suppressed(status: int, payload: Any) -> None:
+async def test_other_run_end_errors_are_not_suppressed(status: int, payload: Any) -> None:
     """A malformed request, auth failure, or outage must still reach normal retry handling."""
     events: list[dict[str, Any]] = []
 
@@ -811,71 +765,10 @@ async def test_subagent_idle_other_errors_are_not_suppressed(status: int, payloa
     ) as client:
         for _ in range(2):
             with pytest.raises(httpx.HTTPStatusError):
-                await capability.post_idle(client, session_id="conv_child")
-    assert events == [{"type": "subagent.status", "data": {"idle": True}}] * 2
-
-
-@pytest.mark.parametrize("previous_status", ["running", "idle", "failed"])
-async def test_subagent_idle_observation_retries_and_resumes_existing_checkpoint(
-    tmp_path: Path, previous_status: str
-) -> None:
-    """Only successful delivery advances dedupe; an idle checkpoint stays deduped."""
-    bridge_dir = tmp_path / "bridge"
-    transcript_path = tmp_path / "session.jsonl"
-    transcript_path.touch()
-    _seed_subagent_on_disk(
-        transcript_path=transcript_path,
-        subagent_id="idle-worker",
-        agent_type="Explore",
-        description="long-running task",
-        tool_use_id="toolu_idle",
+                await capability.post_end(client, session_id="conv_child", run={"id": "run"})
+    assert (
+        events == [{"type": "subagent.status", "data": {"idle": True, "run": {"id": "run"}}}] * 2
     )
-    forwarder._write_subagent_forward_state(
-        bridge_dir,
-        forwarder.SubagentForwardState(
-            subagents={
-                "idle-worker": forwarder.SubagentEntry(
-                    subagent_id="idle-worker",
-                    child_conversation_id="conv_child",
-                    last_activity_ts=time.time() - 60,
-                    last_status=previous_status,
-                )
-            }
-        ),
-    )
-    state = forwarder._read_subagent_forward_state(bridge_dir)
-    attempts: list[dict[str, Any]] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        attempts.append(json.loads(request.content))
-        return httpx.Response(503 if len(attempts) == 1 else 202, json={})
-
-    tracker = forwarder._PostRetryTracker(base_delay_s=0.0)
-    async with httpx.AsyncClient(
-        transport=httpx.MockTransport(handler), base_url="http://ap"
-    ) as client:
-        for tick in range(3):
-            state = await forwarder._forward_available_subagents(
-                client=client,
-                parent_session_id="conv_parent",
-                bridge_dir=bridge_dir,
-                transcript_path=transcript_path,
-                state=state,
-                agent_name="claude-native-ui",
-                start_retry_tracker=forwarder._PostRetryTracker(),
-                item_retry_tracker=forwarder._PostRetryTracker(),
-                status_retry_tracker=tracker,
-            )
-            if tick == 0 and previous_status != "idle":
-                assert state.subagents["idle-worker"].last_status == previous_status
-                assert forwarder._read_subagent_forward_state(bridge_dir) == state
-
-    assert attempts == (
-        []
-        if previous_status == "idle"
-        else [{"type": "subagent.status", "data": {"idle": True}}] * 2
-    )
-    assert state.subagents["idle-worker"].last_status == "idle"
 
 
 @pytest.mark.asyncio

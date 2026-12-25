@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Subagent discovery tests for Claude-native forwarding."""
 
 from __future__ import annotations
@@ -599,7 +600,6 @@ async def test_subagent_watcher_skips_subagents_already_in_state(
                     "c0ldc4t": {
                         "child_conversation_id": "conv_child_existing",
                         "byte_offset": 0,
-                        "last_activity_ts": None,
                         "last_status": None,
                     }
                 },
@@ -686,7 +686,6 @@ async def test_subagent_watcher_preserves_parked_sentinel_across_restart(
                     "parked-cat": {
                         "child_conversation_id": "",
                         "byte_offset": 0,
-                        "last_activity_ts": None,
                         "last_status": None,
                     }
                 },

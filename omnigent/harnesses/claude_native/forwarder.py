@@ -7,14 +7,16 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import copy
+import functools
 import hashlib
 import json
 import logging
+import math
 import os
 import tempfile
 import threading
 import time
-from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -55,6 +57,12 @@ from omnigent.harnesses.claude_native.diagnostics import ClaudeDebugLogFollower
 from omnigent.harnesses.claude_native.message_display_hook import MESSAGE_DELTAS_FILE
 from omnigent.harnesses.claude_native.shell_resources import ClaudeShellResources
 from omnigent.harnesses.claude_native.status import sync_raw_status_context
+from omnigent.harnesses.claude_native.subagent_runs import (
+    NoticeLog,
+    RunNotice,
+    SubagentRun,
+    current_run,
+)
 from omnigent.inner.hook_scripts.subagent_router import AGENT_TOOL_NAMES
 from omnigent.models.model_metadata import concrete_reported_model
 from omnigent.native._native_post_delivery import (
@@ -105,9 +113,12 @@ _TRUNCATABLE_SUBAGENT_FIELDS = frozenset(
 # prose answer can be hundreds of chunks.
 _MAX_SEEN_DELTA_KEYS = 5000
 
-# Seconds without transcript activity before reporting an idle observation.
-# This heuristic does not establish that the sub-agent has completed.
-_SUBAGENT_IDLE_THRESHOLD_S = 5.0
+# Repeat an open run this often, because the server forgets it across a lost connection.
+_SUBAGENT_RUN_REPEAT_S = 15.0
+# Claude can send a finished agent back to work within a moment of its answer.
+_SUBAGENT_END_SETTLE_S = 2.0
+# The parent's notice identifies a failed run; report the failure without it after this long.
+_SUBAGENT_NOTICE_WAIT_S = 10.0
 
 # Meta-file glob inside ``~/.claude/projects/<encoded>/<session>/subagents/``.
 # One per Claude Task-tool subagent; appears alongside the matching
@@ -481,8 +492,7 @@ class SubagentEntry:
     One of these per Claude-side sub-agent. Tracks the Omnigent child
     Conversation id we minted (so subsequent items POST to the
     right session), the transcript file byte offset already
-    forwarded, and the wall-clock timestamp of the last item we
-    saw (for the idle-status heuristic).
+    forwarded, and the run last seen in that transcript.
 
     :param subagent_id: Stable Claude-side identifier, also the
         ``agent-<id>`` filename stem, e.g. ``"a5c7effac5a9a35ab"``.
@@ -499,19 +509,13 @@ class SubagentEntry:
         ids for this child. Preserved separately from ``byte_offset``
         so a failed later item can leave the cursor behind without
         re-posting earlier accepted items on the next poll.
-    :param last_activity_ts: Unix timestamp of the most recent item
-        observed in this sub-agent's transcript. Used by the inactivity
-        heuristic — when ``now - last_activity_ts >
-        _SUBAGENT_IDLE_THRESHOLD_S`` we publish an
-        ``subagent.status`` event with ``idle: true``. The server publishes
-        idle but never forwards this observation as a terminal edge.
-        ``None`` means no items have been seen, so the heuristic cannot fire.
-    :param last_status: Last observation handled for this sub-agent:
-        ``running``, ``idle``, or ``failed``. An ``idle`` observation is sent
-        through ``subagent.status`` or skipped for an older server. ``None``
-        means no observation has been handled yet.
+    :param run: The run last judged from the sub-agent's transcript.
+    :param reported_run_id: Run the server last accepted a report for.
+    :param last_status: State in that report: ``running`` or the run's outcome.
     :param delivery_error: Durable reason the mirrored transcript is
-        incomplete. After inactivity it reports ``failed`` instead of idle.
+        incomplete. A completed run then reports ``failed`` with this reason.
+    :param log_path: Transcript the cursors belong to. An agent that outlives its
+        chat's Claude session continues in the next session's directory.
     """
 
     subagent_id: str
@@ -519,9 +523,11 @@ class SubagentEntry:
     parent_subagent_id: str | None = None
     byte_offset: int = 0
     seen_source_ids: tuple[str, ...] = ()
-    last_activity_ts: float | None = None
+    run: SubagentRun = field(default_factory=SubagentRun)
+    reported_run_id: str | None = None
     last_status: str | None = None
     delivery_error: str | None = None
+    log_path: str | None = None
 
 
 @dataclass(frozen=True)
@@ -561,22 +567,39 @@ class _SessionEventBatchCapability:
 
 @dataclass
 class _SubagentStatusCapability:
-    """Remember an unsupported idle event for this forwarder's server connection."""
+    """What this forwarder's server connection accepts and was last told about open runs."""
 
     supported: bool = True
+    open_runs_sent_at: dict[str, float] = field(default_factory=dict)
+    notice_logs: dict[Path, NoticeLog] = field(default_factory=dict)
+    notices: dict[str, RunNotice] = field(default_factory=dict)
 
-    async def post_idle(self, client: httpx.AsyncClient, *, session_id: str) -> None:
-        """Post an idle observation, or skip it once an old server rejects the type.
+    def read_notices(self, logs: Iterable[Path]) -> None:
+        """Keep the newest notice about each agent in the logs of the chat and of its agents."""
+        newest: dict[str, RunNotice] = {}
+        for log in logs:
+            for key, notice in self.notice_logs.setdefault(log, NoticeLog(log)).read().items():
+                if key not in newest or newest[key].at < notice.at:
+                    newest[key] = notice
+        self.notices = newest
+
+    async def post_end(
+        self, client: httpx.AsyncClient, *, session_id: str, run: dict[str, object]
+    ) -> None:
+        """Post how a run ended, or skip it once an old server rejects the type.
+
+        A server that predates runs reads the event as an idle observation.
 
         :param client: Omnigent HTTP client.
-        :param session_id: Child session receiving the observation.
+        :param session_id: Child session the run belongs to.
+        :param run: The run's ``id``, ``outcome`` and supporting details.
         :raises httpx.HTTPError: For failures other than an unknown event type.
         """
         if not self.supported:
             return
         resp = await client.post(
             f"/v1/sessions/{session_id}/events",
-            json={"type": "subagent.status", "data": {"idle": True}},
+            json={"type": "subagent.status", "data": {"idle": True, "run": run}},
         )
         if resp.status_code == 400:
             try:
@@ -1251,13 +1274,7 @@ async def forward_claude_transcript_to_session(
                         session_id = rotation
                         state = None
                         hook_state = None
-                        # After a /clear or /fork the parent now resolves
-                        # to a new ``<session_uuid>/subagents/`` directory
-                        # on disk, so old sub-agent entries are dead. Drop
-                        # them; the watcher will rediscover any new ones
-                        # under the rotated session's dir.
-                        subagent_state = SubagentForwardState(subagents={})
-                        await _write_subagent_forward_state_async(bridge_dir, subagent_state)
+                        subagent_state = await _keep_open_subagents(bridge_dir)
                         item_retries = _PostRetryTracker()
                         status_retries = _PostRetryTracker()
                         subagent_start_retries = _PostRetryTracker()
@@ -1292,13 +1309,7 @@ async def forward_claude_transcript_to_session(
                         session_id = rotation
                         state = None
                         hook_state = None
-                        # After a /clear or /fork the parent now resolves
-                        # to a new ``<session_uuid>/subagents/`` directory
-                        # on disk, so old sub-agent entries are dead. Drop
-                        # them; the watcher will rediscover any new ones
-                        # under the rotated session's dir.
-                        subagent_state = SubagentForwardState(subagents={})
-                        await _write_subagent_forward_state_async(bridge_dir, subagent_state)
+                        subagent_state = await _keep_open_subagents(bridge_dir)
                         item_retries = _PostRetryTracker()
                         status_retries = _PostRetryTracker()
                         subagent_start_retries = _PostRetryTracker()
@@ -1551,8 +1562,9 @@ def _read_subagent_forward_state(bridge_dir: Path) -> SubagentForwardState:
         parent_subagent_id = row.get("parent_subagent_id")
         byte_offset = row.get("byte_offset", 0)
         seen_source_ids = row.get("seen_source_ids", [])
-        last_activity_ts = row.get("last_activity_ts")
         last_status = row.get("last_status")
+        reported_run_id = row.get("reported_run_id")
+        log_path = row.get("log_path")
         # Empty string is a valid parked sentinel written by
         # ``_forward_available_subagents`` after the start POST exhausts
         # its permanent-failure budget. Preserving it across restarts is
@@ -1567,8 +1579,6 @@ def _read_subagent_forward_state(bridge_dir: Path) -> SubagentForwardState:
             isinstance(source_id, str) for source_id in seen_source_ids
         ):
             seen_source_ids = []
-        if last_activity_ts is not None and not isinstance(last_activity_ts, (int, float)):
-            last_activity_ts = None
         if last_status is not None and not isinstance(last_status, str):
             last_status = None
         entries[subagent_id] = SubagentEntry(
@@ -1577,11 +1587,13 @@ def _read_subagent_forward_state(bridge_dir: Path) -> SubagentForwardState:
             parent_subagent_id=parent_subagent_id,
             byte_offset=byte_offset,
             seen_source_ids=tuple(seen_source_ids),
-            last_activity_ts=last_activity_ts,
+            run=SubagentRun.from_json(row.get("run")),
+            reported_run_id=reported_run_id if isinstance(reported_run_id, str) else None,
             last_status=last_status,
             delivery_error=(
                 row.get("delivery_error") if isinstance(row.get("delivery_error"), str) else None
             ),
+            log_path=log_path if isinstance(log_path, str) else None,
         )
     return SubagentForwardState(subagents=entries)
 
@@ -1602,9 +1614,11 @@ def _write_subagent_forward_state(bridge_dir: Path, state: SubagentForwardState)
                 "parent_subagent_id": entry.parent_subagent_id,
                 "byte_offset": entry.byte_offset,
                 "seen_source_ids": list(entry.seen_source_ids),
-                "last_activity_ts": entry.last_activity_ts,
+                "run": entry.run.to_json(),
+                "reported_run_id": entry.reported_run_id,
                 "last_status": entry.last_status,
                 "delivery_error": entry.delivery_error,
+                "log_path": entry.log_path,
             }
             for entry in state.subagents.values()
         },
@@ -1625,6 +1639,19 @@ async def _write_subagent_forward_state_async(
     :returns: None.
     """
     await asyncio.to_thread(_write_subagent_forward_state, bridge_dir, state)
+
+
+async def _keep_open_subagents(bridge_dir: Path) -> SubagentForwardState:
+    """Keep following agents that still work after ``/clear`` or ``/fork``.
+
+    Both keep the Claude process, so its agents work on for the chat that started them.
+    Finished ones are done with, and the next chat registers its own.
+    """
+    state = await asyncio.to_thread(_read_subagent_forward_state, bridge_dir)
+    working = {name: entry for name, entry in state.subagents.items() if entry.run.is_open}
+    state = SubagentForwardState(subagents=working)
+    await _write_subagent_forward_state_async(bridge_dir, state)
+    return state
 
 
 def _parse_json_response(resp: httpx.Response, *, context: str) -> dict[str, object]:
@@ -2027,7 +2054,7 @@ async def _forward_one_subagent(
     client: httpx.AsyncClient,
     parent_session_id: str,
     bridge_dir: Path,
-    subagents_dir: Path,
+    transcript_path: Path,
     entry: SubagentEntry,
     agent_name: str,
     checkpoint: _SubagentStateCheckpoint,
@@ -2035,8 +2062,43 @@ async def _forward_one_subagent(
     status_retry_tracker: _PostRetryTracker,
     batch_capability: _SessionEventBatchCapability,
     status_capability: _SubagentStatusCapability,
+    has_working_agent: bool = False,
 ) -> None:
-    """Drain one child's transcript in ordered, byte-capped batches."""
+    """Drain one child's transcript in ordered, byte-capped batches, then report its run."""
+    jsonl_path = (
+        _subagents_dir_for_transcript(transcript_path) / f"agent-{entry.subagent_id}.jsonl"
+    )
+    if entry.log_path is None:
+        entry = replace(entry, log_path=str(jsonl_path))
+    elif entry.log_path != str(jsonl_path):
+        if jsonl_path.exists():
+            restarted = replace(entry.run, byte_offset=0)
+            entry = replace(entry, log_path=str(jsonl_path), byte_offset=0, run=restarted)
+        else:
+            jsonl_path = Path(entry.log_path)
+    run = await asyncio.to_thread(
+        current_run,
+        jsonl_path,
+        entry.run,
+        transcript_path,
+        status_capability.notices,
+        reported=entry.reported_run_id == entry.run.run_id and entry.last_status != "running",
+        has_working_agent=has_working_agent,
+    )
+    host_observed = run.host != entry.run.host
+    entry = replace(entry, run=run)
+    if host_observed:
+        await checkpoint.put(entry)
+    report = functools.partial(
+        _report_subagent_run,
+        client=client,
+        parent_session_id=parent_session_id,
+        checkpoint=checkpoint,
+        retry_tracker=status_retry_tracker,
+        capability=status_capability,
+    )
+    if run.is_open:
+        entry = await report(entry)
     retry_prefixes = (
         f"subagent_batch:{entry.child_conversation_id}:",
         f"subagent_item:{entry.child_conversation_id}:",
@@ -2045,7 +2107,6 @@ async def _forward_one_subagent(
         # The failed head item still owns the source cursor. Avoid reparsing a
         # large child transcript on every poll while its capped backoff runs.
         return
-    jsonl_path = subagents_dir / f"agent-{entry.subagent_id}.jsonl"
     if not jsonl_path.exists():
         return
     result = await asyncio.to_thread(
@@ -2076,8 +2137,6 @@ async def _forward_one_subagent(
         await checkpoint.put(new_entry)
 
     batches = await asyncio.to_thread(_partition_subagent_batches, pending)
-    now = time.time()
-    had_item = False
     for batch in batches:
         retry_key = f"subagent_batch:{entry.child_conversation_id}:{batch[0].item.source_id}"
         item_retry_keys = [
@@ -2093,7 +2152,6 @@ async def _forward_one_subagent(
             break
         drop_reason = batch[0].drop_reason if len(batch) == 1 else None
         completed_items: list[_PendingSubagentItem] = []
-        delivered = False
         stop_after_batch = False
         if drop_reason is not None:
             item = batch[0].item
@@ -2134,11 +2192,7 @@ async def _forward_one_subagent(
                 http_status=413,
             )
             completed_items.extend(batch)
-            new_entry = replace(
-                new_entry,
-                last_activity_ts=now,
-                delivery_error=_SUBAGENT_DROPPED_ITEM_REASON,
-            )
+            new_entry = replace(new_entry, delivery_error=_SUBAGENT_DROPPED_ITEM_REASON)
         elif not retry_individually:
             try:
                 await _post_external_conversation_items(
@@ -2181,7 +2235,6 @@ async def _forward_one_subagent(
                 retry_individually = True
             else:
                 completed_items.extend(batch)
-                delivered = True
                 item_retry_tracker.clear(retry_key)
         if retry_individually and drop_reason is None:
             for pending_item, item_retry_key in zip(batch, item_retry_keys, strict=True):
@@ -2254,16 +2307,10 @@ async def _forward_one_subagent(
                         delivered_ambiguous=False,
                         http_status=_http_status_for_log(item_exc),
                     )
-                    new_entry = replace(
-                        new_entry,
-                        last_activity_ts=now,
-                        delivery_error=_SUBAGENT_DROPPED_ITEM_REASON,
-                    )
+                    new_entry = replace(new_entry, delivery_error=_SUBAGENT_DROPPED_ITEM_REASON)
                 else:
                     item_retry_tracker.clear(item_retry_key)
-                    delivered = True
                 completed_items.append(pending_item)
-        had_item = had_item or delivered
         for pending_item in completed_items:
             source_id = pending_item.item.source_id
             seen.add(source_id)
@@ -2277,57 +2324,81 @@ async def _forward_one_subagent(
             new_entry,
             byte_offset=max(completed_offsets, default=new_entry.byte_offset),
             seen_source_ids=_bounded_seen_source_ids(seen_source_ids),
-            last_activity_ts=now if delivered else new_entry.last_activity_ts,
         )
         await checkpoint.put(new_entry)
         if stop_after_batch:
             break
 
-    delivery_pending = any(item.item.source_id not in seen for item in pending)
-    desired_status: str | None = None
-    if had_item:
-        desired_status = "running"
-    elif (
-        not delivery_pending
-        and new_entry.last_activity_ts is not None
-        and now - new_entry.last_activity_ts > _SUBAGENT_IDLE_THRESHOLD_S
+    # The end of a run follows the messages it produced.
+    if new_entry.run.has_ended and all(item.item.source_id in seen for item in pending):
+        await report(new_entry)
+
+
+async def _report_subagent_run(
+    entry: SubagentEntry,
+    *,
+    client: httpx.AsyncClient,
+    parent_session_id: str,
+    checkpoint: _SubagentStateCheckpoint,
+    retry_tracker: _PostRetryTracker,
+    capability: _SubagentStatusCapability,
+) -> SubagentEntry:
+    """Tell the server that a run is open, or how it ended.
+
+    :returns: The entry, updated once the server accepted the report.
+    """
+    run, child_id = entry.run, entry.child_conversation_id
+    report: dict[str, object] = {"id": run.run_id}
+    state = "running"
+    if run.has_ended:
+        failed_delivery = run.outcome == "completed" and entry.delivery_error is not None
+        state = "failed" if failed_delivery else run.outcome
+        reason = entry.delivery_error if failed_delivery else run.reason
+        report |= {"outcome": state, **({"reason": reason} if reason else {})}
+    if (entry.reported_run_id, entry.last_status) == (run.run_id, state) and (
+        run.has_ended
+        or time.monotonic() - capability.open_runs_sent_at.get(child_id, -math.inf)
+        < _SUBAGENT_RUN_REPEAT_S
     ):
-        # A transcript lull is an idle observation, not an authoritative
-        # completion: the child may still be in a long-running tool call.
-        desired_status = "failed" if new_entry.delivery_error else "idle"
-    if desired_status is None or desired_status == new_entry.last_status:
-        return
-    retry_key = f"subagent_status:{entry.child_conversation_id}"
-    if status_retry_tracker.retry_delay_s(retry_key) is not None:
-        return
+        return entry
+    retry_key = f"subagent_status:{child_id}"
+    if retry_tracker.retry_delay_s(retry_key) is not None:
+        return entry
+    if run.has_ended:
+        quiet_s = time.time() - run.evidence_at
+        if quiet_s < _SUBAGENT_END_SETTLE_S:
+            return entry
+        if run.outcome == "failed":
+            if run.receipt is None and quiet_s < _SUBAGENT_NOTICE_WAIT_S:
+                return entry
+            report |= run.receipt or {}
     try:
-        if desired_status == "idle":
-            await status_capability.post_idle(client, session_id=entry.child_conversation_id)
-        else:
+        if run.is_open:
             await post_external_session_status(
-                client,
-                session_id=entry.child_conversation_id,
-                status=desired_status,
-                output=new_entry.delivery_error if desired_status == "failed" else None,
+                client, session_id=child_id, status="running", run=report
             )
+            capability.open_runs_sent_at[child_id] = time.monotonic()
+        else:
+            await capability.post_end(client, session_id=child_id, run=report)
     except httpx.HTTPError as exc:
-        decision = status_retry_tracker.record_failure(
-            retry_key, exc, session_id=entry.child_conversation_id
-        )
+        decision = retry_tracker.record_failure(retry_key, exc, session_id=child_id)
         _logger.warning(
             "Failed to forward claude-native sub-agent status; child=%s status=%s "
             "attempt=%s next_retry_s=%.3f http_status=%s",
-            entry.child_conversation_id,
-            desired_status,
+            child_id,
+            state,
             decision.attempts,
             decision.delay_s,
             _http_status_for_log(exc),
             exc_info=True,
             extra={"session_id": parent_session_id},
         )
-        return
-    status_retry_tracker.clear(retry_key)
-    await checkpoint.put(replace(new_entry, last_status=desired_status))
+        return entry
+    retry_tracker.clear(retry_key)
+    if (entry.reported_run_id, entry.last_status) != (run.run_id, state):
+        entry = replace(entry, reported_run_id=run.run_id, last_status=state)
+        await checkpoint.put(entry)
+    return entry
 
 
 def _tool_use_ids_in_transcript(
@@ -2561,7 +2632,7 @@ async def _forward_available_subagents(
         existing sub-agents' cursors advanced.
     """
     subagents_dir = _subagents_dir_for_transcript(transcript_path)
-    if not subagents_dir.is_dir():
+    if not subagents_dir.is_dir() and not state.subagents:
         return state
     if batch_capability is None:
         batch_capability = _SessionEventBatchCapability()
@@ -2744,6 +2815,18 @@ async def _forward_available_subagents(
             break
         pending = deferred
 
+    parent_ids = {entry.parent_subagent_id for entry in updated.subagents.values()} - {None}
+    parent_logs = [updated.subagents[i].log_path for i in parent_ids if i in updated.subagents]
+    await asyncio.to_thread(
+        status_capability.read_notices,
+        [transcript_path, *(Path(log) for log in parent_logs if log is not None)],
+    )
+    # An agent that was not judged yet counts as working until this pass has read its log.
+    working_parent_ids = {
+        entry.parent_subagent_id
+        for entry in updated.subagents.values()
+        if entry.child_conversation_id and (entry.run.is_open or entry.run.run_id is None)
+    }
     checkpoint = _SubagentStateCheckpoint(bridge_dir, updated)
     semaphore = asyncio.Semaphore(_SUBAGENT_FORWARD_CONCURRENCY)
 
@@ -2755,7 +2838,7 @@ async def _forward_available_subagents(
                 client=client,
                 parent_session_id=parent_session_id,
                 bridge_dir=bridge_dir,
-                subagents_dir=subagents_dir,
+                transcript_path=transcript_path,
                 entry=entry,
                 agent_name=agent_name,
                 checkpoint=checkpoint,
@@ -2763,6 +2846,7 @@ async def _forward_available_subagents(
                 status_retry_tracker=status_retry_tracker,
                 batch_capability=batch_capability,
                 status_capability=status_capability,
+                has_working_agent=entry.subagent_id in working_parent_ids,
             )
 
     entries = list(updated.subagents.values())

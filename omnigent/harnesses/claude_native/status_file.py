@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Resolve and read Claude Code's per-session status metadata file.
 
 Claude Code writes a per-process JSON file at
@@ -21,6 +22,8 @@ on:
 
 A cold resume also reads the registry, through :func:`find_background_holder`,
 to learn whether a background job still runs the session it is about to resume.
+The sub-agent run tracker reads it through :func:`live_session_processes`, because
+a sub-agent lives and dies with the Claude process that started it.
 
 The file is an **undocumented internal detail** of Claude Code, so the
 watcher that consumes this treats an unresolved / unreadable file as
@@ -349,6 +352,48 @@ def session_has_live_process(session_id: str, *, config_dir: Path | None = None)
     :returns: ``True`` when a live registry record names the session.
     """
     return next(_live_session_records(session_id, config_dir), None) is not None
+
+
+@dataclass(frozen=True)
+class SessionProcess:
+    """One live Claude process that has a session open.
+
+    :param pid: Process id.
+    :param started_at: Unix time the process started; ``0.0`` when unrecorded.
+    :param proc_start: Registry start marker that tells a recycled pid apart.
+    """
+
+    pid: int
+    started_at: float
+    proc_start: str | None
+
+    def is_running(self) -> bool:
+        """Whether this process is still alive; an unreadable process counts as alive."""
+        try:
+            return _is_recorded_process(self.pid, self.proc_start)
+        except (OSError, OverflowError, psutil.Error):
+            return True
+
+
+def live_session_processes(
+    session_id: str, *, config_dir: Path | None = None
+) -> list[SessionProcess]:
+    """List the live Claude processes that have *session_id* open.
+
+    :param session_id: Claude session uuid, matched case-insensitively.
+    :param config_dir: Claude config directory; the default one when ``None``.
+    """
+    processes = []
+    for pid, record in _live_session_records(session_id, config_dir):
+        started_at, proc_start = record.get("startedAt"), record.get("procStart")
+        processes.append(
+            SessionProcess(
+                pid=pid,
+                started_at=started_at / 1000 if isinstance(started_at, (int, float)) else 0.0,
+                proc_start=proc_start if isinstance(proc_start, str) else None,
+            )
+        )
+    return processes
 
 
 def _is_recorded_process(pid: int, proc_start: object) -> bool:

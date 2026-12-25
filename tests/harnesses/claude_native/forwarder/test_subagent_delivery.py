@@ -9,8 +9,6 @@ import json
 import logging
 import os
 import threading
-import time
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -453,7 +451,7 @@ async def test_subagent_batch_partitioning_runs_off_event_loop(
             client=client,
             parent_session_id="conv_parent",
             bridge_dir=bridge_dir,
-            subagents_dir=subagents_dir,
+            transcript_path=tmp_path.with_suffix(".jsonl"),
             entry=entry,
             agent_name="claude-native-ui",
             checkpoint=checkpoint,
@@ -517,7 +515,7 @@ async def test_untruncatable_subagent_item_is_dead_lettered_and_checkpointed(
             client=client,
             parent_session_id="conv_parent",
             bridge_dir=bridge_dir,
-            subagents_dir=subagents_dir,
+            transcript_path=tmp_path.with_suffix(".jsonl"),
             entry=entry,
             agent_name="claude-native-ui",
             checkpoint=checkpoint,
@@ -771,7 +769,7 @@ async def test_permanent_batch_failure_redrives_items_individually(
             client=client,
             parent_session_id="conv_parent",
             bridge_dir=bridge_dir,
-            subagents_dir=subagents_dir,
+            transcript_path=tmp_path.with_suffix(".jsonl"),
             entry=entry,
             agent_name="claude-native-ui",
             checkpoint=checkpoint,
@@ -873,7 +871,7 @@ async def test_individual_redrive_honors_not_confirmed_retry_budget(
                 client=client,
                 parent_session_id="conv_parent",
                 bridge_dir=bridge_dir,
-                subagents_dir=subagents_dir,
+                transcript_path=tmp_path.with_suffix(".jsonl"),
                 entry=checkpoint.state.subagents["retry"],
                 agent_name="claude-native-ui",
                 checkpoint=checkpoint,
@@ -962,7 +960,7 @@ async def test_subagent_batch_backoff_survives_new_tail_items(
             client=client,
             parent_session_id="conv_parent",
             bridge_dir=bridge_dir,
-            subagents_dir=subagents_dir,
+            transcript_path=tmp_path.with_suffix(".jsonl"),
             entry=entry,
             agent_name="claude-native-ui",
             checkpoint=checkpoint,
@@ -985,7 +983,7 @@ async def test_subagent_batch_backoff_survives_new_tail_items(
             client=client,
             parent_session_id="conv_parent",
             bridge_dir=bridge_dir,
-            subagents_dir=subagents_dir,
+            transcript_path=tmp_path.with_suffix(".jsonl"),
             entry=entry,
             agent_name="claude-native-ui",
             checkpoint=checkpoint,
@@ -1101,12 +1099,11 @@ async def test_subagent_history_drains_eight_children_concurrently(tmp_path: Pat
 async def test_concurrent_subagent_502s_recover_without_phantom_completion(
     tmp_path: Path,
 ) -> None:
-    """A failed fan-out retries every child before any child can finish idle."""
+    """A failed fan-out retries every child's messages before any child reports its end."""
     bridge_dir = tmp_path / "bridge"
     bridge_dir.mkdir()
     transcript_path = tmp_path / "session.jsonl"
     transcript_path.write_text("", encoding="utf-8")
-    old_activity = time.time() - forwarder._SUBAGENT_IDLE_THRESHOLD_S - 60
     entries: dict[str, forwarder.SubagentEntry] = {}
     for index in range(5):
         subagent_id = f"recover-{index}"
@@ -1121,9 +1118,11 @@ async def test_concurrent_subagent_502s_recover_without_phantom_completion(
                     "isSidechain": True,
                     "type": "assistant",
                     "uuid": f"recover-message-{index}",
+                    "timestamp": "2026-01-01T00:00:00Z",
                     "message": {
                         "role": "assistant",
                         "content": [{"type": "text", "text": str(index)}],
+                        "stop_reason": "end_turn",
                     },
                 }
             ],
@@ -1131,8 +1130,6 @@ async def test_concurrent_subagent_502s_recover_without_phantom_completion(
         entries[subagent_id] = forwarder.SubagentEntry(
             subagent_id=subagent_id,
             child_conversation_id=f"conv_recover_{index}",
-            last_activity_ts=old_activity,
-            last_status="running",
         )
 
     attempts: dict[str, int] = {}
@@ -1178,16 +1175,12 @@ async def test_concurrent_subagent_502s_recover_without_phantom_completion(
             item_retry_tracker=tracker,
             status_retry_tracker=forwarder._PostRetryTracker(base_delay_s=0.0),
         )
-        quiet_entries = {
-            subagent_id: replace(entry, last_activity_ts=old_activity)
-            for subagent_id, entry in state.subagents.items()
-        }
         state = await forwarder._forward_available_subagents(
             client=client,
             parent_session_id="conv_parent",
             bridge_dir=bridge_dir,
             transcript_path=transcript_path,
-            state=forwarder.SubagentForwardState(subagents=quiet_entries),
+            state=state,
             agent_name="claude-native-ui",
             start_retry_tracker=forwarder._PostRetryTracker(base_delay_s=0.0),
             item_retry_tracker=tracker,
@@ -1196,9 +1189,7 @@ async def test_concurrent_subagent_502s_recover_without_phantom_completion(
 
     assert set(attempts.values()) == {2}
     assert sorted(child_id for child_id, _ in statuses) == [f"conv_recover_{i}" for i in range(5)]
-    assert [body for _, body in statuses] == [
-        {"type": "subagent.status", "data": {"idle": True}}
-    ] * 5
+    assert {body["data"]["run"]["outcome"] for _, body in statuses} == {"completed"}
     assert all(entry.delivery_error is None for entry in state.subagents.values())
 
 
@@ -1418,7 +1409,7 @@ async def test_timed_out_batch_is_split_not_dropped(
                 client=client,
                 parent_session_id="conv_parent",
                 bridge_dir=bridge_dir,
-                subagents_dir=subagents_dir,
+                transcript_path=tmp_path.with_suffix(".jsonl"),
                 entry=checkpoint.state.subagents["split"],
                 agent_name="claude-native-ui",
                 checkpoint=checkpoint,
