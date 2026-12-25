@@ -121,6 +121,14 @@ from omnigent.server.routes._auth_helpers import (
     require_user as _require_user,
 )
 from omnigent.server.routes._errors import session_not_found as _session_not_found
+from omnigent.server.routes._sessions.child_runs import (
+    begin_reported_run,
+    end_codex_turn,
+    is_known_start,
+    publish_child_run_end,
+    reported_run,
+    settle_replayed_turn,
+)
 from omnigent.server.routes._sessions.common import (
     _ALLOWED_EVENT_TYPES,
     _APPROVAL_TYPE,
@@ -3171,6 +3179,9 @@ def register_events_routes(
                     f"{body.type} data.response_id must be a string",
                     code=ErrorCode.INVALID_INPUT,
                 )
+            child_run = reported_run(conv, body.type, body.data)
+            if status == "running" and await is_known_start(conv, child_run, conversation_store):
+                return {"queued": False}
             completion_parent = None
             if body.type == _EXTERNAL_SESSION_STATUS_TYPE:
                 if "accepted_steer_ids" in body.data or "unconsumed_steer_ids" in body.data:
@@ -3211,6 +3222,7 @@ def register_events_routes(
                         await admit_codex_child_turn(
                             request.app, completion_parent, conv, body.data, conversation_store
                         )
+                        await settle_replayed_turn(conv, child_run, body.data, conversation_store)
                         return {"queued": False}
                 await capture_shell_resources(request, conv, session_id, body)
 
@@ -3239,7 +3251,10 @@ def register_events_routes(
                 raw_blocked_on if isinstance(raw_blocked_on, str) and raw_blocked_on else None
             )
             if body.type == _SUBAGENT_STATUS_TYPE:
-                # A transcript lull publishes idle but is not a runner completion.
+                if child_run is not None:
+                    await publish_child_run_end(conv, child_run, conversation_store)
+                    return {"queued": False}
+                # Runners that predate runs report a quiet transcript, which proves no end.
                 _publish_status(
                     session_id,
                     "idle",
@@ -3343,21 +3358,11 @@ def register_events_routes(
                 )
             elif status == "running":
                 await _persist_session_status_error_labels(session_id, None, conversation_store)
-            if completion_parent is not None and response_id is not None:
-                from omnigent.server.subagent_activity import record_codex_child_attempt
-
-                native_outcome = native_subagent_terminal_status(
-                    status, harness="codex-native", turn_outcome=data.get("turn_outcome")
-                )
-                if native_outcome is not None:
-                    await asyncio.to_thread(
-                        record_codex_child_attempt,
-                        conversation_store,
-                        conv,
-                        response_id,
-                        native_outcome,
-                        status_error.model_dump(exclude_none=True) if status_error else None,
-                    )
+            if status == "running" and conv.kind == "sub_agent":
+                await begin_reported_run(conv, child_run, conversation_store)
+            await end_codex_turn(
+                conv, child_run, status, data.get("turn_outcome"), status_error, conversation_store
+            )
             message_queue = getattr(
                 getattr(request.app.state, "startup_inputs", None), "message_queue", None
             )

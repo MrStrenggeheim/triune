@@ -882,7 +882,8 @@ class ChildSessionSummary(BaseModel):
     :param labels: Session-scoped guardrails labels on the child
         conversation (mirrors :class:`ConversationObject.labels`).
     :param last_task_error: Error details from the current failed attempt, e.g.
-        ``{"code": "required_terminal_exited", "message": "..."}``.
+        ``{"code": "required_terminal_exited", "message": "..."}``, or why a
+        ``cancelled`` one was stopped, with the code ``agent_stopped``.
         ``None`` when the child has no durable failure detail. This is
         the typed projection of runner-owned failure labels; clients
         should not parse those labels directly.

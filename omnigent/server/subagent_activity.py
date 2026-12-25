@@ -9,7 +9,8 @@ import hashlib
 import json
 import logging
 import re
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterable, Iterator
+from dataclasses import dataclass
 from typing import Literal
 
 from omnigent.entities import (
@@ -23,6 +24,7 @@ from omnigent.entities import (
     SlashCommandData,
 )
 from omnigent.entities.communication import MessageCommunication
+from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.harness_aliases import is_native_harness
 from omnigent.harnesses.codex_native.side_chat import is_side_chat_child
 from omnigent.native.child_metadata import child_metadata, short_task
@@ -33,13 +35,14 @@ from omnigent.stores import ConversationStore
 _logger = logging.getLogger(__name__)
 _TASK_NOTIFICATION_RE = re.compile(r"<task-notification>(.*?)</task-notification>", re.DOTALL)
 _TERMINAL_TASK_STATUS_RE = re.compile(
-    r"<status>\s*(completed|failed|cancelled|killed)\s*</status>"
+    r"<status>\s*(completed|failed|cancelled|killed|stopped)\s*</status>"
 )
 _TASK_ID_RE = re.compile(r"<(task-id|tool-use-id)>\s*([^<]+?)\s*</\1>")
 _TASK_REPORT_RE = re.compile(r"<(summary|result)>(.*?)</\1>", re.DOTALL)
 _COMPLETION_EVENT_TYPE = "session.subagent.completion-observed"
 _COMPLETION_RESOURCE_TYPE = "subagent_completion"
 NATIVE_ATTEMPT_EVENT = "session.subagent.native-attempt-ended"
+RUN_LABEL = "omnigent.subagent.run_id"
 FAILURE_RECEIPT_EVENT = "session.subagent.failure-received"
 _TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})
 _activity_write_lock = asyncio.Lock()
@@ -217,35 +220,85 @@ def current_child_return(
     return {}
 
 
-def record_codex_child_attempt(
+@dataclass(frozen=True)
+class ChildRun:
+    """A harness's evidence about one stretch of a child agent's work.
+
+    One dispatch can have many runs, because an agent that stopped can be resumed.
+
+    :param run_id: Harness identity of the run, stable across repeated reports.
+    :param outcome: How the run ended, or ``None`` while it is open.
+    :param reason: Why it failed or was stopped, when known.
+    :param report_call_id: Parent call whose completion notice reports this end.
+    :param report_received: The parent already has this end, as the result of its call.
+    """
+
+    run_id: str
+    outcome: str | None = None
+    reason: str | None = None
+    report_call_id: str | None = None
+    report_received: bool = False
+
+
+def parse_child_run(raw: object, *, ended: bool) -> ChildRun | None:
+    """Read the optional ``run`` of a status report.
+
+    :raises OmnigentError: If it is malformed, or has no outcome although it *ended*.
+    """
+    if raw is None:
+        return None
+    data = raw if isinstance(raw, dict) else {}
+    run_id, outcome = data.get("id"), data.get("outcome")
+    details = (data.get("reason"), data.get("report_call_id"))
+    if (
+        not isinstance(run_id, str)
+        or not 0 < len(run_id) <= 128
+        or (outcome not in _TERMINAL_STATUSES if ended else outcome is not None)
+        or not all(value is None or isinstance(value, str) for value in details)
+    ):
+        raise OmnigentError(
+            "data.run requires an id and, once it ended, an outcome", code=ErrorCode.INVALID_INPUT
+        )
+    return ChildRun(run_id, outcome, *details, data.get("report_received") is True)
+
+
+def begin_child_run(store: ConversationStore, child: Conversation, run_id: str) -> None:
+    """Make *run_id* the run that decides the child's state; ``""`` when it has no identity."""
+    if child.labels.get(RUN_LABEL, "") != run_id:
+        store.set_labels(child.id, {RUN_LABEL: run_id})
+
+
+def end_child_run(
     store: ConversationStore,
     child: Conversation,
-    turn_id: str,
-    status: str,
+    run: ChildRun,
     error: dict[str, object] | None,
 ) -> None:
-    """Keep terminal outcomes per turn, even when Codex reuses a dispatch label."""
+    """Keep each run's own end, even when a harness reuses the dispatch for the next run."""
+    begin_child_run(store, child, run.run_id)
     dispatch_id = child_metadata(child).get("dispatch_id")
+    receipt = {"report_call_id": run.report_call_id, "report_received": run.report_received}
     store.append(
         child.id,
         [
             NewConversationItem(
                 type="resource_event",
-                stable_id=_activity_id(child.id, "native-attempt", turn_id),
-                response_id=turn_id,
+                stable_id=_activity_id(child.id, "native-attempt", run.run_id),
+                response_id=run.run_id,
                 data=ResourceEventData(
                     event_type=NATIVE_ATTEMPT_EVENT,
                     resource_type="session",
                     resource_id=child.id,
                     resource={
                         "dispatch_id": dispatch_id,
-                        "turn_id": turn_id,
-                        "status": status,
+                        "turn_id": run.run_id,
+                        "status": run.outcome,
                         "error": {
                             key: value
                             for key, value in (error or {}).items()
                             if isinstance(value, str)
                         },
+                        **{key: value for key, value in receipt.items() if value},
                     },
                 ),
             )
@@ -253,20 +306,45 @@ def record_codex_child_attempt(
     )
 
 
-def current_codex_child_attempt(
-    store: ConversationStore, child_id: str, dispatch_id: str | None
+def current_child_run(
+    store: ConversationStore, child: Conversation, dispatch_id: str | None
 ) -> dict[str, object] | None:
-    for item in _recorded_items(store, child_id, type="resource_event"):
+    """Read how the child's newest run ended.
+
+    :returns: The recorded end, only its ``turn_id`` while none is known, ``{}`` when the
+        newest run belongs to an earlier dispatch, or ``None`` when no run was ever reported.
+    """
+    run_id = child.labels.get(RUN_LABEL)
+    if run_id:
+        ended = store.get_item(child.id, _activity_id(child.id, "native-attempt", run_id))
+        items: Iterable[ConversationItem] = [ended] if ended is not None else []
+    elif child.labels.get("omnigent.codex_native.subagent_thread_id"):
+        # Codex children recorded their turns before a label named the newest one.
+        items = _recorded_items(store, child.id, type="resource_event")
+    else:
+        return None
+    for item in items:
         if (
             isinstance(item.data, ResourceEventData)
             and item.data.event_type == NATIVE_ATTEMPT_EVENT
-            and item.data.resource_id == child_id
+            and item.data.resource_id == child.id
             and isinstance(item.data.resource, dict)
         ):
             if item.data.resource.get("dispatch_id") == dispatch_id:
                 return item.data.resource
             return {}
-    return None
+    return {"turn_id": run_id} if run_id else None
+
+
+def child_run_ended(store: ConversationStore, child: Conversation, run_id: str) -> bool:
+    """Whether the end of *run_id* is recorded, whichever run is the newest."""
+    return store.get_item(child.id, _activity_id(child.id, "native-attempt", run_id)) is not None
+
+
+def run_is_unresolved(store: ConversationStore, child: Conversation) -> bool:
+    """Whether only the harness can tell if the child's newest run is still going."""
+    run = current_child_run(store, child, child_metadata(child).get("dispatch_id"))
+    return bool(run) and "status" not in run
 
 
 def independent_failure_receipt(child_id: str, dispatch_id: str) -> NewConversationItem:
@@ -349,6 +427,10 @@ def confirmed_child_failure(
             ):
                 return True
         return False
+    if outcome.get("report_received") is True:
+        return True
+    if isinstance(report := outcome.get("report_call_id"), str):
+        return _completion_status(parent_id, "call", report, store) == "failed"
     if dispatch_id is None:
         return False
     call_id = child.labels.get("omnigent.claude_native.tool_use_id")
@@ -1233,7 +1315,7 @@ def _claude_completion_ids(
                 if status_match is None:
                     continue
                 status = status_match.group(1)
-                if status == "killed":
+                if status in {"killed", "stopped"}:
                     status = "cancelled"
                 for key, value in _TASK_ID_RE.findall(body):
                     (task_ids if key == "task-id" else call_ids)[value] = status

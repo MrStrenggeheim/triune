@@ -11745,7 +11745,7 @@ def _child_session_summary_from_conversation(
     from omnigent.server.subagent_activity import (
         confirmed_child_failure,
         current_child_return,
-        current_codex_child_attempt,
+        current_child_run,
     )
 
     metadata = child_metadata(conv)
@@ -11753,8 +11753,7 @@ def _child_session_summary_from_conversation(
     outcome: dict[str, object] = {}
     native_attempt = None
     if conversation_store is not None and not busy:
-        if labels.get("omnigent.codex_native.subagent_thread_id"):
-            native_attempt = current_codex_child_attempt(conversation_store, conv.id, dispatch_id)
+        native_attempt = current_child_run(conversation_store, conv, dispatch_id)
         if native_attempt is not None:
             outcome = native_attempt
         elif dispatch_id:
@@ -11763,6 +11762,9 @@ def _child_session_summary_from_conversation(
             )
     current_task_status = _child_session_current_task_status_from_cached_status(cached_status)
     returned_status = outcome.get("status")
+    if native_attempt and returned_status is None:
+        # The run is over, because its session is at rest, but its harness never said how.
+        returned_status = "cancelled"
     previous_dispatch = labels.get("omnigent.subagent.completed_dispatch_id")
     error_dispatch = labels.get("omnigent.last_task_error_dispatch_id")
     stale_attempt = native_attempt == {} or bool(
@@ -11796,11 +11798,13 @@ def _child_session_summary_from_conversation(
             current_task_status = None
         elif label_error is not None:
             current_task_status = "failed"
-        if current_task_status == "failed" and not runner_interrupted:
+        if current_task_status in {"failed", "cancelled"} and not runner_interrupted:
             error = outcome.get("error")
             if isinstance(error, dict):
                 last_task_error = error or None
-            elif not stale_attempt or (error_dispatch and error_dispatch == dispatch_id):
+            elif current_task_status == "failed" and (
+                not stale_attempt or (error_dispatch and error_dispatch == dispatch_id)
+            ):
                 last_task_error = label_error
     recovery_error = last_task_error and last_task_error.get("code") in {
         "runner_disconnected",
@@ -11809,7 +11813,7 @@ def _child_session_summary_from_conversation(
     failure_dispatch_id = None
     failure_report_confirmed = False
     if current_task_status == "failed" and not recovery_error:
-        failure_dispatch_id = dispatch_id
+        failure_dispatch_id = cast(str | None, outcome.get("report_call_id")) or dispatch_id
         turn_id = outcome.get("turn_id")
         if (
             labels.get("omnigent.codex_native.subagent_thread_id")

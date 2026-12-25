@@ -1,3 +1,4 @@
+# Modified for Triune.
 # handlers whose signature is ``def _xxx(event: KeyPressEvent) -> None``.
 # prompt-toolkit dispatches every handler with the same ``event`` positional;
 # individual handlers typically ignore it. Per-handler noqas would be
@@ -3399,11 +3400,10 @@ class TerminalHost:
            sub-agent parked on an approval needs the user, not a generic badge).
         2. ``current_task_status == "launching"`` → ``Launching``.
         3. ``busy`` → ``Working``.
-        4. a durable failure detail → ``Failed``.
-        5. ``current_task_status`` is ``failed`` / ``cancelled`` / ``completed``
-           → ``Failed`` / ``Cancelled`` / ``Done``; any other non-null status is
-           shown raw.
-        6. otherwise (loop idle, no task) → ``Idle`` (warm — still chattable;
+        4. ``cancelled`` → ``Cancelled``, even with a detail saying why.
+        5. a durable failure detail or ``failed`` → ``Failed``.
+        6. ``completed`` → ``Done``; any other non-null status is shown raw.
+        7. otherwise (loop idle, no task) → ``Idle`` (warm — still chattable;
            deliberately NOT ``Done``, so a between-turns idle isn't mistaken
            for a delivered result).
         """
@@ -3413,10 +3413,10 @@ class TerminalHost:
             return "Launching"
         if node.busy:
             return "Working"
-        if node.last_task_error or node.status == "failed":
-            return "Failed"
         if node.status == "cancelled":
             return "Cancelled"
+        if node.last_task_error or node.status == "failed":
+            return "Failed"
         if node.status == "completed":
             return "Done"
         if node.status:

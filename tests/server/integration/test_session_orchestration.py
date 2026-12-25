@@ -1677,7 +1677,11 @@ async def test_later_peer_refusals_preserve_completed_codex_child(
         assert queued.json()["delivery_state"] == "queued"
     before = (await auth_client.get(path)).json()
     assert before["status"] == "idle"
-    assert [row["id"] for row in before["items"]] == [answer.id]
+    assert [(row["type"], row["response_id"]) for row in before["items"]] == [
+        ("message", turn_id),
+        ("resource_event", turn_id),  # How the turn ended.
+    ]
+    assert before["items"][0]["id"] == answer.id
     assert [row["communication"]["delivery_state"] for row in before["pending_inputs"]] == [
         "queued",
         "queued",
@@ -3071,6 +3075,63 @@ async def test_native_child_summary_tracks_later_turns_under_same_dispatch(child
     assert success["last_task_error"] is None
     assert success["failure_dispatch_id"] is None
     assert success["failure_report_confirmed"] is False
+
+
+async def test_codex_turn_end_settles_its_own_run_however_it_arrives(child_summary_parent):
+    from omnigent.server.routes._sessions import common
+
+    auth_client, store, parent = child_summary_parent
+    child = store.create_conversation(
+        kind="sub_agent",
+        parent_conversation_id=parent.id,
+        agent_id=parent.agent_id,
+        runner_id=parent.runner_id,
+        labels={
+            "omnigent.wrapper": "codex-native-ui-subagent",
+            "omnigent.codex_native.subagent_thread_id": "native-thread",
+            "omnigent.subagent.dispatch_id": "same-dispatch",
+        },
+    )
+
+    async def publish(turn, status, *, replayed=False, **data):
+        if replayed:
+            data["native_child_completion_replay"] = True
+            data["native_child_completion"] = {
+                "thread_id": "native-thread",
+                "turn_id": turn,
+                "parent_was_active": False,
+            }
+        data |= {"status": status, "response_id": f"codex_{turn}"}
+        response = await auth_client.post(
+            f"/v1/sessions/{child.id}/events",
+            json={"type": "external_session_status", "data": data},
+        )
+        assert response.status_code == 202, response.text
+
+    async def state():
+        response = await auth_client.get(f"/v1/sessions/{parent.id}/child_sessions")
+        response.raise_for_status()
+        [result] = response.json()["data"]
+        return result["current_task_status"], (result["last_task_error"] or {}).get("message")
+
+    try:
+        # A side chat reports its end without a completion for the parent.
+        await publish("first", "running")
+        assert await state() == ("in_progress", None)
+        await publish("first", "idle")
+        assert await state() == ("completed", None)
+        await publish("second", "running")
+        await publish("second", "idle", turn_outcome="cancelled")
+        assert await state() == ("cancelled", None)
+        # The live report got lost, so only the runner's outbox delivers the end.
+        await publish("third", "running")
+        await publish("third", "failed", replayed=True, output="Third failure")
+        assert await state() == ("failed", "Third failure")
+        await publish("fourth", "running")
+        await publish("third", "failed", replayed=True, output="Third failure")
+        assert await state() == ("in_progress", None)
+    finally:
+        common._session_status_cache.pop(child.id, None)
 
 
 async def test_independent_child_failure_requires_bound_parent_drain_receipt(child_summary_parent):

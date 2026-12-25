@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for REPL sub-agent CHAT (web-UI parity).
 
 Covers the interactive co-drive feature layered on the ``↓`` selector:
@@ -99,6 +100,8 @@ def test_status_label_last_task_error_outranks_completed() -> None:
     )
     node = host._subagents["conv_c1"]
     assert host._subagent_status_label(node) == "Failed"
+    host.upsert_subagent("conv_c1", child={"current_task_status": "cancelled"})
+    assert host._subagent_status_label(node) == "Cancelled"
 
 
 def test_status_label_pending_outranks_busy_and_warm_idle_not_done() -> None:

@@ -431,6 +431,7 @@ from omnigent.server.subagent_activity import (
     record_claude_subagent_return,
     record_native_subagent_dispatch,
     record_subagent_activity,
+    run_is_unresolved,
 )
 from omnigent.spec.types import (
     AgentSpec,
@@ -4775,6 +4776,9 @@ async def _publish_runner_recovered_status_impl(
         conv = await asyncio.to_thread(conversation_store.get_conversation, session_id)
         last_error = _last_task_error_from_labels(conv.labels) if conv is not None else None
         if last_error is None or last_error.get("code") != "runner_disconnected":
+            return
+        # The runner is back, but only a child's harness knows whether its run survived.
+        if conv and await asyncio.to_thread(run_is_unresolved, conversation_store, conv):
             return
     _session_status_cache[session_id] = "idle"
     session_live_state.persist_live_status(session_id, "idle")
