@@ -19,6 +19,23 @@ import type {
 } from "./blocks";
 import type { ConversationItem, ErrorItem } from "./conversationItems";
 import { itemsToBlocks } from "./itemsToBlocks";
+import { parseEvent } from "./sse";
+
+it("draws nothing for the stored end of an agent's run, live or from history", () => {
+  const end = {
+    type: "resource_event",
+    id: "run-end",
+    response_id: "codex_turn",
+    status: "completed",
+    resource_type: "session",
+    event_type: "session.subagent.native-attempt-ended",
+    resource_id: "child",
+    resource: { turn_id: "codex_turn", status: "failed", error: { message: "usage limit" } },
+  } as ConversationItem;
+  expect(itemsToBlocks([end])).toEqual([]);
+  expect(parseEvent("response.output_item.done", { item: end })).toBeNull();
+  expect(parseEvent("response.output_item.updated", { item: end })).toBeNull();
+});
 
 function questionReceiptItem(): ConversationItem {
   return {

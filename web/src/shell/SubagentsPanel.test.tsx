@@ -1,3 +1,4 @@
+// Modified for Triune.
 import type * as UseChildSessionsModule from "@/hooks/useChildSessions";
 
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
@@ -1210,7 +1211,7 @@ describe("SubagentsPanel", () => {
     expect(childRow(container, "c_work")).not.toHaveTextContent(/Working/);
     expect(childRow(container, "c_done")).not.toHaveTextContent(/Done/);
     expect(childRow(container, "c_idle")).not.toHaveTextContent(/Idle/);
-    expect(childRow(container, "c_cancel")).not.toHaveTextContent(/cancelled/);
+    expect(childRow(container, "c_cancel")).not.toHaveTextContent(/Stopped/);
     expect(
       within(childRow(container, "c_launch")).getByTestId("subagent-status-avatar"),
     ).toHaveAttribute("aria-label", "Launching");
@@ -1222,7 +1223,7 @@ describe("SubagentsPanel", () => {
     ).toHaveAttribute("aria-label", "Idle");
     expect(
       within(childRow(container, "c_cancel")).getByTestId("subagent-status-avatar"),
-    ).toHaveAttribute("aria-label", "cancelled");
+    ).toHaveAttribute("aria-label", "Stopped");
   });
 
   // TRIUNE-FULL-AUDIT-68ba15321f58f0

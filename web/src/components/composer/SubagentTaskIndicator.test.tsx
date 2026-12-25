@@ -179,6 +179,16 @@ describe("SubagentTaskIndicator", () => {
     expect(screen.queryByText("Needs response")).toBeNull();
     renderUpdates({ ...failed, failure_dispatch_id: "turn-2" });
     expect(pill).toHaveAccessibleName("1 sub-agent: 1 failed");
+    renderUpdates(child({ id: failed.id, busy: true, current_task_status: "in_progress" }));
+    expect(pill).toHaveAccessibleName("1 sub-agent: 1 active");
+    renderUpdates(
+      child({
+        id: failed.id,
+        current_task_status: "cancelled",
+        last_task_error: { code: "agent_stopped", message: "Claude was closed." },
+      }),
+    );
+    expect(screen.queryByTestId("subagent-task-pill")).toBeNull();
     renderUpdates(child({ id: failed.id, current_task_status: "completed" }));
     expect(screen.queryByTestId("subagent-task-pill")).toBeNull();
   });

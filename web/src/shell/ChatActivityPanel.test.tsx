@@ -278,6 +278,47 @@ it("keeps agent actions and shell rows in place during tool activity", () => {
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
+it("says why an agent stopped or failed until it works again", () => {
+  const settled = { busy: false, last_message_preview: "Running the tests" };
+  const limit = "You've hit your limit · resets 8pm (UTC)";
+  const closed = "Claude was closed or restarted while this agent was working.";
+  const failed = child({
+    ...settled,
+    id: "failed",
+    current_task_status: "failed",
+    last_task_error: { code: "native_turn_error", message: limit },
+  });
+  const stopped = child({
+    ...settled,
+    id: "stopped",
+    current_task_status: "cancelled",
+    last_task_error: { code: "agent_stopped", message: closed },
+  });
+  agents([failed, stopped]);
+  const { rerender } = render(panel());
+  const rows = () =>
+    within(screen.getByRole("list", { name: "Agents" }))
+      .getAllByRole("listitem")
+      .map((row) => [
+        within(row).getByRole("status").textContent,
+        row.querySelector(".resource-text > :last-child")?.textContent,
+      ]);
+  expect(rows()).toEqual([
+    ["Failed", limit],
+    ["Stopped", closed],
+  ]);
+  const resumed = { busy: true, current_task_status: "in_progress", last_task_error: null };
+  agents([
+    { ...failed, ...resumed },
+    { ...stopped, ...resumed },
+  ]);
+  rerender(panel());
+  expect(rows()).toEqual([
+    ["Running", "Running the tests"],
+    ["Running", "Running the tests"],
+  ]);
+});
+
 it("keeps the selected shell action in place when inventory order reverses", () => {
   const shells = ["a", "b"].map((resource_id) => ({
     source: "registered_terminal" as const,

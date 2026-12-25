@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Canonical status classification + dot palette shared by the Subagents
 // list (SubagentsPanel) and the graph/tree view (SubagentsGraphView), so
 // the two never drift. The list view is the source of truth; both views
@@ -125,6 +126,14 @@ function classifyChildStatus(child: ChildSessionInfo, terminalOnly: boolean): Ag
     return {
       activity: "disconnected",
       label: "Disconnected",
+      details: child.last_task_error ? firstErrorLine(child.last_task_error.message) : undefined,
+    };
+  }
+  // A stopped agent did not fail, even when it carries the reason it was stopped.
+  if (taskStatus === "cancelled") {
+    return {
+      activity: "other",
+      label: "Stopped",
       details: child.last_task_error ? firstErrorLine(child.last_task_error.message) : undefined,
     };
   }

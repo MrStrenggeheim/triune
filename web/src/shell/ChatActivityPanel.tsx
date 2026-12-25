@@ -972,6 +972,10 @@ function AgentResourceContent({
   const display = useAgentPresentation(child.id, conversationId, { child });
   const name = display.name;
   const running = ["launching", "working", "awaiting"].includes(childStatus(child).activity);
+  const status = childPresentationStatus(child);
+  // An agent's last message rarely says why it ended, so a known reason takes its line.
+  const reason = ["failed", "other"].includes(status.activity) ? status.details : undefined;
+  const preview = reason ?? display.preview;
   return (
     <ActivityRow
       entry
@@ -988,18 +992,18 @@ function AgentResourceContent({
         ) : undefined
       }
       selected={selected}
-      descriptionText={[display.task, display.preview].filter(Boolean).join(" · ")}
+      descriptionText={[display.task, preview].filter(Boolean).join(" · ")}
       description={
         <ConversationScopeContext.Provider value={child.id}>
           <FilePathAwareMessageResponse
             mode="static"
             className="text-xs leading-4 [&>*]:my-0 [&_p]:my-0"
           >
-            {display.preview ?? "No captured message"}
+            {preview ?? "No captured message"}
           </FilePathAwareMessageResponse>
         </ConversationScopeContext.Provider>
       }
-      status={<SubagentTaskStatus status={childPresentationStatus(child)} />}
+      status={<SubagentTaskStatus status={status} />}
       onStop={
         active && running && canStop && onStopAgent
           ? async () => {

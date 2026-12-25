@@ -1,3 +1,4 @@
+// Modified for Triune.
 import type * as UseChildSessionsModule from "@/hooks/useChildSessions";
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -207,8 +208,20 @@ describe("childActivity", () => {
   });
 
   it("returns the raw status as label for unknown statuses", () => {
-    const result = childActivity(childInfo({ id: "x", current_task_status: "cancelled" }));
-    expect(result).toEqual({ activity: "other", label: "cancelled" });
+    const result = childActivity(childInfo({ id: "x", current_task_status: "paused" }));
+    expect(result).toEqual({ activity: "other", label: "paused" });
+  });
+
+  it("returns stopped, never failed, when a stopped agent carries its reason", () => {
+    const reason = "Claude was closed or restarted while this agent was working.";
+    const result = childActivity(
+      childInfo({
+        id: "x",
+        current_task_status: "cancelled",
+        last_task_error: { code: "agent_stopped", message: reason },
+      }),
+    );
+    expect(result).toEqual({ activity: "other", label: "Stopped" });
   });
 
   // TRIUNE-FULL-AUDIT-388403ab5e8021
