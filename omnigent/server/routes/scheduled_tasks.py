@@ -30,6 +30,7 @@ from omnigent.entities import Agent, ScheduledTask, ScheduledTaskRun
 from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.server.auth import RESERVED_USER_LOCAL, AuthProvider
 from omnigent.server.bundles import agent_for_user
+from omnigent.server.execution_defaults import Choices
 from omnigent.server.routes._auth_helpers import require_user
 from omnigent.server.routes._host_launch import resolve_host_owner
 from omnigent.server.routes._session_create_validation import (
@@ -45,6 +46,13 @@ from omnigent.server.scheduled.accounts import (
     account_labels,
     decode_accounts,
     encode_accounts,
+)
+from omnigent.server.scheduled.execution import (
+    LEGACY,
+    merge_task_choices,
+    resolve_task,
+    task_overrides,
+    task_source_agent,
 )
 from omnigent.server.scheduled.rrule import RRuleSearchError, RRuleValidationError, validate_rrule
 from omnigent.server.scheduled.run_reconciler import force_fail_stale_runs
@@ -68,6 +76,9 @@ class CreateScheduledTaskRequest(BaseModel):
     """Body for ``POST /v1/scheduled-tasks``."""
 
     model_config = ConfigDict(extra="forbid")
+
+    execution_overrides: Choices = Field(default_factory=Choices)
+    confirm_broader_permissions: bool = Field(default=False, strict=True)
 
     name: str
     prompt: str
@@ -112,6 +123,9 @@ class UpdateScheduledTaskRequest(BaseModel):
     """Body for ``PATCH /v1/scheduled-tasks/{id}``. Unset fields are unchanged."""
 
     model_config = ConfigDict(extra="forbid")
+
+    execution_overrides: Choices = Field(default_factory=Choices)
+    confirm_broader_permissions: bool = Field(default=False, strict=True)
 
     name: str | None = None
     prompt: str | None = None
@@ -203,6 +217,8 @@ def _to_response(
         "model_override": task.model_override,
         "reasoning_effort": task.reasoning_effort,
         "permission_mode": task.permission_mode,
+        "execution_overrides": task_overrides(task).sparse(),
+        "source_agent_id": task_source_agent(task),
         "max_cost_usd": task.max_cost_usd,
         "workspace": task.workspace,
         "host_id": task.host_id,
@@ -450,7 +466,7 @@ def create_scheduled_tasks_router(
         await _validate_rrule_or_400(body.rrule)
         _validate_timezone_or_400(body.timezone)
         permission_mode = validate_session_permission_mode(body.permission_mode)
-        agent, workspace, model_override, reasoning_effort = await _validate_launch_inputs(
+        agent, workspace, _, _ = await _validate_launch_inputs(
             request,
             owner=owner,
             agent_id=body.agent_id,
@@ -468,6 +484,20 @@ def create_scheduled_tasks_router(
         )
         bound = await _bind_agent(agent, owner_id)
         try:
+            execution = await resolve_task(
+                owner=owner,
+                host_store=getattr(request.app.state, "host_store", None),
+                agent=agent,
+                cache=agent_cache,
+                choices=merge_task_choices(body.model_dump(exclude_unset=True)),
+                source_agent=body.agent_id,
+                host_id=body.host_id,
+                target=body.execution_target,
+                workspace=workspace,
+                task=None,
+                confirmed=body.confirm_broader_permissions,
+            )
+            execution.settings.reviewed[0] = bound.id
             await account_labels(
                 body.mcp_accounts,
                 state=request.app.state,
@@ -489,9 +519,7 @@ def create_scheduled_tasks_router(
                 additional_workspace_roots=roots,
                 catch_up_seconds=body.catch_up_seconds,
                 timezone=body.timezone,
-                model_override=model_override,
-                reasoning_effort=reasoning_effort,
-                permission_mode=permission_mode,
+                **execution.storage(),
                 max_cost_usd=body.max_cost_usd,
                 workspace=workspace,
                 host_id=body.host_id,
@@ -676,6 +704,7 @@ def create_scheduled_tasks_router(
         if body.timezone is not None:
             _validate_timezone_or_400(body.timezone)
         fields = body.model_dump(exclude_unset=True)
+        fields.pop("confirm_broader_permissions", None)
         if "project_id" in fields:
             await _validate_project(body.project_id, owner_id)
         target_agent_id = fields.get("agent_id") or existing.agent_id
@@ -684,6 +713,18 @@ def create_scheduled_tasks_router(
                 "This automation has an unsupported access binding.", code=ErrorCode.CONFLICT
             )
         agent_changed = target_agent_id != existing.agent_id
+        review_execution = (
+            agent_changed
+            or body.confirm_broader_permissions
+            or bool(
+                (
+                    LEGACY.keys()
+                    | {"execution_overrides", "host_id", "workspace", "execution_target"}
+                )
+                & fields.keys()
+            )
+        )
+        choices = merge_task_choices(fields, None if agent_changed else existing)
         new_copy: Agent | None = None
         if agent_changed:
             # A harness switch invalidates the per-agent settings stored beside
@@ -808,6 +849,26 @@ def create_scheduled_tasks_router(
                         launch=False,
                     )
                 fields["delegation_ref"] = encode_accounts(accounts)
+            if review_execution:
+                launch_agent = await asyncio.to_thread(
+                    agent_store.get, fields.get("agent_id") or existing.agent_id
+                )
+                if launch_agent is None:
+                    raise OmnigentError("Agent unavailable", code=ErrorCode.NOT_FOUND)
+                execution = await resolve_task(
+                    owner=owner,
+                    host_store=getattr(request.app.state, "host_store", None),
+                    agent=launch_agent,
+                    cache=agent_cache,
+                    choices=choices,
+                    source_agent=target_agent_id if agent_changed else task_source_agent(existing),
+                    host_id=fields.get("host_id", existing.host_id),
+                    target=target_execution,
+                    workspace=fields.get("workspace", existing.workspace),
+                    task=None if agent_changed else existing,
+                    confirmed=body.confirm_broader_permissions,
+                )
+                fields.update(execution.storage())
             updated = store.update(scheduled_task_id, **fields)
             if updated is None:
                 raise OmnigentError("Scheduled task not found", code=ErrorCode.NOT_FOUND)

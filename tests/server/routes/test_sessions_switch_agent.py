@@ -1,35 +1,777 @@
-"""``POST /v1/sessions/{id}/switch-agent`` is reserved and always returns 410.
+# Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
+"""``POST /v1/sessions/{id}/switch-agent``: in-place switches between native harnesses.
 
-In-place agent switching was retired (forking into another agent covers it)
-and will return with a new request shape; until then the path must answer 410
-with the fork guidance, and must not touch the session.
+The machine and the runner's startup are simulated at their protocol boundary. Everything
+the server decides (admission, reservation, confirmation, rollback, recovery) is real.
 """
 
 from __future__ import annotations
 
+import json
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Literal
+from unittest.mock import AsyncMock, Mock
+from uuid import uuid4
 
-from fastapi import FastAPI
-from starlette.testclient import TestClient
+import httpx
+import pytest
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
 
+from omnigent.codex_approval_modes import CODEX_NEXT_TURN_LABEL
+from omnigent.db.utils import builtin_agent_id, get_or_create_engine
+from omnigent.entities import MessageData, NewConversationItem, ResourceEventData
+from omnigent.errors import OmnigentError
+from omnigent.host.frames import (
+    CAP_HARNESS_ACCOUNTS,
+    CAP_REFRESH_HARNESSES,
+    HostLaunchRunnerFrame,
+    HostRunnerStatusFrame,
+    HostStopRunnerFrame,
+    decode_host_frame,
+)
+from omnigent.native.native_coding_agents import (
+    CLAUDE_NATIVE_AGENT_NAME,
+    CODEX_NATIVE_AGENT_NAME,
+    native_coding_agent_for_agent_name,
+)
+from omnigent.runner.identity import (
+    RUNNER_TUNNEL_TOKEN_HEADER,
+    SWITCH_BRIDGE_HEADER,
+    token_bound_runner_id,
+)
+from omnigent.runtime.agent_cache import AgentCache
+from omnigent.server.app import _ensure_default_native_agents
+from omnigent.server.auth import LEVEL_EDIT, LEVEL_OWNER, UnifiedAuthProvider
+from omnigent.server.execution_defaults import CODEX_ARGS
+from omnigent.server.host_registry import HostRegistry
+from omnigent.server.native_switch import approval_after_switch, recover_host_switches
+from omnigent.server.routes._sessions.orchestration import _mark_dispatch_in_flight
 from omnigent.server.routes.sessions import create_sessions_router
+from omnigent.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
+from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from omnigent.stores.artifact_store.local import LocalArtifactStore
+from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from omnigent.stores.host_store import HostStore
+from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+
+_OWNER = {"X-Forwarded-Email": "owner@example.test"}
+_EDITOR = {"X-Forwarded-Email": "editor@example.test"}
+_STRANGER = {"X-Forwarded-Email": "stranger@example.test"}
+_CLAUDE = builtin_agent_id(CLAUDE_NATIVE_AGENT_NAME)
+_CODEX = builtin_agent_id(CODEX_NATIVE_AGENT_NAME)
+_ACCOUNT_ID = "a" * 32
+_WORKSPACE = "/fixture"
 
 
-def test_switch_agent_is_reserved_and_returns_410() -> None:
-    conversation_store = SimpleNamespace()  # any store access would raise AttributeError
+@dataclass
+class _Machine:
+    """A host that owns runner processes and answers the server's frames."""
+
+    conn: Any = None
+    tokens: dict[str, str] = field(default_factory=dict)
+    running: set[str] = field(default_factory=set)
+    launches: list[HostLaunchRunnerFrame] = field(default_factory=list)
+    refuse: bool = False
+    silent: bool = False
+    startup: Callable[[str], Awaitable[None]] | None = None
+
+    def answer(self, connection: Any, frame_text: str) -> None:
+        frame = decode_host_frame(frame_text)
+        if isinstance(frame, HostLaunchRunnerFrame):
+            self.launches.append(frame)
+            if self.refuse:
+                result = {"status": "failed", "error_code": "harness_not_configured"}
+            else:
+                runner_id = token_bound_runner_id(frame.binding_token)
+                self.tokens[runner_id] = frame.binding_token
+                self.running.add(runner_id)
+                result = {"status": "launched"}
+            connection.pending_launches[frame.request_id].set_result(result)
+        elif isinstance(frame, HostStopRunnerFrame):
+            if self.silent:
+                raise ConnectionError("machine went away")
+            known = frame.runner_id in self.running
+            self.running.discard(frame.runner_id)
+            connection.pending_stops[frame.request_id].set_result(
+                {"status": "stopped" if known else "failed"}
+            )
+        else:
+            assert isinstance(frame, HostRunnerStatusFrame)
+            if self.silent:
+                raise ConnectionError("machine went away")
+            status = "alive" if frame.runner_id in self.running else "unknown"
+            connection.pending_runner_status[frame.request_id].set_result({"status": status})
+
+
+@dataclass
+class _Lab:
+    app: FastAPI
+    store: SqlAlchemyConversationStore
+    machine: _Machine
+    router: Any
+    host_id: str
+    db_uri: str
+    session_id: str
+    client: httpx.AsyncClient
+
+    @property
+    def path(self) -> str:
+        return f"/v1/sessions/{self.session_id}"
+
+    async def switch(
+        self,
+        agent_id: str = _CLAUDE,
+        account: str | None = None,
+        headers: Any = _OWNER,
+        **options: Any,
+    ) -> httpx.Response:
+        return await self.client.post(
+            f"{self.path}/switch-agent",
+            headers=headers,
+            json={"agent_id": agent_id, "harness_account_id": account, **options},
+        )
+
+    def chat(self) -> Any:
+        conv = self.store.get_conversation(self.session_id)
+        assert conv is not None
+        return conv
+
+    def raw_transition(self) -> dict[str, Any] | None:
+        with get_or_create_engine(self.db_uri).connect() as connection:
+            rows = connection.execute(
+                text(
+                    "SELECT workspace_transition FROM omnigent_conversation_metadata"
+                    " WHERE workspace_transition IS NOT NULL"
+                )
+            ).scalars()
+            found = list(rows)
+        return json.loads(found[0]) if found else None
+
+    async def runner_records(self, native_id: str = "rebuilt", *, proof: bool = True) -> Any:
+        """The reserved runner reports the native session it rebuilt."""
+        conv = self.chat()
+        headers = {**_OWNER, RUNNER_TUNNEL_TOKEN_HEADER: self.machine.tokens[conv.runner_id]}
+        if proof:
+            harness = conv.harness_override.replace("-", "_")
+            headers[SWITCH_BRIDGE_HEADER] = conv.labels[f"omnigent.{harness}.bridge_id"]
+        return await self.client.patch(
+            self.path, headers=headers, json={"external_session_id": native_id}
+        )
+
+    async def recover(self) -> None:
+        await recover_host_switches(
+            self.host_id,
+            store=self.store,
+            registry=self.app.state.host_registry,
+            router=self.router,
+        )
+
+
+def _message(role: Literal["user", "assistant"], body: str) -> NewConversationItem:
+    kind = "input_text" if role == "user" else "output_text"
+    return NewConversationItem(
+        type="message",
+        response_id=uuid4().hex,
+        data=MessageData(
+            role=role,
+            content=[{"type": kind, "text": body}],
+            agent=None if role == "user" else "codex",
+        ),
+    )
+
+
+@pytest.fixture
+async def lab(
+    runtime_init: None, db_uri: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Any:
+    store = SqlAlchemyConversationStore(db_uri)
+    agents = SqlAlchemyAgentStore(db_uri)
+    permissions = SqlAlchemyPermissionStore(db_uri)
+    hosts = HostStore(db_uri)
+    artifacts = LocalArtifactStore(str(tmp_path / "artifacts"))
+    cache = AgentCache(artifact_store=artifacts, cache_dir=tmp_path / "cache")
+    _ensure_default_native_agents(agents, artifacts, cache)
+
+    host_id, owner = uuid4().hex, _OWNER["X-Forwarded-Email"]
+    hosts.upsert_on_connect(host_id, "fixture-machine", owner)
+    codex = native_coding_agent_for_agent_name(CODEX_NATIVE_AGENT_NAME)
+    assert codex is not None
+    session = store.create_conversation(
+        agent_id=_CODEX,
+        host_id=host_id,
+        workspace=_WORKSPACE,
+        labels={**codex.presentation_labels, "omnigent.codex_native.bridge_id": "original-bridge"},
+        terminal_launch_args=["--sandbox", "read-only"],
+    )
+    store.append(session.id, [_message("user", "remember 42"), _message("assistant", "ok")])
+    store.set_external_session_id(session.id, "original-thread")
+    store.update_conversation(session.id, model_override="gpt-original", reasoning_effort="high")
+    for headers, level in ((_OWNER, LEVEL_OWNER), (_EDITOR, LEVEL_EDIT)):
+        permissions.ensure_user(headers["X-Forwarded-Email"])
+        permissions.grant(headers["X-Forwarded-Email"], session.id, level)
+    permissions.ensure_user(_STRANGER["X-Forwarded-Email"])
+
+    machine = _Machine()
+    machine.conn = SimpleNamespace(
+        host_id=host_id,
+        owner=owner,
+        account_generation=None,
+        registered_with_managed_token=False,
+        hello=SimpleNamespace(capabilities=[CAP_HARNESS_ACCOUNTS, CAP_REFRESH_HARNESSES]),
+        pending_launches={},
+        pending_stops={},
+        pending_runner_status={},
+    )
+    original_runner = token_bound_runner_id("original-token")
+    machine.running.add(original_runner)
+    store.set_runner_id(session.id, original_runner)
+
+    registry = Mock(spec=HostRegistry)
+    registry.get.side_effect = lambda _host_id: machine.conn
+    registry.send_text.side_effect = machine.answer
+    registry.admit_launch = AsyncMock()
+
+    async def accounts(_conn: Any, _harness: str, action: str, **kwargs: Any) -> dict[str, Any]:
+        if action == "check" and kwargs["account_id"] != _ACCOUNT_ID:
+            raise HTTPException(404, "Account unavailable")
+        return {"signed_in": True}
+
+    registry.request_harness_accounts = AsyncMock(side_effect=accounts)
+    connection = object()
+
+    async def environment(*args: Any, **kwargs: Any) -> httpx.Response:
+        return httpx.Response(200, json={"metadata": {"root": _WORKSPACE}})
+
+    router = SimpleNamespace(
+        runner_is_online=lambda _runner_id: False,
+        runner_connection=lambda _runner_id: connection,
+        client_for_session_resources=lambda *args, **kwargs: SimpleNamespace(
+            client=SimpleNamespace(get=environment)
+        ),
+        require_mcp_registry_support=lambda _conv: None,
+    )
+    monkeypatch.setattr(
+        "omnigent.server.routes.hosts._proxy_refresh_harnesses",
+        AsyncMock(
+            return_value={
+                "status": "ok",
+                "configured_harnesses": {"codex-native": True, "claude-native": True},
+            }
+        ),
+    )
+
+    async def start_runner(
+        _request: Any, _store: Any, _session_id: str, runner_id: str, *_binding: Any
+    ) -> object:
+        assert machine.startup is not None
+        await machine.startup(runner_id)
+        return connection
+
+    monkeypatch.setattr("omnigent.server.host_transition.require_destination_ready", start_runner)
+    monkeypatch.setattr(
+        "omnigent.server.routes.sessions.routes_core._ensure_runner_relay_ready",
+        AsyncMock(return_value=SimpleNamespace(task=SimpleNamespace(done=lambda: False))),
+    )
+
     app = FastAPI()
+    app.state.host_store = hosts
+    app.state.host_registry = registry
+    app.state.runner_router = router
     app.include_router(
         create_sessions_router(
-            conversation_store=conversation_store,  # type: ignore[arg-type]
-            agent_store=SimpleNamespace(),  # type: ignore[arg-type]
+            conversation_store=store,
+            agent_store=agents,
+            permission_store=permissions,
+            agent_cache=cache,
+            artifact_store=artifacts,
+            auth_provider=UnifiedAuthProvider(source="header", local_single_user=False),
         ),
         prefix="/v1",
     )
 
-    resp = TestClient(app).post(
-        "/v1/sessions/e9f8f58523cec9a57d3bdf93be543e8c/switch-agent",
-        json={"agent_id": "52adb39f0c5ea92b5563da5327dac08f"},
-    )
+    @app.exception_handler(OmnigentError)
+    async def app_error(request: Request, exc: OmnigentError) -> JSONResponse:
+        body = {"error": {"code": exc.code, "message": exc.message}}
+        return JSONResponse(body, status_code=exc.http_status)
 
-    assert resp.status_code == 410, resp.text
-    assert "Fork the session into another agent" in resp.json()["detail"]
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        result = _Lab(app, store, machine, router, host_id, db_uri, session.id, client)
+
+        async def healthy_start(_runner_id: str) -> None:
+            recorded = await result.runner_records()
+            assert recorded.status_code == 200, recorded.text
+
+        machine.startup = healthy_start
+        yield result
+
+
+def _assert_original(lab: _Lab) -> None:
+    """The chat is back on Codex and usable, without the retired runner's authority."""
+    conv = lab.chat()
+    assert conv.agent_id == _CODEX and conv.harness_override is None
+    assert conv.external_session_id == "original-thread"
+    assert conv.model_override == "gpt-original" and conv.reasoning_effort == "high"
+    assert conv.terminal_launch_args == ["--sandbox", "read-only"]
+    assert conv.labels["omnigent.codex_native.bridge_id"] == "original-bridge"
+    assert "omnigent.claude_native.bridge_id" not in conv.labels
+    assert conv.runner_id is None and conv.workspace_transition is None
+    assert lab.raw_transition() is None
+
+
+async def test_switch_there_and_back_keeps_the_chat_and_rebuilds_its_recording(
+    lab: _Lab,
+) -> None:
+    before = [item.id for item in lab.store.list_items(lab.session_id).data]
+    original_runner = lab.chat().runner_id
+
+    switched = await lab.switch(_CLAUDE, account=_ACCOUNT_ID)
+
+    assert switched.status_code == 200, switched.text
+    assert switched.json() == {
+        "status": "ready",
+        "session_id": lab.session_id,
+        "agent_id": _CLAUDE,
+        "harness": "claude-native",
+    }
+    conv = lab.chat()
+    claude = native_coding_agent_for_agent_name(CLAUDE_NATIVE_AGENT_NAME)
+    assert claude is not None
+    assert (conv.agent_id, conv.harness_override) == (_CLAUDE, "claude-native")
+    assert claude.presentation_labels.items() <= conv.labels.items()
+    assert conv.labels[HARNESS_ACCOUNT_LABEL] == _ACCOUNT_ID
+    assert conv.external_session_id == "rebuilt" and conv.workspace_transition is None
+    # Choices that only fit the previous harness do not reach the new one.
+    assert conv.model_override is None and conv.reasoning_effort is None
+    assert "omnigent.codex_native.bridge_id" not in conv.labels
+    assert [item.id for item in lab.store.list_items(lab.session_id).data] == before
+    assert original_runner not in lab.machine.running
+    assert lab.machine.running == {conv.runner_id}
+    [launch] = lab.machine.launches
+    assert (launch.harness, launch.harness_account_id) == ("claude-native", _ACCOUNT_ID)
+
+    first_bridge = conv.labels["omnigent.claude_native.bridge_id"]
+    assert (await lab.switch(_CODEX)).status_code == 200
+    assert (await lab.switch(_CLAUDE)).status_code == 200
+    conv = lab.chat()
+    assert HARNESS_ACCOUNT_LABEL not in conv.labels
+    assert conv.labels["omnigent.claude_native.bridge_id"] != first_bridge
+
+
+async def test_read_only_chat_starts_read_only_in_each_harness(lab: _Lab) -> None:
+    started_with: list[list[str] | None] = []
+
+    async def start(_runner_id: str) -> None:
+        started_with.append(lab.chat().terminal_launch_args)
+        assert (await lab.runner_records()).status_code == 200
+
+    lab.machine.startup = start
+    for target in (_CLAUDE, _CODEX, _CLAUDE):
+        switched = await lab.switch(target)
+        assert switched.status_code == 200, switched.text
+    planning = ["--permission-mode", "plan"]
+    assert started_with == [planning, CODEX_ARGS["read-only"], planning]
+
+
+async def test_broader_target_needs_consent_and_a_refusal_changes_nothing(lab: _Lab) -> None:
+    assert (await lab.switch(_CLAUDE)).status_code == 200
+    lab.store.update_conversation(
+        lab.session_id, terminal_launch_args=["--permission-mode", "default"]
+    )
+    lab.store.set_labels(lab.session_id, {"omnigent.claude_native.permission_mode": "default"})
+    before, items = lab.chat(), lab.store.list_items(lab.session_id).data
+    launches = list(lab.machine.launches)
+
+    refused = await lab.switch(_CODEX)
+
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "permission_confirmation_required"
+    assert lab.chat() == before and lab.raw_transition() is None
+    assert lab.store.list_items(lab.session_id).data == items
+    assert lab.machine.running == {before.runner_id} and lab.machine.launches == launches
+
+    confirmed = await lab.switch(_CODEX, confirm_broader_permissions=True)
+    assert confirmed.status_code == 200, confirmed.text
+    assert lab.chat().terminal_launch_args == CODEX_ARGS["ask-for-approval"]
+
+
+async def test_fork_into_the_other_harness_follows_the_same_rule(lab: _Lab) -> None:
+    async def fork(agent_id: str, **options: Any) -> httpx.Response:
+        return await lab.client.post(
+            f"{lab.path}/fork", headers=_OWNER, json={"agent_id": agent_id, **options}
+        )
+
+    def forked(response: httpx.Response) -> Any:
+        assert response.status_code == 201, response.text
+        return lab.store.get_conversation(response.json()["id"])
+
+    def chats() -> int:
+        with get_or_create_engine(lab.db_uri).connect() as connection:
+            return connection.execute(text("SELECT COUNT(*) FROM conversations")).scalar_one()
+
+    lab.store.set_labels(lab.session_id, {CODEX_NEXT_TURN_LABEL: "read-only"})
+    planning = forked(await fork(_CLAUDE))
+    assert planning.terminal_launch_args == ["--permission-mode", "plan"]
+    assert CODEX_NEXT_TURN_LABEL not in planning.labels
+
+    assert (await lab.switch(_CLAUDE)).status_code == 200
+    lab.store.update_conversation(
+        lab.session_id, terminal_launch_args=["--permission-mode", "default"]
+    )
+    before = chats()
+    refused = await fork(_CODEX)
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "permission_confirmation_required"
+    assert chats() == before
+
+    confirmed = forked(await fork(_CODEX, confirm_broader_permissions=True))
+    assert confirmed.terminal_launch_args == CODEX_ARGS["ask-for-approval"]
+    picked = forked(await fork(_CODEX, terminal_launch_args=CODEX_ARGS["read-only"]))
+    assert picked.terminal_launch_args == CODEX_ARGS["read-only"]
+
+
+async def test_mode_changed_during_the_checks_keeps_the_runner(lab: _Lab) -> None:
+    runner_id = lab.chat().runner_id
+
+    async def owner_changes_mode(*_: Any) -> None:
+        lab.store.update_conversation(
+            lab.session_id, terminal_launch_args=["--sandbox", "workspace-write"]
+        )
+
+    lab.app.state.host_registry.admit_launch.side_effect = owner_changes_mode
+    assert (await lab.switch()).status_code == 409
+    assert lab.machine.running == {runner_id} and lab.chat().agent_id == _CODEX
+
+
+@pytest.mark.parametrize(
+    ("reported", "args", "expected"),
+    [
+        ("read-only", None, "plan"),
+        (None, ["--sandbox=read-only"], "plan"),
+        (None, ["-c", 'default_permissions=":read-only"'], "plan"),
+        ("ask-for-approval", None, "default"),
+        ("approve-for-me", ["--approve-for-me"], "default"),
+        ("", ["-c", 'default_permissions="mine"'], "default"),
+        (None, None, "default"),
+        ("full-access", ["--sandbox", "read-only"], "default"),
+        ("full-access", None, None),
+    ],
+)
+def test_codex_chat_moves_to_a_claude_mode_that_asks(
+    reported: str | None, args: list[str] | None, expected: str | None
+) -> None:
+    labels = {} if reported is None else {CODEX_NEXT_TURN_LABEL: reported}
+    chat: Any = SimpleNamespace(labels=labels, terminal_launch_args=args)
+    assert approval_after_switch(chat, "claude-native") == (expected, False)
+    chat.labels["omnigent.codex_native.collaboration_mode"] = "plan"
+    assert approval_after_switch(chat, "claude-native") == ("plan", False)
+
+
+@pytest.mark.parametrize(
+    ("reported", "args", "expected"),
+    [
+        ("plan", None, ("read-only", False)),
+        (None, ["--permission-mode", "plan"], ("read-only", False)),
+        ("auto", ["--permission-mode", "auto"], ("approve-for-me", False)),
+        ("bypassPermissions", ["--dangerously-skip-permissions"], (None, False)),
+        ("default", None, ("ask-for-approval", True)),
+        ("acceptEdits", None, ("ask-for-approval", True)),
+        ("dontAsk", None, ("ask-for-approval", True)),
+        (None, None, ("ask-for-approval", True)),
+        ("auto", ["--permission-mode", "plan"], ("ask-for-approval", True)),
+        ("auto", ["--disallowedTools", "Bash"], ("ask-for-approval", True)),
+    ],
+)
+def test_claude_chat_that_asks_or_limits_tools_needs_consent_for_codex(
+    reported: str | None, args: list[str] | None, expected: tuple[str | None, bool]
+) -> None:
+    labels = {} if reported is None else {"omnigent.claude_native.permission_mode": reported}
+    chat: Any = SimpleNamespace(labels=labels, terminal_launch_args=args)
+    assert approval_after_switch(chat, "codex-native") == expected
+
+
+async def test_only_the_owner_can_switch(lab: _Lab) -> None:
+    assert (await lab.switch(headers=_EDITOR)).status_code == 403
+    assert (await lab.switch(headers=_STRANGER)).status_code in {403, 404}
+    assert (await lab.switch(headers={})).status_code == 401
+    missing_account = await lab.client.post(
+        f"{lab.path}/switch-agent", headers=_OWNER, json={"agent_id": _CLAUDE}
+    )
+    assert missing_account.status_code == 422
+    assert lab.machine.launches == [] and lab.chat().agent_id == _CODEX
+
+
+async def test_unavailable_targets_leave_the_running_chat_alone(lab: _Lab) -> None:
+    runner_id = lab.chat().runner_id
+    assert (await lab.switch(_CODEX)).status_code == 409
+    assert (await lab.switch(builtin_agent_id("pi-native-ui"))).status_code == 409
+    assert (await lab.switch(uuid4().hex)).status_code == 404
+    assert (await lab.switch(account="b" * 32)).status_code == 404
+    lab.app.state.host_registry.request_harness_accounts.side_effect = None
+    lab.app.state.host_registry.request_harness_accounts.return_value = {"signed_in": False}
+    assert (await lab.switch()).status_code == 409
+    assert lab.machine.running == {runner_id}
+    assert lab.chat().runner_id == runner_id and lab.chat().agent_id == _CODEX
+
+
+async def test_busy_chats_are_rejected_before_their_runner_stops(lab: _Lab) -> None:
+    runner_id = lab.chat().runner_id
+    with _mark_dispatch_in_flight(lab.session_id):
+        assert (await lab.switch()).status_code == 409
+    for status in ("running", "waiting"):
+        lab.store.set_session_live_status(lab.session_id, status)
+        assert (await lab.switch()).status_code == 409
+    lab.store.set_session_live_status(lab.session_id, "idle")
+    lab.store.set_pending_elicitation_count(lab.session_id, 1)
+    assert (await lab.switch()).status_code == 409
+    lab.store.set_pending_elicitation_count(lab.session_id, 0)
+    shared = lab.store.create_conversation(host_id=lab.host_id, workspace=_WORKSPACE)
+    lab.store.set_runner_id(shared.id, runner_id)
+    assert (await lab.switch()).status_code == 409
+    assert lab.machine.running == {runner_id} and lab.machine.launches == []
+
+
+async def test_messages_and_edits_are_refused_while_the_target_starts(lab: _Lab) -> None:
+    seen: list[httpx.Response] = []
+
+    async def start(_runner_id: str) -> None:
+        body = {"role": "user", "content": [{"type": "input_text", "text": "too early"}]}
+        seen.append(
+            await lab.client.post(
+                f"{lab.path}/events", headers=_OWNER, json={"type": "message", "data": body}
+            )
+        )
+        seen.append(await lab.switch(_CODEX))
+        seen.append(
+            await lab.client.patch(lab.path, headers=_OWNER, json={"model_override": "opus"})
+        )
+        retired = {**_OWNER, RUNNER_TUNNEL_TOKEN_HEADER: "original-token"}
+        seen.append(
+            await lab.client.patch(lab.path, headers=retired, json={"external_session_id": "x"})
+        )
+        assert (await lab.runner_records()).status_code == 200
+
+    lab.machine.startup = start
+    before = len(lab.store.list_items(lab.session_id).data)
+    assert (await lab.switch()).status_code == 200
+    assert [response.status_code for response in seen] == [409, 409, 409, 409]
+    assert len(lab.store.list_items(lab.session_id).data) == before
+    assert lab.chat().external_session_id == "rebuilt"
+
+
+async def test_terminal_startup_notice_does_not_undo_the_switch(lab: _Lab) -> None:
+    async def start(_runner_id: str) -> None:
+        assert (await lab.runner_records()).status_code == 200
+        notice = ResourceEventData(
+            event_type="session.resource.created",
+            resource_id="terminal_claude",
+            resource_type="terminal",
+        )
+        lab.store.append(
+            lab.session_id,
+            [NewConversationItem(type="resource_event", response_id="terminal", data=notice)],
+        )
+
+    lab.machine.startup = start
+    switched = await lab.switch()
+    assert switched.status_code == 200, switched.text
+    assert lab.chat().agent_id == _CLAUDE
+
+
+@pytest.mark.parametrize("fault", ["refused", "crashed", "no_recording", "unproven", "late_item"])
+async def test_failed_target_restores_the_original_harness(lab: _Lab, fault: str) -> None:
+    async def start(runner_id: str) -> None:
+        if fault == "crashed":
+            # The host reaps an exited runner and no longer knows it.
+            lab.machine.running.discard(runner_id)
+            raise HTTPException(504, "The destination runner did not connect.")
+        if fault == "unproven":
+            unproven = await lab.runner_records("blank-session", proof=False)
+            assert unproven.status_code == 409, unproven.text
+        if fault == "late_item":
+            assert (await lab.runner_records()).status_code == 200
+            lab.store.append(lab.session_id, [_message("user", "missing from the recording")])
+
+    lab.machine.startup = start
+    lab.machine.refuse = fault == "refused"
+    response = await lab.switch()
+
+    expected = {"refused": 503, "crashed": 504}.get(fault, 409)
+    assert response.status_code == expected, response.text
+    _assert_original(lab)
+    assert lab.machine.running == set()
+    # The restored chat accepts another attempt.
+    lab.machine.refuse = False
+
+    async def healthy(_runner_id: str) -> None:
+        assert (await lab.runner_records()).status_code == 200
+
+    lab.machine.startup = healthy
+    assert (await lab.switch()).status_code == 200
+
+
+async def test_chat_without_model_history_needs_no_rebuilt_recording(lab: _Lab) -> None:
+    codex = native_coding_agent_for_agent_name(CODEX_NATIVE_AGENT_NAME)
+    assert codex is not None
+    fresh = lab.store.create_conversation(
+        agent_id=_CODEX,
+        host_id=lab.host_id,
+        workspace=_WORKSPACE,
+        labels=codex.presentation_labels,
+    )
+    SqlAlchemyPermissionStore(lab.db_uri).grant(_OWNER["X-Forwarded-Email"], fresh.id, LEVEL_OWNER)
+    lab.session_id = fresh.id
+
+    async def start(_runner_id: str) -> None:
+        assert (await lab.runner_records("blank-session", proof=False)).status_code == 200
+
+    lab.machine.startup = start
+    assert (await lab.switch()).status_code == 200
+    assert lab.chat().external_session_id == "blank-session"
+
+
+async def test_stale_snapshots_and_generations_cannot_settle(lab: _Lab) -> None:
+    stale = lab.chat()
+    claude = native_coding_agent_for_agent_name(CLAUDE_NATIVE_AGENT_NAME)
+    assert claude is not None
+
+    def write(phase: Any, operation: str, runner: str, previous: Any = None) -> None:
+        lab.store.switch_native_agent(
+            previous or lab.chat(),
+            phase=phase,
+            runner_id=runner,
+            agent_id=_CLAUDE,
+            harness="claude-native",
+            account_id=None,
+            launch_args=None,
+            presentation=claude.presentation_labels,
+            operation_id=operation,
+        )
+
+    lab.store.update_conversation(lab.session_id, reasoning_effort="low")
+    with pytest.raises(OmnigentError, match="Chat changed"):
+        write("reserve", "1" * 32, "runner-1", stale)
+    lab.store.update_conversation(lab.session_id, reasoning_effort="high")
+
+    source = lab.chat()
+    write("reserve", "1" * 32, "runner-1", source)
+    for phase, operation, runner in (
+        ("reserve", "2" * 32, "runner-2"),
+        ("confirm", "2" * 32, "runner-1"),
+        ("confirm", "1" * 32, "runner-2"),
+        ("confirm", "1" * 32, "runner-1"),  # no native recording yet
+    ):
+        with pytest.raises(OmnigentError, match="Chat changed"):
+            write(phase, operation, runner)
+    for operation, runner in (("2" * 32, "runner-1"), ("1" * 32, "runner-2")):
+        with pytest.raises(OmnigentError, match="Chat changed"):
+            lab.store.restore_native_switch(
+                lab.session_id, operation_id=operation, runner_id=runner
+            )
+    lab.store.set_external_session_id(lab.session_id, "rebuilt")
+    write("confirm", "1" * 32, "runner-1", source)
+    # A rollback arriving after confirmation must not undo the accepted switch.
+    with pytest.raises(OmnigentError, match="Chat changed"):
+        lab.store.restore_native_switch(
+            lab.session_id, operation_id="1" * 32, runner_id="runner-1"
+        )
+    assert lab.chat().agent_id == _CLAUDE
+
+
+async def test_private_recovery_data_never_leaves_the_store(lab: _Lab) -> None:
+    lab.store.set_labels(lab.session_id, {HARNESS_ACCOUNT_LABEL: "c" * 32})
+    bodies: list[str] = []
+
+    async def start(_runner_id: str) -> None:
+        raw = lab.raw_transition()
+        assert raw is not None and raw["_native_backup"]["external"] == "original-thread"
+        assert raw["_native_backup"]["labels"][HARNESS_ACCOUNT_LABEL] == "c" * 32
+        state = lab.chat().workspace_transition
+        assert state["kind"] == "native_switch" and state["blocked"]
+        assert "_native_backup" not in state
+        for path in (lab.path, f"{lab.path}/labels", f"{lab.path}/items", "/v1/sessions"):
+            for headers in (_OWNER, _EDITOR):
+                response = await lab.client.get(path, headers=headers)
+                assert response.status_code == 200, (path, response.text)
+                bodies.append(response.text)
+        assert (await lab.runner_records()).status_code == 200
+
+    lab.machine.startup = start
+    assert (await lab.switch()).status_code == 200
+    for body in bodies:
+        assert "_native_backup" not in body
+        assert "original-thread" not in body and "c" * 32 not in body
+
+
+@pytest.mark.parametrize("runner_survived", [True, False])
+@pytest.mark.parametrize("trigger", ["machine_reconnects", "owner_retries"])
+async def test_server_restart_mid_switch_recovers(
+    lab: _Lab, runner_survived: bool, trigger: str
+) -> None:
+    # The state a killed server leaves behind: reserved, launched and never settled.
+    source, token = lab.chat(), "reserved-token"
+    reserved = token_bound_runner_id(token)
+    claude = native_coding_agent_for_agent_name(CLAUDE_NATIVE_AGENT_NAME)
+    assert claude is not None
+    lab.store.switch_native_agent(
+        source,
+        phase="reserve",
+        runner_id=reserved,
+        agent_id=_CLAUDE,
+        harness="claude-native",
+        account_id=None,
+        launch_args=None,
+        presentation=claude.presentation_labels,
+        operation_id="1" * 32,
+    )
+    lab.machine.tokens[reserved] = token
+    lab.machine.running = {reserved} if runner_survived else set()
+
+    blocked = lab.chat()
+    assert blocked.runner_id == reserved
+    assert blocked.workspace_transition["blocked"]
+    body = {"role": "user", "content": [{"type": "input_text", "text": "hello"}]}
+    send = await lab.client.post(
+        f"{lab.path}/events", headers=_OWNER, json={"type": "message", "data": body}
+    )
+    assert send.status_code == 409 and "Harness switch" in send.text
+
+    if trigger == "machine_reconnects":
+        await lab.recover()
+        _assert_original(lab)
+        assert lab.machine.running == set()
+        await lab.recover()
+        _assert_original(lab)
+    else:
+        retried = await lab.switch()
+        assert retried.status_code == 200, retried.text
+        assert lab.chat().agent_id == _CLAUDE and lab.chat().external_session_id == "rebuilt"
+        assert lab.machine.running == {lab.chat().runner_id}
+
+
+async def test_unconfirmed_stop_keeps_the_chat_closed_until_the_machine_returns(
+    lab: _Lab,
+) -> None:
+    async def lose_machine(_runner_id: str) -> None:
+        lab.machine.silent = True
+        raise ConnectionError("tunnel closed")
+
+    lab.machine.startup = lose_machine
+    failed = await lab.switch()
+    assert failed.status_code == 503 and "paused" in failed.text
+    assert lab.chat().workspace_transition["blocked"]
+
+    # The machine still cannot answer, so the original harness must not start beside the new one.
+    await lab.recover()
+    assert lab.chat().workspace_transition["blocked"]
+    conn, lab.machine.conn = lab.machine.conn, None
+    assert (await lab.switch()).status_code == 409
+    lab.machine.conn, lab.machine.silent = conn, False
+    await lab.recover()
+    _assert_original(lab)

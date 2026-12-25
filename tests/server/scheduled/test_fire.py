@@ -15,6 +15,8 @@ The runner-launch integration is injected as a seam so the orchestration is
 unit-tested without a live host/runner.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import asyncio
@@ -26,11 +28,13 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from fastapi import HTTPException
 from starlette.datastructures import Headers
 
 from omnigent.db.db_models import current_workspace_id
 from omnigent.db.utils import generate_agent_id
 from omnigent.entities import ScheduledTask
+from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.server.auth import LEVEL_OWNER, LEVEL_READ, RESERVED_USER_LOCAL, RESERVED_USER_PUBLIC
 from omnigent.server.bundles import bundle_location
 from omnigent.server.scheduled import fire as fire_mod
@@ -602,6 +606,258 @@ def _claude_agent_deps(
         agent_store=FakeAgentStore({"ag_1": _FakeAgent("ag_1", bundle_location="ag_1/hash")}),
         agent_cache=FakeAgentCache(harness=harness),
     )
+
+
+@pytest.mark.asyncio
+async def test_inheritance_changes_model_but_cannot_widen_automation_permissions() -> None:
+    from omnigent.server.execution_defaults import Choices
+    from omnigent.server.scheduled.execution import resolve_task
+    from omnigent.stores.harness_identity_store import _Record
+
+    conversations = FakeConversationStore()
+    store = FakeScheduledTaskStore()
+    deps = _claude_agent_deps(store, conversations, harness="codex-native")
+    state = _Record(agents={"ag_1": {"model": "before", "approval": "read-only"}})
+    deps.host_store = SimpleNamespace(harness_identities=SimpleNamespace(read=lambda owner: state))
+    saved = await resolve_task(
+        owner="local",
+        host_store=deps.host_store,
+        agent=deps.agent_store.get("ag_1"),
+        cache=deps.agent_cache,
+        choices=Choices(effort="high", speed="priority"),
+        source_agent="ag_1",
+        host_id="host_1",
+        target="connected_host",
+        workspace="/repo",
+        task=None,
+    )
+    store._rows["task_1"] = _task(**saved.storage())
+    state.agents["ag_1"]["model"] = "after"
+
+    async def launch(conv: Any, task: Any) -> None:
+        pass
+
+    fire = build_on_fire(deps, launch_dispatch=launch)
+    await fire(0, "task_1")
+    await _drain()
+    assert conversations.created[0]["codex_service_tier"] == "priority"
+    assert "read-only" in conversations.created[0]["terminal_launch_args"]
+    assert conversations.updated[0]["model_override"] == "after"
+    assert conversations.updated[0]["reasoning_effort"] == "high"
+    state.agents["ag_1"]["approval"] = "full-access"
+    await fire(0, "task_1")
+    await _drain()
+    assert len(conversations.created) == 1
+    assert store.runs[-1]["error_code"] == "permission_confirmation_required"
+
+
+def _personal_deps(
+    store: FakeScheduledTaskStore,
+    conversations: FakeConversationStore,
+    defaults: dict[str, Any],
+    *,
+    harness: str = "claude-native",
+    hosts: dict[str, _FakeHost] | None = None,
+    identities: list[Any] | None = None,
+    agent_id: str = "ag_1",
+) -> FireDeps:
+    """Deps whose owner saved *defaults* for *agent_id*."""
+    from omnigent.stores.harness_identity_store import _Record
+
+    deps = _claude_agent_deps(store, conversations, harness=harness)
+    host_store: Any = FakeHostStore(hosts)
+    host_store.harness_identities = SimpleNamespace(
+        read=lambda owner: _Record(agents={agent_id: defaults}, identities=identities or [])
+    )
+    deps.host_store = host_store
+    deps.host_registry = FakeHostRegistry(online=set(hosts or {}))  # type: ignore[assignment]
+    return deps
+
+
+async def _no_launch(conv: Any, task: Any) -> None:
+    return None
+
+
+@pytest.mark.asyncio
+async def test_task_saved_before_consent_keeps_its_mode_and_inherits_the_rest() -> None:
+    """An upgrade must not stop an automation whose owner already picked a broad mode."""
+    conversations = FakeConversationStore()
+    store = FakeScheduledTaskStore({"task_1": _task(permission_mode="acceptEdits")})
+    deps = _personal_deps(store, conversations, {"model": "opus", "approval": "plan"})
+    on_fire = build_on_fire(deps, launch_dispatch=_no_launch)
+    for occurrence in range(2):
+        await on_fire(0, "task_1")
+        await _drain()
+        assert store.runs[occurrence]["status"] == "running"
+        store.runs[occurrence]["status"] = "succeeded"
+    assert [c["terminal_launch_args"] for c in conversations.created] == [
+        ["--permission-mode", "acceptEdits"]
+    ] * 2
+    assert conversations.updated[0]["model_override"] == "opus"
+
+
+@pytest.mark.asyncio
+async def test_task_on_a_private_copy_inherits_what_was_saved_for_the_original() -> None:
+    from omnigent.server.execution_defaults import Choices, TaskSettings
+
+    settings = TaskSettings(
+        overrides=Choices(),
+        source_agent="ag_shared",
+        reviewed=["ag_1", "connected_host", "host_1", "/repo", "claude-native", None, None],
+    )
+    conversations = FakeConversationStore()
+    store = FakeScheduledTaskStore(
+        {"task_1": _task(execution_settings=settings.model_dump_json(exclude_unset=True))}
+    )
+    deps = _personal_deps(store, conversations, {"model": "opus"}, agent_id="ag_shared")
+    await build_on_fire(deps, launch_dispatch=_no_launch)(0, "task_1")
+    await _drain()
+    assert store.runs[0]["status"] == "running"
+    assert conversations.updated[0]["model_override"] == "opus"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("trigger", ["recurring", "run_now"])
+async def test_newly_inherited_broad_mode_blocks_an_unconfirmed_task(trigger: str) -> None:
+    """The agent's owner widened its default after this task was saved without a mode."""
+    conversations = FakeConversationStore()
+    store = FakeScheduledTaskStore({"task_1": _task()})
+    deps = _personal_deps(store, conversations, {"approval": "bypassPermissions"})
+    build = build_on_fire if trigger == "recurring" else build_run_now
+    await build(deps, launch_dispatch=_no_launch)(0, "task_1")
+    await _drain()
+    assert conversations.created == []
+    [run] = store.runs
+    assert run["status"] == "failed"
+    assert run["error_code"] == "permission_confirmation_required"
+    assert "Confirm broader permissions" in run["error"]
+
+
+@pytest.mark.asyncio
+async def test_confirmed_task_without_a_machine_keeps_running_on_the_resolved_one() -> None:
+    from omnigent.server.execution_defaults import Choices
+    from omnigent.server.scheduled.execution import resolve_task
+
+    conversations = FakeConversationStore()
+    store = FakeScheduledTaskStore()
+    hosts = {"host_9": _FakeHost("host_9", "alice@example.com")}
+    deps = _personal_deps(store, conversations, {"approval": "acceptEdits"}, hosts=hosts)
+    saved = await resolve_task(
+        owner="alice@example.com",
+        host_store=deps.host_store,
+        agent=deps.agent_store.get("ag_1"),
+        cache=deps.agent_cache,
+        choices=Choices(),
+        source_agent="ag_1",
+        host_id=None,
+        target="connected_host",
+        workspace="/repo",
+        task=None,
+        confirmed=True,
+    )
+    store._rows["task_1"] = _task(user_id="alice@example.com", host_id=None, **saved.storage())
+    await build_on_fire(deps, launch_dispatch=_no_launch)(0, "task_1")
+    await _drain()
+    [created] = conversations.created
+    assert created["host_id"] == "host_9"
+    assert created["terminal_launch_args"] == ["--permission-mode", "acceptEdits"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("defaults", "error"),
+    [
+        ({"account": "a" * 32}, "available personal account"),
+        ({"approval": "read-only"}, "Unsupported approval mode"),
+        ({"speed": "priority"}, "personal Codex machine"),
+    ],
+    ids=["account-removed", "mode-of-another-harness", "speed-unsupported"],
+)
+async def test_unusable_inherited_setting_fails_the_run_instead_of_being_dropped(
+    defaults: dict[str, Any], error: str
+) -> None:
+    conversations = FakeConversationStore()
+    store = FakeScheduledTaskStore({"task_1": _task()})
+    deps = _personal_deps(store, conversations, defaults)
+    await build_on_fire(deps, launch_dispatch=_no_launch)(0, "task_1")
+    await _drain()
+    assert conversations.created == []
+    assert store.runs[0]["error_code"] == "execution_settings_unavailable"
+    assert error in store.runs[0]["error"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("profile", ["p" * 32, None], ids=["named", "machine-login"])
+@pytest.mark.parametrize("signed_in", [True, False])
+async def test_run_uses_the_inherited_account_or_fails(
+    monkeypatch: pytest.MonkeyPatch, profile: str | None, signed_in: bool
+) -> None:
+    from omnigent.server import session_harness_accounts as accounts
+    from omnigent.stores.harness_identity_store import Identity, Profile
+
+    checked: list[tuple[str, str | None]] = []
+
+    async def check(**kwargs: Any) -> object:
+        checked.append((kwargs["host_id"], kwargs["account_id"]))
+        if profile and not signed_in:
+            raise HTTPException(409, "Sign in to this account first")
+        return object()
+
+    async def check_machine_login(*args: Any) -> None:
+        if not signed_in:
+            raise OmnigentError("Sign in to the default harness first", code=ErrorCode.CONFLICT)
+
+    monkeypatch.setattr(accounts, "validate_personal_profile", check)
+    monkeypatch.setattr(accounts, "require_default_harness_ready", check_machine_login)
+    identity = Identity(
+        id="i" * 32,
+        name="Work",
+        harness="claude-native",
+        profiles=[Profile(host_id="host_1", account_id=profile)],
+    )
+    conversations = FakeConversationStore()
+    store = FakeScheduledTaskStore({"task_1": _task()})
+    deps = _personal_deps(store, conversations, {"account": identity.id}, identities=[identity])
+    await build_on_fire(deps, launch_dispatch=_no_launch)(0, "task_1")
+    await _drain()
+    assert checked == [("host_1", profile)]
+    if signed_in:
+        [created] = conversations.created
+        assert created["labels"].get(accounts.HARNESS_ACCOUNT_LABEL) == profile
+    else:
+        assert conversations.created == []
+        assert store.runs[0]["error_code"] == "execution_settings_unavailable"
+        assert "Sign in" in store.runs[0]["error"]
+
+
+@pytest.mark.asyncio
+async def test_account_linked_only_on_another_machine_fails_the_run() -> None:
+    from omnigent.stores.harness_identity_store import Identity, Profile
+
+    identity = Identity(
+        id="i" * 32,
+        name="Work",
+        harness="claude-native",
+        profiles=[Profile(host_id="host_2", account_id=None)],
+    )
+    conversations = FakeConversationStore()
+    store = FakeScheduledTaskStore({"task_1": _task()})
+    deps = _personal_deps(store, conversations, {"account": identity.id}, identities=[identity])
+    await build_on_fire(deps, launch_dispatch=_no_launch)(0, "task_1")
+    await _drain()
+    assert conversations.created == []
+    assert "not linked on this machine" in store.runs[0]["error"]
+
+
+@pytest.mark.asyncio
+async def test_task_whose_agent_was_deleted_records_a_failed_run() -> None:
+    conversations = FakeConversationStore()
+    store = FakeScheduledTaskStore({"task_1": _task(agent_id="gone")})
+    deps = _personal_deps(store, conversations, {})
+    await build_on_fire(deps, launch_dispatch=_no_launch)(0, "task_1")
+    await _drain()
+    assert conversations.created == []
+    assert store.runs[0]["status"] == "failed"
 
 
 @pytest.mark.asyncio

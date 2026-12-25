@@ -35,6 +35,12 @@ _admitting: WorkspaceScopedCache[str, bool] = WorkspaceScopedCache()
 
 def require_workspace_ready(session_id: str, conversation: Any = None) -> None:
     state = getattr(conversation, "workspace_transition", None)
+    if state and state.get("kind") == "native_switch":
+        raise DispatchRefused(
+            "Harness switch in progress. If it was interrupted, reconnect the machine or "
+            "switch again to recover this chat.",
+            code=ErrorCode.CONFLICT,
+        )
     if _admitting.get(session_id) or (state and state.get("blocked")):
         raise DispatchRefused(
             "Workspace change in progress. Wait for it to finish or recover it before sending.",
@@ -87,6 +93,7 @@ class WorkspaceTransitionService:
             "can_recover": bool(
                 state
                 and state.get("blocked")
+                and state.get("kind") != "native_switch"
                 and (state.get("phase") == "failed" or time.time() - state["updated_at"] > 45)
             ),
         }

@@ -58,6 +58,7 @@ from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Any, Literal
 
+from fastapi import HTTPException
 from starlette.datastructures import Headers
 
 from omnigent.db.account_authority import account_authority_scope
@@ -586,6 +587,25 @@ async def _run_fire_for_task(
                 if deps.lease:
                     await deps.lease.check()
             conv = await _create_session(deps, effective, labels)
+        except (OmnigentError, HTTPException) as exc:
+            reason = exc.detail if isinstance(exc, HTTPException) else exc.message
+            error_code = "execution_settings_unavailable"
+            if (
+                isinstance(exc, OmnigentError)
+                and exc.code == ErrorCode.PERMISSION_CONFIRMATION_REQUIRED
+            ):
+                error_code = exc.code
+            await _record_run(
+                deps,
+                task,
+                None,
+                scheduled_at,
+                status="failed",
+                error=f"Review the automation's execution settings. {reason}",
+                error_code=error_code,
+            )
+            _logger.warning("Automation %s blocked by execution validation: %s", task.id, reason)
+            return
         except Exception:
             _logger.exception("scheduled fire: failed to create session for task %s", task.id)
             await _record_run(
@@ -842,56 +862,12 @@ async def _resolve_default_workspace(deps: FireDeps, host_id: str) -> str:
     return canonical
 
 
-_PERMISSION_MODE_HARNESS = "claude-native"
-
-
-async def _permission_mode_launch_args(deps: FireDeps, task: ScheduledTask) -> list[str] | None:
-    """Derive the native-terminal ``--permission-mode`` args for a task.
-
-    Mirrors how the interactive New Chat dialog builds ``terminal_launch_args``:
-    a set permission mode becomes ``["--permission-mode", <value>]``, which the
-    runner appends to Claude Code's argv. ``None`` (agent default) sets nothing.
-
-    Fail-safe on harness: only Claude Code accepts ``--permission-mode``, so the
-    flag is injected ONLY when the task's agent is confirmed ``claude-native``.
-    If the harness can't be resolved (no cache / bundle / a load error), the flag
-    is omitted rather than injected — a session that just uses the agent's own
-    default is strictly safer than one launched with an unknown flag. This makes
-    the Claude-only guarantee hold regardless of whether the create/update/fire
-    capability gates ran, so a mis-stamped non-Claude row can never break a fire.
-    """
-    if task.permission_mode is None:
-        return None
-    if deps.agent_cache is None:
-        return None
-    from omnigent.harness_aliases import canonicalize_harness
-
-    try:
-        agent = await asyncio.to_thread(deps.agent_store.get, task.agent_id)
-        if agent is None or getattr(agent, "bundle_location", None) is None:
-            return None
-        loaded = await asyncio.to_thread(deps.agent_cache.load, agent.id, agent.bundle_location)
-        executor = getattr(loaded.spec, "executor", None)
-        raw_harness = (executor.config.get("harness") or executor.type) if executor else None
-        harness = canonicalize_harness(raw_harness) or raw_harness
-    except Exception:
-        _logger.exception(
-            "scheduled fire: could not resolve harness for task %s; omitting --permission-mode",
-            task.id,
-        )
-        return None
-    if harness != _PERMISSION_MODE_HARNESS:
-        return None
-    return ["--permission-mode", task.permission_mode]
-
-
 async def _spec_reasoning_effort(deps: FireDeps, task: ScheduledTask) -> str | None:
     """Read ``executor.reasoning_effort`` from the task's agent spec.
 
-    Fail-safe like :func:`_permission_mode_launch_args`: a task with no explicit
-    effort inherits the spec default, and any load failure yields ``None`` (the
-    harness default) rather than breaking the fire. The spec value is validated
-    at spec load, so it needs no re-validation here.
+    A task with no explicit effort inherits the spec default. Any load failure yields
+    ``None`` (the harness default) rather than breaking the fire. The spec value is
+    validated at spec load, so it needs no re-validation here.
     """
     if deps.agent_cache is None:
         return None
@@ -911,7 +887,9 @@ async def _spec_reasoning_effort(deps: FireDeps, task: ScheduledTask) -> str | N
         return None
 
 
-async def _presentation_labels(deps: FireDeps, task: ScheduledTask) -> dict[str, str]:
+async def _presentation_labels(
+    deps: FireDeps, task: ScheduledTask, harness_override: str | None = None
+) -> dict[str, str]:
     """Resolve the terminal-first presentation labels for a fired session.
 
     The interactive New Chat path stamps ``omnigent.ui = "terminal"`` (plus the
@@ -954,7 +932,7 @@ async def _presentation_labels(deps: FireDeps, task: ScheduledTask) -> dict[str,
             _repl_terminal_ui_labels,
             agent=agent,
             agent_cache=deps.agent_cache,
-            harness_override=None,
+            harness_override=harness_override,
         )
     except Exception:
         _logger.exception(
@@ -994,6 +972,50 @@ async def _create_session(
     deps: FireDeps, task: ScheduledTask, account_labels: dict[str, str]
 ) -> Conversation:
     """Create a conversation bound to the task's agent, carrying the stored spec."""
+    from omnigent.server.scheduled.execution import (
+        resolve_task,
+        task_overrides,
+        task_source_agent,
+    )
+    from omnigent.server.session_harness_accounts import (
+        HARNESS_ACCOUNT_LABEL,
+        require_default_harness_ready,
+        validate_personal_profile,
+    )
+
+    resolved = await resolve_task(
+        owner=task.user_id or RESERVED_USER_LOCAL,
+        host_store=deps.host_store,
+        agent=await asyncio.to_thread(deps.agent_store.get, task.agent_id),
+        cache=deps.agent_cache,
+        choices=task_overrides(task),
+        source_agent=task_source_agent(task),
+        host_id=task.host_id,
+        target=task.execution_target,
+        workspace=task.workspace,
+        task=task,
+        firing=True,
+    )
+    values = resolved.values
+    launch_args, approval_labels = resolved.launch()
+    account_labels = {**account_labels, **approval_labels}
+    if values.get("account"):
+        conn = await validate_personal_profile(
+            host_store=deps.host_store,
+            registry=deps.host_registry,
+            user_id=task.user_id,
+            host_id=task.host_id,
+            host_type="external",
+            parent_session_id=None,
+            harness=resolved.harness,
+            account_id=resolved.profile,
+        )
+        assert deps.host_registry is not None
+        if resolved.profile is None:
+            await require_default_harness_ready(deps.host_registry, conn, resolved.harness)
+        else:
+            account_labels[HARNESS_ACCOUNT_LABEL] = resolved.profile
+    task = replace(task, model_override=values.get("model"), reasoning_effort=values.get("effort"))
     conv: Conversation = await asyncio.to_thread(
         deps.conversation_store.create_conversation,
         agent_id=task.agent_id,
@@ -1001,13 +1023,15 @@ async def _create_session(
         host_id=task.host_id,
         workspace=task.workspace,
         terminal_launch_args=workspace_launch_args(
-            await _permission_mode_launch_args(deps, task), list(task.additional_workspace_roots)
+            launch_args, list(task.additional_workspace_roots)
         ),
         project_id=task.project_id,
         labels={SCHEDULED_TASK_ORIGIN_LABEL_KEY: task.id, **account_labels},
+        harness_override=values.get("harness"),
+        codex_service_tier=values.get("speed"),
     )
     reasoning_effort = task.reasoning_effort
-    if reasoning_effort is None:
+    if reasoning_effort is None and "effort" not in values:
         reasoning_effort = await _spec_reasoning_effort(deps, task)
     if task.model_override is not None or reasoning_effort is not None:
         updated: Conversation | None = await asyncio.to_thread(
@@ -1023,7 +1047,7 @@ async def _create_session(
     # Chat/Terminal switcher instead of rendering Chat-only. Stamped last (after
     # the override reload above) so the labels land on the conversation returned
     # to the launch/dispatch caller, not a stale pre-label reload of it.
-    labels = await _presentation_labels(deps, task)
+    labels = await _presentation_labels(deps, task, values.get("harness"))
     if labels:
         await asyncio.to_thread(deps.conversation_store.set_labels, conv.id, labels)
         conv.labels.update(labels)
@@ -1187,10 +1211,7 @@ async def _validate_fire_session_inputs(
             reasoning_effort=task.reasoning_effort,
         )
         validate_session_permission_mode(task.permission_mode)
-        # NB: the harness gate for permission_mode is enforced fail-safe in
-        # _permission_mode_launch_args (the flag is injected only for a confirmed
-        # claude-native agent), so a mis-stamped non-Claude row degrades to "no
-        # flag" rather than failing the whole fire here.
+        # resolve_task drops a mode saved on a legacy row whose agent never supported it.
         if validate_workspace:
             if task.host_id is None or task.workspace is None:
                 return (

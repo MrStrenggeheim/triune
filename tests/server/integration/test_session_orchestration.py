@@ -836,6 +836,60 @@ async def test_same_host_creation_uses_current_source_and_stays_private(
     assert [grant.user_id for grant in grants] == ["alice"]
 
 
+async def test_agent_started_chat_does_not_gain_the_owners_broad_default(
+    auth_client, auth_app, peers, db_uri, monkeypatch, tmp_path
+):
+    from omnigent.db.utils import builtin_agent_id
+    from omnigent.host.frames import HostLaunchRunnerFrame, HostStatFrame, decode_host_frame
+    from omnigent.native.native_coding_agents import CLAUDE_NATIVE_AGENT_NAME
+    from omnigent.runtime.agent_cache import AgentCache
+    from omnigent.server.app import _ensure_default_native_agents
+    from omnigent.stores.artifact_store.local import LocalArtifactStore
+    from tests.server.integration.test_sessions_permissions import _register_online_host
+
+    source, _, _ = peers
+    artifacts = LocalArtifactStore(str(tmp_path / "artifacts"))
+    _ensure_default_native_agents(
+        auth_app.state.agent_store,
+        artifacts,
+        AgentCache(artifact_store=artifacts, cache_dir=tmp_path / "cache"),
+    )
+    host_id = uuid4().hex
+    _register_online_host(auth_app, host_id, "alice")
+    hosts = auth_app.state.host_store
+    hosts.upsert_on_connect(host_id, host_id, "alice")
+    store = SqlAlchemyConversationStore(db_uri)
+    store.set_host_id(source["id"], host_id, workspace="/repo")
+    agent = builtin_agent_id(CLAUDE_NATIVE_AGENT_NAME)
+    hosts.harness_identities.save_defaults(
+        "alice", agent, {"model": "opus", "approval": "bypassPermissions"}, expected_revision=0
+    )
+
+    def answer_host(connection, payload):
+        frame = decode_host_frame(payload)
+        if isinstance(frame, HostStatFrame):
+            connection.pending_stats[frame.request_id].set_result(
+                {"status": "ok", "exists": True, "type": "directory", "canonical_path": frame.path}
+            )
+        elif isinstance(frame, HostLaunchRunnerFrame):
+            connection.pending_launches[frame.request_id].set_result({"status": "launched"})
+
+    monkeypatch.setattr(auth_app.state.host_registry, "send_text", answer_host)
+    body = {"agent_id": agent, "host_id": host_id, "workspace": "/repo"}
+    created = []
+    for url, headers in (
+        ("/v1/sessions", {}),
+        ("/v1/sessions/orchestrated", {ORCHESTRATION_SOURCE_HEADER: source["id"]}),
+    ):
+        response = await auth_client.post(url, headers=headers, json=body)
+        assert response.status_code == 201, response.text
+        created.append(store.get_conversation(response.json()["id"]))
+    mine, theirs = created
+    assert mine.terminal_launch_args == ["--permission-mode", "bypassPermissions"]
+    assert theirs.terminal_launch_args is None
+    assert mine.model_override == theirs.model_override == "opus"
+
+
 @pytest.mark.parametrize("shape", ["parent", "multipart", "initial_items", "skill"])
 async def test_independent_creation_rejects_child_or_bundle_shape(auth_client, peers, shape):
     from tests._helpers.session import post_session_bundle

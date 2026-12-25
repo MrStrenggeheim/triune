@@ -6452,14 +6452,15 @@ async def _launch_runner_on_host_impl(
                 error_code="session_not_found",
                 error="session was deleted while its relaunch was in flight",
             )
+        from omnigent.server.workspace_transition import require_workspace_ready
+
+        # A reserved runner is not a finished relaunch, so check before riding it.
+        require_workspace_ready(conv.id, fresh)
         if fresh.runner_id and fresh.runner_id != conv.runner_id:
             last = _relaunch_last_attempt.get(conv.id)
             if last is not None and last.runner_id == fresh.runner_id:
                 return last
             return _HostLaunchAttempt(runner_id=fresh.runner_id)
-        from omnigent.server.workspace_transition import require_workspace_ready
-
-        require_workspace_ready(conv.id, fresh)
         attempt = await _launch_runner_on_host_locked(
             fresh, conversation_store, host_registry, host_conn
         )
@@ -6477,6 +6478,8 @@ async def _launch_runner_on_host_locked(
     conversation_store: ConversationStore,
     host_registry: HostRegistry,
     host_conn: HostConnection,
+    *,
+    reserved_switch_token: str | None = None,
 ) -> _HostLaunchAttempt:
     """The launch round-trip proper; runs under the conversation's lock."""
     from omnigent.host.frames import HostLaunchRunnerFrame, encode_host_frame
@@ -6487,7 +6490,13 @@ async def _launch_runner_on_host_locked(
         validate_harness_account_on_connection,
     )
 
-    require_harness_account_idle_transition(conv.id)
+    switching = (conv.workspace_transition or {}).get("kind") == "native_switch"
+    if reserved_switch_token is None:
+        require_harness_account_idle_transition(conv.id)
+        if switching:
+            raise OmnigentError("Harness switch pending recovery", code=ErrorCode.CONFLICT)
+    elif not switching or token_bound_runner_id(reserved_switch_token) != conv.runner_id:
+        raise OmnigentError("Harness switch reservation changed", code=ErrorCode.CONFLICT)
     harness = _resolve_harness(conv)
     account_id = selected_harness_account(conv.labels)
     if account_id is not None:
@@ -6495,15 +6504,28 @@ async def _launch_runner_on_host_locked(
             raise OmnigentError("Chat machine binding changed", code=ErrorCode.CONFLICT)
         await validate_harness_account_on_connection(host_registry, host_conn, harness, account_id)
     await host_registry.admit_launch(host_conn, conv.id)
-    superseded_runner_id = conv.runner_id
-    binding_token = secrets.token_urlsafe(32)
+    superseded_runner_id = None if switching else conv.runner_id
+    binding_token = reserved_switch_token or secrets.token_urlsafe(32)
     new_runner_id = token_bound_runner_id(binding_token)
 
-    bound_conv = await asyncio.to_thread(
-        conversation_store.replace_runner_id,
-        conv.id,
-        new_runner_id,
-    )
+    if switching:
+        bound_conv = await asyncio.to_thread(conversation_store.get_conversation, conv.id)
+        if (
+            bound_conv is None
+            or bound_conv.runner_id != new_runner_id
+            or bound_conv.workspace_transition != conv.workspace_transition
+            or bound_conv.agent_id != conv.agent_id
+            or bound_conv.harness_override != harness
+            or selected_harness_account(bound_conv.labels) != account_id
+            or host_registry.get(host_conn.host_id) is not host_conn
+        ):
+            raise OmnigentError("Harness switch reservation changed", code=ErrorCode.CONFLICT)
+    else:
+        bound_conv = await asyncio.to_thread(
+            conversation_store.replace_runner_id,
+            conv.id,
+            new_runner_id,
+        )
     if bound_conv.runner_last_seen is not None:
         # The new token has not reached the host, so this stamp can only
         # belong to the previous runner. Clear it before launching.

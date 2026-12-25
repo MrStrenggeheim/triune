@@ -112,6 +112,7 @@ from omnigent.server.routes.builtin_agents import create_builtin_agents_router
 from omnigent.server.routes.comments import create_comments_router
 from omnigent.server.routes.default_policies import create_default_policies_router
 from omnigent.server.routes.dictation import create_dictation_router
+from omnigent.server.routes.execution_defaults import execution_defaults_router
 from omnigent.server.routes.extension_assets import create_extension_assets_router
 from omnigent.server.routes.extensions import create_extensions_router
 from omnigent.server.routes.harnesses import create_harnesses_router
@@ -3734,6 +3735,17 @@ def create_app(
         prefix="/v1",
         tags=["policy_registry"],
     )
+    if host_store is not None:
+        app.include_router(
+            execution_defaults_router(
+                auth_provider=auth_provider,
+                agent_store=agent_store,
+                agent_cache=agent_cache,
+                conversation_store=conversation_store,
+                permission_store=permission_store,
+            ),
+            prefix="/v1",
+        )
     if scheduled_task_store is not None:
         app.include_router(
             create_scheduled_tasks_router(
@@ -4716,19 +4728,41 @@ def create_app(
 
     # Host tunnel + REST endpoints (DAEMON_API.md) need persistent host support.
     if host_store is not None:
+        from omnigent.server.native_switch import recover_host_switches
         from omnigent.server.routes.harness_startup import create_harness_startup_router
         from omnigent.server.routes.host_tunnel import create_host_tunnel_router
-        from omnigent.server.routes.hosts import create_hosts_router
+        from omnigent.server.routes.hosts import (
+            _track_runner_launch_cleanup,
+            create_hosts_router,
+        )
         from omnigent.server.routes.mcp_servers import create_mcp_servers_router
         from omnigent.server.routes.mcp_tools import create_mcp_tools_router
         from omnigent.server.routes.plugins import create_plugins_router
         from omnigent.server.routes.skill_content import create_skill_content_router
         from omnigent.server.routes.skills import create_skills_router
+        from omnigent.stores.conversation_store.sqlalchemy_store import (
+            SqlAlchemyConversationStore,
+        )
 
         async def _on_hosts_changed(_host_id: str, owner: str | None) -> None:
             announce_hosts_changed(owner)
             if startup_inputs is not None:
                 startup_inputs.host_changed(app, _host_id)
+
+        async def _on_host_connected(host_id: str, owner: str | None) -> None:
+            await _on_hosts_changed(host_id, owner)
+            if isinstance(conversation_store, SqlAlchemyConversationStore) and runner_router:
+                # Recovery waits for replies on this tunnel, so it cannot hold up the handshake.
+                _track_runner_launch_cleanup(
+                    asyncio.create_task(
+                        recover_host_switches(
+                            host_id,
+                            store=conversation_store,
+                            registry=host_registry,
+                            router=runner_router,
+                        )
+                    )
+                )
 
         app.include_router(
             create_host_tunnel_router(
@@ -4737,7 +4771,7 @@ def create_app(
                 auth_provider=auth_provider,
                 runner_exit_reports=runner_exit_reports,
                 on_runner_exited=_on_runner_exited,
-                on_host_connect=_on_hosts_changed,
+                on_host_connect=_on_host_connected,
                 on_host_disconnect=_on_hosts_changed,
                 on_host_update=_on_hosts_changed,
             ),

@@ -58,6 +58,8 @@ class WorkspaceTransitionStore:
         def write(session: Session):
             row = self._row(session, session_id)
             previous = json.loads(row.workspace_transition) if row.workspace_transition else None
+            if previous and previous.get("kind") == "native_switch":
+                raise WorkspaceTransitionConflict("Resolve the native harness switch first")
             if previous and previous["id"] == operation_id:
                 return previous
             recovery = bool(
@@ -116,7 +118,7 @@ class WorkspaceTransitionStore:
         def write(session: Session):
             row = self._row(session, session_id)
             state = json.loads(row.workspace_transition) if row.workspace_transition else {}
-            if state.get("id") != operation_id:
+            if state.get("kind") == "native_switch" or state.get("id") != operation_id:
                 raise WorkspaceTransitionConflict("Workspace operation was superseded")
             state.update(patch, updated_at=time.time())
             row.workspace_transition = json.dumps(state)
@@ -128,7 +130,11 @@ class WorkspaceTransitionStore:
         def write(session: Session):
             row = self._row(session, session_id)
             state = json.loads(row.workspace_transition) if row.workspace_transition else {}
-            if state.get("id") != operation_id or row.runner_id != expected_runner_id:
+            if (
+                state.get("kind") == "native_switch"
+                or state.get("id") != operation_id
+                or row.runner_id != expected_runner_id
+            ):
                 raise WorkspaceTransitionConflict("Chat binding changed during recovery")
             row.workspace = state["previous_workspace"]
             row.git_branch = state["previous_git_branch"]
