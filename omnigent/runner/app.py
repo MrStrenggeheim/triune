@@ -236,6 +236,9 @@ _SESSION_INIT_CANCEL_TIMEOUT_S = 20.0
 # Pending questions outlive prompt delivery; poll outside the turn watchdog.
 _CLAUDE_PENDING_PROMPT_POLL_S = 0.5
 
+# Codex usually accepts a message within 100 milliseconds.
+_HANDOVER_GRACE_S = 1.0
+
 
 def _warn_unresolved_sub_agent(session_id: str | None, sub_agent_name: str) -> None:
     """
@@ -4364,6 +4367,19 @@ def create_runner_app(
         if isinstance(target, asyncio.Task):
             await _cancel_active_turn(conv_id, expected_task=target)
 
+    async def _finish_handover(conv_id: str) -> None:
+        """Let Codex accept the messages it is being given before its turn is stopped.
+
+        The stopped turn tells which of its messages it never read. It cannot name one
+        that Codex accepts while stopping, and nobody could tell what became of it.
+        """
+        if _session_harness_name(conv_id) != _CODEX_NATIVE_HARNESS:
+            return
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(_HANDOVER_GRACE_S):
+                while (handover := _active_turns.get(conv_id)) is not None:
+                    await asyncio.wait({handover})
+
     async def _resync_turn_state(
         conv_id: str, reason: str, *, owner_response_id: str | None = None
     ) -> None:
@@ -7461,6 +7477,7 @@ def create_runner_app(
             # Stop ends the running turn only; messages typed meanwhile stay queued and
             # are delivered once a closed question or the interrupted turn frees input.
             resource_registry.note_terminal_control_request(conversation_id, "interrupt")
+            await _finish_handover(conversation_id)
             _interrupt_resp = await _native_interrupt_runner.interrupt(
                 _harness, conversation_id, expected_response_id=requested_id
             )
@@ -7635,6 +7652,7 @@ def create_runner_app(
         if body_type == "stop_session":
             resource_registry.note_terminal_control_request(conversation_id, "stop_session")
             _discard_waiting_input(conversation_id)
+            await _finish_handover(conversation_id)
             _harness = _session_harness_name(conversation_id)
             _stop_resp = await _native_interrupt_runner.stop(_harness, conversation_id)
             if _stop_resp is not None and (

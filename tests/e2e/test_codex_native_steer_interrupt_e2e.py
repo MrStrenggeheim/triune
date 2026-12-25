@@ -175,3 +175,47 @@ def test_stop_after_native_steer(
     assert recovery() == expected_recovery
     assert not snapshot()["pending_inputs"]
     assert completed["status"] == "completed" and successor == f"codex_{completed['id']}"
+
+
+@pytest.mark.timeout(140)
+def test_stop_session_returns_unread_steers(
+    codex_wake_rig: tuple[httpx.Client, Path, str, str],
+) -> None:
+    client, workspace, runner_id, provider = codex_wake_rig
+    base = str(client.base_url).rstrip("/")
+    configure_mock_llm(
+        provider,
+        [{"block": True, "text": "never finish"}],
+        key=_PARENT_MODEL,
+        required_tools=["exec_command"],
+    )
+    session_id = create_native_session(
+        client, base, harness="codex", model=_PARENT_MODEL, metadata={"workspace": str(workspace)}
+    )["session_id"]
+    bind_session_runner(client.patch, base, session_id, runner_id)
+    url = f"/v1/sessions/{session_id}"
+
+    def get(path: str = "") -> dict:
+        return client.get(url + path).raise_for_status().json()
+
+    def send(event_type: str, data: dict) -> None:
+        event = {"type": event_type, "data": data}
+        client.post(f"{url}/events", json=event, timeout=60).raise_for_status()
+
+    send_user_text(client, session_id=session_id, text="begin")
+    poll_until(
+        lambda: any(
+            "begin" in json.dumps(req.get("input")) and req.get("tools")
+            for req in get_mock_requests(provider)
+        )
+    )
+    steers = [f"{index:032x}" for index in (1, 2)]
+    content = [{"type": "input_text", "text": "the same words"}]
+    for stable_id in steers:
+        send("message", {"role": "user", "content": content, "stable_id": stable_id})
+    assert [row["item_id"] for row in get()["pending_inputs"]] == steers
+
+    send("stop_session", {})
+    # Stop answers once this is settled, because a managed runner ends right after.
+    assert get()["pending_inputs"] == []
+    assert [row["stableId"] for row in get("/queued-messages")["recovered"]] == steers
