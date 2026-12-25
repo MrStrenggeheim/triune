@@ -1,7 +1,12 @@
 # Tracing a native web message
 
-`native_prompt_not_recorded` is saved when a later native transcript message
-matches a newer queued web input. Its timestamp is when Triune discovered
+Triune saves each web message with a stable ID before handing it over and shows
+it as waiting until the agent reads it. When a later native transcript message
+matches a newer input, or the runner confirms that nobody has the message any
+more, it returns to the shelf as **Not read**.
+
+`native_prompt_not_recorded` is saved only for an input without such a record,
+for example one sent without a stable ID. Its timestamp is when Triune discovered
 the older missing message. Use the identifiers below to find the original
 delivery attempt; a nearby warning may belong to the later message.
 
@@ -76,7 +81,8 @@ emit these input-delivery events.
 
 - `native_transcript_matched`: the pending input matched the mirrored text.
 - `native_transcript_fifo_attributed`: no text match was found; the existing
-  FIFO fallback attributed the mirror to the oldest input. This is uncertain.
+  FIFO fallback attributed the mirror to the oldest input. This is uncertain and
+  never happens for Claude, which records exactly what it was given.
 - `skipped_without_native_record`: an older unmatched input was saved with a
   missing-message error. The row includes the saved message and error IDs,
   the later `matched_item_id` and `matched_pending_id`, and `match_method`.
@@ -84,6 +90,8 @@ emit these input-delivery events.
   this older input as definitely missing.
 - `user_interrupted`: the person pressed Stop while this input was queued.
   A later transcript match clears it without saving a missing-message error.
+- `proven_unread`: the harness dropped the input or nobody has it any more, so
+  it is back on the shelf.
 - `reported_undelivered`: the runner explicitly reported that this particular
   input had not reached the harness.
 

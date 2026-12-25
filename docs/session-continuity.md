@@ -17,7 +17,7 @@ Keep authorization, committed history, runner selection and delivery decisions o
 | Reset | Stage changes until the matching completion and expected rows arrive. |
 | Send | Allocate a fresh `data.stable_id` per intention, even for equal text, and reuse it as `Idempotency-Key` on retry. |
 | Reconcile | Match saved `input_stable_id` to the send independently of the saved item ID and queue identity. |
-| Lost acknowledgement | An unknown outcome blocks automatic resubmission. |
+| Lost acknowledgement | Keep the message waiting in the chat when the server lists it in `pending_inputs`. The server settles it from recorded evidence, so never send it again. |
 | Follow-up | Recheck the current turn when a final answer arrives without a matching completion signal. |
 | Host switch | Keep the observed host with each pending input. Recheck the binding before retrying on another host. |
 | Branch | Capture a committed parent item or completed response and use child-local item IDs after copying. |
@@ -32,9 +32,9 @@ Surface an error only for a real blocker.
 ## Queued follow-ups
 
 The web client uses the server queue only when `GET /v1/info` explicitly returns `durable_message_queue: true`.
-In release `415e30c12` and preview `4f2d5b551`, [ServerInfoResponse](../omnigent/server/app.py) omits this field.
+[ServerInfoResponse](../omnigent/server/app.py) omits this field, so no server announces its queue yet.
 The [composer](../web/src/store/chatStore.ts) therefore holds drafts locally and submits them through the session’s `/events` endpoint.
-Automatic dispatch requires a running client.
+Automatic dispatch requires a running client, and another device does not show these drafts.
 
 | Signal | Client action |
 | --- | --- |
@@ -45,6 +45,9 @@ Automatic dispatch requires a running client.
 | Input accepted | Match the saved input receipt separately from turn completion. |
 
 Removing the draft first prevents repeated completion signals from triggering another request for it.
+
+A server queue row with `dispatching: true` has left the shelf.
+Show it in the chat as waiting for the agent, under its `pendingId`, until it is read or returns in `recovered`.
 
 The [follow-up decision](../.holz/records/composer-queued-follow-up.json) keeps automatic dispatch in FIFO order within each chat.
 Always steer cannot skip an existing queue.

@@ -702,6 +702,17 @@ class RunnerSessionInitializer:
                 )
                 raise
             if 200 <= response.status_code < 300:
+                if self._conversation_store is not None:
+                    from omnigent.server import message_delivery
+
+                    # A restarted runner lost what it had not delivered yet. Settle that
+                    # before the session's next message reaches the agent.
+                    async def connected() -> httpx.AsyncClient:
+                        return runner_client
+
+                    await message_delivery.reconcile(
+                        self._conversation_store, session_id, connected
+                    )
                 _logger.info(
                     "Runner session initialization finished",
                     extra=debug_event(

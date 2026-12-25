@@ -489,6 +489,17 @@ UNRESOLVED_ATTACHMENT_MARKER_PATTERN = r"\[Attachment [^\]]+ could not be loaded
 ATTACHMENT_MARKER_STRIP_PATTERN = (
     rf"\[Attached(?: file)?:[^\]]*\]|{UNRESOLVED_ATTACHMENT_MARKER_PATTERN}"
 )
+_ATTACHMENT_MARKER_RE = re.compile(ATTACHMENT_MARKER_STRIP_PATTERN)
+
+
+def prompt_without_attachment_markers(text: str) -> str:
+    """
+    Drop generated attachment lines from a recorded prompt.
+
+    An attachment-only prompt keeps them: they are the only proof that the
+    agent read it.
+    """
+    return _ATTACHMENT_MARKER_RE.sub("", text).strip() or text.strip()
 
 
 def unresolved_attachment_marker(block: Mapping[str, object]) -> str:

@@ -303,34 +303,24 @@ it.each([false, true])(
       expect(
         indicator.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
-      expect(screen.getAllByTestId("message-awaiting-agent")).toHaveLength(1);
+      const marks = () =>
+        screen
+          .getAllByTestId("message-awaiting-agent")
+          .map((mark) => mark.nextElementSibling?.getAttribute("data-message-id"));
+      expect(marks()).toEqual(["first"]);
       expect(group.querySelectorAll('[data-role="user"]')).toHaveLength(2);
+      // The end of a turn does not say whether the agent read them.
       act(() => useChatStore.setState({ sessionStatus: "idle" }));
-      expect(screen.queryByTestId("message-awaiting-agent")).toBeNull();
-      expect(screen.getByTestId("message-delivery-unconfirmed")).toBeVisible();
-      const older = { ...pending[0]!, sentMidTurn: false, deliveryUnconfirmed: true, position: 0 };
+      expect(marks()).toEqual(["first"]);
+      expect(group.querySelectorAll('[data-role="user"]')).toHaveLength(2);
       act(() =>
         useChatStore.setState({
           sessionStatus: "running",
-          pendingUserMessages: [older, pending[1]!],
-        }),
-      );
-      expect(screen.getByTestId("message-delivery-unconfirmed").nextElementSibling).toHaveAttribute(
-        "data-message-id",
-        "first",
-      );
-      expect(screen.getByTestId("message-awaiting-agent").nextElementSibling).toHaveAttribute(
-        "data-message-id",
-        "second",
-      );
-      act(() =>
-        useChatStore.setState({
           blocks: [committed("second")],
-          pendingUserMessages: [older],
+          pendingUserMessages: [pending[0]!],
         }),
       );
-      expect(screen.queryByTestId("message-awaiting-agent")).toBeNull();
-      expect(screen.getByTestId("message-delivery-unconfirmed")).toBeVisible();
+      expect(marks()).toEqual(["first"]);
       expect(
         document.querySelector('[data-message-id="second"]')!.compareDocumentPosition(indicator) &
           Node.DOCUMENT_POSITION_FOLLOWING,

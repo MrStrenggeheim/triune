@@ -3096,8 +3096,12 @@ class SqlAlchemyConversationStore(ConversationStore):
         expected: str,
         status: str | None,
     ) -> bool:
+        changeable = {PENDING_INPUT_RESPONSE_ID}
+        if status is None and expected != "failed":
+            # Stop retains what it cannot settle itself.
+            changeable.add(RETAINED_STARTUP_RESPONSE_ID)
         item = self.get_item(conversation_id, item_id)
-        if item is None or item.response_id != PENDING_INPUT_RESPONSE_ID:
+        if item is None or item.response_id not in changeable:
             return False
         retained_data = None
         if status == "failed" and _is_peer_message(item.data):
@@ -3119,7 +3123,7 @@ class SqlAlchemyConversationStore(ConversationStore):
             )
             if (
                 row is None
-                or row.response_id != PENDING_INPUT_RESPONSE_ID
+                or row.response_id not in changeable
                 or row.status != encode_item_status(expected)
             ):
                 return False

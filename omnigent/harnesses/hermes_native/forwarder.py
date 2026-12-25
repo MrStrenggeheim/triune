@@ -73,7 +73,10 @@ import httpx
 
 from omnigent.harnesses.hermes_native import status as hermes_native_status
 from omnigent.harnesses.terminal_history import strip_history
-from omnigent.inner.native_attachments import ATTACHMENT_MARKER_STRIP_PATTERN
+from omnigent.inner.native_attachments import (
+    ATTACHMENT_MARKER_STRIP_PATTERN,
+    prompt_without_attachment_markers,
+)
 
 _logger = logging.getLogger(__name__)
 
@@ -564,13 +567,12 @@ def _message_to_items(
     """
     if not isinstance(role, str):
         return []
-    text = ""
-    if isinstance(content, str):
-        text = _ATTACHMENT_MARKER_RE.sub("", content).strip()
+    recorded = content if isinstance(content, str) else ""
+    text = _ATTACHMENT_MARKER_RE.sub("", recorded).strip()
     response_id = f"hermes:{msg_id}"
 
     if role == "user":
-        text = strip_history(text)
+        text = prompt_without_attachment_markers(strip_history(recorded))
         if not text:
             return []
         # Hermes injects skill content as a user message — replace with

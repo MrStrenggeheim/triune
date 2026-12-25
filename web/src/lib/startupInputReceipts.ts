@@ -65,7 +65,9 @@ export function mergeStartupInputReceipts(
     const id = [message.itemId, message.stableId, message.tempId].find(
       (candidate) => candidate && byId.has(candidate),
     );
-    if (id) pendingAliases.set(message.tempId, id);
+    // The server still follows a message that the agent was given before Stop.
+    if (id && byId.get(id)?.state === "delivery_unknown") byId.delete(id);
+    else if (id) pendingAliases.set(message.tempId, id);
   }
   const visible = bubbles.filter((bubble) => {
     if (bubble.kind !== "user") return true;

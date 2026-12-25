@@ -231,13 +231,13 @@ StartupDispatch = Callable[
 _services: weakref.WeakSet[ManagedStartupInputs] = weakref.WeakSet()
 
 
-def wake_startup_worker(host_id: str) -> None:
-    """Prompt a running host worker to look for the next saved input now."""
-    key = (current_workspace_id(), host_id)
+def wake_startup_worker(host_id: str | None) -> None:
+    """Prompt a running host worker, or every one, to look for the next saved input now."""
+    workspace_id = current_workspace_id()
     for service in _services:
-        entry = service._workers.get(key)
-        if entry is not None:
-            entry[2].set()
+        for (workspace, host), (_, _, wake) in service._workers.items():
+            if workspace == workspace_id and host_id in (None, host):
+                wake.set()
 
 
 class ManagedStartupInputs:
@@ -405,9 +405,9 @@ class ManagedStartupInputs:
                 "pending_id": pending_inputs.make_pending_id(session_id, item.id),
                 "position": item.position,
                 "item_id": item.id,
-                "delivery_state": "unknown"
-                if item.status == "incomplete"
-                else ("failed" if item.status == "failed" else "queued"),
+                "delivery_state": {"incomplete": "submitted", "failed": "failed"}.get(
+                    item.status or "", "queued"
+                ),
                 "created_at": item.created_at,
                 "content": input_content(item),
                 **(
@@ -725,9 +725,8 @@ class ManagedStartupInputs:
                 session_id,
                 item.id,
                 (
-                    "Delivery could not be confirmed, so later messages wait behind it. "
-                    "Check the terminal; if the agent never got it, press Stop, which "
-                    "retains the waiting messages for recovery. "
+                    "The connection dropped while this message was being delivered, so "
+                    "later messages wait behind it. Press Stop to get them back. "
                     if uncertain
                     else "The message is saved but could not be delivered. "
                 )

@@ -3840,6 +3840,53 @@ async def _maybe_mirror_external_session_id(
     return True
 
 
+def recording_is_mirrored(bridge_dir: Path) -> bool:
+    """Whether the server has everything Claude recorded, as far as this bridge knows."""
+    state = _read_forward_state(bridge_dir)
+    return state is None or (state.byte_offset or 0) >= _transcript_end_offset(
+        state.transcript_path
+    )
+
+
+async def mirror_ended_recording(
+    client: httpx.AsyncClient,
+    *,
+    session_id: str,
+    bridge_dir: Path,
+    still_mirroring: bool = False,
+) -> bool:
+    """
+    Mirror what Claude recorded after its forwarder stopped.
+
+    A runner can end between Claude writing a record and the forwarder's next poll. A
+    relaunch rebuilds from the server's history, so that record would otherwise be lost.
+
+    :param client: Omnigent HTTP client.
+    :param session_id: Omnigent session/conversation id.
+    :param bridge_dir: Native Claude bridge directory.
+    :param still_mirroring: A live forwarder owns the cursor; only report its progress.
+    :returns: Whether the server has everything Claude recorded.
+    """
+    if await asyncio.to_thread(recording_is_mirrored, bridge_dir):
+        return True
+    state = _read_forward_state(bridge_dir)
+    if still_mirroring or state is None:
+        return False
+    if _validated_transcript_state(state, session_id=session_id) != state:
+        # The recording was replaced, so its unmirrored part cannot be identified.
+        return False
+    await _forward_available_items(
+        client=client,
+        session_id=session_id,
+        bridge_dir=bridge_dir,
+        agent_name="claude-native-ui",
+        state=state,
+        retry_tracker=_PostRetryTracker(),
+        dedupe=_ForwardDedupeState(),
+    )
+    return await asyncio.to_thread(recording_is_mirrored, bridge_dir)
+
+
 def reset_transcript_forward_state(bridge_dir: Path, *, reset_hooks: bool = True) -> None:
     """
     Remove the durable transcript-forward cursor for a fresh launch.

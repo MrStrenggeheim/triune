@@ -84,13 +84,13 @@ def test_awaiting_agent_message_settles_after_heartbeat(
 
 
 @_viewports
-@pytest.mark.parametrize("outcome", ["legacy", "unknown", "interrupted"])
+@pytest.mark.parametrize("read", [None, False], ids=["unproven", "unread"])
 def test_stopped_followup(
     page: Page,
     chat_session_contract: ChatSessionContract,
     width: int,
     output_path: str,
-    outcome: str,
+    read: bool | None,
 ) -> None:
     chat = chat_session_contract
     recovered: list[dict] = []
@@ -118,11 +118,8 @@ def test_stopped_followup(
         "sent_mid_turn": True,
         "content": [{"type": "input_text", "text": text}],
     }
-    if outcome == "interrupted":
+    if read is False:
         recovered.append(_held_message(stable_id, text))
-    elif outcome == "unknown":
-        pending.pop("sent_mid_turn")
-        pending["delivery_state"] = outcome
     chat.update_session(pending_inputs=[] if recovered else [pending], active_response_id=None)
     resolved = {
         "event": "session.input.resolved",
@@ -131,28 +128,26 @@ def test_stopped_followup(
             "pending_id": pending["pending_id"],
             "input_stable_id": stable_id,
             "response_id": target,
-            "delivery_state": outcome,
+            "delivery_state": "interrupted",
         },
     }
-    if outcome != "legacy":
+    if read is False:
         chat.emit(resolved)
         chat.emit(resolved)
     chat.emit_idle(target)
     working = page.get_by_test_id("working-indicator")
     expect(working).to_have_count(0)
-    actions = page.get_by_role("button", name="Interrupted follow-up actions")
-    unknown = page.get_by_test_id("message-delivery-unconfirmed")
+    actions = page.get_by_role("button", name="Unread message actions")
 
     def check_delivery() -> None:
-        if outcome == "interrupted":
+        if read is False:
             expect(actions).to_have_count(1)
             expect(page.get_by_test_id("composer-queued-strip")).to_contain_text(text)
             expect(awaiting).to_have_count(0)
         else:
-            expect(unknown).to_be_visible()
             expect(awaiting).to_contain_text(text)
+            expect(awaiting.get_by_test_id("message-awaiting-agent")).to_have_count(1)
             expect(actions).to_have_count(0)
-        expect(page.get_by_test_id("message-awaiting-agent")).to_have_count(0)
         assert len(chat.event_posts) == 1
 
     check_delivery()
@@ -173,17 +168,15 @@ def test_stopped_followup(
     composer.press("Enter")
     # Mobile Enter inserts a line break. Neither gesture submits held work.
     before_discard = composer.input_value()
-    if outcome == "interrupted":
+    if read is False:
         actions.click()
         with page.expect_response(f"**/queued-messages/interrupted_{stable_id}"):
             page.get_by_role("menuitem", name="Discard follow-up").click()
         expect(actions).to_have_count(0)
         expect(composer).to_have_value(before_discard)
     else:
-        receipts = [(stable_id, pending["pending_id"])]
-        if outcome == "unknown":
-            # A same-text receipt for a different submission must not settle this one.
-            receipts.insert(0, ("other", "other-pending"))
+        # A same-text receipt for a different submission must not settle this one.
+        receipts = [("other", "other-pending"), (stable_id, pending["pending_id"])]
         for item_id, pending_id in receipts:
             chat.emit(
                 {
@@ -277,7 +270,7 @@ def test_interrupted_attachment_recall_across_tabs(
         tab.goto(chat.url)
         chat.wait_for_stream()
         expect(tab.get_by_test_id("queued-message-attachments")).to_contain_text(filename)
-        tab.get_by_role("button", name="Interrupted follow-up actions").click()
+        tab.get_by_role("button", name="Unread message actions").click()
         expect(tab.get_by_role("menuitem", name="Edit in composer")).to_be_enabled()
     page.screenshot(path=Path(output_path) / "attachment.png")
     # Start recall in both tabs before either gets a response.
@@ -297,7 +290,7 @@ def test_interrupted_attachment_recall_across_tabs(
     with other.expect_response(delete_url) as result:
         delayed.pop().fallback()
     assert result.value.status == 409
-    expect(other.get_by_role("button", name="Interrupted follow-up actions")).to_have_count(0)
+    expect(other.get_by_role("button", name="Unread message actions")).to_have_count(0)
     expect(other.get_by_label("Message the agent")).to_have_value("")
     expect(other.get_by_role("button", name=f"Remove {filename}")).to_have_count(0)
     assert not chat.event_posts and not chat.upload_requests
@@ -308,7 +301,7 @@ def test_interrupted_attachment_recall_across_tabs(
     other.reload()
     chat.wait_for_stream()
     expect(other.get_by_label("Message the agent")).to_have_value("")
-    expect(other.get_by_role("button", name="Interrupted follow-up actions")).to_have_count(0)
+    expect(other.get_by_role("button", name="Unread message actions")).to_have_count(0)
     assert len(chat.upload_requests) == len(chat.event_posts) == 1
     assert data.encode() in chat.upload_requests[0]["body_bytes"]
     sent = chat.event_posts[0]["body"]["data"]
@@ -349,7 +342,7 @@ def test_edited_draft_survives_lost_recall_response(
     page.route(delete_url, claim)
     page.goto(chat.url)
     chat.wait_for_stream()
-    actions = page.get_by_role("button", name="Interrupted follow-up actions")
+    actions = page.get_by_role("button", name="Unread message actions")
     edit = page.get_by_role("menuitem", name="Edit in composer")
     actions.click()
     with page.expect_request(delete_url):
@@ -387,7 +380,7 @@ def test_local_queue_flush_skips_interrupted_followup(
     chat.emit_busy("codex_next")
     page.goto(chat.url)
     chat.wait_for_stream()
-    actions = page.get_by_role("button", name="Interrupted follow-up actions")
+    actions = page.get_by_role("button", name="Unread message actions")
     expect(actions).to_be_visible()
     composer = page.get_by_label("Message the agent")
     composer.fill("Ordinary follow-up")
@@ -430,7 +423,7 @@ def test_interrupted_shelf_with_pending_approval(
     page.goto(chat.url)
     chat.wait_for_stream()
     approval = page.get_by_role("button", name="Approvals: 1", exact=True)
-    actions = page.get_by_role("button", name="Interrupted follow-up actions")
+    actions = page.get_by_role("button", name="Unread message actions")
     expect(approval).to_be_in_viewport()
     expect(actions).to_be_in_viewport()
     composer = page.get_by_label("Message the agent")

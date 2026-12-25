@@ -6933,7 +6933,7 @@ describe("Composer — editing queued messages", () => {
   }
 
   async function openRecovery() {
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Interrupted follow-up actions" }), {
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Unread message actions" }), {
       button: 0,
       ctrlKey: false,
     });

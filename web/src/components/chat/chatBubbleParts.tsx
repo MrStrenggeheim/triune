@@ -32,7 +32,6 @@ import { ChatSearchRevealContext } from "@/lib/chatSearchHighlights";
 // existing importers (tests + components) and imports back the few it renders.
 import {
   createContext,
-  Fragment,
   memo,
   useCallback,
   useContext,
@@ -393,7 +392,6 @@ export function buildPendingBubbles(
       pending: true,
       ...(p.communication ? { communication: p.communication } : {}),
       ...(p.sentMidTurn ? { awaitingAgent: true } : {}),
-      ...(p.deliveryUnconfirmed ? { deliveryUnconfirmed: true } : {}),
       content: p.content,
       ...(author !== null ? { createdBy: author } : {}),
       // Stamped once at send time; absent for snapshot-replayed entries,
@@ -729,7 +727,7 @@ export function isSystemBubble(bubble: Bubble): boolean {
   return kind === "system" || kind === "external";
 }
 
-/** Unconsumed human follow-ups have a presentation group, not a new stored order. */
+/** Unread human follow-ups have a presentation group, not a new stored order. */
 export function partitionAwaitingAgentBubbles(bubbles: Bubble[]) {
   const awaitingAgentBubbles: Bubble[] = [];
   const streamBubbles: Bubble[] = [];
@@ -737,7 +735,7 @@ export function partitionAwaitingAgentBubbles(bubbles: Bubble[]) {
     const awaiting =
       bubble.kind === "user" &&
       bubble.pending &&
-      (bubble.awaitingAgent || bubble.deliveryUnconfirmed) &&
+      bubble.awaitingAgent &&
       messageInputKind(
         bubble.communication,
         bubble.userAuthored || bubble.shellCommand !== undefined,
@@ -748,38 +746,31 @@ export function partitionAwaitingAgentBubbles(bubbles: Bubble[]) {
   return { streamBubbles, awaitingAgentBubbles };
 }
 
-export function AwaitingAgentMessages({
-  bubbles,
-  running = false,
-}: {
-  bubbles: Bubble[];
-  running?: boolean;
-}) {
+/** Marks a message in the chat that the agent has not read yet. */
+function UnreadMark({ className }: { className?: string }) {
+  return (
+    <div
+      role="status"
+      className={cn(
+        "flex items-center gap-1 text-[11px] leading-4 text-muted-foreground",
+        className,
+      )}
+      data-testid="message-awaiting-agent"
+    >
+      <ClockIcon size={12} className="shrink-0" aria-hidden />
+      Waiting for the agent to read this
+    </div>
+  );
+}
+
+export function AwaitingAgentMessages({ bubbles }: { bubbles: Bubble[] }) {
   if (!bubbles.length) return null;
-  const unconfirmed = (bubble: Bubble) =>
-    !running || (bubble.kind === "user" && !!bubble.deliveryUnconfirmed);
   return (
     <div className="flex w-full flex-col gap-2" data-testid="awaiting-agent-messages">
-      {bubbles.map((bubble, index) => {
-        const unknown = unconfirmed(bubble);
-        return (
-          <Fragment key={bubbleKey(bubble)}>
-            {(index === 0 || unknown !== unconfirmed(bubbles[index - 1]!)) && (
-              <div
-                role="status"
-                className="ml-auto flex max-w-[95%] items-center gap-1 text-[11px] leading-4 text-muted-foreground"
-                data-testid={unknown ? "message-delivery-unconfirmed" : "message-awaiting-agent"}
-              >
-                <ClockIcon size={12} className="shrink-0" aria-hidden />
-                {unknown
-                  ? "Delivery unconfirmed. Check the conversation before resending."
-                  : "Waiting for the agent to read this"}
-              </div>
-            )}
-            <BubbleView bubble={bubble} />
-          </Fragment>
-        );
-      })}
+      <UnreadMark className="ml-auto max-w-[95%]" />
+      {bubbles.map((bubble) => (
+        <BubbleView key={bubbleKey(bubble)} bubble={bubble} />
+      ))}
     </div>
   );
 }
@@ -1077,6 +1068,9 @@ function UserBubbleContent({ bubble, origin, recoveryDisabled }: UserBubbleProps
     if (searchRevealRequest) setIsCollapsed(false);
   }, [searchRevealRequest]);
   const visibleText = isCollapsed ? sliceByCodePoint(text, COLLAPSE_THRESHOLD) : text;
+  // Follow-ups grouped below a running turn share the mark above them.
+  const grouped = bubble.pending && bubble.awaitingAgent;
+  const unread = human && !grouped && (bubble.pending || bubble.awaitingAgent);
   // Badge OTHER contributors' messages only (never your own).
   const author = bubble.createdBy;
   const showAuthorBadge =
@@ -1250,7 +1244,7 @@ function UserBubbleContent({ bubble, origin, recoveryDisabled }: UserBubbleProps
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <span>
             {bubble.startupReceipt.state === "delivery_unknown"
-              ? "Delivery unknown"
+              ? "Stopped while sending"
               : "Cancelled before sending"}
           </span>
           {!recoveryDisabled &&
@@ -1273,12 +1267,15 @@ function UserBubbleContent({ bubble, origin, recoveryDisabled }: UserBubbleProps
         </div>
       )}
       {origin !== "system" && (
-        <MessageFooter
-          text={text}
-          messageId={bubble.pending || bubble.startupReceipt ? null : bubble.itemId}
-          conversationId={sessionId}
-          createdAtS={bubble.createdAtS}
-        />
+        <div className="flex flex-wrap items-center justify-end gap-x-3">
+          <MessageFooter
+            text={text}
+            messageId={bubble.pending || bubble.startupReceipt ? null : bubble.itemId}
+            conversationId={sessionId}
+            createdAtS={bubble.createdAtS}
+          />
+          {unread && <UnreadMark />}
+        </div>
       )}
     </div>
   );

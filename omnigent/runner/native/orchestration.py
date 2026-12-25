@@ -8695,7 +8695,10 @@ async def _auto_create_claude_terminal(
         prepare_bridge_dir,
         validate_claude_hook_interpreter_compatibility,
     )
-    from omnigent.harnesses.claude_native.forwarder import reset_transcript_forward_state
+    from omnigent.harnesses.claude_native.forwarder import (
+        mirror_ended_recording,
+        reset_transcript_forward_state,
+    )
     from omnigent.inner.datamodel import OSEnvSpec, TerminalEnvSpec
 
     account_id = runner_account_id()
@@ -8794,6 +8797,14 @@ async def _auto_create_claude_terminal(
     # Cancel any surviving forwarder BEFORE wiping its cursor/seen state, else it
     # re-posts with fresh dedup state alongside the forwarder spawned below.
     await _cancel_auto_forwarder_task(session_id)
+    if not await mirror_ended_recording(
+        server_client, session_id=session_id, bridge_dir=bridge_dir
+    ):
+        _logger.warning(
+            "Claude's previous recording could not be mirrored completely: session=%s",
+            session_id,
+            extra={"session_id": session_id},
+        )
     reset_transcript_forward_state(bridge_dir)
     _logger.info(
         "Claude terminal bridge prepared: session=%s",

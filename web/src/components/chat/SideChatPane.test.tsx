@@ -1214,7 +1214,11 @@ describe("side-chat interrupt", () => {
     await queueFollowUp("second");
     await queueFollowUp("third");
     const rows = () => screen.getAllByRole("listitem");
-    expect(rows().map((row) => row.textContent)).toEqual(["first", "second", "third"]);
+    expect(rows().map((row) => row.textContent)).toEqual([
+      expect.stringMatching(/^first/),
+      expect.stringMatching(/^second/),
+      expect.stringMatching(/^third/),
+    ]);
 
     fireEvent.click(within(rows()[2]!).getByRole("button", { name: "Edit queued message" }));
     expect(input).toHaveValue("third");

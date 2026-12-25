@@ -48,7 +48,7 @@ def test_cancelled_startup_inputs_survive_reload_and_restore_to_draft(
             page.reload()
             chat.wait_for_stream()
         expect(page.get_by_text("Cancelled before sending", exact=True)).to_have_count(2)
-        expect(page.get_by_text("Delivery unknown", exact=True)).to_have_count(1)
+        expect(page.get_by_text("Stopped while sending", exact=True)).to_have_count(1)
         assert chat.event_posts == []
     Path(output_path).mkdir(parents=True, exist_ok=True)
     page.screenshot(path=str(Path(output_path) / "startup-input-receipts.png"))
@@ -76,7 +76,7 @@ def test_cancelled_startup_inputs_survive_reload_and_restore_to_draft(
             },
         }
     )
-    expect(page.get_by_text("Delivery unknown", exact=True)).to_have_count(0)
+    expect(page.get_by_text("Stopped while sending", exact=True)).to_have_count(0)
     expect(page.locator('[data-message-id="startup-0"]')).to_have_count(1)
     expect(page.get_by_text("Cancelled before sending", exact=True)).to_have_count(2)
     expect(composer).to_have_value("Saved input 2")

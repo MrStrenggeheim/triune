@@ -257,8 +257,8 @@ export interface UserMessageBlock {
   settledInputId?: string;
   /** Render-only provisional projection; send state remains in pendingUserMessages. */
   pending?: boolean;
+  /** The agent has not read it yet. False once it has, which nothing can undo. */
   awaitingAgent?: boolean;
-  deliveryUnconfirmed?: boolean;
   userAuthored?: boolean;
   isMeta?: boolean;
   communication?: MessageCommunication;

@@ -12,7 +12,7 @@ from copy import deepcopy
 from typing import Any, TypeVar
 from uuid import uuid4
 
-from sqlalchemy import BigInteger, Column, MetaData, Table, Text, insert, select, update
+from sqlalchemy import BigInteger, Column, MetaData, Table, Text, insert, or_, select, update
 from sqlalchemy.orm import Session
 
 from omnigent.db.db_models import (
@@ -74,6 +74,8 @@ class MessageQueueStore:
                 .with_for_update()
             )
             if conversation is None:
+                if not create:
+                    return None
                 raise ValueError("Chat no longer exists")
             condition = (queue_table.c.workspace_id == current_workspace_id()) & (
                 queue_table.c.conversation_id == session_id
@@ -207,7 +209,7 @@ class MessageQueueStore:
         state["completed_receipt_change"] = intent["token"]
 
     def host_session_ids(self, host_id: str) -> list[str]:
-        """Sessions on *host_id* whose queue holds messages."""
+        """Sessions on *host_id* with messages on the shelf or waiting for the agent."""
         with self.session("list_host_queues") as session:
             return list(
                 session.scalars(
@@ -221,7 +223,10 @@ class MessageQueueStore:
                         queue_table.c.workspace_id == current_workspace_id(),
                         SqlConversationMetadata.host_id == host_id,
                         # Every queued message carries this key; drained queues keep their row.
-                        queue_table.c.payload.contains('"stableId"'),
+                        or_(
+                            queue_table.c.payload.contains('"stableId"'),
+                            queue_table.c.payload.contains('"followups": {"'),
+                        ),
                     )
                 )
             )

@@ -833,6 +833,8 @@ export interface SessionInputConsumedEvent {
    * that matched no pending entry (e.g. typed directly in the TUI).
    */
   clearedPendingId?: string | null;
+  /** In the conversation, but not read yet. `session_input_resolved` follows once it is. */
+  awaitingAgent?: boolean;
 }
 
 /**
@@ -1134,8 +1136,8 @@ export type StreamEvent = (
       type: "session_input_resolved";
       pendingId: string;
       stableId: string;
-      responseId: string;
-      deliveryState: "unknown" | "interrupted" | "consumed";
+      /** `interrupted`: the agent never read it, so it is back on the shelf. */
+      deliveryState: "interrupted" | "consumed";
     }
   | SessionInputConsumedEvent
   | SessionInterruptedEvent

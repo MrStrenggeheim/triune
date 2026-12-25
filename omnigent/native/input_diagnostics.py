@@ -78,6 +78,22 @@ def input_attributes(source: Mapping[str, object] | None) -> dict[str, str | int
     return attrs
 
 
+def failed_event_undelivered(event: Mapping[str, object]) -> bool:
+    """
+    Return whether a ``response.failed`` event says the harness never received the message.
+
+    The harness sets ``undelivered`` on the error when the turn failed before
+    delivery (a launcher sign-in prompt, a missing bridge, a prompt that never
+    rendered). A failure after the harness may have accepted the message must
+    not settle anything: its own mirror can still arrive.
+    """
+    raw_response = event.get("response")
+    raw_error = raw_response.get("error") if isinstance(raw_response, dict) else None
+    if not isinstance(raw_error, dict):
+        raw_error = event.get("error")
+    return isinstance(raw_error, dict) and raw_error.get("undelivered") is True
+
+
 def diagnostic_attributes(source: Mapping[str, object]) -> dict[str, object]:
     """Allow named identifiers, short code values, and bounded integers; reject content."""
     attrs: dict[str, object] = dict(input_attributes(source))

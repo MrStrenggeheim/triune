@@ -377,9 +377,8 @@ export type Bubble = (
       aliases?: readonly string[];
       /** Queued input that does not yet have a persisted transcript item. */
       pending?: boolean;
-      /** Pending input sent mid-turn that the agent hasn't read yet. */
+      /** Not read yet, and possibly not before a later step or turn. */
       awaitingAgent?: boolean;
-      deliveryUnconfirmed?: boolean;
       content: MessageContentBlock[];
       /** Shell input is literal command text, not Markdown or attachment markers. */
       shellCommand?: string;
@@ -1207,13 +1206,8 @@ function walkBubbles(
       bubbles.push({
         kind: "user",
         ...bubblePlacement([b]),
-        ...(b.type === "user_message" && b.pending
-          ? {
-              pending: true,
-              ...(b.awaitingAgent ? { awaitingAgent: true } : {}),
-              ...(b.deliveryUnconfirmed ? { deliveryUnconfirmed: true } : {}),
-            }
-          : {}),
+        ...(b.type === "user_message" && b.pending ? { pending: true } : {}),
+        ...(b.type === "user_message" && b.awaitingAgent ? { awaitingAgent: true } : {}),
         userAuthored: b.type === "user_message" ? b.userAuthored : true,
         isMeta: b.type === "user_message" ? b.isMeta : false,
         ...(b.type === "user_message" && b.communication ? { communication: b.communication } : {}),
@@ -2426,7 +2420,6 @@ export function bubblesEqual(a: Bubble, b: Bubble): boolean {
       a.aliases !== b.aliases ||
       Boolean(a.pending) !== Boolean(b.pending) ||
       Boolean(a.awaitingAgent) !== Boolean(b.awaitingAgent) ||
-      Boolean(a.deliveryUnconfirmed) !== Boolean(b.deliveryUnconfirmed) ||
       a.createdBy !== b.createdBy ||
       a.communication !== b.communication ||
       a.userAuthored !== b.userAuthored ||

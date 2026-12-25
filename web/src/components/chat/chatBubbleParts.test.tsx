@@ -1414,7 +1414,7 @@ it("renders a restored pending peer with attribution instead of a human bubble",
 
 it.each([
   ["cancelled_before_sending", "Cancelled before sending"],
-  ["delivery_unknown", "Delivery unknown"],
+  ["delivery_unknown", "Stopped while sending"],
 ] as const)("restores %s to its scoped draft without submitting", (state, label) => {
   const text = "  retain this exactly  \n";
   const content = [{ type: "input_text" as const, text }];

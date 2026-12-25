@@ -673,6 +673,8 @@ function seedPendingInputs(
     item_id?: string;
     position?: number;
     created_at?: number;
+    sent_mid_turn?: boolean;
+    in_conversation?: boolean;
     content: unknown[];
     created_by?: string;
     communication?: MessageCommunication;
@@ -3517,6 +3519,29 @@ describe("chatStore — send (first-send ordering)", () => {
     expect(target.pendingUserMessages.at(-1)?.sentMidTurn).toBe(true);
     expect(useChatStore.getState().pendingUserMessages).toEqual([]);
     await sendPromise;
+  });
+
+  it("keeps a message in the chat when only the answer to its post was lost", async () => {
+    const id = "conv_lost_answer";
+    seedSession(id);
+    await useChatStore.getState().switchTo(id);
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => {
+      if (String(input).endsWith(`/v1/sessions/${id}/events`)) {
+        const { data } = JSON.parse(init!.body as string);
+        seedPendingInputs(id, [
+          { pending_id: "p", item_id: data.stable_id, sent_mid_turn: true, content: data.content },
+        ]);
+        return Promise.reject(new TypeError("Failed to fetch"));
+      }
+      return base(input, init);
+    });
+
+    await useChatStore.getState().send("still there", "agent_xyz");
+    const state = useChatStore.getState();
+    expect(state.pendingUserMessages).toMatchObject([{ posted: true }]);
+    expect(state.failedSendDraft).toBeNull();
+    expect(state.blocks.filter((block) => block.type === "error")).toEqual([]);
   });
 
   it("rolls back the optimistic message bubble when postEvent throws", async () => {
@@ -25102,19 +25127,22 @@ describe("native follow-ups with a local FIFO", () => {
     sessionLabels.set(id, { "omnigent.wrapper": "codex-native-ui" });
   });
 
-  it("keeps an idle legacy steer and an unknown receipt distinct from equal history across later turns", async () => {
+  it("keeps equal follow-ups waiting through later turns until a receipt names one", async () => {
     seedSession(id, [userMessage("r", "same")]);
-    const inputs = [
+    const waiting = [
       { pending_id: "p_old", sent_mid_turn: true, content },
-      { pending_id: "p_other", item_id: "other", delivery_state: "unknown", content },
+      { pending_id: "p_other", item_id: "other", sent_mid_turn: true, content },
     ];
-    seedPendingInputs(id, inputs);
+    seedPendingInputs(id, waiting);
     await useChatStore.getState().switchTo(id);
+    const before = useChatStore.getState().pendingUserMessages;
+    expect(before.map((p) => p.sentMidTurn)).toEqual([true, true]);
+    // Typing into an agent's terminal is a response of its own, and turns come and go.
     running("later");
-    expect(useChatStore.getState().pendingUserMessages.map((p) => p.deliveryUnconfirmed)).toEqual([
-      true,
-      true,
-    ]);
+    handleSessionEvent({ type: "session_interrupted", responseId: "later", requestedAt: 1 });
+    for (const status of ["idle", "failed"] as const)
+      handleSessionEvent({ type: "session_status", conversationId: id, status });
+    expect(useChatStore.getState().pendingUserMessages).toEqual(before);
     handleSessionEvent({
       type: "session_input_consumed",
       itemId: "native",
@@ -25138,7 +25166,9 @@ describe("native follow-ups with a local FIFO", () => {
     const stop = () =>
       handleSessionEvent({ type: "session_interrupted", responseId: "old", requestedAt: 1 });
     stop();
-    expect(useChatStore.getState().pendingUserMessages[0]?.deliveryUnconfirmed).toBe(true);
+    expect(useChatStore.getState().pendingUserMessages).toMatchObject([
+      { stableId, sentMidTurn: true },
+    ]);
     running("new");
     await useChatStore.getState().send("same", "agent_xyz");
     const newer = useChatStore.getState().pendingUserMessages[1]!;
@@ -25147,7 +25177,6 @@ describe("native follow-ups with a local FIFO", () => {
       type: "session_input_resolved",
       stableId,
       pendingId: "p_" + stableId,
-      responseId: "old",
       deliveryState: "interrupted",
     });
     stop();
@@ -25234,6 +25263,86 @@ describe("native follow-ups with a local FIFO", () => {
   );
 });
 
+describe("conversation messages the agent has yet to read", () => {
+  const id = "conv_unread";
+  const content = [{ type: "input_text", text: "same" }];
+  const consumed = (itemId: string, awaitingAgent?: boolean) =>
+    handleSessionEvent({
+      type: "session_input_consumed",
+      itemId,
+      itemType: "message",
+      ...(awaitingAgent ? { awaitingAgent } : {}),
+      data: { role: "user", user_authored: true, content },
+    });
+  const waiting = () =>
+    useChatStore
+      .getState()
+      .blocks.flatMap((block) =>
+        block.type === "user_message" && block.awaitingAgent ? [block.ctx.itemId] : [],
+      );
+
+  it("keeps a message marked through later turns until the agent names it", async () => {
+    seedSession(id);
+    await useChatStore.getState().switchTo(id);
+    consumed("first", true);
+    consumed("second", true);
+    for (const status of ["running", "idle", "failed"] as const)
+      handleSessionEvent({ type: "session_status", conversationId: id, status });
+    expect(waiting()).toEqual(["first", "second"]);
+    handleSessionEvent({
+      type: "session_input_resolved",
+      pendingId: "p",
+      stableId: "first",
+      deliveryState: "consumed",
+    });
+    // The agent can be quicker than the event that shows the message.
+    consumed("first", true);
+    expect(waiting()).toEqual(["second"]);
+  });
+
+  it("restores the mark from the server after a reload", async () => {
+    seedSession(id, [
+      { ...userMessage("turn_a", "same"), id: "first" },
+      { ...userMessage("turn_b", "same"), id: "second" },
+    ]);
+    seedPendingInputs(id, [{ pending_id: "p", item_id: "second", in_conversation: true, content }]);
+    await useChatStore.getState().switchTo(id);
+    expect(waiting()).toEqual(["second"]);
+    expect(useChatStore.getState().pendingUserMessages).toEqual([]);
+  });
+
+  it.each(["its own record", "a read report"])(
+    "takes a message off this tab's shelf when %s shows that another tab sent it",
+    async (proof) => {
+      seedSession(id);
+      await useChatStore.getState().switchTo(id);
+      const row = (stableId: string) => ({
+        queueId: `queue-${stableId}`,
+        conversationId: id,
+        text: "same",
+        stableId,
+      });
+      useChatStore.setState({ queuedMessages: [row("sent"), row("kept")] });
+      handleSessionEvent(
+        proof === "a read report"
+          ? {
+              type: "session_input_resolved",
+              pendingId: "p",
+              stableId: "sent",
+              deliveryState: "consumed",
+            }
+          : {
+              type: "session_input_consumed",
+              itemId: "claude-record",
+              itemType: "message",
+              data: { role: "user", user_authored: true, settled_input_id: "sent", content },
+            },
+      );
+      expect(useChatStore.getState().queuedMessages).toEqual([row("kept")]);
+    },
+  );
+});
+
 describe("chatStore — durable server queue", () => {
   const enable = () => {
     vi.spyOn(serverCapabilities, "getCachedServerInfo").mockReturnValue({
@@ -25279,6 +25388,68 @@ describe("chatStore — durable server queue", () => {
       text,
       replyDraft,
     });
+  });
+
+  it("shows a message in the chat once it was sent from the shelf, and never in both", async () => {
+    enable();
+    const id = "conv_sent_from_shelf";
+    seedSession(id);
+    const row = (stableId: string, fields = {}) => ({
+      stableId,
+      queueId: `queue_${stableId}`,
+      pendingId: `pending_${stableId}`,
+      text: "same",
+      event: { data: { content: [{ type: "input_text", text: "same" }] } },
+      dispatching: false,
+      ...fields,
+    });
+    let rows = [row("one"), row("two")];
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, init) => {
+      if (String(url).endsWith("/queue_one/send"))
+        rows = [row("one", { dispatching: true }), row("two")];
+      return String(url).includes("/queued-messages")
+        ? mockResponse({ data: rows })
+        : base(url, init);
+    });
+    const places = () => ({
+      shelf: useChatStore.getState().queuedMessages.map((m) => m.stableId),
+      chat: useChatStore.getState().pendingUserMessages.map((m) => m.stableId),
+    });
+    const changed = () =>
+      handleSessionEvent({ type: "startup_input_receipts_changed", conversationId: id });
+    await useChatStore.getState().switchTo(id);
+    changed();
+    await vi.waitFor(() => expect(places()).toEqual({ shelf: ["one", "two"], chat: [] }));
+
+    useChatStore.getState().steerMessage("queue_one");
+    await vi.waitFor(() => expect(places()).toEqual({ shelf: ["two"], chat: ["one"] }));
+    expect(useChatStore.getState().pendingUserMessages[0]).toMatchObject({ sentMidTurn: true });
+    changed();
+    await tick();
+    expect(places()).toEqual({ shelf: ["two"], chat: ["one"] });
+
+    rows = [row("one", { requiresRetry: true, deliveryError: "Refused" }), row("two")];
+    changed();
+    await vi.waitFor(() => expect(places()).toEqual({ shelf: ["one", "two"], chat: [] }));
+
+    useChatStore.getState().steerMessage("queue_one");
+    await vi.waitFor(() => expect(places()).toEqual({ shelf: ["two"], chat: ["one"] }));
+    handleSessionEvent({
+      type: "session_input_consumed",
+      itemId: "native",
+      itemType: "message",
+      data: {
+        role: "user",
+        user_authored: true,
+        settled_input_id: "one",
+        content: [{ type: "input_text", text: "same" }],
+      },
+    });
+    // A shelf read from before the receipt cannot bring it back.
+    changed();
+    await tick();
+    expect(places()).toEqual({ shelf: ["two"], chat: [] });
   });
 
   it("uploads attachments before durable acceptance and never browser-flushes an accepted head", async () => {

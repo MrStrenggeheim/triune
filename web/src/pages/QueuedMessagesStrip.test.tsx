@@ -3,7 +3,7 @@
 // listing messages queued while the agent is busy. It's a pure prop-driven
 // component (no store access), so we exercise it with plain props.
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -28,6 +28,28 @@ afterEach(() => {
 });
 
 describe("QueuedMessagesStrip", () => {
+  it("says why each message is on the shelf", () => {
+    render(
+      <TooltipProvider>
+        <QueuedMessagesStrip
+          messages={[msg("next", "First"), msg("later", "Second")]}
+          recoveredMessages={[{ ...msg("unread", "Third"), interrupted: true }]}
+          onDelete={vi.fn()}
+        />
+      </TooltipProvider>,
+    );
+    const status = (text: string) =>
+      within(screen.getByText(text).closest<HTMLElement>("[role=listitem]")!)
+        .queryAllByRole("status")
+        .map((label) => label.textContent);
+    // One message leaves per turn, so only the first can promise the end of this one.
+    expect(["First", "Second", "Third"].map(status)).toEqual([
+      ["After this turn"],
+      [],
+      ["Not read"],
+    ]);
+  });
+
   it("keeps held follow-ups separate from identical ordinary messages", async () => {
     const onDelete = vi.fn();
     const onSteer = vi.fn();
@@ -48,7 +70,7 @@ describe("QueuedMessagesStrip", () => {
     expect(screen.getAllByRole("button", { name: "Reorder queued message" })).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Send queued message now" }));
     expect(onSteer).toHaveBeenCalledExactlyOnceWith("ordinary");
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Interrupted follow-up actions" }), {
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Unread message actions" }), {
       button: 0,
       ctrlKey: false,
     });

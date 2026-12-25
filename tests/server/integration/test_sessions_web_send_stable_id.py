@@ -202,10 +202,12 @@ async def test_web_send_persists_under_its_stable_id_and_dedupes_a_retry(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("native", [False, True])
-async def test_lost_runner_ack_needs_exact_evidence_before_settlement(
+async def test_lost_runner_answer_waits_for_exact_evidence_without_sending_again(
     db_uri: str, monkeypatch: pytest.MonkeyPatch, native: bool
 ) -> None:
     from omnigent.runtime import pending_inputs
+    from omnigent.server import message_delivery
+    from omnigent.server.message_queue_store import MessageQueueStore
     from omnigent.server.routes._sessions import orchestration
     from omnigent.server.session_command_receipts import SessionCommandReceipts
     from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
@@ -215,15 +217,19 @@ async def test_lost_runner_ack_needs_exact_evidence_before_settlement(
     event = SessionEventInput(type="message", data=_user_message())
     calls = []
 
-    async def accepted(*args, **kwargs):
+    async def lost(*args, **kwargs):
         calls.append(conv.id)
         raise httpx.ReadTimeout("Lost acknowledgement")
 
+    def waiting() -> list[str]:
+        return list(MessageQueueStore(store).read(conv.id).get("followups", {}))
+
     monkeypatch.setattr(orchestration, "_is_native_terminal_session", lambda _: native)
-    monkeypatch.setattr(orchestration, "_forward_native_terminal_message", accepted)
-    monkeypatch.setattr(orchestration, "_build_native_terminal_message_event", lambda *_: {})
+    monkeypatch.setattr(
+        orchestration, "_native_terminal_runtime", lambda _: ("Agent", "agent", "claude-native")
+    )
     async with httpx.AsyncClient() as runner:
-        monkeypatch.setattr(runner, "post", accepted)
+        monkeypatch.setattr(runner, "post", lost)
 
         async def send():
             result = await orchestration._dispatch_session_event_to_runner_impl(
@@ -241,18 +247,14 @@ async def test_lost_runner_ack_needs_exact_evidence_before_settlement(
 
         for key in ("first", "different-tab"):
             pending_inputs.reset_for_tests()
-            with pytest.raises(OmnigentError) as error:
-                await SessionCommandReceipts(db_uri).execute(conv.id, None, key, event, send)
-            assert error.value.code == ErrorCode.COMMAND_OUTCOME_UNKNOWN
+            ack = await SessionCommandReceipts(db_uri).execute(conv.id, None, key, event, send)
+            assert ack == {"queued": True, "item_id": None if native else _STABLE_ID}
         assert calls == [conv.id]
-        if not native:
-            orchestration._confirm_completed_input(store, conv.id, _STABLE_ID)
-            ack = await SessionCommandReceipts(db_uri).execute(conv.id, None, "first", event, send)
-            assert ack == {"queued": True, "item_id": _STABLE_ID}
-            assert calls == [conv.id]
-        else:
-            for input_id in ("e" * 32, _STABLE_ID):
-                item_id = await orchestration._persist_external_conversation_item(
+        assert waiting() == [_STABLE_ID]
+
+        for input_id in ("e" * 32, _STABLE_ID):
+            if native:
+                await orchestration._persist_external_conversation_item(
                     conv.id,
                     conv,
                     SessionEventInput(
@@ -267,12 +269,11 @@ async def test_lost_runner_ack_needs_exact_evidence_before_settlement(
                     store,
                     enabled=False,
                 )
-                if input_id != _STABLE_ID:
-                    with pytest.raises(OmnigentError, match="unconfirmed"):
-                        await send()
-            ack = await SessionCommandReceipts(db_uri).execute(conv.id, None, "first", event, send)
-            assert ack == {"queued": True, "item_id": item_id}
-            assert calls == [conv.id]
+            else:
+                await message_delivery.reported_read(store, conv.id, {input_id})
+            assert waiting() == ([] if input_id == _STABLE_ID else [_STABLE_ID])
+        await send()
+        assert calls == [conv.id]
 
 
 @pytest.mark.asyncio

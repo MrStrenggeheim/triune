@@ -66,8 +66,12 @@ export interface AgyPermission {
 export interface PendingInput {
   /** Server index id, e.g. ``"pending_a1b2c3"``; the bubble's stable key. */
   pendingId: string;
+  /** Sent while the agent was working, so it reads this at a later step or turn. */
   sentMidTurn?: boolean;
-  deliveryUnconfirmed?: boolean;
+  /** The server gave it to the machine, so it no longer waits for the session to start. */
+  handedOver?: boolean;
+  /** Already a conversation item, so it only marks that item as not read yet. */
+  inConversation?: boolean;
   itemId?: string;
   createdAtS?: number;
   position?: number;

@@ -16,7 +16,7 @@ import threading
 import time
 import urllib.parse
 import weakref
-from collections.abc import Callable, Coroutine, Mapping
+from collections.abc import Callable, Collection, Coroutine, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -247,7 +247,7 @@ class _EnsureCommentRelayStartedFn(Protocol):
 
 class _LoadHistoryAsInputFn(Protocol):
     async def __call__(
-        self, session_id: str, drop_item_id: str | None = None
+        self, session_id: str, drop_item_ids: Collection[object] = ()
     ) -> list[_JsonObject]: ...
 
 

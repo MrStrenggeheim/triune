@@ -13,14 +13,22 @@
   ],
   "source": "Owner clarification on 2026-12-22 for the queue and steering review based on 4f2d5b551.",
   "createdAt": "2026-12-22",
-  "aliases": ["automatic queue delivery", "Send queued message now", "steering between steps"],
+  "aliases": [
+    "automatic queue delivery",
+    "Send queued message now",
+    "steering between steps"
+  ],
   "links": [
     "queued-message-preview",
     "composer-exact-turn-stop",
     "triune-queue-attention-shelves",
-    "render-interrupted-follow-up"
+    "render-interrupted-follow-up",
+    "message-delivery-places"
   ],
-  "check": { "kind": "scenario", "id": "render-interrupted-follow-up" },
+  "check": {
+    "kind": "scenario",
+    "id": "render-interrupted-follow-up"
+  },
   "files": [
     "docs/session-continuity.md",
     "feature-map/composer.md",

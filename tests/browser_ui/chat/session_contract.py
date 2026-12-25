@@ -247,6 +247,7 @@ class ChatSessionContract:
     skills: list[dict[str, Any]] = field(default_factory=list)
     skill_requests: list[dict[str, Any]] = field(default_factory=list)
     session_patches: list[dict[str, Any]] = field(default_factory=list)
+    server_info: dict[str, Any] = field(default_factory=dict)
     _items: list[dict[str, Any]] = field(default_factory=list)
     _session_updates: dict[str, Any] = field(default_factory=dict)
     _health_updates: dict[str, Any] = field(default_factory=dict)
@@ -402,7 +403,7 @@ def install_chat_session_routes(handle: ChatSessionContract) -> None:
 
     contract.json(
         "/v1/info",
-        {
+        lambda _request: {
             "accounts_enabled": False,
             "single_user": True,
             "login_url": None,
@@ -427,6 +428,7 @@ def install_chat_session_routes(handle: ChatSessionContract) -> None:
                 "logos": {"main": None, "loading": None, "favicon": None},
                 "powered_by": True,
             },
+            **handle.server_info,
         },
     )
     contract.json("/v1/me", {"user_id": "local", "is_admin": True})

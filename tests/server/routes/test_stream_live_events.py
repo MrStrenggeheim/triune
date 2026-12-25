@@ -42,7 +42,7 @@ def _reset_presence_and_subscribers() -> Any:
     session_stream._subscribers.clear()
 
 
-async def test_followup_delivery_events_are_author_only():
+async def test_delivery_events_reach_the_author_or_everyone_in_the_conversation():
     from omnigent.server.routes._sessions.helpers import _iter_live_events
 
     stream = _iter_live_events(
@@ -50,21 +50,26 @@ async def test_followup_delivery_events_are_author_only():
     )
     try:
         await anext(stream)
-        for author in ("other@example.com", USER_ID):
+        # Everyone sees a message that is part of the conversation, so it names no author.
+        for pending_id, author in (
+            ("other", "other@example.com"),
+            ("own", USER_ID),
+            ("all", None),
+        ):
             session_stream.publish(
                 SESSION_ID,
                 {
                     "type": "session.input.resolved",
                     "_author": author,
-                    "pending_id": "pending_" + author,
+                    "pending_id": pending_id,
                     "input_stable_id": "a" * 32,
-                    "response_id": "codex_turn",
-                    "delivery_state": "unknown",
+                    "response_id": None,
+                    "delivery_state": "consumed",
                 },
             )
-        event = await asyncio.wait_for(anext(stream), timeout=2)
-        assert event["pending_id"] == "pending_" + USER_ID
-        assert "_author" not in event
+        events = [await asyncio.wait_for(anext(stream), timeout=2) for _ in range(2)]
+        assert [event["pending_id"] for event in events] == ["own", "all"]
+        assert not any("_author" in event for event in events)
     finally:
         await stream.aclose()
 

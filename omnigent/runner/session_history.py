@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Collection, Coroutine
 from typing import Any, Protocol, cast
 
 import httpx
@@ -28,7 +28,7 @@ _logger = logging.getLogger("omnigent.runner.app")
 
 class _LoadHistoryAsInputFn(Protocol):
     async def __call__(
-        self, session_id: str, drop_item_id: str | None = None
+        self, session_id: str, drop_item_ids: Collection[object] = ()
     ) -> list[_JsonObject]: ...
 
 
@@ -48,6 +48,7 @@ def build_session_history(
     *,
     _background_tasks: set[asyncio.Task[Any]],
     _last_server_item_id: dict[str, str],
+    _loaded_input_ids: dict[str, list[str]],
     _persist_cancellation_items: Callable[[str, list[_JsonObject]], Coroutine[Any, Any, None]],
     _session_histories: dict[str, list[_JsonObject]],
     _session_spec_cache: dict[str, _SpecEntry | None],
@@ -99,7 +100,7 @@ def build_session_history(
 
     async def _load_history_as_input(
         session_id: str,
-        drop_item_id: str | None = None,
+        drop_item_ids: Collection[object] = (),
     ) -> list[_JsonObject]:
         all_items: list[_JsonObject] = []
         after_cursor: str | None = None
@@ -144,9 +145,11 @@ def build_session_history(
                 break
             after_cursor = last_id
 
-        if drop_item_id is not None:
-            all_items = [it for it in all_items if it.get("id") != drop_item_id]
+        all_items = [it for it in all_items if it.get("id") not in drop_item_ids]
 
+        # The next turn shows its model these, even the ones no turn read before a restart.
+        user_items = [it for it in all_items if it.get("role") == "user"]
+        _loaded_input_ids[session_id] = [str(it.get("id")) for it in user_items[-100:]]
         converted = _convert_raw_items_to_input(all_items)
         # Items are persisted pre-resolution, so reloaded history can still
         # carry raw file_id blocks (the runner has no file/artifact stores).
