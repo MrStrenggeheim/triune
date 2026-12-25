@@ -7328,6 +7328,22 @@ def test_new_conversation_seeds_next_position_zero(
     assert _stored_next_position(conversation_store, conv.id) == 0
 
 
+def test_moved_items_keep_their_order_behind_everything_else(
+    conversation_store: SqlAlchemyConversationStore,
+) -> None:
+    sid = conversation_store.create_conversation().id
+    a, b, c, d = (
+        item.id for item in conversation_store.append(sid, [_user_message(t) for t in "abcd"])
+    )
+    # A cached page must not outlive the move.
+    assert [item.id for item in conversation_store.list_items(sid).data] == [a, b, c, d]
+
+    conversation_store.move_items_to_end(sid, [c, a, "0" * 32])
+    [e] = (item.id for item in conversation_store.append(sid, [_user_message("e")]))
+
+    assert [item.id for item in conversation_store.list_items(sid).data] == [b, d, a, c, e]
+
+
 @pytest.mark.parametrize("batch_sizes", [[1], [1, 1, 1], [3], [2, 1, 4]])
 def test_append_allocates_dense_positions_and_advances_counter(
     conversation_store: SqlAlchemyConversationStore,

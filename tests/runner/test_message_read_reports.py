@@ -160,6 +160,45 @@ async def test_message_is_named_once_the_model_has_it(steerable: bool) -> None:
         agent.finish.set()
 
 
+class _CompactedChat(NullServerClient):
+    """A saved conversation that was compacted between its two messages."""
+
+    async def get(self, url: str, **kwargs: Any) -> Any:
+        response = await super().get(url, **kwargs)
+        if url.endswith("/items"):
+            summary = "This session is being continued from a previous conversation."
+            marker = {"compaction_id": "c", "compacted_messages": [{"content": summary}]}
+            items = [
+                {**_message(FIRST), "id": FIRST},
+                {"type": "compaction", "id": "marker", "summary": summary, **marker},
+                {**_message(SECOND), "id": SECOND},
+            ]
+            response.json = lambda: {"data": items, "has_more": False}
+        return response
+
+
+async def test_restarted_runner_names_only_what_its_model_is_shown() -> None:
+    agent = _Agent(steerable=False)
+    agent.started.set()
+
+    async def resolve(agent_id: str, session_id: str | None = None) -> AgentSpec:
+        return AgentSpec(spec_version=1, name="t")
+
+    app = create_runner_app(
+        process_manager=_FakeProcessManager(agent),  # type: ignore[arg-type]
+        spec_resolver=resolve,
+        server_client=_CompactedChat(),  # type: ignore[arg-type]
+    )
+    sid = uuid4().hex
+    async with _runner_client(app) as client:
+        # The runner answers the message that nobody answered before it restarted.
+        await client.post("/v1/sessions", json={"session_id": sid, "agent_id": uuid4().hex})
+        await poll_until_async(lambda: app.state.input_custody.was_read(sid, SECOND))
+        # The model starts from the summary, so nothing proves that it saw this one.
+        assert not app.state.input_custody.was_read(sid, FIRST)
+        agent.finish.set()
+
+
 class _Typing(_ScriptedHarnessClient):
     """Keep typing the message into a terminal until the runner gives the turn up."""
 

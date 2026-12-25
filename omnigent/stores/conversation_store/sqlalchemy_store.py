@@ -9,7 +9,7 @@ import json
 import logging
 import re
 import sqlite3
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from pathlib import PureWindowsPath
 from typing import Any, Literal, Protocol, TypeGuard, cast
@@ -3148,6 +3148,29 @@ class SqlAlchemyConversationStore(ConversationStore):
         if changed:
             self._invalidate_items(conversation_id, reset=True)
         return changed
+
+    def move_items_to_end(self, conversation_id: str, item_ids: Collection[str]) -> None:
+        def write(session: Session) -> bool:
+            self._lock_conversation(session, conversation_id)
+            workspace_id = current_workspace_id()
+            conversation = session.get_one(SqlConversation, (workspace_id, conversation_id))
+            rows = session.scalars(
+                select(SqlConversationItem)
+                .where(
+                    SqlConversationItem.workspace_id == workspace_id,
+                    SqlConversationItem.conversation_id == conversation_id,
+                    SqlConversationItem.id.in_(item_ids),
+                )
+                .order_by(SqlConversationItem.position)
+            ).all()
+            for row in rows:
+                assert conversation.next_position is not None
+                row.position = conversation.next_position
+                conversation.next_position += 1
+            return bool(rows)
+
+        if run_write_transaction(self._conv_session_immediate, "move_items_to_end", write):
+            self._invalidate_items(conversation_id, reset=True)
 
     def retry_failed_startup_inputs(self, conversation_id: str) -> bool:
         failed = encode_item_status("failed")

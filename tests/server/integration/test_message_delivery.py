@@ -10,6 +10,7 @@ Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStr
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 from typing import Any
 from uuid import uuid4
@@ -18,6 +19,7 @@ import httpx
 import pytest
 import pytest_asyncio
 
+from omnigent.runner.session_history import build_session_history
 from omnigent.runtime import pending_inputs, session_stream
 from omnigent.server import message_delivery, startup_inputs
 from omnigent.server.routes._sessions.common import (
@@ -114,6 +116,30 @@ class _Machine:
             headers=self.headers,
         )
         assert posted.status_code == 202, posted.text
+
+    async def compact(self) -> None:
+        """Finish a compaction that knows only what the agent has read so far."""
+        summary = "This session is being continued from a previous conversation. Summary."
+        data = {
+            "summary": summary,
+            "last_item_id": "",
+            "token_count": 0,
+            "compaction_id": uuid4().hex,
+            "compacted_messages": [{"type": "message", "role": "user", "content": summary}],
+        }
+        posted = await self.env.client.post(
+            f"{self.url}/events", json={"type": "compaction", "data": data}
+        )
+        assert posted.status_code == 202, posted.text
+
+    def rebuilt_chat(self) -> str:
+        """What a new agent process would be told about this session."""
+        items = self.env.conv_store.list_items(self.sid, limit=100, order="asc").data
+        unused: dict[str, Any] = {
+            name: {} for name in inspect.signature(build_session_history).parameters
+        }
+        convert = build_session_history(**unused).convert_raw_items_to_input
+        return json.dumps(convert([item.to_api_dict() for item in items]))
 
     async def turn(self, status: str) -> None:
         """Start or end a turn."""
@@ -248,6 +274,28 @@ async def test_identical_messages_are_read_one_by_one(machine: _Machine):
     await machine.read(second["stableId"])
     assert await machine.places(first, second) == [READ, READ]
     assert machine.given == [first["stableId"], second["stableId"]]
+
+
+async def test_message_sent_while_the_agent_compacts_is_kept(machine: _Machine):
+    before, during, after = message("Before"), message("During"), message("After")
+    await machine.turn("running")
+    await machine.send(before)
+    await machine.read(before["stableId"])
+    await machine.send(during)
+    await machine.compact()
+    # The summary cannot know it, so the agent has yet to read it.
+    assert await machine.places(before, during) == [READ, WAITING]
+    await machine.reconcile()
+    await machine.send(after)
+    assert await machine.places(before, during, after) == [READ, WAITING, WAITING]
+    await machine.read(during["stableId"])
+    await machine.read(after["stableId"])
+    assert await machine.places(before, during, after) == [READ, READ, READ]
+    assert machine.given == [body["stableId"] for body in (before, during, after)]
+    # A rebuilt chat starts from the summary.
+    rebuilt = machine.rebuilt_chat()
+    assert [rebuilt.count(body["text"]) for body in (before, during, after)] == [0, 1, 1]
+    assert rebuilt.index(during["text"]) < rebuilt.index(after["text"])
 
 
 @pytest.mark.parametrize("proof", ["in time", "after a restart"])

@@ -148,7 +148,8 @@ def build_session_history(
         all_items = [it for it in all_items if it.get("id") not in drop_item_ids]
 
         # The next turn shows its model these, even the ones no turn read before a restart.
-        user_items = [it for it in all_items if it.get("role") == "user"]
+        shown = all_items[(_last_compaction(all_items) or 0) :]
+        user_items = [it for it in shown if it.get("role") == "user"]
         _loaded_input_ids[session_id] = [str(it.get("id")) for it in user_items[-100:]]
         converted = _convert_raw_items_to_input(all_items)
         # Items are persisted pre-resolution, so reloaded history can still
@@ -174,14 +175,17 @@ def build_session_history(
                 ]
         return converted
 
+    def _last_compaction(items: list[_JsonObject]) -> int | None:
+        """Where the history starts that a model is shown, or ``None`` for all of it."""
+        for i in reversed(range(len(items))):
+            if items[i].get("type") == "compaction" and replaces_history(items[i]):
+                return i
+        return None
+
     def _convert_raw_items_to_input(
         items: list[_JsonObject],
     ) -> list[_JsonObject]:
-        compaction_idx: int | None = None
-        for i, item in enumerate(items):
-            if item.get("type") == "compaction" and replaces_history(item):
-                compaction_idx = i
-
+        compaction_idx = _last_compaction(items)
         result: list[_JsonObject] = []
         if compaction_idx is not None:
             c = items[compaction_idx]

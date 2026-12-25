@@ -404,6 +404,18 @@ async def _add_to_conversation(store: ConversationStore, session_id: str, stable
     )
 
 
+async def follow_compaction(store: ConversationStore, session_id: str) -> None:
+    """Place messages the agent has not read yet behind a new compaction marker.
+
+    A rebuilt chat starts from that marker, which knows nothing of them. Messages outside
+    the conversation join it behind the marker anyway, once the agent reads them.
+    """
+    state = await asyncio.to_thread(MessageQueueStore(store).read, session_id)
+    waiting = [stable for stable, row in state.get("followups", {}).items() if row.get("request")]
+    if waiting:
+        await asyncio.to_thread(store.move_items_to_end, session_id, waiting)
+
+
 async def unread(
     store: ConversationStore,
     session_id: str,

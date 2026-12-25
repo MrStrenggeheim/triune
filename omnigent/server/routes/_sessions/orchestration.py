@@ -4174,6 +4174,7 @@ async def _record_compaction(
     async def store_and_announce() -> str:
         [stored] = await asyncio.to_thread(conversation_store.append, session_id, [item])
         if not stored.deduplicated:
+            await message_delivery.follow_compaction(conversation_store, session_id)
             _publish_compaction_completed(session_id, marker.token_count or None, stored.id)
         return stored.id
 

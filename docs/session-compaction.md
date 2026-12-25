@@ -59,6 +59,7 @@ With any other harness, a page that reconnects during a compaction shows "Workin
 A stored marker replaces earlier messages only when it holds the complete context left by a real compaction of that chat.
 In doubt every message stays, because a long prompt can be shortened again and a dropped message is gone.
 All rebuild paths use `replaces_history` in `omnigent/entities/compaction.py`.
+A message that the agent has not read yet moves behind the new marker, because the marker cannot contain it.
 Earlier versions also stored a background agent's compaction in the main chat; the API flags those rows with `false_marker` and the web hides them.
 
 ## Import trimming
