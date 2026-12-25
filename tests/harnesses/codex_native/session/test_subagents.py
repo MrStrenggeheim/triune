@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Subagents tests for Codex session."""
 
 from __future__ import annotations
@@ -409,6 +410,11 @@ def test_forwarder_registers_subagent_activity_before_child_events(
             "method": "turn/failed",
             "params": {"threadId": "thread_child", "turn": {"id": "turn_followup"}},
         },
+        # The app-server closes its connection during this turn.
+        {
+            "method": "turn/started",
+            "params": {"threadId": "thread_child", "turn": {"id": "turn_cut_off"}},
+        },
     ]
 
     async def run() -> None:
@@ -439,7 +445,9 @@ def test_forwarder_registers_subagent_activity_before_child_events(
         if path == "/v1/sessions/conv_child/events"
         and body.get("type") == "external_session_status"
     ]
-    assert statuses == ["running", "idle", "running", "failed"]
+    assert statuses == ["running", "idle", "running", "failed", "running"]
+    [end] = [body["data"]["run"] for _, body in posted if body.get("type") == "subagent.status"]
+    assert (end["id"], end["outcome"]) == ("codex_turn_cut_off", "cancelled")
     observations = [
         body["data"]["native_child_completion"]
         for path, body in posted

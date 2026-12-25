@@ -35,7 +35,7 @@ from omnigent.harnesses.codex_egress import (
     is_http_429_retry,
     is_retry_resumption,
 )
-from omnigent.harnesses.codex_native import side_chat
+from omnigent.harnesses.codex_native import child_runs, side_chat
 from omnigent.harnesses.codex_native.app_server import (
     CodexAppServerClient,
     CodexAppServerResponseError,
@@ -814,6 +814,16 @@ class _CodexForwarderState:
                 self.pending_native_input_echoes.remove(expected)
                 return True
         return False
+
+    def open_child_turns(self) -> dict[str, str]:
+        """Return the turn each child session works on, by session id."""
+        return {
+            self.subagents_by_thread[thread_id]: stream.active_turn_id
+            for thread_id, stream in self.child_streams.items()
+            if thread_id in self.subagents_by_thread
+            and stream.active_turn_id is not None
+            and stream.active_turn_id not in stream.state.surfaced_terminal_error_turns
+        }
 
     async def close_child_streams(self) -> None:
         """Drain child output while the forwarder's HTTP client is still open."""
@@ -2569,6 +2579,12 @@ async def supervise_forwarder(
             _watch_first_retry_warning(ap_client, target, bridge_dir, forwarder_state),
             name="codex-native-first-retry-warning",
         )
+        child_runs_task = asyncio.create_task(
+            child_runs.watch_child_runs(
+                ap_client, client, session_id, forwarder_state.open_child_turns
+            ),
+            name="codex-child-runs",
+        )
         completion_replay = None
         if ap_client.headers.get(RUNNER_TUNNEL_TOKEN_HEADER):
             # Only the bound runner can submit a framework completion observation.
@@ -2694,7 +2710,10 @@ async def supervise_forwarder(
                     await _settle_aside_observation_loss(
                         ap_client, aside, forwarder_state.child_streams
                     )
+            await child_runs.end_child_runs(ap_client, forwarder_state.open_child_turns())
         finally:
+            child_runs_task.cancel()
+            await asyncio.gather(child_runs_task, return_exceptions=True)
             await forwarder_state.runtime_notices.close()
             if completion_replay is not None:
                 completion_replay.cancel()

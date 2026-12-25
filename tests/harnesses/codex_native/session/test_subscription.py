@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Subscription tests for Codex session."""
 
 from __future__ import annotations
@@ -331,7 +332,9 @@ def test_supervise_forwarder_subscribes_without_replaying_dead_letters(
     ]
     assert fake_client.closed
     assert all(
-        json.loads(request.content)["type"] == "external_runtime_notice" for request in ap_requests
+        json.loads(request.content)["type"] == "external_runtime_notice"
+        for request in ap_requests
+        if request.method == "POST"
     )
     assert (tmp_path / "dead_letter.jsonl").exists()
 
