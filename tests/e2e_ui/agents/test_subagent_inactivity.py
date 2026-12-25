@@ -1,9 +1,10 @@
+# Modified for Triune.
 """A transcript pause must not produce a false sub-agent completion notice.
 
 Drive the real forwarder/server/runner/UI chain using Claude-shaped transcript
 files. A child with an intermediate message and no completion record stays
-unfinished after the five-second idle observation. The parent must not receive
-a "finished (completed)" inbox notification.
+at work however long it is quiet. The parent must not receive a "finished
+(completed)" inbox notification.
 
 Run: pytest tests/e2e_ui/agents/test_subagent_inactivity.py
 """
@@ -25,7 +26,7 @@ from omnigent.harnesses.claude_native.forwarder import (
     _PostRetryTracker,
     _read_subagent_forward_state,
 )
-from tests.e2e_ui.conftest import open_right_rail, set_fallback_mock_llm
+from tests.e2e_ui.conftest import set_fallback_mock_llm
 
 # Claude-side sub-agent identity, shaped like the real meta files
 # (``agent-<hex>.meta.json`` + ``toolu_…`` spawn tool-use id).
@@ -48,8 +49,7 @@ _INTERMEDIATE_TEXT = (
 _FALSE_NOTICE_MARKER = "finished (completed)"
 _NOTICE_PREFIX = "[System: sub-agent"
 
-# Inactivity threshold in the forwarder is 5 s. Tick well past it, and give
-# the idle → runner → parent wake propagation time to land. The wake POST is
+# Stay quiet long enough for a false idle → runner → parent wake to land. The wake POST is
 # fire-and-forget and delivery is bound to the parent being processed on the
 # runner, so the parent is nudged during the lull (an actively-working
 # orchestrator, exactly the reported condition) and the notice is polled for
@@ -143,7 +143,7 @@ def _run_forwarder_tick(
     Exactly the loop body ``forward_claude_transcript_to_session`` runs on the
     host machine in production: discovery of new ``agent-*.meta.json`` files,
     ``external_subagent_start`` registration, transcript item mirroring, and
-    the ``subagent.status`` idle observation.
+    the report whether the sub-agent's run is open.
 
     :param base_url: Spawned Omnigent server base URL.
     :param parent_session_id: Parent conversation id.
@@ -308,12 +308,8 @@ def test_midtask_lull_must_not_deliver_false_completion(
             f"sub-agent's intermediate message never mirrored to child {child_id!r}"
         )
 
-    # Show the sub-agent in the rail so the recording carries the live
-    # "sub-agent exists and is running" state alongside the chat.
-    open_right_rail(page)
-
     # 5. No new transcript records or completion record: the child is still
-    # in a long tool call. Tick past five seconds to publish its idle observation.
+    # in a long tool call, and its silence is no evidence of an end.
     for _ in range(_LULL_TICKS):
         state = _run_forwarder_tick(
             base_url=base_url,
@@ -324,10 +320,11 @@ def test_midtask_lull_must_not_deliver_false_completion(
             trackers=trackers,
         )
         time.sleep(_TICK_INTERVAL_S)
-    idle_entry = state.subagents.get(_SUBAGENT_ID)
-    assert idle_entry is not None and idle_entry.last_status == "idle", (
-        "forwarder did not report idle over the lull; "
-        f"last_status={idle_entry.last_status if idle_entry else None!r}"
+    children = httpx.get(f"{base_url}/v1/sessions/{session_id}/child_sessions", timeout=15.0)
+    [child] = children.json()["data"]
+    assert (child["busy"], child["current_task_status"]) == (True, "in_progress"), child
+    expect(page.get_by_test_id("subagent-task-pill")).to_have_accessible_name(
+        "1 sub-agent: 1 active", timeout=20_000
     )
 
     # 6. Keep the parent working, exactly as the reported orchestrators were:

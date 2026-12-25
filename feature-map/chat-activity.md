@@ -55,6 +55,7 @@ Preconditions: use the isolated [verification environment](skills/verify-omnigen
 - Resize an Orchestration pane until filters move into Options, choose Shells there, then widen it; the inline Shells filter remains selected and the source stays unchanged.
 - Agents/Shells popups and Orchestration use the same density-aware resource rows, with equal leading and vertical padding and the same navigation and Stop controls.
 - Agent cards, shelf and Orchestration share child snapshots, reconcile on reconnect and refresh active or unresolved children every five seconds while visible.
+- A failed or stopped agent row shows the known reason in place of its last message; resumed agents across both views, a reload and a second device: `tests/e2e_ui/agents/test_resumed_agent_visibility.py`.
 - Sent and received peer cards retain delivery tracking and show delivery failures as inline errors.
 - Active and pending Plan items share the empty checkbox; active uses the shared active border and accessible In progress text, while completion keeps the read-only checkmark.
 - Queue, attention and child-context shelf backgrounds continue behind both rounded composer corners; their existing 200ms entrance/exit and reduced-motion behavior remain.

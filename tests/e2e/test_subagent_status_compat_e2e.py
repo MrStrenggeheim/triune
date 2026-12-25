@@ -1,3 +1,4 @@
+# Modified for Triune.
 """The current transcript forwarder must keep working with released servers.
 
 The compat_smoke marker includes this in Backwards-Compat's PR gate, which
@@ -19,6 +20,18 @@ from packaging.version import Version
 
 from omnigent.harnesses.claude_native import forwarder
 from tests.e2e.conftest import create_runner_bound_session, register_inline_agent
+
+
+def _log(path: Path, uuid: str, role: str, text: str, **message: str) -> None:
+    content = [{"type": "text", "text": text}]
+    record = {
+        "isSidechain": True,
+        "type": role,
+        "uuid": uuid,
+        "message": {"role": role, "content": content, **message},
+    }
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(record) + "\n")
 
 
 @pytest.mark.compat_smoke
@@ -133,21 +146,9 @@ async def test_subagent_idle_reporting_with_old_server(
                     encoding="utf-8",
                 )
             text = f"Still working: {child}, cycle {cycle}"
-            with (subagents_dir / f"agent-{child}.jsonl").open("a", encoding="utf-8") as handle:
-                handle.write(
-                    json.dumps(
-                        {
-                            "isSidechain": True,
-                            "type": "assistant",
-                            "uuid": f"message-{cycle}",
-                            "message": {
-                                "role": "assistant",
-                                "content": [{"type": "text", "text": text}],
-                            },
-                        }
-                    )
-                    + "\n"
-                )
+            agent_log = subagents_dir / f"agent-{child}.jsonl"
+            _log(agent_log, f"prompt-{cycle}", "user", f"Start cycle {cycle}")
+            _log(agent_log, f"message-{cycle}", "assistant", text)
             await tick()
             entry = state.subagents[child]
             child_id = entry.child_conversation_id
@@ -157,14 +158,15 @@ async def test_subagent_idle_reporting_with_old_server(
             assert snapshot.json()["status"] == "running"
             assert text in json.dumps(snapshot.json()["items"])
 
-            await asyncio.sleep(forwarder._SUBAGENT_IDLE_THRESHOLD_S + 0.1)
+            _log(agent_log, f"answer-{cycle}", "assistant", "Done", stop_reason="end_turn")
             await tick()
+            await asyncio.sleep(forwarder._SUBAGENT_END_SETTLE_S + 0.1)
             await tick()
-            assert state.subagents[child].last_status == "idle"
+            assert state.subagents[child].last_status == "completed"
             assert not status_retries.has_retry_state(f"subagent_status:{child_id}")
 
             idle_responses = [r for body, r in status_events if body["type"] == "subagent.status"]
-            assert idle_responses, "the real inactivity path must attempt the new event"
+            assert idle_responses, "the end of a run must attempt the new event"
             first = idle_responses[0]
             if Version(server_version).release < (0, 15):
                 assert first.status_code == 400, first.text
@@ -184,14 +186,13 @@ async def test_subagent_idle_reporting_with_old_server(
             snapshot.raise_for_status()
             assert snapshot.json()["status"] == expected_status
 
-        # No fallback terminal status may be emitted by the inactivity path.
+        # No fallback terminal status may be emitted for the end of a run.
         ordinary_statuses = [
             body for body, _ in status_events if body["type"] == "external_session_status"
         ]
-        assert (
-            ordinary_statuses
-            == [{"type": "external_session_status", "data": {"status": "running"}}] * 3
-        )
+        assert [body["data"] for body in ordinary_statuses] == [
+            {"status": "running", "run": {"id": f"prompt-{cycle}"}} for cycle in range(3)
+        ]
 
         # Authoritative completion and failure still work after the no-op.
         for child, status in (("first", "idle"), ("second", "failed")):

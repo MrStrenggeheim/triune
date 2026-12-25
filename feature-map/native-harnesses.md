@@ -75,6 +75,10 @@ implements them separately, so a fix for one harness does not reach the others.
 - `subagent-discovery`: Claude children appear under the agent that spawned
   them, including delayed spawns; an unresolved spawn does not keep an idle
   runner re-reading unchanged conversations.
+- `subagent-runs`: a native child's state follows its newest run, which lasts from the prompt that starts or resumes it to its end.
+  Quiet work, a long command and a background command the child waits for stay **Running**.
+  An end shows **Completed**, **Failed** or **Stopped** with the known reason, and a resume replaces it.
+  [Run evidence by harness](#run-evidence-by-harness) lists what each harness can prove.
 - `disconnect`: startup waits and active operations settle when their native
   connection ends; reconnect can receive fresh events. Distinguish a native
   CLI disconnect, a runner going offline, and a browser stream reconnect.
@@ -169,6 +173,10 @@ the linked session's Agents panel and check the child under its parent. Ask a
 child to delegate again to check nested ownership; completed children remain
 visible while the runner idles.
 
+**Resumed Claude sub-agents:** let a background agent finish, then ask Claude to continue the same agent.
+The composer shelf and Orchestration show it as **Running** until the new run ends.
+Close the Claude process while an agent works: both views stop showing it as working, and Orchestration says why.
+
 **Native Gemini setup:** run `triune setup` → Antigravity → Configure native agy
 API key / gateway. If existing providers conflict, choose the Gemini default
 before entering the harness menu. Then start a new CLI or web session.
@@ -246,6 +254,20 @@ columns name one journey test per harness; "—" means none exists yet.
 | `opencode-native` | `omnigent opencode` | no | — | tests/e2e/test_opencode_native_startup_cancel_leak_e2e.py::test_opencode_native_startup_cancel_reaps_serve | — |
 | `pi-native` | `triune pi` | no | — | tests/e2e/test_pi_native_send_now_steer_e2e.py::test_pi_native_send_now_steers_into_active_turn | [pi-native-e2e-dev](../.claude/skills/pi-native-e2e-dev/SKILL.md) |
 | `qwen-native` | `triune qwen` | no | — | tests/e2e/test_qwen_native_subagent_wake_e2e.py::test_qwen_native_subagent_completion_wakes_parent | — |
+
+### Run evidence by harness
+
+This covers child agents that a harness starts itself.
+Children started through `sys_session_send` are ordinary sessions and report their own turns.
+
+| Harness | Evidence for a child's run | Gap |
+|---|---|---|
+| Claude | The child's log, Claude's notices in the chat's log, the stop flag and the hosting process | — |
+| Codex | The app-server's turns; `thread/read` after the app-server is replaced | — |
+| Antigravity | The child's own steps | A finished child is not followed again when it is resumed |
+| ACP agents | A start and an end event | The start sets no status, so a working child reads **Idle** |
+| Devin | The completion notice | A child appears only after it has finished |
+| Cursor, Goose, Hermes, Kimi, Kiro, OpenCode, Pi, Qwen | — | Their own child agents are not registered |
 
 ## Verify history restoration
 
@@ -1001,6 +1023,10 @@ Cross-harness journeys:
   eviction, deleted files, transient read failures, and existing Task/fork and
   restart behavior. These use real transcript files and forwarder code with a
   mocked HTTP peer; they do not measure runner CPU or prove browser rendering.
+- **`subagent-runs` (component, server and browser checks, no vendor CLI):**
+  `tests/harnesses/claude_native/forwarder/test_subagent_runs.py` judges real Claude log shapes: limits, resumes, waiting, restarts and dead agents.
+  `tests/harnesses/codex_native/test_child_runs.py` covers Codex turns across an app-server restart.
+  `tests/server/routes/test_subagent_runs.py` covers late, repeated and out-of-order reports, and `tests/e2e_ui/agents/test_resumed_agent_visibility.py` compares both views on a desktop and a phone.
 - **`subagent-discovery`, Claude (manual runner performance):** use an isolated
   server/runner from this checkout, with real Claude Code and tmux and a scripted
   model endpoint. Follow the native prerequisites above; do not use a developer
