@@ -18,7 +18,7 @@ from playwright.sync_api import Page, expect
 
 from tests._helpers.compat import apply_server_env, compat_server_cwd, server_executable
 from tests.e2e_ui.conftest import _BUILD_OUTPUT, _HEALTH_TIMEOUT_S, _REPO_ROOT, _find_free_port
-from tests.e2e_ui.start_session.helpers import show_landing_harness_list
+from tests.e2e_ui.start_session.helpers import landing_agent_row, show_landing_harness_list
 
 SANDBOX_PROVIDER = "islo"
 SANDBOX_LABEL = "Islo Sandbox"
@@ -190,9 +190,7 @@ def _open_harness_picker(page: Page) -> None:
 
 def _select_codex(page: Page, agent_id: str) -> None:
     _open_harness_picker(page)
-    row = page.get_by_test_id(f"new-chat-landing-agent-{agent_id}")
-    if row.count() == 0:
-        page.get_by_test_id("new-chat-landing-harness-more").click()
+    row = landing_agent_row(page, agent_id)
     expect(row).to_be_visible()
     row.click()
     picker = page.get_by_test_id("new-chat-landing-agent-select")
@@ -204,9 +202,7 @@ def _select_codex(page: Page, agent_id: str) -> None:
 
 def _open_selected_models(page: Page, agent_id: str) -> None:
     _open_harness_picker(page)
-    edit = page.get_by_test_id(f"new-chat-landing-agent-config-{agent_id}")
-    edit.hover()
-    edit.click()
+    expect(landing_agent_row(page, agent_id)).to_have_attribute("aria-checked", "true")
     expect(page.get_by_test_id("new-chat-landing-agent-models")).to_be_visible()
 
 

@@ -148,7 +148,6 @@ async def _open_create_agent(page) -> None:
     exist), so open the dropdown and click the create item directly.
     """
     await open_landing_harness_list(page)
-    await page.get_by_test_id("new-chat-landing-custom-agents").click()
     await page.get_by_test_id("new-chat-landing-create-agent").click()
 
 

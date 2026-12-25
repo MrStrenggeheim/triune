@@ -76,7 +76,7 @@ from tests.e2e_ui.chat._claude_oauth_refresh_proxy import (
     ClaudeOAuthRefreshRejectingProxy,
 )
 from tests.e2e_ui.conftest import _register_agent_yaml
-from tests.e2e_ui.start_session.helpers import open_landing_harness_list
+from tests.e2e_ui.start_session.helpers import landing_agent_row, open_landing_harness_list
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -154,26 +154,14 @@ def _register_harness_agent(base_url: str, name: str, harness: str, model: str) 
 
 
 async def _reveal_agent_row(page: Any, agent_id: str) -> Any:
-    """Open the landing picker's agent menu and reveal *agent_id*'s row.
+    """Open the landing popup and return *agent_id*'s row without clicking it.
 
-    Returns the row locator without clicking it: whether the row is enabled
-    (advisory SDK ``needs-auth``) or disabled with a warning badge (blocking
-    CLI ``needs-auth``, #7882) is itself part of what the tests observe.
+    Whether the row is enabled (advisory SDK ``needs-auth``) or disabled with a
+    reason (blocking CLI ``needs-auth``) is itself part of what the tests observe.
     """
     await open_landing_harness_list(page)
     await expect(page.get_by_role("menu").first).to_be_visible()
-    row = page.get_by_test_id(f"new-chat-landing-agent-{agent_id}")
-    if await row.count() == 0:
-        # Session-registered agents fold into the "Other..." flyout.
-        custom = page.get_by_test_id("new-chat-landing-custom-agents")
-        if await custom.count() > 0:
-            await custom.hover()
-            with contextlib.suppress(Exception):
-                await row.wait_for(state="visible", timeout=5_000)
-    if await row.count() == 0:
-        more = page.get_by_test_id("new-chat-landing-harness-more")
-        if await more.count() > 0:
-            await more.click()
+    row = landing_agent_row(page, agent_id)
     await row.wait_for(state="visible", timeout=10_000)
     return row
 
@@ -348,15 +336,14 @@ async def _drive_pi_readiness(base_url: str, host: dict[str, Any]) -> None:
             await page.get_by_test_id("new-chat-landing-input").wait_for(
                 state="visible", timeout=30_000
             )
-            # needs-auth renders the pi row disabled with a warning badge
-            # (#7882); the seeded last pick keeps the agent selected so the
+            # needs-auth disables the pi row and says why; the seeded last pick
+            # keeps the agent selected so the
             # under-composer notice can render and name the host.
             row = await _reveal_agent_row(page, agent_id)
             if await row.is_enabled():
                 await row.click()
             else:
-                badge = page.get_by_test_id(f"new-chat-landing-agent-warning-{agent_id}")
-                await expect(badge).to_be_visible()
+                await expect(row).to_contain_text("Signed out")
             await _dismiss_agent_menu(page)
             warning = page.get_by_test_id("new-chat-landing-harness-warning")
             await expect(warning).to_be_visible(timeout=30_000)

@@ -8,6 +8,8 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 from playwright.sync_api import Page, Route, expect
 
+from tests.e2e_ui.start_session.helpers import landing_agent_row
+
 
 def test_scope_requests_and_bounded_automatic_pagination(
     page: Page, request: pytest.FixtureRequest
@@ -348,9 +350,8 @@ def test_templates_load_before_mine_and_discovery_reuses_its_request(
     )
     page.wait_for_load_state("networkidle")
     picker.click()
-    page.get_by_test_id("new-chat-landing-custom-agents").click()
-    expect(page.get_by_test_id("new-chat-landing-agent-ag_recent")).to_be_visible()
-    expect(page.get_by_test_id("new-chat-landing-agent-ag_immediate")).to_be_visible()
+    expect(landing_agent_row(page, "ag_recent")).to_be_visible()
+    expect(landing_agent_row(page, "ag_immediate")).to_be_visible()
     assert len(held_mine) == 1
     assert len(agent_requests) == 1
     assert not urlparse(agent_requests[0]).query

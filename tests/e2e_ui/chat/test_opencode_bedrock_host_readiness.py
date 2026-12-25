@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -32,7 +33,7 @@ from tests.e2e_ui.chat.test_credentialless_host_harness_readiness import (
     _register_harness_agent,
     _seed_recent_workspace,
 )
-from tests.e2e_ui.start_session.helpers import open_landing_harness_list
+from tests.e2e_ui.start_session.helpers import landing_agent_row, open_landing_harness_list
 
 _HOST_ONLINE_TIMEOUT_S = 180.0
 _HARNESS = "opencode-native"
@@ -162,16 +163,10 @@ async def _drive_opencode_readiness(base_url: str, host: dict[str, Any]) -> None
             )
             await open_landing_harness_list(page)
             await expect(page.get_by_role("menu").first).to_be_visible()
-            # OpenCode is a secondary harness: its row lives behind the "Other..." flyout.
-            more = page.get_by_test_id("new-chat-landing-harness-more")
-            if await more.count():
-                await more.hover()
-            row = page.get_by_test_id(f"new-chat-landing-agent-{agent_id}")
+            row = landing_agent_row(page, agent_id)
             await expect(row).to_be_visible(timeout=10_000)
             await expect(row).to_be_enabled()
-            await expect(
-                page.get_by_test_id(f"new-chat-landing-agent-warning-{agent_id}")
-            ).to_have_count(0)
+            await expect(row).not_to_contain_text(re.compile("Signed out|Setup required"))
         finally:
             await page.close()
             await browser.close()

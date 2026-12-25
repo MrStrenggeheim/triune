@@ -59,6 +59,7 @@ from tests._helpers.picker_routes import OWN_AGENTS
 from tests._helpers.polling import poll_until_async
 from tests.e2e_ui.start_session.helpers import (
     commit_landing_workspace_picker,
+    landing_agent_row,
     open_landing_harness_list,
     open_landing_workspace_picker,
     stub_empty_host_picker_data,
@@ -394,19 +395,12 @@ async def _register_common_routes(
 
 
 async def _open_entry_models(page, agent_id: str) -> None:
-    """Select a harness and open its primary model and effort picker."""
+    """Select a harness; its models and efforts stay beside it in the popup."""
     picker = page.get_by_test_id("new-chat-landing-agent-select")
     await open_landing_harness_list(page)
     await expect(picker).to_have_attribute("aria-expanded", "true")
     await expect(page.get_by_role("menu").first).to_be_visible()
-    row = page.get_by_test_id(f"new-chat-landing-agent-{agent_id}")
-    if await row.count() == 0:
-        await page.get_by_test_id("new-chat-landing-harness-more").click()
-    await (
-        page.get_by_test_id(f"new-chat-landing-agent-config-{agent_id}")
-        .get_by_text("Edit", exact=True)
-        .click()
-    )
+    await landing_agent_row(page, agent_id).click()
 
 
 async def _close_entry_models(page) -> None:
@@ -430,19 +424,12 @@ async def _expect_model_menu_without_advanced_settings(page) -> None:
 
 
 async def _open_entry_config(page, agent_id: str) -> None:
-    """Select a configurable agent and open Edit > Advanced settings."""
+    """Select a configurable agent, whose harness choice is part of the popup."""
     picker = page.get_by_test_id("new-chat-landing-agent-select")
     await open_landing_harness_list(page)
     await expect(picker).to_have_attribute("aria-expanded", "true")
     await expect(page.get_by_role("menu").first).to_be_visible()
-    row = page.get_by_test_id(f"new-chat-landing-agent-{agent_id}")
-    if await row.count() == 0:
-        await page.get_by_test_id("new-chat-landing-harness-more").click()
-    await (
-        page.get_by_test_id(f"new-chat-landing-agent-config-{agent_id}")
-        .get_by_text("Edit", exact=True)
-        .click()
-    )
+    await landing_agent_row(page, agent_id).click()
     await expect(page.get_by_test_id("new-chat-landing-config-harness")).to_be_visible()
 
 
@@ -2153,15 +2140,9 @@ async def _drive_agent_picker_pagination_dedupe(base_url: str, session_id: str) 
             await expect(picker).to_have_attribute("aria-label", re.compile("Codex"))
             await open_landing_harness_list(page)
 
-            await expect(
-                page.get_by_test_id("new-chat-landing-agent-ag_codex_e2e")
-            ).to_be_visible()
-            await expect(
-                page.get_by_test_id("new-chat-landing-agent-ag_codex_fork_1")
-            ).to_have_count(0)
-            await expect(
-                page.get_by_test_id("new-chat-landing-agent-ag_codex_fork_2")
-            ).to_have_count(0)
+            await expect(landing_agent_row(page, "ag_codex_e2e")).to_be_visible()
+            await expect(landing_agent_row(page, "ag_codex_fork_1")).to_have_count(0)
+            await expect(landing_agent_row(page, "ag_codex_fork_2")).to_have_count(0)
 
             await page.keyboard.press("Escape")
             await page.get_by_test_id("new-chat-landing-input").fill("set up the project")
@@ -3174,21 +3155,15 @@ async def _drive_fork_of_fork_dedup(base_url: str, session_id: str) -> None:
             await open_landing_harness_list(page)
 
             # The real built-in Claude Code is offered inline...
-            await expect(
-                page.get_by_test_id("new-chat-landing-agent-ag_claude_e2e")
-            ).to_be_visible(timeout=30_000)
+            await expect(landing_agent_row(page, "ag_claude_e2e")).to_be_visible(timeout=30_000)
             # ...and BOTH fork clones of the built-in are dropped. Pre-fix the
             # fork-of-fork (ag_forkfork) rendered as a duplicate "Claude Code".
-            await expect(page.get_by_test_id("new-chat-landing-agent-ag_fork1")).to_have_count(0)
-            await expect(page.get_by_test_id("new-chat-landing-agent-ag_forkfork")).to_have_count(
-                0
-            )
-            # Top level: the built-in Claude row + the custom-agent "Other..." submenu
-            # trigger — no duplicate "Claude Code" sneaks in via a leaked clone.
-            await expect(page.locator("[data-harness-menu-row]")).to_have_count(1)
-            # The genuinely custom agent survives inside that submenu.
-            await page.get_by_test_id("new-chat-landing-custom-agents").click()
-            await expect(page.get_by_test_id("new-chat-landing-agent-ag_doc")).to_be_visible()
+            await expect(landing_agent_row(page, "ag_fork1")).to_have_count(0)
+            await expect(landing_agent_row(page, "ag_forkfork")).to_have_count(0)
+            # The built-in Claude row and the genuinely custom agent remain; no
+            # duplicate "Claude Code" sneaks in via a leaked clone.
+            await expect(page.locator('[role="menuitemcheckbox"][data-agent-id]')).to_have_count(2)
+            await expect(landing_agent_row(page, "ag_doc")).to_be_visible()
         finally:
             await browser.close()
 
@@ -3273,14 +3248,10 @@ async def _drive_native_permissions_without_edit(
                 "aria-label", re.compile(native_name.capitalize())
             )
             await picker.click()
-            row = page.get_by_test_id(f"new-chat-landing-agent-{agent_id}")
-            if await row.count() == 0:
-                await page.get_by_test_id("new-chat-landing-harness-more").click()
+            row = landing_agent_row(page, agent_id)
             await expect(row).to_be_visible()
-            await expect(
-                page.get_by_test_id(f"new-chat-landing-agent-config-{agent_id}")
-            ).to_have_count(0)
             await row.click()
+            await _close_entry_models(page)
             await expect(picker).to_have_attribute("aria-expanded", "false")
             await expect(page.get_by_role("menu")).to_have_count(0)
 

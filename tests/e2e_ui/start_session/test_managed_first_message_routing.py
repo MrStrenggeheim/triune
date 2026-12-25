@@ -28,7 +28,7 @@ from playwright.async_api import async_playwright, expect
 from omnigent.native.native_coding_agents import CLAUDE_NATIVE_AGENT_NAME, CODEX_NATIVE_AGENT_NAME
 from tests.e2e_ui.conftest import _find_free_port, configure_mock_llm, set_fallback_mock_llm
 from tests.e2e_ui.start_session._managed_replica_server import terminate
-from tests.e2e_ui.start_session.helpers import open_landing_harness_list
+from tests.e2e_ui.start_session.helpers import landing_agent_row, open_landing_harness_list
 from tests.e2e_ui.start_session.test_start_session import _run_in_fresh_loop
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -228,7 +228,7 @@ async def _drive(rig: ManagedReplicas, model_url: str) -> None:
             agents = (await client.get(f"{rig.a}/v1/agents")).json()["data"]
             agent_id = next(agent["id"] for agent in agents if agent["name"] == "routing_probe")
             await open_landing_harness_list(page)
-            await page.get_by_test_id(f"new-chat-landing-agent-{agent_id}").click()
+            await landing_agent_row(page, agent_id).click()
             await page.get_by_test_id("new-chat-landing-input").fill(_PROMPT)
             await expect(page.get_by_test_id("new-chat-landing-submit")).to_be_enabled()
             await page.get_by_test_id("new-chat-landing-submit").click()
@@ -417,7 +417,7 @@ async def _drive_sharded(rig: ManagedReplicas, model_url: str, *, keyed: bool) -
             agents = (await client.get(f"{rig.a}/v1/agents")).json()["data"]
             agent_id = next(agent["id"] for agent in agents if agent["name"] == "routing_probe")
             await open_landing_harness_list(page)
-            await page.get_by_test_id(f"new-chat-landing-agent-{agent_id}").click()
+            await landing_agent_row(page, agent_id).click()
             await page.get_by_test_id("new-chat-landing-input").fill(_SHARDED_PROMPT)
             await expect(page.get_by_test_id("new-chat-landing-submit")).to_be_enabled()
             await page.get_by_test_id("new-chat-landing-submit").click()
@@ -531,7 +531,7 @@ async def _drive_terminal_startup(rig: ManagedReplicas) -> None:
             agents = (await client.get(f"{rig.a}/v1/agents")).json()["data"]
             agent_id = next(a["id"] for a in agents if a["name"] == CLAUDE_NATIVE_AGENT_NAME)
             await open_landing_harness_list(page)
-            await page.get_by_test_id(f"new-chat-landing-agent-{agent_id}").click()
+            await landing_agent_row(page, agent_id).click()
             await page.get_by_test_id("new-chat-landing-input").fill("Hey")
             await page.get_by_test_id("new-chat-landing-submit").click()
             await expect(page).to_have_url(re.compile(r"/c/[a-f0-9]+"), timeout=30_000)
@@ -609,7 +609,7 @@ async def _drive_long_launch(
             agents = (await client.get(f"{rig.a}/v1/agents")).json()["data"]
             agent_id = next(a["id"] for a in agents if a["name"] == agent_name)
             await open_landing_harness_list(page)
-            await page.get_by_test_id(f"new-chat-landing-agent-{agent_id}").click()
+            await landing_agent_row(page, agent_id).click()
             await page.get_by_test_id("new-chat-landing-input").fill(_NATIVE_PROMPT)
             await page.get_by_test_id("new-chat-landing-submit").click()
             await expect(page).to_have_url(re.compile(r"/c/[a-f0-9]+"), timeout=30_000)

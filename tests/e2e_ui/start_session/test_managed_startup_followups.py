@@ -12,7 +12,7 @@ from playwright.async_api import async_playwright, expect
 
 from tests._helpers.async_thread import run_in_fresh_loop
 from tests.e2e_ui.conftest import configure_mock_llm, reset_mock_llm
-from tests.e2e_ui.start_session.helpers import open_landing_harness_list
+from tests.e2e_ui.start_session.helpers import landing_agent_row, open_landing_harness_list
 from tests.e2e_ui.start_session.test_managed_first_message_routing import (
     ManagedReplicas,
     _persisted_messages,
@@ -76,7 +76,7 @@ async def _drive(rig: ManagedReplicas, model_url: str, agent_name: str) -> None:
             agents = (await client.get(f"{rig.a}/v1/agents")).json()["data"]
             agent_id = next(agent["id"] for agent in agents if agent["name"] == agent_name)
             await open_landing_harness_list(page)
-            await page.get_by_test_id(f"new-chat-landing-agent-{agent_id}").click()
+            await landing_agent_row(page, agent_id).click()
             await page.get_by_test_id("new-chat-landing-input").fill(_PROMPTS[0])
             await page.get_by_test_id("new-chat-landing-submit").click()
             await expect(page).to_have_url(re.compile(r"/c/[a-f0-9]+"), timeout=30_000)
