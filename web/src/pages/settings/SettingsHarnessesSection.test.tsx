@@ -113,7 +113,7 @@ vi.mock("@/lib/CapabilitiesContext", () => ({
 }));
 
 // The real ComposerAgentIcon pulls in the whole composer; stub it to a marker.
-vi.mock("@/shell/NewChatDialog", () => ({
+vi.mock("@/components/ComposerAgentIcon", () => ({
   ComposerAgentIcon: () => <span data-testid="agent-icon" />,
 }));
 

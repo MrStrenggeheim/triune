@@ -19,7 +19,16 @@ vi.mock("@/hooks/useSandboxModelOptions", async (importOriginal) => ({
   })),
 }));
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type * as ExecutionDefaultsModule from "@/hooks/useExecutionDefaults";
 import { useConversations as useTestConversations } from "@/hooks/useConversations";
+
+const { defaults } = vi.hoisted(() => ({
+  defaults: { new_chats: {}, agents: {} } as ExecutionDefaultsModule.ExecutionDefaults,
+}));
+vi.mock("@/hooks/useExecutionDefaults", async (original) => ({
+  ...(await original<typeof ExecutionDefaultsModule>()),
+  useExecutionDefaults: () => ({ data: defaults }),
+}));
 
 vi.mock("@/hooks/useSidebarData", () => ({ useLoadedConversations: () => useTestConversations() }));
 
@@ -64,7 +73,9 @@ import {
   sanitizeInitialPrompt,
   type EmbeddedNewChat,
 } from "./NewChatDialog";
+import { writeLastAgentId } from "@/lib/agentPreferences";
 import { writeDefaultBaseBranch } from "@/lib/baseBranchPreferences";
+import { writeDefaultAgentId } from "@/lib/defaultAgentPreferences";
 import { CapabilitiesProvider } from "@/lib/CapabilitiesContext";
 import type { ServerInfo } from "@/lib/capabilities";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -366,41 +377,17 @@ async function applyWorktree(): Promise<void> {
   );
 }
 
-/**
- * Open the picker and commit (select + close) an agent by clicking its row.
- * Only the fully supported harnesses lead inline; the rest sit under "More", so
- * drill in when the row isn't already listed.
- */
 function selectAgent(agentId: string): void {
-  openHarnessList();
-  if (screen.queryByTestId(`new-chat-landing-agent-${agentId}`) == null) {
-    fireEvent.click(screen.getByTestId("new-chat-landing-harness-more"));
-  }
-  fireEvent.click(screen.getByTestId(`new-chat-landing-agent-${agentId}`));
+  openAgentModels(agentId);
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
 }
 
-/** Select <agentId> and open its model and effort submenu. */
 function openAgentModels(agentId: string): void {
-  openHarnessList();
-  if (screen.queryByTestId(`new-chat-landing-agent-${agentId}`) == null) {
-    fireEvent.click(screen.getByTestId("new-chat-landing-harness-more"));
-  }
-  if (screen.queryByTestId(`new-chat-landing-agent-config-${agentId}`) == null) {
-    fireEvent.click(screen.getByTestId(`new-chat-landing-agent-${agentId}`));
-    openHarnessList();
-    if (screen.queryByTestId(`new-chat-landing-agent-${agentId}`) == null) {
-      fireEvent.click(screen.getByTestId("new-chat-landing-harness-more"));
-    }
-  }
-  fireEvent.click(screen.getByTestId(`new-chat-landing-agent-config-${agentId}`));
-}
-
-function openHarnessList(): void {
   if (!screen.queryByRole("menu")) {
     fireEvent.pointerDown(screen.getByTestId("new-chat-landing-agent-select"), { button: 0 });
   }
-  const back = screen.queryByTestId("new-chat-landing-page-back");
-  if (back) fireEvent.click(back);
+  if (!screen.queryByTestId(`new-chat-landing-agent-${agentId}-default`)) return;
+  fireEvent.click(screen.getByTestId(`new-chat-landing-agent-${agentId}-default`));
 }
 
 /** Open a configurable agent's advanced brain-harness settings. */
@@ -478,6 +465,195 @@ afterEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   vi.unstubAllGlobals();
+});
+
+describe("saved execution defaults", () => {
+  const claude = agent({ id: "ag_claude", name: "claude-native-ui", display_name: "Claude Code" });
+  const reviewer = agent({
+    id: "ag_review",
+    name: "reviewer",
+    display_name: "Reviewer",
+    harness: "claude-native",
+    mine: true,
+  });
+
+  afterEach(() => {
+    defaults.new_chats = {};
+    defaults.agents = {};
+  });
+
+  async function sendAndReadBody() {
+    typeMessage("go");
+    fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
+    await waitFor(() => expect(authenticatedFetch).toHaveBeenCalledTimes(1));
+    return JSON.parse(vi.mocked(authenticatedFetch).mock.calls[0]![1]!.body as string);
+  }
+
+  beforeEach(() => {
+    setAgents([claude, reviewer]);
+    vi.mocked(authenticatedFetch).mockResolvedValue(Response.json({ id: "conv_new" }));
+  });
+
+  it("starts a chat with the General choices", async () => {
+    defaults.new_chats = {
+      harness: "claude-native",
+      model: "sonnet",
+      effort: "high",
+      approval: "plan",
+    };
+    renderLanding();
+    await waitForWorkspaceSeed();
+    expect(screen.getByTestId("new-chat-landing-agent-select")).toHaveTextContent("Sonnet");
+    expect(await sendAndReadBody()).toMatchObject({
+      agent_id: "ag_claude",
+      model_override: "sonnet",
+      reasoning_effort: "high",
+      terminal_launch_args: ["--permission-mode", "plan"],
+    });
+  });
+
+  it.each([
+    { general: "nothing", harness: undefined, expected: "ag_review" },
+    { general: "Last used", harness: { last_used: true } as const, expected: "ag_claude" },
+    { general: "an ACP harness", harness: "acp:example", expected: "ag_acp" },
+  ])(
+    "starts $expected when General has $general and this browser an older default",
+    async ({ harness, expected }) => {
+      setAgents([
+        claude,
+        reviewer,
+        agent({ id: "ag_acp", name: "example", display_name: "Example", harness: "acp:example" }),
+      ]);
+      writeDefaultAgentId("ag_review");
+      writeLastAgentId("ag_claude");
+      defaults.new_chats = harness ? { harness } : {};
+      renderLanding();
+      await waitForWorkspaceSeed();
+      expect((await sendAndReadBody()).agent_id).toBe(expected);
+    },
+  );
+
+  it("starts a sandbox without the saved account and speed", async () => {
+    setAgents([agent({ id: "ag_codex", name: "codex-native-ui", display_name: "Codex" })]);
+    defaults.new_chats = { harness: "codex-native", account: "team", speed: "priority" };
+    renderLanding([], { managed_sandboxes_enabled: true });
+    selectSandbox();
+    expect(await sendAndReadBody()).toMatchObject({
+      host_type: "managed",
+      harness_account_id: null,
+      codex_service_tier: null,
+    });
+  });
+
+  it("lets a choice in the picker win, including the harness default", async () => {
+    defaults.new_chats = { harness: "claude-native", model: "sonnet" };
+    renderLanding();
+    await waitForWorkspaceSeed();
+    openAgentModels("ag_claude");
+    fireEvent.click(screen.getByTestId("new-chat-landing-agent-model-default"));
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    // The server fills absent fields from the defaults, so clearing one is sent as null.
+    expect((await sendAndReadBody()).model_override).toBeNull();
+  });
+
+  it("applies an agent's own settings and drops them for the next target", async () => {
+    defaults.agents = { ag_review: { model: "opus", approval: "bypassPermissions" } };
+    renderLanding();
+    await waitForWorkspaceSeed();
+    selectAgent("ag_review");
+    const trigger = screen.getByTestId("new-chat-landing-agent-select");
+    expect(trigger).toHaveTextContent("Opus");
+    selectAgent("ag_claude");
+    expect(trigger).not.toHaveTextContent("Opus");
+    const body = await sendAndReadBody();
+    expect(body.agent_id).toBe("ag_claude");
+    expect(body).not.toHaveProperty("model_override");
+    expect(body).not.toHaveProperty("terminal_launch_args");
+  });
+
+  it("clears an agent's saved choices when another SDK runs this chat", async () => {
+    setAgents([agent({ id: "ag_polly", name: "polly", display_name: "Polly" })]);
+    defaults.agents = { ag_polly: { model: "opus", effort: "high" } };
+    renderLanding();
+    await waitForWorkspaceSeed();
+    openAgentModels("ag_polly");
+    fireEvent.click(screen.getByText("Codex"));
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    expect(await sendAndReadBody()).toMatchObject({
+      harness_override: "codex",
+      model_override: null,
+      reasoning_effort: null,
+    });
+  });
+
+  it("starts Codex at the saved speed", async () => {
+    setAgents([agent({ id: "ag_codex", name: "codex-native-ui", display_name: "Codex" })]);
+    vi.mocked(useHostModelOptions).mockReturnValue({
+      data: [
+        { id: "gpt", displayName: "GPT", isDefault: true, codex_service_tier_default: "default" },
+      ],
+      isLoading: false,
+    } as unknown as ReturnType<typeof useHostModelOptions>);
+    defaults.new_chats = { harness: "codex-native", speed: "priority" };
+    renderLanding();
+    await waitForWorkspaceSeed();
+    expect((await sendAndReadBody()).codex_service_tier).toBe("priority");
+  });
+
+  it.each([
+    { saved: "linked here", hostId: "host_1", pickMachine: false },
+    { saved: "replaced by the machine login", hostId: "host_1", pickMachine: true },
+    { saved: "linked on another machine", hostId: "host_2", pickMachine: true },
+    { saved: "deleted", hostId: null, pickMachine: true },
+  ])("resolves a saved account that is $saved", async ({ saved, hostId, pickMachine }) => {
+    const accountId = "a".repeat(32);
+    const submitted = vi.fn();
+    defaults.new_chats = { harness: "claude-native", account: "team" };
+    vi.mocked(getCurrentUserId).mockReturnValue("corey");
+    setHosts([host({ harness_accounts: true })]);
+    vi.mocked(authenticatedFetch).mockImplementation(async (path, init) => {
+      if (path === "/v1/harness-identities")
+        return Response.json({
+          identities: hostId
+            ? [
+                {
+                  id: "team",
+                  name: "Team",
+                  harness: "claude-native",
+                  preferred: false,
+                  profiles: [{ host_id: hostId, account_id: accountId }],
+                },
+              ]
+            : [],
+        });
+      if (path === "/v1/hosts/host_1/harnesses/claude-native/accounts")
+        return Response.json({ accounts: [{ id: accountId, name: "Local" }] });
+      if (path === "/v1/sessions" && init?.method === "POST") {
+        submitted(JSON.parse(String(init.body)));
+        return Response.json({ id: "conv_new" });
+      }
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    renderLanding();
+    await waitForWorkspaceSeed();
+    typeMessage("go");
+    const send = screen.getByTestId("new-chat-landing-submit");
+    if (hostId !== "host_1") {
+      const problem = saved === "deleted" ? /saved account no longer exists/i : /isn’t linked/i;
+      expect(await screen.findAllByText(problem)).not.toHaveLength(0);
+      expect(send).toBeDisabled();
+    }
+    if (pickMachine) {
+      openAgentModels("ag_claude");
+      fireEvent.click(screen.getByTestId("new-chat-landing-account-default"));
+      fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    }
+    await waitFor(() => expect(send).toBeEnabled());
+    fireEvent.click(send);
+    await waitFor(() => expect(submitted).toHaveBeenCalledOnce());
+    // Null tells the server not to fill in the saved account again.
+    expect(submitted.mock.calls[0][0].harness_account_id).toBe(pickMachine ? null : accountId);
+  });
 });
 
 describe("NewChatLandingScreen create flow", () => {
@@ -701,7 +877,18 @@ describe("NewChatLandingScreen create flow", () => {
       expect(payload.harness_account_id).toBe(choice === "central" ? "b".repeat(32) : accountId);
       expect(payload).not.toHaveProperty("model_override");
     } else {
-      expect(payload).not.toHaveProperty("harness_account_id");
+      if (
+        [
+          "unlinked",
+          "signed out",
+          "lookup failed",
+          "explicit machine",
+          "removed",
+          "preferred machine",
+        ].includes(choice)
+      )
+        expect(payload.harness_account_id).toBeNull();
+      else expect(payload).not.toHaveProperty("harness_account_id");
     }
   });
 
@@ -3169,11 +3356,7 @@ describe("NewChatLandingScreen create flow", () => {
 
     renderLanding();
     await waitForWorkspaceSeed();
-    // Pick the non-default agent (Radix opens on pointerdown). "second_agent"
-    // is a custom agent, so it lives in the "Other..." submenu.
-    openHarnessList();
-    fireEvent.click(screen.getByTestId("new-chat-landing-custom-agents"));
-    fireEvent.click(screen.getByTestId("new-chat-landing-agent-ag_two"));
+    selectAgent("ag_two");
     expect(localStorage.getItem("omnigent:last-agent-id")).toBeNull();
     vi.mocked(authenticatedFetch).mockResolvedValueOnce({
       ok: true,

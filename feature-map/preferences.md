@@ -12,7 +12,10 @@ local; automatic client sync and shared/machine scope controls remain deferred.
 - `subscription-identities`: The [account star](./harness-accounts.md) chooses a subscription for new chats across browsers per user and harness.
   Clearing it selects the machine login and preserves the harness and model defaults.
 - `unavailable-model`: a configured model missing from the current catalog uses the harness default; project settings can explicitly select Harness default without a catalog or inherit the global choice.
-- `default-agent`: Settings → Harnesses → New sessions use offers Last used and the configured harnesses. The star on a configured card also sets the default for this browser/app. Explicit choices and project defaults take precedence, and an unavailable configured agent is reported instead of silently substituted.
+- `new-chat-defaults`: Settings → General → New chats sets the account, model, reasoning, speed and permissions of every new chat, or Last used. It is saved for the user on all devices.
+  Order of precedence: the choice in the popup, the project, the agent's own defaults, a fixed value in General, then the older browser default, then Last used.
+  Last used follows the previous harness and the starred account of that harness. A fixed account in General wins over the star.
+- `default-agent`: Settings → Harnesses → New sessions use is the older default of one browser. General names it while it applies, and any harness or Last used chosen in General replaces it. An unavailable configured agent is reported instead of silently substituted.
 - `last-used-agent`: With Last used selected, the app remembers the agent after a successful session create. A picker change or rejected create leaves the remembered agent as it was.
 - `auto-title`: General → Sessions contains only the automatic session-title preference.
 - `startup-destination`: Appearance → On startup defaults to Continue last session, using the saved layout owner on cold home launch; explicit links/New chat win and inaccessible owners fall back without state loss.

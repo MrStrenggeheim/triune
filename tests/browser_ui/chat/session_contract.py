@@ -396,6 +396,7 @@ def install_chat_session_routes(handle: ChatSessionContract) -> None:
     contract = handle.contract
     empty = list_payload([])
     contract.json("/v1/harness-identities", {"identities": []})
+    contract.json("/v1/execution-defaults", {"new_chats": {}, "agents": {}})
 
     def matcher(path: str) -> re.Pattern[str]:
         return re.compile(rf"^{re.escape(contract.base_url + path)}(?:\?.*)?$")

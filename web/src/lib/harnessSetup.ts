@@ -293,6 +293,11 @@ export function harnessUnavailableReasonOnHost(
   return null;
 }
 
+/** Whether only the CLI's machine login needs attention, so a named account can still run it. */
+export function isMachineLoginIssue(reason: string) {
+  return reason === "needs-auth" || reason === "auth-probe-failed";
+}
+
 /**
  * Whether *harness* is reported not-ready on *host*. Gates the "needs setup"
  * badge in the picker rows and the composer notice.

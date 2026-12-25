@@ -15,8 +15,9 @@ See the [owner-approved interaction](../.holz/records/harness-account-selection.
 - `sign-out` ends one machine’s CLI login while preserving the profile, links and preference.
 - `unlink-profile` detaches one machine, preserving its sign-in and deleting the identity only after its last link disappears.
 - `remove-profile` deletes a local sign-in and retires the unlinked profile.
-- `pick-at-launch` selects the machine login or a named profile through Account in the existing model/harness picker.
-- `switch-between-turns` selects the machine login or a named profile through the model/harness picker or the Usage shortcut after chat activity ends.
+- `pick-at-launch` selects any account of any harness in the composer popup, which lists all accounts with their harness icon and the configured agents below.
+- `switch-between-turns` selects another account through the composer popup or the Usage shortcut after chat activity ends.
+- `switch-harness` moves an idle chat between Claude and Codex in place when an account of the other harness is chosen.
 - `profile-unavailable` handles failed inventory requests, disconnected machines, and profiles removed after selection.
 - `profile-isolation` gives the machine login and each named profile a separate login and never copies credentials between profiles.
 - `shared-chat` restricts account access and changes to the chat owner.
@@ -47,10 +48,12 @@ See the [owner-approved interaction](../.holz/records/harness-account-selection.
 - Star the identity to use it for new chats across machines, or clear its star to return to the machine login.
 - Clearing the star restores the machine login for new chats in every browser, even with an older browser preference.
 - Choose any unlinked local profile manually in the picker.
-- To start a chat, select the machine and native harness in the new-chat composer, then open the model/harness picker and choose **Account** to override the preference for that chat.
-- To switch an existing chat, settle all activity and use **Account** in the model/harness picker or in **Usage** in the chat header.
+- To start a chat, select the machine, then open the composer popup and choose an account. The account decides the harness.
+- To switch an existing chat, settle all activity and choose another account in the composer popup or in **Usage** in the chat header.
+- An account of the other harness keeps the chat, its history and its closest permission mode. Triune asks first where Codex's closest mode is broader, and names model, speed or connector choices that end.
+- Where a chat cannot switch in place, the popup says why and offers **Fork…**, which opens the fork form with that agent.
 
-In both composers, open the [model pill](composer.md) on desktop and choose directly from the **Account** column beside **Model**.
+In both composers, open the [model pill](composer.md) on desktop and choose from the leftmost column, which lists the accounts and then the agents.
 Switching requires multiple choices and an eligible chat.
 The menu stays open with models available to the selected account.
 On phones, tap the **Account** row to open the account page.
@@ -124,6 +127,7 @@ Use the following checks for any journey or process boundary the browser case le
 | Host eligibility | Check that only capable personal Linux hosts offer local profile actions. Try a legacy host, an unsupported platform and a managed sandbox. |
 | Launch and scope | Choose a named profile in Account and send once without files and once in a new chat with an attachment. Check the ID in JSON and multipart creation respectively. Change machine or harness in a draft and confirm the previous target's ID is cleared. Start a chat with the machine login and check that creation omits the ID. |
 | Switch and continue | Switch an idle chat in the model/harness picker and send a follow-up. Verify the selected provider login receives committed context and the chat ID, workspace, transcript, and `@` history stay intact. Switch back to the machine login using Usage and repeat. |
+| Switch harness | Move an idle Claude chat to a Codex account and back. Check that a Manual chat asks first, that Plan becomes Read Only without asking, that a refused consent changes nothing, and that each side knows every earlier message. |
 | Profile isolation | Use distinct synthetic sign-in markers for the machine login and two named profiles. Confirm each launch uses its selected login and no marker is copied between profiles. Repeat for both harnesses. |
 | Unavailable profile | Remove the selected profile, including when it is the last named profile, or make inventory unavailable. Check that launch or continuation fails visibly and preserves the binding. When the machine is reachable, check whether Usage lets the owner select the machine login and resume. |
 | Active workload | Attempt to switch during a turn, with queued work, and while an approval or question awaits a reply. Confirm the switch is blocked and the selected ID stays the same, then settle the work and retry. |

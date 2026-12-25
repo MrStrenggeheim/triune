@@ -19,6 +19,7 @@ import {
 } from "@/lib/listDensityPreferences";
 import { TooltipButton } from "@/components/ui/tooltip";
 import { toast } from "@/lib/notifications";
+import { NewChatDefaults } from "./settings/NewChatDefaults";
 import { SessionOrchestrationSettings } from "./settings/SessionOrchestrationSettings";
 import { CompletionNotificationSettings } from "./settings/CompletionNotificationSettings";
 /**
@@ -846,7 +847,7 @@ function HideUnconfiguredHarnessesControl() {
       <SettingsLabel
         label="Hide unconfigured harnesses"
         labelId={labelId}
-        description="Only show harnesses that are set up on the selected host in the new-chat picker. Harnesses needing a CLI install or sign-in are hidden instead of badged."
+        description="Hide agent SDKs that need a CLI install or sign-in on the selected host. The account list always leaves out harnesses that are not installed."
       />
       <Switch
         aria-labelledby={labelId}
@@ -2059,6 +2060,9 @@ function GeneralSection() {
           <div className="mt-4 border-t border-border pt-4">
             <AlwaysSteerControl />
           </div>
+        </SettingsGroup>
+        <SettingsGroup title="New chats" testId="settings-group-new-chats">
+          <NewChatDefaults />
         </SettingsGroup>
         <SettingsGroup title="Sessions" testId="settings-group-sessions">
           <BackgroundSessionTitlesControl />

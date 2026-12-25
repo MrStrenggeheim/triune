@@ -11,6 +11,7 @@
 // at fire time; supply them only as a validated pair.
 
 import { authenticatedFetch } from "./identity";
+import type { ExecutionPreferences } from "@/hooks/useExecutionDefaults";
 import { randomUUID } from "./randomUUID";
 
 /** Lifecycle state of a scheduled task. `paused` tasks don't fire. */
@@ -39,7 +40,14 @@ interface ExecutionOptions {
   additionalWorkspaceRoots?: string[];
 }
 
+interface ExecutionChanges extends ExecutionOptions {
+  executionOverrides?: ExecutionPreferences;
+  confirmBroaderPermissions?: boolean;
+}
+
 export interface ScheduledTask extends ExecutionOptions {
+  executionOverrides?: ExecutionPreferences;
+  sourceAgentId?: string;
   id: string;
   name: string;
   prompt: string;
@@ -100,7 +108,7 @@ export interface ScheduledTaskRun {
 }
 
 /** Body for `POST /v1/scheduled-tasks`. */
-export interface CreateScheduledTaskInput extends ExecutionOptions {
+export interface CreateScheduledTaskInput extends ExecutionChanges {
   name: string;
   prompt: string;
   rrule: string;
@@ -127,7 +135,7 @@ export interface CreateScheduledTaskInput extends ExecutionOptions {
  * fields present are changed. The server rejects nulling an already-set
  * `workspace` / `hostId` — send a new value or leave the field unset.
  */
-export interface UpdateScheduledTaskInput extends ExecutionOptions {
+export interface UpdateScheduledTaskInput extends ExecutionChanges {
   name?: string;
   prompt?: string;
   rrule?: string;
@@ -154,6 +162,8 @@ export interface UpdateScheduledTaskInput extends ExecutionOptions {
 
 /** Wire shape of a task row (snake_case), matching `_to_response`. */
 interface ScheduledTaskWire {
+  execution_overrides?: ExecutionPreferences;
+  source_agent_id?: string;
   mcp_accounts?: Record<string, string> | null;
   project_id?: string | null;
   catch_up_seconds?: number | null;
@@ -232,8 +242,12 @@ async function readJsonOrThrow<T>(res: Response): Promise<T> {
   return (await res.json()) as T;
 }
 
-function executionOptions(input: ExecutionOptions) {
+function executionOptions(input: ExecutionChanges) {
   return {
+    ...(input.executionOverrides !== undefined
+      ? { execution_overrides: input.executionOverrides }
+      : {}),
+    ...(input.confirmBroaderPermissions ? { confirm_broader_permissions: true } : {}),
     ...(input.mcpAccounts !== undefined ? { mcp_accounts: input.mcpAccounts } : {}),
     ...(input.projectId !== undefined ? { project_id: input.projectId } : {}),
     ...(input.catchUpSeconds !== undefined ? { catch_up_seconds: input.catchUpSeconds } : {}),
@@ -246,6 +260,8 @@ function executionOptions(input: ExecutionOptions) {
 function taskFromWire(wire: ScheduledTaskWire): ScheduledTask {
   return {
     id: wire.id,
+    executionOverrides: wire.execution_overrides,
+    sourceAgentId: wire.source_agent_id,
     mcpAccounts: wire.mcp_accounts ?? undefined,
     projectId: wire.project_id,
     catchUpSeconds: wire.catch_up_seconds,

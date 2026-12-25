@@ -165,8 +165,9 @@ def test_native_approvals_follow_the_harness_through_launch(
     menu = page.get_by_test_id("new-chat-landing-permission-menu")
 
     def switch_to(harness: str) -> None:
-        page.get_by_test_id("new-chat-landing-page-back").click()
-        page.get_by_test_id(f"new-chat-landing-agent-config-ag_{harness}_browser").click()
+        if width == 390:
+            page.get_by_test_id("new-chat-landing-accounts-trigger").click()
+        page.locator(f'[data-agent-id="ag_{harness}_browser"]').click()
         expect(chip).to_be_visible()
 
     picker.click()
@@ -194,6 +195,8 @@ def test_native_approvals_follow_the_harness_through_launch(
     )
     page.keyboard.press("Escape")
     expect(menu).to_have_count(0)
+    # An open tooltip would take the next Escape.
+    expect(page.get_by_role("tooltip")).to_have_count(0)
     page.keyboard.press("Escape")
     page.get_by_test_id("new-chat-landing-input").fill("Inspect the repository")
     with page.expect_response(
@@ -493,7 +496,6 @@ def test_native_picker_hides_sdk_kimi(
 ) -> None:
     _open_picker(page, chat_session_contract, "kimi-native", sdk_kimi=True)
     page.get_by_test_id("new-chat-landing-agent-select").click()
-    expect(page.get_by_test_id("new-chat-landing-agent-ag_kimi-native_browser")).to_be_visible()
-    expect(page.get_by_test_id("new-chat-landing-harness-more")).to_have_count(0)
-    expect(page.get_by_test_id("new-chat-landing-agent-ag_kimi_sdk")).to_have_count(0)
-    expect(page.locator("[data-harness-menu-row]")).to_have_count(1)
+    rows = page.get_by_role("menu").locator("[data-agent-id]")
+    expect(rows).to_have_count(1)
+    expect(rows).to_have_attribute("data-agent-id", "ag_kimi-native_browser")

@@ -79,6 +79,38 @@ it("keeps a manual retry on one key and saves the task's execution choices", asy
   expect(keys[2]).not.toBe("same");
 });
 
+it("round-trips sparse task overrides, including resets, without storing confirmation", async () => {
+  const overrides = {
+    harness: "codex-native",
+    account: "identity-7",
+    model: "gpt-5.5",
+    effort: "high",
+    speed: "priority",
+    approval: "full-access",
+  } as const;
+  fetchMock.mockResolvedValueOnce(mockResponse({ ...TASK_WIRE, execution_overrides: overrides }));
+  const task = await createScheduledTask({
+    name: TASK_WIRE.name,
+    prompt: TASK_WIRE.prompt,
+    rrule: TASK_WIRE.rrule,
+    agentId: TASK_WIRE.agent_id,
+    executionOverrides: overrides,
+    confirmBroaderPermissions: true,
+  });
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({
+    execution_overrides: overrides,
+    confirm_broader_permissions: true,
+  });
+  expect(task.executionOverrides).toEqual(overrides);
+  expect(task).not.toHaveProperty("confirmBroaderPermissions");
+});
+
+it.each([{ account: null }, {}])("sends the reset choices %j as they are", async (reset) => {
+  fetchMock.mockResolvedValueOnce(mockResponse({ ...TASK_WIRE, execution_overrides: reset }));
+  await updateScheduledTask(TASK_WIRE.id, { executionOverrides: reset });
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ execution_overrides: reset });
+});
+
 describe("listScheduledTasks", () => {
   it("GETs /v1/scheduled-tasks and camelCases the rows", async () => {
     fetchMock.mockResolvedValueOnce(mockResponse({ scheduled_tasks: [TASK_WIRE] }));

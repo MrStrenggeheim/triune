@@ -12,7 +12,11 @@ Enable [persistent scheduling](../omnigent/server/scheduled/README.md#switching-
    The chosen agent should remain selected.
 5. Check that After downtime starts at Skip missed runs.
    Allow one catch-up within an hour, save and reopen the automation to verify the choice.
-6. Pause the automation and choose Run now on a harmless prompt.
+6. Open Execution settings and change one field, such as reasoning.
+   The other fields should stay on Inherit and follow the agent's defaults.
+   Broader permissions ask for confirmation, also when only the agent's defaults became broader.
+   Such an automation records a failed run until you open it, review the permissions and save.
+7. Pause the automation and choose Run now on a harmless prompt.
    Check for one new session and a paused schedule.
    A competing run should report a conflict while the first is active.
 

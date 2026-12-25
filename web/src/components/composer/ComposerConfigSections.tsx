@@ -15,6 +15,8 @@ import {
   DropdownMenuSub,
   DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ComposerAgentIcon } from "@/components/ComposerAgentIcon";
+import type { ComposerTarget } from "@/hooks/useComposerTargets";
 import { useIsCoarsePointer } from "@/hooks/useIsCoarsePointer";
 import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
 import { cn } from "@/lib/utils";
@@ -30,6 +32,9 @@ import {
 export interface ComposerConfigChoice {
   key: string;
   label: ReactNode;
+  icon?: ReactNode;
+  /** Muted text after the label, such as the account or why the row is disabled. */
+  note?: string;
   checked: boolean;
   disabled?: boolean;
   // Omitted for a static, non-selectable row (e.g. the disabled "(current)"
@@ -51,6 +56,91 @@ export interface ComposerConfigSection {
   leading?: ReactNode;
   manageAccounts?: { hostId?: string | null; harness?: string | null };
   choices: ComposerConfigChoice[];
+  /** Names the current choice on phones when the header names the whole list. */
+  summaryLabel?: string;
+  agents?: ComposerConfigChoice[];
+  actions?: ReactNode;
+}
+
+/** One list on desktop and one drill-in page on phones. */
+export function composerTargetSection({
+  targets,
+  prefix,
+  selectedAgentId,
+  selectedAccountAgentId = selectedAgentId,
+  selectedAccountId,
+  onSelect,
+  state,
+}: {
+  targets: ComposerTarget[];
+  prefix: string;
+  selectedAgentId: string | null;
+  /** Harness row the account belongs to. Differs when a configured agent is selected. */
+  selectedAccountAgentId?: string | null;
+  /** Undefined while the account is unknown. Null is the machine login. */
+  selectedAccountId: string | null | undefined;
+  onSelect: (target: ComposerTarget) => void;
+  state?: (target: ComposerTarget) => { disabled?: boolean; note?: string };
+}): ComposerConfigSection {
+  const choices: ComposerConfigChoice[] = [];
+  const agents: ComposerConfigChoice[] = [];
+  for (const target of targets) {
+    const { agent, accountId, harness, label, detail, group, disabledReason } = target;
+    const active = agent.id === (group === "agents" ? selectedAgentId : selectedAccountAgentId);
+    // Settings lists the harnesses that still need setup.
+    if (target.needsSetup && !active) continue;
+    const current = active && (group === "agents" || selectedAccountId === accountId);
+    const extra = current ? undefined : state?.(target);
+    const note = [detail, disabledReason ?? extra?.note].filter(Boolean).join(" · ") || undefined;
+    const id = accountId ?? "default";
+    (group === "accounts" ? choices : agents).push({
+      key: JSON.stringify([agent.id, accountId ?? null]),
+      icon: <ComposerAgentIcon agent={{ name: agent.name, harness }} />,
+      label,
+      note,
+      title: [...new Set([agent.display_name, label, note])].filter(Boolean).join(" · "),
+      checked: current,
+      disabled: extra?.disabled || !!disabledReason,
+      testId: active ? `${prefix}-account-${id}` : `${prefix}-agent-${agent.id}-${id}`,
+      data: {
+        "data-agent-id": agent.id,
+        "data-account-id": id,
+        "data-harness": harness ?? undefined,
+      },
+      onSelect: () => onSelect(target),
+    });
+  }
+  return {
+    testId: prefix + "-accounts",
+    header: choices.length ? "Accounts" : "Agents",
+    summaryLabel: choices.some(({ checked }) => checked) ? "Account" : "Agent",
+    choices,
+    agents,
+  };
+}
+
+/** Accounts first, then configured agents. */
+export function ComposerTargetList({
+  section,
+  onChoose,
+}: {
+  section: ComposerConfigSection;
+  onChoose?: () => void;
+}) {
+  return (
+    <>
+      <ConfigChoices choices={section.choices} onChoose={onChoose} />
+      {!!section.agents?.length && (
+        <>
+          {!!section.choices.length && <PickerSectionHeader>Agents</PickerSectionHeader>}
+          <ConfigChoices choices={section.agents} onChoose={onChoose} />
+        </>
+      )}
+      {(section.actions || section.manageAccounts) && <DropdownMenuSeparator />}
+      {section.actions}
+      {section.manageAccounts && <ManageAccounts target={section.manageAccounts} />}
+    </>
+  );
 }
 
 function ManageAccounts({ target }: { target: ComposerConfigSection["manageAccounts"] }) {
@@ -92,11 +182,31 @@ function ConfigChoices({
           className={choice.className}
           {...choice.data}
         >
-          {choice.label}
+          {choice.icon || choice.note ? (
+            <span className="flex min-w-0 flex-1 items-center gap-2">
+              {choice.icon}
+              <span className="min-w-0 wrap-anywhere">
+                {choice.label}
+                {choice.note && (
+                  <span className="block text-xs text-muted-foreground">{choice.note}</span>
+                )}
+              </span>
+            </span>
+          ) : (
+            choice.label
+          )}
         </DropdownMenuCheckboxItem>
       ))}
     </>
   );
+}
+
+function wrapChoice(choice: ComposerConfigChoice): ComposerConfigChoice {
+  return {
+    ...choice,
+    title: choice.title ?? (typeof choice.label === "string" ? choice.label : undefined),
+    className: cn("whitespace-normal [overflow-wrap:anywhere]", choice.className),
+  };
 }
 
 export const NestedConfigPageContext = createContext<((open: boolean) => void) | null>(null);
@@ -117,8 +227,14 @@ function AccountConfigSection({
   const summaryRef = useRef<HTMLDivElement>(null);
   const backRef = useRef<HTMLDivElement>(null);
   const returnFocus = useRef(false);
-  const selected = section?.choices.find((choice) => choice.checked);
-  const hasChoices = (section?.choices.length ?? 0) > 1 || !!section?.manageAccounts;
+  const selected =
+    section?.choices.find((choice) => choice.checked) ??
+    section?.agents?.find((choice) => choice.checked);
+  const hasChoices =
+    (section?.choices.length ?? 0) > 1 ||
+    !!section?.agents?.length ||
+    !!section?.actions ||
+    !!section?.manageAccounts;
   const open = hasChoices && accountOpen;
   const pageOpen = mobile && open;
   const trigger = () => summaryRef.current?.querySelector<HTMLElement>('[role="menuitem"]');
@@ -176,26 +292,26 @@ function AccountConfigSection({
   const triggerId = `${section.testId}-trigger`;
   const menuId = `${section.testId}-menu`;
   const summary = (
-    <span className="min-w-0 flex-1 truncate" title={typeof name === "string" ? name : undefined}>
-      {section.header}: {name}
+    <span className="flex min-w-0 flex-1 items-center gap-2">
+      {selected?.icon}
+      <span className="min-w-0 truncate" title={typeof name === "string" ? name : undefined}>
+        {section.summaryLabel ?? section.header}: {name}
+      </span>
     </span>
   );
   const choices = (
-    <>
-      <ConfigChoices
-        choices={section.choices.map((choice) => ({
-          ...choice,
-          title: choice.title ?? (typeof choice.label === "string" ? choice.label : undefined),
-          className: cn("whitespace-normal [overflow-wrap:anywhere]", choice.className),
-        }))}
-        onChoose={
-          hasChoices
-            ? closeAndFocus
-            : () => summaryRef.current?.closest<HTMLElement>('[role="menu"]')?.focus()
-        }
-      />
-      {section.manageAccounts && <ManageAccounts target={section.manageAccounts} />}
-    </>
+    <ComposerTargetList
+      section={{
+        ...section,
+        choices: section.choices.map(wrapChoice),
+        agents: section.agents?.map(wrapChoice),
+      }}
+      onChoose={
+        hasChoices
+          ? closeAndFocus
+          : () => summaryRef.current?.closest<HTMLElement>('[role="menu"]')?.focus()
+      }
+    />
   );
 
   if (pageOpen) {
@@ -372,8 +488,7 @@ function ConfigColumns({
                     <div key={section.testId} data-testid={section.testId}>
                       <PickerSectionHeader>{section.header}</PickerSectionHeader>
                       {section.leading}
-                      <ConfigChoices choices={section.choices} />
-                      {section.manageAccounts && <ManageAccounts target={section.manageAccounts} />}
+                      <ComposerTargetList section={section} />
                     </div>
                   ),
               )}

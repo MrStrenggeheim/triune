@@ -1,9 +1,8 @@
 # Modified for Triune.
 """Harness picker grouping and availability require only a browser.
 
-The new-session landing picker leads with the fully supported harnesses and
-keeps the rest under Other until one is selected, disables a harness the host
-reports missing while its tooltip names the repair, and must offer the catalog
+The new-session landing picker lists every ready harness above the agents,
+leaves out a harness the host reports missing, and must offer the catalog
 rows before the sessions discovery scan resolves. Every input is the
 ``/v1/agents`` catalog, the ``/v1/hosts`` readiness map, ``/v1/info`` and
 ``/v1/harnesses``, so the strict browser contract drives the built SPA directly.
@@ -62,6 +61,7 @@ _CURSOR = _agent(
     _CURSOR_AGENT_ID, "cursor-native-ui", "Cursor", "Cursor's coding agent", "cursor-native"
 )
 _PI = _agent(_PI_AGENT_ID, "pi-native-ui", "Pi", "Pi coding agent", "pi-native")
+_POLLY = _agent("ag_polly_e2e", "polly", "Polly", "Orchestrator", "claude-sdk")
 
 
 def _stub_picker(
@@ -113,30 +113,11 @@ def _open_landing(page: Page, chat: ChatSessionContract) -> None:
 
 def _open_picker(page: Page) -> None:
     page.get_by_test_id("new-chat-landing-agent-select").click()
-    menu = page.get_by_role("menu").first
-    expect(menu).to_be_visible()
-    if menu.get_attribute("data-config-columns") is not None:
-        page.get_by_test_id("new-chat-landing-page-back").click()
+    expect(page.get_by_role("menu").first).to_be_visible()
 
 
 def _agent_row(page: Page, agent_id: str):
-    return page.get_by_test_id(f"new-chat-landing-agent-{agent_id}")
-
-
-def _renders_before(page: Page, first_agent_id: str, second_agent_id: str) -> bool:
-    """Whether *first_agent_id*'s row precedes *second_agent_id*'s in document order."""
-    return page.evaluate(
-        """([firstId, secondId]) => {
-            const sel = (id) => document.querySelector(
-                `[data-testid="new-chat-landing-agent-${id}"]`
-            );
-            const a = sel(firstId);
-            const b = sel(secondId);
-            if (!a || !b) return false;
-            return (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-        }""",
-        [first_agent_id, second_agent_id],
-    )
+    return page.get_by_role("menu").locator(f'[data-agent-id="{agent_id}"]')
 
 
 _ALL_READY = {
@@ -144,163 +125,58 @@ _ALL_READY = {
     "codex-native": True,
     "cursor-native": True,
     "pi-native": True,
+    "claude-sdk": True,
 }
 
 
-def test_recent_harness_remains_in_other_group(
+def test_picker_lists_harnesses_above_agents(
     page: Page, chat_session_contract: ChatSessionContract
 ) -> None:
-    """Recent launches do not change the primary harness order."""
+    """One popup holds every ready harness and agent, and stays open after a pick."""
     _stub_picker(
         page,
         chat_session_contract,
-        agents=[_CLAUDE, _CODEX, _CURSOR, _PI],
-        configured_harnesses=_ALL_READY,
-    )
-    page.add_init_script(
-        "localStorage.setItem('omnigent:recent-harnesses', JSON.stringify(['pi-native']))"
-    )
-    _open_landing(page, chat_session_contract)
-    _open_picker(page)
-
-    # Recent Pi remains in Other, keeping the primary list stable.
-    expect(_agent_row(page, _PI_AGENT_ID)).to_have_count(0)
-    # Cursor is always primary, independently of launch history.
-    expect(_agent_row(page, _CURSOR_AGENT_ID)).to_be_visible()
-
-
-def test_picker_leads_with_primary_harnesses(
-    page: Page, chat_session_contract: ChatSessionContract
-) -> None:
-    """Primary harnesses lead; the selected secondary harness joins them on reopen."""
-    _stub_picker(
-        page,
-        chat_session_contract,
-        agents=[_CLAUDE, _CODEX, _CURSOR, _PI],
+        agents=[_POLLY, _CLAUDE, _CODEX, _CURSOR, _PI],
         configured_harnesses=_ALL_READY,
     )
     _open_landing(page, chat_session_contract)
-
-    # 1. The fully supported harnesses lead the list inline.
     _open_picker(page)
-    expect(_agent_row(page, _CLAUDE_AGENT_ID)).to_be_visible(timeout=30_000)
-    expect(_agent_row(page, _CODEX_AGENT_ID)).to_be_visible(timeout=30_000)
+    menu = page.get_by_role("menu")
+    rows = menu.locator("[data-agent-id]")
+    expect(rows).to_have_count(5)
+    expect(rows.last).to_have_attribute("data-agent-id", _POLLY["id"])
+    for row in rows.all():
+        expect(row.locator("img, svg").first).to_be_visible()
 
-    # Cursor is primary; Pi appears only after opening Other.
-    expect(_agent_row(page, _CURSOR_AGENT_ID)).to_be_visible()
-    expect(_agent_row(page, _PI_AGENT_ID)).to_have_count(0)
-
-    page.get_by_test_id("new-chat-landing-harness-more").click()
-    cursor_row = _agent_row(page, _CURSOR_AGENT_ID)
-    pi_row = _agent_row(page, _PI_AGENT_ID)
-    expect(cursor_row).to_be_visible(timeout=30_000)
-    expect(pi_row).to_be_visible()
-    # Primary rows precede the Other submenu.
-    assert _renders_before(page, _CURSOR_AGENT_ID, _PI_AGENT_ID), (
-        "expected primary Cursor row to precede Pi in Other"
-    )
-
-    # Selecting Pi keeps its config reachable, then promotes it on reopen.
-    pi_row.click()
+    _agent_row(page, _PI_AGENT_ID).click()
+    expect(menu).to_have_count(1)
+    expect(_agent_row(page, _PI_AGENT_ID)).to_have_attribute("aria-checked", "true")
     expect(page.get_by_test_id("new-chat-landing-agent-select")).to_have_attribute(
         "aria-label", re.compile("Pi")
     )
-    page.keyboard.press("Escape")
-    expect(page.get_by_role("menu")).to_have_count(0)
-    _open_picker(page)
-    expect(page.get_by_test_id("new-chat-landing-harness-more")).to_have_count(0)
-    expect(pi_row).to_be_visible()
-    expect(_agent_row(page, _PI_AGENT_ID)).to_have_attribute("data-active", "true")
 
 
-def test_missing_harness_is_disabled_with_repair_tooltip(
+def test_missing_harness_is_left_out(
     page: Page, chat_session_contract: ChatSessionContract
 ) -> None:
-    """A missing harness stays unselectable and explains how to repair it."""
-    chat = chat_session_contract
-    contract = chat.contract
-    # Claude is ready and stays the inline default, so Codex exercises the More
-    # submenu; the host reports Codex missing.
+    """A harness the machine doesn't have is not offered; a signed-out one says why."""
     _stub_picker(
         page,
-        chat,
-        agents=[_CLAUDE, _CODEX],
-        configured_harnesses={"claude-native": True, _CODEX_HARNESS: False},
-    )
-    contract.json(
-        "/v1/info",
-        {
-            "accounts_enabled": False,
-            "single_user": True,
-            "login_url": None,
-            "needs_setup": False,
-            "managed_sandboxes_enabled": False,
-            "sandbox_provider": None,
-            "sharing_mode": "on",
-            "public_sharing_enabled": True,
-            "server_version": "0.0.0-e2e",
-            "smart_routing_enabled": False,
-            "harness_install_enabled": True,
-            "installable_harnesses": ["codex", _CODEX_HARNESS],
+        chat_session_contract,
+        agents=[_CLAUDE, _CODEX, _PI],
+        configured_harnesses={
+            "claude-native": True,
+            _CODEX_HARNESS: "needs-auth",
+            "pi-native": False,
         },
     )
-    # setup_steps is keyed by the native spelling: the shape the setup dialog reads.
-    contract.json(
-        "/v1/harnesses",
-        {
-            "data": [{"id": "codex", "label": "Codex"}],
-            "setup_steps": {
-                _CODEX_HARNESS: [
-                    {
-                        "kind": "install",
-                        "title": "Install Codex",
-                        "detail": "We'll install Codex on the host for you.",
-                        "action": "install",
-                        "command": None,
-                        "status_key": "installed",
-                    },
-                    {
-                        "kind": "auth",
-                        "title": "Set up authentication",
-                        "detail": (
-                            "Sign in with your ChatGPT subscription, an API key, or a gateway."
-                        ),
-                        "action": "auth",
-                        "command": "codex login",
-                        "status_key": "authed",
-                    },
-                ]
-            },
-        },
-    )
-    install_requests: list[str] = []
-
-    def install(route: Route) -> None:
-        install_requests.append(route.request.url)
-        route.fulfill(
-            json={
-                "object": "harness_install",
-                "harness": _CODEX_HARNESS,
-                "configured_harnesses": {_CODEX_HARNESS: True},
-            }
-        )
-
-    contract.route(re.compile(rf"/v1/hosts/[^/]+/harnesses/{_CODEX_HARNESS}/install$"), install)
-
-    _open_landing(page, chat)
-    picker = page.get_by_test_id("new-chat-landing-agent-select")
-    expect(picker).to_have_attribute("aria-label", re.compile(r"^Claude Code,"))
+    _open_landing(page, chat_session_contract)
     _open_picker(page)
-    page.get_by_test_id("new-chat-landing-harness-more").click()
-    codex_option = _agent_row(page, _CODEX_AGENT_ID)
-    expect(codex_option).to_be_visible(timeout=60_000)
-    expect(codex_option).to_have_attribute("aria-disabled", "true")
-    codex_option.get_by_text("Codex", exact=True).hover()
-    expect(
-        page.get_by_test_id(f"new-chat-landing-agent-tooltip-{_CODEX_AGENT_ID}")
-    ).to_contain_text(f"Codex isn't configured on {_HOST_NAME} — run omni setup on that machine.")
-    expect(picker).to_have_attribute("aria-label", re.compile(r"^Claude Code,"))
-    assert install_requests == []
+    expect(_agent_row(page, _CLAUDE_AGENT_ID)).to_have_attribute("aria-checked", "true")
+    expect(_agent_row(page, _PI_AGENT_ID)).to_have_count(0)
+    codex = _agent_row(page, _CODEX_AGENT_ID)
+    expect(codex).to_contain_text("Signed out")
+    expect(codex).to_have_attribute("aria-disabled", "true")
 
 
 def test_harness_picker_not_blocked_by_slow_session_scan(

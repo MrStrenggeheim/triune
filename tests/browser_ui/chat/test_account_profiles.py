@@ -844,7 +844,10 @@ def _assert_picker_layout(
         _check_pointer_rows(page, surface, output_path, record_property)
 
 
-def _launch_account_picker(page: Page, touch: bool, agent_id: str) -> tuple[Locator, Locator]:
+def _launch_account_picker(
+    page: Page, touch: bool, agent_id: str, account_id: str | None = None
+) -> tuple[Locator, Locator]:
+    """Open the launch popup, first moving to *account_id* when another harness is selected."""
     picker = page.get_by_test_id("new-chat-landing-agent-select")
     trigger = page.get_by_test_id("new-chat-landing-accounts-trigger")
     models = page.get_by_test_id("new-chat-landing-agent-models")
@@ -855,11 +858,14 @@ def _launch_account_picker(page: Page, touch: bool, agent_id: str) -> tuple[Loca
         account_buttons.and_(page.locator(':not([data-testid="new-chat-landing-agent-select"])'))
     ).to_have_count(0)
     _activate(picker, touch)
-    _activate(page.get_by_test_id("new-chat-landing-page-back"), touch)
-    _activate(page.get_by_test_id(f"new-chat-landing-agent-config-{agent_id}"), touch)
     if not touch:
         trigger = page.locator('[data-config-column="account"]')
     expect(trigger).to_be_visible()
+    if account_id is not None:
+        if touch:
+            trigger.tap()
+        row = page.locator(f'[data-agent-id="{agent_id}"][data-account-id="{account_id}"]')
+        _activate(row, touch)
     return trigger, models
 
 
@@ -1135,11 +1141,11 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
     if override_name == "Review":
         _assert_picker_layout(page, models, touch, "new", output_path, record_property)
     _dismiss_account_picker(page)
-    trigger, models = _launch_account_picker(page, touch, other_agent_id)
+    trigger, models = _launch_account_picker(page, touch, other_agent_id, "default")
     _assert_account_summary(trigger, models, "Writing")
     _dismiss_account_picker(page)
 
-    trigger, models = _launch_account_picker(page, touch, agent_id)
+    trigger, models = _launch_account_picker(page, touch, agent_id, RESEARCH["id"])
     _assert_account_summary(trigger, models, RESEARCH["name"])
     select_launch_account(trigger, models, MACHINE, None)
     _dismiss_account_picker(page)
@@ -1224,7 +1230,8 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
         assert body["host_id"] == chat.host_id
         if profile_id is None:
             assert body["codex_service_tier"] == "priority"
-            assert "harness_account_id" not in body
+            # Null keeps a saved default from replacing the chosen machine login.
+            assert body["harness_account_id"] is None
         else:
             assert "codex_service_tier" not in body
             assert body["harness_account_id"] == profile_id

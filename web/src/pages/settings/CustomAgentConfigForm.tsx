@@ -5,6 +5,7 @@ import { toast } from "@/lib/notifications";
 import { TrashIcon } from "lucide-react";
 import { useNavigate } from "@/lib/routing";
 import { BackButton } from "./HarnessCatalog";
+import { AgentExecutionDefaults } from "./AgentExecutionDefaults";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -142,7 +143,8 @@ export function CustomAgentConfigForm({
         componentId="settings.custom_agents.back"
       />
       <div className="mb-6 flex items-start justify-between gap-4">
-        <h1 className="min-w-0 break-words text-2xl font-semibold">{name}</h1>
+        <h1 className="min-w-0 flex-1 break-words text-2xl font-semibold">{name}</h1>
+        {revision && <AgentExecutionDefaults agent={revision.config} />}
         <Button
           variant="ghost"
           size="icon"

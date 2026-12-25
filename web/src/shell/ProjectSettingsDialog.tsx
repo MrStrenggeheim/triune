@@ -42,6 +42,11 @@ import {
   nativeCodingAgentForAvailableAgent,
 } from "@/lib/nativeCodingAgents";
 import type { ProjectConfig } from "@/lib/projectsApi";
+import {
+  ComposerTargetList,
+  composerTargetSection,
+} from "@/components/composer/ComposerConfigSections";
+import { composerTargets } from "@/hooks/useComposerTargets";
 import { shouldGuardDialogDismiss } from "@/lib/dialogDismissGuard";
 import { AgentHarnessPicker } from "./NewChatDialog";
 import { WorkspacePickerDialog } from "./WorkspacePickerDialog";
@@ -342,6 +347,25 @@ export function ProjectSettingsDialog({
   // The host the agent picker's readiness badges check against (its config
   // hints show whether a harness is set up there). Null when no concrete host.
   const warningHost = onlineHosts.find((h) => h.host_id === browsableHostId) ?? null;
+  // A project stores an agent, not an account, so each harness is one row here.
+  const agentSection = composerTargetSection({
+    targets: composerTargets({
+      agents: agentList,
+      host: warningHost ?? undefined,
+      profiles: false,
+    }),
+    prefix: "project-settings",
+    selectedAgentId: agentId,
+    selectedAccountId: null,
+    onSelect: ({ agent }) => {
+      // A model default belongs to the picked harness's vocab, so it doesn't carry over.
+      if (agent.id !== agentId) {
+        setModel(NONE);
+        setEffort(NONE);
+      }
+      setAgentId(agent.id);
+    },
+  });
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -508,23 +532,7 @@ export function ProjectSettingsDialog({
                 agentLabel={agentLabel}
                 hasAgents={agentList.length > 0}
                 host={warningHost}
-                onSelectAgent={(a) => {
-                  // A model default belongs to the picked harness's vocab —
-                  // don't carry an alias onto a different agent.
-                  if (a.id !== agentId) {
-                    setModel(NONE);
-                    setEffort(NONE);
-                  }
-                  setAgentId(a.id);
-                }}
-                pendingAgent={null}
-                pendingAgentId="__unused_pending_agent__"
-                onSelectPending={() => {}}
-                // No interactive create flow here, so hide the "Create custom
-                // agent" action and leave the handler inert.
-                onCreateCustomAgent={() => {}}
-                allowCreateCustomAgent={false}
-                sandboxSelected={hostId === SANDBOX_HOST_CHOICE}
+                columns={false}
                 // Modal so the menu establishes its own scroll context and can
                 // scroll inside the Dialog's scroll-lock (a non-modal dropdown
                 // portals outside that lock and can't scroll). The dismiss
@@ -541,7 +549,9 @@ export function ProjectSettingsDialog({
                 // the host / effort dropdowns instead of floating mid-row.
                 triggerClassName="h-8 w-full justify-between rounded-md border border-input bg-transparent px-3 text-foreground hover:bg-transparent hover:text-foreground"
                 triggerLabelClassName="max-w-none text-ui"
-              />
+              >
+                {(close) => <ComposerTargetList section={agentSection} onChoose={close} />}
+              </AgentHarnessPicker>
               {agentId && (
                 <Button
                   type="button"

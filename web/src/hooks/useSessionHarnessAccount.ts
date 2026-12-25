@@ -10,7 +10,8 @@ import { useServerInfo } from "@/lib/CapabilitiesContext";
 import { isSingleUserMode } from "@/lib/capabilities";
 import { LEVEL_OWNER } from "@/lib/permissionsApi";
 import { useConversationChatStore } from "@/workbench/ScopedChatStore";
-import { sessionMetadataAuthority } from "@/lib/sessionsApi";
+import { apiErrorFromResponse, sessionMetadataAuthority } from "@/lib/sessionsApi";
+import { authenticatedFetch } from "@/lib/identity";
 import type { Session } from "@/lib/types";
 import {
   fetchSessionHarnessAccount,
@@ -177,6 +178,79 @@ export function useSessionHarnessAccount({
       if (failure) await queryClient.invalidateQueries({ queryKey: accountKey, exact: true });
     },
   });
+  // Serialize with the Usage shortcut and speed controls, even across a harness change.
+  const switchAgent = useMutation({
+    mutationKey,
+    mutationFn: async ({
+      agentId,
+      accountId,
+      allowBroader,
+    }: {
+      agentId: string;
+      accountId: string | null;
+      allowBroader: boolean;
+    }) => {
+      if (
+        !conversationId ||
+        sessionMetadataAuthority() !== authority ||
+        useChatStore.getState().conversationId !== conversationId
+      )
+        throw new Error("Chat changed.");
+      const response = await authenticatedFetch(
+        `/v1/sessions/${encodeURIComponent(conversationId)}/switch-agent`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            agent_id: agentId,
+            harness_account_id: accountId,
+            ...(allowBroader ? { confirm_broader_permissions: true } : {}),
+          }),
+        },
+      );
+      if (!response.ok) throw await apiErrorFromResponse(response);
+      const result = await response.json();
+      if (
+        result.status !== "ready" ||
+        result.session_id !== conversationId ||
+        result.agent_id !== agentId
+      )
+        throw new Error("Unconfirmed agent switch.");
+      if (sessionMetadataAuthority() !== authority) return;
+      const sessionKey = ["session", conversationId];
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: accountKey, exact: true }),
+        queryClient.cancelQueries({ queryKey: sessionKey, exact: true }),
+      ]);
+      if (sessionMetadataAuthority() !== authority) return;
+      queryClient.setQueryData<Session>(
+        sessionKey,
+        (session) => session && { ...session, codexModelOptions: [], codexServiceTier: null },
+      );
+      const [confirmed] = await Promise.all([
+        // The harness has changed. A failed read must not report a failed switch.
+        fetchSessionHarnessAccount(conversationId).catch(() => null),
+        useChatStore.getState().refreshSessionState(conversationId),
+        queryClient.invalidateQueries({ queryKey: ["session-agent", conversationId] }),
+        queryClient.invalidateQueries({ queryKey: ["conversations"] }),
+      ]);
+      if (sessionMetadataAuthority() !== authority) return;
+      if (!confirmed) {
+        await queryClient.invalidateQueries({ queryKey: accountKey, exact: true });
+        return;
+      }
+      rememberAccount(confirmed, true);
+      queryClient.setQueryData(accountKey, confirmed.id);
+    },
+    onError: async () => {
+      if (conversationId && sessionMetadataAuthority() === authority) {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: accountKey, exact: true }),
+          queryClient.invalidateQueries({ queryKey: ["session", conversationId], exact: true }),
+        ]);
+      }
+    },
+  });
   const { identities } = useHarnessIdentities(accountEnabled);
   const { namedAccounts, machineName } = labeledHarnessAccounts(
     accounts.data ?? [],
@@ -186,19 +260,28 @@ export function useSessionHarnessAccount({
   );
   const confirmedAccount = accountTarget ? account.data : undefined;
   const showAccount = accountEnabled;
-  const canSwitchAccount =
+  const canSwitchAgent =
     accountEnabled &&
     idle &&
     host?.status === "online" &&
     !account.isFetching &&
     !account.isError &&
+    confirmedAccount !== undefined &&
+    !pending;
+  const canSwitchAccount =
+    canSwitchAgent &&
     !accounts.isPending &&
     !accounts.isError &&
-    confirmedAccount !== undefined &&
-    (namedAccounts.length > 0 || confirmedAccount !== null) &&
-    !pending;
+    (namedAccounts.length > 0 || confirmedAccount !== null);
 
   return {
+    host,
+    canManageAccount,
+    canSwitchAgent,
+    switchAgent: (agentId: string, accountId: string | null, allowBroader = false) => {
+      if (queryClient.isMutating(mutationFilter) > 0) throw new Error("Switch in progress.");
+      return switchAgent.mutateAsync({ agentId, accountId, allowBroader });
+    },
     namedAccounts,
     machineName,
     confirmedAccount,

@@ -3,7 +3,7 @@ import { testAgent } from "@/test/agentFixtures";
 import type * as ReactRouterDomModule from "react-router-dom";
 import type * as WorkspacePickerModule from "./WorkspacePicker";
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
@@ -131,6 +131,7 @@ function renderDialog(
     sourceHostId?: string | null;
     sourceGitBranch?: string | null;
     upToItemId?: string | null;
+    targetAgentId?: string;
     workspaceRecovery?: boolean;
     // Server capabilities the dialog reads. Omitted leaves the context on
     // "loading", which fails the sandbox gate closed — the world every
@@ -148,6 +149,7 @@ function renderDialog(
       sourceHostId={props.sourceHostId}
       sourceGitBranch={props.sourceGitBranch}
       upToItemId={props.upToItemId}
+      targetAgentId={props.targetAgentId}
       workspaceRecovery={props.workspaceRecovery}
       open
       onOpenChange={vi.fn()}
@@ -631,6 +633,16 @@ describe("ForkSessionDialog", () => {
     );
   });
 
+  it("opens with the requested target agent and forks to it", async () => {
+    forkSessionMock.mockResolvedValue({
+      id: "conv_fork",
+    } as unknown as Awaited<ReturnType<typeof forkSession>>);
+    renderDialog({ targetAgentId: "ag_claude_native" });
+    fireEvent.click(screen.getByTestId("fork-session-submit"));
+    await waitFor(() => expect(forkSessionMock).toHaveBeenCalledTimes(1));
+    expect(forkSessionMock.mock.calls[0]![1]).toMatchObject({ agentId: "ag_claude_native" });
+  });
+
   it("passes the chosen agent_id when switching agent", async () => {
     forkSessionMock.mockResolvedValue({
       id: "conv_fork",
@@ -683,6 +695,49 @@ describe("ForkSessionDialog", () => {
       upToItemId: undefined,
       config: { terminalLaunchArgs: ["--permission-mode", "plan"] },
       sandbox: undefined,
+    });
+  });
+
+  it("shows the mode that a Claude chat keeps in Codex and asks before a broader one", async () => {
+    const refusal = Object.assign(new Error("Confirm it."), {
+      code: "permission_confirmation_required",
+    });
+    forkSessionMock.mockRejectedValueOnce(refusal).mockResolvedValue({
+      id: "conv_fork",
+    } as unknown as Awaited<ReturnType<typeof forkSession>>);
+    const claudeChat = (mode: string) =>
+      useSessionMock.mockReturnValue({
+        session: {
+          harness: "claude-native",
+          labels: {
+            "omnigent.wrapper": "claude-code-native-ui",
+            "omnigent.claude_native.permission_mode": mode,
+          },
+        },
+      } as unknown as ReturnType<typeof useSession>);
+
+    claudeChat("plan");
+    renderDialog({ targetAgentId: "ag_codex_native" });
+    expect(screen.getByTestId("fork-session-config-approval")).toHaveTextContent("Read Only");
+    cleanup();
+
+    claudeChat("default");
+    renderDialog({ targetAgentId: "ag_codex_native" });
+    expect(screen.getByTestId("fork-session-config-approval")).toHaveTextContent(
+      "Ask for approval",
+    );
+    fireEvent.click(screen.getByTestId("fork-session-submit"));
+    const dialog = await screen.findByRole("dialog", { name: "Allow broader permissions?" });
+    expect(dialog).toHaveTextContent("Claude asks before every edit and command");
+    expect(screen.queryByTestId("fork-session-error")).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Allow and continue" }));
+
+    await waitFor(() => expect(forkSessionMock).toHaveBeenCalledTimes(2));
+    expect(forkSessionMock.mock.calls[0]![1]).not.toHaveProperty("confirmBroaderPermissions");
+    expect(forkSessionMock.mock.calls[1]![1]).toMatchObject({
+      agentId: "ag_codex_native",
+      config: {},
+      confirmBroaderPermissions: true,
     });
   });
 

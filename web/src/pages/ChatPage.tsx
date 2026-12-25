@@ -42,6 +42,7 @@ import {
   HarnessPickerConfigPage,
 } from "@/components/composer/HarnessPicker";
 import {
+  type ComponentProps,
   type ForwardedRef,
   type ChangeEvent,
   type FormEvent,
@@ -164,6 +165,12 @@ import { shouldHideSubchatHistory } from "@/lib/inheritedHistory";
 import { useNativeChildCapabilities } from "@/hooks/useNativeChildCapabilities";
 import { nativeChildReadOnlyReason, type NativeChildCapabilities } from "@/lib/nativeChildControls";
 import { skillInvocationPrefix } from "@/lib/harnessSetup";
+import {
+  BROADER_CODEX_SETTINGS,
+  broaderCodexReason,
+  readChatChoices,
+  restoreChatChoices,
+} from "@/lib/harnessSwitch";
 import { DEVIN_NATIVE_PERMISSION_MODES } from "@/lib/nativeHarnessModes";
 import { readSubmitWithModEnter } from "@/lib/composerSendShortcutPreferences";
 import {
@@ -297,6 +304,7 @@ import { useSandboxLaunchModelOptions } from "@/hooks/useSandboxModelOptions";
 import { nativeModelLabel } from "@/components/HarnessConfigControls";
 import {
   ComposerConfigSections,
+  composerTargetSection,
   type ComposerConfigSection,
 } from "@/components/composer/ComposerConfigSections";
 import { useComposerConfigCycleHotkeys } from "@/hooks/useComposerConfigCycleHotkeys";
@@ -316,11 +324,23 @@ import {
 } from "@/lib/composerModelLabel";
 import { useServerInfo } from "@/lib/CapabilitiesContext";
 import { SessionAccountFeedback } from "@/components/ConversationHeaderStatus";
+import { ExecutionPermissionDialog } from "@/components/ExecutionPermissionDialog";
+import { isPermissionConfirmationRequired } from "@/hooks/useExecutionDefaults";
 import { useSessionHarnessAccount } from "@/hooks/useSessionHarnessAccount";
+import { useAvailableAgents } from "@/hooks/useAvailableAgents";
+import {
+  isHarnessTarget,
+  useComposerTargets,
+  type ComposerTarget,
+} from "@/hooks/useComposerTargets";
+import { forkTargetCarriesHistory } from "@/lib/forkHarness";
+import { supportsHarnessAccounts } from "@/hooks/useHarnessAccounts";
+import { selectableSessionAgents } from "@/lib/agentGrouping";
+import { useForkDialog } from "@/shell/ForkDialogContext";
 import type { ServerInfo } from "@/lib/capabilities";
 import { MainTerminalView } from "@/shell/MainTerminalView";
 import { UNTITLED_CONVERSATION_LABEL } from "@/shell/sidebarNav";
-import { ComposerAgentIcon } from "@/shell/NewChatDialog";
+import { ComposerAgentIcon } from "@/components/ComposerAgentIcon";
 import { ResumeWithDirectoryDialog } from "@/shell/ResumeWithDirectoryDialog";
 import { useSessionReconnect } from "@/hooks/useSessionReconnect";
 import { ReconnectSessionDialog } from "@/shell/ReconnectSessionDialog";
@@ -5228,6 +5248,10 @@ function configChangeError(setting: string, error: unknown): string {
     return `${action} Ask the session owner to change it.`;
   if (error instanceof ApiError && error.code === "runner_unavailable")
     return `${action} Check that the session host is connected.`;
+  if (setting === "harness")
+    return error instanceof ApiError && error.status === 409
+      ? `${action} ${error.message}`
+      : `${action} Check the account and wait for the chat to be idle.`;
   if (setting === "speed" || setting === "Smart Routing")
     return `${action} Check the current model and account settings.`;
   if (setting === "reasoning effort")
@@ -5535,6 +5559,108 @@ function hasSessionConfig({
   return showModels || showEffort;
 }
 
+/** Accounts and agents for an open chat. Rows that cannot switch in place offer a fork. */
+function SessionTargetSections({
+  session,
+  sessionAccount: account,
+  routingOn,
+  disabled,
+  select,
+  ...config
+}: Omit<ComponentProps<typeof ComposerConfigSections>, "account"> & {
+  session: Session;
+  sessionAccount: ReturnType<typeof useSessionHarnessAccount>;
+  routingOn: boolean;
+  disabled: boolean;
+  select: (target: ComposerTarget) => void;
+}) {
+  const fork = useForkDialog();
+  const catalog = useAvailableAgents({ pinnedAgentIds: [session.agentId] });
+  const agents = selectableSessionAgents(catalog.data ?? []);
+  // A session-scoped agent may no longer be discoverable in the first page of Mine.
+  if (!agents.some((agent) => agent.id === session.agentId)) {
+    const name = session.agentName ?? "Current agent";
+    agents.unshift({
+      id: session.agentId,
+      name,
+      display_name: name,
+      harness: session.harness ?? null,
+      description: null,
+      skills: [],
+    });
+  }
+  const { targets } = useComposerTargets({
+    agents,
+    host: account.host,
+    profiles: account.showAccount,
+    identitiesEnabled: account.showAccount,
+  });
+  const source = agents.find((agent) => agent.id === session.agentId)!;
+  const native = nativeCodingAgentForHarness(session.harness);
+  // The server converts history in place only between the built-in Claude and Codex harnesses.
+  const builtin =
+    account.showAccount &&
+    isHarnessTarget(source) &&
+    source.name === native?.agentName &&
+    session.labels?.["omnigent.wrapper"] === native.wrapperLabel;
+  const action = ({ agent, harness, group }: ComposerTarget) => {
+    if (group === "agents") return "fork";
+    if (account.showAccount && harness === session.harness) return "account";
+    return builtin &&
+      supportsHarnessAccounts(harness) &&
+      agent.name === nativeCodingAgentForHarness(harness)?.agentName
+      ? "agent"
+      : "fork";
+  };
+  const section = composerTargetSection({
+    prefix: "chat",
+    targets,
+    selectedAgentId: session.agentId,
+    selectedAccountAgentId: account.showAccount
+      ? targets.find(({ group, harness }) => group === "accounts" && harness === session.harness)
+          ?.agent.id
+      : session.agentId,
+    selectedAccountId: account.showAccount ? account.confirmedAccount : null,
+    state: (target) => {
+      const kind = action(target);
+      if (kind === "account") return { disabled: disabled || !account.canSwitchAccount };
+      if (kind === "agent")
+        return {
+          disabled: disabled || routingOn || !account.canSwitchAgent,
+          note: routingOn ? "Turn off Smart Routing to switch" : undefined,
+        };
+      const available =
+        fork?.canFork && !fork.disabledReason && forkTargetCarriesHistory(target.harness);
+      return {
+        disabled: disabled || !available,
+        note: available ? "Fork…" : (fork?.disabledReason ?? "Can’t continue this chat"),
+      };
+    },
+    onSelect: (target) => {
+      if (action(target) === "fork")
+        fork?.openForkDialog({ sourceSessionId: session.id, targetAgentId: target.agent.id });
+      else select(target);
+    },
+  });
+  if (account.showAccount) {
+    section.leading = <SessionAccountFeedback account={account} />;
+    section.manageAccounts = { hostId: session.hostId, harness: session.harness };
+  }
+  if (
+    account.confirmedAccount != null &&
+    !account.namedAccounts.some(({ id }) => id === account.confirmedAccount)
+  ) {
+    section.choices.unshift({
+      key: "missing",
+      checked: true,
+      disabled: true,
+      label: account.inventoryPending ? "Loading account…" : "Unavailable account",
+      testId: `chat-account-${account.confirmedAccount}`,
+    });
+  }
+  return <ComposerConfigSections {...config} account={section} />;
+}
+
 function SessionHarnessPicker({
   approval,
   busy,
@@ -5601,6 +5727,7 @@ function SessionHarnessPicker({
     requested: visible && menuOpen && (!isMobile || configOpen) && !disabled,
   });
   const [startingSession, setStartingSession] = useState(false);
+  const [consent, setConsent] = useState<{ target: ComposerTarget; reason: string } | null>(null);
   const [cycleDraft, setCycleDraft] = useState<{
     sessionId: string | null;
     model?: { key: string; id: string | null };
@@ -5660,10 +5787,15 @@ function SessionHarnessPicker({
     modelLabel: modelSummary,
     costRoutingEligible,
   });
-  const configurable = hasSessionConfig({
-    showModels,
-    showEffort,
-  });
+  const targetSession =
+    account.canManageAccount &&
+    accountSession?.id === conversationId &&
+    accountSession?.hostId &&
+    !accountSession.parentSessionId &&
+    !accountSession.archived
+      ? accountSession
+      : null;
+  const configurable = !!targetSession || hasSessionConfig({ showModels, showEffort });
   const effortLabel =
     (showEffort || showModels) && !routingOn ? formatStatusEffortLabel(selectedEffort) : null;
   const label = routingOn
@@ -5690,6 +5822,7 @@ function SessionHarnessPicker({
     setMenuOpen(false);
     setConfigOpen(false);
     setModelSearch("");
+    setConsent(null);
   }, [conversationId, cancelCycle]);
   const apply = async (change: () => Promise<unknown>, wakesSession = false, setting = "speed") => {
     if (disabled || busyRef.current || pendingModelChange !== null) return;
@@ -5706,6 +5839,29 @@ function SessionHarnessPicker({
       setBusy(false);
       setStartingSession(false);
     }
+  };
+  const switchHarness = async (target: ComposerTarget, allowBroader = false) => {
+    if (!targetSession) return;
+    const { id } = targetSession;
+    const { harness } = target;
+    const previous = readChatChoices(targetSession, useChatStore.getState());
+    try {
+      await account.switchAgent(target.agent.id, target.accountId ?? null, allowBroader);
+    } catch (error) {
+      if (allowBroader || !isPermissionConfirmationRequired(error)) throw error;
+      if (useChatStore.getState().conversationId !== id) return;
+      setMenuOpen(false);
+      setConfigOpen(false);
+      setConsent({ target, reason: broaderCodexReason(previous.permission) });
+      return;
+    }
+    const lost = await restoreChatChoices(id, harness, previous, useChatStore.getState);
+    if (!lost.length || useChatStore.getState().conversationId !== id) return;
+    const name = nativeCodingAgentForHarness(harness)?.displayName ?? target.label;
+    toast.info(`Switched to ${name}`, {
+      description: `Not carried over: ${lost.join(", ")}. ${name} uses its own defaults for these.`,
+      duration: 12_000,
+    });
   };
   const changeModel = async (modelId: string | null, nextEffort?: string) => {
     const store = useChatStore.getState();
@@ -5985,47 +6141,6 @@ function SessionHarnessPicker({
     !account.namedAccounts.some(({ id }) => id === account.confirmedAccount)
       ? account.confirmedAccount
       : null;
-  const accountSection: ComposerConfigSection | undefined = account.showAccount
-    ? {
-        testId: "chat-accounts",
-        header: "Account",
-        manageAccounts: {
-          hostId: accountSession?.hostId,
-          harness: accountSession?.harness ?? accountSession?.labels?.["omnigent.wrapper"],
-        },
-        leading: <SessionAccountFeedback account={account} />,
-        choices:
-          account.confirmedAccount === undefined
-            ? []
-            : [
-                ...accountProfiles.map(({ id, name, signed_in }) => ({
-                  key: id ?? "default",
-                  label: signed_in === false ? name + " (signed out)" : name,
-                  checked: id === account.confirmedAccount,
-                  disabled:
-                    signed_in === false ||
-                    busy ||
-                    pendingModelChange !== null ||
-                    !account.canSwitchAccount,
-                  onSelect: () => account.select(id),
-                  testId: `chat-account-${id ?? "default"}`,
-                })),
-                ...(unavailableAccount
-                  ? [
-                      {
-                        key: unavailableAccount,
-                        label: account.inventoryPending
-                          ? "Loading account…"
-                          : "Unavailable account",
-                        checked: true,
-                        disabled: true,
-                        testId: `chat-account-${unavailableAccount}`,
-                      },
-                    ]
-                  : []),
-              ],
-      }
-    : undefined;
   const routingControl = costRoutingEligible && showModels && (
     <DropdownMenuItem
       disabled={busy || pendingModelChange !== null}
@@ -6062,6 +6177,37 @@ function SessionHarnessPicker({
     disabled: disabled || busy || pendingModelChange !== null,
     apply,
   });
+  const config: ComponentProps<typeof ComposerConfigSections> = {
+    columns: true,
+    testId: isMobile ? undefined : "composer-agent-config-menu",
+    speed: speedChoice,
+    approval,
+    models: modelSection &&
+      filteredModels && {
+        ...modelSection,
+        leading: (
+          <>
+            <Input
+              aria-label="Search models"
+              placeholder="Search models…"
+              value={modelSearch}
+              onChange={(event) => setModelSearch(event.target.value)}
+              data-testid="composer-agent-model-search"
+            />
+            {routingControl}
+            {modelSection.leading}
+            {!modelSection.leading && !filteredModels.length && (
+              <div role="status" className="px-2 py-1 text-xs text-muted-foreground">
+                No matching models
+              </div>
+            )}
+          </>
+        ),
+        choices: filteredModels,
+      },
+    efforts: effortSection,
+    extra: fusionSections,
+  };
   const configContent = (
     <>
       {startingSession && (
@@ -6074,43 +6220,26 @@ function SessionHarnessPicker({
           </OperationStatus>
         </div>
       )}
-      <ComposerConfigSections
-        columns
-        testId={isMobile ? undefined : "composer-agent-config-menu"}
-        speed={speedChoice}
-        approval={approval}
-        account={accountSection}
-        models={
-          modelSection &&
-          filteredModels && {
-            ...modelSection,
-            leading: (
-              <>
-                <Input
-                  aria-label="Search models"
-                  placeholder="Search models…"
-                  value={modelSearch}
-                  onChange={(event) => setModelSearch(event.target.value)}
-                  data-testid="composer-agent-model-search"
-                />
-                {routingControl}
-                {modelSection.leading}
-                {!modelSection.leading && !filteredModels.length && (
-                  <div role="status" className="px-2 py-1 text-xs text-muted-foreground">
-                    No matching models
-                  </div>
-                )}
-              </>
-            ),
-            choices: filteredModels,
-          }
-        }
-        efforts={effortSection}
-        extra={fusionSections}
-      />
+      {targetSession && menuOpen ? (
+        <SessionTargetSections
+          {...config}
+          session={targetSession}
+          sessionAccount={account}
+          routingOn={routingOn}
+          disabled={busy || pendingModelChange !== null}
+          select={(target) => {
+            cancelCycle();
+            setModelSearch("");
+            if (target.harness === targetSession.harness) account.select(target.accountId ?? null);
+            else void apply(() => switchHarness(target), false, "harness");
+          }}
+        />
+      ) : (
+        <ComposerConfigSections {...config} />
+      )}
     </>
   );
-  return (
+  const picker = (
     <HarnessPicker
       columns={!isMobile || configOpen}
       cyclePreview={
@@ -6145,8 +6274,9 @@ function SessionHarnessPicker({
         "data-testid": "composer-config-gear",
         loading: modelLabelLoading && !routingOn,
         pending:
-          (sessionModelSeeded || pendingModelChange !== null) &&
-          (modelPickerKind === "claude" || modelPickerKind === "codex"),
+          account.pending ||
+          ((sessionModelSeeded || pendingModelChange !== null) &&
+            (modelPickerKind === "claude" || modelPickerKind === "codex")),
       }}
       tooltip={<ComposerConfigTooltipRows rows={summary} />}
       tooltipTestId="composer-config-gear-tooltip"
@@ -6181,6 +6311,24 @@ function SessionHarnessPicker({
         </HarnessPickerConfigRow>
       )}
     </HarnessPicker>
+  );
+  return (
+    <>
+      {picker}
+      {consent && (
+        <ExecutionPermissionDialog
+          target="This chat"
+          settings={BROADER_CODEX_SETTINGS}
+          reason={consent.reason}
+          action="Allow and switch"
+          onCancel={() => setConsent(null)}
+          onConfirm={() => {
+            setConsent(null);
+            void apply(() => switchHarness(consent.target, true), false, "harness");
+          }}
+        />
+      )}
+    </>
   );
 }
 
