@@ -76,7 +76,7 @@ implements them separately, so a fix for one harness does not reach the others.
   them, including delayed spawns; an unresolved spawn does not keep an idle
   runner re-reading unchanged conversations.
 - `subagent-runs`: a native child's state follows its newest run, which lasts from the prompt that starts or resumes it to its end.
-  Quiet work, a long command and a background command the child waits for stay **Running**.
+  Quiet work, a compaction, a long command and a background command the child waits for stay **Running**.
   An end shows **Completed**, **Failed** or **Stopped** with the known reason, and a resume replaces it.
   [Run evidence by harness](#run-evidence-by-harness) lists what each harness can prove.
 - `disconnect`: startup waits and active operations settle when their native

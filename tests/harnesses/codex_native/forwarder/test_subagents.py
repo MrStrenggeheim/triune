@@ -520,6 +520,8 @@ class CodexChildForwarderTest(unittest.IsolatedAsyncioTestCase):
         def receive(request):
             # Only the external HTTP sink is substituted; the forwarder,
             # routing, coalescers, serialization, and bridge are real.
+            if request.method == "GET":
+                return httpx.Response(200, json={"data": []}, request=request)
             body = json.loads(request.content)
             self.posts.append((request.url.path, body))
             self.changed.set()
@@ -962,6 +964,18 @@ class CodexChildForwarderTest(unittest.IsolatedAsyncioTestCase):
         await self.state.close_child_streams()
         self.assertEqual(len(self.posts), before)
         self.assertEqual((self.bridge_dir / "state.json").read_bytes(), self.parent_bridge)
+
+    async def test_compacting_child_keeps_its_open_turn(self):
+        await self.event("turn/started", turn={"id": "turn-a"})
+        for method in ("item/started", "item/completed"):
+            await self.event(method, item={"id": "summary", "type": "contextCompaction"})
+            assert self.state.open_child_turns() == {"session-a": "turn-a"}
+        assert [
+            body["data"]["compaction_id"] for _, body in self.posts if body["type"] == "compaction"
+        ] == ["summary"]
+        assert {path for path, _ in self.posts} == {"/v1/sessions/session-a/events"}
+        await self.event("turn/completed", turn={"id": "turn-a", "status": "completed"})
+        assert self.state.open_child_turns() == {}
 
     async def test_unknown_threads_are_ignored_and_shutdown_drains_known_children(self):
         await self.event(

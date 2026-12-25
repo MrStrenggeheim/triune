@@ -244,6 +244,26 @@ async def test_resumed_agent_is_a_new_run(chat: _Chat) -> None:
     assert chat.run(0)["id"] != chat.run(1)["id"] == chat.run(2)["id"]
 
 
+async def test_compacting_agent_stays_working(chat: _Chat) -> None:
+    """A compaction is silent for minutes, and its summary can predate the current run."""
+    chat.claude()
+    log = chat.agent()
+    _append(log, _prompt(), _call(), _result(), _answer(), s_ago=900)
+    _append(chat.transcript, _notice("completed"), s_ago=900)
+    await chat.tick(2)
+    _append(log, _resume(), _call(), _result(), s_ago=600)
+    await chat.tick(2)
+    resumed = chat.run()["id"]
+    chat.capability.open_runs_sent_at.clear()
+
+    _append(log, {"type": "system", "subtype": "compact_boundary"}, s_ago=300)
+    _append(log, _prompt("The conversation so far", isCompactSummary=True), s_ago=1200)
+    await chat.tick(2)
+
+    assert chat.reported() == ["completed", "running", "running"]
+    assert chat.run()["id"] == resumed
+
+
 async def test_agent_stopped_by_the_usage_limit_and_resumed(chat: _Chat) -> None:
     chat.claude()
     log = chat.agent()
