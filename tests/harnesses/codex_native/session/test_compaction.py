@@ -1,3 +1,4 @@
+# Modified for Triune; inherited notices remain applicable.
 """Compaction tests for Codex session."""
 
 from __future__ import annotations
@@ -24,43 +25,92 @@ from tests.harnesses.codex_native.session._support import (
 )
 
 
-def test_forwarder_mirrors_codex_context_compaction(tmp_path: Path) -> None:
-    """
-    Codex context-compaction surfaces as external_compaction_status (#1255).
+def _compaction_event(method: str, item_id: str | None = None) -> dict[str, Any]:
+    params: dict[str, Any] = {"threadId": "thread_123", "turnId": "turn_123"}
+    if item_id is not None:
+        params["item"] = {"type": "contextCompaction", "id": item_id}
+    return {"method": method, "params": params}
 
-    A ``contextCompaction`` item/started shows the spinner (in_progress) and
-    the ``thread/compacted`` notification clears it (completed). Both signals
-    were previously dropped, so the web UI never indicated Codex compacted —
-    increasingly relevant with GPT-5.1-Codex-Max auto-compaction.
-    """
+
+_COMPACTION_STARTED = _compaction_event("item/started", "item_c")
+_COMPACTION_COMPLETED = _compaction_event("item/completed", "item_c")
+_THREAD_COMPACTED = _compaction_event("thread/compacted")
+_TURN_INTERRUPTED = {
+    "method": "turn/completed",
+    "params": {"threadId": "thread_123", "turn": {"id": "turn_123", "status": "interrupted"}},
+}
+
+
+@pytest.mark.parametrize(
+    ("events", "rejected_reports", "stored", "live_line"),
+    [
+        pytest.param(
+            [_COMPACTION_STARTED, _COMPACTION_COMPLETED, _THREAD_COMPACTED],
+            0,
+            ["item_c"],
+            ["in_progress"],
+            id="announced-twice",
+        ),
+        pytest.param(
+            [_COMPACTION_STARTED, _THREAD_COMPACTED], 0, [None], ["in_progress"], id="thread-only"
+        ),
+        pytest.param(
+            [
+                _COMPACTION_STARTED,
+                _COMPACTION_COMPLETED,
+                _compaction_event("item/started", "item_d"),
+                _compaction_event("item/completed", "item_d"),
+                _THREAD_COMPACTED,
+            ],
+            0,
+            ["item_c", "item_d"],
+            ["in_progress", "in_progress"],
+            id="two-in-one-turn",
+        ),
+        pytest.param(
+            [_COMPACTION_STARTED, _COMPACTION_COMPLETED, _THREAD_COMPACTED],
+            1,
+            [None],
+            ["in_progress"],
+            id="first-report-rejected",
+        ),
+        pytest.param(
+            [_COMPACTION_STARTED, _TURN_INTERRUPTED],
+            0,
+            [],
+            ["in_progress", "failed"],
+            id="interrupted",
+        ),
+    ],
+)
+def test_forwarder_reports_each_finished_compaction_once(
+    tmp_path: Path,
+    events: list[dict[str, Any]],
+    rejected_reports: int,
+    stored: list[str | None],
+    live_line: list[str],
+) -> None:
+    """Codex may announce one compaction twice, and an interrupted one never finishes."""
     _write_forwarder_bridge(tmp_path, active_turn_id="turn_123")
     forwarder_state = codex_native_forwarder._CodexForwarderState()
     posted: list[dict[str, Any]] = []
+    rejections = iter([500] * rejected_reports)
 
     def handler(request: httpx.Request) -> httpx.Response:
-        """Record /events bodies; 202 for events, 200 otherwise."""
-        if request.url.path.endswith("/events"):
-            posted.append(json.loads(request.content))
-            return httpx.Response(202, json={"queued": False})
-        return httpx.Response(200, json={})
+        if not request.url.path.endswith("/events"):
+            return httpx.Response(200, json={})
+        event = json.loads(request.content)
+        status = next(rejections, 202) if event["type"] == "compaction" else 202
+        if status == 202:
+            posted.append(event)
+        return httpx.Response(status, json={"queued": False})
 
     async def run() -> None:
-        """Drive a compaction start item then the completion notification."""
         async with httpx.AsyncClient(
             base_url="http://127.0.0.1:8000",
             transport=httpx.MockTransport(handler),
         ) as client:
-            for event in [
-                {
-                    "method": "item/started",
-                    "params": {
-                        "threadId": "thread_123",
-                        "turnId": "turn_123",
-                        "item": {"type": "contextCompaction", "id": "item_c"},
-                    },
-                },
-                {"method": "thread/compacted", "params": {"threadId": "thread_123"}},
-            ]:
+            for event in events:
                 await codex_native_forwarder._handle_event(
                     client,
                     **_forwarder_context(client, tmp_path),
@@ -70,11 +120,14 @@ def test_forwarder_mirrors_codex_context_compaction(tmp_path: Path) -> None:
 
     asyncio.run(run())
 
-    compaction = [p for p in posted if p.get("type") == "external_compaction_status"]
-    assert compaction == [
-        {"type": "external_compaction_status", "data": {"status": "in_progress"}},
-        {"type": "external_compaction_status", "data": {"status": "completed"}},
-    ]
+    assert [
+        event["data"].get("compaction_id") for event in posted if event["type"] == "compaction"
+    ] == stored
+    assert [
+        event["data"]["status"]
+        for event in posted
+        if event["type"] == "external_compaction_status"
+    ] == live_line
 
 
 def test_rollout_records_includes_compacted_entry_from_compaction_item() -> None:

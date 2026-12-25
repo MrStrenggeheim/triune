@@ -1,3 +1,4 @@
+# Modified for Triune; inherited notices remain applicable.
 """TUI→web forwarder for the qwen-native harness.
 
 The ``omnigent qwen`` wrapper launches the real ``qwen`` TUI in a runner-owned
@@ -598,22 +599,27 @@ async def supervise_qwen_forwarder(
 _COMPRESSION_STATUS_OK = 1
 
 
-def _compaction_status_from_record(record: dict[str, object]) -> str | None:
-    """Map a chat-recording line to a compaction status, or ``None`` to skip it.
+def _compaction_report_from_record(record: dict[str, object]) -> dict[str, str] | None:
+    """Map a chat-recording line to a compaction report, or ``None`` to skip it.
 
-    Returns ``"completed"`` for a successful ``chat_compression`` record,
-    ``"failed"`` for a failed one, and ``None`` for any other line.
+    A successful ``chat_compression`` record is ``completed`` and carries the
+    record's own id, so the server stores one row for it. A failed one is ``failed``.
     """
     if record.get("type") != "system" or record.get("subtype") != "chat_compression":
         return None
     payload = record.get("systemPayload")
     info = payload.get("info") if isinstance(payload, dict) else None
     status = info.get("compressionStatus") if isinstance(info, dict) else None
-    return "completed" if status == _COMPRESSION_STATUS_OK else "failed"
+    if status != _COMPRESSION_STATUS_OK:
+        return {"status": "failed"}
+    record_id = record.get("uuid")
+    if isinstance(record_id, str) and record_id:
+        return {"status": "completed", "compaction_id": record_id}
+    return {"status": "completed"}
 
 
-def _read_new_compaction_statuses(recording: Path, offset: int) -> tuple[list[str], int]:
-    """Read NDJSON lines past *offset*, returning new compaction statuses + offset.
+def _read_new_compaction_reports(recording: Path, offset: int) -> tuple[list[dict[str, str]], int]:
+    """Read NDJSON lines past *offset*, returning new compaction reports + offset.
 
     Same tail discipline as :func:`_read_new_forward_events` (truncation rewind, only
     newline-terminated lines consumed), but scoped to ``chat_compression`` records.
@@ -637,7 +643,7 @@ def _read_new_compaction_statuses(recording: Path, offset: int) -> tuple[list[st
         return [], offset
     consumed = data[: last_nl + 1]
     new_offset = offset + len(consumed)
-    statuses: list[str] = []
+    reports: list[dict[str, str]] = []
     for raw in consumed.split(b"\n"):
         raw = raw.strip()
         if not raw:
@@ -648,19 +654,19 @@ def _read_new_compaction_statuses(recording: Path, offset: int) -> tuple[list[st
             continue
         if not isinstance(record, dict):
             continue
-        status = _compaction_status_from_record(record)
-        if status is not None:
-            statuses.append(status)
-    return statuses, new_offset
+        report = _compaction_report_from_record(record)
+        if report is not None:
+            reports.append(report)
+    return reports, new_offset
 
 
 async def _post_external_compaction_status(
-    client: httpx.AsyncClient, *, session_id: str, status: str
+    client: httpx.AsyncClient, *, session_id: str, report: dict[str, str]
 ) -> None:
     """POST one ``external_compaction_status`` event; the server republishes the SSE."""
     resp = await client.post(
         f"/v1/sessions/{session_id}/events",
-        json={"type": "external_compaction_status", "data": {"status": status}},
+        json={"type": "external_compaction_status", "data": report},
     )
     resp.raise_for_status()
 
@@ -698,12 +704,12 @@ async def supervise_qwen_compaction_mirror(
     async with open_server_client(base_url, headers=headers, auth=auth, timeout=timeout) as client:
         while True:
             try:
-                statuses, offset = await asyncio.to_thread(
-                    _read_new_compaction_statuses, recording_path, offset
+                reports, offset = await asyncio.to_thread(
+                    _read_new_compaction_reports, recording_path, offset
                 )
-                for status in statuses:
+                for report in reports:
                     await _post_external_compaction_status(
-                        client, session_id=session_id, status=status
+                        client, session_id=session_id, report=report
                     )
             except asyncio.CancelledError:
                 raise

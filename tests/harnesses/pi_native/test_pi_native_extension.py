@@ -1,3 +1,4 @@
+# Modified for Triune; inherited notices remain applicable.
 """End-to-end tests for the generated pi-native bridge extension."""
 
 from __future__ import annotations
@@ -2521,8 +2522,8 @@ def test_compact_payload_triggers_ctx_compact_and_brackets_spinner(
     must (1) call the resident ``ExtensionContext.compact()`` with the custom
     instructions and ``onComplete``/``onError`` callbacks, (2) post
     ``external_compaction_status`` ``in_progress`` BEFORE compact() so the web UI
-    spinner is bracketed, and (3) post ``completed`` once Pi invokes
-    ``onComplete``. The payload file must be consumed (unlinked) so compaction
+    spinner is bracketed, and (3) post ``completed`` with the id of Pi's own
+    compaction entry. The payload file must be consumed (unlinked) so compaction
     is not re-triggered every poll tick.
     """
     node = shutil.which("node")
@@ -2594,7 +2595,7 @@ const pi = {
 require(extensionPath)(pi);
 
 // The resident context the poller compacts. compact() is fire-and-forget; we
-// simulate Pi finishing successfully by invoking the onComplete callback.
+// simulate Pi finishing: it announces the stored entry, then calls onComplete.
 const ctx = {
   sessionManager: { getSessionId: () => "native-session-1" },
   ui: { setTitle() {}, setStatus() {}, notify() {} },
@@ -2603,6 +2604,7 @@ const ctx = {
   compact(options) {
     compactCalls.push(options);
     if (options && typeof options.onComplete === "function") {
+      handlers.session_compact({ compactionEntry: { id: "entry-1" } });
       options.onComplete({ summary: "done" });
     }
   },
@@ -2624,13 +2626,13 @@ const ctx = {
   assert.equal(typeof compactCalls[0].onError, "function");
 
   // 2/3) The spinner is bracketed: in_progress posted before compact(), then
-  // completed from onComplete. No failed edge on the happy path.
+  // one identified completed. No failed edge on the happy path.
   const compactionStatuses = postedEvents
     .filter((event) => event.type === "external_compaction_status")
-    .map((event) => event.data && event.data.status);
+    .map((event) => event.data);
   assert.deepEqual(
     compactionStatuses,
-    ["in_progress", "completed"],
+    [{ status: "in_progress" }, { status: "completed", compaction_id: "entry-1" }],
     JSON.stringify(postedEvents),
   );
 
@@ -2741,6 +2743,7 @@ const ctx = {
     // Fire onComplete synchronously: its (immediate) completed POST must not
     // beat the still-pending slow in_progress POST to the server.
     if (options && typeof options.onComplete === "function") {
+      handlers.session_compact({ compactionEntry: { id: "entry-1" } });
       options.onComplete({ summary: "done" });
     }
   },

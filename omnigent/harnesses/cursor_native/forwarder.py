@@ -1,3 +1,4 @@
+# Modified for Triune; inherited notices remain applicable.
 """TUI→web forwarder for the cursor-native harness.
 
 The ``omnigent cursor`` wrapper launches the real ``cursor-agent`` TUI in a
@@ -36,6 +37,7 @@ parent's inbox.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import errno
 import hashlib
 import json
@@ -148,7 +150,7 @@ _FORK_HISTORY_RE = re.compile(
 # unambiguously identifies the post-compaction rollup. It is the only durable
 # signal that the compaction the web UI requested has actually completed —
 # cursor-agent has no compaction hook the way Claude Code does — so the
-# forwarder maps it to an ``external_compaction_status`` "completed" edge.
+# forwarder reports the compaction under this blob's id.
 _COMPACTION_SUMMARY_PREFIX = "[Previous conversation summary]:"
 
 
@@ -822,19 +824,12 @@ async def _post_conversation_item(
 async def _post_external_compaction_status(
     client: httpx.AsyncClient, *, session_id: str, status: str
 ) -> None:
-    """POST one ``external_compaction_status`` event to the Sessions API.
-
-    The server republishes this as the ``response.compaction.completed`` SSE the
-    web UI already renders, upgrading the "Compacting conversation…" spinner
-    (raised by the runner when it submitted ``/summarize``) to the permanent
-    "Conversation compacted" marker. Posting it only when the summary blob
-    actually appears is what makes the marker track cursor-agent's real
-    progress instead of firing the instant the command was submitted. Mirrors
-    :func:`omnigent.harnesses.claude_native.forwarder._post_external_compaction_status`.
+    """Change the live "Compacting conversation" line of a session.
 
     :param client: Omnigent HTTP client.
     :param session_id: Omnigent session/conversation id.
-    :param status: Compaction status value, e.g. ``"completed"``.
+    :param status: ``"failed"`` ends the line without a row. A finished
+        compaction is reported by :func:`_persist_native_compaction_item`.
     :raises httpx.HTTPError: If the Omnigent request fails or is rejected.
     """
     resp = await client.post(
@@ -852,8 +847,9 @@ async def _persist_native_compaction_item(
     *,
     session_id: str,
     store_path: Path,
+    compaction_id: str,
 ) -> None:
-    """Persist a compaction boundary item to the conversation store."""
+    """Store one finished compaction; the server announces it and ends the live line."""
     resp = await client.get(
         f"/v1/sessions/{session_id}/items",
         params={"limit": 1, "order": "desc"},
@@ -903,6 +899,7 @@ async def _persist_native_compaction_item(
         "last_item_id": last_item_id,
         "model": "unknown",
         "token_count": 0,
+        "compaction_id": compaction_id,
     }
     if compacted_messages:
         compaction_data["compacted_messages"] = compacted_messages
@@ -1074,38 +1071,14 @@ async def forward_cursor_store_to_session(
                         )
                         for item in items:
                             if item.item_type == "compaction_completed":
-                                # cursor finished /summarize: tell the web UI so
-                                # its "Compacting…" spinner upgrades to the
-                                # permanent marker. Best-effort — a failed post
-                                # only leaves the spinner lingering; unlike a
-                                # chat item it carries no content to lose, so we
-                                # never retry-wedge the mirror on it. Advance the
-                                # cursor either way. NOTE: this also swallows
-                                # connection-level errors (a server blip at
-                                # exactly the rollup blob loses the completion
-                                # for good, since the cursor persists past it) —
-                                # strictly less resilient than the chat path,
-                                # which retries connection loss forever. Matches
-                                # the claude forwarder's best-effort posture and
-                                # never desyncs the mirror, so it is acceptable.
-                                try:
-                                    await _post_external_compaction_status(
-                                        client, session_id=session_id, status="completed"
-                                    )
-                                except httpx.HTTPError:
-                                    _logger.warning(
-                                        "cursor forwarder could not post "
-                                        "compaction-completed; the web UI spinner "
-                                        "may linger; session=%s rowid=%s",
-                                        session_id,
-                                        item.rowid,
-                                        exc_info=True,
-                                    )
+                                # Best-effort: unlike a chat item it carries no
+                                # content to lose, so never wedge the mirror on it.
                                 try:
                                     await _persist_native_compaction_item(
                                         client,
                                         session_id=session_id,
                                         store_path=store_path,
+                                        compaction_id=item.response_id,
                                     )
                                 except Exception:
                                     _logger.warning(
@@ -1114,6 +1087,10 @@ async def forward_cursor_store_to_session(
                                         session_id,
                                         exc_info=True,
                                     )
+                                    with contextlib.suppress(httpx.HTTPError):
+                                        await _post_external_compaction_status(
+                                            client, session_id=session_id, status="failed"
+                                        )
                                 failed_rowid = failed_attempts = 0
                                 last_rowid = item.rowid
                                 _write_state(

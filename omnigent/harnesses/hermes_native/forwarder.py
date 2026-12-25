@@ -1,3 +1,4 @@
+# Modified for Triune; inherited notices remain applicable.
 """TUI→web forwarder for the hermes-native harness.
 
 The ``omnigent hermes`` wrapper launches the real ``hermes`` TUI in a runner-owned
@@ -1061,6 +1062,8 @@ async def _persist_hermes_compaction_item(
         "last_item_id": last_item_id,
         "model": "unknown",
         "token_count": 0,
+        # A compaction ends its Hermes session, so the session names it.
+        "compaction_id": hermes_session_id,
     }
     if compacted_messages:
         data["compacted_messages"] = compacted_messages

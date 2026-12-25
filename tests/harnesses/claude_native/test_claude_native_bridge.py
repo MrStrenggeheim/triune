@@ -15120,6 +15120,28 @@ def test_borderless_btw_overlay(
 
 
 @pytest.mark.parametrize(
+    ("line", "compacting"),
+    [
+        ("✻ Compacting conversation… (12s · ↑ 1.2k tokens)", True),
+        ("· Compacting conversation…", True),
+        ("● The line reads: Compacting conversation…", False),
+        ("  ✻ Compacting conversation…", False),
+        ("❯ Compacting conversation… never ends", False),
+        ("✻ Sautéed for 3s · done 5:17 PM", False),
+    ],
+    ids=["with-timer", "short", "reply", "quoted-reply", "prompt", "finished-turn"],
+)
+def test_only_claudes_own_line_reads_as_compacting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, line: str, compacting: bool
+) -> None:
+    write_tmux_target(tmp_path, socket_path=Path("/tmp/claude.sock"), tmux_target="main")
+    pane = f"❯ /compact\n\n{line}\n\n{'─' * 40}\n❯ \n{'─' * 40}\n  ? for shortcuts\n"
+    monkeypatch.setattr(claude_native_bridge, "_capture_pane", lambda *args: pane)
+
+    assert claude_native_bridge.read_pane_signals(tmp_path).compacting is compacting
+
+
+@pytest.mark.parametrize(
     "pane",
     [
         "❯ /btw echoed\n\n    answer\n\n  c to copy · f to fork · Esc to close",

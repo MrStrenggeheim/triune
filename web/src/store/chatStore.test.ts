@@ -22884,6 +22884,29 @@ describe("chatStore — compaction spinner follows its turn", () => {
     controller.abort();
   });
 
+  it.each([
+    { order: "announced before it is loaded", loadedFirst: false },
+    { order: "loaded before it is announced", loadedFirst: true },
+  ])("shows one row for a compaction that is $order", async ({ loadedFirst }) => {
+    const { sink, controller } = startPump("conv_compact_once");
+    const stored = itemsToBlocks([
+      { id: "cmp_1", response_id: "compact_1", type: "compaction", status: "completed" },
+    ]);
+    sink.push(turnEvent("response.created", "resp_turn"));
+    if (loadedFirst) useChatStore.setState((s) => ({ blocks: [...s.blocks, ...stored] }));
+    sink.push(sse("response.compaction.in_progress", {}));
+    sink.push(sse("response.compaction.completed", { item_id: "cmp_1" }));
+    // A repeated announcement, for example after a reconnect, adds nothing.
+    sink.push(sse("response.compaction.completed", { item_id: "cmp_1" }));
+    await tick();
+
+    const rows = useChatStore.getState().blocks.filter((b) => b.type === "compaction");
+    expect(rows.map((b) => b.ctx.itemId)).toEqual(["cmp_1"]);
+    expect(spinnerIds()).toEqual([]);
+
+    controller.abort();
+  });
+
   it("clears a pre-turn spinner when its compact turn settles without a terminal event", async () => {
     const { sink, controller } = startPump("conv_compact_dropped");
     sink.push(turnEvent("response.created", "resp_prev"));

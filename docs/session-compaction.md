@@ -13,11 +13,9 @@ Each harness records the boundary differently:
 - **Claude Code** writes the continuation summary to its JSONL transcript as a
   user record flagged `isCompactSummary: true`. Triune surfaces that record as
   a single item flagged `is_compact_summary` (see
-  `omnigent/harnesses/claude_native/bridge.py`), which is the reliable,
-  always-present compaction signal — the post-compaction `SessionStart
-  source=compact` hook that would otherwise persist the boundary is flaky and
-  sometimes never fires. The agent resumes from that summary, so the kept range
-  is the summary and everything after it.
+  `omnigent/harnesses/claude_native/bridge.py`). The preceding
+  `compact_boundary` record lists recent messages that Claude kept unchanged, so
+  the agent resumes from the summary, those messages and everything after them.
 - **Codex** appends a `{type: "compacted", payload: {replacement_history: [...]}}`
   record to its rollout JSONL after compacting. `replacement_history` is the
   post-compaction context baseline it resumes from (the summary plus any retained
@@ -27,6 +25,41 @@ Each harness records the boundary differently:
 
 A transcript can be compacted more than once, so the boundary that matters is
 the **last** one: everything before it is already folded into that baseline.
+
+## Reporting and showing a compaction
+
+A harness adapter reports evidence, and the server applies one rule for all harnesses.
+
+1. While the main conversation waits for its compaction, the adapter posts `external_compaction_status` `in_progress`, which shows the live "Compacting conversation" line.
+2. A finished compaction is posted once as a `compaction` item with `compaction_id`, the harness's own id for it.
+   The server derives the stored row's id from it, so a repeated report adds nothing.
+   Storing the row also announces it with the same id, so a page shows one row live, after a reload and on a second device.
+3. `failed` ends the live line without a row after a cancelled, refused or failed attempt.
+   The server does the same when the runner is lost.
+
+| Harness             | Proof of a finished compaction                         | `compaction_id`                 |
+| ------------------- | ------------------------------------------------------ | ------------------------------- |
+| Claude Code, native | `isCompactSummary` record in the main chat's recording | Record id                       |
+| Claude Agent SDK    | `compact_boundary` message                             | Message id                      |
+| Codex, native       | `contextCompaction` item or `thread/compacted`         | Rollout window id, else item id |
+| Cursor, native      | Summary blob in its store                              | Blob id                         |
+| Hermes, native      | Compacted messages in its store                        | Hermes session id               |
+| Qwen Code, native   | Successful `chat_compression` record                   | Record id                       |
+| OpenCode, native    | `session.next.compaction.ended` or `session.compacted` | Message or event id             |
+| Pi, native          | `session_compact` event                                | Compaction entry id             |
+
+Claude's `PreCompact` and `SessionStart` hooks are no proof: background agents and summaries prepared ahead of time fire them too.
+The live line of a native Claude chat follows Claude's own screen instead.
+Devin names no compaction, so its row is live only.
+Only native Claude repeats its progress report.
+With any other harness, a page that reconnects during a compaction shows "Working…" until the row arrives.
+
+## Rebuilding a chat after a compaction
+
+A stored marker replaces earlier messages only when it holds the complete context left by a real compaction of that chat.
+In doubt every message stays, because a long prompt can be shortened again and a dropped message is gone.
+All rebuild paths use `replaces_history` in `omnigent/entities/compaction.py`.
+Earlier versions also stored a background agent's compaction in the main chat; the API flags those rows with `false_marker` and the web hides them.
 
 ## Import trimming
 
@@ -67,11 +100,11 @@ Enable the offer only when the resident harness reports effective automatic comp
 Use the context ring's usage when it covers the selected prefix and uses the harness's compaction accounting.
 Percent of model capacity and a manual compact command do not establish eligibility.
 
-| Harness | Missing evidence |
-| --- | --- |
-| Codex native | Ephemeral replay baseline export, verified Triune-to-native prefix mapping, and resident threshold telemetry. |
-| Pi native | Read-only access to the resident threshold and a prefix-bound compaction operation that identifies the new saved entry. |
-| Claude native | Structured resident threshold and historical usage, plus proof linking an exact-prefix request to its saved summary. |
+| Harness       | Missing evidence                                                                                                        |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Codex native  | Ephemeral replay baseline export, verified Triune-to-native prefix mapping, and resident threshold telemetry.           |
+| Pi native     | Read-only access to the resident threshold and a prefix-bound compaction operation that identifies the new saved entry. |
+| Claude native | Structured resident threshold and historical usage, plus proof linking an exact-prefix request to its saved summary.    |
 
 The Claude transcript marker identifies a compaction summary. [Bridge](../omnigent/harnesses/claude_native/bridge.py)
 
@@ -85,10 +118,10 @@ An isolated HTTP Responses fixture supplied two completed turns with distinct ma
 Earlier local WebSocket timelines confirmed ordinary turn identity and completion through the forwarder.
 The new fixture exercised compaction with synthetic responses and a byte-for-byte unchanged source rollout.
 
-| Fork mode | Observed result |
-| --- | --- |
-| Ephemeral | A paginated source required `excludeTurns: true` with `ephemeral: true`. The compaction input included the first marker and excluded the second. The next local request used the summary in memory. The child had no rollout path or JSONL file. |
-| Disposable persistent control | `lastTurnId` retained the first native turn and its item IDs. One compaction wrote one `compacted` record with `replacement_history` that excluded the later turn. The next local request used that summary. |
+| Fork mode                     | Observed result                                                                                                                                                                                                                                  |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Ephemeral                     | A paginated source required `excludeTurns: true` with `ephemeral: true`. The compaction input included the first marker and excluded the second. The next local request used the summary in memory. The child had no rollout path or JSONL file. |
+| Disposable persistent control | `lastTurnId` retained the first native turn and its item IDs. One compaction wrote one `compacted` record with `replacement_history` that excluded the later turn. The next local request used that summary.                                     |
 
 `thread/compact/start` accepted only a thread ID and acknowledged with `{}`.
 On each fresh child, the sole manual request produced a matching compaction item lifecycle and completed turn, so serialization supplied request correlation in the fixture.

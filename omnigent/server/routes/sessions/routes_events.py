@@ -37,7 +37,6 @@ from omnigent.debug_logging import (
 from omnigent.entities import (
     Conversation,
     ErrorData,
-    NewConversationItem,
 )
 from omnigent.entities.conversation import (
     parse_item_data,
@@ -281,6 +280,7 @@ from omnigent.server.routes._sessions.orchestration import (
     _persist_external_session_usage,
     _persist_host_launch_failure_turn,
     _persist_native_terminal_failure,
+    _record_compaction,
     _recover_side_chat_runner_via_source,
     _resolve_elicitation,
     _runner_live_on_another_replica_from_conversations,
@@ -3008,18 +3008,7 @@ def register_events_routes(
                 code=ErrorCode.INVALID_INPUT,
             )
         if body.type == "compaction":
-            import uuid as _uuid
-
-            item = NewConversationItem(
-                type="compaction",
-                response_id=f"compact_{_uuid.uuid4().hex}",
-                data=parse_item_data("compaction", body.data),
-            )
-            await asyncio.to_thread(
-                conversation_store.append,
-                session_id,
-                [item],
-            )
+            await _record_compaction(session_id, body.data, conversation_store)
             return {"queued": True}
         if body.type == _EXTERNAL_ASSISTANT_MESSAGE_TYPE:
             item_id = await _persist_external_assistant_message(
@@ -3542,6 +3531,18 @@ def register_events_routes(
                 )
             if compaction_status == "in_progress":
                 _publish_compaction_in_progress(session_id)
+            elif compaction_status == "completed" and body.data.get("compaction_id"):
+                # The harness names the compaction but gives no summary: a row, no new history.
+                await _record_compaction(
+                    session_id,
+                    {
+                        "summary": "",
+                        "last_item_id": "",
+                        "token_count": 0,
+                        "compaction_id": body.data["compaction_id"],
+                    },
+                    conversation_store,
+                )
             elif compaction_status == "completed":
                 _publish_compaction_completed(session_id, None)
             else:

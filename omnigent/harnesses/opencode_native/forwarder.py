@@ -995,10 +995,14 @@ class OpenCodeNativeForwarder:
 
         Fires on ``session.next.compaction.ended`` (auto-compaction) and on
         ``session.compacted`` (an explicit ``/summarize``; verified against a
-        live ``opencode serve``). Both post the ``completed`` status.
+        live ``opencode serve``). Both post the ``completed`` status, with an id
+        when OpenCode names the compaction, so the server can store one row for it.
         """
-        del event
-        await self._post_event(_EXTERNAL_COMPACTION_STATUS, {"status": "completed"})
+        data: dict[str, object] = {"status": "completed"}
+        compaction_id = event.properties.get("messageID") or event.id
+        if isinstance(compaction_id, str):
+            data["compaction_id"] = compaction_id
+        await self._post_event(_EXTERNAL_COMPACTION_STATUS, data)
 
     async def _on_model_switched(self, event: OpenCodeEvent) -> None:
         """Handle ``session.next.model.switched`` — mirror a TUI /model switch.

@@ -1283,19 +1283,15 @@ class TestForwardLoopExternalSessionId:
 
 
 class TestCompactionCompletedForwarding:
-    """The forwarder maps cursor's post-/summarize rollup blob to a
-    ``external_compaction_status`` 'completed' edge.
+    """The forwarder reports cursor's post-/summarize rollup blob as one compaction.
 
-    The runner raises the web UI's "Compacting…" spinner when it submits
+    The runner raises the web UI's "Compacting…" line when it submits
     ``/summarize`` but cannot tell when cursor actually finishes (cursor-agent
-    has no compaction hook). The forwarder closes that gap: when it tails the
-    summary rollup blob out of the store it posts the completion, so the
-    permanent "Conversation compacted" marker tracks cursor's real progress
-    instead of flashing the instant the command was submitted.
+    has no compaction hook). The rollup blob in the store proves it.
     """
 
     @pytest.mark.asyncio
-    async def test_summary_blob_posts_compaction_completed_not_a_bubble(
+    async def test_summary_blob_is_reported_as_a_compaction_not_a_bubble(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         # Store: a normal user turn (rowid 1) then the post-/summarize rollup
@@ -1318,10 +1314,10 @@ class TestCompactionCompletedForwarding:
 
         completions: list[str] = []
 
-        async def _fake_compaction(client: object, *, session_id: str, status: str) -> None:
-            completions.append(status)
+        async def _fake_compaction(client: object, *, compaction_id: str, **_: object) -> None:
+            completions.append(compaction_id)
 
-        monkeypatch.setattr(fwd, "_post_external_compaction_status", _fake_compaction)
+        monkeypatch.setattr(fwd, "_persist_native_compaction_item", _fake_compaction)
 
         poster = _FakePoster(lambda item: None)
         bridge = await _drive_forwarder(
@@ -1332,8 +1328,8 @@ class TestCompactionCompletedForwarding:
             until=lambda b: bool(completions) and fwd._read_state(b).last_rowid >= 2,
         )
 
-        # The rollup fired exactly one 'completed' edge — the web UI marker.
-        assert completions == ["completed"]
+        # The rollup was reported once, under its own blob id.
+        assert completions == ["cursor:b2"]
         # It was NOT mirrored as a chat bubble (only the real user turn was).
         assert [it.rowid for it in poster.delivered] == [1]
         assert all(it.item_type == "message" for it in poster.delivered)
@@ -1344,9 +1340,9 @@ class TestCompactionCompletedForwarding:
     async def test_failed_completion_post_does_not_wedge_the_mirror(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        # A failed completion POST must not wedge the loop: unlike a chat item it
-        # carries no content to lose, so the cursor advances past it regardless
-        # (the spinner just lingers). A later message must still mirror.
+        # A failed report must not wedge the loop: unlike a chat item it carries no
+        # content to lose, so the cursor advances past it regardless. The live line
+        # ends, and a later message must still mirror.
         store = tmp_path / "store.db"
         writer = _make_store(
             store,
@@ -1363,10 +1359,16 @@ class TestCompactionCompletedForwarding:
         )
         writer.close()
 
-        async def _failing_compaction(client: object, *, session_id: str, status: str) -> None:
+        live_line: list[str] = []
+
+        async def _failing_compaction(client: object, **_: object) -> None:
             raise _http_status_error(500)
 
-        monkeypatch.setattr(fwd, "_post_external_compaction_status", _failing_compaction)
+        async def _record_status(client: object, *, session_id: str, status: str) -> None:
+            live_line.append(status)
+
+        monkeypatch.setattr(fwd, "_persist_native_compaction_item", _failing_compaction)
+        monkeypatch.setattr(fwd, "_post_external_compaction_status", _record_status)
 
         poster = _FakePoster(lambda item: None)
         bridge = await _drive_forwarder(
@@ -1381,6 +1383,7 @@ class TestCompactionCompletedForwarding:
         # cursor advanced past both — no wedge, no infinite re-post.
         assert [it.rowid for it in poster.delivered] == [2]
         assert fwd._read_state(bridge).last_rowid == 2
+        assert live_line == ["failed"]
 
 
 # ---------------------------------------------------------------------------
@@ -1408,7 +1411,10 @@ async def test_persist_native_compaction_item_posts_compaction_event() -> None:
 
     with patch.object(fwd, "_read_blob_rows", return_value=fake_rows):
         await _persist_native_compaction_item(
-            client, session_id="conv_cursor", store_path=Path("/fake")
+            client,
+            session_id="conv_cursor",
+            store_path=Path("/fake"),
+            compaction_id="cursor:b2",
         )
 
     client.post.assert_called_once()
@@ -1416,6 +1422,7 @@ async def test_persist_native_compaction_item_posts_compaction_event() -> None:
     body = kwargs["json"]
     assert body["type"] == "compaction"
     assert body["data"]["last_item_id"] == "item_789"
+    assert body["data"]["compaction_id"] == "cursor:b2"
     assert len(body["data"]["compacted_messages"]) == 2
     assert body["data"]["compacted_messages"][0]["role"] == "user"
     assert body["data"]["compacted_messages"][1]["role"] == "assistant"
@@ -1436,7 +1443,10 @@ async def test_persist_native_compaction_item_no_store_skips_messages() -> None:
 
     with patch.object(fwd, "_read_blob_rows", side_effect=sqlite3.Error("no db")):
         await _persist_native_compaction_item(
-            client, session_id="conv_cursor", store_path=Path("/fake")
+            client,
+            session_id="conv_cursor",
+            store_path=Path("/fake"),
+            compaction_id="cursor:b2",
         )
 
     client.post.assert_called_once()

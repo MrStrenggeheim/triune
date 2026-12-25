@@ -1,3 +1,4 @@
+# Modified for Triune; inherited notices remain applicable.
 """Runner-side session history: replay stored items as harness input,
 compaction, and cancellation markers."""
 
@@ -38,7 +39,7 @@ class SessionHistory:
     append_cancellation_items: Callable[[str], None]
     convert_raw_items_to_input: Callable[[list[_JsonObject]], list[_JsonObject]]
     extract_last_assistant_text: Callable[[str], str]
-    handle_harness_compaction: Callable[[str, _JsonObject], Coroutine[Any, Any, None]]
+    handle_harness_compaction: Callable[[str, _JsonObject], Coroutine[Any, Any, bool]]
     load_history_as_input: _LoadHistoryAsInputFn
     seed_last_server_item_id: Callable[[str], Coroutine[Any, Any, None]]
 
@@ -306,7 +307,8 @@ def build_session_history(
     async def _handle_harness_compaction(
         conv: str,
         event: _JsonObject,
-    ) -> None:
+    ) -> bool:
+        """Store a harness's compaction; ``True`` once the server has it and announces it."""
         summary = cast(str, event.get("summary", ""))
         token_count = cast(int, event.get("total_tokens") or 0)
         model = cast(str | None, event.get("summary_model"))
@@ -319,7 +321,7 @@ def build_session_history(
                 conv,
                 extra={"session_id": conv},
             )
-            return
+            return False
 
         compacted_messages = cast(list[_JsonObject] | None, event.get("compacted_messages"))
         compaction_event: _JsonObject = {
@@ -331,8 +333,11 @@ def build_session_history(
         }
         if compacted_messages:
             compaction_event["compacted_messages"] = compacted_messages
+        if event.get("compaction_id"):
+            compaction_event["compaction_id"] = event["compaction_id"]
+        stored = False
         try:
-            await server_client.post(
+            response = await server_client.post(
                 f"/v1/sessions/{conv}/events",
                 json={
                     "type": "compaction",
@@ -340,6 +345,8 @@ def build_session_history(
                 },
                 timeout=10.0,
             )
+            response.raise_for_status()
+            stored = True
         except (httpx.HTTPError, RuntimeError):
             _logger.warning(
                 "Failed to persist harness compaction item for %s",
@@ -349,7 +356,7 @@ def build_session_history(
             )
 
         if not replaces_history(compaction_event):
-            return
+            return stored
         if compacted_messages:
             _session_histories[conv] = compacted_messages
         else:
@@ -379,6 +386,7 @@ def build_session_history(
                     ],
                 },
             ]
+        return stored
 
     _CANCELLATION_TOOL_OUTPUT = "[Cancelled — tool execution was interrupted.]"
     _CANCELLATION_MARKER_TEXT = (

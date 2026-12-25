@@ -1,3 +1,4 @@
+# Modified for Triune; inherited notices remain applicable.
 """Unit tests for the REPL's ``/context`` slash command.
 
 Mirrors :mod:`tests.repl.test_model_command`. Drives
@@ -422,6 +423,13 @@ def test_context_token_count_uses_latest_compaction_summary() -> None:
             "token_count": 3,
         },
         {"id": "msg_3", "type": "message", "role": "user", "content": "new text"},
+        {
+            "id": "cmp_2",
+            "type": "compaction",
+            "summary": "not a compaction of this chat",
+            "last_item_id": "msg_3",
+            "false_marker": True,
+        },
     ]
 
     effective = _items_for_context_token_count(items)

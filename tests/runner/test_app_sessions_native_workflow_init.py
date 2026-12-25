@@ -42,6 +42,7 @@ from tests.runner.conftest import (
     _build_app_with_mcp_tool,
     _build_interrupt_app,
     _build_lifecycle_app,
+    _drain_session_event_queue,
     _FakeFileServerClient,
     _FakeProcessManager,
     _ReadTimeoutTransport,
@@ -3002,6 +3003,7 @@ async def test_native_session_create_seeds_harness_compaction_anchor(
                     "type": "response.compaction.completed",
                     "summary": "squashed prior turns",
                     "total_tokens": 5,
+                    "compaction_id": "compaction-1",
                 }
             ),
             _sse({"type": "response.completed", "response": {"id": "resp_1"}}),
@@ -3047,6 +3049,12 @@ async def test_native_session_create_seeds_harness_compaction_anchor(
 
     assert compactions, "harness compaction was never persisted to the server"
     assert compactions[0]["data"]["last_item_id"] == "item_latest"
+    assert compactions[0]["data"]["compaction_id"] == "compaction-1"
+    # The server announces the row it stored, so the runner must not announce a second one.
+    from omnigent.runner.app import _session_event_queues_ref as _queues
+
+    relayed = _drain_session_event_queue(_queues.get(session_id))
+    assert "response.compaction.completed" not in [event.get("type") for event in relayed]
 
 
 @pytest.mark.skipif(

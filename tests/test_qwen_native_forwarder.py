@@ -1,3 +1,4 @@
+# Modified for Triune; inherited notices remain applicable.
 """Unit tests for the qwen-native bridge + forwarder (the file-based core).
 
 These cover the logic that diverges from goose-native: appending JSONL commands
@@ -34,11 +35,11 @@ from omnigent.harnesses.qwen_native.bridge import (
 )
 from omnigent.harnesses.qwen_native.forwarder import (
     _DEDUP_WINDOW,
-    _compaction_status_from_record,
+    _compaction_report_from_record,
     _event_to_item,
     _ForwardState,
     _new_seen,
-    _read_new_compaction_statuses,
+    _read_new_compaction_reports,
     _read_new_forward_events,
     _read_state,
     _write_state,
@@ -392,9 +393,13 @@ def test_forward_events_dedup_and_genuinely_empty_result(tmp_path: Path) -> None
 # --- Compaction mirror (chat-recording tail) -------------------------------
 
 
+_COMPACTED = {"status": "completed", "compaction_id": "compression-1"}
+
+
 def _compression_record(status: int) -> dict:
     """A qwen chat-recording ``chat_compression`` system event."""
     return {
+        "uuid": "compression-1",
         "type": "system",
         "subtype": "chat_compression",
         "systemPayload": {
@@ -407,41 +412,41 @@ def _compression_record(status: int) -> dict:
     }
 
 
-def test_compaction_status_from_record() -> None:
-    assert _compaction_status_from_record(_compression_record(1)) == "completed"
+def test_compaction_report_from_record() -> None:
+    assert _compaction_report_from_record(_compression_record(1)) == _COMPACTED
     # COMPRESSION_FAILED_* statuses → failed.
-    assert _compaction_status_from_record(_compression_record(2)) == "failed"
-    assert _compaction_status_from_record(_compression_record(3)) == "failed"
+    assert _compaction_report_from_record(_compression_record(2)) == {"status": "failed"}
+    assert _compaction_report_from_record(_compression_record(3)) == {"status": "failed"}
     # Other recording lines are ignored.
-    assert _compaction_status_from_record({"type": "system", "subtype": "ui_telemetry"}) is None
-    assert _compaction_status_from_record(_user_ev("u1", "hi")) is None
+    assert _compaction_report_from_record({"type": "system", "subtype": "ui_telemetry"}) is None
+    assert _compaction_report_from_record(_user_ev("u1", "hi")) is None
 
 
-def test_read_new_compaction_statuses_incremental_and_ignores_other_lines(tmp_path: Path) -> None:
+def test_read_new_compaction_reports_incremental_and_ignores_other_lines(tmp_path: Path) -> None:
     rec = tmp_path / "chat.jsonl"
     # A transcript line + a successful compression record.
     rec.write_bytes(_ev_bytes(_user_ev("u1", "hi")) + _ev_bytes(_compression_record(1)))
-    statuses, off = _read_new_compaction_statuses(rec, 0)
-    assert statuses == ["completed"]
+    reports, off = _read_new_compaction_reports(rec, 0)
+    assert reports == [_COMPACTED]
     assert off == rec.stat().st_size
     # No new lines → nothing.
-    assert _read_new_compaction_statuses(rec, off) == ([], off)
+    assert _read_new_compaction_reports(rec, off) == ([], off)
 
 
-def test_read_new_compaction_statuses_detects_truncation(tmp_path: Path) -> None:
+def test_read_new_compaction_reports_detects_truncation(tmp_path: Path) -> None:
     rec = tmp_path / "chat.jsonl"
     rec.write_bytes(_ev_bytes(_user_ev("u1", "padding line, intentionally long " * 4)))
     off = rec.stat().st_size
     # A recreated (shorter) recording must rewind so a fresh compaction is seen.
     rec.write_bytes(_ev_bytes(_compression_record(1)))
     assert rec.stat().st_size < off
-    statuses, _ = _read_new_compaction_statuses(rec, off)
-    assert statuses == ["completed"]
+    reports, _ = _read_new_compaction_reports(rec, off)
+    assert reports == [_COMPACTED]
 
 
-def test_read_new_compaction_statuses_missing_file(tmp_path: Path) -> None:
+def test_read_new_compaction_reports_missing_file(tmp_path: Path) -> None:
     # Recording not created yet → no statuses, offset unchanged (retry next poll).
-    assert _read_new_compaction_statuses(tmp_path / "absent.jsonl", 0) == ([], 0)
+    assert _read_new_compaction_reports(tmp_path / "absent.jsonl", 0) == ([], 0)
 
 
 def test_wait_for_ready_times_out_without_boot_signal(tmp_path: Path) -> None:
@@ -852,10 +857,10 @@ async def test_compaction_mirror_seeds_at_eof_and_posts_new(
     # A pre-existing compression record (resume case): must NOT be re-posted.
     rec.write_bytes(_ev_bytes(_compression_record(1)))
 
-    posted: list[str] = []
+    posted: list[dict[str, str]] = []
 
-    async def _fake_post(_client: object, *, session_id: str, status: str) -> None:
-        posted.append(status)
+    async def _fake_post(_client: object, *, session_id: str, report: dict[str, str]) -> None:
+        posted.append(report)
 
     monkeypatch.setattr(fwd, "_post_external_compaction_status", _fake_post)
 
@@ -881,7 +886,7 @@ async def test_compaction_mirror_seeds_at_eof_and_posts_new(
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         _ = await task
-    assert posted == ["completed"]
+    assert posted == [_COMPACTED]
 
 
 async def test_supervise_restarts_then_propagates_cancel(

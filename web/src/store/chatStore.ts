@@ -9512,6 +9512,13 @@ export function adoptCompactionSpinners(blocks: AnyBlock[], responseId: string):
   return blocks.map((b) => (foreign(b) ? { ...b, ctx: { ...b.ctx, responseId } } : b));
 }
 
+/** Remove every "Compacting…" spinner; returns `blocks` itself when there is none. */
+function withoutCompactionSpinners(blocks: AnyBlock[]): AnyBlock[] {
+  return blocks.some((b) => b.type === "compaction_loading")
+    ? blocks.filter((b) => b.type !== "compaction_loading")
+    : blocks;
+}
+
 /**
  * Remove "Compacting…" spinners owned by the just-settled turn; a lost
  * compaction terminal is not replayed.
@@ -10154,8 +10161,17 @@ export async function pumpStreamEvents(
       // Stream → snapshot dedup: skip if this itemId is already committed
       // or sitting unflushed in the buffer, so the renderer sees one copy.
       if (block.ctx.itemId) {
-        if (seenItemIds.has(block.ctx.itemId)) continue;
-        if (get().blocks.some((b) => b.ctx.itemId === block.ctx.itemId)) continue;
+        if (
+          seenItemIds.has(block.ctx.itemId) ||
+          get().blocks.some((b) => b.ctx.itemId === block.ctx.itemId)
+        ) {
+          // The stored row was loaded before its live edge: only the spinner is left to end.
+          if (block.type === "compaction") {
+            flush();
+            set((s) => ({ blocks: withoutCompactionSpinners(s.blocks) }));
+          }
+          continue;
+        }
         seenItemIds.add(block.ctx.itemId);
       }
 
@@ -11721,8 +11737,8 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
       // without leaving a marker: a long compaction re-announces progress,
       // so more than one loading block may be present.
       applyToConversation((s) => {
-        const blocks = s.blocks.filter((b) => b.type !== "compaction_loading");
-        return blocks.length === s.blocks.length ? {} : { blocks };
+        const blocks = withoutCompactionSpinners(s.blocks);
+        return blocks === s.blocks ? {} : { blocks };
       });
       return;
     case "policy_denied":

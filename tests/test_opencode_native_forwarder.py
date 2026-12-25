@@ -750,7 +750,7 @@ async def test_compaction_ended_posts_completed() -> None:
         )
     )
     body = next(b for _u, b in server.posts if b["type"] == "external_compaction_status")
-    assert body["data"]["status"] == "completed"
+    assert body["data"] == {"status": "completed", "compaction_id": "msg_1"}
 
 
 async def test_session_compacted_posts_completed() -> None:

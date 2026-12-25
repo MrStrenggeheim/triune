@@ -1,3 +1,4 @@
+# Modified for Triune; inherited notices remain applicable.
 """Integration tests for the explicit ``compact`` control event.
 
 The web-UI ``/compact`` command and compact button POST
@@ -542,3 +543,85 @@ async def test_compaction_snapshot_persists_without_base64_payloads(
     assert source["media_type"] == "image/png"
     assert source["data"] == "[image/png content omitted from the compaction snapshot]"
     assert messages[1]["content"][0]["text"] == "I can see the screenshot."
+
+
+_CLAUDE_PLACEHOLDER = "[Claude Code compaction — context was compacted in the terminal]"
+
+
+def _capture_compaction_events(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    """Collect the compaction events the server announces."""
+    published: list[dict[str, Any]] = []
+
+    def capture_publish(_session_id: str, event: dict[str, Any]) -> None:
+        if event["type"].startswith("response.compaction."):
+            published.append(event)
+
+    monkeypatch.setattr(
+        "omnigent.server.routes._sessions.helpers.session_stream.publish", capture_publish
+    )
+    return published
+
+
+async def _compaction_items(client: httpx.AsyncClient, session_id: str) -> list[dict[str, Any]]:
+    response = await client.get(f"/v1/sessions/{session_id}/items")
+    assert response.status_code == 200, response.text
+    return [item for item in response.json()["data"] if item["type"] == "compaction"]
+
+
+@pytest.mark.parametrize("report", ["compaction", "external_compaction_status"])
+async def test_a_repeated_compaction_report_keeps_one_announced_row(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, report: str
+) -> None:
+    """A retry, a reconnect or a restarted runner reports the same compaction again."""
+    published = _capture_compaction_events(monkeypatch)
+    agent = await create_test_agent(client)
+    sid = await _create_session(client, agent["id"])
+    data: dict[str, Any] = (
+        {"summary": "Summary.", "last_item_id": "item", "token_count": 0}
+        if report == "compaction"
+        else {"status": "completed"}
+    )
+
+    for compaction_id in ("first", "first", "second", "first"):
+        response = await client.post(
+            f"/v1/sessions/{sid}/events",
+            json={"type": report, "data": {**data, "compaction_id": compaction_id}},
+        )
+        assert response.status_code == 202, response.text
+
+    stored = await _compaction_items(client, sid)
+    assert [item["compaction_id"] for item in stored] == ["first", "second"]
+    # The live row carries the stored id, so a client shows it once before and after a reload.
+    assert published == [
+        {"type": "response.compaction.completed", "item_id": item["id"]} for item in stored
+    ]
+
+
+async def test_items_flag_only_markers_of_an_uncompacted_chat(client: httpx.AsyncClient) -> None:
+    """Rows stored for a background agent's compaction stay stored, but clients can hide them."""
+    agent = await create_test_agent(client)
+    sid = await _create_session(client, agent["id"])
+    summary = "This session is being continued from a previous conversation. Summary: ..."
+    markers: list[dict[str, Any]] = [
+        {"compacted_messages": [{"type": "message", "role": "user", "content": "First prompt"}]},
+        {"compacted_messages": [{"type": "message", "role": "user", "content": summary}]},
+        # Nothing stored tells whether this one was real, so it stays visible.
+        {},
+    ]
+    for marker in markers:
+        response = await client.post(
+            f"/v1/sessions/{sid}/events",
+            json={
+                "type": "compaction",
+                "data": {
+                    "summary": _CLAUDE_PLACEHOLDER,
+                    "last_item_id": "item",
+                    "token_count": 0,
+                    **marker,
+                },
+            },
+        )
+        assert response.status_code == 202, response.text
+
+    stored = await _compaction_items(client, sid)
+    assert [item.get("false_marker") for item in stored] == [True, None, None]

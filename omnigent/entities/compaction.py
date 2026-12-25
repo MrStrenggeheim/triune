@@ -31,6 +31,22 @@ def replaces_history(marker: Mapping[str, object]) -> bool:
     return bool(snapshot) or (bool(summary) and _PLACEHOLDER.fullmatch(summary) is None)
 
 
+def is_false_compaction(marker: Mapping[str, object]) -> bool:
+    """
+    Whether *marker* was stored although its chat was not compacted.
+
+    Earlier versions recorded a background agent's compaction in the main chat,
+    together with a copy of that chat's full, uncompacted history.
+    """
+    snapshot = marker.get("compacted_messages")
+    return (
+        bool(snapshot)
+        and not marker.get("compaction_id")
+        and _summary(marker).startswith(_CLAUDE_PLACEHOLDER)
+        and not _starts_with_claude_summary(snapshot)
+    )
+
+
 def _summary(marker: Mapping[str, object]) -> str:
     summary = marker.get("summary")
     return summary.strip() if isinstance(summary, str) else ""

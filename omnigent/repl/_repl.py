@@ -5982,7 +5982,11 @@ def _items_for_context_token_count(
     :returns: Compaction-aware items suitable for token counting.
     """
     latest_compaction = next(
-        (item for item in reversed(items) if item.get("type") == "compaction"),
+        (
+            item
+            for item in reversed(items)
+            if item.get("type") == "compaction" and not item.get("false_marker")
+        ),
         None,
     )
     if latest_compaction is None:

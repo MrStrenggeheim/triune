@@ -136,6 +136,8 @@ export interface CompactionItem extends BaseItem {
   last_item_id?: string;
   model?: string;
   token_count?: number;
+  /** An earlier version stored this row although the chat was not compacted. */
+  false_marker?: boolean;
 }
 
 /**

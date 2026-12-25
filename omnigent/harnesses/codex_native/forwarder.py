@@ -145,10 +145,7 @@ _DELTA_FLUSH_GRACE_SECONDS = 1.0
 # above the delta POST deadline.
 _DELTA_MARKER_TIMEOUT_SECONDS = 6.0
 _EXTERNAL_REASONING_EFFORT_CHANGE_TYPE = "external_reasoning_effort_change"
-# Context-compaction progress edge. Publishes the same
-# ``response.compaction.in_progress`` / ``response.compaction.completed`` SSE
-# the AP-side compaction path emits, so the web UI shows its "Compacting
-# conversation…" spinner while Codex compacts. Payload: ``{"status": ...}``.
+# Live "Compacting conversation" line: ``{"status": "in_progress" | "failed"}``.
 _EXTERNAL_COMPACTION_STATUS_TYPE = "external_compaction_status"
 # Codex ThreadItem type for a context compaction, and the thread-level
 # notification Codex emits when compaction finishes. (Codex 5.1-Codex-Max+
@@ -575,15 +572,12 @@ class _CodexForwarderState:
     completed_plan_text_by_turn: dict[str, str] = field(default_factory=dict)
     plan_thread_by_turn: dict[str, str] = field(default_factory=dict)
     prompted_plan_turns: set[str] = field(default_factory=set)
-    # Last context-compaction status mirrored to Omnigent
-    # (``"in_progress"`` / ``"completed"``), used to dedupe consecutive
-    # identical posts when Codex signals completion via both a
-    # ``contextCompaction`` item and a ``thread/compacted`` notification.
+    # Last live compaction status mirrored to Omnigent. ``"in_progress"`` means
+    # that a compaction started and its outcome is not reported yet.
     compaction_status_posted: str | None = None
-    # Whether the compaction item has already been persisted for the current
-    # compaction boundary.  Reset to ``False`` when a new ``"in_progress"``
-    # status is posted.
-    compaction_item_persisted: bool = False
+    # Turn whose compaction was reported from its ``contextCompaction`` item. Codex
+    # may repeat it as a ``thread/compacted`` notification that names only the turn.
+    compacted_turn_id: str | None = None
     # Codex reasoning item id whose live deltas are currently being mirrored.
     # When a delta arrives for a different item, it opens a new reasoning
     # block (``started=True`` → ``response.reasoning.started``). Reset at each
@@ -4578,25 +4572,13 @@ async def _maybe_handle_turn_event(
         await _handle_turn_plan_updated(client, session_id, params)
         return True
     if method == _CODEX_THREAD_COMPACTED_METHOD:
-        # Codex finished compacting the thread's context window.
-        await _post_compaction_status(
-            client, session_id, "completed", forwarder_state=forwarder_state
+        await _report_codex_compaction(
+            client,
+            params,
+            session_id=session_id,
+            bridge_dir=bridge_dir,
+            forwarder_state=forwarder_state,
         )
-        if forwarder_state is None or not forwarder_state.compaction_item_persisted:
-            try:
-                await _persist_codex_compaction_item(
-                    client, session_id=session_id, bridge_dir=bridge_dir
-                )
-            except Exception as exc:
-                _logger.warning(
-                    "Failed to persist codex compaction item for %s: %s",
-                    session_id,
-                    _compaction_persist_failure_reason(exc),
-                    exc_info=True,
-                )
-            else:
-                if forwarder_state is not None:
-                    forwarder_state.compaction_item_persisted = True
         return True
     if method == "turn/diff/updated":
         _handle_turn_diff_updated(params, forwarder_state)
@@ -4845,12 +4827,11 @@ async def _handle_terminal_turn_boundary_inner(
     )
     if delta_coalescer is not None:
         await delta_coalescer.flush()
-    # Safety net: if a compaction was reported in progress but Codex never
-    # emitted a completion signal we recognize (e.g. a protocol-spelling
-    # drift), force the spinner closed at the turn boundary so it can't hang.
+    # The turn ended without a finished compaction, for example after Stop or an
+    # error: end the live line and store nothing.
     if forwarder_state is not None and forwarder_state.compaction_status_posted == "in_progress":
         await _post_compaction_status(
-            client, session_id, "completed", forwarder_state=forwarder_state
+            client, session_id, "failed", forwarder_state=forwarder_state
         )
     await _maybe_persist_interrupted_partial_text(
         client,
@@ -6184,28 +6165,15 @@ async def _handle_completed_item_inner(
         if forwarder_state is not None:
             await _handle_subagent_activity(client, params, item, forwarder_state)
         return
-    # A context-compaction item is a status edge, not transcript history:
-    # clear the compaction spinner. Handled before the dedup gate (it never
-    # appends an item).
+    # Handled before the dedup gate: a compaction is stored under its own id.
     if item_type == _CODEX_COMPACTION_ITEM_TYPE:
-        await _post_compaction_status(
-            client, session_id, "completed", forwarder_state=forwarder_state
+        await _report_codex_compaction(
+            client,
+            params,
+            session_id=session_id,
+            bridge_dir=bridge_dir,
+            forwarder_state=forwarder_state,
         )
-        if forwarder_state is None or not forwarder_state.compaction_item_persisted:
-            try:
-                await _persist_codex_compaction_item(
-                    client, session_id=session_id, bridge_dir=bridge_dir
-                )
-            except Exception as exc:
-                _logger.warning(
-                    "Failed to persist codex compaction item for %s: %s",
-                    session_id,
-                    _compaction_persist_failure_reason(exc),
-                    exc_info=True,
-                )
-            else:
-                if forwarder_state is not None:
-                    forwarder_state.compaction_item_persisted = True
         return
     source_id = _claim_completed_item(params, item, forwarder_state)
     if source_id is None:
@@ -8494,18 +8462,12 @@ async def _post_compaction_status(
     forwarder_state: _CodexForwarderState | None,
 ) -> None:
     """
-    Mirror a Codex context-compaction edge to Omnigent (#1255).
-
-    Publishes ``external_compaction_status`` so the web UI shows its
-    "Compacting conversation…" spinner while Codex compacts and clears it
-    when done — matching how claude-native brackets compaction. Consecutive
-    identical statuses are deduped because Codex may signal completion via
-    both a ``contextCompaction`` item and a ``thread/compacted``
-    notification.
+    Show or end the live "Compacting conversation" line.
 
     :param client: HTTP client for Omnigent event posts.
     :param session_id: Omnigent conversation id, e.g. ``"conv_abc123"``.
-    :param status: ``"in_progress"`` or ``"completed"``.
+    :param status: ``"in_progress"``, or ``"failed"`` to end the line without a
+        row. A finished compaction is reported by :func:`_report_codex_compaction`.
     :param forwarder_state: Optional state carrying the dedupe baseline.
     :returns: None.
     """
@@ -8520,8 +8482,49 @@ async def _post_compaction_status(
     _log_failed_session_event_post(_EXTERNAL_COMPACTION_STATUS_TYPE, response)
     if forwarder_state is not None and response is not None and response.status_code < 400:
         forwarder_state.compaction_status_posted = status
-        if status == "in_progress":
-            forwarder_state.compaction_item_persisted = False
+
+
+async def _report_codex_compaction(
+    client: httpx.AsyncClient,
+    params: _JsonObject,
+    *,
+    session_id: str,
+    bridge_dir: Path | None,
+    forwarder_state: _CodexForwarderState | None,
+) -> None:
+    """
+    Report one finished compaction, which also ends its live line.
+
+    :param params: A completed ``contextCompaction`` item or a
+        ``thread/compacted`` notification.
+    """
+    item = params.get("item")
+    item_id = item.get("id") if isinstance(item, dict) else None
+    turn_id = _turn_id_from_payload(params)
+    if (
+        item is None
+        and forwarder_state is not None
+        and forwarder_state.compacted_turn_id is not None
+        and turn_id in (None, forwarder_state.compacted_turn_id)
+    ):
+        return
+    try:
+        await _persist_codex_compaction_item(
+            client, session_id=session_id, bridge_dir=bridge_dir, item_id=item_id
+        )
+    except Exception as exc:
+        # The end of the turn still ends the live line.
+        _logger.warning(
+            "Failed to persist codex compaction item for %s: %s",
+            session_id,
+            _compaction_persist_failure_reason(exc),
+            exc_info=True,
+        )
+        return
+    if forwarder_state is not None:
+        forwarder_state.compaction_status_posted = None
+        if item is not None:
+            forwarder_state.compacted_turn_id = turn_id
 
 
 def _compaction_persist_failure_reason(exc: BaseException) -> str:
@@ -8547,6 +8550,7 @@ async def _persist_codex_compaction_item(
     *,
     session_id: str,
     bridge_dir: Path | None = None,
+    item_id: str | None = None,
 ) -> None:
     """Persist a compaction boundary item to the conversation store.
 
@@ -8554,7 +8558,8 @@ async def _persist_codex_compaction_item(
     compaction. That entry carries ``replacement_history`` — the
     post-compaction context. When ``bridge_dir`` is available, we
     read the latest ``Compacted`` entry from the rollout and use
-    its ``replacement_history`` as ``compacted_messages``.
+    its ``replacement_history`` as ``compacted_messages``. Its window id
+    names the compaction; without a rollout the Codex item id does.
     """
     resp = await client.get(
         f"/v1/sessions/{session_id}/items",
@@ -8588,6 +8593,9 @@ async def _persist_codex_compaction_item(
             data["compacted_messages"] = compacted["replacement_history"]
         if compacted.get("window_id") is not None:
             data["window_id"] = compacted["window_id"]
+    compaction_id = data.get("window_id") or item_id
+    if compaction_id is not None:
+        data["compaction_id"] = str(compaction_id)
 
     resp = await client.post(
         f"/v1/sessions/{session_id}/events",

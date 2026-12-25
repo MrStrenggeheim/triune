@@ -100,6 +100,9 @@ the header menu), and each place is a separate entry point.
   directory…**. Choose an existing host directory, optionally with a new git
   worktree of it, to fork the conversation into a new session; the original
   remains available and missing files are not restored.
+- `compaction-rows`: one "Conversation compacted" row for each finished compaction of this chat's own main conversation, live, after a reload and on a second device.
+  "Compacting conversation…" shows only while the main conversation waits for it, and ends on success, failure, Stop or a lost runner.
+  Background agents' compactions never appear in the parent chat. [Session compaction](../docs/session-compaction.md#reporting-and-showing-a-compaction)
 - `compaction-model-recovery`: a Codex turn that failed while compacting on the
   previous model shows the provider's error and why on a gray error card, with
   **Fork session…**. A spent-budget card is gray for every harness, since it
@@ -261,6 +264,11 @@ conversation. A missing destination stays in the dialog with an error and
 creates no session.
 The action also appears on an eligible error card inside a side chat; it continues that conversation, including when another parent
 conversation is open alongside it.
+
+**Compaction rows:** in a native Claude chat with a few messages, send `/compact`.
+"Compacting conversation…" appears with a timer and turns into one "Conversation compacted" row.
+Reload and open the chat in a second window: the row is still there once.
+Let a background agent work until it compacts: the parent chat shows nothing.
 
 **Codex compaction on the previous model:** in a Codex session whose turn failed
 while compacting on the model its last turn used, choose **Fork session…** on
@@ -469,6 +477,11 @@ plain `uv run pytest`, which starts a private server for the test.
   mobile drawer recover the child while leaving the neighboring parent intact.
   Host filesystem and fork/launch responses are mocked; this does not prove a
   native CLI received history or started in that directory.
+- **`compaction-rows`:**
+  `tests/harnesses/claude_native/forwarder/test_compaction.py` covers Claude's evidence, including background agents;
+  `tests/server/integration/test_sessions_compact.py` covers the stored row, its announcement and repeated reports;
+  `tests/harnesses/test_compaction_rebuild.py` checks that every message survives each rebuild when a marker is not proven;
+  `web/src/store/chatStore.test.ts` covers one row when the live event and the loaded history overlap.
 - **`compaction-model-recovery`:**
   `tests/harnesses/codex_native/forwarder/test_turn_errors.py::test_error_during_compaction_reports_the_previous_model_it_ran_on`
   covers detection;

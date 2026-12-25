@@ -28,6 +28,7 @@ from omnigent.debug_logging import phase_scope
 from omnigent.errors import ElicitationDeclinedError, ErrorPhase
 from omnigent.inner.executor import (
     CompactionComplete,
+    CompactionFailed,
     CompactionStarted,
     Executor,
     ExecutorConfig,
@@ -1183,6 +1184,10 @@ class ExecutorAdapter(HarnessApp):
                     type="response.compaction.in_progress",
                 )
             )
+        elif isinstance(event, CompactionFailed):
+            from omnigent.server.schemas import CompactionFailedEvent
+
+            ctx.emit(CompactionFailedEvent(type="response.compaction.failed"))
         elif isinstance(event, CompactionComplete):
             from omnigent.server.schemas import CompactionCompletedEvent
 
@@ -1193,6 +1198,7 @@ class ExecutorAdapter(HarnessApp):
                     summary=event.summary,
                     summary_model=event.model,
                     compacted_messages=event.compacted_messages,
+                    compaction_id=event.compaction_id,
                 )
             )
         elif isinstance(event, SubAgentStarted):

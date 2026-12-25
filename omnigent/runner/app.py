@@ -6409,7 +6409,9 @@ def create_runner_app(
                                     # the up-front spinner, so drop the pending flag and
                                     # skip the stream-end `failed` fallback.
                                     _sdk_compact_inprogress.discard(conv_id)
-                                    await _handle_harness_compaction(conv_id, event)
+                                    if await _handle_harness_compaction(conv_id, event):
+                                        # The server announces the stored row itself.
+                                        continue
 
                                 if is_action_required(event):
                                     tool_name = get_tool_name(event)

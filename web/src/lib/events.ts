@@ -494,6 +494,8 @@ export interface CompactionCompleted {
    * waiting for the next `response.completed` usage report.
    */
   totalTokens: number | null;
+  /** Id of the stored row, so it shows once live and after a reload. Absent when none is stored. */
+  itemId?: string;
 }
 
 /** `response.compaction.failed` — compaction failed; history unchanged. */
