@@ -8,7 +8,7 @@ import re
 import time
 
 import pytest
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import Locator, Page, Route, expect
 
 from tests.browser_ui.chat.session_contract import ChatSessionContract, session_status_event
 
@@ -172,6 +172,80 @@ def test_claude_plan_limits_arrive_live_and_survive_reload(
     page.reload()
     usage.click()
     expect(popup).to_contain_text("Plan limits appear in the parent chat.")
+
+
+@pytest.mark.parametrize(
+    "width", [pytest.param(390, marks=pytest.mark.browser_context_args(has_touch=True)), 1280]
+)
+def test_usage_meters_stay_visible_during_account_check(
+    page: Page, chat_session_contract: ChatSessionContract, width: int
+) -> None:
+    chat = chat_session_contract
+    chat.harness = "claude-native"
+    page.set_viewport_size({"width": width, "height": 844})
+    chat.contract.json(
+        "/v1/hosts",
+        {
+            "hosts": [
+                {
+                    "host_id": chat.host_id,
+                    "owner": "local",
+                    "status": "online",
+                    "name": "Local",
+                    "harness_accounts": True,
+                }
+            ]
+        },
+    )
+    chat.contract.json(
+        f"/v1/hosts/{chat.host_id}/harnesses/claude-native/accounts", {"accounts": []}
+    )
+    api = f"/v1/sessions/{chat.session_id}"
+    now = int(time.time())
+    quota = {
+        "provider": "claude",
+        "source_kind": "native",
+        "observed_at": now,
+        "reset_at": now + 3600,
+        "used_percent": 20,
+    }
+    chat.contract.json(
+        f"{api}/runtime-notices",
+        {
+            "data": [],
+            "quotas": [
+                {**quota, "id": window, "window": window} for window in ("five_hour", "seven_day")
+            ],
+        },
+    )
+    checks: list[Route] = []
+    account_url = f"{chat.base_url}{api}/harness-account"
+    chat.contract.route(account_url, lambda route: checks.append(route))
+    page.goto(chat.url)
+    chat.wait_for_stream()
+    button = page.get_by_role("button", name="Usage", exact=True)
+    expect(button).to_have_text("5h7d")
+    popup = page.get_by_role("dialog", name="Conversation usage")
+    for _ in range(2):
+        with page.expect_request(account_url, timeout=5000):
+            if width == 390:
+                button.tap()
+            else:
+                button.click()
+        expect(popup).to_be_visible()
+        frames = button.evaluate("""async button => {
+            const samples = [];
+            for (let i = 0; i < 4; i++) {
+                await new Promise(requestAnimationFrame);
+                samples.push(button.textContent);
+            }
+            return samples;
+        }""")
+        checks.pop().fulfill(json={"harness_account_id": None})
+        expect(popup.get_by_role("progressbar")).to_have_count(2)
+        assert frames == ["5h7d"] * 4
+        page.keyboard.press("Escape")
+        expect(popup).to_be_hidden()
 
 
 @pytest.mark.parametrize("width", [375, 1280])

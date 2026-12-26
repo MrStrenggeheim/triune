@@ -185,6 +185,11 @@ export function useSessionHarnessAccount({
     harness,
   );
   const confirmedAccount = accountTarget ? account.data : undefined;
+  const signedOut =
+    confirmedAccount === null
+      ? !!harness && host?.configured_harnesses?.[harness] === "needs-auth"
+      : namedAccounts.some(({ id, signed_in }) => id === confirmedAccount && signed_in === false);
+  const hideMeters = pending || signedOut || (accountTarget && account.isError);
   const showAccount = accountEnabled;
   const canSwitchAccount =
     accountEnabled &&
@@ -207,7 +212,8 @@ export function useSessionHarnessAccount({
     inventoryPending: accounts.isPending,
     loading: account.isPending || account.isFetching,
     pending,
-    hideQuotas: pending || (accountEnabled && (account.isFetching || account.isError)),
+    hideMeters,
+    hideQuotas: hideMeters || (accountEnabled && account.isFetching),
     error: switchAccount.isError
       ? harnessAccountSwitchError(switchAccount.error, machineName)
       : account.isError || accounts.isError

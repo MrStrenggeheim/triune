@@ -102,6 +102,10 @@ it("keeps the confirmed Usage account selected until an idle switch completes", 
   const sessionId = "account-switch-chat";
   const accountPath = `/v1/sessions/${sessionId}/harness-account`;
   let binding: string | null = null;
+  let releaseRead!: () => void;
+  const reading = new Promise<void>((resolve) => {
+    releaseRead = resolve;
+  });
   let confirm!: () => void;
   const pending = new Promise<void>((resolve) => {
     confirm = resolve;
@@ -147,7 +151,10 @@ it("keeps the confirmed Usage account selected until an idle switch completes", 
       binding = JSON.parse(String(init.body)).harness_account_id;
       return Response.json({ harness_account_id: binding });
     }
-    if (path === accountPath) return Response.json({ harness_account_id: binding });
+    if (path === accountPath) {
+      await reading;
+      return Response.json({ harness_account_id: binding });
+    }
     return Response.json({ data: [], quotas: [{ ...quota, reset_at: null }] });
   });
   useChatStore.setState({ conversationId: sessionId, status: "idle", sessionStatus: "running" });
@@ -161,7 +168,12 @@ it("keeps the confirmed Usage account selected until an idle switch completes", 
     { wrapper },
   );
   const usageButton = screen.getByRole("button", { name: "Usage" });
+  await waitFor(() => expect(usageButton).toHaveTextContent("25%"));
   fireEvent.click(usageButton);
+  await screen.findByText("Loading account…");
+  expect(usageButton).toHaveTextContent("25%");
+  expect(screen.queryByText("25% used")).toBeNull();
+  await act(async () => releaseRead());
   const select = await screen.findByRole("combobox", { name: "Account" });
   await waitFor(() => expect(select).toHaveTextContent("Studio"));
   expect(select).toBeDisabled();
@@ -197,6 +209,7 @@ it.each([
     const accountPath = `/v1/sessions/${sessionId}/harness-account`;
     let binding: string | null = null;
     let accountReads = 0;
+    let signedIn = true;
     let reported = { ...quota, provider, reset_at: null as number | null };
     fetch.mockImplementation(async (path) => {
       if (path === "/v1/hosts") {
@@ -212,7 +225,9 @@ it.each([
         });
       }
       if (path === `/v1/hosts/host-test/harnesses/${harness}/accounts`) {
-        return Response.json({ accounts: [{ id: accountId, name: "Work profile" }] });
+        return Response.json({
+          accounts: [{ id: accountId, name: "Work profile", signed_in: signedIn }],
+        });
       }
       if (path === accountPath) {
         accountReads++;
@@ -281,6 +296,12 @@ it.each([
       await client.refetchQueries({ queryKey: ["runtime-notices"] });
     });
     await waitFor(() => expect(reloadedUsage).toHaveTextContent("5%"));
+    signedIn = false;
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["harness-accounts"] });
+    });
+    await waitFor(() => expect(reloadedUsage).not.toHaveTextContent("5%"));
+    expect(screen.queryByText("5% used")).toBeNull();
   },
 );
 
