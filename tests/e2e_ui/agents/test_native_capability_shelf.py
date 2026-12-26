@@ -713,7 +713,7 @@ def _assert_answered_question_batch(
     )
     expect(same_batch).to_have_count(1)
     expect(card.locator("strong").first).to_have_text(
-        "Declined" if response == "declined" else "Answered"
+        "Question declined" if response == "declined" else "Answered"
     )
     _expand_activity(card)
     progress = card.get_by_test_id("ask-user-question-progress")
@@ -2277,14 +2277,16 @@ def test_native_managed_child_final_reports_and_system_wake(
         assert [child["id"] for child in children_response.json()["data"]] == [child_id]
 
 
+@pytest.mark.parametrize("question_response", ["full", "declined"])
 @pytest.mark.timeout(240)
 def test_native_claude_async_question(
+    question_response: str,
     page: Page,
     native_claude_mock_session: tuple[str, str],
     mock_llm_server_url: str,
     native_capability_evidence: Path,
 ) -> None:
-    """A Claude MCP question ends its turn and a multi-select answer starts one new turn."""
+    """A Claude MCP question ends its turn; answering or declining it starts one new turn."""
     base_url, session_id = native_claude_mock_session
     model = "claude-sonnet-4-20250514"
     tool = "mcp__omnigent__request_user_input_async"
@@ -2357,17 +2359,24 @@ def test_native_claude_async_question(
         required_model=model,
     )
     resolutions = _question_resolutions(page)
-    panel.get_by_test_id("ask-user-question-submit").click()
+    if question_response == "declined":
+        panel.get_by_role("button", name="Decline", exact=True).click()
+    else:
+        panel.get_by_test_id("ask-user-question-submit").click()
     _settled(page, "CLAUDE_ASYNC_QUESTION_ANSWERED")
     assert [resolution["body"] for resolution in resolutions] == [
-        {"action": "accept", "content": {"question_0": ["Alpha", "Bravo"]}}
+        {"action": "decline"}
+        if question_response == "declined"
+        else {"action": "accept", "content": {"question_0": ["Alpha", "Bravo"]}}
     ]
     assert _pending_elicitations(base_url, session_id) == []
     answer = {
         "event": "question_submission",
         "request_id": elicitation_id,
-        "action": "accept",
-        "answers": [{"question": title, "answer": ["Alpha", "Bravo"]}],
+        "action": "decline" if question_response == "declined" else "accept",
+        "answers": []
+        if question_response == "declined"
+        else [{"question": title, "answer": ["Alpha", "Bravo"]}],
     }
     delivered = [
         block["text"]
@@ -2379,3 +2388,11 @@ def test_native_claude_async_question(
         if block.get("type") == "text" and '"event": "question_submission"' in block["text"]
     ]
     assert delivered == [json.dumps(answer)]
+    (native_capability_evidence / "claude-question-items.json").write_text(
+        json.dumps(_ordered_message_items(base_url, session_id), indent=2)
+    )
+    _capture(page, native_capability_evidence, "claude-question-live")
+    page.reload()
+    _ensure_chat_view(page)
+    expect(page.locator(_ASSISTANT, has_text="CLAUDE_ASYNC_QUESTION_ANSWERED")).to_have_count(1)
+    _capture(page, native_capability_evidence, "claude-question-reload")

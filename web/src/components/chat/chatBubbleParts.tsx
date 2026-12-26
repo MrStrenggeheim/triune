@@ -77,6 +77,8 @@ import {
   RoutingDecisionCard,
 } from "@/components/blocks/StatusBlocks";
 import { SystemMessageView } from "@/components/blocks/SystemMessage";
+import { QuestionBatchCard } from "@/components/blocks/QuestionBatchCard";
+import { isDeclinedQuestionInput } from "@/lib/questionBatches";
 import { SubagentActivityMessage } from "@/components/blocks/SubagentActivityMessage";
 import { parseSystemMessage } from "@/lib/systemMessage";
 import { Button } from "@/components/ui/button";
@@ -977,6 +979,19 @@ function SystemBubble({ bubble }: { bubble: Extract<Bubble, { kind: "user" }> })
   // Text parsing only formats input already identified as System by provenance.
   const parsed = parseSystemMessage(text);
   if (parsed?.kind === "subagent_wake") return null;
+  // Without its receipt the batch has no question text to show.
+  if (isDeclinedQuestionInput(bubble.communication, bubble.content))
+    return (
+      <Message from="assistant" data-role="system" data-message-id={bubble.itemId}>
+        <QuestionBatchCard
+          questions={[]}
+          index={0}
+          onIndexChange={() => {}}
+          status="responded"
+          response={{ action: "decline" }}
+        />
+      </Message>
+    );
   return (
     <Message from="assistant" data-role="system" data-message-id={bubble.itemId}>
       <SystemMessageView
