@@ -1,13 +1,13 @@
 /* Modified for Triune. Shared appearance density changes spacing without changing typography. */
 @import "./listDensity.generated.css";
 
-/* Queue geometry intentionally retains Comfortable spacing in both density modes. */
+/* Shelf actions share a target size across the queue and attention rows. */
 :root,
 [data-list-density="comfortable"] {
   --queue-shelf-padding-block: 6px;
   --queue-list-gap: 4px;
   --queue-row-padding-block: 2px;
-  --queue-action-size: 24px;
+  --composer-shelf-action-size: 24px;
 }
 
 .density-row {
@@ -32,10 +32,16 @@
   :root,
   [data-list-density] {
     --list-row-min-height: 44px;
-    --queue-action-size: 44px;
+    --composer-shelf-action-size: 44px;
   }
 
   .density-row {
     min-block-size: max(44px, var(--list-row-min-height));
+  }
+}
+
+@media (max-width: 767.98px) {
+  [data-list-density="compact"] {
+    --composer-shelf-action-size: 24px;
   }
 }

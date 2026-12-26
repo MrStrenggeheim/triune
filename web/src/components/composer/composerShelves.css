@@ -71,9 +71,10 @@
   border-radius: var(--composer-outer-radius) var(--composer-outer-radius) 0 0;
   background: var(--composer-shelf-background);
   padding: var(--composer-shelf-inset);
-  padding-bottom: calc(
+  --shelf-bottom-padding: calc(
     var(--composer-shelf-inset) + var(--composer-shelf-border-width) + var(--composer-outer-radius)
   );
+  padding-bottom: var(--shelf-bottom-padding);
   margin-bottom: calc(-1 * var(--composer-outer-radius));
   opacity: 0;
   transform: translateY(100%);
@@ -167,8 +168,8 @@
 }
 
 .composer-queue-action {
-  width: var(--queue-action-size);
-  height: var(--queue-action-size);
+  width: var(--composer-shelf-action-size);
+  height: var(--composer-shelf-action-size);
 }
 
 .resource-description {
@@ -228,8 +229,8 @@
 @media (max-width: 767.98px), (any-pointer: coarse) {
   .composer-shelf-surface button,
   .composer-shelf-idle {
-    min-width: 44px;
-    min-height: 44px;
+    min-width: var(--composer-shelf-action-size);
+    min-height: var(--composer-shelf-action-size);
   }
 
   /* The transparent hit area supplies the vertical inset around each 24px face. */
@@ -251,6 +252,25 @@
   .resource-status {
     min-width: 44px;
     min-height: 44px;
+  }
+}
+
+@media (max-width: 767.98px) {
+  /* The face is the entire target, so restore the same inset on every edge. */
+  [data-list-density="compact"] .composer-shelf-content:has(> .composer-attention-surface) {
+    padding-block: var(--composer-shelf-inset) var(--shelf-bottom-padding);
+  }
+
+  /* The short action row has room for only one line, including delivery status. */
+  [data-list-density="compact"] .composer-queue-preview {
+    flex-wrap: nowrap;
+    column-gap: 4px;
+  }
+
+  [data-list-density="compact"] .composer-queue-preview > [role="status"],
+  [data-list-density="compact"] .composer-queue-preview:has([role="status"]) > [data-slot="badge"] {
+    flex-basis: auto;
+    max-width: calc(50% - 0.875rem);
   }
 }
 

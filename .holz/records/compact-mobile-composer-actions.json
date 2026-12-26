@@ -1,0 +1,24 @@
+{
+  "id": "compact-mobile-composer-actions",
+  "type": "decision",
+  "status": "authorized",
+  "action": "adopt",
+  "title": "Remove extended touch targets from Compact mobile composer and shelf buttons",
+  "scope": "Compact density below 768 CSS pixels, in shared new-chat, live and side-chat composer controls and their attention and queued-message shelves.",
+  "body": "Use the button face as the touch target so extra hit area cannot enlarge a row. Match the composer workspace control to its 32px siblings. Keep 24px shelf actions, a single-line queued preview, and equal insets around the controls at both ends of each shelf. Compact accepts smaller targets.",
+  "source": "Owner correction on 2026-12-26 against 7a90e8bfa. Supersedes only the extra mobile Compact targets in SHELF-MOBILE-HEIGHT-36 and SHELF-ACTION-ALIGNMENT.",
+  "exceptions": [
+    "Comfortable retains its larger mobile targets. Desktop and wide touch layouts stay unchanged.",
+    "Picker rows, popovers, input text spacing, icon sizes and safe-area handling keep their own rules."
+  ],
+  "files": [
+    "web/src/shell/WorkspaceSelector.tsx",
+    "web/src/components/composer/composerShelves.css",
+    "web/src/listDensity.css",
+    "web/src/pages/QueuedMessagesStrip.tsx",
+    "tests/browser_ui/chat/test_pending_question_recovery.py",
+    "tests/browser_ui/chat/test_message_delivery_states.py"
+  ],
+  "check": {"kind": "scenario", "id": "render-shelf-question-focus"},
+  "links": ["render-shelf-question-focus", "render-queued-message-preview", "triune-queue-attention-shelves"]
+}

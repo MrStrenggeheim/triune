@@ -103,7 +103,9 @@ def test_queued_markdown_matches_plain_row_height_and_round_trips(
 
     markdown.get_by_role("button", name="Edit queued message").click()
     expect(rows).to_have_count(1)
-    expect(composer).to_have_value(draft)
+    # Quotes and code use a rich editor over the same source field.
+    field = page.locator("[data-composer-input-area]").filter(has=composer).locator("textarea")
+    expect(field).to_have_value(draft)
     expect(page.get_by_role("button", name=f"Remove {filename}", exact=True)).to_be_visible()
     send.click()
     expect(rows).to_have_count(2)

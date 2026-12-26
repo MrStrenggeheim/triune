@@ -420,7 +420,7 @@ describe("QueuedMessagesStrip", () => {
   });
 
   // TRIUNE-FULL-AUDIT-181cf6a56b7acc
-  it.skip("gives every row action a 44px mobile tap target with a composer-sized icon", () => {
+  it.skip("gives every row action a density-aware target with a composer-sized icon", () => {
     render(
       <TooltipProvider>
         <QueuedMessagesStrip
@@ -443,7 +443,7 @@ describe("QueuedMessagesStrip", () => {
     ).toEqual(actionNames);
     for (const name of actionNames) {
       const button = screen.getByRole("button", { name });
-      // Keep the 44px touch target while matching the composer's 16px glyphs.
+      // Density changes the target while the glyph still matches the composer.
       expect(button, name).toHaveClass("composer-queue-action");
       expect(button.querySelector("svg"), name).toHaveClass("max-md:size-4");
     }

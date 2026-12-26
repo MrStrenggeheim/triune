@@ -4,7 +4,7 @@
   "status": "specified",
   "title": "Preserve the measured attention shelf action alignment",
   "scope": "Desktop and phone attention shelf action faces and hit targets",
-  "body": "Keep the approved 24px faces centered within their input targets and aligned within the attention row. The narrow or touch targets remain at least 44px in both dimensions. The current question, shell and agent controls match that geometry.",
+  "body": "Keep the approved 24px faces centered within their input targets and aligned within the attention row. Narrow or touch targets remain at least 44px in both dimensions except for Compact mobile controls.",
   "sourceText": "Reproduce the reported action misalignment and compare it with the scoped shelf approval. The existing 24 px face, 44 px narrow/coarse target and current mobile spacing remain the reference. The queue contains no new alignment choice.",
   "source": "SHELF-ACTION-ALIGNMENT",
   "files": [
@@ -25,6 +25,7 @@
     "external-composer-shelf-caret",
     "queued-message-single-line",
     "render-shelf-question-focus",
-    "triune-composer-activity-shelf"
+    "triune-composer-activity-shelf",
+    "compact-mobile-composer-actions"
   ]
 }

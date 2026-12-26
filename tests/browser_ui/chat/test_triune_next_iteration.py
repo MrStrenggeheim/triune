@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 from playwright.sync_api import Page, Route, expect
 
+from tests.browser_ui.chat._geometry_helpers import box, right_inset
 from tests.browser_ui.chat.session_contract import chat_session_handle, list_payload, message_item
 from tests.browser_ui.chat.test_unified_workspace import (
     WorkspaceJourney,
@@ -426,10 +427,16 @@ def test_original_composer_shelf_requests_and_counts(
     presence = shelf.locator("xpath=ancestor::div[contains(@class, 'composer-shelf-presence')]")
     touch = page.evaluate("matchMedia('(any-pointer: coarse)').matches")
     assert touch == (width in (375, 1024))
-    enlarged = width < 768 or touch
     for density, desktop_height in (("compact", 30), ("comfortable", 34)):
+        enlarged = (width < 768 and density == "comfortable") or (width >= 768 and touch)
         page.locator("html").evaluate("(el, value) => el.dataset.listDensity = value", density)
         expect(presence).to_have_css("height", f"{45 if enlarged else desktop_height}px")
+        if width < 768 and density == "compact":
+            faces = shelf.locator("[data-composer-shelf-face]")
+            edges, first_face, last_face = box(presence), box(faces.first), box(faces.last)
+            assert first_face["x"] - edges["x"] == right_inset(edges, last_face) == 3
+            assert first_face["y"] - edges["y"] == 3
+            assert edges["y"] + edges["height"] - last_face["y"] - last_face["height"] == 3
         for button in shelf.get_by_role("button").all():
             face = button.locator("[data-composer-shelf-face]")
             expect(face).to_have_css("height", "24px")

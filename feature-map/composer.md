@@ -107,7 +107,9 @@ and steers messages while the agent is busy.
 - `selection-menu`: chat Reply and Ask in side chat share the file-preview selection-menu surface; file menus offer Add comment and Ask in chat.
 - `selected-queue-send`: sending one selected draft reserves its per-chat admission; an old idle edge cannot send remaining drafts.
 - Editing a queued draft restores its attachments and protects text or file references already in the composer.
-- `queue-geometry`: queued text and asset summaries stay on one line; shelf insets and queue gaps use 4px Comfortable/2px Compact spacing with shared radii, presence motion and 44px narrow/coarse controls.
+- `queue-geometry`: queued text and asset summaries stay on one line with shared radii and presence motion.
+  Below 768px, [Compact mobile controls](../.holz/records/compact-mobile-composer-actions.json) use 32px composer buttons and 24px shelf actions with 2px shelf insets.
+  Comfortable keeps 4px insets and 44px mobile shelf targets, and wider touch layouts keep 44px shelf targets in both densities.
 - `subagent-placeholder`: the idle composer names the sub-agent in its placeholder. Other composer states keep their actionable prompts.
 - `question-recovery` — The attention shelf restores missing questions and approvals in the open chat without a reload or a recovery banner.
   Each pending batch appears once, and late updates must preserve drafts and keep resolved questions closed.
@@ -560,7 +562,8 @@ sends a message. Run e2e tests through the instance:
 - Durable canonical batch identity, stable-key answer mapping and trusted echo correlation: `web/src/lib/questionBatches.test.ts` and `tests/server/routes/test_question_receipts.py`.
 - Automatic shelf timing, manual visibility, retained question drafts and conversation changes: `web/src/components/composer/ComposerAttentionShelf.test.tsx`.
 - Gapless shelf composition, 200ms motion and retained popup drafts: `web/src/components/composer/ComposerShelf.test.tsx`, `web/src/pages/QueuedMessagesStrip.test.tsx` and `tests/browser_ui/chat/test_current_refinement_iteration.py`.
-- After parent freeze/build, switch density with two queued messages and a draft: gaps shrink from 4px to 2px, narrow/coarse controls stay 44px and the draft remains.
+- Switch from Comfortable to Compact with two queued messages and a draft.
+  Check that gaps shrink from 4px to 2px, phone shelf actions shrink from 44px to 24px and the draft remains.
 - Open Plan, compare active/pending box geometry, complete the plan and reopen it through Conversation actions; active has only a distinct border and completion stays read-only.
 - Accent question controls, Skip/Next and always-enabled partial/empty Submit versus Decline: `web/src/components/blocks/AskUserQuestionForm.test.tsx`, `tests/server/routes/test_codex_elicitation.py` and `tests/e2e_ui/agents/test_native_capability_shelf.py`.
 - Initial-input identity and capability gating: `web/src/pages/ChatPage.test.ts`, `web/src/shell/NewChatDialog.flow.test.tsx`, and `web/src/store/chatStore.test.ts`.

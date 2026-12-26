@@ -78,6 +78,7 @@ export function WorkspaceSelector({
       disabled={disabled}
       className={cn(
         "h-auto min-h-11 min-w-0 max-w-full shrink gap-1.5 rounded-md border-0 px-2 md:min-h-7",
+        composer && "max-md:in-[[data-list-density=compact]]:min-h-8",
         COMPOSER_CONTROL_TEXT_CLASS,
         className,
       )}
