@@ -66,11 +66,7 @@ import {
   AddAcpHarness,
   type AcpPreset,
 } from "./AddAcpHarness";
-import {
-  DefaultAgentControl,
-  DefaultModelSettings,
-  useHarnessDefaults,
-} from "./DefaultModelSettings";
+import { DefaultModelSettings } from "./DefaultModelSettings";
 import {
   HarnessFixDialog,
   HarnessSetupHeader,
@@ -215,20 +211,6 @@ export const SettingsHarnessesSection = () => {
     setSearchParams(params, { replace: true, state });
   };
 
-  // New-session defaults are global. Only the defaults filter sees this union.
-  const defaults = useHarnessDefaults(
-    online.length
-      ? {
-          ...online[0],
-          configured_harnesses: Object.fromEntries(
-            online.flatMap((host) =>
-              Object.entries(host.configured_harnesses ?? {}).filter(([, value]) => value === true),
-            ),
-          ),
-        }
-      : null,
-  );
-
   const applyFix: ApplyFix = (
     fixedHost,
     entry,
@@ -309,15 +291,9 @@ export const SettingsHarnessesSection = () => {
           </div>
         </div>
       ) : (
-        <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-6 gap-y-3">
-          <h1 className="settings-page-title min-w-0 text-2xl font-semibold wrap-anywhere">
-            Harnesses
-          </h1>
-          <div className="flex max-w-sm min-w-0 flex-col gap-1">
-            <DefaultAgentControl defaults={defaults} />
-            <p className="text-xs text-muted-foreground">Applies to every machine.</p>
-          </div>
-        </div>
+        <h1 className="settings-page-title min-w-0 text-2xl font-semibold wrap-anywhere">
+          Harnesses
+        </h1>
       )}
       {detail && (
         <DefaultModelSettings

@@ -67,14 +67,12 @@ def test_global_agent_default_yields_to_project(
             )
             gallery = f"{live_server}/settings/harnesses"
             page.goto(gallery)
-            picker = page.get_by_role("combobox", name="New sessions use")
-            expect(picker).to_contain_text("Last used")
-            picker.click()
-            page.get_by_role("option", name="Claude Code", exact=True).click()
-            expect(picker).to_contain_text("Claude Code")
-            assert (
-                page.evaluate("localStorage.getItem('omnigent:default-agent-id')") == first["id"]
+            # A browser can still have a saved agent from the former gallery selector.
+            page.evaluate(
+                "id => localStorage.setItem('omnigent:default-agent-id', id)", first["id"]
             )
+            page.reload()
+            expect(page.get_by_role("combobox", name="New sessions use")).to_have_count(0)
             page.get_by_test_id("harness-settings-claude-native").click()
             models = page.get_by_test_id("settings-default-models")
             models.get_by_role("combobox", name="Default model", exact=True).click()

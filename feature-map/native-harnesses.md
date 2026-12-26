@@ -120,7 +120,8 @@ implements them separately, so a fix for one harness does not reach the others.
   The header stays visible while scrolling and also appears for a single machine. There is no combined view.
   The `host` query parameter holds the selection. Without it the first online machine opens. An unavailable link waits for a choice.
   Offline tabs stay selectable, label the last known setup and offer no local actions.
-  Settings above the header, **New sessions use** and **Default model**, apply to every machine.
+  The **Default model** above the machine header applies to every machine.
+  Choose defaults for new chats in Settings → General → New chats.
   The tabs scroll sideways inside the header when they do not fit.
 - `harness-gallery`: Show one card for each harness set up on the selected machine, with its status and available actions in the card header.
   Codex and Claude cards show [linked accounts](./harness-accounts.md) with separate sign-in status for each profile.

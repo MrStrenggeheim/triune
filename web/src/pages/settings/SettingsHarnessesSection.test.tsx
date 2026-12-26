@@ -324,11 +324,11 @@ describe("Harnesses grid", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("asks to connect a machine when there are none and keeps global settings", () => {
+  it("asks to connect a machine when there are none", () => {
     renderHarnesses();
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.getByTestId("harness-no-host")).toHaveTextContent("No machines yet.");
-    expect(screen.getByRole("combobox", { name: "New sessions use" })).toBeEnabled();
+    expect(screen.queryByRole("combobox", { name: "New sessions use" })).toBeNull();
     expect(screen.queryByTestId("harness-add")).toBeNull();
   });
 
@@ -772,27 +772,11 @@ describe("Harnesses grid", () => {
   });
 
   // TRIUNE-FULL-AUDIT-3b0671e816a0fa
-  it("chooses defaults from all online machines without an extra harness star", async () => {
-    hosts = [
-      { ...ONLINE, configured_harnesses: {} },
-      { ...ONLINE, host_id: "h2", name: "Studio" },
-    ];
-    localStorage.setItem(DEFAULT_AGENT_STORAGE_KEY, "mine");
+  it("keeps global defaults out of the selected machine gallery", () => {
+    hosts = [ONLINE];
     renderHarnesses();
-    const selector = screen.getByRole("combobox", { name: "New sessions use" });
-    expect(selector).toHaveTextContent("Custom");
-    expect(screen.getByRole("tabpanel")).not.toContainElement(selector);
-    expect(screen.getByText("Applies to every machine.")).toBeVisible();
+    expect(screen.queryByRole("combobox", { name: "New sessions use" })).toBeNull();
     expect(screen.queryByTestId("harness-default-claude-native")).toBeNull();
-    const user = userEvent.setup();
-    await user.click(selector);
-    await user.click(screen.getByRole("option", { name: "Claude Code" }));
-    expect(selector).toHaveTextContent("Claude Code");
-    expect(readDefaultAgentId()).toBe("stock");
-    await user.click(selector);
-    await user.click(screen.getByRole("option", { name: "Last used" }));
-    expect(selector).toHaveTextContent("Last used");
-    expect(readDefaultAgentId()).toBeNull();
   });
 });
 
@@ -845,13 +829,10 @@ describe("Harness card navigation", () => {
     expect(startupCalls).not.toHaveBeenCalled();
   });
 
-  it("keeps an unavailable saved agent visible until the owner clears it", () => {
+  it("preserves an unavailable saved agent when viewing the machine", () => {
     hosts = [{ ...ONLINE, configured_harnesses: { "codex-native": true } }];
     localStorage.setItem(DEFAULT_AGENT_STORAGE_KEY, "stock");
     renderHarnesses();
-    expect(screen.getByRole("combobox", { name: "New sessions use" })).toHaveTextContent(
-      "Claude Code (unavailable)",
-    );
     expect(screen.queryByTestId("harness-default-codex-native")).toBeNull();
     expect(readDefaultAgentId()).toBe("stock");
   });

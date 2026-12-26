@@ -153,10 +153,8 @@ def test_tabs_separate_machines_and_keep_the_selection_in_the_url(
     expect(panel.get_by_role("heading", name="Set up on Desk", exact=True)).to_be_visible()
     expect(panel).not_to_contain_text("Lab")
     expect(panel).not_to_contain_text("Attic")
-    # Global defaults stay above the machine header.
-    default = page.get_by_role("combobox", name="New sessions use")
+    expect(page.get_by_role("combobox", name="New sessions use")).to_have_count(0)
     tabs = page.get_by_test_id("machine-tabs")
-    assert box(default)["y"] + box(default)["height"] <= box(tabs)["y"]
     assert box(_tab(page, "Desk"))["height"] >= 44
     _capture(page, output_path, "online-machine")
     _check_sticky_header(page, output_path)
