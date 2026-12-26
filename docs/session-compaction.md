@@ -51,8 +51,8 @@ A harness adapter reports evidence, and the server applies one rule for all harn
 Claude's `PreCompact` and `SessionStart` hooks are no proof: background agents and summaries prepared ahead of time fire them too.
 The live line of a native Claude chat follows Claude's own screen instead.
 Devin names no compaction, so its row is live only.
-Only native Claude repeats its progress report.
-With any other harness, a page that reconnects during a compaction shows "Working…" until the row arrives.
+When a page reconnects to the same server during compaction, the stream restores the original start time even if the harness reports it only once.
+If the compaction ends during transcript replay, the page skips the stale progress event.
 
 ## Rebuilding a chat after a compaction
 

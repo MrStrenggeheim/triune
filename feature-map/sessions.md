@@ -102,6 +102,7 @@ the header menu), and each place is a separate entry point.
   remains available and missing files are not restored.
 - `compaction-rows`: one "Conversation compacted" row for each finished compaction of this chat's own main conversation, live, after a reload and on a second device.
   "Compacting conversation…" shows only while the main conversation waits for it, and ends on success, failure, Stop or a lost runner.
+  Reconnecting to the same server preserves the original start time.
   Background agents' compactions never appear in the parent chat. [Session compaction](../docs/session-compaction.md#reporting-and-showing-a-compaction)
 - `compaction-model-recovery`: a Codex turn that failed while compacting on the
   previous model shows the provider's error and why on a gray error card, with
@@ -480,6 +481,7 @@ plain `uv run pytest`, which starts a private server for the test.
 - **`compaction-rows`:**
   `tests/harnesses/claude_native/forwarder/test_compaction.py` covers Claude's evidence, including background agents;
   `tests/server/integration/test_sessions_compact.py` covers the stored row, its announcement and repeated reports;
+  `tests/server/routes/test_stream_live_events.py` checks progress on reconnect and completion during replay;
   `tests/harnesses/test_compaction_rebuild.py` checks that every message survives each rebuild when a marker is not proven;
   `web/src/store/chatStore.test.ts` covers one row when the live event and the loaded history overlap.
 - **`compaction-model-recovery`:**
