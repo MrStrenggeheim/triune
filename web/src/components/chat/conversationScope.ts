@@ -22,11 +22,10 @@ export const EmbeddedChatContext = createContext<{
 /**
  * The conversation id a bubble action should target: the scoped child when
  * inside a `ConversationScopeContext.Provider`, else the root store's active
- * conversation. Both hooks always run (no conditional-hook hazard); the root
- * subscription is simply unused when a scope is present.
+ * conversation. Select the scoped id inside the subscription so switching
+ * the main chat leaves mounted side-chat bubbles alone.
  */
 export function useScopedConversationId(): string | null {
   const scoped = useContext(ConversationScopeContext);
-  const active = useChatStore((s) => s.conversationId);
-  return scoped ?? active;
+  return useChatStore((s) => scoped ?? s.conversationId);
 }
