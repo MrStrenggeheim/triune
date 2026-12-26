@@ -98,8 +98,10 @@ def account_app(
     return app, conversations, session.id, host_id
 
 
+@pytest.mark.parametrize("explicit_fast", [True, False])
 async def test_codex_speed_is_owner_only_and_clears_on_account_change(
     account_app: tuple[FastAPI, SqlAlchemyConversationStore, str, str],
+    explicit_fast: bool,
 ) -> None:
     from omnigent.server.routes._sessions.common import _model_options_cache
 
@@ -113,10 +115,11 @@ async def test_codex_speed_is_owner_only_and_clears_on_account_change(
         assert (
             await client.patch(path, headers=_OWNER, json={"codex_service_tier": "fast"})
         ).status_code == 422
-        store.update_conversation(session_id, codex_service_tier="priority")
+        if explicit_fast:
+            store.update_conversation(session_id, codex_service_tier="priority")
         store.update_conversation(session_id, reasoning_effort="high")
         original = store.get_conversation(session_id)
-        assert original and original.codex_service_tier == "priority"
+        assert original and original.codex_service_tier == ("priority" if explicit_fast else None)
         _model_options_cache[session_id] = [
             {"id": "test", "codex_service_tier_default": "priority"}
         ]

@@ -1,0 +1,25 @@
+{
+  "id": "render-idle-harness-switch",
+  "type": "scenario",
+  "title": "Switch from Claude to Codex and back with a draft",
+  "body": "Start in an idle Claude chat with an unsent draft.\nSelect a named Codex account and then the original Claude account.\nCheck that the same chat shows the expected account, model catalog and draft after both changes.\nChoose a configured agent that requires a fork and confirm the fork dialog opens with that target.",
+  "files": [
+    "web/src/pages/ChatPage.tsx",
+    "tests/browser_ui/chat/test_unified_targets.py"
+  ],
+  "command": [
+    "heavy-job",
+    "--",
+    ".venv/bin/python",
+    "-m",
+    "pytest",
+    "-q",
+    "--browser-ui-skip-build",
+    "tests/browser_ui/chat/test_unified_targets.py",
+    "-k",
+    "open_chat"
+  ],
+  "links": [
+    "composer-idle-harness-switch"
+  ]
+}

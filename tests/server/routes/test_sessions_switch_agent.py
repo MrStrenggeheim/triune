@@ -330,6 +330,9 @@ async def test_switch_there_and_back_keeps_the_chat_and_rebuilds_its_recording(
 ) -> None:
     before = [item.id for item in lab.store.list_items(lab.session_id).data]
     original_runner = lab.chat().runner_id
+    connector = "omnigent.mcp_service.mail"
+    lab.store.set_labels(lab.session_id, {connector: "1"})
+    lab.store.update_conversation(lab.session_id, codex_service_tier="priority")
 
     switched = await lab.switch(_CLAUDE, account=_ACCOUNT_ID)
 
@@ -349,6 +352,7 @@ async def test_switch_there_and_back_keeps_the_chat_and_rebuilds_its_recording(
     assert conv.external_session_id == "rebuilt" and conv.workspace_transition is None
     # Choices that only fit the previous harness do not reach the new one.
     assert conv.model_override is None and conv.reasoning_effort is None
+    assert conv.codex_service_tier is None and connector not in conv.labels
     assert "omnigent.codex_native.bridge_id" not in conv.labels
     assert [item.id for item in lab.store.list_items(lab.session_id).data] == before
     assert original_runner not in lab.machine.running
@@ -358,6 +362,9 @@ async def test_switch_there_and_back_keeps_the_chat_and_rebuilds_its_recording(
 
     first_bridge = conv.labels["omnigent.claude_native.bridge_id"]
     assert (await lab.switch(_CODEX)).status_code == 200
+    returned = lab.chat()
+    assert returned.codex_service_tier == "default" and returned.model_override is None
+    assert connector not in returned.labels
     assert (await lab.switch(_CLAUDE)).status_code == 200
     conv = lab.chat()
     assert HARNESS_ACCOUNT_LABEL not in conv.labels

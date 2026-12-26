@@ -51,7 +51,13 @@ See the [owner-approved interaction](../.holz/records/harness-account-selection.
 - To start a chat, select the machine, then open the composer popup and choose an account. The account decides the harness.
 - To switch an existing chat, settle all activity and choose another account in the composer popup or in **Usage** in the chat header.
 - An account of the other harness keeps the chat, its history and its closest permission mode. Triune asks first where Codex's closest mode is broader, and names model, speed or connector choices that end.
-- Where a chat cannot switch in place, the popup says why and offers **Fork…**, which opens the fork form with that agent.
+- Switch back immediately and after sending a turn.
+  Each switch rebuilds a fresh native recording from committed context in the same Triune chat.
+  The saved transcript stays intact even when the target's context window limits replay.
+  Verify that unsent text survives and the returned model list belongs to the selected account.
+  Switching to Codex or changing its account starts at Standard speed, even when the profile defaults to Fast.
+  Switching harnesses clears chat-specific connector selections.
+- For a compatible agent that requires another chat, **Fork…** opens the fork form with that agent.
 
 In both composers, open the [model pill](composer.md) on desktop and choose from the leftmost column, which lists the accounts and then the agents.
 Switching requires multiple choices and an eligible chat.

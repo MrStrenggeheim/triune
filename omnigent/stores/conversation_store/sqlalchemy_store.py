@@ -7101,6 +7101,8 @@ class SqlAlchemyConversationStore(ConversationStore):
                 {
                     "share_workspace_files": overrides["share_workspace_files"],
                     "harness_override": harness,
+                    # A new account's catalog can default to the paid tier.
+                    "codex_service_tier": "default" if harness == "codex-native" else None,
                 }
             )
             meta.runner_id = runner_id

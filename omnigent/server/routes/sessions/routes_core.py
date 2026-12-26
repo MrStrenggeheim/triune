@@ -2160,8 +2160,8 @@ def register_core_routes(
                 await require_same_binding(conv)
 
                 def persist_selection() -> None:
-                    # A paid override belongs to the login that opted in.
-                    if conv.codex_service_tier == "priority":
+                    # Reset even inherited Fast. The new login may default to priority.
+                    if harness == "codex-native" and conv.codex_service_tier != "default":
                         conversation_store.update_conversation(
                             session_id, codex_service_tier="default"
                         )
