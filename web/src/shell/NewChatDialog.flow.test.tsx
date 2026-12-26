@@ -562,7 +562,7 @@ describe("saved execution defaults", () => {
     await waitForWorkspaceSeed();
     selectAgent("ag_review");
     const trigger = screen.getByTestId("new-chat-landing-agent-select");
-    expect(trigger).toHaveTextContent("Opus");
+    expect(trigger).toHaveTextContent(/^Review.* · Opus/);
     selectAgent("ag_claude");
     expect(trigger).not.toHaveTextContent("Opus");
     const body = await sendAndReadBody();

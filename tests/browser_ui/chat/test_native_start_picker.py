@@ -12,7 +12,7 @@ import pytest
 from playwright.sync_api import Page, Request, expect
 
 from tests._helpers.picker_routes import OWN_AGENTS
-from tests.browser_ui.chat._geometry_helpers import TOLERANCE, box
+from tests.browser_ui.chat._geometry_helpers import TOLERANCE, box, leave_tooltip
 from tests.browser_ui.chat.session_contract import ChatSessionContract, model_option
 from tests.browser_ui.chat.test_unified_workspace import _capture
 
@@ -195,8 +195,7 @@ def test_native_approvals_follow_the_harness_through_launch(
     )
     page.keyboard.press("Escape")
     expect(menu).to_have_count(0)
-    # An open tooltip would take the next Escape.
-    expect(page.get_by_role("tooltip")).to_have_count(0)
+    leave_tooltip(page)
     page.keyboard.press("Escape")
     page.get_by_test_id("new-chat-landing-input").fill("Inspect the repository")
     with page.expect_response(

@@ -23,6 +23,12 @@ def box(locator: Locator) -> FloatRect:
     return value
 
 
+def leave_tooltip(page: Page) -> None:
+    """Move the pointer off its button, because an open tooltip takes the next Escape."""
+    page.mouse.move(0, 0, steps=4)
+    expect(page.get_by_role("tooltip")).to_have_count(0)
+
+
 def right_inset(container: FloatRect, child: FloatRect) -> float:
     return container["x"] + container["width"] - (child["x"] + child["width"])
 

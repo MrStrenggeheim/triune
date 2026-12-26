@@ -110,10 +110,11 @@ export function composerTargetSection({
       onSelect: () => onSelect(target),
     });
   }
+  const checked = (rows: ComposerConfigChoice[]) => rows.some((row) => row.checked);
   return {
     testId: prefix + "-accounts",
     header: choices.length ? "Accounts" : "Agents",
-    summaryLabel: choices.some(({ checked }) => checked) ? "Account" : "Agent",
+    summaryLabel: choices.length && (checked(choices) || !checked(agents)) ? "Account" : "Agent",
     choices,
     agents,
   };

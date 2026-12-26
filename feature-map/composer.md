@@ -183,6 +183,7 @@ and steers messages while the agent is busy.
   in the composer, and a composer pick is not reverted by later terminal turns.
 - `new-session-controls`: The new-session composer and open chats share one popup for account, agent, model, reasoning, speed and permissions. There is no separate harness or agent picker.
   Accounts come first, each with its harness icon, then the configured agents. On phones, each list opens on its own page.
+  The button of a new session names the model and account, or the chosen agent and its model.
   When a native model catalog offers Auto, check the selection on a fresh chat with no stored model choice.
   Pick another model and confirm the explicit choice survives a catalog refresh and is used at launch.
   Check that a catalog without Auto keeps the existing model choices.

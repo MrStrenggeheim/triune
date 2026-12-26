@@ -1328,12 +1328,16 @@ export function AgentHarnessPicker({
     .filter(Boolean)
     .join(", ");
   const accountAlias = triggerDetails.find((detail) => detail.label === "Account")?.value;
+  const agentSelected = agentEntries.some((agent) => agent.id === effectiveAgentId);
   const triggerText = triggerSdk
     ? agentLabel
-    : (visibleModelText && accountAlias
-        ? `${visibleModelText} · ${accountAlias}`
-        : visibleModelText) ||
-      (triggerModel === undefined ? (hasAgents ? agentLabel : "No agents") : "");
+    : agentSelected
+      ? // An agent brings its own account, so the button names the agent instead.
+        [agentLabel, visibleModelText].filter(Boolean).join(" · ")
+      : (visibleModelText && accountAlias
+          ? `${visibleModelText} · ${accountAlias}`
+          : visibleModelText) ||
+        (triggerModel === undefined ? (hasAgents ? agentLabel : "No agents") : "");
   const triggerSecondaryText = triggerSdk
     ? compactModelTriggerLabel(triggerSdk.value)
     : visibleEffortText;

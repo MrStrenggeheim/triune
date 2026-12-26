@@ -719,7 +719,8 @@ def _check_pointer_rows(page: Page, surface: str, output_path: str, record_prope
     menu = page.locator("[data-config-columns]")
     expect(menu).to_be_visible()
     account = menu.locator('[data-config-column="account"]')
-    expect(account.get_by_text("Research", exact=True)).to_be_visible()
+    # Both harnesses have an account with this name.
+    expect(account.get_by_text("Research", exact=True).first).to_be_visible()
     rows = menu.locator('[role="menuitem"], [role="menuitemcheckbox"]')
     selected = menu.get_by_role("menuitemcheckbox", checked=True)
     expect(selected).to_have_count(3)
@@ -1121,7 +1122,8 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
     legacy_scope = ["preferred", first.base_url, "", "local", first.host_id, harness]
     page.add_init_script(
         "localStorage.setItem('omnigent:harness-account:' + "
-        f"JSON.stringify({json.dumps(legacy_scope)}), {json.dumps(REVIEW['id'])})"
+        f"JSON.stringify({json.dumps(legacy_scope)}), {json.dumps(REVIEW['id'])});"
+        f"localStorage.setItem('omnigent:last-agent-id', {json.dumps(agent_id)})"
     )
     page.goto(first.base_url)
     select_host(first.host_id)
@@ -1664,8 +1666,12 @@ def test_legacy_host_keeps_model_picker_launch_and_usage(
     picker = page.get_by_test_id("new-chat-landing-agent-select")
     _activate(picker, touch)
     expect(page.get_by_test_id("new-chat-landing-agent-models")).to_be_visible()
-    expect(page.get_by_test_id("new-chat-landing-accounts-trigger")).to_have_count(0)
+    if touch:
+        expect(page.get_by_test_id("new-chat-landing-accounts-trigger")).to_have_text(
+            "Account: Codex"
+        )
     _capture(page, output_path, "legacy-picker")
+    expect(page.locator('[data-account-id]:not([data-account-id="default"])')).to_have_count(0)
     page.keyboard.press("Escape")
     expect(picker).to_have_attribute("aria-expanded", "false")
 

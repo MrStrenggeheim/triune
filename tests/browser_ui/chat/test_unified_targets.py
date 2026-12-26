@@ -9,6 +9,7 @@ import pytest
 from playwright.sync_api import Locator, Page, Request, expect
 
 from tests._helpers.picker_routes import OWN_AGENTS
+from tests.browser_ui.chat._geometry_helpers import leave_tooltip
 from tests.browser_ui.chat.session_contract import ChatSessionContract, list_payload, model_option
 from tests.browser_ui.chat.test_account_profiles import _account_path, _host
 from tests.browser_ui.chat.test_account_profiles import preview_appearance as preview_appearance
@@ -67,6 +68,18 @@ def _codex_model(model_id: str, name: str, *, is_default: bool = False) -> dict:
     }
 
 
+MODELS = {
+    CLAUDE: [
+        model_option("opus", display_name="Opus", is_default=True),
+        model_option("sonnet", display_name="Sonnet"),
+    ],
+    CODEX: [
+        _codex_model("gpt-5.5", "GPT-5.5", is_default=True),
+        _codex_model("gpt-5.5-mini", "GPT-5.5 mini"),
+    ],
+}
+
+
 def _targets(page: Page, chat: ChatSessionContract) -> tuple[dict, list[dict]]:
     """Two harnesses with several subscriptions, one missing harness and two agents."""
     contract = chat.contract
@@ -121,22 +134,12 @@ def _targets(page: Page, chat: ChatSessionContract) -> tuple[dict, list[dict]]:
     )
     contract.json(_account_path(chat.host_id, CLAUDE), {"accounts": [UNI, TEAM]})
     contract.json(_account_path(chat.host_id, CODEX), {"accounts": [LAB]})
-    models = {
-        CLAUDE: [
-            model_option("opus", display_name="Opus", is_default=True),
-            model_option("sonnet", display_name="Sonnet"),
-        ],
-        CODEX: [
-            _codex_model("gpt-5.5", "GPT-5.5", is_default=True),
-            _codex_model("gpt-5.5-mini", "GPT-5.5 mini"),
-        ],
-    }
-    for harness, options in models.items():
+    for harness, options in MODELS.items():
         contract.json(
             f"/v1/hosts/{chat.host_id}/harnesses/{harness}/model-options",
             {"models": options, "routable_models": []},
         )
-    chat.models = models[CLAUDE]
+    chat.models = MODELS[CLAUDE]
     chat.selected_model = "opus"
     defaults: dict = {"new_chats": {}, "agents": {"ag_reviewer": REVIEWER}}
     contract.json("/v1/execution-defaults", lambda _: defaults)
@@ -236,6 +239,7 @@ def test_new_chat_uses_one_popup(
     expect(page.get_by_test_id("new-chat-landing-permission-chip")).to_have_accessible_name(
         "Permission mode: Ask for approval"
     )
+    expect(picker).to_have_text(re.compile("^Reviewer · GPT-5.5 ?High$"))
     _capture(page, output_path, "new-chat-agent")
     page.keyboard.press("Escape")
     expect(picker).to_have_attribute("aria-expanded", "false")
@@ -277,6 +281,7 @@ def test_open_chat_switches_or_forks_from_the_same_list(
     api = f"/v1/sessions/{chat.session_id}"
     contract.json(f"{api}/harness-account", lambda _: binding)
     contract.json(f"{api}/codex_goal", {"goal": None})
+    contract.json(f"/v1/hosts/{chat.host_id}/filesystem", {"available": True, **list_payload([])})
     switches: list[dict] = []
 
     def switch(request: Request) -> dict:
@@ -284,11 +289,16 @@ def test_open_chat_switches_or_forks_from_the_same_list(
         switches.append(body)
         binding["harness_account_id"] = body["harness_account_id"]
         chat.agent_id = body["agent_id"]
-        chat.harness = CODEX
-        chat.selected_model = "gpt-5.5"
+        harness = CODEX if chat.agent_id == "ag_codex" else CLAUDE
+        chat.set_catalog(
+            harness=harness,
+            models=MODELS[harness],
+            selected_model="gpt-5.5" if harness == CODEX else "opus",
+        )
+        wrapper = "codex-native-ui" if harness == CODEX else "claude-code-native-ui"
         chat.update_session(
-            agent_name="codex-native-ui",
-            labels={"omnigent.wrapper": "codex-native-ui", "omnigent.ui": "terminal"},
+            agent_name=f"{harness}-ui",
+            labels={"omnigent.wrapper": wrapper, "omnigent.ui": "terminal"},
         )
         return {
             "status": "ready",
@@ -299,6 +309,9 @@ def test_open_chat_switches_or_forks_from_the_same_list(
     contract.json(f"{api}/switch-agent", switch, method="POST")
     page.goto(chat.url)
     chat.wait_for_stream()
+    composer = page.get_by_label("Message the agent", exact=True)
+    draft = "Keep this unsent draft when switching back"
+    composer.fill(draft)
 
     def open_list() -> None:
         _activate(page.get_by_test_id("composer-config-gear"), touch)
@@ -322,13 +335,25 @@ def test_open_chat_switches_or_forks_from_the_same_list(
 
     open_list()
     expect(_row(page, "ag_codex", LAB["id"])).to_have_attribute("aria-checked", "true")
+    expect(page.locator('[data-model-id="opus"]')).to_have_count(0)
     _capture(page, output_path, "open-chat-switched")
+    expect(composer).to_have_value(draft)
+    with page.expect_response(re.compile("/switch-agent$")):
+        _activate(_row(page, "ag_claude", UNI["id"]), touch)
+    if page.get_by_role("menu").count():
+        page.keyboard.press("Escape")
+        expect(page.get_by_role("menu")).to_have_count(0)
+    open_list()
+    expect(_row(page, "ag_claude", UNI["id"])).to_have_attribute("aria-checked", "true")
+    expect(page.locator('[data-model-id="gpt-5.5"]')).to_have_count(0)
+    expect(composer).to_have_value(draft)
+    assert switches[1] == {"agent_id": "ag_claude", "harness_account_id": UNI["id"]}
     _activate(_row(page, "ag_writer"), touch)
     dialog = page.get_by_test_id("fork-session-dialog")
     expect(dialog).to_be_visible()
     expect(dialog.get_by_test_id("fork-session-agent-select")).to_contain_text("Release-notes")
     _capture(page, output_path, "open-chat-fork")
-    assert len(switches) == 1
+    assert len(switches) == 2
 
 
 def test_automation_inherits_and_overrides_agent_choices(
@@ -444,6 +469,7 @@ def test_settings_save_defaults_for_new_chats_and_agents(
     _activate(chip, touch)
     _activate(page.get_by_role("menuitemradio", name="Bypass permissions"), touch)
     expect(page.get_by_role("menu")).to_have_count(1)
+    leave_tooltip(page)
     page.keyboard.press("Escape")
     expect(dialog).to_be_visible()
     _capture(page, output_path, "agent-defaults")
