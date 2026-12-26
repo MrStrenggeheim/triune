@@ -30,6 +30,7 @@ from omnigent.db.account_authority import require_active_account, session_accoun
 from omnigent.db.db_models import (
     SqlConversationMetadata,
     SqlHost,
+    SqlPreference,
     SqlSessionPermission,
     current_workspace_id,
 )
@@ -42,7 +43,7 @@ from omnigent.db.utils import (
 )
 from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.harness_availability import HarnessAvailability, is_harness_availability
-from omnigent.stores.harness_identity_store import HarnessIdentityStore
+from omnigent.stores.harness_identity_store import HarnessIdentityStore, IdentityList, identity_key
 
 # A host is considered live only if its row was touched (connect or
 # heartbeat) within this window. The host tunnel's ping loop writes a
@@ -291,6 +292,35 @@ class HostStore:
             query_name_prefix="omnigent.host_store",
             immediate=True,
         )
+
+    def linked_profiles(
+        self, owner: str, generation: str | None, harness: str
+    ) -> dict[tuple[str, str | None], str]:
+        """Resolve links for a verified owner, excluding retired or reassigned machines."""
+        workspace = current_workspace_id()
+        with self._session("read_linked_harness_profiles") as session:
+            row = session.get(SqlPreference, (workspace, owner, identity_key(generation)))
+            if row is None:
+                return {}
+            identities = IdentityList.model_validate_json(row.value).identities
+            hosts = set(
+                session.scalars(
+                    select(SqlHost.host_id).where(
+                        SqlHost.workspace_id == workspace,
+                        SqlHost.user_id == owner,
+                        SqlHost.account_generation == generation,
+                        SqlHost.deleted_at.is_(None),
+                        SqlHost.sandbox_provider.is_(None),
+                    )
+                )
+            )
+            return {
+                (profile.host_id, profile.account_id): identity.id
+                for identity in identities
+                if identity.harness == harness
+                for profile in identity.profiles
+                if profile.host_id in hosts
+            }
 
     def upsert_on_connect(
         self,

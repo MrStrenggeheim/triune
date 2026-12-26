@@ -1273,7 +1273,9 @@ def register_events_routes(
         )
         if conv is None:
             raise _session_not_found()
-        quotas = await asyncio.to_thread(quota_sharing.quotas, conv, user_id)
+        quotas = await asyncio.to_thread(
+            quota_sharing.quotas, conv, user_id, getattr(request.app.state, "host_store", None)
+        )
         return RuntimeNoticesResponse(data=runtime_notices(conv), quotas=quotas)
 
     @router.get("/sessions/{session_id}/native-child-capabilities")
@@ -1621,7 +1623,12 @@ def register_events_routes(
                 )
             try:
                 destinations = await asyncio.to_thread(
-                    quota_sharing.observe, session_id, conv.runner_id, user_id, body.data
+                    quota_sharing.observe,
+                    session_id,
+                    conv.runner_id,
+                    user_id,
+                    body.data,
+                    getattr(request.app.state, "host_store", None),
                 )
             except ValueError as error:
                 raise OmnigentError(str(error), code=ErrorCode.INVALID_INPUT) from error

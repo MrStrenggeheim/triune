@@ -37,17 +37,12 @@ function observationDate(seconds: number | null): Date | null {
   return Number.isFinite(date.getTime()) ? date : null;
 }
 
-const STALE_CLAUDE_REPORT_MS = 5 * 60_000;
+const STALE_REPORT_MS = 5 * 60_000;
 
-/**
- * Age of a Claude report that activity elsewhere may have outdated, else null.
- * Codex reports are shared between chats on one account; a Claude chat only hears its own.
- */
+/** A refresh can return the same measurement while the account is idle. */
 function staleAge(quota: RuntimeQuota): string | null {
   const observed = observationDate(quota.observed_at)?.getTime();
-  return quota.provider === "claude" &&
-    observed != null &&
-    Date.now() - observed >= STALE_CLAUDE_REPORT_MS
+  return observed != null && Date.now() - observed >= STALE_REPORT_MS
     ? relativeTime(observed)
     : null;
 }

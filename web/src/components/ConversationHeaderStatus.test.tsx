@@ -416,19 +416,21 @@ it("refreshes only when both busy signals clear in the same conversation", async
 });
 
 it("stacks known windows shortest first with exact usage on the shared button", async () => {
-  const short = { ...quota, reset_at: null };
+  const short = { ...quota, reset_at: null, observed_at: Date.now() / 1000 };
   const week = {
     ...short,
     id: "weekly",
     window: "secondary",
     window_minutes: 10080,
     used_percent: 82,
+    observed_at: short.observed_at - 3600,
   };
   fetch.mockResolvedValue(Response.json({ data: [], quotas: [week, short] }));
   render(<ConversationHeaderStatus conversationId="header-chat" />, { wrapper });
   const button = screen.getByRole("button", { name: "Usage" });
   await waitFor(() => expect(button).toHaveTextContent("5h7d"));
   expect(button).toHaveAccessibleDescription(/5h · 25% used.*7d · 82% used/s);
+  expect(button).toHaveAccessibleDescription(/82% used · reported 1h ago/);
   expect(button).toHaveAttribute("data-variant", "ghost");
   expect(button).toHaveAttribute("data-size", "sm");
   expect(button.querySelector("svg")).toBeNull();

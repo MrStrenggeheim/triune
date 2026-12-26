@@ -522,7 +522,10 @@ sends a message. Run e2e tests through the instance:
   Expect a read for missing, invalidated or stale observations.
   With no events, check for polls every 30 seconds while busy and 60 seconds while idle, paused while hidden.
 - Where account sharing is supported, compare synthetic sessions with matching, different and unknown provider accounts.
-  Only a verified match permits shared quotas.
+  Link a machine login and a named profile on another machine to the same subscription.
+  Check each window uses its newest measurement, even when the other chat is idle.
+  Unlink one profile and verify the next read shows local values.
+  Matching names alone must never share quotas.
   Check that session totals and notices stay with their originating chat in every case.
 - With Usage available in the conversation header, hover on desktop and open Usage at desktop and phone widths.
   Expect a stable trigger size and a popup contained within the viewport.

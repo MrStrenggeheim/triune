@@ -423,6 +423,130 @@ def _claude_limits(sequence: int, windows: dict, **overrides) -> dict:
     }
 
 
+@pytest.mark.parametrize("provider", ["claude", "codex"])
+def test_linked_plan_windows_follow_current_identity_across_machines(
+    db_uri, provider, monkeypatch
+):
+    from omnigent.db.account_authority import account_authority_scope
+    from omnigent.runtime import session_stream
+    from omnigent.server.accounts_store import SqlAlchemyAccountStore
+    from omnigent.server.auth import LEVEL_OWNER, UnifiedAuthProvider
+    from omnigent.server.runtime_quota_sharing import RuntimeQuotaSharing
+    from omnigent.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
+    from omnigent.stores.harness_identity_store import Profile
+    from omnigent.stores.host_store import HostStore
+    from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+
+    store = SqlAlchemyConversationStore(db_uri)
+    permissions = SqlAlchemyPermissionStore(db_uri)
+    hosts = HostStore(db_uri)
+    identities = hosts.harness_identities
+    user = SqlAlchemyAccountStore(db_uri).create_user_with_password("alice", "fixture")
+    index = RuntimeQuotaSharing(store, permissions, UnifiedAuthProvider(source="accounts"))
+    harness = f"{provider}-native"
+    reset = 4_000_000_000
+
+    def report(chat, sequence, used, cycle=reset, routing="workspace"):
+        if provider == "claude":
+            observation = _claude_limits(
+                sequence,
+                {
+                    "five_hour": {
+                        "used_percentage": used,
+                        "resets_at": cycle,
+                        "observed_at": sequence,
+                    }
+                },
+            )
+        else:
+            observation = {
+                "provider": "codex",
+                "source_kind": "native",
+                "source_instance": "adapter",
+                "scope_kind": "captured_parent",
+                "scope_epoch": "login",
+                "account": {"type": "chatgpt", "email": "seat@example.test"},
+                "workspace_routing": {
+                    "chatgptAccountId": routing,
+                    "backendOrigin": "https://chatgpt.com",
+                    "accountRoutingOverride": "NO_CONSTRAINT",
+                },
+                "sequence": sequence,
+                "observed_at": sequence,
+                "kind": "rate_limit",
+                "state": {"rateLimits": {"primary": {"usedPercent": used, "resetsAt": cycle}}},
+            }
+        return index.observe(chat.id, chat.runner_id, "alice", observation, hosts)
+
+    with account_authority_scope("alice", user.account_generation):
+
+        def chat(host, account, identity=None):
+            hosts.upsert_on_connect(host, host, "alice")
+            identities.link(
+                "alice",
+                identities.read("alice").revision,
+                harness,
+                Profile(host_id=host, account_id=account),
+                name="Same name",
+                identity_id=identity,
+            )
+            conv = store.create_conversation(
+                runner_id=host,
+                host_id=host,
+                workspace="/work",
+                harness_override=harness,
+                labels={HARNESS_ACCOUNT_LABEL: account} if account else {},
+            )
+            permissions.grant("alice", conv.id, LEVEL_OWNER)
+            return conv
+
+        target = chat("1" * 32, None)
+        identity = identities.read("alice").identities[0].id
+        source = chat("2" * 32, "a" * 32, identity)
+        separate = chat("3" * 32, "a" * 32)
+        monkeypatch.setattr(session_stream, "has_subscribers", lambda sid: sid == target.id)
+
+        def quotas():
+            return index.quotas(store.get_conversation(target.id), "alice", hosts)
+
+        report(target, 10, 5)
+        report(source, 15, 98, cycle=12)
+        assert quotas()[0].used_percent == 5
+        assert target.id in report(source, 20, 45)
+        assert target.id not in report(separate, 30, 95)
+        [shared] = quotas()
+        assert (shared.used_percent, shared.observed_at) == (45, 20)
+        assert runtime_quotas(store.get_conversation(target.id))[0].used_percent == 5
+        if provider == "codex":
+            report(source, 31, 77, routing="different")
+            assert quotas()[0].used_percent == 5
+        else:
+            index.observe(
+                source.id,
+                source.runner_id,
+                "alice",
+                _claude_limits(
+                    50, {}, kind="nativeNotification", state={"message": "Approval needed"}
+                ),
+                hosts,
+            )
+            assert quotas()[0].used_percent == 45
+            assert not runtime_notices(store.get_conversation(target.id))
+        report(source, 32, None, reset + 100)
+        assert quotas()[0].used_percent is None
+        report(source, 33, 1, reset + 100)
+        assert quotas()[0].used_percent == 1
+        report(target, 34, 96, cycle=30)
+        assert quotas()[0].used_percent == 1
+        report(target, 35, 5, reset + 100)
+        report(source, 36, 7, reset + 100)
+        assert quotas()[0].used_percent == 7
+        identities.unlink("alice", identity, source.host_id)
+        assert quotas()[0].used_percent == 5
+        report(source, 37, 88)
+        assert quotas()[0].used_percent == 5
+
+
 def test_claude_native_windows_persist_together_and_follow_each_snapshot(db_uri):
     store = SqlAlchemyConversationStore(db_uri)
     conv = store.create_conversation()
