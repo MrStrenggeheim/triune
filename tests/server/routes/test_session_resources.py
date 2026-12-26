@@ -2185,6 +2185,9 @@ class _InMemoryArtifactStore:
         """Retrieve bytes."""
         return self._blobs[key]
 
+    def get_range(self, key: str, start: int, stop: int) -> bytes:
+        return self._blobs[key][start:stop]
+
     def delete(self, key: str) -> None:
         """Remove bytes."""
         self._blobs.pop(key, None)
@@ -2400,6 +2403,12 @@ async def test_download_session_file_content(
     )
     assert resp.status_code == 200
     assert resp.content == b"hello world"
+    part = await file_client.get(resp.request.url, headers={"Range": "bytes=-5"})
+    assert part.status_code == 206
+    assert part.content == b"world"
+    assert part.headers["etag"] == resp.headers["etag"]
+    assert part.headers["content-range"] == "bytes 6-10/11"
+    assert part.headers["content-disposition"] == resp.headers["content-disposition"]
     # The content route must force a download and forbid MIME sniffing
     # so a browser never renders user-uploaded bytes as an active type
     # in the server's origin. A failure here means the stored-XSS
@@ -4039,6 +4048,12 @@ async def test_filesystem_download_streams_runner_attachment(
     assert resp.headers["content-length"] == str(len(payload))
     assert resp.headers["cache-control"] == "no-store"
     assert seen == [("data/big.bin", True, "reach")]
+    async with _runner_app_client(runner):
+        part = await client.get(_DOWNLOAD_URL, headers={"Range": "bytes=9-17"})
+        assert part.status_code == 206
+        assert part.content == payload[9:18]
+        assert part.headers["content-range"] == f"bytes 9-17/{len(payload)}"
+        assert part.headers["etag"] == resp.headers["etag"]
 
 
 @pytest.mark.asyncio

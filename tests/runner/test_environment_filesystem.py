@@ -1526,6 +1526,19 @@ async def test_download_returns_complete_file_past_read_cap(
     assert resp.headers["content-length"] == str(len(payload))
     assert resp.headers["content-type"] == "application/octet-stream"
     assert resp.headers["content-disposition"] == 'attachment; filename="big.bin"'
+    url += "?download=true"
+    part = await client.get(url, headers={"Range": "bytes=10-19"})
+    assert part.status_code == 206
+    assert part.content == payload[10:20]
+    assert part.headers["content-range"] == f"bytes 10-19/{len(payload)}"
+    invalid = await client.get(url, headers={"Range": f"bytes={len(payload)}-"})
+    assert invalid.status_code == 416
+    assert invalid.headers["content-range"] == f"bytes */{len(payload)}"
+    (workspace / "big.bin").write_bytes(b"changed")
+    changed = await client.get(
+        url, headers={"Range": "bytes=0-1", "If-Match": part.headers["etag"]}
+    )
+    assert changed.status_code == 412
     assert resp.headers["x-content-type-options"] == "nosniff"
     assert resp.headers["cache-control"] == "no-store"
 

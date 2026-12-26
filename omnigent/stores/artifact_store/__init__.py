@@ -69,6 +69,10 @@ class ArtifactStore(ABC):
         """
         ...
 
+    def get_range(self, key: str, start: int, stop: int) -> bytes:
+        """Read a byte interval, falling back to the full blob on legacy backends."""
+        return self.get(key)[start:stop]
+
     @abstractmethod
     def delete(self, key: str) -> None:
         """

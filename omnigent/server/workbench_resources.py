@@ -15,6 +15,7 @@ from urllib.parse import quote
 from fastapi import HTTPException, Request, Response
 from starlette.responses import StreamingResponse
 
+from omnigent.download_range import download_range
 from omnigent.runner.content_search import (
     PINNED_SEARCH_ROOT_HEADER,
     RESTRICTED_SEARCH_OP,
@@ -161,7 +162,9 @@ class HostWorkspaceResources:
         )
         return {"object": "file_write", "path": path, "bytes_written": len(data)}
 
-    async def download_file(self, path: str, *, max_bytes: int | None = None) -> StreamingResponse:
+    async def download_file(
+        self, path: str, *, max_bytes: int | None = None, request: Request | None = None
+    ) -> StreamingResponse:
         """Stream checked raw chunks without the JSON read cap or archive size limit."""
         begun = await self.filesystem_operation({"operation": "download_begin", "paths": [path]})
         download_id = begun["download_id"]
@@ -171,16 +174,28 @@ class HostWorkspaceResources:
             )
             raise HTTPException(413, "Attachment exceeds 50 MB; download it from Files")
 
-        async def chunks():
-            offset = 0
+        partial = None
+        if request is not None and "range" in request.headers and begun.get("version"):
             try:
-                while offset < begun["size"]:
+                partial = download_range(request, begun["size"], f'"{begun["version"]}"')
+            except HTTPException:
+                await self.filesystem_operation(
+                    {"operation": "download_cancel", "paths": [path], "download_id": download_id}
+                )
+                raise
+
+        async def chunks():
+            offset = partial.start if partial else 0
+            stop = partial.stop if partial else begun["size"]
+            try:
+                while offset < stop:
                     chunk = await self.filesystem_operation(
                         {
                             "operation": "download_read",
                             "paths": [path],
                             "download_id": download_id,
                             "offset": offset,
+                            **({"length": min(stop - offset, 1024 * 1024)} if partial else {}),
                         }
                     )
                     try:
@@ -189,7 +204,7 @@ class HostWorkspaceResources:
                         raise HTTPException(
                             502, "Workspace download returned an invalid chunk"
                         ) from exc
-                    if not data or offset + len(data) > begun["size"]:
+                    if not data or offset + len(data) > stop:
                         raise HTTPException(502, "Workspace download returned an invalid chunk")
                     offset += len(data)
                     yield data
@@ -207,9 +222,11 @@ class HostWorkspaceResources:
 
         return StreamingResponse(
             chunks(),
+            status_code=206 if partial else 200,
             media_type="application/octet-stream",
             headers={
                 "Content-Length": str(begun["size"]),
+                **(partial.headers if partial else {}),
                 "Content-Disposition": "attachment; filename*=UTF-8''"
                 + quote(posixpath.basename(path), safe=""),
             },
@@ -270,7 +287,7 @@ class HostWorkspaceResources:
         if kind == "filesystem":
             if method == "GET":
                 if query.get("download") == "true":
-                    return await self.download_file(path)
+                    return await self.download_file(path, request=request)
                 return await self.call("list_or_read", {**query, "path": path})
             if method == "PUT":
                 if not isinstance(body.get("content"), str):
@@ -453,6 +470,18 @@ class RunnerWorkspaceResources:
         payload: dict[str, Any] = (
             {"json": body} if request.method in {"PUT", "POST", "PATCH"} else {}
         )
+        download = (
+            kind == "filesystem" and request.method == "GET" and params.get("download") == "true"
+        )
+        if download and "range" in request.headers:
+            payload.update(
+                accept_error_response=True,
+                headers={
+                    key: request.headers[key]
+                    for key in ("range", "if-match")
+                    if key in request.headers
+                },
+            )
         if kind == "search":
             payload["accept_error_response"] = True
         if restricted_search:
@@ -483,5 +512,19 @@ class RunnerWorkspaceResources:
         return Response(
             response.content,
             status_code=response.status_code,
+            headers={
+                key: response.headers[key]
+                for key in (
+                    "content-range",
+                    "accept-ranges",
+                    "etag",
+                    "content-disposition",
+                    "cache-control",
+                    "x-content-type-options",
+                )
+                if key in response.headers
+            }
+            if download
+            else None,
             media_type=response.headers.get("content-type", "application/json"),
         )
