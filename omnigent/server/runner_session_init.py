@@ -132,6 +132,39 @@ def _interruption_id(
     return uuid5(NAMESPACE_URL, f"triune:recovery:{session_id}:{anchor}").hex
 
 
+def _answered_followup(store: ConversationStore, session_id: str, position: int) -> bool:
+    """Find a completed manual exchange after a blocked restart, even under newer work."""
+    answered: set[str] = set()
+    after = None
+    while True:
+        page = store.list_items(
+            session_id, type="message", after_position=position, order="desc", after=after
+        )
+        for message in page.data:
+            data = message.data
+            if (
+                message.status != "completed"
+                or not message.response_id
+                or not isinstance(data, MessageData)
+                or data.is_meta
+                or data.communication is not None
+            ):
+                continue
+            if data.role == "user" and data.user_authored and message.response_id in answered:
+                return True
+            if (
+                data.role == "assistant"
+                and data.content
+                and not data.interrupted
+                and not data.native_aside_partial
+                and data.phase != "commentary"
+            ):
+                answered.add(message.response_id)
+        if not page.has_more or not page.data or page.data[-1].id == after:
+            return False
+        after = page.data[-1].id
+
+
 def _recovery_outcome(response: httpx.Response, recovery_id: str) -> str:
     try:
         body = response.json()
@@ -214,36 +247,6 @@ class RunnerSessionInitializer:
         item = await asyncio.to_thread(store.get_item, conversation.id, checkpoint)
         if item is None or item.position is None:
             return "unknown"
-        # A manual follow-up can supersede a blocked restart with no runner claim.
-        # A saved prompt alone might still be awaiting delivery.
-        newer = await asyncio.to_thread(
-            store.list_items,
-            conversation.id,
-            type="message",
-            after_position=item.position,
-            order="desc",
-        )
-        answered = False
-        for message in newer.data:
-            data = message.data
-            if (
-                message.status != "completed"
-                or not isinstance(data, MessageData)
-                or data.is_meta
-                or data.communication is not None
-            ):
-                continue
-            if data.role == "user":
-                if data.user_authored and answered:
-                    return "superseded"
-                break
-            if (
-                data.content
-                and not data.interrupted
-                and not data.native_aside_partial
-                and data.phase != "commentary"
-            ):
-                answered = True
         identity = await asyncio.to_thread(_interruption_id, store, conversation.id, item.position)
         receipts = SessionCommandReceipts(store.storage_location)
         key = (current_workspace_id(), conversation.id, _input_key("recovery:" + identity))
@@ -252,7 +255,7 @@ class RunnerSessionInitializer:
             with receipts.session("reconcile_continuation") as db:
                 row = db.get(SqlSessionCommandReceipt, key, with_for_update=True)
                 if row is None:
-                    return "unknown"
+                    return "unclaimed" if evidence is None else "unknown"
                 saved = json.loads(row.acknowledgement) if row.acknowledgement else {}
                 if saved and saved.get("checkpoint") != checkpoint:
                     return "unknown"
@@ -266,6 +269,11 @@ class RunnerSessionInitializer:
                 return "pending"
 
         existing = await asyncio.to_thread(receipt)
+        if existing == "unclaimed":
+            # A completed follow-up supersedes a blocked restart, never a runner claim.
+            if await asyncio.to_thread(_answered_followup, store, conversation.id, item.position):
+                return "superseded"
+            return "unknown"
         if existing != "pending":
             return existing
         runner = conversation.runner_id
