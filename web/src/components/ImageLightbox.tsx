@@ -401,8 +401,14 @@ function GalleryFilmstrip({
   );
 }
 
-function clampZoom(z: number) {
-  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
+function nativeZoom(image: HTMLImageElement | null) {
+  if (!image?.naturalWidth || !image.offsetWidth) return 0;
+  const width = Number.parseFloat(getComputedStyle(image).width) || image.offsetWidth;
+  return image.naturalWidth / (width * (window.devicePixelRatio || 1));
+}
+
+function clampZoom(z: number, native: number) {
+  return Math.min(Math.max(MAX_ZOOM, native), Math.max(MIN_ZOOM, z));
 }
 
 function clampPan(offset: number, overflow: number, startInset: number, endInset: number) {
@@ -599,6 +605,8 @@ function ZoomViewer({
   const panInsets = useRef({ left: 0, right: 0, top: 0, bottom: 0 });
   const panAxes = useRef({ x: false, y: false });
   const [view, setView] = useState({ zoom: MIN_ZOOM, x: 0, y: 0 });
+  const [native, setNative] = useState(0);
+  const inspecting = useRef(false);
   const viewRef = useRef(view);
   const { zoom, ...offset } = view;
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -619,7 +627,8 @@ function ZoomViewer({
   const display = useGalleryImageSource(image.source ?? image.src, image.src);
 
   const applyView = useCallback((nextZoom: number, x: number, y: number) => {
-    const fittedZoom = clampZoom(nextZoom);
+    const ratio = nativeZoom(imageRef.current);
+    const fittedZoom = inspecting.current && ratio ? ratio : clampZoom(nextZoom, ratio);
     const viewport = viewportRef.current;
     const preview = imageRef.current;
     // At rest the image is centered on the full stage. Each end of a drag
@@ -658,12 +667,14 @@ function ZoomViewer({
 
   const resetView = useCallback(() => {
     clearGesture();
+    inspecting.current = false;
     applyView(MIN_ZOOM, 0, 0);
   }, [applyView, clearGesture]);
 
   const applyZoom = useCallback(
     (next: number) => {
       clearGesture();
+      inspecting.current = false;
       applyView(next, viewRef.current.x, viewRef.current.y);
     },
     [applyView, clearGesture],
@@ -683,6 +694,7 @@ function ZoomViewer({
 
   const resizeView = useCallback(() => {
     clearGesture();
+    setNative(nativeZoom(imageRef.current));
     const current = viewRef.current;
     applyView(current.zoom, current.x, current.y);
   }, [applyView, clearGesture]);
@@ -775,8 +787,10 @@ function ZoomViewer({
     const pinch = pinchRef.current;
     if (pinch) {
       const [first, second] = [...pointers.current.values()];
+      inspecting.current = false;
       const nextZoom = clampZoom(
         (pinch.view.zoom * Math.hypot(second.x - first.x, second.y - first.y)) / pinch.distance,
+        native,
       );
       const ratio = nextZoom / pinch.view.zoom;
       const bounds = event.currentTarget.getBoundingClientRect();
@@ -918,17 +932,32 @@ function ZoomViewer({
             className="h-10 min-w-[3ch] cursor-pointer text-center text-sm tabular-nums text-muted-foreground hover:text-foreground md:h-8"
             onClick={resetView}
           >
-            {Math.round(zoom * 100)}%
+            {zoom === MIN_ZOOM ? "Fit" : `${Math.round(zoom * 100)}%`}
           </PreviewControl>
           <PreviewControl
             grouped
             variant="ghost"
             size="icon"
             aria-label="Zoom in"
-            disabled={zoom >= MAX_ZOOM}
+            disabled={zoom >= Math.max(MAX_ZOOM, native)}
             onClick={() => applyZoom(zoom + ZOOM_STEP * 2)}
           >
             <ZoomInIcon />
+          </PreviewControl>
+          <PreviewControl
+            grouped
+            type="button"
+            size="sm"
+            aria-label="Native pixels"
+            aria-pressed={!!native && zoom === native}
+            disabled={!native}
+            onClick={() => {
+              clearGesture();
+              inspecting.current = true;
+              applyView(native, 0, 0);
+            }}
+          >
+            1:1
           </PreviewControl>
         </div>
       </div>

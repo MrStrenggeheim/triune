@@ -103,13 +103,13 @@ describe("ZoomableImage + ImageLightboxProvider", () => {
   });
 
   // TRIUNE-FULL-AUDIT-d565627b877d96
-  it.skip("zooms in and out via the toolbar, updating the scale and label", () => {
+  it("zooms in and out via the toolbar, updating the scale and label", () => {
     renderWithProvider();
     fireEvent.click(screen.getByRole("button", { name: "Zoom image: diagram" }));
 
     // Starts at fit (100%); zoom-out disabled, the preview img is unscaled.
     const previewImg = screen.getAllByRole("img", { name: "diagram" }).at(-1)!;
-    expect(screen.getByRole("button", { name: "Reset zoom" })).toHaveTextContent("100%");
+    expect(screen.getByRole("button", { name: "Reset zoom" })).toHaveTextContent("Fit");
     expect(screen.getByRole("button", { name: "Zoom out" })).toBeDisabled();
     expect(previewImg).toHaveStyle({ transform: "translate(0px, 0px) scale(1)" });
 
@@ -121,7 +121,7 @@ describe("ZoomableImage + ImageLightboxProvider", () => {
 
     // The percentage acts as a reset back to fit.
     fireEvent.click(screen.getByRole("button", { name: "Reset zoom" }));
-    expect(screen.getByRole("button", { name: "Reset zoom" })).toHaveTextContent("100%");
+    expect(screen.getByRole("button", { name: "Reset zoom" })).toHaveTextContent("Fit");
     expect(previewImg).toHaveStyle({ transform: "translate(0px, 0px) scale(1)" });
   });
 });
@@ -708,7 +708,7 @@ describe("whole-chat lightbox gallery", () => {
     fireEvent.click(nextStage);
     expect(screen.getByText("3 / 3")).toBeVisible();
     expect(screen.getByRole("button", { name: "Close" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Reset zoom" })).toHaveTextContent("100%");
+    expect(screen.getByRole("button", { name: "Reset zoom" })).toHaveTextContent("Fit");
   });
 
   // TRIUNE-FULL-AUDIT-a64d4bb02d0c63
@@ -765,4 +765,26 @@ describe("whole-chat lightbox gallery", () => {
     fireEvent.pointerUp(stage, { pointerId: 1, clientX: 110, clientY: 200 });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
+});
+
+it.each([
+  [1, 20],
+  [2, 10],
+  [40, 0.5],
+])("maps source pixels onto the display at density %s", (density, scale) => {
+  vi.stubGlobal("devicePixelRatio", density);
+  try {
+    renderWithProvider();
+    fireEvent.click(screen.getByRole("button", { name: "Zoom image: diagram" }));
+    const picture = within(screen.getByRole("dialog")).getByRole("img", { name: "diagram" });
+    Object.defineProperties(picture, { naturalWidth: { value: 1880 }, offsetWidth: { value: 94 } });
+    fireEvent.load(picture);
+    fireEvent.click(screen.getByRole("button", { name: "Native pixels" }));
+    expect(picture.style.transform).toContain(`scale(${scale})`);
+    expect(picture.getAttribute("src")).toBe("/pic.png");
+    fireEvent.click(screen.getByRole("button", { name: "Reset zoom" }));
+    expect(picture.style.transform).toContain("scale(1)");
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
