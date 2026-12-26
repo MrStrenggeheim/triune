@@ -583,8 +583,9 @@ it("places explicit user attachments after the message text", async () => {
   const text = screen.getByText("Review these notes.");
   const attachment = screen.getByTestId("chat-attachment");
   expect(text.compareDocumentPosition(attachment) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  await waitFor(() => expect(attachment).toHaveTextContent("text/plain"));
-  expect(attachment).toHaveTextContent("12 B");
+  await waitFor(() => expect(attachment).toHaveTextContent("12 B"));
+  expect(attachment).toHaveTextContent("notes.txt");
+  expect(attachment).not.toHaveTextContent("text/plain");
   expect(screen.getByRole("button", { name: "Download notes.txt" })).toBeEnabled();
 });
 
