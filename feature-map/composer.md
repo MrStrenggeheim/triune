@@ -112,6 +112,8 @@ and steers messages while the agent is busy.
 - `question-recovery` — The attention shelf restores missing questions and approvals in the open chat without a reload or a recovery banner.
   Each pending batch appears once, and late updates must preserve drafts and keep resolved questions closed.
 - `header-usage`: [Usage](../.holz/records/triune-usage.json) shows current provider meters or a gauge when no usable window remains.
+  Opening Usage keeps those meters visible while the popup verifies the account.
+  Account changes, confirmed sign-out or failed verification hide the previous meters.
 - `runtime-notices`: observed native warnings use the shared popover, exact Agent CLI navigation and UI-only Dismiss; unsupported native choosers remain in the CLI.
 - `plan-status`: read-only pending and active entries share the unchecked box; active changes only its border and accessible status, while completed entries remain checked.
 - `durable-queue`: queued follow-ups survive reload/client restart on this browser profile, preserving FIFO order, text, attachments, reply context, agent and retry/host-wait flags; storage is scoped to the authenticated user and server.
@@ -529,6 +531,7 @@ sends a message. Run e2e tests through the instance:
 - At desktop and phone widths, tab to a question choice and check for one inset outline on the outer row.
   Edit a free-form answer and check that only its row shows the accent border and neutral halo.
 - `header-usage`: `tests/browser_ui/chat/test_status_indicators.py::test_header_usage_updates_without_opening_popup` uses synthetic observations and a matching web build.
+  `test_usage_meters_stay_visible_during_account_check` samples opening frames on touch and desktop while holding the account response.
   Expect a provider event or turn completion to refresh the meter without waiting for a poll.
   At a reported reset, expect a refresh request and removal of the expired meter even if the response still contains the old window.
   Never treat a deadline as evidence of zero usage.

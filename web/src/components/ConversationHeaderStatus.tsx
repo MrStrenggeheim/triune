@@ -422,7 +422,8 @@ function UsagePopover({
   const usageByModel = useStore((state) =>
     state.conversationId === conversationId ? state.sessionUsageByModel : null,
   );
-  const meters = headerMeters(visibleQuotas);
+  // Opening Usage rechecks the account. Keep the chat's current meters during that read.
+  const meters = headerMeters(account.hideMeters ? [] : quotas);
   const description =
     meters
       .map(({ percent, quota, age }) => {
