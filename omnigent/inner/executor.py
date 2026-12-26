@@ -257,6 +257,11 @@ class CompactionStarted(ExecutorEvent):
 
 
 @dataclass
+class CompactionFailed(ExecutorEvent):
+    """The compaction announced by :class:`CompactionStarted` changed nothing."""
+
+
+@dataclass
 class CompactionComplete(ExecutorEvent):
     """The harness compacted its internal context.
 
@@ -271,12 +276,15 @@ class CompactionComplete(ExecutorEvent):
         session replays these instead of the full original history.
         ``None`` when the harness cannot export its compacted state
         (e.g. claude-sdk where compaction is internal to the CLI).
+    :param compaction_id: The harness's own id of this compaction, or
+        ``None`` when it has none.
     """
 
     summary: str
     token_count: int
     model: str | None = None
     compacted_messages: CompactedMessages | None = None
+    compaction_id: str | None = None
 
 
 @dataclass

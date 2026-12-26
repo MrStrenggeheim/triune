@@ -4211,7 +4211,7 @@ class SqlAlchemyConversationStore(ConversationStore):
                         if item.stable_id is not None
                     ]
 
-            replacements: dict[str, tuple[int, int]] = {}
+            replacements: dict[str, tuple[int | None, int]] = {}
             for item, prepared, _ in prepared_rows:
                 if item.replaces_pending_id is None or item.stable_id in existing_by_id:
                     continue
@@ -4247,7 +4247,22 @@ class SqlAlchemyConversationStore(ConversationStore):
                             raise OmnigentError(
                                 "Startup input has already been stopped", code=ErrorCode.CONFLICT
                             )
-                    replacements[cast(str, prepared["id"])] = (row.position, row.created_at)
+                    # Delivered after a compaction, it belongs after the marker: a rebuilt
+                    # chat starts there and would lose it at the position it waited in.
+                    compacted = session.scalar(
+                        select(SqlConversationItem.id)
+                        .where(
+                            SqlConversationItem.workspace_id == workspace_id,
+                            SqlConversationItem.conversation_id == conversation_id,
+                            SqlConversationItem.type == encode_item_type("compaction"),
+                            SqlConversationItem.position > row.position,
+                        )
+                        .limit(1)
+                    )
+                    replacements[cast(str, prepared["id"])] = (
+                        None if compacted else row.position,
+                        row.created_at,
+                    )
                     session.execute(
                         delete(SqlConversationItem).where(
                             SqlConversationItem.workspace_id == workspace_id,
@@ -4360,12 +4375,12 @@ class SqlAlchemyConversationStore(ConversationStore):
                         )
                         continue
                 accepted_files.update((file.id, file) for file in staged_files)
-                position = next_pos
                 values = dict(prepared)
-                replacement = replacements.get(cast(str, values["id"]))
-                if replacement is not None:
-                    position, values["created_at"] = replacement
-                else:
+                kept_position, created_at = replacements.get(cast(str, values["id"]), (None, None))
+                if created_at is not None:
+                    values["created_at"] = created_at
+                position = next_pos if kept_position is None else kept_position
+                if kept_position is None:
                     next_pos += 1
                 values["position"] = position
                 item_id = cast(str, values["id"])

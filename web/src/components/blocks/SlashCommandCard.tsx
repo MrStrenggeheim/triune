@@ -90,8 +90,11 @@ export function SlashCommandCard({ kind, name, arguments: args, output }: SlashC
     return <div className="group not-prose w-full">{trigger}</div>;
   }
 
+  // `/compact` answers only when nothing was compacted, so say why without a click.
+  const explainsItself = kind === "command" && name === "compact" && hasOutput;
+
   return (
-    <Collapsible defaultOpen={false} className="group not-prose w-full">
+    <Collapsible defaultOpen={explainsItself} className="group not-prose w-full">
       <CollapsibleTrigger className="w-full cursor-pointer">{trigger}</CollapsibleTrigger>
       <CollapsibleContent className="mt-1 space-y-2 py-1 data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=open]:animate-in">
         {hasArgs && <ArgsPanel args={args} />}

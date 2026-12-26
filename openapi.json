@@ -1717,6 +1717,19 @@
             "default": null,
             "title": "Compacted Messages"
           },
+          "compaction_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The harness's own id of this compaction, so a repeated report is stored once. `None` when it has none.",
+            "title": "Compaction Id"
+          },
           "framework_input_ids": {
             "anyOf": [
               {
@@ -1731,6 +1744,19 @@
             ],
             "default": null,
             "title": "Framework Input Ids"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Id of the stored conversation item, so a client shows one row for it live and after a reload. `None` when nothing was stored.",
+            "title": "Item Id"
           },
           "sequence_number": {
             "anyOf": [

@@ -1,3 +1,4 @@
+# Modified for Triune; inherited notices remain applicable.
 """Pending startup messages reuse item status, ordering, encryption and deletion."""
 
 import base64
@@ -9,7 +10,12 @@ import pytest
 from sqlalchemy import event, insert, select, text, update
 
 from omnigent.db.db_models import SqlConversation, SqlConversationItem, workspace_scope
-from omnigent.entities.conversation import MessageData, NewConversationItem, StartupInputOptions
+from omnigent.entities.conversation import (
+    CompactionData,
+    MessageData,
+    NewConversationItem,
+    StartupInputOptions,
+)
 from omnigent.errors import OmnigentError
 from omnigent.stores.conversation_store import MAX_PENDING_INPUTS, PENDING_INPUT_RESPONSE_ID
 from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
@@ -50,6 +56,31 @@ def test_restart_and_concurrent_submission_claims(db_uri):
         )
     assert sum(claims) == 1
     assert second.list_pending_inputs(session.id)[0].status == "incomplete"
+
+
+def test_a_message_delivered_after_a_compaction_follows_its_marker(pending_store):
+    # A rebuilt chat starts from the marker, which knows nothing of these messages.
+    session = pending_store.create_conversation()
+    waiting = pending_store.append(session.id, [_input("first"), _input("second")])
+    marker = NewConversationItem(
+        type="compaction",
+        response_id="compact",
+        data=CompactionData(summary="earlier work", last_item_id="", model="", token_count=0),
+    )
+    expected = [pending_store.append(session.id, [marker])[0].id]
+    for pending in waiting:
+        delivered = NewConversationItem(
+            type="message",
+            response_id="native-turn",
+            stable_id=uuid4().hex,
+            replaces_pending_id=pending.id,
+            data=pending.data,
+        )
+        [stored] = pending_store.append(session.id, [delivered])
+        assert stored.created_at == pending.created_at
+        expected.append(stored.id)
+    assert [item.id for item in pending_store.list_items(session.id).data] == expected
+    assert pending_store.list_pending_inputs(session.id) == []
 
 
 @pytest.mark.skipif(

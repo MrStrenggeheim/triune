@@ -1853,7 +1853,9 @@ def _publish_compaction_in_progress(session_id: str) -> None:
     )
 
 
-def _publish_compaction_completed(session_id: str, total_tokens: int | None) -> None:
+def _publish_compaction_completed(
+    session_id: str, total_tokens: int | None, item_id: str | None = None
+) -> None:
     """
     Publish the compaction-finished event to a session stream.
 
@@ -1866,11 +1868,15 @@ def _publish_compaction_completed(session_id: str, total_tokens: int | None) -> 
         e.g. ``"conv_abc123"``.
     :param total_tokens: Tiktoken estimate of the post-compaction
         context size, e.g. ``8421``. ``None`` when unavailable.
+    :param item_id: Id of the stored marker, so clients can match the live
+        row with the stored one.
     """
     _compaction_started_at.pop(session_id, None)
     payload: dict[str, object] = {"type": "response.compaction.completed"}
     if total_tokens is not None:
         payload["total_tokens"] = total_tokens
+    if item_id is not None:
+        payload["item_id"] = item_id
     session_stream.publish(session_id, payload)
 
 
@@ -1889,6 +1895,12 @@ def _publish_compaction_failed(session_id: str) -> None:
     """
     _compaction_started_at.pop(session_id, None)
     session_stream.publish(session_id, {"type": "response.compaction.failed"})
+
+
+def _end_unreported_compaction(session_id: str) -> None:
+    """End the live compaction line of a session whose runner is gone."""
+    if session_id in _compaction_started_at:
+        _publish_compaction_failed(session_id)
 
 
 def _publish_external_assistant_message(
@@ -12792,6 +12804,7 @@ __all__ = [
     "_discovery_key",
     "_dispatch_skill_slash_command_to_runner",
     "_emit_server_routing_decision",
+    "_end_unreported_compaction",
     "_error_item_from_sse",
     "_evaluate_output_policy",
     "_extract_assistant_text_from_event",

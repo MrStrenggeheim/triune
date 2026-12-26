@@ -740,6 +740,7 @@ function parseEventPayload(rawType: string, data: Record<string, unknown>): Stre
     return {
       type: "compaction_completed",
       totalTokens: typeof tt === "number" ? tt : null,
+      ...(typeof data.item_id === "string" ? { itemId: data.item_id } : {}),
     } satisfies CompactionCompleted;
   }
   if (eventType === "response.compaction.failed") {

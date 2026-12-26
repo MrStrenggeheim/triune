@@ -1,3 +1,4 @@
+// Modified for Triune; inherited notices remain applicable.
 // Auto-generated Omnigent bridge extension for native Pi sessions.
 const fs = require("fs");
 const path = require("path");
@@ -1109,7 +1110,10 @@ function interruptActiveContext(ctx) {
   }
 }
 
-/** Run Pi compaction through its callback API, publishing ordered progress events. */
+/**
+ * Run Pi compaction through its callback API, showing progress until it ends.
+ * Pi's `session_compact` event reports the finished compaction itself.
+ */
 async function triggerCompaction(config, ctx, customInstructions) {
   if (!ctx || typeof ctx.compact !== "function") {
     await postEvent(config, {
@@ -1142,10 +1146,6 @@ async function triggerCompaction(config, ctx, customInstructions) {
           ? { customInstructions }
           : {}),
       });
-    });
-    await postEvent(config, {
-      type: "external_compaction_status",
-      data: { status: "completed" },
     });
     return true;
   } catch (_err) {
@@ -2308,6 +2308,13 @@ module.exports = function (pi) {
     restoreTaskList(ctx);
     await publishTaskList();
   });
+
+  pi.on("session_compact", (event) =>
+    postEvent(config, {
+      type: "external_compaction_status",
+      data: { status: "completed", compaction_id: event.compactionEntry.id },
+    }),
+  );
 
   pi.on("model_select", async (event, ctx) => {
     rememberContext(ctx);

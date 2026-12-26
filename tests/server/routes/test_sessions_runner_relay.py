@@ -1267,6 +1267,58 @@ async def test_relay_preserves_failure_reported_during_intentional_teardown(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("reported", "shown"),
+    [
+        ([], []),
+        (["in_progress"], ["in_progress", "failed"]),
+        (["in_progress", "completed"], ["in_progress", "completed"]),
+        (["in_progress", "failed"], ["in_progress", "failed"]),
+    ],
+    ids=["none", "unfinished", "finished", "ended"],
+)
+async def test_losing_the_runner_ends_only_an_unfinished_compaction(
+    monkeypatch: pytest.MonkeyPatch, reported: list[str], shown: list[str]
+) -> None:
+    from omnigent.runtime import session_stream
+    from omnigent.server.routes import sessions as sessions_module
+
+    monkeypatch.setattr(
+        "omnigent.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S", 0.0
+    )
+    session_id = "compacting-while-runner-is-lost"
+    gate = asyncio.Event()
+    frames = [
+        f"data: {json.dumps({'type': f'response.compaction.{step}'})}\n\n" for step in reported
+    ]
+    handle = await sessions_module._ensure_runner_relay_ready(
+        session_id,
+        "runner-lost",
+        _ScriptedThenDropRunnerClient(frames, gate),  # type: ignore[arg-type]
+        conversation_store=_RecordingLabelStore(),  # type: ignore[arg-type]
+    )
+    assert handle is not None
+    collector = await start_session_stream_collector(session_id)
+    try:
+        gate.set()
+        await asyncio.wait_for(handle.task, timeout=_TASK_TIMEOUT_S)
+        session_stream.publish(session_id, {"type": "test.end"})
+        published: list[str] = []
+        while "test.end" not in published:
+            event = await asyncio.wait_for(collector.queue.get(), timeout=_TASK_TIMEOUT_S)
+            published.append(event["type"])
+        assert [
+            kind.removeprefix("response.compaction.")
+            for kind in published
+            if kind.startswith("response.compaction.")
+        ] == shown
+    finally:
+        await collector.stop()
+        sessions_module._runner_relay_tasks.pop(session_id, None)
+        session_stream.close(session_id)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("mark_before_rebind", [True, False])
 async def test_relay_ignores_stop_intent_for_a_different_runner(
     monkeypatch: pytest.MonkeyPatch, mark_before_rebind: bool

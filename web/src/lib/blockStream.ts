@@ -850,7 +850,7 @@ function* processEvent(state: ReducerState, event: StreamEvent): Generator<AnyBl
     case "compaction_completed": {
       yield {
         type: "compaction",
-        ctx: ctx(state),
+        ctx: { ...ctx(state), ...(event.itemId !== undefined ? { itemId: event.itemId } : {}) },
       } satisfies CompactionBlock;
       return;
     }

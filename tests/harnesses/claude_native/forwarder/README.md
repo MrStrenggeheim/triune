@@ -11,8 +11,7 @@ name with `rg 'def test_name' tests/harnesses/claude_native/forwarder`.
 | Byte cursors, relocation, fingerprints and state writes | `test_transcript_cursors.py` |
 | Pending settlement and scheduled wake turns | `test_settlement.py` |
 | Parent status, stop failures and short turns | `test_status.py` |
-| Compaction hook edges and spinner dismissal | `test_compaction_hooks.py` |
-| Compaction persistence, recovery and duplicate suppression | `test_compaction_recovery.py` |
+| Compaction reports, their identity and the live line | `test_compaction.py` |
 | Child registration, parent graphs and parked checkpoints | `test_subagent_discovery.py` |
 | Child batches, retries, concurrent draining and dead letters | `test_subagent_delivery.py` |
 | Child hook filtering, idle observations and parent progress | `test_subagent_status.py` |

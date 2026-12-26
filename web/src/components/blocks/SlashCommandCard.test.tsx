@@ -69,6 +69,15 @@ describe("SlashCommandCard", () => {
     ).toBeGreaterThan(0);
   });
 
+  it.each([
+    { name: "compact", visible: true },
+    { name: "model", visible: false },
+  ])("shows the output of /$name without a click: $visible", ({ name, visible }) => {
+    const output = "Not enough messages to compact.";
+    render(<SlashCommandCard kind="command" name={name} arguments="" output={output} />);
+    expect(screen.queryByText("Output") !== null).toBe(visible);
+  });
+
   // TRIUNE-FULL-AUDIT-6b7d26fd21becb
   it.skip("no payload renders without a Collapsible wrapper", () => {
     const { container } = render(

@@ -9,6 +9,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from omnigent.entities.compaction import replaces_history
 from omnigent.harnesses.codex_native.app_server import _codex_model_catalog_entry
 from omnigent.harnesses.resume_checkpoint import previous_prefix, save_checkpoint
 from omnigent.harnesses.resume_policy import ResumeUnavailable
@@ -181,7 +182,7 @@ def select_rollout_history(items: list[JsonObject]) -> RolloutHistory:
     boundary = -1
     missing_prefix = False
     for index, row in enumerate(items):
-        if row.get("type") != "compaction" or not allowed(row):
+        if row.get("type") != "compaction" or not allowed(row) or not replaces_history(row):
             continue
         snapshot = row.get("compacted_messages")
         if not snapshot:

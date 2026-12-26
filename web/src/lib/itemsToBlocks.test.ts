@@ -993,6 +993,18 @@ describe("itemsToBlocks — native tools and compaction", () => {
     expect(compactions[0]!.ctx.responseId).toBe("resp_compact");
     expect(compactions[0]!.ctx.itemId).toBe("comp_1");
   });
+
+  it("shows only the rows of real compactions", () => {
+    const row = { response_id: "resp_1", type: "compaction", status: "completed" } as const;
+    const blocks = itemsToBlocks([
+      userMessage("resp_1", "First"),
+      { ...row, id: "cmp_false", false_marker: true },
+      { ...row, id: "cmp_real" },
+    ]);
+    expect(blocks.filter((b) => b.type === "compaction").map((b) => b.ctx.itemId)).toEqual([
+      "cmp_real",
+    ]);
+  });
 });
 
 describe("itemsToBlocks — edge cases", () => {

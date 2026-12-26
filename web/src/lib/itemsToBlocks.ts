@@ -334,7 +334,7 @@ function itemToBlock(item: ConversationItem, agentName?: string | null): AnyBloc
     return nativeToolToBlock(item);
   }
   if (isCompactionItem(item)) {
-    return compactionToBlock(item);
+    return item.false_marker ? null : compactionToBlock(item);
   }
   if (isSlashCommandItem(item)) {
     return slashCommandToBlock(item);

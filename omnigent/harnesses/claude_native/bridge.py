@@ -897,13 +897,8 @@ class ClaudeTranscriptItem:
         :func:`omnigent.harnesses.claude_native.forwarder._forward_available_items`)
         instead of rendering the summary as a user bubble. Defaults to
         ``False`` for every ordinary transcript item.
-    :param is_compact_noop: ``True`` when this item was parsed from the
-        ``<local-command-stdout>`` record Claude writes when it declines a
-        ``/compact`` (e.g. "Not enough messages to compact."). No real
-        compaction runs, so no ``isCompactSummary`` / ``SessionStart
-        source=compact`` completion signal follows; the forwarder uses this
-        flag to dismiss the stranded "Compacting…" spinner. Never rendered
-        as a bubble. Defaults to ``False``.
+    :param is_compact_noop: ``True`` when this item carries Claude's answer to
+        a ``/compact`` that did nothing: it declined, or the summary failed.
     :param subagent_return_id: Claude's native task id for an explicit
         handback; transported separately from model-visible message content.
     :param agent_message_candidate: Unproven team-shaped user text; the server
@@ -998,6 +993,8 @@ class ClaudeHookRecord:
         advance past it.
     :param source: Claude ``SessionStart`` source, e.g. ``"clear"``,
         or ``None`` for hook records without a source field.
+    :param trigger: Why a ``PreCompact`` hook fired, ``"manual"`` or
+        ``"auto"``; ``None`` for all other events.
     :param claude_session_id: Claude-native session uuid from the hook
         payload, e.g. ``"a1b2c3d4-1234-5678-9abc-def012345678"``,
         or ``None`` when absent.
@@ -1063,6 +1060,7 @@ class ClaudeHookRecord:
     event_name: str | None
     recorded_at: float | None = None
     source: str | None = None
+    trigger: str | None = None
     claude_session_id: str | None = None
     transcript_path: Path | None = None
     agent_id: str | None = None
@@ -2555,15 +2553,9 @@ def build_hook_settings(
             {"matcher": "TaskUpdate", "hooks": [hook]},
             {"matcher": "EnterWorktree|ExitWorktree", "hooks": [hook]},
         ],
-        # ``PreCompact`` fires right before Claude compacts its own
-        # context — for both a manual ``/compact`` (web-UI button or
-        # typed) and an automatic context-overflow compaction. The
-        # forwarder translates it into a
-        # ``response.compaction.in_progress`` SSE so the web UI shows
-        # its "Compacting conversation…" spinner while Claude runs the
-        # real compaction in the terminal. The matching completion
-        # signal is ``SessionStart`` with ``source == "compact"`` (no
-        # dedicated PreCompact-done hook exists), already wired above.
+        # ``PreCompact`` tells the forwarder that a ``/compact`` command began.
+        # It does not prove a compaction: background agents and summaries
+        # prepared ahead of time fire it too.
         "PreCompact": [{"hooks": [hook]}],
         # ``MessageDisplay`` fires per streamed assistant-text chunk.
         # Routed to the dedicated fast appender so the forwarder can
@@ -4232,6 +4224,7 @@ def _hook_record_from_jsonl_record(record: _JsonlRecord) -> ClaudeHookRecord:
     if isinstance(raw_event_name, str) and raw_event_name:
         event_name = raw_event_name
     raw_source = payload.get("source") if isinstance(payload, dict) else None
+    raw_trigger = payload.get("trigger") if isinstance(payload, dict) else None
     raw_recorded_at = envelope.get("recorded_at") if isinstance(envelope, dict) else None
     raw_claude_session_id = payload.get("session_id") if isinstance(payload, dict) else None
     raw_transcript_path = payload.get("transcript_path") if isinstance(payload, dict) else None
@@ -4347,6 +4340,7 @@ def _hook_record_from_jsonl_record(record: _JsonlRecord) -> ClaudeHookRecord:
         if isinstance(raw_recorded_at, (int, float)) and not isinstance(raw_recorded_at, bool)
         else None,
         source=raw_source if isinstance(raw_source, str) and raw_source else None,
+        trigger=raw_trigger if isinstance(raw_trigger, str) and raw_trigger else None,
         claude_session_id=(
             raw_claude_session_id
             if isinstance(raw_claude_session_id, str) and raw_claude_session_id
@@ -5408,6 +5402,10 @@ _BTW_QUESTION_PREFIX = "/btw"
 # best-effort relay (the note points the reader at the terminal).
 _BTW_TRUNCATION_MIN_SPAN_ROWS = 12
 
+# Claude draws this line at the left edge only while the main chat waits for its
+# own compaction. Messages that quote it are indented.
+_COMPACTING_LINE = re.compile(r"^[·✢✳✶✻✽*] Compacting conversation(?:…|\.\.\.)", re.MULTILINE)
+
 
 @dataclass(frozen=True)
 class BtwOverlay:
@@ -5441,10 +5439,13 @@ class PaneSignals:
         ``"auto"``, or ``None`` when no mode footer is visible.
     :param btw_overlay: A settled ``/btw`` side-chat overlay, or ``None``
         when none is shown / it is still generating.
+    :param compacting: Whether Claude shows that the main chat is waiting
+        for its own compaction.
     """
 
     permission_mode: str | None = None
     btw_overlay: BtwOverlay | None = None
+    compacting: bool = False
 
 
 def _btw_overlay_bounds(lines: list[str]) -> tuple[int, int | None, int] | None:
@@ -8966,8 +8967,8 @@ def read_pane_signals(bridge_dir: Path) -> PaneSignals:
     Read every poll-time footer signal from ONE Claude pane capture.
 
     Non-blocking, best-effort, read-only. Captures the pane a single time
-    and parses both the permission-mode footer and any settled ``/btw``
-    overlay from it, so the forwarder spawns one ``capture-pane``
+    and parses the permission-mode footer, any settled ``/btw`` overlay and
+    the compaction line from it, so the forwarder spawns one ``capture-pane``
     subprocess per poll rather than one per signal. Returns an empty
     :class:`PaneSignals` when the terminal isn't up.
 
@@ -8986,6 +8987,7 @@ def read_pane_signals(bridge_dir: Path) -> PaneSignals:
     return PaneSignals(
         permission_mode=_permission_mode_from_pane(pane),
         btw_overlay=_btw_overlay_from_pane(pane),
+        compacting=_COMPACTING_LINE.search(pane) is not None,
     )
 
 
@@ -9420,6 +9422,9 @@ def _attachment_transcript_items_from_entry(
 _COMMAND_NAME_RE = re.compile(r"<command-name>(.*?)</command-name>", re.DOTALL)
 _COMMAND_ARGS_RE = re.compile(r"<command-args>(.*?)</command-args>", re.DOTALL)
 _COMMAND_STDOUT_RE = re.compile(r"<local-command-stdout>(.*?)</local-command-stdout>", re.DOTALL)
+_COMMAND_OUTPUT_RE = re.compile(
+    r"<local-command-(stdout|stderr)>(?P<text>.*?)</local-command-\1>", re.DOTALL
+)
 _BASH_INPUT_RE = re.compile(r"<bash-input>(.*?)</bash-input>", re.DOTALL)
 _BASH_STDOUT_RE = re.compile(r"<bash-stdout>(.*?)</bash-stdout>", re.DOTALL)
 _BASH_STDERR_RE = re.compile(r"<bash-stderr>(.*?)</bash-stderr>", re.DOTALL)
@@ -9483,18 +9488,12 @@ _TEAMMATE_DELIVERY_GUIDANCE = (
     'That "other Claude session" is an agent working inside this same session —',
 )
 
-# Substrings Claude Code writes to a ``/compact`` command's
-# ``<local-command-stdout>`` when it declines to compact (context too small
-# to summarize). Claude fires the ``PreCompact`` hook — which raises the web
-# "Compacting conversation…" spinner — BEFORE deciding there's nothing to do,
-# then aborts without any ``isCompactSummary`` / ``SessionStart
-# source=compact`` completion signal, so the spinner is stranded. Matched
-# case-insensitively so the forwarder can dismiss the spinner.
-_COMPACT_NOOP_STDOUT_MARKERS: tuple[str, ...] = (
-    # Observed refusal text.
+# What Claude writes in place of a summary when a ``/compact`` did nothing.
+_COMPACT_NOOP_MARKERS: tuple[str, ...] = (
     "not enough messages to compact",
     # Defensive variant against wording drift.
     "nothing to compact",
+    "error during compaction",
 )
 
 
@@ -9529,22 +9528,20 @@ def _dedupe_compact_noop_echo(
     ]
 
 
-def _compact_noop_stdout(content: str) -> str | None:
+def _compact_noop_text(content: str) -> str | None:
     """
-    Return the ``/compact`` "nothing to compact" refusal text, if this is one.
+    Return Claude's answer to a ``/compact`` that did nothing, if this is one.
 
     :param content: Raw ``local_command`` record ``content``, expected to hold a
-        ``<local-command-stdout>`` block.
-    :returns: The stdout text (e.g. "Not enough messages to compact.") when it
-        matches a known compact-refusal marker, else ``None``.
+        ``<local-command-stdout>`` or ``<local-command-stderr>`` block.
+    :returns: The text, e.g. "Not enough messages to compact.", when it matches a
+        known marker, else ``None``.
     """
-    stdout_match = _COMMAND_STDOUT_RE.search(content)
-    if stdout_match is None:
+    match = _COMMAND_OUTPUT_RE.search(content)
+    if match is None:
         return None
-    stdout = stdout_match.group(1)
-    if any(marker in stdout.lower() for marker in _COMPACT_NOOP_STDOUT_MARKERS):
-        return stdout.strip()
-    return None
+    text = match["text"].strip()
+    return text if any(marker in text.lower() for marker in _COMPACT_NOOP_MARKERS) else None
 
 
 # Markers that prefix a ``role=user`` record produced by Claude
@@ -9921,13 +9918,9 @@ def _local_command_transcript_items_from_entry(
     if not isinstance(content, str) or not content:
         return current_response_id, []
     source_key = _transcript_source_key(entry, line_number, record_offset)
-    # A ``/compact`` refusal ("Not enough messages to compact.") lands as a
-    # standalone ``local_command`` stdout record, separate from the
-    # ``/compact`` command echo. Surface it as a ``slash_command`` item
-    # carrying the refusal as ``output`` — so the web shows the same message
-    # Claude did — and flag it so the forwarder also dismisses the stranded
-    # "Compacting…" spinner.
-    compact_noop = _compact_noop_stdout(content)
+    # Claude's answer to a ``/compact`` that did nothing is a record of its own,
+    # apart from the command echo. Show it as the command's output.
+    compact_noop = _compact_noop_text(content)
     if compact_noop is not None:
         return current_response_id, [
             ClaudeTranscriptItem(

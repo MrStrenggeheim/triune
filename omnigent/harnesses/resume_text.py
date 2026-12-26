@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 
+from omnigent.entities.compaction import replaces_history
 from omnigent.harnesses.replay_budget import budget_dialogue
 from omnigent.harnesses.resume_policy import ResumeUnavailable, has_context
 from omnigent.util.json_types import JsonObject
@@ -137,7 +138,7 @@ def render_history(
     lines: list[JsonObject] = []
     for index in reversed(range(len(active))):
         item = active[index]
-        if item.get("type") != "compaction":
+        if item.get("type") != "compaction" or not replaces_history(item):
             continue
         # A text import must never replace a protected attachment with a
         # summary, nor treat the readable fraction of an opaque snapshot as
@@ -166,12 +167,7 @@ def render_history(
                     )
                 continue
         summary = item.get("summary")
-        if (
-            not lines
-            and isinstance(summary, str)
-            and summary.strip()
-            and "compaction — context was compacted" not in summary
-        ):
+        if not lines and isinstance(summary, str) and summary.strip():
             lines = [
                 {
                     "type": "message",

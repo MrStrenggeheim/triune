@@ -79,6 +79,9 @@ from .async_utils import run_sync_on_thread
 from .claude_gateway_shim import DATABRICKS_CLAUDE_ADAPTIVE_THINKING_PREFIXES, ClaudeGatewayShim
 from .datamodel import OSEnvSandboxSpec, OSEnvSpec
 from .executor import (
+    CompactionComplete,
+    CompactionFailed,
+    CompactionStarted,
     Executor,
     ExecutorConfig,
     ExecutorError,
@@ -2829,7 +2832,6 @@ class ClaudeSDKExecutor(Executor):
             "settings": settings_payload,
             "stderr": _on_stderr,
             "include_partial_messages": True,
-            "include_hook_events": True,
             "skills": resolved.skills,
             "plugins": bundle_plugins,
             "extra_args": {"no-session-persistence": None},
@@ -2939,10 +2941,6 @@ class ClaudeSDKExecutor(Executor):
             databricks_profile=self._gateway_uses_databricks_profile,
             gateway=bool(self._gateway),
         )
-        compaction_occurred: bool = False
-        claude_session_id: str | None = None
-        compaction_transcript_path: pathlib.Path | None = None
-        compaction_transcript_offset: int | None = None
 
         # Track in-flight tool calls so we can emit ToolCallComplete
         # with the tool name and duration when results arrive.
@@ -2969,98 +2967,6 @@ class ClaudeSDKExecutor(Executor):
         # mirroring how the openai-agents executor uses ``raw_responses[-1]``
         # for ``context_tokens``. ``None`` until the first call starts.
         last_call_usage: dict[str, Any] | None = None  # type: ignore[explicit-any]
-
-        def _new_compact_summary_visible() -> bool:
-            if compaction_transcript_path is None or compaction_transcript_offset is None:
-                logger.warning(
-                    "Skipping Claude compaction checkpoint after stream failure: "
-                    "PreCompact did not provide a readable transcript boundary "
-                    "(session=%s).",
-                    claude_session_id,
-                )
-                return False
-
-            try:
-                with compaction_transcript_path.open("rb") as transcript:
-                    transcript.seek(compaction_transcript_offset)
-                    appended = transcript.read()
-            except OSError:
-                logger.warning(
-                    "Skipping Claude compaction checkpoint after stream failure: "
-                    "could not read appended transcript records (session=%s, path=%s).",
-                    claude_session_id,
-                    compaction_transcript_path,
-                    exc_info=True,
-                )
-                return False
-
-            for raw_line in appended.splitlines():
-                try:
-                    entry = json.loads(raw_line)
-                except (json.JSONDecodeError, UnicodeDecodeError):
-                    continue
-                if isinstance(entry, dict) and entry.get("isCompactSummary") is True:
-                    return True
-
-            logger.warning(
-                "Skipping Claude compaction checkpoint after stream failure: "
-                "no post-PreCompact summary record is visible yet (session=%s, path=%s).",
-                claude_session_id,
-                compaction_transcript_path,
-            )
-            return False
-
-        def _build_compaction_complete_event(
-            *, require_new_compact_summary: bool = False
-        ) -> ExecutorEvent | None:
-            from omnigent.inner.executor import CompactionComplete
-
-            assert claude_session_id is not None
-            if require_new_compact_summary and not _new_compact_summary_visible():
-                return None
-
-            compaction_tokens = 0
-            if turn_usage is not None:
-                compaction_tokens = turn_usage.get("context_tokens", 0) or 0
-
-            try:
-                from claude_agent_sdk import get_session_messages
-
-                messages = get_session_messages(claude_session_id, directory=self._cwd)
-                compacted_messages = [
-                    {
-                        "type": "message",
-                        "role": message.type,
-                        "content": message.message.get("content", []),
-                    }
-                    for message in messages
-                    if isinstance(message.message, dict)
-                ]
-            except Exception:
-                logger.warning(
-                    "Failed to read Claude post-compaction session messages "
-                    "(session=%s); preserving full server history instead of "
-                    "persisting an empty checkpoint.",
-                    claude_session_id,
-                    exc_info=True,
-                )
-                return None
-
-            if not compacted_messages:
-                logger.warning(
-                    "Claude post-compaction read returned no messages "
-                    "(session=%s); preserving full server history instead of "
-                    "persisting an empty checkpoint.",
-                    claude_session_id,
-                )
-                return None
-
-            return CompactionComplete(
-                summary="[Claude Code compaction — context was automatically compacted]",
-                token_count=compaction_tokens,
-                model=observed_model or model,
-                compacted_messages=compacted_messages,
-            )
 
         client = await self._get_or_create_client(
             sdk,
@@ -3379,7 +3285,6 @@ class ClaudeSDKExecutor(Executor):
                             rate_limited = False
                             yield TurnRetry(reason=None)
                         result_msg = cast(_ResultMessageObj, message)
-                        claude_session_id = getattr(result_msg, "session_id", None)
                         logger.info(
                             "Claude CLI result received (is_error=%s)",
                             getattr(result_msg, "is_error", None),
@@ -3501,28 +3406,22 @@ class ClaudeSDKExecutor(Executor):
                                 )
                                 terminal_auth_failure = False
                                 break
-                        elif getattr(system_msg, "hook_event_name", None) == "PreCompact":
-                            compaction_occurred = True
-                            hook_session_id = getattr(system_msg, "session_id", None)
-                            if hook_session_id is None and isinstance(data, dict):
-                                hook_session_id = data.get("session_id")
-                            if hook_session_id:
-                                claude_session_id = str(hook_session_id)
-                            hook_transcript_path = getattr(system_msg, "transcript_path", None)
-                            if hook_transcript_path is None and isinstance(data, dict):
-                                hook_transcript_path = data.get("transcript_path")
-                            if isinstance(hook_transcript_path, str) and hook_transcript_path:
-                                compaction_transcript_path = pathlib.Path(hook_transcript_path)
-                                try:
-                                    compaction_transcript_offset = (
-                                        compaction_transcript_path.stat().st_size
-                                    )
-                                except OSError:
-                                    compaction_transcript_offset = None
-                            logger.info("Claude SDK compaction detected (PreCompact hook)")
-                            from omnigent.inner.executor import CompactionStarted
-
-                            yield CompactionStarted()
+                        elif subtype == "status":
+                            # Claude reports only the main chat's own compaction here,
+                            # never one of a background agent.
+                            if data.get("status") == "compacting":
+                                yield CompactionStarted()
+                            elif data.get("compact_result") == "failed":
+                                yield CompactionFailed()
+                        elif subtype == "compact_boundary":
+                            metadata = data.get("compact_metadata") or {}
+                            # Claude keeps no recording here, so the marker replaces nothing.
+                            yield CompactionComplete(
+                                summary="[Claude Code compaction: context was compacted]",
+                                token_count=metadata.get("post_tokens") or 0,
+                                model=observed_model or model,
+                                compaction_id=data.get("uuid"),
+                            )
                         else:
                             logger.info("Claude CLI system message: %s", data)
             finally:
@@ -3556,12 +3455,6 @@ class ClaudeSDKExecutor(Executor):
                 stderr_text,
                 diagnostics_text,
             )
-            if compaction_occurred and claude_session_id:
-                compaction_event = _build_compaction_complete_event(
-                    require_new_compact_summary=True
-                )
-                if compaction_event is not None:
-                    yield compaction_event
             yield ExecutorError(
                 message=(
                     f"Claude SDK error: {exc}\n"
@@ -3591,10 +3484,6 @@ class ClaudeSDKExecutor(Executor):
             turn_usage = _usage_from_observed_call(last_call_usage, observed_model or model)
 
         if terminal_error:
-            if compaction_occurred and claude_session_id:
-                compaction_event = _build_compaction_complete_event()
-                if compaction_event is not None:
-                    yield compaction_event
             if terminal_auth_failure:
                 yield ExecutorError(
                     message=terminal_error,
@@ -3621,19 +3510,10 @@ class ClaudeSDKExecutor(Executor):
             _resp_verdict = await _policy_eval("PHASE_LLM_RESPONSE", _resp_data)
             if _resp_verdict.action == "POLICY_ACTION_DENY":
                 _deny_reason = _resp_verdict.reason or "no reason given"
-                if compaction_occurred and claude_session_id:
-                    compaction_event = _build_compaction_complete_event()
-                    if compaction_event is not None:
-                        yield compaction_event
                 yield ExecutorError(message=(f"LLM response denied by policy: {_deny_reason}"))
                 return
 
         _notify_usage_from_dict(model=model, usage=turn_usage)
-
-        if compaction_occurred and claude_session_id:
-            compaction_event = _build_compaction_complete_event()
-            if compaction_event is not None:
-                yield compaction_event
 
         logger.info("ClaudeSDKExecutor: turn complete")
         yield TurnComplete(

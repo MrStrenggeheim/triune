@@ -1591,6 +1591,30 @@ def test_tool_call_complete_suppressed_for_dispatched_executor() -> None:
     assert ctx.emitted == []
 
 
+def test_a_compaction_ends_with_its_own_identity_or_a_failure() -> None:
+    from omnigent.inner.executor import CompactionComplete, CompactionFailed, CompactionStarted
+    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
+
+    adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
+    ctx = _RecordingTurnContext()
+    for event in (
+        CompactionStarted(),
+        CompactionFailed(),
+        CompactionStarted(),
+        CompactionComplete(summary="short", token_count=7, compaction_id="compaction-1"),
+    ):
+        adapter._translate_event(event, ctx)  # type: ignore[arg-type]
+
+    assert [emitted.type.rpartition(".")[2] for emitted in ctx.emitted] == [
+        "in_progress",
+        "failed",
+        "in_progress",
+        "completed",
+    ]
+    assert ctx.emitted[-1].compaction_id == "compaction-1"
+    assert ctx.emitted[-1].total_tokens == 7
+
+
 def _fc_items(ctx: _RecordingTurnContext) -> list[dict[str, Any]]:
     """The ``item`` dicts of the OutputItemDoneEvents ``ctx`` recorded."""
     return [e.item for e in ctx.emitted if getattr(e, "item", None) is not None]

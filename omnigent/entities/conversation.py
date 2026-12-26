@@ -19,6 +19,7 @@ from pydantic import (
 
 from omnigent.entities.branch import ConversationBranch, conversation_branch
 from omnigent.entities.communication import MessageCommunication
+from omnigent.entities.compaction import is_false_compaction
 from omnigent.inner.native_attachments import (
     UNRESOLVED_ATTACHMENT_MARKER_PATTERN,
     reject_authored_framework_notices,
@@ -616,6 +617,9 @@ class CompactionData(BaseModel):
         Codex writes a UUID string to ``payload.window_id`` on its
         ``type == "compacted"`` rollout JSONL record; older Codex rollouts
         used integer counters there.
+    :param compaction_id: The harness's own id for this compaction, e.g. the
+        uuid of Claude's summary record. It proves that this chat was
+        compacted and keeps a repeated report from adding a second marker.
     """
 
     summary: str
@@ -624,6 +628,7 @@ class CompactionData(BaseModel):
     token_count: int
     compacted_messages: list[dict[str, Any]] | None = None
     window_id: int | str | None = None
+    compaction_id: str | None = Field(default=None, min_length=1, max_length=256)
 
     @field_validator("compacted_messages")
     @classmethod
@@ -1063,6 +1068,7 @@ class ConversationItem(BaseModel):
                 "model": "databricks-gpt-5-4",
             }
         """
+        data = self.data.model_dump(exclude_none=True, by_alias=True)
         return {
             "id": self.id,
             "response_id": self.response_id,
@@ -1070,7 +1076,13 @@ class ConversationItem(BaseModel):
             "status": self.status,
             "created_at": self.created_at,
             **({"position": self.position} if self.position is not None else {}),
-            **self.data.model_dump(exclude_none=True, by_alias=True),
+            **data,
+            # Clients hide this marker; the stored row stays as it is.
+            **(
+                {"false_marker": True}
+                if self.type == "compaction" and is_false_compaction(data)
+                else {}
+            ),
             **(
                 {"data": {"peer_delivery_issue": self._peer_delivery_issue}}
                 if self._peer_delivery_issue is not None

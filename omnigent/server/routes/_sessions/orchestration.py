@@ -50,6 +50,7 @@ from omnigent.entities import (
     TerminalCommandData,
 )
 from omnigent.entities.conversation import (
+    CompactionData,
     FunctionCallData,
     FunctionCallOutputData,
     parse_item_data,
@@ -285,6 +286,7 @@ from omnigent.server.routes._sessions.helpers import (
     _derive_terminal_launch_args_from_spec,
     _devin_subagent_labels_from_body,
     _emit_server_routing_decision,
+    _end_unreported_compaction,
     _error_item_from_sse,
     _extract_claude_native_runner_failure,
     _extract_persistent_item_from_sse,
@@ -338,6 +340,9 @@ from omnigent.server.routes._sessions.helpers import (
     _priced_cost_for_display,
     _provision_managed_sandbox,
     _prune_pre_resolved_harness_elicitations,
+    _publish_compaction_completed,
+    _publish_compaction_failed,
+    _publish_compaction_in_progress,
     _publish_elicitation_request_to_ancestors,
     _publish_elicitation_resolved,
     _publish_elicitation_resolved_to_ancestors,
@@ -4076,6 +4081,43 @@ def _publish_persisted_external_item(
         message_id=message_id if isinstance(message_id, str) else None,
     )
     _drive_terminal_resolved_elicitation(session_id, persisted)
+
+
+async def _record_compaction(
+    session_id: str, data: dict[str, Any], conversation_store: ConversationStore
+) -> str:
+    """
+    Store one finished compaction and announce it as one row.
+
+    :param data: ``CompactionData`` fields. A harness that may report the same
+        compaction twice sets ``compaction_id``, which makes the repeat a no-op.
+    :returns: Id of the stored marker.
+    """
+    try:
+        marker = parse_item_data("compaction", data)
+    except ValueError as exc:
+        raise OmnigentError(
+            f"Invalid compaction report: {exc}", code=ErrorCode.INVALID_INPUT
+        ) from exc
+    assert isinstance(marker, CompactionData)
+    item = NewConversationItem(
+        type="compaction",
+        response_id=f"compact_{uuid.uuid4().hex}",
+        data=marker,
+        stable_id=uuid.uuid5(
+            uuid.NAMESPACE_URL, f"omnigent-compaction:{session_id}:{marker.compaction_id}"
+        ).hex
+        if marker.compaction_id
+        else None,
+    )
+
+    async def store_and_announce() -> str:
+        [stored] = await asyncio.to_thread(conversation_store.append, session_id, [item])
+        if not stored.deduplicated:
+            _publish_compaction_completed(session_id, marker.token_count or None, stored.id)
+        return stored.id
+
+    return await _persist_native_mirror(session_id, store_and_announce)
 
 
 async def _persist_external_conversation_items(
@@ -10030,6 +10072,7 @@ async def _relay_runner_stream(
                     **shutdown_state.disconnect_attributes(outage_runner_id),
                 ),
             )
+            _end_unreported_compaction(session_id)
             if decision == "intentional_stop":
                 # An expected drop must not erase a real failure reported during
                 # teardown: preserve its labels when the sticky status stays failed.
@@ -11031,7 +11074,14 @@ async def _relay_runner_stream_once(
                                 reason=event.get("reason"),
                             )
                         continue
-                    session_stream.publish(session_id, event)
+                    if evt_type == "response.compaction.in_progress":
+                        _publish_compaction_in_progress(session_id)
+                    elif evt_type == "response.compaction.completed":
+                        _publish_compaction_completed(session_id, event.get("total_tokens"))
+                    elif evt_type == "response.compaction.failed":
+                        _publish_compaction_failed(session_id)
+                    else:
+                        session_stream.publish(session_id, event)
 
             # Treat a bare EOF without ``[DONE]`` as a tunnel drop.
             # Route it through the existing bounded recovery path.
@@ -15199,6 +15249,7 @@ __all__ = [
     "_publish_and_wait_for_harness_elicitation",
     "_publish_runner_recovered_status",
     "_publish_subtree_cost_to_ancestors",
+    "_record_compaction",
     "_recover_subagent_status_forward_via_parent",
     "_register_policy_elicitation",
     "_relay_runner_stream",

@@ -33,8 +33,6 @@ from omnigent.harnesses.claude_native.bridge import (
     HookReadResult,
     TranscriptReadResult,
     _display_text,
-    _transcript_items_from_entry,
-    _transcript_timestamp,
     compute_transcript_cumulative_cost,
     read_active_session_id,
     read_bridge_id,
@@ -62,7 +60,6 @@ from omnigent.models.model_metadata import concrete_reported_model
 from omnigent.native._native_post_delivery import (
     append_dead_letter,
     post_external_session_status,
-    post_may_have_been_delivered,
 )
 from omnigent.native._native_supersession import (
     post_clear_supersession as _post_clear_supersession,
@@ -88,7 +85,6 @@ _FORWARDER_STATE_FILE = "transcript_forwarder.json"
 _HOOK_STATE_FILE = "hook_forwarder.json"
 _SUBAGENT_STATE_FILE = "subagent_forwarder.json"
 _DELTA_STATE_FILE = "message_deltas_forwarder.json"
-_COMPACTION_STATE_FILE = "compaction_forwarder.json"
 _HOOKS_FILE = "hooks.jsonl"
 _INVOCATION_SETTINGS_FILE = "claude-settings.json"
 
@@ -101,26 +97,6 @@ _MAX_DELTA_BATCH_BYTES = 256 * 1024
 _TRUNCATABLE_SUBAGENT_FIELDS = frozenset(
     {"arguments", "content", "input", "output", "stderr", "stdout", "text"}
 )
-
-# Cap on the ``persisted_seqs`` history kept in the durable compaction
-# state. Each entry is one completed compaction boundary; a session sees
-# a handful over its lifetime, so a small bound is ample while still
-# surviving a cursor rewind that re-reads an already-persisted summary.
-_MAX_PERSISTED_COMPACTION_SEQS = 16
-_COMPACTION_SNAPSHOT_MAX_FAILURES = 8
-
-
-class _CompactionSnapshotError(ValueError):
-    """A retryable failure while reading or reconstructing a local snapshot."""
-
-
-class _CompactionItemsReadError(httpx.HTTPError):
-    """An HTTP failure from the pre-POST latest-item lookup."""
-
-    def __init__(self, cause: httpx.HTTPError) -> None:
-        super().__init__(str(cause))
-        self.cause = cause
-
 
 # Cap on the in-memory ``(message_id, index)`` dedupe ring for streamed
 # deltas. The byte offset already prevents re-reading on the normal
@@ -479,47 +455,6 @@ def _note_forward_failure(retry_key: str, exc: httpx.HTTPError, *, session_id: s
         _forward_health.degraded_logged = True
 
 
-@dataclass
-class _CompactionSkipStats:
-    """
-    Process-level counters for skipped compaction-summary records.
-
-    An ``isCompactSummary`` transcript record is skipped (not persisted as a
-    boundary) whenever :func:`_consume_pending_compaction` finds no
-    consumable pending token. Two causes must be told apart so a genuinely
-    missed ``PreCompact`` is observable instead of silently dropped:
-
-    * ``expected_skip`` — a historical/replayed summary or the trailing
-      duplicate of a boundary the hook path already persisted. Benign; the
-      durable state shows a prior boundary or an in-flight cycle.
-    * ``precompact_miss`` — no token AND no boundary ever persisted for this
-      session's compaction state. This is the flaky-hook failure mode the
-      fix targets on the transcript side too; it means the boundary was NOT
-      captured, so it is escalated to a warning and counted to measure the
-      true miss rate.
-
-    :param expected_skip: Count of benign skips since process start / reset.
-    :param precompact_miss: Count of skips with no pending token and no
-        persisted boundary — a true, observable ``PreCompact`` miss.
-    """
-
-    expected_skip: int = 0
-    precompact_miss: int = 0
-
-
-_compaction_skip_stats = _CompactionSkipStats()
-
-
-def _reset_compaction_skip_stats() -> None:
-    """
-    Reset the compaction-skip counters (test seam / new forwarder lifetime).
-
-    :returns: None.
-    """
-    global _compaction_skip_stats
-    _compaction_skip_stats = _CompactionSkipStats()
-
-
 @dataclass(frozen=True)
 class HookForwardState:
     """
@@ -533,86 +468,11 @@ class HookForwardState:
     :param cursor_fingerprint: Hash of bytes immediately before
         ``byte_offset``. Used to detect truncation/replacement before
         seeking into a stale offset.
-    :param posted_compaction_status_key: Identity of a successfully posted
-        compaction status whose hook cursor is still held for snapshot retries.
     """
 
     event_cursor: int
     byte_offset: int | None = None
     cursor_fingerprint: str | None = None
-    posted_compaction_status_key: str | None = None
-
-
-@dataclass(frozen=True)
-class _PendingCompaction:
-    """
-    One in-flight compaction awaiting its boundary persist.
-
-    Minted from a ``PreCompact`` hook and consumed by whichever
-    completion signal arrives first — the transcript's
-    ``isCompactSummary`` record (primary, durable) or the
-    ``SessionStart source=compact`` hook (secondary, best-effort).
-
-    :param seq: Monotonic sequence number for this compaction within the
-        session, e.g. ``3``. Used as the idempotency key so a boundary is
-        persisted exactly once even if both completion signals arrive.
-    :param claude_session_id: Claude-native session uuid captured from the
-        ``PreCompact`` hook, or ``None`` when the hook omitted it. Used to
-        correlate the completion signal to this compaction; ``None`` acts
-        as a wildcard match.
-    :param transcript_path: Claude transcript path from the ``PreCompact``
-        hook as a string, or ``None`` when absent. Also used for
-        correlation with wildcard semantics.
-    :param seen_at: Unix timestamp the ``PreCompact`` fired (its hook
-        record's ``recorded_at``), e.g. ``1779922393.2``, or ``None`` when the
-        record carried none or the token was minted by a standalone completion
-        hook. The hook-driven snapshot only binds to a ``compact_boundary``
-        written after it; an undated token has no lower bound.
-    """
-
-    seq: int
-    claude_session_id: str | None = None
-    transcript_path: str | None = None
-    seen_at: float | None = None
-
-
-@dataclass(frozen=True)
-class CompactionForwardState:
-    """
-    Durable compaction-boundary reconciliation state.
-
-    Persisted at ``{bridge_dir}/compaction_forwarder.json`` and shared by the
-    hook and transcript forwarders. A compaction is bracketed by a
-    ``PreCompact`` hook and completed by *either* the transcript's
-    ``isCompactSummary`` record *or* the ``SessionStart source=compact`` hook;
-    both reconcile against one durable token so exactly one Omnigent
-    ``compaction`` boundary is persisted per compaction, regardless of arrival
-    order or a missing completion hook.
-
-    :param pending: The compaction awaiting a boundary persist, or ``None``.
-    :param last_seq: Highest sequence number minted so far; each ``PreCompact``
-        increments it so keys are never reused.
-    :param persisted_seqs: Sequence numbers whose boundary POST succeeded,
-        bounded to :data:`_MAX_PERSISTED_COMPACTION_SEQS`; blocks re-persist on
-        a cursor rewind or restart.
-    :param last_precompact_cursor: Highest hook ``event_cursor`` already minted;
-        de-dupes the ``PreCompact`` edge across the twice-per-poll scan.
-    :param expect_completion_ack: One-shot flag: a transcript boundary just
-        persisted and a paired completion hook may still trail it, so the
-        standalone-completion path absorbs (not re-persists) that hook.
-    :param expect_completion_ack_seq: The ``seq`` that armed
-        :attr:`expect_completion_ack`; the trailing hook is absorbed only when
-        this seq is in :attr:`persisted_seqs`, otherwise the path biases to
-        persisting a fresh boundary. Zero means no ack armed (or a legacy state
-        file).
-    """
-
-    pending: _PendingCompaction | None = None
-    last_seq: int = 0
-    persisted_seqs: tuple[int, ...] = ()
-    last_precompact_cursor: int = 0
-    expect_completion_ack: bool = False
-    expect_completion_ack_seq: int = 0
 
 
 @dataclass(frozen=True)
@@ -912,8 +772,8 @@ class _ForwardDedupeState:
     rejected_permission_mode: str | None = None
     rejected_permission_mode_retry_at: float = 0.0
     # Monotonic deadline before which the next pane capture is skipped, so the
-    # single ``capture-pane`` subprocess (feeding both the permission-mode and
-    # /btw signals) spawns at _PANE_POLL_INTERVAL_S, not every poll.
+    # single ``capture-pane`` subprocess (feeding the permission-mode, /btw and
+    # compaction signals) spawns at _PANE_POLL_INTERVAL_S, not every poll.
     pane_next_read: float = 0.0
     # Turn-settle latch driving the scheduled-wake boundary. The Stop edge
     # records the ended turn's id as PENDING; it activates (moves to
@@ -934,19 +794,9 @@ class _ForwardDedupeState:
     # notice, plus the same kind of retry gate as the cost report.
     posted_rate_limits: tuple[str, dict[str, object]] | None = None
     rate_limits_retry_not_before: float = 0.0
-    # The ``PreCompact`` ``seq`` to dismiss when the transcript phase sees a
-    # ``/compact`` refusal (``is_compact_noop``), else ``None``. The dismissal
-    # is DEFERRED until after the hook phase, because the ``PreCompact`` hook
-    # (which raises the spinner via ``in_progress``) is forwarded after
-    # transcript items in the same poll — dismissing first would clear nothing
-    # and then the hook would strand a fresh spinner. Scoped to the specific
-    # seq (not a bare flag) and cleared every poll: the prescan mints the
-    # token before the transcript phase and Claude writes ``PreCompact``
-    # before the refusal stdout, so the refused compaction's token is already
-    # pending when the refusal is seen. Keying to that seq stops a refusal
-    # whose ``PreCompact`` was missed from later hijacking an unrelated
-    # genuine compaction's token.
-    pending_compaction_dismiss_seq: int | None = None
+    # Pane reads in a row without Claude's "Compacting conversation" line since a
+    # compaction was last seen or commanded. None: no compaction to end.
+    compaction_line_misses: int | None = None
     # /btw side-chat relay. The overlay is never persisted (transcript,
     # deltas and hooks are all empty for it), so it is scraped read-only from
     # the shared pane capture. ``posted_btw_keys`` rings the (question, answer)
@@ -1097,17 +947,6 @@ class _PostRetryTracker:
         """Remove retry state for an event no longer being delivered."""
         self._entries.pop(key, None)
 
-    def clear_snapshot_failure(self, key: str) -> None:
-        """Remove local snapshot retry state without changing HTTP health."""
-        self.discard(key)
-
-    def snapshot_fallback_due(self, key: str) -> bool:
-        """Use the SDK fallback on the final local snapshot attempt."""
-        entry = self._entries.get(key)
-        return _COMPACTION_SNAPSHOT_MAX_FAILURES <= 1 or (
-            entry is not None and entry.attempts >= _COMPACTION_SNAPSHOT_MAX_FAILURES - 1
-        )
-
     def record_failure(
         self,
         key: str,
@@ -1165,39 +1004,6 @@ class _PostRetryTracker:
             delay_s=delay_s,
             exhausted=False,
             permanent=permanent,
-        )
-
-    def record_snapshot_failure(
-        self,
-        key: str,
-        *,
-        max_attempts: int,
-    ) -> _PostRetryDecision:
-        """Record a bounded local snapshot failure using the normal backoff."""
-        entry = self._entries.get(key)
-        if entry is None:
-            entry = _PostRetryEntry()
-            self._entries[key] = entry
-        entry.attempts += 1
-        if entry.attempts >= max(1, max_attempts):
-            entry.next_attempt_at = time.monotonic()
-            return _PostRetryDecision(
-                attempts=entry.attempts,
-                delay_s=0.0,
-                exhausted=True,
-                permanent=False,
-            )
-        exponent = min(max(0, entry.attempts - 1), _HTTP_POST_RETRY_MAX_BACKOFF_EXPONENT)
-        delay_s = min(
-            self._base_delay_s * (2**exponent),
-            self._max_delay_s,
-        )
-        entry.next_attempt_at = time.monotonic() + delay_s
-        return _PostRetryDecision(
-            attempts=entry.attempts,
-            delay_s=delay_s,
-            exhausted=False,
-            permanent=False,
         )
 
 
@@ -1340,7 +1146,6 @@ async def forward_claude_transcript_to_session(
     seen_delta_keys: dict[tuple[str, int], None] = {}
     item_retries = _PostRetryTracker()
     status_retries = _PostRetryTracker()
-    compaction_retries = _PostRetryTracker()
     subagent_start_retries = _PostRetryTracker()
     subagent_item_retries = _PostRetryTracker()
     subagent_status_retries = _PostRetryTracker()
@@ -1461,7 +1266,6 @@ async def forward_claude_transcript_to_session(
                         await _write_subagent_forward_state_async(bridge_dir, subagent_state)
                         item_retries = _PostRetryTracker()
                         status_retries = _PostRetryTracker()
-                        compaction_retries = _PostRetryTracker()
                         subagent_start_retries = _PostRetryTracker()
                         subagent_item_retries = _PostRetryTracker()
                         subagent_status_retries = _PostRetryTracker()
@@ -1503,7 +1307,6 @@ async def forward_claude_transcript_to_session(
                         await _write_subagent_forward_state_async(bridge_dir, subagent_state)
                         item_retries = _PostRetryTracker()
                         status_retries = _PostRetryTracker()
-                        compaction_retries = _PostRetryTracker()
                         subagent_start_retries = _PostRetryTracker()
                         subagent_item_retries = _PostRetryTracker()
                         subagent_status_retries = _PostRetryTracker()
@@ -1559,13 +1362,6 @@ async def forward_claude_transcript_to_session(
                             seen_keys=seen_delta_keys,
                             batch_capability=delta_batch_capability,
                         )
-                        # Mint a pending token for any PreCompact that first
-                        # became visible THIS poll, before the transcript items
-                        # phase (which consumes the isCompactSummary completion
-                        # record) runs — else a PreCompact + summary landing in
-                        # the same poll would lose the boundary. Cursor-keyed, so
-                        # the main hook phase below does not re-mint.
-                        await _prescan_precompact_edges(bridge_dir, hook_state)
                         state = await _forward_available_items(
                             client=client,
                             session_id=current_session_id,
@@ -1573,7 +1369,6 @@ async def forward_claude_transcript_to_session(
                             agent_name=agent_name,
                             state=state,
                             retry_tracker=item_retries,
-                            compaction_retry_tracker=compaction_retries,
                             skip_user_messages=skip_user_messages,
                             dedupe=dedupe,
                         )
@@ -1583,7 +1378,6 @@ async def forward_claude_transcript_to_session(
                             bridge_dir=bridge_dir,
                             state=hook_state,
                             retry_tracker=status_retries,
-                            compaction_retry_tracker=compaction_retries,
                             dedupe=dedupe,
                             task_subjects=task_subjects,
                             task_statuses=task_statuses,
@@ -1597,23 +1391,6 @@ async def forward_claude_transcript_to_session(
                             response_id=state.current_response_id,
                             diagnostic_health=diagnostic_health,
                         )
-                        # Deferred ``/compact``-refusal dismissal: runs AFTER
-                        # the hook phase so the ``failed`` post always follows
-                        # the ``PreCompact`` ``in_progress`` that raised the
-                        # spinner, even when both land in this same poll. Scoped
-                        # to the refused compaction's own seq and consumed here
-                        # (one-shot, cleared unconditionally) so a stale arm can
-                        # never dismiss a later genuine compaction's spinner or
-                        # discard its boundary token.
-                        if dedupe.pending_compaction_dismiss_seq is not None:
-                            dismiss_seq = dedupe.pending_compaction_dismiss_seq
-                            dedupe.pending_compaction_dismiss_seq = None
-                            await _maybe_dismiss_stranded_compaction_spinner(
-                                client,
-                                session_id=current_session_id,
-                                bridge_dir=bridge_dir,
-                                seq=dismiss_seq,
-                            )
                         # Child history is an independent lane: a large backlog
                         # must never delay the next parent delta/transcript poll.
                         if subagent_task is None:
@@ -1668,11 +1445,10 @@ async def forward_claude_transcript_to_session(
                             bridge_dir=bridge_dir,
                             dedupe=dedupe,
                         )
-                        # Footer-derived signals (permission mode, /btw overlay)
-                        # emit no event and live only in the rendered pane. One
-                        # throttled capture feeds both, so a shift+tab switch and
-                        # a settled /btw exchange both reach the web view without
-                        # spawning a capture-pane subprocess per signal.
+                        # Some signals (permission mode, /btw overlay, waiting for
+                        # a compaction) live only in the rendered pane. One
+                        # throttled capture feeds them all without spawning a
+                        # capture-pane subprocess per signal.
                         await _forward_pane_signals(
                             client=client,
                             session_id=current_session_id,
@@ -4131,34 +3907,6 @@ async def _ensure_hook_state(
     return state
 
 
-def _compaction_status_for_record(record: ClaudeHookRecord) -> str | None:
-    """
-    Map a hook record to a compaction-status value, if it is one.
-
-    Claude Code brackets a compaction with two hooks the forwarder
-    translates into ``external_compaction_status`` events:
-
-    * ``PreCompact`` → ``"in_progress"`` — fires right before Claude
-      compacts (manual ``/compact`` or automatic context overflow).
-    * ``SessionStart`` with ``source == "compact"`` → ``"completed"``
-      — fires when Claude resumes on the freshly-compacted context.
-      (Claude Code has no dedicated post-compaction hook, so the
-      ``source == "compact"`` SessionStart is the completion signal.)
-
-    Other ``SessionStart`` sources (``startup`` / ``resume`` /
-    ``clear``) are not compaction and return ``None``.
-
-    :param record: One parsed hook JSONL record.
-    :returns: ``"in_progress"``, ``"completed"``, or ``None`` when the
-        record is not a compaction boundary.
-    """
-    if record.event_name == "PreCompact":
-        return "in_progress"
-    if record.event_name == "SessionStart" and record.source == "compact":
-        return "completed"
-    return None
-
-
 def _read_shell_forward_state(
     path: Path, session_id: str
 ) -> tuple[ClaudeShellResources, str | None]:
@@ -4273,7 +4021,6 @@ async def _forward_available_status_events(
     task_subjects: dict[str, str],
     task_statuses: dict[str, str],
     task_order: list[str],
-    compaction_retry_tracker: _PostRetryTracker | None = None,
     response_id: str | None = None,
     diagnostic_health: Callable[[], FailureContext] | None = None,
 ) -> HookForwardState:
@@ -4300,8 +4047,6 @@ async def _forward_available_status_events(
     :param state: Current hook cursor state.
     :param retry_tracker: In-memory retry/backoff tracker for hook
         status posts.
-    :param compaction_retry_tracker: Shared retry/backoff tracker for local
-        compaction snapshot reads; ``retry_tracker`` when omitted.
     :param dedupe: Mutable per-session baseline; turn-end edges record
         the ended turn's id on it as a pending settle (scheduled-wake
         detection — see :func:`_promote_pending_settle`).
@@ -4325,8 +4070,6 @@ async def _forward_available_status_events(
         durable state so successfully-posted statuses are not
         retried and the failing event is retried later.
     """
-    if compaction_retry_tracker is None:
-        compaction_retry_tracker = retry_tracker
     result = await asyncio.to_thread(_read_hook_events_for_state, bridge_dir, state)
     # Read all session ids ever pinned to this bridge so a rotation race
     # (batch spans the old id's StopFailure and the new SessionStart)
@@ -4505,201 +4248,17 @@ async def _forward_available_status_events(
                             hook_recorded_at=record.recorded_at,
                         ),
                     )
-            # Compaction boundary (PreCompact / SessionStart source=compact)
-            # → forward as a compaction-status event so the web UI brackets
-            # Claude's real terminal compaction with its spinner. Best-effort:
-            # advance the cursor on failure so one failed post doesn't stall
-            # the rest of the hook stream.
-            compaction_status = _compaction_status_for_record(record)
-            if compaction_status is not None:
-                status_key = (
-                    f"{record.event_cursor}:{record.recorded_at}:{next_durable.cursor_fingerprint}"
+            if (
+                record.event_name == "PreCompact"
+                and record.trigger == "manual"
+                and not _is_subagent_hook_record(
+                    record, parent_claude_session_ids=parent_claude_session_ids
                 )
-                if durable.posted_compaction_status_key != status_key:
-                    try:
-                        await _post_external_compaction_status(
-                            client,
-                            session_id=session_id,
-                            status=compaction_status,
-                        )
-                    except httpx.HTTPError:
-                        _logger.warning(
-                            "Failed to forward Claude compaction status; "
-                            "session=%s event_cursor=%s status=%s",
-                            session_id,
-                            record.event_cursor,
-                            compaction_status,
-                            exc_info=True,
-                            extra={"session_id": session_id},
-                        )
-                    else:
-                        # Snapshot retries hold the cursor, but must not replay
-                        # an acknowledged UI notification, even after restart.
-                        durable = replace(durable, posted_compaction_status_key=status_key)
-                        await _write_hook_state_async(bridge_dir, durable)
-                if compaction_status == "in_progress":
-                    # ``PreCompact`` mints a durable pending token that the
-                    # completion signal (transcript ``isCompactSummary`` or
-                    # this hook's ``SessionStart source=compact``) consumes,
-                    # so exactly one boundary persists per compaction. Keyed
-                    # by ``event_cursor`` so the pre-items prescan (which may
-                    # already have minted this same edge this poll) and this
-                    # phase converge on one token, never two.
-                    await _note_precompact(
-                        bridge_dir,
-                        claude_session_id=record.claude_session_id,
-                        transcript_path=(
-                            str(record.transcript_path)
-                            if record.transcript_path is not None
-                            else None
-                        ),
-                        event_cursor=record.event_cursor,
-                        recorded_at=record.recorded_at,
-                    )
-                elif compaction_status == "completed":
-                    # Secondary, best-effort persist. The transcript's
-                    # ``isCompactSummary`` record is the primary, durable
-                    # persister (it carries the summary text and always
-                    # fires — this hook is flaky). Persist here if the
-                    # pending token is still unconsumed; on failure leave the
-                    # token set so the transcript path still completes it.
-                    seq = await _consume_pending_compaction(
-                        bridge_dir,
-                        claude_session_id=record.claude_session_id,
-                        transcript_path=(
-                            str(record.transcript_path)
-                            if record.transcript_path is not None
-                            else None
-                        ),
-                    )
-                    summary_not_before: float | None = None
-                    if seq is None:
-                        # No pending token: either the transcript path already
-                        # persisted this boundary (a trailing ack to absorb),
-                        # or the ``PreCompact`` was dropped / the forwarder
-                        # attached after it fired. The legacy
-                        # standalone-completion safety must still persist
-                        # exactly one boundary in the latter case, or resume
-                        # reloads the full pre-compaction history.
-                        seq = await _claim_standalone_completion(bridge_dir)
-                    else:
-                        # Only a boundary written after this ``PreCompact`` fired
-                        # belongs to the compaction being completed.
-                        summary_not_before = await _pending_compaction_seen_at(bridge_dir, seq)
-                    if seq is not None:
-                        # Persist the boundary with the SAME hold-cursor +
-                        # backoff discipline as the transcript path (P2-2). A
-                        # transient POST failure must not advance past this
-                        # completion hook and lose the boundary: for a genuine
-                        # hook-only standalone compaction no transcript summary
-                        # will ever arrive to retry it. Hold the hook cursor at
-                        # this record and retry next poll; the pending token
-                        # (minted here or by ``_claim_standalone_completion``)
-                        # makes the retry idempotent — the re-seen hook
-                        # re-consumes the same seq rather than minting a new
-                        # one. Exhausted permanent failures drop the boundary
-                        # and advance so a hard rejection can't wedge the hook
-                        # stream forever.
-                        retry_key = f"compaction-hook:{record.event_cursor}"
-                        if retry_tracker.retry_delay_s(retry_key) is not None:
-                            return durable
-                        snapshot_retry_key = f"compaction-snapshot:{seq}"
-                        if compaction_retry_tracker.retry_delay_s(snapshot_retry_key) is not None:
-                            return durable
-                        try:
-                            await _persist_native_compaction_item(
-                                client,
-                                session_id=session_id,
-                                bridge_dir=bridge_dir,
-                                summary_not_before=summary_not_before,
-                                allow_snapshot_fallback=compaction_retry_tracker.snapshot_fallback_due(
-                                    snapshot_retry_key
-                                ),
-                            )
-                        except _CompactionSnapshotError:
-                            decision = compaction_retry_tracker.record_snapshot_failure(
-                                snapshot_retry_key,
-                                max_attempts=_COMPACTION_SNAPSHOT_MAX_FAILURES,
-                            )
-                            _logger.warning(
-                                "Failed to read Claude compaction snapshot (hook path); "
-                                "session=%s seq=%s attempt=%s next_retry_s=%.3f",
-                                session_id,
-                                seq,
-                                decision.attempts,
-                                decision.delay_s,
-                                exc_info=True,
-                                extra={"session_id": session_id},
-                            )
-                            return durable
-                        except httpx.HTTPError as exc:
-                            items_read_error = isinstance(exc, _CompactionItemsReadError)
-                            http_exc = exc.cause if items_read_error else exc
-                            if not items_read_error and post_may_have_been_delivered(http_exc):
-                                # Ambiguous delivery: the boundary may already
-                                # be committed. Mark persisted and advance
-                                # rather than risk a duplicate on retry.
-                                _logger.warning(
-                                    "Ambiguous compaction boundary POST (hook path) for %s "
-                                    "(may be committed); marking persisted to avoid a "
-                                    "duplicate boundary; seq=%s",
-                                    session_id,
-                                    seq,
-                                    exc_info=True,
-                                )
-                                retry_tracker.clear(retry_key)
-                                compaction_retry_tracker.clear_snapshot_failure(snapshot_retry_key)
-                                await _mark_compaction_persisted(bridge_dir, seq)
-                            else:
-                                decision = retry_tracker.record_failure(
-                                    retry_key, http_exc, session_id=session_id
-                                )
-                                if decision.exhausted:
-                                    _logger.error(
-                                        "Dropping compaction boundary (hook path) after "
-                                        "permanent HTTP failures; session=%s seq=%s "
-                                        "attempts=%s http_status=%s; leaving pending "
-                                        "token for a possible transcript-path retry",
-                                        session_id,
-                                        seq,
-                                        decision.attempts,
-                                        _http_status_for_log(http_exc),
-                                        extra={"session_id": session_id},
-                                    )
-                                    # Fall through to advance the cursor.
-                                else:
-                                    _logger.warning(
-                                        "Failed to persist compaction boundary (hook path); "
-                                        "session=%s seq=%s attempt=%s "
-                                        "permanent=%s next_retry_s=%.3f http_status=%s",
-                                        session_id,
-                                        seq,
-                                        decision.attempts,
-                                        decision.permanent,
-                                        decision.delay_s,
-                                        _http_status_for_log(http_exc),
-                                        exc_info=True,
-                                        extra={"session_id": session_id},
-                                    )
-                                    return durable
-                        except Exception:
-                            # Non-HTTP failure (e.g. reading Claude session
-                            # messages). Hold the cursor and retry next poll.
-                            _logger.warning(
-                                "Unexpected error persisting compaction boundary "
-                                "(hook path) for %s; seq=%s; holding cursor for retry",
-                                session_id,
-                                seq,
-                                exc_info=True,
-                            )
-                            return durable
-                        else:
-                            retry_tracker.clear(retry_key)
-                            compaction_retry_tracker.clear_snapshot_failure(snapshot_retry_key)
-                            await _mark_compaction_persisted(bridge_dir, seq)
-                durable = next_durable
-                await _write_hook_state_async(bridge_dir, durable)
-                continue
+            ):
+                # Someone waits for this ``/compact``. Look at the screen now, and
+                # report an end even if it is cancelled before its line shows.
+                dedupe.compaction_line_misses = 0
+                dedupe.pane_next_read = 0.0
             # Handle native task system events (TaskCreated, TaskCompleted,
             # PostToolUse/TaskUpdate). Mutate the caller-owned maps in-place
             # so task state accumulates across multiple polls within a session.
@@ -5116,6 +4675,47 @@ def _with_settle_latch(
     )
 
 
+async def _post_compaction(
+    client: httpx.AsyncClient,
+    *,
+    session_id: str,
+    transcript_path: Path,
+    item: ClaudeTranscriptItem,
+) -> None:
+    """
+    Report one finished compaction of the main chat.
+
+    Claude's summary record is the only proof of it. Its id lets the server
+    store the marker once, however often this is sent.
+
+    :param item: The ``is_compact_summary`` item.
+    :raises httpx.HTTPError: If the Omnigent request fails or is rejected.
+    """
+    from omnigent.harnesses.claude_native.compaction import compacted_context
+
+    compaction_id = item.source_id.removesuffix(":0:compact_summary")
+    resp = await client.get(
+        f"/v1/sessions/{session_id}/items", params={"limit": 1, "order": "desc"}
+    )
+    resp.raise_for_status()
+    items = resp.json().get("data", [])
+    data: dict[str, object] = {
+        "summary": _compact_summary_text(item) or "",
+        "last_item_id": items[0]["id"] if items else f"compact_boundary_{session_id}",
+        "token_count": 0,
+        "compaction_id": compaction_id,
+    }
+    event = {"type": "compaction", "data": data}
+    context = await asyncio.to_thread(compacted_context, transcript_path, compaction_id)
+    if context is not None:
+        complete = {"type": "compaction", "data": {**data, "compacted_messages": context}}
+        # Without the context every earlier message stays, which is safe.
+        if len(encode_session_event_batch([complete])) <= MAX_SUBAGENT_EVENT_BATCH_BYTES:
+            event = complete
+    resp = await client.post(f"/v1/sessions/{session_id}/events", json=event)
+    resp.raise_for_status()
+
+
 def _compact_summary_text(item: ClaudeTranscriptItem) -> str | None:
     """
     Pull the continuation-summary text out of a compact-summary item.
@@ -5136,182 +4736,6 @@ def _compact_summary_text(item: ClaudeTranscriptItem) -> str | None:
     return "\n".join(parts) if parts else None
 
 
-async def _handle_compact_summary_item(
-    client: httpx.AsyncClient,
-    *,
-    session_id: str,
-    bridge_dir: Path,
-    item: ClaudeTranscriptItem,
-    retry_tracker: _PostRetryTracker,
-    compaction_retry_tracker: _PostRetryTracker | None = None,
-) -> bool:
-    """
-    Persist a durable compaction boundary from a transcript summary record.
-
-    Primary path for the compaction fix. Consumes the pending
-    ``PreCompact`` token, and — only when one is pending and unconsumed —
-    persists exactly one Omnigent ``compaction`` boundary carrying the
-    record's summary text, then marks the sequence persisted so neither
-    completion signal re-persists it.
-
-    * No pending token (historical or already-persisted summary, e.g. a
-      replay after restart) → nothing to do; report handled so the caller
-      advances past the record without forwarding it as a bubble.
-    * Pending token present → attempt the boundary persist. On success,
-      mark persisted and report handled. On an active retry backoff or a
-      hard POST failure, report **not** handled so the caller stops the
-      batch with the cursor before this record and retries next poll — the
-      summary is never consumed until its boundary is durably stored.
-
-    :param client: Omnigent HTTP client.
-    :param session_id: Omnigent session/conversation id.
-    :param bridge_dir: Native Claude bridge directory.
-    :param item: The compact-summary transcript item.
-    :param retry_tracker: Retry/backoff tracker; keyed per compaction seq.
-    :param compaction_retry_tracker: Shared tracker for local snapshot reads;
-        ``retry_tracker`` when omitted.
-    :returns: ``True`` when the caller may advance past this record,
-        ``False`` when it must be retried later.
-    """
-    if compaction_retry_tracker is None:
-        compaction_retry_tracker = retry_tracker
-    seq = await _consume_pending_compaction(
-        bridge_dir,
-        claude_session_id=None,
-        transcript_path=None,
-    )
-    if seq is None:
-        # No correlated pending compaction — a historical/replayed summary,
-        # one the hook path already persisted, or a genuine ``PreCompact``
-        # miss. Distinguish the benign cases from a true miss so the latter
-        # is observable rather than silently dropped, then close any pending
-        # completion-ack window (this summary starts a new cycle for the
-        # completion hook). Either way, report handled so the caller advances
-        # past the record without forwarding it as a bubble.
-        state = _read_compaction_state(bridge_dir)
-        if state.pending is None and not state.persisted_seqs:
-            _compaction_skip_stats.precompact_miss += 1
-            # NB: the *_process_total counters are module-global, accumulating
-            # across ALL sessions in this forwarder process (reset only on a
-            # fresh process / the test seam), not per-session. The session=/
-            # session= fields scope THIS skip; the total is process-wide.
-            _logger.warning(
-                "Skipping isCompactSummary with no pending PreCompact and no "
-                "persisted boundary (likely a missed PreCompact hook); "
-                "session=%s precompact_miss_process_total=%s",
-                session_id,
-                _compaction_skip_stats.precompact_miss,
-                extra={"session_id": session_id},
-            )
-        else:
-            _compaction_skip_stats.expected_skip += 1
-            _logger.debug(
-                "Skipping isCompactSummary with no consumable token (expected "
-                "replay/dedupe); session=%s expected_skip_process_total=%s",
-                session_id,
-                _compaction_skip_stats.expected_skip,
-                extra={"session_id": session_id},
-            )
-        await _note_transcript_summary_without_token(bridge_dir)
-        return True
-    retry_key = f"compaction:{seq}"
-    if retry_tracker.retry_delay_s(retry_key) is not None:
-        return False
-    snapshot_retry_key = f"compaction-snapshot:{seq}"
-    if compaction_retry_tracker.retry_delay_s(snapshot_retry_key) is not None:
-        return False
-    try:
-        await _persist_native_compaction_item(
-            client,
-            session_id=session_id,
-            bridge_dir=bridge_dir,
-            summary_override=_compact_summary_text(item),
-            summary_source_id=item.source_id,
-            allow_snapshot_fallback=compaction_retry_tracker.snapshot_fallback_due(
-                snapshot_retry_key
-            ),
-        )
-    except _CompactionSnapshotError:
-        decision = compaction_retry_tracker.record_snapshot_failure(
-            snapshot_retry_key,
-            max_attempts=_COMPACTION_SNAPSHOT_MAX_FAILURES,
-        )
-        _logger.warning(
-            "Failed to read Claude compaction snapshot; session=%s seq=%s "
-            "attempt=%s next_retry_s=%.3f",
-            session_id,
-            seq,
-            decision.attempts,
-            decision.delay_s,
-            exc_info=True,
-            extra={"session_id": session_id},
-        )
-        return False
-    except _CompactionItemsReadError as exc:
-        http_exc = exc.cause
-        decision = retry_tracker.record_failure(retry_key, http_exc, session_id=session_id)
-        _logger.warning(
-            "Failed to read latest compaction boundary item; "
-            "session=%s seq=%s attempt=%s permanent=%s next_retry_s=%.3f http_status=%s",
-            session_id,
-            seq,
-            decision.attempts,
-            decision.permanent,
-            decision.delay_s,
-            _http_status_for_log(http_exc),
-            exc_info=True,
-            extra={"session_id": session_id},
-        )
-        return False
-    except httpx.HTTPError as exc:
-        if post_may_have_been_delivered(exc):
-            # Ambiguous delivery: the boundary may already be committed.
-            # Mark persisted and advance rather than risk a duplicate
-            # boundary — mirrors the item-forwarding ambiguous-failure rule.
-            _logger.warning(
-                "Ambiguous compaction boundary POST for %s (may be committed); "
-                "marking persisted to avoid a duplicate boundary; seq=%s",
-                session_id,
-                seq,
-                exc_info=True,
-            )
-            retry_tracker.clear(retry_key)
-            compaction_retry_tracker.clear_snapshot_failure(snapshot_retry_key)
-            await _mark_compaction_persisted(bridge_dir, seq, expect_completion_ack=True)
-            return True
-        decision = retry_tracker.record_failure(retry_key, exc, session_id=session_id)
-        _logger.warning(
-            "Failed to persist compaction boundary (transcript path); "
-            "session=%s seq=%s attempt=%s permanent=%s next_retry_s=%.3f http_status=%s",
-            session_id,
-            seq,
-            decision.attempts,
-            decision.permanent,
-            decision.delay_s,
-            _http_status_for_log(exc),
-            exc_info=True,
-            extra={"session_id": session_id},
-        )
-        return False
-    except Exception:
-        # Non-HTTP failure (e.g. reading Claude session messages). Retry.
-        _logger.warning(
-            "Unexpected error persisting compaction boundary (transcript path) for %s; seq=%s",
-            session_id,
-            seq,
-            exc_info=True,
-        )
-        return False
-    retry_tracker.clear(retry_key)
-    compaction_retry_tracker.clear_snapshot_failure(snapshot_retry_key)
-    # Transcript path persisted the boundary. A ``SessionStart source=compact``
-    # completion hook may still trail this summary for the SAME compaction;
-    # arm the completion-ack window so that hook is absorbed, not persisted
-    # again as a spurious standalone boundary.
-    await _mark_compaction_persisted(bridge_dir, seq, expect_completion_ack=True)
-    return True
-
-
 async def _forward_available_items(
     *,
     client: httpx.AsyncClient,
@@ -5321,7 +4745,6 @@ async def _forward_available_items(
     state: TranscriptForwardState,
     retry_tracker: _PostRetryTracker,
     dedupe: _ForwardDedupeState,
-    compaction_retry_tracker: _PostRetryTracker | None = None,
     skip_user_messages: bool = False,
 ) -> TranscriptForwardState:
     """
@@ -5334,16 +4757,12 @@ async def _forward_available_items(
     :param state: Current transcript cursor state.
     :param retry_tracker: In-memory retry/backoff tracker for
         transcript item posts.
-    :param compaction_retry_tracker: Shared retry/backoff tracker for local
-        compaction snapshot reads; ``retry_tracker`` when omitted.
     :param dedupe: Last usage / context-window / model values POSTed;
         mutated in place to suppress duplicate ``external_*`` events.
     :returns: The updated transcript cursor state. On post failure it
         is the last durable cursor so retries don't re-post successful
         items.
     """
-    if compaction_retry_tracker is None:
-        compaction_retry_tracker = retry_tracker
     if dedupe.settled_response_id is None and state.settled_response_id is not None:
         # Restart recovery: adopt the persisted settle so a forwarder
         # restart inside a scheduled-wake gap still marks the wake.
@@ -5438,86 +4857,43 @@ async def _forward_available_items(
                 # Hooks read durable context even when the item's POST is retried.
                 # Keep the delivery cursor unchanged until that POST succeeds.
                 await _write_forward_state_async(bridge_dir, updated)
-        # Compaction boundary (primary, durable path). Claude writes an
-        # ``isCompactSummary`` user record immediately after it compacts
-        # its own context; that record — not the flaky
-        # ``SessionStart source=compact`` hook — is the reliable signal.
-        # Persist a durable Omnigent ``compaction`` boundary here (never
-        # forward the summary as a user bubble). Correlate to a pending
-        # ``PreCompact`` so we don't persist for a historical/replayed
-        # summary, and do NOT advance the transcript cursor until the
-        # boundary POST succeeds — a failed persist must be retried, not
-        # silently skipped, or resume would reload the full pre-compaction
-        # history.
-        if item.is_compact_summary:
-            handled = await _handle_compact_summary_item(
-                client,
-                session_id=session_id,
-                bridge_dir=bridge_dir,
-                item=item,
-                retry_tracker=retry_tracker,
-                compaction_retry_tracker=compaction_retry_tracker,
-            )
-            if not handled:
-                # Hard persist failure or active backoff — stop the batch
-                # here with the cursor before this item so it is retried.
-                return updated
-            # Post-compaction output continues the SAME turn (the
-            # compaction card is the boundary) — drop any settle so the
-            # resume is not mis-marked as a scheduled wake.
-            dedupe.pending_settled_response_id = None
-            dedupe.settled_response_id = None
-            seen.add(item.source_id)
-            seen_source_ids.append(item.source_id)
-            updated = replace(
-                updated,
-                transcript_path=state.transcript_path,
-                line_cursor=state.line_cursor,
-                byte_offset=state.byte_offset,
-                current_response_id=current_response_id,
-                seen_source_ids=_bounded_seen_source_ids(seen_source_ids),
-                cursor_fingerprint=state.cursor_fingerprint,
-                settled_response_id=dedupe.settled_response_id,
-                pending_settled_response_id=dedupe.pending_settled_response_id,
-            )
-            await _write_forward_state_async(bridge_dir, updated)
-            continue
-        # ``/compact`` refusal ("Not enough messages to compact."). Claude
-        # fired ``PreCompact`` (raising the spinner) but declined to compact,
-        # so no completion signal follows and the spinner is stranded. Defer
-        # the dismissal (see ``pending_compaction_dismiss_seq``) — the raising
-        # ``PreCompact`` hook can land in the SAME poll and is forwarded AFTER
-        # this transcript phase, so dismissing now would clear nothing and
-        # leave a fresh spinner. Scope it to the refused compaction's OWN
-        # pending seq (already minted by the prescan, since Claude writes
-        # ``PreCompact`` before the refusal stdout) so it can never dismiss a
-        # later genuine compaction. If no token is pending the ``PreCompact``
-        # was missed and no spinner is up — nothing to dismiss. The item still
-        # forwards below as a ``slash_command`` bubble carrying the text.
-        if item.is_compact_noop:
-            refused = _read_compaction_state(bridge_dir).pending
-            if refused is not None:
-                dedupe.pending_compaction_dismiss_seq = refused.seq
-        if skip_user_messages and item.item_type == "message" and item.data.get("role") == "user":
-            seen_source_ids.append(item.source_id)
-            seen.add(item.source_id)
-            continue
-        from omnigent.harnesses.claude_native.bridge import apply_native_input_receipt
+        if not item.is_compact_summary:
+            if (
+                skip_user_messages
+                and item.item_type == "message"
+                and item.data.get("role") == "user"
+            ):
+                seen_source_ids.append(item.source_id)
+                seen.add(item.source_id)
+                continue
+            from omnigent.harnesses.claude_native.bridge import apply_native_input_receipt
 
-        item, waiting_for_receipt = await asyncio.to_thread(
-            apply_native_input_receipt, bridge_dir, item
-        )
-        if waiting_for_receipt:
-            return updated
+            item, waiting_for_receipt = await asyncio.to_thread(
+                apply_native_input_receipt, bridge_dir, item
+            )
+            if waiting_for_receipt:
+                return updated
         retry_key = f"item:{item.source_id}"
         if retry_tracker.retry_delay_s(retry_key) is not None:
             return updated
         try:
-            await _post_external_conversation_item(
-                client,
-                session_id=session_id,
-                item=item,
-            )
+            if item.is_compact_summary:
+                await _post_compaction(
+                    client,
+                    session_id=session_id,
+                    transcript_path=state.transcript_path,
+                    item=item,
+                )
+            else:
+                if item.is_compact_noop:
+                    await _post_external_compaction_status(
+                        client, session_id=session_id, status="failed"
+                    )
+                await _post_external_conversation_item(
+                    client,
+                    session_id=session_id,
+                    item=item,
+                )
         except httpx.HTTPError as exc:
             decision = retry_tracker.record_failure(retry_key, exc, session_id=session_id)
             if decision.exhausted:
@@ -5602,6 +4978,13 @@ async def _forward_available_items(
             )
             return updated
         retry_tracker.clear(retry_key)
+        if item.is_compact_summary:
+            # The same turn goes on, so its next output is not a scheduled wake.
+            dedupe.pending_settled_response_id = None
+            dedupe.settled_response_id = None
+            # The stored row ends the live line; Claude's screen needs a moment to follow.
+            dedupe.compaction_line_misses = None
+            dedupe.pane_next_read = time.monotonic() + _PANE_POLL_INTERVAL_S
         await _maybe_sync_effort_from_slash_command(
             client, session_id=session_id, item=item, bridge_dir=bridge_dir
         )
@@ -5759,56 +5142,6 @@ def _read_hook_events_for_state(
         state.byte_offset,
         start_event_count=state.event_cursor,
     )
-
-
-async def _prescan_precompact_edges(
-    bridge_dir: Path,
-    hook_state: HookForwardState | None,
-) -> None:
-    """
-    Mint pending tokens for newly-visible ``PreCompact`` edges before items.
-
-    Within one poll the transcript forwarder (which processes the
-    ``isCompactSummary`` completion record) runs *before* the hook forwarder
-    (which mints the ``PreCompact`` token). A ``PreCompact`` and its summary
-    that first become visible in the same poll would otherwise lose the
-    boundary: the summary is consumed with no token yet minted. This scan
-    reads the same hook records WITHOUT advancing the hook cursor and notes
-    each ``PreCompact`` via :func:`_note_precompact`, keyed by ``event_cursor``
-    so the main hook phase does not re-mint. Only ``PreCompact`` edges are
-    touched — message/status/task semantics are untouched and stay owned by
-    :func:`_forward_available_status_events`.
-
-    Cost note: this deliberately re-reads the same unforwarded hook records
-    that :func:`_forward_available_status_events` reads later in the poll —
-    one extra ``hooks.jsonl`` scan per poll that scales with the unforwarded
-    backlog. It is correctness-neutral (the ``event_cursor`` idempotency key
-    makes the double-mint a no-op) and cheap relative to the network POSTs in
-    the same poll; folding the two reads into one shared pass is a possible
-    micro-optimisation, deliberately not taken here to keep the prescan a
-    self-contained, side-effect-only step that cannot perturb the main
-    forwarding order.
-
-    :param bridge_dir: Native Claude bridge directory.
-    :param hook_state: Current hook cursor, or ``None`` before it is seeded
-        (nothing to prescan yet).
-    :returns: None.
-    """
-    if hook_state is None:
-        return
-    result = await asyncio.to_thread(_read_hook_events_for_state, bridge_dir, hook_state)
-    for record in result.records:
-        if record.event_name != "PreCompact":
-            continue
-        await _note_precompact(
-            bridge_dir,
-            claude_session_id=record.claude_session_id,
-            transcript_path=(
-                str(record.transcript_path) if record.transcript_path is not None else None
-            ),
-            event_cursor=record.event_cursor,
-            recorded_at=record.recorded_at,
-        )
 
 
 def _validated_hook_state(
@@ -6323,15 +5656,12 @@ async def _forward_pane_signals(
     dedupe: _ForwardDedupeState,
 ) -> None:
     """
-    Capture the Claude pane ONCE per window and relay every footer signal.
+    Capture the Claude pane ONCE per window and relay every signal in it.
 
-    Neither the permission mode nor a ``/btw`` side-chat is observable to
-    Omnigent through the transcript, deltas, or hooks — both live only in the
-    rendered pane. Rather than each spawning its own ``tmux capture-pane``
-    subprocess, this reads the pane a single time (throttled to
-    :data:`_PANE_POLL_INTERVAL_S`) and hands the one snapshot to each relay,
-    so the always-on cost is one subprocess per window regardless of how many
-    signals are parsed.
+    The permission mode, a ``/btw`` side-chat and waiting for a compaction show
+    only in the rendered pane, not in the transcript, deltas or hooks. One
+    capture per :data:`_PANE_POLL_INTERVAL_S` feeds all relays, so the always-on
+    cost is one subprocess per window regardless of how many signals are parsed.
 
     :param client: Omnigent HTTP client.
     :param session_id: Omnigent session/conversation id.
@@ -6349,6 +5679,42 @@ async def _forward_pane_signals(
     await _relay_btw_overlay(
         client, session_id=session_id, overlay=signals.btw_overlay, dedupe=dedupe
     )
+    await _relay_compaction_line(
+        client, session_id=session_id, visible=signals.compacting, dedupe=dedupe
+    )
+
+
+async def _relay_compaction_line(
+    client: httpx.AsyncClient,
+    *,
+    session_id: str,
+    visible: bool,
+    dedupe: _ForwardDedupeState,
+) -> None:
+    """
+    Show "Compacting conversation" exactly while Claude's own screen does.
+
+    A visible line is repeated on every read, so a page opened meanwhile shows
+    it too. It ends here when nothing else ended it: cancelled, failed or gone.
+    One read without it can be a half-drawn screen, two in a row cannot.
+    """
+    if visible:
+        dedupe.compaction_line_misses = 0
+        status = "in_progress"
+    elif dedupe.compaction_line_misses is None:
+        return
+    elif dedupe.compaction_line_misses == 0:
+        dedupe.compaction_line_misses = 1
+        return
+    else:
+        status = "failed"
+    try:
+        await _post_external_compaction_status(client, session_id=session_id, status=status)
+    except httpx.HTTPError:
+        _logger.debug("Unable to relay Claude's compaction line; session=%s", session_id)
+        return
+    if not visible:
+        dedupe.compaction_line_misses = None
 
 
 async def _relay_permission_mode(
@@ -6800,22 +6166,12 @@ async def _post_external_compaction_status(
     status: str,
 ) -> None:
     """
-    Post one ``external_compaction_status`` event to the Sessions API.
-
-    Brackets Claude Code's own compaction so the web UI can show its
-    "Compacting conversation…" spinner while Claude runs the real
-    compaction in the terminal. ``"in_progress"`` is sent from the
-    ``PreCompact`` hook and ``"completed"`` from the post-compaction
-    ``SessionStart`` (``source == "compact"``) hook; ``"failed"`` dismisses a
-    stranded spinner when Claude declined to compact. The Omnigent server maps
-    these to the ``response.compaction.in_progress`` /
-    ``response.compaction.completed`` / ``response.compaction.failed`` SSE
-    events the web client already renders.
+    Show or end the live "Compacting conversation" line of a session.
 
     :param client: Omnigent HTTP client.
     :param session_id: Omnigent session/conversation id.
-    :param status: Compaction status value, ``"in_progress"``,
-        ``"completed"``, or ``"failed"``.
+    :param status: ``"in_progress"``, or ``"failed"`` to end the line without a
+        row. A finished compaction is reported by :func:`_post_compaction`.
     :returns: None.
     :raises httpx.HTTPError: If the Omnigent request fails or is rejected.
     """
@@ -6824,403 +6180,6 @@ async def _post_external_compaction_status(
         json={
             "type": "external_compaction_status",
             "data": {"status": status},
-        },
-    )
-    resp.raise_for_status()
-
-
-def _compaction_summary_boundary(
-    records: Mapping[str, dict[str, object]], summary: Mapping[str, object]
-) -> dict[str, object] | None:
-    """Find the summary's boundary through optional Claude attachment records."""
-    parent_uuid = summary.get("parentUuid")
-    seen: set[str] = set()
-    while isinstance(parent_uuid, str) and parent_uuid not in seen:
-        seen.add(parent_uuid)
-        parent = records.get(parent_uuid)
-        if parent is None:
-            return None
-        if parent.get("type") == "system" and parent.get("subtype") == "compact_boundary":
-            return parent
-        if parent.get("type") != "attachment":
-            return None
-        parent_uuid = parent.get("parentUuid")
-    return None
-
-
-def _latest_compact_summary_uuid(
-    transcript_path: Path,
-    *,
-    not_before: float | None = None,
-) -> str:
-    """Return the summary uuid of the transcript's latest ``compact_boundary``.
-
-    Raises while that boundary or its ``isCompactSummary`` record is not on
-    disk yet, or when the boundary predates ``not_before`` (Claude writes it
-    after ``PreCompact``, so an older one belongs to an earlier compaction);
-    the caller retries instead of snapshotting the pre-compaction history.
-    """
-    records: dict[str, dict[str, object]] = {}
-    boundary: dict[str, object] | None = None
-    summaries: list[dict[str, object]] = []
-    with transcript_path.open(encoding="utf-8") as transcript:
-        for line in transcript:
-            try:
-                record = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if not isinstance(record, dict) or not isinstance(record.get("uuid"), str):
-                continue
-            records[record["uuid"]] = record
-            if record.get("type") == "system" and record.get("subtype") == "compact_boundary":
-                boundary = record
-            elif record.get("type") == "user" and record.get("isCompactSummary") is True:
-                summaries.append(record)
-    if boundary is None:
-        raise ValueError("Claude compaction boundary is not available yet")
-    boundary_written_at = _transcript_timestamp(boundary.get("timestamp"))
-    if not_before is not None and (
-        boundary_written_at is None or boundary_written_at < not_before
-    ):
-        raise ValueError("Claude compaction boundary predates the pending compaction")
-    summary_uuid = next(
-        (
-            summary["uuid"]
-            for summary in reversed(summaries)
-            if _compaction_summary_boundary(records, summary) == boundary
-        ),
-        None,
-    )
-    if not isinstance(summary_uuid, str):
-        raise ValueError("Claude compaction summary is not available yet")
-    return summary_uuid
-
-
-def _restore_preserved_compaction_messages(
-    transcript_path: Path,
-    messages: list[tuple[str, dict[str, object]]],
-    *,
-    expected_summary_uuid: str,
-) -> list[tuple[str, dict[str, object]]]:
-    """Restore recent turns retained outside the summary's parent chain.
-
-    The snapshot is bound to ``expected_summary_uuid``: its ``isCompactSummary``
-    record and ``compact_boundary`` must already be in the transcript.
-    Incomplete references raise so the caller retries instead of committing a
-    snapshot that permanently drops retained context.
-
-    Visibility matches claude_agent_sdk._internal.sessions._is_visible_message.
-    """
-    records: dict[str, dict[str, object]] = {}
-    with transcript_path.open(encoding="utf-8") as transcript:
-        for line in transcript:
-            try:
-                record = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if not isinstance(record, dict) or not isinstance(record.get("uuid"), str):
-                continue
-            records[record["uuid"]] = record
-    summary = records.get(expected_summary_uuid)
-    if (
-        summary is None
-        or summary.get("type") != "user"
-        or summary.get("isCompactSummary") is not True
-        or not isinstance(summary.get("parentUuid"), str)
-    ):
-        raise ValueError("Claude compaction summary identity is not available")
-    boundary = _compaction_summary_boundary(records, summary)
-    if boundary is None:
-        raise ValueError("Claude compaction summary boundary is not available")
-    metadata = boundary.get("compactMetadata")
-    if not isinstance(metadata, dict):
-        return messages
-    if "preservedMessages" not in metadata and "preservedSegment" not in metadata:
-        return messages
-    preserved = metadata.get("preservedMessages")
-    segment = metadata.get("preservedSegment")
-    primary_is_valid = (
-        isinstance(preserved, dict)
-        and isinstance(preserved.get("anchorUuid"), str)
-        and isinstance(preserved.get("uuids"), list)
-        and all(isinstance(uid, str) for uid in preserved["uuids"])
-    )
-    segment_is_valid = (
-        isinstance(segment, dict)
-        and isinstance(segment.get("anchorUuid"), str)
-        and isinstance(segment.get("headUuid"), str)
-        and isinstance(segment.get("tailUuid"), str)
-    )
-    if not primary_is_valid and not segment_is_valid:
-        raise ValueError("Invalid Claude preserved compaction metadata")
-
-    if primary_is_valid:
-        assert isinstance(preserved, dict)
-        anchor = preserved.get("anchorUuid")
-        retained_ids_value = preserved.get("uuids")
-        if not isinstance(retained_ids_value, list) or not all(
-            isinstance(uid, str) for uid in retained_ids_value
-        ):
-            raise ValueError("Invalid Claude preserved-message references")
-        retained_ids = retained_ids_value
-    else:
-        assert isinstance(segment, dict)
-        anchor = segment.get("anchorUuid")
-        head, cursor = segment.get("headUuid"), segment.get("tailUuid")
-        retained_ids = []
-        seen: set[str] = set()
-        while isinstance(cursor, str) and cursor not in seen:
-            seen.add(cursor)
-            retained_ids.append(cursor)
-            if cursor == head:
-                break
-            retained = records.get(cursor)
-            cursor = retained.get("parentUuid") if retained else None
-        else:
-            raise ValueError("Incomplete Claude preserved segment")
-        retained_ids.reverse()
-
-    if not isinstance(anchor, str):
-        raise ValueError("Invalid Claude compaction summary reference")
-    summary = records.get(anchor)
-    if (
-        summary is None
-        or summary.get("type") != "user"
-        or summary.get("isCompactSummary") is not True
-        or _compaction_summary_boundary(records, summary) != boundary
-    ):
-        raise ValueError("Claude compaction summary is not available yet")
-    if anchor != expected_summary_uuid:
-        raise ValueError("Claude compaction summary does not match the active item")
-    snapshot: list[tuple[str, dict[str, object]]] = []
-    included: set[str] = set()
-    for uid in [anchor, *retained_ids]:
-        if uid in included:
-            continue
-        record = records.get(uid)
-        if record is None:
-            raise ValueError("Claude retained message is not available yet")
-        included.add(uid)
-        role, message = record.get("type"), record.get("message")
-        if record.get("isMeta") or record.get("isSidechain") or record.get("teamName"):
-            continue
-        if role not in ("user", "assistant"):
-            continue
-        if not isinstance(message, dict):
-            raise ValueError("Claude retained message has no content")
-        content = message.get("content")
-        if not isinstance(content, (str, list)):
-            raise ValueError("Claude retained message has no content")
-        if not content:
-            _logger.warning("Skipping empty Claude retained message")
-            continue
-        snapshot.append((uid, {"type": "message", "role": role, "content": content}))
-
-    # The SDK may have followed either the summary or the retained tail.
-    # Replace that prefix while preserving turns that followed compaction.
-    positions = {uid: i for i, (uid, _) in enumerate(messages)}
-    prefix_end = max((positions[uid] for uid in included if uid in positions), default=-1)
-    if prefix_end < 0:
-        raise ValueError("Claude compaction snapshot does not match the active transcript")
-    snapshot.extend(
-        (uid, message) for uid, message in messages[prefix_end + 1 :] if uid not in included
-    )
-    return snapshot
-
-
-async def _persist_native_compaction_item(
-    client: httpx.AsyncClient,
-    *,
-    session_id: str,
-    bridge_dir: Path,
-    summary_override: str | None = None,
-    summary_source_id: str | None = None,
-    summary_not_before: float | None = None,
-    allow_snapshot_fallback: bool = False,
-) -> None:
-    """
-    Persist a compaction boundary item to the conversation store.
-
-    Called when the forwarder observes a compaction-completed signal —
-    either the transcript's ``isCompactSummary`` record (primary,
-    durable) or the ``SessionStart source=compact`` hook (secondary).
-    Queries the latest conversation item to use as ``last_item_id`` so
-    session resume knows the compaction boundary — items before this
-    marker are summarized and don't need to be loaded.
-
-    Before writing the boundary, it reads the post-compaction
-    transcript via ``get_session_messages`` and restores turns retained by
-    Claude's compaction metadata. It includes them as ``compacted_messages``
-    so session resume in ephemeral environments can reconstruct context
-    without the CLI's local transcript files. Both paths bind the snapshot
-    to one ``isCompactSummary`` record and raise until Claude has written
-    it, so a completion hook processed before the boundary reaches disk
-    retries instead of snapshotting the pre-compaction history.
-
-    :param client: Omnigent HTTP client.
-    :param session_id: Omnigent session/conversation id.
-    :param bridge_dir: Bridge directory path used to look up the
-        Claude-native session id.
-    :param summary_override: The continuation-summary text from a
-        transcript ``isCompactSummary`` record, stored as the boundary's
-        ``summary``. ``None`` (the hook-driven path, which has no summary
-        text) falls back to a generic placeholder.
-    :param summary_source_id: Transcript item source id for the
-        ``isCompactSummary`` path. When supplied, the local snapshot must
-        resolve the same Claude summary UUID; hook-driven calls omit it and
-        bind to the transcript's latest ``compact_boundary`` instead.
-    :param summary_not_before: Unix timestamp the completed compaction's
-        ``PreCompact`` fired, for hook-driven calls. A latest boundary
-        written before it belongs to an earlier compaction and is retried.
-    :param allow_snapshot_fallback: Persist the unchanged SDK snapshot, or
-        no snapshot if the SDK read failed, when the local retry budget is spent.
-    :raises _CompactionSnapshotError: If the native snapshot cannot be read
-        or reconstructed and fallback is not allowed.
-    :raises httpx.HTTPError: If the boundary lookup or POST fails or is rejected.
-        The caller must not advance its cursor or mark the boundary
-        persisted when this raises.
-    """
-    # Find the last persisted item to use as the compaction boundary.
-    try:
-        resp = await client.get(
-            f"/v1/sessions/{session_id}/items",
-            params={"limit": 1, "order": "desc"},
-        )
-        resp.raise_for_status()
-    except httpx.HTTPError as exc:
-        # The lookup is an HTTP read, not the boundary POST. Keep its
-        # failure distinguishable so a lost GET response cannot be treated
-        # as ambiguous delivery of a boundary event.
-        raise _CompactionItemsReadError(exc) from exc
-    items = resp.json().get("data", [])
-    last_item_id = items[0]["id"] if items else f"compact_boundary_{session_id}"
-
-    native_messages: list[tuple[str, dict[str, object]]] | None = None
-    sdk_message_count = 0
-    transcript_path: Path | None = None
-    try:
-        expected_summary_uuid: str | None = None
-        if summary_source_id is not None:
-            suffix = ":0:compact_summary"
-            if not summary_source_id.endswith(suffix):
-                raise ValueError("Invalid compaction summary source id")
-            expected_summary_uuid = summary_source_id[: -len(suffix)]
-            if not expected_summary_uuid:
-                raise ValueError("Missing compaction summary identity")
-        from claude_agent_sdk import get_session_messages
-
-        claude_sid = read_claude_session_id(bridge_dir)
-        if not claude_sid:
-            raise ValueError("Claude native session id is unavailable")
-        msgs = await asyncio.to_thread(get_session_messages, claude_sid)
-        if not isinstance(msgs, list) or not msgs:
-            raise ValueError("Claude session reader returned no messages")
-        native_messages = []
-        for index, message in enumerate(msgs):
-            raw_message = getattr(message, "message", None)
-            role = getattr(message, "type", None)
-            if role not in ("user", "assistant") or not isinstance(raw_message, dict):
-                continue
-            content = raw_message.get("content")
-            if not isinstance(content, (str, list)):
-                continue
-            message_id = getattr(message, "uuid", None)
-            if not isinstance(message_id, str) or not message_id:
-                message_id = f"native-message-{index}"
-            native_messages.append(
-                (
-                    message_id,
-                    {"type": "message", "role": role, "content": content},
-                )
-            )
-        if not native_messages:
-            raise ValueError("Claude session reader returned no usable messages")
-        sdk_message_count = len(native_messages)
-        transcript_path = read_transcript_path(bridge_dir)
-        if expected_summary_uuid is None:
-            if transcript_path is None:
-                raise ValueError("Claude transcript path is unavailable")
-            expected_summary_uuid = await asyncio.to_thread(
-                _latest_compact_summary_uuid,
-                transcript_path,
-                not_before=summary_not_before,
-            )
-        if transcript_path is not None:
-            native_messages = await asyncio.to_thread(
-                _restore_preserved_compaction_messages,
-                transcript_path,
-                native_messages,
-                expected_summary_uuid=expected_summary_uuid,
-            )
-        if not any(message_id == expected_summary_uuid for message_id, _ in native_messages):
-            raise ValueError("Claude compaction snapshot does not contain the active summary")
-    except Exception as exc:
-        if not allow_snapshot_fallback:
-            raise _CompactionSnapshotError("Failed to read Claude compaction snapshot") from exc
-        _logger.warning(
-            "Claude compaction snapshot retry budget exhausted; session=%s "
-            "using_sdk_fallback=%s error_type=%s",
-            session_id,
-            native_messages is not None,
-            type(exc).__name__,
-            exc_info=True,
-            extra={"session_id": session_id},
-        )
-    compacted_messages: list[dict[str, object]] | None = None
-    if native_messages is not None:
-        compacted_messages = []
-        for message_id, message in native_messages:
-            snapshot_message = dict(message)
-            try:
-                _, forwarded_items = _transcript_items_from_entry(
-                    {"type": message["role"], "uuid": message_id, "message": message},
-                    line_number=0,
-                    record_offset=None,
-                    agent_name="claude-native",
-                    current_response_id=None,
-                )
-            except (KeyError, TypeError, ValueError) as exc:
-                _logger.warning(
-                    "Unable to derive Claude compaction overlap identities; "
-                    "session=%s error_type=%s",
-                    session_id,
-                    type(exc).__name__,
-                    extra={"session_id": session_id},
-                )
-            else:
-                snapshot_message["forwarded_source_ids"] = [
-                    item.source_id for item in forwarded_items
-                ]
-            compacted_messages.append(snapshot_message)
-    _logger.info(
-        "Persisting Claude compaction snapshot; session=%s sdk_messages=%d "
-        "snapshot_messages=%d transcript_found=%s",
-        session_id,
-        sdk_message_count,
-        len(compacted_messages) if compacted_messages is not None else 0,
-        transcript_path is not None,
-        extra={"session_id": session_id},
-    )
-
-    summary = (
-        summary_override
-        if summary_override
-        else "[Claude Code compaction — context was compacted in the terminal]"
-    )
-    event_data: dict[str, object] = {
-        "summary": summary,
-        "last_item_id": last_item_id,
-        "model": "unknown",
-        "token_count": 0,
-    }
-    if compacted_messages is not None:
-        event_data["compacted_messages"] = compacted_messages
-
-    resp = await client.post(
-        f"/v1/sessions/{session_id}/events",
-        json={
-            "type": "compaction",
-            "data": event_data,
         },
     )
     resp.raise_for_status()
@@ -7524,22 +6483,16 @@ def _read_hook_state(bridge_dir: Path) -> HookForwardState | None:
     event_cursor = raw.get("event_cursor")
     byte_offset = raw.get("byte_offset")
     cursor_fingerprint = raw.get("cursor_fingerprint")
-    posted_compaction_status_key = raw.get("posted_compaction_status_key")
     if not isinstance(event_cursor, int) or event_cursor < 0:
         return None
     if byte_offset is not None and (not isinstance(byte_offset, int) or byte_offset < 0):
         return None
     if cursor_fingerprint is not None and not isinstance(cursor_fingerprint, str):
         return None
-    if posted_compaction_status_key is not None and not isinstance(
-        posted_compaction_status_key, str
-    ):
-        return None
     return HookForwardState(
         event_cursor=event_cursor,
         byte_offset=byte_offset,
         cursor_fingerprint=cursor_fingerprint,
-        posted_compaction_status_key=posted_compaction_status_key,
     )
 
 
@@ -7560,8 +6513,6 @@ def _write_hook_state(bridge_dir: Path, state: HookForwardState) -> None:
         payload["byte_offset"] = state.byte_offset
     if state.cursor_fingerprint is not None:
         payload["cursor_fingerprint"] = state.cursor_fingerprint
-    if state.posted_compaction_status_key is not None:
-        payload["posted_compaction_status_key"] = state.posted_compaction_status_key
     _write_json_atomic(bridge_dir / _HOOK_STATE_FILE, payload)
 
 
@@ -7574,538 +6525,6 @@ async def _write_hook_state_async(bridge_dir: Path, state: HookForwardState) -> 
     :returns: None.
     """
     await asyncio.to_thread(_write_hook_state, bridge_dir, state)
-
-
-def _read_compaction_state(bridge_dir: Path) -> CompactionForwardState:
-    """
-    Read the durable compaction-reconciliation state.
-
-    :param bridge_dir: Native Claude bridge directory.
-    :returns: The persisted state, or a fresh empty state when no usable
-        file exists (missing, corrupt, or malformed).
-    """
-    try:
-        raw = json.loads((bridge_dir / _COMPACTION_STATE_FILE).read_text(encoding="utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError, OSError):
-        return CompactionForwardState()
-    if not isinstance(raw, dict):
-        return CompactionForwardState()
-    last_seq = raw.get("last_seq")
-    if not isinstance(last_seq, int) or last_seq < 0:
-        last_seq = 0
-    last_precompact_cursor = raw.get("last_precompact_cursor")
-    if not isinstance(last_precompact_cursor, int) or last_precompact_cursor < 0:
-        last_precompact_cursor = 0
-    expect_completion_ack = bool(raw.get("expect_completion_ack"))
-    expect_completion_ack_seq = raw.get("expect_completion_ack_seq")
-    if not isinstance(expect_completion_ack_seq, int) or expect_completion_ack_seq < 0:
-        expect_completion_ack_seq = 0
-    persisted_raw = raw.get("persisted_seqs")
-    persisted_seqs: tuple[int, ...] = ()
-    if isinstance(persisted_raw, list):
-        persisted_seqs = tuple(s for s in persisted_raw if isinstance(s, int) and s >= 0)[
-            -_MAX_PERSISTED_COMPACTION_SEQS:
-        ]
-    pending: _PendingCompaction | None = None
-    pending_raw = raw.get("pending")
-    if isinstance(pending_raw, dict):
-        seq = pending_raw.get("seq")
-        if isinstance(seq, int) and seq >= 0:
-            sid = pending_raw.get("claude_session_id")
-            tpath = pending_raw.get("transcript_path")
-            seen_at = pending_raw.get("seen_at")
-            pending = _PendingCompaction(
-                seq=seq,
-                claude_session_id=sid if isinstance(sid, str) else None,
-                transcript_path=tpath if isinstance(tpath, str) else None,
-                seen_at=seen_at if isinstance(seen_at, (int, float)) else None,
-            )
-    return CompactionForwardState(
-        pending=pending,
-        last_seq=last_seq,
-        persisted_seqs=persisted_seqs,
-        last_precompact_cursor=last_precompact_cursor,
-        expect_completion_ack=expect_completion_ack,
-        expect_completion_ack_seq=expect_completion_ack_seq,
-    )
-
-
-def _write_compaction_state(bridge_dir: Path, state: CompactionForwardState) -> None:
-    """
-    Write the durable compaction-reconciliation state atomically.
-
-    :param bridge_dir: Native Claude bridge directory.
-    :param state: State to persist.
-    :returns: None.
-    """
-    bridge_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    payload: dict[str, object] = {
-        "last_seq": state.last_seq,
-        "persisted_seqs": list(state.persisted_seqs),
-        "last_precompact_cursor": state.last_precompact_cursor,
-        "expect_completion_ack": state.expect_completion_ack,
-        "expect_completion_ack_seq": state.expect_completion_ack_seq,
-        "updated_at": time.time(),
-    }
-    if state.pending is not None:
-        pending_payload: dict[str, object] = {"seq": state.pending.seq}
-        if state.pending.claude_session_id is not None:
-            pending_payload["claude_session_id"] = state.pending.claude_session_id
-        if state.pending.transcript_path is not None:
-            pending_payload["transcript_path"] = state.pending.transcript_path
-        if state.pending.seen_at is not None:
-            pending_payload["seen_at"] = state.pending.seen_at
-        payload["pending"] = pending_payload
-    _write_json_atomic(bridge_dir / _COMPACTION_STATE_FILE, payload)
-
-
-async def _note_precompact(
-    bridge_dir: Path,
-    *,
-    claude_session_id: str | None,
-    transcript_path: str | None,
-    event_cursor: int | None = None,
-    recorded_at: float | None = None,
-) -> None:
-    """
-    Record that a ``PreCompact`` fired, minting a fresh pending token.
-
-    Increments ``last_seq`` and installs a new :class:`_PendingCompaction`
-    so the next completion signal (transcript summary or compact
-    ``SessionStart``) has a token to consume. A pending from a prior
-    compaction whose boundary never persisted is overwritten — the newer
-    compaction supersedes it (its summary reflects the newer boundary).
-
-    Idempotent per hook edge: each poll scans hook records twice — a
-    pre-items prescan mints the token *before* the same poll's transcript
-    summary is processed (closing the consumer-before-minter race), and the
-    main hook phase would otherwise mint it a second time. When
-    ``event_cursor`` is supplied, a ``PreCompact`` at or below the highest
-    already-minted cursor is a no-op, so the two scans converge on exactly
-    one token per edge. ``event_cursor=None`` preserves the legacy
-    always-mint behaviour for callers without a cursor (e.g. tests).
-
-    :param bridge_dir: Native Claude bridge directory.
-    :param claude_session_id: Claude session uuid from the hook, or ``None``.
-    :param transcript_path: Claude transcript path from the hook, or ``None``.
-    :param event_cursor: Hook ``event_cursor`` of this ``PreCompact`` record,
-        or ``None`` to always mint (no idempotency key).
-    :param recorded_at: Unix timestamp the hook process recorded the
-        ``PreCompact``, or ``None`` to leave the token undated. The hook-driven
-        snapshot only binds to a boundary written after this stamp, so a late
-        poll must not date the token later than the hook fired.
-    :returns: None.
-    """
-
-    def _mutate() -> None:
-        state = _read_compaction_state(bridge_dir)
-        if event_cursor is not None and event_cursor <= state.last_precompact_cursor:
-            # Already minted for this hook edge (the other of the two
-            # per-poll scans got here first) — do not re-mint.
-            return
-        next_seq = state.last_seq + 1
-        _write_compaction_state(
-            bridge_dir,
-            CompactionForwardState(
-                pending=_PendingCompaction(
-                    seq=next_seq,
-                    claude_session_id=claude_session_id,
-                    transcript_path=transcript_path,
-                    seen_at=recorded_at,
-                ),
-                last_seq=next_seq,
-                persisted_seqs=state.persisted_seqs,
-                last_precompact_cursor=(
-                    event_cursor if event_cursor is not None else state.last_precompact_cursor
-                ),
-                # A fresh compaction cycle opens: any trailing completion ack
-                # we were still expecting belonged to the previous cycle and
-                # is now moot.
-                expect_completion_ack=False,
-                expect_completion_ack_seq=0,
-            ),
-        )
-
-    await asyncio.to_thread(_mutate)
-
-
-def _compaction_identifiers_match(
-    pending: _PendingCompaction,
-    *,
-    claude_session_id: str | None,
-    transcript_path: str | None,
-) -> bool:
-    """
-    Whether a completion signal correlates to a pending compaction.
-
-    A missing identifier on either side is a wildcard: the transcript
-    ``isCompactSummary`` record carries no session id, and some hooks omit
-    the transcript path, so a strict equality gate would never match.
-    Correlation fails only when both sides supply a value and they differ.
-
-    :param pending: The in-flight compaction token.
-    :param claude_session_id: Session uuid of the completion signal, or ``None``.
-    :param transcript_path: Transcript path of the completion signal, or ``None``.
-    :returns: ``True`` when the signal may complete this compaction.
-    """
-    if (
-        pending.claude_session_id is not None
-        and claude_session_id is not None
-        and pending.claude_session_id != claude_session_id
-    ):
-        return False
-    if (
-        pending.transcript_path is not None
-        and transcript_path is not None
-        and pending.transcript_path != transcript_path
-    ):
-        return False
-    return True
-
-
-async def _consume_pending_compaction(
-    bridge_dir: Path,
-    *,
-    claude_session_id: str | None,
-    transcript_path: str | None,
-) -> int | None:
-    """
-    Return the pending compaction's ``seq`` if this signal should persist it.
-
-    Returns ``None`` (do not persist) when there is no pending compaction,
-    when the identifiers do not correlate, or when the pending ``seq`` was
-    already persisted (a crash/restart or cursor rewind re-reading the
-    summary). This does NOT clear the pending — the caller clears it via
-    :func:`_mark_compaction_persisted` only after the boundary POST
-    succeeds, so a failed persist is retried on the next poll.
-
-    :param bridge_dir: Native Claude bridge directory.
-    :param claude_session_id: Session uuid of the completion signal, or ``None``.
-    :param transcript_path: Transcript path of the completion signal, or ``None``.
-    :returns: The ``seq`` to persist, or ``None`` to skip.
-    """
-
-    def _check() -> int | None:
-        state = _read_compaction_state(bridge_dir)
-        pending = state.pending
-        if pending is None:
-            return None
-        if pending.seq in state.persisted_seqs:
-            return None
-        if not _compaction_identifiers_match(
-            pending,
-            claude_session_id=claude_session_id,
-            transcript_path=transcript_path,
-        ):
-            return None
-        return pending.seq
-
-    return await asyncio.to_thread(_check)
-
-
-async def _pending_compaction_seen_at(bridge_dir: Path, seq: int) -> float | None:
-    """
-    Return when the pending ``PreCompact`` for ``seq`` fired, if known.
-
-    :param bridge_dir: Native Claude bridge directory.
-    :param seq: The pending compaction sequence number being completed.
-    :returns: The token's ``seen_at``, or ``None`` when ``seq`` is not the
-        pending token or the token was minted by a standalone completion.
-        Standalone tokens carry neither a session id nor a transcript path;
-        older forwarders stamped them with the hook's poll time, which must
-        not date the boundary. They therefore have no lower bound: a standalone
-        completion processed before Claude writes the new records binds to the
-        newest boundary already on disk.
-    """
-
-    def _read() -> float | None:
-        pending = _read_compaction_state(bridge_dir).pending
-        if pending is None or pending.seq != seq:
-            return None
-        if pending.claude_session_id is None and pending.transcript_path is None:
-            return None
-        return pending.seen_at
-
-    return await asyncio.to_thread(_read)
-
-
-async def _mark_compaction_persisted(
-    bridge_dir: Path,
-    seq: int,
-    *,
-    expect_completion_ack: bool = False,
-) -> None:
-    """
-    Record that the boundary for ``seq`` was persisted; clear the token.
-
-    Adds ``seq`` to ``persisted_seqs`` (bounded) and clears ``pending`` when
-    it matches, so neither completion signal re-persists the same boundary.
-
-    :param bridge_dir: Native Claude bridge directory.
-    :param seq: The compaction sequence number whose boundary POST succeeded.
-    :param expect_completion_ack: Set ``True`` only when the transcript
-        ``isCompactSummary`` path persisted this boundary, so a paired
-        ``SessionStart source=compact`` hook that trails it is absorbed
-        rather than treated as a fresh standalone compaction. The hook and
-        standalone paths leave it ``False``.
-    :returns: None.
-    """
-
-    def _mutate() -> None:
-        state = _read_compaction_state(bridge_dir)
-        persisted = tuple(state.persisted_seqs)
-        if seq not in persisted:
-            persisted = (*persisted, seq)[-_MAX_PERSISTED_COMPACTION_SEQS:]
-        pending = state.pending
-        if pending is not None and pending.seq == seq:
-            pending = None
-        _write_compaction_state(
-            bridge_dir,
-            CompactionForwardState(
-                pending=pending,
-                last_seq=state.last_seq,
-                persisted_seqs=persisted,
-                last_precompact_cursor=state.last_precompact_cursor,
-                expect_completion_ack=expect_completion_ack,
-                # Bind the ack window to THIS boundary's seq so a trailing
-                # completion hook is only absorbed as an ack for the exact
-                # compaction the transcript path just persisted, never a
-                # different one whose PreCompact also went missing (P2-1).
-                expect_completion_ack_seq=(seq if expect_completion_ack else 0),
-            ),
-        )
-
-    await asyncio.to_thread(_mutate)
-
-
-async def _note_transcript_summary_without_token(bridge_dir: Path) -> None:
-    """
-    Close the completion-ack window when a summary finds no pending token.
-
-    An ``isCompactSummary`` record with no consumable token is either a
-    historical/replayed summary or the leading edge of a NEW compaction
-    whose ``PreCompact`` was dropped. Either way the previous
-    transcript-persist's ack window is over: clear ``expect_completion_ack``
-    so a ``SessionStart source=compact`` hook that follows THIS summary is
-    correctly treated as a standalone boundary to persist, not as a trailing
-    ack to absorb.
-
-    :param bridge_dir: Native Claude bridge directory.
-    :returns: None.
-    """
-
-    def _mutate() -> None:
-        state = _read_compaction_state(bridge_dir)
-        if not state.expect_completion_ack:
-            return
-        _write_compaction_state(
-            bridge_dir,
-            CompactionForwardState(
-                pending=state.pending,
-                last_seq=state.last_seq,
-                persisted_seqs=state.persisted_seqs,
-                last_precompact_cursor=state.last_precompact_cursor,
-                expect_completion_ack=False,
-                expect_completion_ack_seq=0,
-            ),
-        )
-
-    await asyncio.to_thread(_mutate)
-
-
-async def _discard_pending_compaction(bridge_dir: Path, seq: int) -> bool:
-    """
-    Drop the in-flight ``PreCompact`` token for ``seq`` that will never complete.
-
-    Called when a ``/compact`` refusal ("Not enough messages to compact.")
-    is observed: Claude fired ``PreCompact`` (raising the spinner) but then
-    aborted, so neither completion signal will ever arrive. Clears the
-    pending token so a later, genuine compaction reconciles cleanly, and
-    closes any completion-ack window.
-
-    Scoped to ``seq``: only the token the refusal belongs to is dropped. A
-    later, genuine compaction (a higher seq) is left untouched, so a stale or
-    mis-paired refusal can never discard a live compaction's boundary token.
-
-    :param bridge_dir: Native Claude bridge directory.
-    :param seq: The refused compaction's ``PreCompact`` seq to drop.
-    :returns: ``True`` when the pending token for ``seq`` was cleared,
-        ``False`` when no such token is pending (so the caller skips the
-        dismissal post).
-    """
-
-    def _mutate() -> bool:
-        state = _read_compaction_state(bridge_dir)
-        if state.pending is None or state.pending.seq != seq:
-            return False
-        _write_compaction_state(
-            bridge_dir,
-            CompactionForwardState(
-                pending=None,
-                last_seq=state.last_seq,
-                persisted_seqs=state.persisted_seqs,
-                last_precompact_cursor=state.last_precompact_cursor,
-                expect_completion_ack=False,
-                expect_completion_ack_seq=0,
-            ),
-        )
-        return True
-
-    return await asyncio.to_thread(_mutate)
-
-
-async def _maybe_dismiss_stranded_compaction_spinner(
-    client: httpx.AsyncClient,
-    *,
-    session_id: str,
-    bridge_dir: Path,
-    seq: int,
-) -> None:
-    """
-    Dismiss the "Compacting…" spinner when Claude declines to compact.
-
-    Called after the hook phase for a ``/compact`` refusal
-    (``is_compact_noop``) whose own ``PreCompact`` seq is ``seq``. Claude
-    fired ``PreCompact`` first, so the forwarder already posted
-    ``external_compaction_status: in_progress`` and the web UI is showing
-    the spinner. No ``isCompactSummary`` record or ``SessionStart
-    source=compact`` hook follows a refusal, so without this the spinner is
-    stranded forever. Post ``failed`` (which the web UI maps to
-    ``response.compaction.failed`` → remove the loading block) and drop the
-    dangling ``PreCompact`` token. Best-effort — logged, not raised.
-
-    No-op when ``seq`` is no longer the pending token (the ``PreCompact`` was
-    missed so no spinner is up, or an unrelated compaction has since
-    superseded it) — that's the guard against dismissing a genuine
-    compaction's spinner or discarding its boundary token.
-
-    :param client: Omnigent HTTP client.
-    :param session_id: Omnigent session/conversation id, e.g. ``"conv_abc123"``.
-    :param bridge_dir: Native Claude bridge directory.
-    :param seq: The refused compaction's own ``PreCompact`` seq.
-    :returns: None.
-    """
-    if not await _discard_pending_compaction(bridge_dir, seq):
-        return
-    try:
-        await _post_external_compaction_status(
-            client,
-            session_id=session_id,
-            status="failed",
-        )
-    except httpx.HTTPError:
-        _logger.warning(
-            "Failed to dismiss stranded compaction spinner after a /compact refusal; session=%s",
-            session_id,
-            exc_info=True,
-            extra={"session_id": session_id},
-        )
-
-
-async def _claim_standalone_completion(bridge_dir: Path) -> int | None:
-    """
-    Resolve a completion hook that found no pending ``PreCompact`` token.
-
-    Restores the legacy standalone-completion safety. A
-    ``SessionStart source=compact`` (compaction *completed*) can arrive with
-    no live token for two reasons, which must be handled differently:
-
-    * The transcript ``isCompactSummary`` path already persisted this
-      compaction and set ``expect_completion_ack`` for its ``seq`` — this
-      hook is the trailing duplicate completion signal. Absorb it (clear
-      the window, return ``None``): re-persisting would write a second boundary.
-    * No boundary is expected — the ``PreCompact`` was dropped or the
-      forwarder attached after it fired, so neither the transcript path nor a
-      token exists to persist the boundary. Mint a fresh monotonic ``seq``,
-      install it as the pending token (so a later transcript summary
-      reconciles against the same sequence), and return it for the caller to
-      persist. On POST failure the caller leaves the token set for retry.
-
-    The ack window is bound to the ``seq`` it was armed for
-    (``expect_completion_ack_seq``). A hook is absorbed *only* when that seq
-    is present in ``persisted_seqs`` — the completion was
-    durably accounted for. This closes the compound-miss lost-boundary
-    hazard (P2-1): if compaction A persists via the transcript path, A's
-    completion hook never fires (so the flag stays armed), and a later
-    compaction B's ``PreCompact`` is *also* dropped, B's completion hook would
-    otherwise be swallowed as A's stale ack and B's boundary lost. Requiring
-    the armed seq to be persisted does not by itself distinguish A's late hook
-    from B's hook (both correlate to the same session and A's seq is
-    persisted), so absorption stays one-shot: the window is closed the first
-    time it is consumed, and any *further* completion hook with no armed ack
-    falls through to a standalone persist. The residual — A's real trailing
-    hook arriving *after* B's boundary already reused the one-shot window — is
-    an at-most-once duplicate boundary (deduped downstream / benign on
-    resume), which we accept over a lost boundary. If the flag is armed but
-    its seq is not persisted (corrupt/partial state, or a legacy file with no
-    recorded seq), we bias to safe and persist rather than absorb.
-
-    :param bridge_dir: Native Claude bridge directory.
-    :returns: The ``seq`` to persist for a genuine standalone boundary, or
-        ``None`` when the hook is a trailing ack (already persisted) or a
-        pending token appeared concurrently.
-    """
-
-    def _mutate() -> int | None:
-        state = _read_compaction_state(bridge_dir)
-        if state.pending is not None:
-            # A token appeared between the caller's consume and this
-            # mutation — the standard consume path owns it, do not mint.
-            return None
-        ack_seq = state.expect_completion_ack_seq
-        ack_is_genuine = (
-            state.expect_completion_ack and ack_seq > 0 and ack_seq in state.persisted_seqs
-        )
-        if ack_is_genuine:
-            # Trailing completion hook for the transcript-persisted boundary
-            # ``ack_seq`` (which is confirmed stored). Absorb it and close the
-            # one-shot window so a subsequent hook — e.g. a different
-            # compaction whose PreCompact was dropped — is NOT swallowed as a
-            # stale ack (P2-1).
-            _write_compaction_state(
-                bridge_dir,
-                CompactionForwardState(
-                    pending=None,
-                    last_seq=state.last_seq,
-                    persisted_seqs=state.persisted_seqs,
-                    last_precompact_cursor=state.last_precompact_cursor,
-                    expect_completion_ack=False,
-                    expect_completion_ack_seq=0,
-                ),
-            )
-            return None
-        if state.expect_completion_ack:
-            # Flag armed but its seq is not persisted (corrupt/partial write,
-            # or a legacy state file with no recorded seq). Bias to safe: fall
-            # through and persist a fresh boundary rather than absorb a hook we
-            # cannot prove is a duplicate — a lost boundary reloads the full
-            # pre-compaction history on resume, far worse than an at-most-once
-            # duplicate. Clear the stale window as we go.
-            _logger.warning(
-                "Compaction completion-ack armed for seq=%s not in persisted_seqs=%s; "
-                "persisting standalone boundary rather than absorbing (bias-to-safe)",
-                ack_seq,
-                state.persisted_seqs,
-            )
-        next_seq = state.last_seq + 1
-        _write_compaction_state(
-            bridge_dir,
-            CompactionForwardState(
-                pending=_PendingCompaction(
-                    seq=next_seq,
-                    claude_session_id=None,
-                    transcript_path=None,
-                ),
-                last_seq=next_seq,
-                persisted_seqs=state.persisted_seqs,
-                last_precompact_cursor=state.last_precompact_cursor,
-                expect_completion_ack=False,
-                expect_completion_ack_seq=0,
-            ),
-        )
-        return next_seq
-
-    return await asyncio.to_thread(_mutate)
 
 
 def _usage_from_status_state(state: dict[str, object]) -> dict[str, float] | None:

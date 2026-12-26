@@ -5031,6 +5031,10 @@ class CompactionCompletedEvent(_SSEEventBase):
         or ``None`` for server-side compaction (already persisted).
     :param summary_model: Model used for summarization, or ``None``
         if truncation-based or server-side.
+    :param compaction_id: The harness's own id of this compaction, so a
+        repeated report is stored once. ``None`` when it has none.
+    :param item_id: Id of the stored conversation item, so a client shows one
+        row for it live and after a reload. ``None`` when nothing was stored.
     """
 
     type: Literal["response.compaction.completed"]
@@ -5038,6 +5042,8 @@ class CompactionCompletedEvent(_SSEEventBase):
     summary: str | None = None
     summary_model: str | None = None
     compacted_messages: list[dict[str, Any]] | None = None
+    compaction_id: str | None = None
+    item_id: str | None = None
 
 
 class CompactionFailedEvent(_SSEEventBase):

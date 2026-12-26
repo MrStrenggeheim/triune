@@ -1,3 +1,4 @@
+# Modified for Triune; inherited notices remain applicable.
 """Unit tests for the hermes-native session-store forwarder.
 
 Builds a fixture SQLite store matching Hermes' ``state.db`` schema (``sessions``
@@ -874,6 +875,7 @@ async def test_persist_hermes_compaction_item_posts_with_messages(tmp_path: Path
     body = kwargs.get("json") or client.post.call_args[1]["json"]
     assert body["type"] == "compaction"
     assert body["data"]["last_item_id"] == "item_hermes"
+    assert body["data"]["compaction_id"] == "hermes_sess"
     assert len(body["data"]["compacted_messages"]) == 2
     assert body["data"]["compacted_messages"][0]["role"] == "user"
     assert body["data"]["compacted_messages"][1]["role"] == "assistant"
