@@ -11,11 +11,13 @@
     "web/src/pages/QueuedMessagesStrip.tsx"
   ],
   "exceptions": [
+    "Compact mobile shelves use the painted action as their target under compact-mobile-composer-actions.",
     "Blur, draft replacement, composition and unmount cancel pending caret reveal.",
     "Mobile entry remains tap-to-type. Background updates cannot request focus or move the transcript.",
     "The attention shelf alignment check covers its visible faces and hit targets."
   ],
   "links": [
-    "external-shelf-action-alignment"
+    "external-shelf-action-alignment",
+    "compact-mobile-composer-actions"
   ]
 }

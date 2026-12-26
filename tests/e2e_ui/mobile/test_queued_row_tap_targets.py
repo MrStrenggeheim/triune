@@ -1,4 +1,4 @@
-"""E2E: queued-message action row is tappable on a phone-sized viewport.
+"""E2E: Comfortable keeps expanded queued-message targets on a phone-sized viewport.
 
 Drives the real SPA at an iPhone-class viewport (390x844, touch, mobile UA),
 queues a follow-up while the agent is busy, and measures the queued row's
@@ -61,6 +61,7 @@ def test_queued_row_controls_meet_mobile_tap_target(
         record_video_dir=os.environ.get("OMNIGENT_E2E_RECORD_DIR"),
     )
     page = context.new_page()
+    page.add_init_script("localStorage.setItem('omnigent:list-density', 'comfortable')")
 
     def ack_event(route: Route) -> None:
         # Ack every send; never emit a session.status event, so the SPA's

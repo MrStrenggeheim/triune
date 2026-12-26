@@ -45,7 +45,7 @@ import { FilePathAwareMessageResponse } from "@/components/blocks/ChatMarkdown";
 
 const EMPTY_RECOVERED_MESSAGES: QueuedMessage[] = [];
 
-/** Keep touch targets large without enlarging the visible glyphs. */
+/** The density setting changes target size independently of the visible glyphs. */
 const ACTION_BUTTON_CLASS =
   "surface-ghost composer-queue-action shrink-0 text-muted-foreground transition-colors hover:text-foreground";
 
@@ -230,9 +230,8 @@ function QueuedRow({
           aria-hidden="true"
         />
       )}
-      {/* Phone rows are tall enough to put the status below the preview. */}
       <div
-        className="flex min-w-0 flex-1 items-center gap-2 max-sm:flex-wrap max-sm:gap-x-1 max-sm:gap-y-0"
+        className="composer-queue-preview flex min-w-0 flex-1 items-center gap-2 max-sm:flex-wrap max-sm:gap-x-1 max-sm:gap-y-0"
         title={hasText && (quote || showReplyLinks) ? message.text : undefined}
       >
         {quote && <QuoteExcerpt quote={quote} className="flex-1" />}

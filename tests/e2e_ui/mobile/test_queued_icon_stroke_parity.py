@@ -2,8 +2,8 @@
 
 Drives the real SPA at an iPhone-class viewport (390x844, touch, mobile), queues
 a follow-up while the agent is busy, and compares the queued row's action icons
-against the composer's attach icon. The actions keep 44px touch targets while
-their visible glyph size and default Lucide stroke match the 16px composer
+against the composer's attach icon. Their visible glyph size and default
+Lucide stroke match the 16px composer
 controls beside them.
 
 The ``/events`` route is fulfilled by the test itself and no ``session.status``

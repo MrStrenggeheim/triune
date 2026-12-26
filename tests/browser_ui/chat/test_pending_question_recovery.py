@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Page, Route, WebSocketRoute, expect
 
-from tests.browser_ui.chat._geometry_helpers import assert_same_vertical_center, box
+from tests.browser_ui.chat._geometry_helpers import assert_same_vertical_center, box, right_inset
 from tests.browser_ui.chat.session_contract import ChatSessionContract
 from tests.browser_ui.chat.test_color_theme import _surface_paint
 from tests.browser_ui.conftest import BrowserContract
@@ -269,6 +269,23 @@ def test_shelf_action_alignment_and_answer_focus(
     approval = shelf.get_by_role("button", name="Approvals: 1", exact=True)
     expect(question).to_be_visible()
     expect(approval).to_be_visible()
+    row = page.locator("[data-composer-action-row]")
+    workspace = row.get_by_test_id("composer-workspace-dir")
+    for density in ("comfortable", "compact"):
+        page.locator("html").evaluate("(el, density) => el.dataset.listDensity = density", density)
+        enlarged = narrow and density == "comfortable"
+        control_height = 44 if enlarged else 32 if narrow else 28
+        expect(workspace).to_have_css("height", f"{control_height}px")
+        expect(row).to_have_css("height", f"{control_height + 12}px")
+        expect(question).to_have_css("height", "44px" if enlarged else "24px")
+        if narrow and not enlarged:
+            start = box(row.get_by_test_id("composer-attach"))
+            end = box(row.get_by_role("button", name="Interrupt", exact=True))
+            edges = box(row)
+            assert start["x"] - edges["x"] == right_inset(edges, end) == 8
+            assert edges["y"] + edges["height"] - end["y"] - end["height"] == 8
+            assert_same_vertical_center(start, box(workspace))
+            assert_same_vertical_center(start, end)
     question_face = box(question.locator("[data-composer-shelf-face]"))
     for action in (question, approval):
         face = box(action.locator("[data-composer-shelf-face]"))
@@ -276,8 +293,7 @@ def test_shelf_action_alignment_and_answer_focus(
         assert face["height"] == pytest.approx(24)
         assert_same_vertical_center(face, question_face)
         assert_same_vertical_center(face, target)
-        if narrow:
-            assert min(target["height"], target["width"]) >= 44
+        assert target["height"] == 24
     shelf.screenshot(path=str(Path(output_path) / "attention-shelf.png"))
 
     question.click()

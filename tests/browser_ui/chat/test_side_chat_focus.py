@@ -64,6 +64,8 @@ def test_new_subchat_focuses_its_loaded_draft_without_later_focus_stealing(
     child_view = page.locator(f'[data-dock-view="conversation:{child.session_id}"]')
     child_input = child_view.get_by_role("textbox", name="Message the agent", exact=True)
     expect(child_input).to_have_value(parent_draft)
+    if touch:
+        expect(child_view.locator("[data-composer-action-row]")).to_have_css("height", "44px")
     assert len(forks) == 1 and forks[0]["durable_subchat"] is True
     assert launches == [{"session_id": child.session_id, "workspace": "/workspace"}]
     _capture(page, output_path, "subchat-opened")

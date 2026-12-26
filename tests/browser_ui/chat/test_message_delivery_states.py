@@ -14,6 +14,7 @@ from uuid import uuid4
 import pytest
 from playwright.sync_api import Page, Route, expect
 
+from tests.browser_ui.chat._geometry_helpers import box, right_inset
 from tests.browser_ui.chat.session_contract import ChatSessionContract, message_item
 
 _VIEWPORTS = pytest.mark.parametrize(
@@ -248,6 +249,21 @@ def test_shelf_waiting_and_read_are_three_places(
         page.get_by_role("button", name="Send", exact=True).click()
         expect(page.get_by_test_id("composer-queued-strip")).to_contain_text(text)
         expect(composer).to_have_value("")
+    if width < 768:
+        strip = page.get_by_test_id("composer-queued-strip")
+        actions = strip.get_by_role("button")
+        slot = strip.locator("xpath=ancestor::div[contains(@class, 'composer-shelf-presence')]")
+        for density, target, height in (("comfortable", 44, 102), ("compact", 24, 56)):
+            page.locator("html").evaluate("(el, value) => el.dataset.listDensity = value", density)
+            expect(slot).to_have_css("height", f"{height}px")
+            for action in actions.all():
+                expect(action).to_have_css("height", f"{target}px")
+                expect(action).to_have_css("width", f"{target}px")
+            bounds, first, last = box(slot), box(actions.first), box(actions.last)
+            inset = 5 if density == "comfortable" else 3
+            assert first["x"] - bounds["x"] == right_inset(bounds, last) == inset
+            assert first["y"] - bounds["y"] == inset
+            assert bounds["y"] + bounds["height"] - last["y"] - last["height"] == inset
     Path(output_path).mkdir(parents=True, exist_ok=True)
 
     def expect_places(name: str, *places: str) -> None:
