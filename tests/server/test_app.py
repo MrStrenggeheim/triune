@@ -103,8 +103,6 @@ async def test_well_known_manifest_shape(client: httpx.AsyncClient) -> None:
     # Same source of truth as /api/version and /v1/info.server_version, so a
     # client never sees three different answers for one server.
     assert body["server_version"] == VERSION
-    assert body["capabilities"]["server_update"] is True
-    assert body["durable_host_initial_input"] is True
     # Present-but-null: clients rely on the key existing, and null is the
     # "no floor" path every shipped shell must accept.
     assert "min_desktop_version" in body
@@ -480,6 +478,9 @@ async def test_info_includes_server_version(
     # is a frozen build-time snapshot that can drift from VERSION in a stale
     # editable or "source"-placeholder install.
     assert body["server_version"] == VERSION
+    assert body["capabilities"]["server_update"] is True
+    assert body["capabilities"]["release_notice"] is True
+    assert body["durable_host_initial_input"] is True
 
 
 def _branding_png(color: tuple[int, int, int, int]) -> bytes:

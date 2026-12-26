@@ -124,6 +124,7 @@ from omnigent.server.routes.orchestration_preferences import (
 from omnigent.server.routes.policy_registry import create_policy_registry_router
 from omnigent.server.routes.preferences import create_preferences_router
 from omnigent.server.routes.projects import create_projects_router
+from omnigent.server.routes.release_notice import create_release_notice_router
 from omnigent.server.routes.runner_tunnel import create_runner_tunnel_router
 from omnigent.server.routes.scheduled_tasks import create_scheduled_tasks_router
 from omnigent.server.routes.server_update import ServerUpdate, create_server_update_router
@@ -212,7 +213,7 @@ class FilesystemAttachmentsInfo(BaseModel):
 
 
 class ServerInfoResponse(BaseModel):
-    capabilities: dict[str, bool] = {"server_update": True}
+    capabilities: dict[str, bool] = {"server_update": True, "release_notice": True}
     accounts_enabled: bool
     single_user: bool
     login_url: str | None
@@ -2220,6 +2221,7 @@ def create_app(
 
     admin_list = load_admin_list(extra=frozenset(admins or ()))
     app.add_middleware(release_admission.ReleaseAdmissionMiddleware)
+    app.include_router(create_release_notice_router(auth_provider, _server_version()))
     update = ServerUpdate(conversation_store)
     app.include_router(
         create_server_update_router(update, auth_provider, permission_store, admin_list)

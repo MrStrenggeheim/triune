@@ -142,9 +142,20 @@ The optional dependency includes a source-only package, so the binary-only publi
 
 ### Review a published server update
 
-On a supported managed deployment, administrators can review the startup check in **Settings → General → Server updates**.
-An installable release opens a dialog showing the installed release, available release and published notes.
-Choose **Later** to continue working or **Update & restart** to submit that release to the managed installer.
+When the web app opens, it asks the server about new stable Triune releases.
+The server checks the public GitHub release feed and caches successful results for six hours across users and tabs.
+The request sends no chat content or Triune credentials.
+The app checks again every six hours and keeps working if GitHub is unreachable.
+Use **Check for updates** in General settings to check sooner.
+The server reuses the last result for manual checks made within two minutes of a GitHub request.
+
+A newer stable version opens a dialog showing the installed and available versions and any published notes.
+Choose **Later** to dismiss that release in this browser.
+You can reopen it from **Settings → General → Server updates**.
+On a standard installation, follow the release link and use the update procedure for your installation above.
+Opening the dialog never installs software.
+
+On a supported managed deployment, a signed-in administrator can choose **Update & restart** when the installer confirms the release is ready.
 The browser keeps the current workspace mounted while it checks the install status.
 Automatic installation requires an explicit server capability for idle-only installation.
 

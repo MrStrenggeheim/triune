@@ -91,6 +91,13 @@ describe("sandboxProviderOptions", () => {
 });
 
 describe("resolveServerInfo sandbox_providers", () => {
+  it.each([undefined, "true", true])(
+    "requires explicit release notice support (%s)",
+    async (value) => {
+      const result = await probe({ capabilities: { release_notice: value, server_update: true } });
+      expect(result.capabilities).toEqual({ release_notice: value === true, server_update: true });
+    },
+  );
   it.each([undefined, false, "true", true])(
     "parses durable message queues only when explicitly enabled (%s)",
     async (value) => {

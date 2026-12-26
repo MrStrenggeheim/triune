@@ -7798,6 +7798,51 @@
         "title": "ReasoningTextDeltaEvent",
         "type": "object"
       },
+      "ReleaseNotice": {
+        "properties": {
+          "current_version": {
+            "title": "Current Version",
+            "type": "string"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "status": {
+            "enum": [
+              "available",
+              "up_to_date",
+              "offline"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "status",
+          "current_version"
+        ],
+        "title": "ReleaseNotice",
+        "type": "object"
+      },
       "RenameHostRequest": {
         "properties": {
           "name": {
@@ -8967,6 +9012,7 @@
               "type": "boolean"
             },
             "default": {
+              "release_notice": true,
               "server_update": true
             },
             "title": "Capabilities",
@@ -15797,6 +15843,46 @@
           }
         },
         "summary": "Well Known Manifest"
+      }
+    },
+    "/api/release-notice": {
+      "get": {
+        "operationId": "release_notice_api_release_notice_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Refresh",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseNotice"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Release Notice"
       }
     },
     "/api/server-update": {

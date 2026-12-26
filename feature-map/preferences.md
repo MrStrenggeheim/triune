@@ -8,6 +8,10 @@ local; automatic client sync and shared/machine scope controls remain deferred.
 
 ## Sub-features
 
+- `server-release-notice` — Open the web app with a newer stable release available, choose Later, reload, then review the release in General → Server updates.
+  The [browser checks](../tests/browser_ui/chat/test_release_notice.py) cover desktop and phone.
+  [Release notifications and managed updates](../docs/custom-fork.md#review-a-published-server-update) use separate permission checks.
+
 - `default-models`: A configured harness’s settings hold its default model where supported. Explicit choices override project defaults, then the harness-specific global default.
 - `subscription-identities`: The [account star](./harness-accounts.md) chooses a subscription for new chats across browsers per user and harness.
   Clearing it selects the machine login and preserves the harness and model defaults.

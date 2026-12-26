@@ -2,6 +2,25 @@ import { authenticatedFetch } from "./identity";
 import { apiErrorFromResponse } from "./sessionsApi";
 import { z } from "zod";
 
+const version = z.string().regex(/^\d+\.\d+\.\d+$/);
+const releaseNotice = z.object({
+  status: z.enum(["available", "up_to_date", "offline"]),
+  current_version: version,
+  version: version.nullable(),
+  notes: z.string().nullable(),
+});
+
+export async function fetchReleaseNotice(signal: AbortSignal, refresh = false) {
+  const path = refresh ? "/api/release-notice?refresh=true" : "/api/release-notice";
+  const response = await authenticatedFetch(path, {
+    method: "GET",
+    cache: "no-store",
+    signal,
+  });
+  if (!response.ok) throw await apiErrorFromResponse(response);
+  return releaseNotice.parse(await response.json());
+}
+
 const mode = z.enum(["manual", "automatic_idle"]);
 const status = z.object({
   status: z.enum([

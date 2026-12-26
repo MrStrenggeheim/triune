@@ -15,7 +15,8 @@ interface ServerUpdateDialogProps {
   busy: boolean;
   error: string | null;
   onLater: () => void;
-  onInstall: () => void;
+  onInstall?: () => void;
+  guidance?: string;
 }
 
 export function ServerUpdateDialog({
@@ -26,13 +27,16 @@ export function ServerUpdateDialog({
   error,
   onLater,
   onInstall,
+  guidance,
 }: ServerUpdateDialogProps) {
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onLater()}>
       <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-md" showCloseButton={!busy}>
         <DialogHeader>
           <DialogTitle>Server update available</DialogTitle>
-          <DialogDescription>Installing this release restarts the Triune server.</DialogDescription>
+          <DialogDescription>
+            {guidance ?? "Installing this release restarts the Triune server."}
+          </DialogDescription>
         </DialogHeader>
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-ui">
           <dt className="text-muted-foreground">Installed</dt>
@@ -55,9 +59,21 @@ export function ServerUpdateDialog({
           <Button variant="outline" onClick={onLater} disabled={busy}>
             Later
           </Button>
-          <Button onClick={onInstall} loading={busy}>
-            Update &amp; restart
-          </Button>
+          {onInstall ? (
+            <Button onClick={onInstall} loading={busy}>
+              Update &amp; restart
+            </Button>
+          ) : (
+            <Button asChild>
+              <a
+                href={`https://github.com/MrStrenggeheim/triune/releases/tag/triune-v${available}`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                View release
+              </a>
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

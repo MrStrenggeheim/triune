@@ -9,11 +9,17 @@ import {
 } from "react";
 import { onlineManager, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
-import { useViewerId } from "@/hooks/useViewerId";
+import { useIdentityReady, useViewerId } from "@/hooks/useViewerId";
+import { getBasePath } from "@/lib/basePath";
 import { useServerInfo } from "@/lib/CapabilitiesContext";
 import { getOmnigentServerIdentity } from "@/lib/host";
 import { ApiError } from "@/lib/sessionsApi";
-import { fetchServerUpdate, type ServerUpdate, type UpdateRequest } from "@/lib/serverUpdateApi";
+import {
+  fetchReleaseNotice,
+  fetchServerUpdate,
+  type ServerUpdate,
+  type UpdateRequest,
+} from "@/lib/serverUpdateApi";
 import { SettingsGroup } from "@/components/SettingsGroup";
 import { SettingsLabel } from "@/components/SettingsLabel";
 import { Button } from "@/components/ui/button";
@@ -32,11 +38,15 @@ const messages: Record<ServerUpdate["status"], string> = {
 };
 
 interface UpdateControls {
-  data: ServerUpdate;
+  data?: ServerUpdate;
+  status: ServerUpdate["status"];
+  installed?: string | null;
+  available: string | null;
+  refreshing: boolean;
   busy: boolean;
   disconnected: boolean;
   error: string | null;
-  review: () => void;
+  review?: () => void;
   submit: (request: UpdateRequest) => void;
   refresh: () => void;
 }
@@ -50,20 +60,66 @@ function eligibleRelease(data: ServerUpdate | undefined) {
 const subscribeOnline = (notify: () => void) => onlineManager.subscribe(notify);
 const isOnline = () => onlineManager.isOnline();
 
+function wasDismissed(key: string) {
+  try {
+    return localStorage.getItem(key) === "1";
+  } catch {
+    // The provider also remembers Later in memory when storage is blocked.
+    return false;
+  }
+}
+
+function releaseVersion(release: string | null) {
+  return release?.replace(/-[0-9a-f]{12}$/, "");
+}
+
+function accessDenied(error: unknown) {
+  return error instanceof ApiError && [401, 403, 404].includes(error.status);
+}
+
 export function ServerUpdatesProvider({ children }: { children: ReactNode }) {
   const info = useServerInfo();
   const admin = useIsAdmin();
   const viewer = useViewerId();
+  const identityReady = useIdentityReady();
   const server = getOmnigentServerIdentity();
+  const basePath = getBasePath();
+  const local = info !== "loading" && info.single_user;
+  const noticeViewer = local ? "local" : viewer;
+  const noticesEnabled = !!(
+    server &&
+    info !== "loading" &&
+    info.capabilities?.release_notice &&
+    (noticeViewer || (identityReady && !info.login_url && !info.accounts_enabled))
+  );
+  const noticeKey = useMemo(
+    () => ["release-notice", server, basePath, noticeViewer],
+    [server, basePath, noticeViewer],
+  );
+  const notices = useQuery({
+    queryKey: noticeKey,
+    enabled: noticesEnabled,
+    queryFn: ({ signal }) => fetchReleaseNotice(signal),
+    retry: false,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: false,
+    refetchInterval: 6 * 60 * 60 * 1000,
+    refetchIntervalInBackground: true,
+  });
   const online = useSyncExternalStore(subscribeOnline, isOnline, isOnline);
   const enabled = !!(
     admin &&
     viewer &&
     server &&
     info !== "loading" &&
+    !local &&
+    (info.accounts_enabled || info.login_url) &&
     info.capabilities?.server_update
   );
-  const queryKey = useMemo(() => ["server-update", server, viewer], [server, viewer]);
+  const queryKey = useMemo(
+    () => ["server-update", server, viewer, basePath],
+    [server, viewer, basePath],
+  );
   const client = useQueryClient();
   const query = useQuery({
     queryKey,
@@ -71,7 +127,10 @@ export function ServerUpdatesProvider({ children }: { children: ReactNode }) {
     queryFn: ({ signal }) => fetchServerUpdate(undefined, signal),
     retry: false,
     refetchInterval: ({ state }) =>
-      state.data?.status === "checking" || state.data?.status === "installing" ? 2500 : false,
+      !accessDenied(state.error) &&
+      (state.data?.status === "checking" || state.data?.status === "installing")
+        ? 2500
+        : false,
   });
   const mutation = useMutation({
     onMutate: ({ key }) => client.cancelQueries({ queryKey: key, exact: true }),
@@ -89,17 +148,44 @@ export function ServerUpdatesProvider({ children }: { children: ReactNode }) {
   });
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [reviewing, setReviewing] = useState<string | null>(null);
-  const denied = query.error instanceof ApiError && [401, 403, 404].includes(query.error.status);
-  const data = enabled && !denied ? query.data : undefined;
-  const releaseKey = JSON.stringify([server, viewer, data?.release]);
-  const release = eligibleRelease(data);
+  const denied = accessDenied(query.error);
+  const data = enabled && !denied && query.data?.status !== "unsupported" ? query.data : undefined;
+  const notice = noticesEnabled && !notices.isError ? notices.data : undefined;
+  const candidate = eligibleRelease(data);
+  const published =
+    notice?.status === "available" && data?.status !== "installing" ? notice.version : null;
+  // The six-hour check can discover a newer release than the last managed check.
+  const managedVersion = releaseVersion(candidate);
+  const release =
+    published &&
+    managedVersion &&
+    published.localeCompare(managedVersion, "en", { numeric: true }) > 0
+      ? null
+      : candidate;
+  const available = release ?? published;
+  const installed = data?.current_release ?? notice?.current_version;
+  const status =
+    published && !release
+      ? "available"
+      : (data?.status ?? notice?.status ?? (notices.isFetching ? "checking" : "offline"));
+  // A managed rebuild at the installed version is identified by its full build ID.
+  const releaseId =
+    release && managedVersion === releaseVersion(data?.current_release ?? null)
+      ? release
+      : release
+        ? managedVersion
+        : published;
+  const releaseKey = `triune:release-later:${JSON.stringify([server, basePath, noticeViewer, releaseId])}`;
   const currentMutation =
-    mutation.variables?.key[1] === server && mutation.variables?.key[2] === viewer;
+    mutation.variables?.key[1] === server &&
+    mutation.variables?.key[2] === viewer &&
+    mutation.variables?.key[3] === basePath;
   const busy = currentMutation && mutation.isPending;
-  const disconnected = !online || query.isError || query.isPaused;
+  const disconnected = !online || (!!data && (query.isError || query.isPaused));
   const error = currentMutation && mutation.error ? mutation.error.message : null;
   const { mutate, reset } = mutation;
   const { refetch } = query;
+  const { refetch: refetchNotice, isFetching: refreshing } = notices;
   const submit = useCallback(
     (request: UpdateRequest) => {
       if (data && !busy && !disconnected) mutate({ request, key: queryKey });
@@ -108,48 +194,105 @@ export function ServerUpdatesProvider({ children }: { children: ReactNode }) {
   );
   const value = useMemo<UpdateControls | null>(
     () =>
-      data && data.status !== "unsupported"
+      data || noticesEnabled
         ? {
             data,
+            installed,
+            available,
+            status,
+            refreshing: refreshing || (!noticesEnabled && data?.status === "checking"),
             busy,
             disconnected,
             error,
             submit,
             refresh: () => {
-              void refetch();
+              if (noticesEnabled && disconnected) void refetchNotice();
+              else if (noticesEnabled) {
+                void client.prefetchQuery({
+                  queryKey: noticeKey,
+                  queryFn: ({ signal }) => fetchReleaseNotice(signal, true),
+                  staleTime: 0,
+                  retry: false,
+                });
+              }
+              if (data && disconnected) void refetch();
+              else if (data && data.status !== "checking" && data.status !== "installing")
+                submit({ action: "check" });
             },
-            review: () => {
-              reset();
-              setReviewing(releaseKey);
-              setDismissed(null);
-            },
+            review: releaseId
+              ? () => {
+                  reset();
+                  setReviewing(releaseKey);
+                }
+              : undefined,
           }
         : null,
-    [data, busy, disconnected, error, submit, refetch, reset, releaseKey],
+    [
+      data,
+      installed,
+      available,
+      status,
+      refreshing,
+      noticesEnabled,
+      refetchNotice,
+      client,
+      noticeKey,
+      busy,
+      disconnected,
+      error,
+      submit,
+      refetch,
+      reset,
+      releaseId,
+      releaseKey,
+    ],
   );
+  const showDialog =
+    !!releaseId &&
+    !disconnected &&
+    (reviewing === releaseKey ||
+      (dismissed !== releaseKey &&
+        !wasDismissed(releaseKey) &&
+        (!release || data?.status === "available")));
+  function later() {
+    setDismissed(releaseKey);
+    setReviewing(null);
+    try {
+      localStorage.setItem(releaseKey, "1");
+    } catch {
+      // Keep the in-memory dismissal even if the browser blocks storage.
+    }
+  }
   return (
     <UpdateContext.Provider value={value}>
       {children}
-      {data &&
-        release &&
-        (data.status === "available" || reviewing === releaseKey) &&
-        !disconnected &&
-        dismissed !== releaseKey && (
-          <ServerUpdateDialog
-            installed={data.current_release}
-            available={release}
-            notes={data.release_notes ?? null}
-            busy={busy}
-            error={error ?? (data.status === "failed" ? data.detail || messages.failed : null)}
-            onLater={() => {
-              setDismissed(releaseKey);
-              setReviewing(null);
-            }}
-            onInstall={() => {
-              submit({ action: "install", release });
-            }}
-          />
-        )}
+      {showDialog && data && release ? (
+        <ServerUpdateDialog
+          installed={data.current_release}
+          available={release}
+          notes={data.release_notes ?? null}
+          busy={busy}
+          error={error ?? (data.status === "failed" ? data.detail || messages.failed : null)}
+          onLater={later}
+          onInstall={() => {
+            submit({ action: "install", release });
+          }}
+        />
+      ) : showDialog && published && notice ? (
+        <ServerUpdateDialog
+          installed={notice.current_version}
+          available={published}
+          notes={notice.notes}
+          busy={false}
+          error={null}
+          onLater={later}
+          guidance={
+            data
+              ? "Installation is not ready. Check for updates in Settings → General when work finishes."
+              : "Update Triune manually using your original installation method, or ask your server administrator."
+          }
+        />
+      ) : null}
     </UpdateContext.Provider>
   );
 }
@@ -157,37 +300,33 @@ export function ServerUpdatesProvider({ children }: { children: ReactNode }) {
 export function ServerUpdateSettings() {
   const controls = useContext(UpdateContext);
   if (!controls) return null;
-  const { data, busy, disconnected, error, submit } = controls;
-  const installing = data.status === "installing";
+  const { data, busy, disconnected, error, submit, installed, available, status } = controls;
+  const installing = data?.status === "installing";
   return (
     <SettingsGroup title="Server updates" contentClassName="flex flex-col gap-4">
       <div aria-live="polite" className="text-ui">
-        <p>{disconnected ? "Disconnected from the server." : messages[data.status]}</p>
-        {!disconnected && data.detail && (
+        <p>{disconnected ? "Disconnected from the server." : messages[status]}</p>
+        {!disconnected && data?.detail && (
           <p className="break-words text-muted-foreground">{data.detail}</p>
         )}
-        {data.current_release && (
-          <p className="break-all text-muted-foreground">Installed: {data.current_release}</p>
-        )}
-        {eligibleRelease(data) && (
-          <p className="break-all text-muted-foreground">Available: {data.release}</p>
-        )}
+        {installed && <p className="break-all text-muted-foreground">Installed: {installed}</p>}
+        {available && <p className="break-all text-muted-foreground">Available: {available}</p>}
       </div>
       <div className="flex flex-wrap gap-2">
-        {eligibleRelease(data) && (
+        {controls.review && (
           <Button disabled={busy || disconnected} onClick={controls.review}>
-            {data.status === "failed" ? "Review and retry" : "Review update"}
+            {status === "failed" ? "Review and retry" : "Review update"}
           </Button>
         )}
         <Button
           variant="outline"
-          disabled={busy || (!disconnected && (installing || data.status === "checking"))}
-          onClick={() => (disconnected ? controls.refresh() : submit({ action: "check" }))}
+          disabled={busy || (!disconnected && (controls.refreshing || installing))}
+          onClick={controls.refresh}
         >
           {disconnected ? "Reconnect" : "Check for updates"}
         </Button>
       </div>
-      {data.automatic_idle_supported === true && (
+      {data?.automatic_idle_supported === true && (
         <div className="flex items-center justify-between gap-4 border-t border-border pt-4">
           <SettingsLabel
             label="Install automatically when idle"

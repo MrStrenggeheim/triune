@@ -7,6 +7,10 @@ import type * as Identity from "@/lib/identity";
 
 const mocks = vi.hoisted(() => ({
   admin: true,
+  viewer: "admin" as string | null,
+  local: false,
+  signed: true,
+  notices: false,
   capability: true,
   fetch: vi.fn<typeof fetch>(),
 }));
@@ -15,9 +19,16 @@ vi.mock("@/lib/identity", async (original) => ({
   authenticatedFetch: mocks.fetch,
 }));
 vi.mock("@/hooks/useIsAdmin", () => ({ useIsAdmin: () => mocks.admin }));
-vi.mock("@/hooks/useViewerId", () => ({ useViewerId: () => "admin" }));
+vi.mock("@/hooks/useViewerId", () => ({
+  useViewerId: () => mocks.viewer,
+  useIdentityReady: () => true,
+}));
 vi.mock("@/lib/CapabilitiesContext", () => ({
-  useServerInfo: () => ({ capabilities: { server_update: mocks.capability } }),
+  useServerInfo: () => ({
+    single_user: mocks.local,
+    login_url: mocks.signed ? "/login" : null,
+    capabilities: { server_update: mocks.capability, release_notice: mocks.notices },
+  }),
 }));
 const available: ServerUpdate = {
   status: "available",
@@ -41,6 +52,10 @@ function mount() {
   );
 }
 beforeEach(() => {
+  mocks.viewer = "admin";
+  mocks.local = false;
+  mocks.signed = true;
+  mocks.notices = false;
   mocks.admin = true;
   mocks.capability = true;
   mocks.fetch.mockReset().mockImplementation(async () => Response.json(available));
@@ -49,7 +64,153 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   client.clear();
+  vi.useRealTimers();
+  localStorage.clear();
+  delete window.__OMNIGENT_BASE_PATH__;
   onlineManager.setOnline(true);
+});
+
+const notice = {
+  status: "available",
+  current_version: "1.2.3",
+  version: "1.2.4",
+  notes: "Improved search.",
+};
+
+it.each([
+  { local: true, viewer: null, admin: false, signed: false },
+  { local: false, viewer: null, admin: false, signed: false },
+  { local: false, viewer: "member", admin: false, signed: true },
+  { local: false, viewer: "proxy-admin", admin: true, signed: false },
+])("offers read-only releases to $viewer without managed calls", async (identity) => {
+  Object.assign(mocks, identity, { notices: true });
+  mocks.fetch.mockImplementation(async () => Response.json(notice));
+  mount();
+  expect(await screen.findByRole("link", { name: "View release" })).toHaveAttribute(
+    "href",
+    "https://github.com/MrStrenggeheim/triune/releases/tag/triune-v1.2.4",
+  );
+  expect(screen.getByRole("dialog")).toHaveTextContent(/manually/);
+  expect(screen.queryByRole("button", { name: "Update & restart" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Later" }));
+  cleanup();
+  client.clear();
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Review update" }));
+  expect(screen.getByRole("dialog")).toHaveTextContent(notice.notes);
+  expect(mocks.fetch).toHaveBeenCalledTimes(2);
+  for (const [path, init] of mocks.fetch.mock.calls) {
+    expect(path).toBe("/api/release-notice");
+    expect(init?.method).toBe("GET");
+  }
+});
+
+it("scopes Later to the viewer, server and version and refreshes after six hours", async () => {
+  vi.useFakeTimers();
+  mocks.admin = false;
+  mocks.notices = true;
+  mocks.fetch.mockImplementation(async () => Response.json(notice));
+  async function visit(viewer: string, path: string, prompt: boolean) {
+    cleanup();
+    client.clear();
+    mocks.viewer = viewer;
+    window.__OMNIGENT_BASE_PATH__ = path;
+    mount();
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    expect(Boolean(screen.queryByRole("dialog"))).toBe(prompt);
+    if (prompt) fireEvent.click(screen.getByRole("button", { name: "Later" }));
+  }
+  await visit("one", "", true);
+  await visit("one", "", false);
+  await visit("two", "", true);
+  await visit("two", "/other", true);
+  mocks.fetch.mockResolvedValueOnce(Response.json({ ...notice, version: "1.2.5" }));
+  await act(() => vi.advanceTimersByTimeAsync(6 * 60 * 60 * 1000));
+  expect(screen.getByRole("dialog")).toHaveTextContent("1.2.5");
+  expect(mocks.fetch).toHaveBeenCalledTimes(5);
+  expect(mocks.fetch.mock.calls.at(-1)?.[0]).toBe("/api/release-notice");
+});
+
+it("recovers from invalid release data with a manual read-only refresh", async () => {
+  mocks.admin = false;
+  mocks.notices = true;
+  mocks.fetch
+    .mockResolvedValueOnce(Response.json({ ...notice, version: "1.2.4/other" }))
+    .mockResolvedValueOnce(Response.json({ ...notice, status: "up_to_date", version: null }))
+    .mockResolvedValueOnce(Response.json(notice));
+  mount();
+  await screen.findByText(/Could not reach/);
+  fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
+  await screen.findByText(/server is up to date/);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(mocks.fetch).toHaveBeenLastCalledWith(
+    "/api/release-notice?refresh=true",
+    expect.objectContaining({ method: "GET" }),
+  );
+  await act(() => client.invalidateQueries({ queryKey: ["release-notice"] }));
+  await screen.findByRole("dialog");
+  expect(mocks.fetch.mock.calls.map(([url]) => url)).toEqual([
+    "/api/release-notice",
+    "/api/release-notice?refresh=true",
+    "/api/release-notice",
+  ]);
+});
+
+it("keeps a busy server's notice dismissed when its verified build becomes installable", async () => {
+  mocks.notices = true;
+  const build = {
+    ...available,
+    release: "1.2.4-123456abcdef",
+    current_release: "1.2.3-123456abcdef",
+  };
+  mocks.fetch.mockImplementation(async (path) =>
+    Response.json(path === "/api/release-notice" ? notice : { ...build, can_install: false }),
+  );
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Later" }));
+  mocks.fetch.mockImplementation(async (path) =>
+    Response.json(path === "/api/release-notice?refresh=true" ? notice : build),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
+  await screen.findByText("Available: " + build.release);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Review update" }));
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "Update & restart" })).toBeEnabled();
+});
+
+it("offers the newer notice when the last managed check is stale", async () => {
+  mocks.notices = true;
+  mocks.fetch.mockImplementation(async (path) =>
+    Response.json(
+      path === "/api/release-notice"
+        ? { ...notice, version: "1.2.10" }
+        : { ...available, release: "1.2.9-123456abcdef" },
+    ),
+  );
+  mount();
+  await screen.findByRole("link", { name: "View release" });
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  expect(screen.getByRole("dialog")).toHaveTextContent("1.2.10");
+  expect(screen.queryByRole("button", { name: "Update & restart" })).toBeNull();
+});
+
+it("preserves same-version managed builds even when the public version is current", async () => {
+  mocks.notices = true;
+  const build = {
+    ...available,
+    release: "1.2.3-abcdefabcdef",
+    current_release: "1.2.3-123456abcdef",
+  };
+  mocks.fetch.mockImplementation(async (path) =>
+    Response.json(
+      path === "/api/release-notice" ? { ...notice, status: "up_to_date", version: null } : build,
+    ),
+  );
+  mount();
+  expect(await screen.findByRole("dialog")).toHaveTextContent(build.release);
+  expect(screen.getByRole("button", { name: "Update & restart" })).toBeEnabled();
+  expect(mocks.fetch).toHaveBeenCalledTimes(2);
 });
 
 // TRIUNE-FULL-AUDIT-3a02cd6dfa7962
