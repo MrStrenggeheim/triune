@@ -1516,6 +1516,106 @@
         "title": "ChildSessionSummary",
         "type": "object"
       },
+      "Choices": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "$ref": "#/components/schemas/LastUsed"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account"
+          },
+          "approval": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "$ref": "#/components/schemas/LastUsed"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "$ref": "#/components/schemas/LastUsed"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effort"
+          },
+          "harness": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "$ref": "#/components/schemas/LastUsed"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Harness"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "$ref": "#/components/schemas/LastUsed"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "speed": {
+            "anyOf": [
+              {
+                "enum": [
+                  "default",
+                  "priority"
+                ],
+                "type": "string"
+              },
+              {
+                "$ref": "#/components/schemas/LastUsed"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speed"
+          }
+        },
+        "title": "Choices",
+        "type": "object"
+      },
       "ClearCodexGoalResponse": {
         "description": "Response body for `DELETE /v1/sessions/{id}/codex_goal`.",
         "properties": {
@@ -4941,6 +5041,21 @@
         "title": "InstallRequest",
         "type": "object"
       },
+      "LastUsed": {
+        "additionalProperties": false,
+        "properties": {
+          "last_used": {
+            "const": true,
+            "title": "Last Used",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "last_used"
+        ],
+        "title": "LastUsed",
+        "type": "object"
+      },
       "LaunchRunnerRequest": {
         "description": "Request body for `POST /v1/hosts/{host_id}/runners`.",
         "properties": {
@@ -6273,6 +6388,40 @@
           "parent_id"
         ],
         "title": "MoveSubchatRequest",
+        "type": "object"
+      },
+      "NativeAgentSwitch": {
+        "additionalProperties": false,
+        "description": "The target profile must be explicit, including the machine login.",
+        "properties": {
+          "agent_id": {
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "confirm_broader_permissions": {
+            "default": false,
+            "title": "Confirm Broader Permissions",
+            "type": "boolean"
+          },
+          "harness_account_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Harness Account Id"
+          }
+        },
+        "required": [
+          "harness_account_id",
+          "agent_id"
+        ],
+        "title": "NativeAgentSwitch",
         "type": "object"
       },
       "NativeChildResult": {
@@ -8673,6 +8822,37 @@
         "title": "SandboxStatus",
         "type": "object"
       },
+      "SaveDefaults": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "confirm_broader_permissions": {
+            "default": false,
+            "title": "Confirm Broader Permissions",
+            "type": "boolean"
+          },
+          "defaults": {
+            "$ref": "#/components/schemas/Choices"
+          }
+        },
+        "required": [
+          "defaults"
+        ],
+        "title": "SaveDefaults",
+        "type": "object"
+      },
       "SendCommentsRequest": {
         "description": "Request body for `POST .../comments/deliver`.",
         "properties": {
@@ -10098,6 +10278,12 @@
             "description": "Completed fork compaction receipt for `up_to_item_id`, issued by a supported harness adapter.",
             "title": "Compaction Request Id"
           },
+          "confirm_broader_permissions": {
+            "default": false,
+            "description": "The caller accepts that the closest approval mode of the other native harness is broader. Without it such a fork is refused with `permission_confirmation_required`.",
+            "title": "Confirm Broader Permissions",
+            "type": "boolean"
+          },
           "durable_subchat": {
             "default": false,
             "title": "Durable Subchat",
@@ -10196,7 +10382,7 @@
                 "type": "null"
               }
             ],
-            "description": "Per-session native-terminal pass-through args to apply to the fork, e.g. `[\"--permission-mode\", \"auto\"]` (the fork dialog's permission-/approval-mode selector). **Omitting** the field keeps today's behavior \u2014 the source's args are carried on a same-agent fork and dropped on an agent switch. A list (including `[]`, which clears them) replaces them wholesale. Bounds (count / length) are validated server-side.",
+            "description": "Per-session native-terminal pass-through args to apply to the fork, e.g. `[\"--permission-mode\", \"auto\"]` (the fork dialog's permission-/approval-mode selector). **Omitting** the field keeps today's behavior \u2014 the source's args are carried on a same-agent fork and dropped on an agent switch. A native Claude or Codex chat that forks into the other one continues with the closest approval mode instead. A list (including `[]`, which clears them) replaces them wholesale. Bounds (count / length) are validated server-side.",
             "title": "Terminal Launch Args"
           },
           "title": {
@@ -16337,6 +16523,64 @@
         "tags": [
           "sessions"
         ]
+      }
+    },
+    "/v1/execution-defaults": {
+      "get": {
+        "operationId": "read_defaults_v1_execution_defaults_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Read Defaults V1 Execution Defaults Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Defaults"
+      },
+      "put": {
+        "operationId": "save_defaults_v1_execution_defaults_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveDefaults"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Save Defaults V1 Execution Defaults Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Defaults"
       }
     },
     "/v1/extensions": {
@@ -26385,6 +26629,63 @@
           }
         },
         "summary": "Stream Session",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/v1/sessions/{session_id}/switch-agent": {
+      "post": {
+        "description": "Switch an idle personal native chat without dispatching a turn.\n\nA chat blocked by an interrupted switch is first returned to its original harness.\nThe chat keeps its approval level. Where the target only offers a broader one, the\nrequest must confirm it.",
+        "operationId": "switch_session_agent_v1_sessions__session_id__switch_agent_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeAgentSwitch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Switch Session Agent V1 Sessions  Session Id  Switch Agent Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Switch Session Agent",
         "tags": [
           "sessions"
         ]

@@ -23,10 +23,11 @@ import uuid
 from collections.abc import Iterator
 from contextlib import suppress
 from datetime import datetime, timedelta
+from typing import Any
 
 import httpx
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Locator, Page, expect
 
 
 def _builtin_agent_id(base_url: str, name: str) -> str:
@@ -78,13 +79,12 @@ def _create_task(
     ``model_override`` / ``reasoning_effort`` / ``permission_mode`` are optional
     so a test can seed a task carrying the overrides the create/edit dialog
     persists — used by the edit-prefill tests, where the dialog must read them
-    back onto the ``task-model-trigger`` / ``task-effort-trigger`` /
-    ``task-permission-trigger`` controls. Left ``None`` they are omitted from the
+    into the popup of the edit form. Left ``None`` they are omitted from the
     body (the row persists null, the agent's own defaults).
 
     :returns: The created task id.
     """
-    body = {
+    body: dict[str, Any] = {
         "name": name,
         "prompt": "Do the thing.",
         "rrule": rrule,
@@ -100,6 +100,7 @@ def _create_task(
     if reasoning_effort is not None:
         body["reasoning_effort"] = reasoning_effort
     if permission_mode is not None:
+        body["confirm_broader_permissions"] = True
         body["permission_mode"] = permission_mode
     resp = httpx.post(
         f"{base_url}/v1/scheduled-tasks",
@@ -322,12 +323,10 @@ def test_scheduled_task_create_edit_modal_and_time_picker(
     expect(page.get_by_test_id("create-scheduled-task-dialog")).to_be_visible(timeout=30_000)
     page.get_by_test_id("task-name-input").fill(typed_name)
     page.get_by_test_id("task-prompt-input").fill("Summarize the day.")
-    agent_trigger = page.get_by_test_id("task-agent-picker").get_by_test_id(
-        "new-chat-landing-agent-select"
-    )
-    expect(agent_trigger).to_contain_text("Claude Code", timeout=30_000)
-    agent_trigger.click()
-    page.get_by_role("menuitem").filter(has_text="Claude Code").click()
+    trigger = _open_popup(page)
+    expect(trigger).to_contain_text("Claude Code", timeout=30_000)
+    _account_row(page, _builtin_agent_id(live_server, "claude-native-ui")).click()
+    _close_popup(page)
     expect(page.get_by_test_id("schedule-preset-trigger")).to_contain_text("Daily")
 
     time_input = page.get_by_test_id("schedule-time")
@@ -447,144 +446,82 @@ def test_scheduled_task_row_run_controls(
     assert _has_failed_run(), "Run now did not record a failed run within the timeout"
 
 
-# ── Model + reasoning-effort selectors (PR #3331) ──────────────────────────
+# ── Account, model, reasoning and permissions ──────────────────────────────
 #
-# The create/edit dialog renders a Model|Effort row (ModelEffortFields) that is
-# CAPABILITY-GATED on the selected agent: shown for a native coding agent that
-# carries the model/effort surface (Claude Code — the `permissionMode`
-# capability), hidden for agents without it (Codex, plain-SDK agents). Both
-# controls default to a "Default" sentinel; on CREATE a Default control is
-# omitted from the body (agent defaults apply), and a concrete pick sends
-# `model_override` / `reasoning_effort`. On EDIT the controls prefill from the
-# loaded task. These tests are LLM-free like the sibling ones: they exercise
-# only the create/edit dialog, REST, and the rendered row — no agent turn fires.
+# The form uses the same popup as the composer. A field left on "Inherit" is
+# omitted, so the agent's own defaults apply. These tests are LLM-free: they
+# exercise the form, REST and the rendered row, and no agent turn fires.
+
+
+def _open_popup(page: Page) -> Locator:
+    """Open the form's popup and return its trigger."""
+    trigger = page.get_by_test_id("execution-defaults-trigger")
+    trigger.click()
+    expect(page.get_by_test_id("execution-defaults-models")).to_be_visible(timeout=30_000)
+    return trigger
+
+
+def _close_popup(page: Page) -> None:
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("menu")).to_have_count(0)
+
+
+def _account_row(page: Page, agent_id: str) -> Locator:
+    return page.locator(f'[role="menuitemcheckbox"][data-agent-id="{agent_id}"]').first
 
 
 def _open_create_dialog(page: Page) -> None:
     """Open the New-automation dialog and confirm Claude Code is the pick.
 
-    The picker auto-selects the first agent (Claude Code, sortRank 10) on open,
-    so the model/effort row's capability gate is satisfied without any explicit
-    selection — this just asserts that default holds before a test reads the
-    row. Mirrors the setup in ``test_scheduled_task_create_edit_modal_and_time_picker``.
-
     :param page: Playwright page already navigated to ``/tasks``.
     """
     page.get_by_test_id("new-task-button").click()
     expect(page.get_by_test_id("create-scheduled-task-dialog")).to_be_visible(timeout=30_000)
-    agent_trigger = page.get_by_test_id("task-agent-picker").get_by_test_id(
-        "new-chat-landing-agent-select"
+    expect(page.get_by_test_id("execution-defaults-trigger")).to_contain_text(
+        "Claude Code", timeout=30_000
     )
-    expect(agent_trigger).to_contain_text("Claude Code", timeout=30_000)
 
 
-def _pick_select_option(page: Page, trigger_test_id: str, option_label: str) -> None:
-    """Open a Radix ``Select`` by its trigger test-id and click an option.
-
-    The model/effort Selects portal their listbox OUTSIDE the dialog, but the
-    dialog's dismiss guard (``handleSelectOpenChange``) keeps it open across the
-    open/pick, so this never closes the modal. Radix items expose
-    ``role="option"``; ``exact`` avoids "Sonnet 4.6" matching "Sonnet 5".
-
-    :param page: Playwright page with the create/edit dialog open.
-    :param trigger_test_id: ``"task-model-trigger"`` or ``"task-effort-trigger"``.
-    :param option_label: The exact rendered option label, e.g. ``"Opus"``.
-    """
-    page.get_by_test_id(trigger_test_id).click()
-    page.get_by_role("option", name=option_label, exact=True).click()
+def _created_task(live_server: str, name: str) -> dict[str, Any]:
+    tasks = httpx.get(f"{live_server}/v1/scheduled-tasks", timeout=10.0).json()["scheduled_tasks"]
+    return next(task for task in tasks if task["name"] == name)
 
 
-def test_scheduled_task_model_effort_controls_visible_for_capable_agent(
-    page: Page,
-    live_server: str,
-) -> None:
-    """The Model/Effort row shows for Claude Code, both reading 'Default'.
-
-    Claude Code carries the ``permissionMode`` capability the dialog gates the
-    model/effort surface on, so opening the create dialog (which defaults to
-    Claude Code) renders ``task-model-effort-row`` with both the model and
-    effort triggers defaulting to the "Default" sentinel — nothing overridden.
-    """
+def test_scheduled_task_starts_by_inheriting_everything(page: Page, live_server: str) -> None:
+    """A new automation follows its agent until a field is changed."""
     page.goto(f"{live_server}/tasks")
     _open_create_dialog(page)
-
-    expect(page.get_by_test_id("task-model-effort-row")).to_be_visible(timeout=30_000)
-    model_trigger = page.get_by_test_id("task-model-trigger")
-    effort_trigger = page.get_by_test_id("task-effort-trigger")
-    permission_trigger = page.get_by_test_id("task-permission-trigger")
-    expect(model_trigger).to_be_visible()
-    expect(effort_trigger).to_be_visible()
-    expect(permission_trigger).to_be_visible()
-    expect(model_trigger).to_have_text("Default")
-    expect(effort_trigger).to_have_text("Default")
-    expect(permission_trigger).to_have_text("Default")
-
-
-def test_scheduled_task_model_effort_controls_hidden_for_incapable_agent(
-    page: Page,
-    live_server: str,
-) -> None:
-    """The Model/Effort row is hidden for a non-capable agent, with the hint.
-
-    The e2e server seeds the built-in ``codex-native-ui`` ("Codex") agent, which
-    carries ``approvalMode`` — NOT the ``permissionMode`` capability the
-    model/effort surface is gated on. Rather than drive the create-dialog agent
-    picker into Codex (it can fold into a hover-only "More" submenu when the host
-    reports it unconfigured, which is fragile to click), we SEED a task against
-    the Codex agent and open its EDIT dialog: the row gates on the selected
-    agent, which edit mode seeds from the loaded task, so the row must be absent
-    and the "uses defaults" helper hint shown instead. (Chosen because the e2e
-    server does register Codex; the seeded-edit path is the deterministic way to
-    exercise the hidden branch.)
-    """
-    codex_agent_id = _builtin_agent_id(live_server, "codex-native-ui")
-    _create_task(live_server, codex_agent_id, "Codex daily", "FREQ=DAILY;BYHOUR=9;BYMINUTE=0")
-
-    page.goto(f"{live_server}/tasks")
-    row = _row_by_name(page, "Codex daily")
-    expect(row).to_be_visible(timeout=30_000)
-    row.hover()
-    row.get_by_test_id("task-row-menu").click()
-    page.get_by_test_id("task-edit").click()
-
-    dialog = page.get_by_test_id("create-scheduled-task-dialog")
-    expect(dialog).to_be_visible(timeout=30_000)
-    # Capability gate off → the row is never rendered (nor the permission
-    # control), and the "uses defaults" helper hint stands in for it.
-    expect(page.get_by_test_id("task-model-effort-row")).to_be_hidden()
-    expect(page.get_by_test_id("task-permission-control")).to_be_hidden()
-    expect(dialog.get_by_text("Uses this agent")).to_be_visible()
+    _open_popup(page)
+    for field in ("model", "effort"):
+        source = page.get_by_test_id(f"execution-defaults-{field}-source")
+        expect(source).to_have_attribute("aria-checked", "true")
+        expect(source).to_contain_text("Inherit")
+    expect(page.get_by_test_id("execution-defaults-permission-chip")).to_have_accessible_name(
+        "Permissions: Inherit"
+    )
 
 
 def test_scheduled_task_create_persists_model_and_effort(
     page: Page,
     live_server: str,
 ) -> None:
-    """Picking a concrete Model + Effort on create persists both via the API.
-
-    Opens the create dialog on Claude Code, picks Opus + High through the
-    ``task-model-trigger`` / ``task-effort-trigger`` selects, submits, then reads
-    the created row back from ``GET /v1/scheduled-tasks`` and asserts its
-    ``model_override`` / ``reasoning_effort`` are the persisted picks (asserting
-    the server-side values is more robust than re-reading the row text). Opus =
-    the ``"opus"`` model alias, High = the ``"high"`` effort — the shared option
-    vocabulary the dialog renders; a pick sends those verbatim.
-    """
+    """Picking a model and reasoning level saves exactly these two fields."""
     page.goto(f"{live_server}/tasks")
     _open_create_dialog(page)
 
     page.get_by_test_id("task-name-input").fill("Model effort create")
     page.get_by_test_id("task-prompt-input").fill("Summarize the day.")
-    _pick_select_option(page, "task-model-trigger", "Opus")
-    _pick_select_option(page, "task-effort-trigger", "High")
-    expect(page.get_by_test_id("task-model-trigger")).to_have_text("Opus")
-    expect(page.get_by_test_id("task-effort-trigger")).to_have_text("High")
+    trigger = _open_popup(page)
+    page.locator('[data-model-id="opus"]').click()
+    page.locator('[data-effort-level="high"]').click()
+    _close_popup(page)
+    expect(trigger).to_contain_text("Opus")
+    expect(trigger).to_contain_text("High")
     page.get_by_test_id("create-scheduled-task-submit").click()
 
-    # The row renders once the create resolves; assert the persisted API values.
     expect(_row_by_name(page, "Model effort create")).to_be_visible(timeout=30_000)
-    tasks = httpx.get(f"{live_server}/v1/scheduled-tasks", timeout=10.0).json()["scheduled_tasks"]
-    created = next(t for t in tasks if t["name"] == "Model effort create")
+    created = _created_task(live_server, "Model effort create")
+    assert created["execution_overrides"] == {"model": "opus", "effort": "high"}, created
     assert created["model_override"] == "opus", created
     assert created["reasoning_effort"] == "high", created
 
@@ -596,23 +533,18 @@ def test_scheduled_task_create_default_omits_model_and_effort(
     page: Page,
     live_server: str,
 ) -> None:
-    """Leaving both controls on 'Default' persists null model/effort.
-
-    A create that never touches the model/effort controls must omit both fields
-    so the row inherits the agent's configured model + effort. Confirms the
-    "Default" sentinel maps to a null override (not the literal sentinel string).
-    """
+    """A create that never opens the popup saves no override."""
     page.goto(f"{live_server}/tasks")
     _open_create_dialog(page)
 
     page.get_by_test_id("task-name-input").fill("Default model effort")
     page.get_by_test_id("task-prompt-input").fill("Summarize the day.")
-    # Controls left on their default "Default" sentinel — no pick.
     page.get_by_test_id("create-scheduled-task-submit").click()
 
     expect(_row_by_name(page, "Default model effort")).to_be_visible(timeout=30_000)
     tasks = httpx.get(f"{live_server}/v1/scheduled-tasks", timeout=10.0).json()["scheduled_tasks"]
     created = next(t for t in tasks if t["name"] == "Default model effort")
+    assert created["execution_overrides"] == {}, created
     assert created["model_override"] is None, created
     assert created["reasoning_effort"] is None, created
 
@@ -621,14 +553,7 @@ def test_scheduled_task_edit_prefills_model_and_effort(
     page: Page,
     live_server: str,
 ) -> None:
-    """The edit dialog prefills the Model/Effort controls from the loaded task.
-
-    Seeds a Claude Code task carrying ``model_override="opus"`` +
-    ``reasoning_effort="high"``, opens its Edit dialog, and asserts the
-    ``task-model-trigger`` / ``task-effort-trigger`` render the stored picks
-    ("Opus" / "High"), not the "Default" sentinel — the round-trip the create
-    test's persistence feeds into.
-    """
+    """The edit form shows the model and reasoning level of the loaded task."""
     claude_agent_id = _builtin_agent_id(live_server, "claude-native-ui")
     _create_task(
         live_server,
@@ -648,9 +573,11 @@ def test_scheduled_task_edit_prefills_model_and_effort(
 
     dialog = page.get_by_test_id("create-scheduled-task-dialog")
     expect(dialog).to_be_visible(timeout=30_000)
-    expect(page.get_by_test_id("task-model-effort-row")).to_be_visible()
-    expect(page.get_by_test_id("task-model-trigger")).to_have_text("Opus")
-    expect(page.get_by_test_id("task-effort-trigger")).to_have_text("High")
+    trigger = _open_popup(page)
+    expect(trigger).to_contain_text("Opus")
+    expect(trigger).to_contain_text("High")
+    expect(page.locator('[data-model-id="opus"]')).to_have_attribute("aria-checked", "true")
+    expect(page.locator('[data-effort-level="high"]')).to_have_attribute("aria-checked", "true")
 
 
 def test_scheduled_task_edit_switches_the_harness(
@@ -684,16 +611,14 @@ def test_scheduled_task_edit_switches_the_harness(
 
     dialog = page.get_by_test_id("create-scheduled-task-dialog")
     expect(dialog).to_be_visible(timeout=30_000)
-    agent_trigger = page.get_by_test_id("task-agent-picker").get_by_test_id(
-        "new-chat-landing-agent-select"
-    )
     # Seeded from the task's own agent, not the first listed one.
-    expect(agent_trigger).to_contain_text("Codex", timeout=30_000)
-    agent_trigger.click()
-    expect(agent_trigger).to_have_attribute("aria-expanded", "true")
-    expect(page.get_by_role("menuitem", name="Codex", exact=True)).to_be_focused()
-    page.get_by_role("menuitem").filter(has_text="Claude Code").click()
-    expect(agent_trigger).to_contain_text("Claude Code")
+    expect(page.get_by_test_id("execution-defaults-trigger")).to_contain_text(
+        "Codex", timeout=30_000
+    )
+    trigger = _open_popup(page)
+    _account_row(page, claude_agent_id).click()
+    _close_popup(page)
+    expect(trigger).to_contain_text("Claude Code")
     page.get_by_test_id("create-scheduled-task-submit").click()
 
     expect(dialog).to_be_hidden(timeout=30_000)
@@ -702,38 +627,28 @@ def test_scheduled_task_edit_switches_the_harness(
     assert task["id"] == task_id, task
 
 
-# ── Permission-mode selector ───────────────────────────────────────────────
-#
-# The dialog renders a Permission-mode select alongside Model/Effort, gated on
-# the same ``permissionMode`` capability (Claude Code). Because an automation
-# fires a fresh session each run, the whole launch vocabulary is offered —
-# including the launch-only ``dontAsk`` / ``bypassPermissions``. Left on
-# "Default" the field is omitted (agent default); a concrete pick persists
-# ``permission_mode``, which the fire path turns into the runner's
-# ``--permission-mode`` launch arg. Like the sibling tests these are LLM-free:
-# they exercise only the dialog, REST, and the rendered row.
+# An automation starts a fresh session each run, so the popup offers every mode a
+# session can start with, including the launch-only "Don't ask" and "Bypass permissions".
 
 
 def test_scheduled_task_create_persists_permission_mode(
     page: Page,
     live_server: str,
 ) -> None:
-    """Picking a Permission mode on create persists it via the API.
-
-    Opens the create dialog on Claude Code, picks "Accept edits" through the
-    ``task-permission-trigger`` select, submits, then reads the created row back
-    from ``GET /v1/scheduled-tasks`` and asserts its ``permission_mode`` is the
-    persisted pick (``"acceptEdits"`` — the wire value behind the "Accept edits"
-    label).
-    """
+    """A broader permission mode is saved only after its owner confirmed it."""
     page.goto(f"{live_server}/tasks")
     _open_create_dialog(page)
 
     page.get_by_test_id("task-name-input").fill("Permission create")
     page.get_by_test_id("task-prompt-input").fill("Summarize the day.")
-    _pick_select_option(page, "task-permission-trigger", "Accept edits")
-    expect(page.get_by_test_id("task-permission-trigger")).to_have_text("Accept edits")
+    _open_popup(page)
+    chip = page.get_by_test_id("execution-defaults-permission-chip")
+    chip.click()
+    page.get_by_role("menuitemradio", name="Accept edits", exact=True).click()
+    expect(chip).to_have_accessible_name("Permissions: Accept edits")
+    _close_popup(page)
     page.get_by_test_id("create-scheduled-task-submit").click()
+    page.get_by_role("button", name="Allow and save", exact=True).click()
 
     expect(_row_by_name(page, "Permission create")).to_be_visible(timeout=30_000)
     tasks = httpx.get(f"{live_server}/v1/scheduled-tasks", timeout=10.0).json()["scheduled_tasks"]
@@ -745,18 +660,12 @@ def test_scheduled_task_create_default_omits_permission_mode(
     page: Page,
     live_server: str,
 ) -> None:
-    """Leaving the Permission control on 'Default' persists a null mode.
-
-    A create that never touches the permission control must omit the field so
-    the row inherits the agent's configured mode. Confirms the "Default"
-    sentinel maps to a null override, not the literal sentinel string.
-    """
+    """Leaving the permissions on Inherit saves no mode."""
     page.goto(f"{live_server}/tasks")
     _open_create_dialog(page)
 
     page.get_by_test_id("task-name-input").fill("Default permission")
     page.get_by_test_id("task-prompt-input").fill("Summarize the day.")
-    # Permission control left on its default "Default" sentinel — no pick.
     page.get_by_test_id("create-scheduled-task-submit").click()
 
     expect(_row_by_name(page, "Default permission")).to_be_visible(timeout=30_000)
@@ -769,13 +678,7 @@ def test_scheduled_task_edit_prefills_permission_mode(
     page: Page,
     live_server: str,
 ) -> None:
-    """The edit dialog prefills the Permission control from the loaded task.
-
-    Seeds a Claude Code task carrying ``permission_mode="bypassPermissions"`` (a
-    launch-only mode, valid for automations), opens its Edit dialog, and asserts
-    ``task-permission-trigger`` renders the stored pick ("Bypass permissions"),
-    not the "Default" sentinel.
-    """
+    """The edit form shows the launch-only mode of the loaded task."""
     claude_agent_id = _builtin_agent_id(live_server, "claude-native-ui")
     _create_task(
         live_server,
@@ -794,5 +697,7 @@ def test_scheduled_task_edit_prefills_permission_mode(
 
     dialog = page.get_by_test_id("create-scheduled-task-dialog")
     expect(dialog).to_be_visible(timeout=30_000)
-    expect(page.get_by_test_id("task-permission-control")).to_be_visible()
-    expect(page.get_by_test_id("task-permission-trigger")).to_have_text("Bypass permissions")
+    _open_popup(page)
+    expect(page.get_by_test_id("execution-defaults-permission-chip")).to_have_accessible_name(
+        "Permissions: Bypass permissions"
+    )

@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Page, expect
 
+from tests.browser_ui.chat._geometry_helpers import leave_tooltip
 from tests.browser_ui.chat.session_contract import ChatSessionContract, message_item
 
 
@@ -80,6 +81,8 @@ def test_pending_group_receipts_and_permission_copy(
     menu = page.get_by_test_id("composer-permission-menu")
     expect(menu.get_by_text("Only applies next turn", exact=True)).to_be_visible()
     page.keyboard.press("Escape")
+    expect(menu).to_have_count(0)
+    leave_tooltip(page)
     page.keyboard.press("Escape")
     stable_ids = []
     for index in (1, 2):
@@ -161,6 +164,8 @@ def test_pending_group_receipts_and_permission_copy(
     chip.click()
     expect(menu.get_by_text("Only applies next turn", exact=True)).to_have_count(0)
     page.keyboard.press("Escape")
+    expect(menu).to_have_count(0)
+    leave_tooltip(page)
     page.keyboard.press("Escape")
     page.screenshot(path=str(artifacts / "consumed.png"), full_page=True)
 

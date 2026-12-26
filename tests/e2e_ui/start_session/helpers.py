@@ -34,30 +34,37 @@ async def commit_landing_workspace_picker(page: Page) -> None:
     await expect(dialog).to_be_hidden()
 
 
+def landing_agent_row(page: Page | SyncPage, agent_id: str, account_id: str = "default"):
+    """Locate one account or agent in the new-session popup."""
+    return page.locator(
+        f'[role="menuitemcheckbox"][data-agent-id="{agent_id}"][data-account-id="{account_id}"]'
+    )
+
+
 def show_landing_harness_list(page: SyncPage) -> None:
-    """Return from an open configuration page to the harness list."""
-    menu = page.get_by_role("menu").first
-    menu.wait_for(state="visible")
-    if menu.get_attribute("data-config-columns") is not None:
-        page.get_by_test_id("new-chat-landing-page-back").click()
+    """Show the accounts and agents, which phones keep on their own page of the popup."""
+    page.get_by_role("menu").first.wait_for(state="visible")
+    accounts = page.get_by_test_id("new-chat-landing-accounts-trigger")
+    if accounts.count():
+        accounts.click()
 
 
 async def open_landing_harness_list(page: Page) -> None:
-    """Open the harness list, including when a configured model opens first."""
+    """Open the popup on its accounts and agents."""
     trigger = page.get_by_test_id("new-chat-landing-agent-select")
     if await trigger.get_attribute("aria-expanded") != "true":
         await trigger.click()
-    menu = page.get_by_role("menu").first
-    await expect(menu).to_be_visible()
-    if await menu.get_attribute("data-config-columns") is not None:
-        await page.get_by_test_id("new-chat-landing-page-back").click()
+    await expect(page.get_by_role("menu").first).to_be_visible()
+    accounts = page.get_by_test_id("new-chat-landing-accounts-trigger")
+    if await accounts.count():
+        await accounts.click()
 
 
 async def select_landing_agent(page: Page, agent_id: str) -> None:
-    """Select an agent and dismiss its integrated configuration menu layer."""
+    """Select an agent and close the popup."""
     trigger = page.get_by_test_id("new-chat-landing-agent-select")
     await open_landing_harness_list(page)
-    option = page.get_by_test_id(f"new-chat-landing-agent-{agent_id}")
+    option = landing_agent_row(page, agent_id)
     await expect(option).to_be_visible(timeout=60_000)
     await option.click()
 

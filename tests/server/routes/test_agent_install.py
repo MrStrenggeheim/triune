@@ -6,6 +6,8 @@ header-auth provider (no single-user ``"local"`` fallback), the posture of a
 deployed server.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import gzip
@@ -1030,6 +1032,7 @@ async def test_children_and_schedules_run_another_users_agent_on_your_copy(
         headers=BOB,
     )
     assert bound_owner(schedule) == "bob@example.com"
+    assert schedule.json()["source_agent_id"] == orion["id"]
 
 
 async def test_a_failed_session_create_keeps_a_copy_another_request_bound(

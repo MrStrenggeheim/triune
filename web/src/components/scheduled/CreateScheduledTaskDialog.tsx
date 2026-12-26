@@ -27,19 +27,29 @@ import { Label } from "@/components/scheduled/Label";
 import { McpRegistryPicker } from "@/components/McpRegistry";
 import { useMcpRegistryCatalog } from "@/hooks/useMcpRegistry";
 import { ScheduleFields } from "@/components/scheduled/ScheduleFields";
-import { ModelEffortFields } from "@/components/scheduled/ModelEffortFields";
+import { ExecutionDefaultsFields } from "@/components/ExecutionDefaultsFields";
+import { ExecutionPermissionDialog } from "@/components/ExecutionPermissionDialog";
+import {
+  isPermissionConfirmationRequired,
+  needsPermissionConfirmation,
+  PERMISSION_CONFIRMATION_REQUIRED,
+  useExecutionDefaults,
+  type ExecutionPreferences,
+} from "@/hooks/useExecutionDefaults";
 import { WorkspacePickerDialog } from "@/shell/WorkspacePickerDialog";
-import { AgentHarnessPicker } from "@/shell/NewChatDialog";
-import { useAvailableAgents, type AvailableAgent } from "@/hooks/useAvailableAgents";
+import { useAvailableAgents } from "@/hooks/useAvailableAgents";
 import { useHosts } from "@/hooks/useHosts";
 import { useServerInfo } from "@/lib/CapabilitiesContext";
 import { isFeatureEnabled, sandboxOptionLabel } from "@/lib/capabilities";
 import { readDefaultAgentId } from "@/lib/defaultAgentPreferences";
 import { readLastAgentId } from "@/lib/agentPreferences";
 import { listProjects, type Project } from "@/lib/projectsApi";
-import { useCreateScheduledTask, useUpdateScheduledTask } from "@/hooks/useScheduledTasks";
-import { isNativeCodingAgent, nativeAgentHasCapability } from "@/lib/nativeCodingAgents";
-import { isAcpHarnessAgent, selectableSessionAgents } from "@/lib/agentGrouping";
+import {
+  useCreateScheduledTask,
+  useScheduledTaskRuns,
+  useUpdateScheduledTask,
+} from "@/hooks/useScheduledTasks";
+import { selectableSessionAgents } from "@/lib/agentGrouping";
 import {
   isBackdropOverlay,
   isInsidePopper,
@@ -58,6 +68,17 @@ import {
   type ScheduledTaskExecutionTarget,
 } from "@/lib/scheduledTasksApi";
 import { localTimezone } from "@/lib/timezones";
+
+function savedOverrides(task: ScheduledTask | null): ExecutionPreferences {
+  if (!task) return {};
+  if (task.executionOverrides) return task.executionOverrides;
+  // Older tasks only stored explicit, non-null choices in these three columns.
+  return {
+    ...(task.modelOverride != null ? { model: task.modelOverride } : {}),
+    ...(task.reasoningEffort != null ? { effort: task.reasoningEffort } : {}),
+    ...(task.permissionMode != null ? { approval: task.permissionMode } : {}),
+  };
+}
 
 function AutomationProject({
   value,
@@ -148,41 +169,28 @@ export function CreateScheduledTaskDialog({
   const createMutation = useCreateScheduledTask();
   const updateMutation = useUpdateScheduledTask();
   const isEdit = editingTask !== null;
+  const { data: runs } = useScheduledTaskRuns(
+    editingTask?.id ?? "",
+    open && editingTask?.lastRunStatus === "failed",
+  );
+  // The agent's defaults can widen after this automation was saved. Its runs then wait for consent.
+  const awaitsConsent = isEdit && runs?.[0]?.errorCode === PERMISSION_CONFIRMATION_REQUIRED;
 
   const [name, setName] = useState("");
   const [prompt, setPrompt] = useState("");
   const [schedule, setSchedule] = useState<ScheduleModel>(DEFAULT_SCHEDULE_MODEL);
 
-  // ── Agent / harness picker (shared with NewChatDialog) ─────────────────────
-  // The picker's "Harnesses" (Claude Code / Codex / Pi …) and "Agents"
-  // (Polly / Debby / custom) rows are all real AvailableAgents with ids, so a
-  // single `pickedAgentId` covers both cases — for a bare-harness pick it's the
-  // `*-native-ui` agent's id, exactly what the interactive dialog sends.
-  //
-  // Scheduled tasks create sessions from the selected agent. Model + effort are
-  // offered for native coding agents that support them (see `showModelEffort`
-  // below), reusing lightweight scheduled-local pickers rather than the
-  // interactive dialog's 26-prop HarnessConfigModal (bound to smart-routing /
-  // cost-control / per-turn model loading — disproportionate for a saved task).
-  // "" = unselected → `model_override` / `reasoning_effort` / `permission_mode`
-  // are omitted so the fire path uses the agent's configured defaults. Permission
-  // mode is offered for native coding agents that support it (Claude Code); each
-  // fire launches a fresh session, so the whole launch vocabulary is valid —
-  // including the launch-only `dontAsk` / `bypassPermissions`.
+  // A bare harness pick uses the id of its built-in agent, as the new-chat composer does.
   const [pickedAgentId, setPickedAgentId] = useState<string | null>(null);
-  const [pickedModel, setPickedModel] = useState<string>("");
-  const [pickedEffort, setPickedEffort] = useState<string>("");
-  const [pickedPermission, setPickedPermission] = useState<string>("");
+  const defaults = useExecutionDefaults(open);
+  const [overrides, setOverrides] = useState<ExecutionPreferences | null>(null);
+  const [reviewScope, setReviewScope] = useState<string | null>(null);
+  // When on, each fire runs in a FRESH managed sandbox (execution_target =
+  // "managed_sandbox") instead of a connected host; hides the host/workspace
+  // pickers. Only offered when the server advertises managed sandboxes.
+  const [sandboxMode, setSandboxMode] = useState(false);
 
   const agentList = useMemo(() => selectableSessionAgents(agents ?? []), [agents]);
-  const harnessEntries = useMemo(
-    () => agentList.filter((a) => isNativeCodingAgent(a) || isAcpHarnessAgent(a)),
-    [agentList],
-  );
-  const agentEntries = useMemo(
-    () => agentList.filter((a) => !isNativeCodingAgent(a) && !isAcpHarnessAgent(a)),
-    [agentList],
-  );
   const preferred = pickedAgentId ?? editingTask?.agentId ?? projectAgent ?? defaultAgent;
   const effectiveAgentId = preferred ?? agentList[0]?.id ?? null;
   const selectedAgent = agentList.find((a) => a.id === effectiveAgentId);
@@ -196,29 +204,31 @@ export function CreateScheduledTaskDialog({
   const agentChanged =
     isEdit && effectiveAgentId !== null && effectiveAgentId !== editingTask?.agentId;
 
-  function handleSelectAgent(agent: AvailableAgent) {
-    setPickedAgentId(agent.id);
-    // Keep the per-agent settings in step with the pick: they don't transfer
-    // across harnesses (a model id is provider-bound; permission mode is
-    // Claude-only), so a switch drops them, mirroring the server's clear on a
-    // rebind. Landing back on the task's own agent is NOT a switch, so restore
-    // the values the dialog opened with — otherwise re-picking the current agent
-    // (or switching away and back) would wipe them with no rebind to justify it.
-    const backToOriginal = isEdit && agent.id === editingTask?.agentId;
-    setPickedModel(backToOriginal ? (editingTask?.modelOverride ?? "") : "");
-    setPickedEffort(backToOriginal ? (editingTask?.reasoningEffort ?? "") : "");
-    setPickedPermission(backToOriginal ? (editingTask?.permissionMode ?? "") : "");
+  const sourceId =
+    !agentChanged && editingTask?.sourceAgentId ? editingTask.sourceAgentId : effectiveAgentId;
+  const source = agents?.find((agent) => agent.id === sourceId);
+  const inherited = {
+    harness: source?.harness ?? null,
+    ...(sourceId ? defaults.data?.agents[sourceId] : {}),
+  };
+  const original = agentChanged ? {} : savedOverrides(editingTask);
+  const picked = overrides ?? original;
+  // A fresh sandbox has no personal account or speed setting, so the server rejects them.
+  const cleared: ExecutionPreferences = {};
+  if (sandboxMode) {
+    const wanted: ExecutionPreferences = { ...inherited, ...picked };
+    if (wanted.account) cleared.account = null;
+    if (wanted.speed) cleared.speed = null;
   }
+  const choices = { ...picked, ...cleared };
+  const resolved = { ...inherited, ...choices };
 
-  // Model + effort are surfaced only for native coding agents that carry the
-  // model/effort surface — the same `permissionMode` capability the interactive
-  // dialog gates its Model/Effort/Permissions block on (Claude Code). Agents
-  // without it (plain SDK agents like Polly, or native harnesses with no
-  // model-picker surface) show no model/effort controls, exactly like
-  // interactive. Resolved from the full agent list so a task bound to an agent
-  // the picker hides still gates on its real capabilities.
-  const modelEffortAgent = agents?.find((a) => a.id === effectiveAgentId);
-  const showModelEffort = nativeAgentHasCapability(modelEffortAgent, "permissionMode");
+  function handleAgentChange(agentId: string, next: ExecutionPreferences) {
+    const chosen = Object.keys(next).length > 0;
+    // Picking the current agent again keeps this automation's own choices.
+    if (chosen || agentId !== effectiveAgentId) setOverrides(chosen ? next : null);
+    setPickedAgentId(agentId);
+  }
 
   // ── Nested dropdown dismiss guard ─────────────────────────────────────────
   // The agent picker and host/schedule Selects portal dropdowns OUTSIDE DialogContent.
@@ -268,10 +278,6 @@ export function CreateScheduledTaskDialog({
   const [hostId, setHostId] = useState<string>("");
   const [workspacePicked, setWorkspacePicked] = useState(false);
   const [workspace, setWorkspace] = useState<string>("");
-  // When on, each fire runs in a FRESH managed sandbox (execution_target =
-  // "managed_sandbox") instead of a connected host; hides the host/workspace
-  // pickers. Only offered when the server advertises managed sandboxes.
-  const [sandboxMode, setSandboxMode] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [scheduleUnsupported, setScheduleUnsupported] = useState(false);
 
@@ -290,15 +296,13 @@ export function CreateScheduledTaskDialog({
       setDefaultAgent(readDefaultAgentId() ?? readLastAgentId());
       setCatchUpSeconds(editingTask?.catchUpSeconds ?? null);
       setAccounts(editingTask?.mcpAccounts ?? {});
+      setOverrides(null);
+      setReviewScope(null);
       if (editingTask) {
         const parsedSchedule = parseRRuleToScheduleModel(editingTask.rrule);
         setName(editingTask.name);
         setPrompt(editingTask.prompt);
         setPickedAgentId(editingTask.agentId);
-        // Prefill the model/effort/permission controls from the loaded task; null → "".
-        setPickedModel(editingTask.modelOverride ?? "");
-        setPickedEffort(editingTask.reasoningEffort ?? "");
-        setPickedPermission(editingTask.permissionMode ?? "");
         setSchedule(parsedSchedule ?? DEFAULT_SCHEDULE_MODEL);
         setScheduleUnsupported(parsedSchedule === null);
         setHostId(editingTask.hostId ?? "");
@@ -308,9 +312,6 @@ export function CreateScheduledTaskDialog({
         setName(initialName ?? "");
         setPrompt(initialPrompt ?? "");
         setPickedAgentId(null);
-        setPickedModel("");
-        setPickedEffort("");
-        setPickedPermission("");
         setSchedule(DEFAULT_SCHEDULE_MODEL);
         setScheduleUnsupported(false);
         setHostId("");
@@ -381,9 +382,8 @@ export function CreateScheduledTaskDialog({
     setName("");
     setPrompt("");
     setPickedAgentId(null);
-    setPickedModel("");
-    setPickedEffort("");
-    setPickedPermission("");
+    setOverrides(null);
+    setReviewScope(null);
     setSchedule(DEFAULT_SCHEDULE_MODEL);
     setHostId("");
     setWorkspace("");
@@ -398,7 +398,29 @@ export function CreateScheduledTaskDialog({
     onOpenChange(next);
   }
 
-  async function handleSubmit() {
+  const hostChanged = !sandboxMode && hostId !== "" && hostId !== editingTask?.hostId;
+  const workspaceChanged =
+    !sandboxMode &&
+    hostId !== "" &&
+    workspace.trim() !== "" &&
+    workspace.trim() !== editingTask?.workspace;
+  const targetChanged = sandboxMode !== (editingTask?.executionTarget === "managed_sandbox");
+  const scopeChanged = agentChanged || hostChanged || workspaceChanged || targetChanged;
+  const scope = JSON.stringify([effectiveAgentId, sandboxMode, hostId, workspace, resolved]);
+
+  async function handleSubmit(confirmed = false) {
+    if (!canSubmit) return;
+    if (
+      !confirmed &&
+      needsPermissionConfirmation(
+        editingTask && !scopeChanged ? { ...inherited, ...original } : {},
+        resolved,
+      )
+    ) {
+      setReviewScope(scope);
+      return;
+    }
+    setReviewScope(null);
     setError(null);
     try {
       // A sandbox task runs hostless (fresh sandbox per fire), so host/workspace
@@ -424,28 +446,21 @@ export function CreateScheduledTaskDialog({
         rrule: buildRRule(schedule),
         timezone: editingTask?.timezone ?? localTimezone(),
         ...(executionTargetChanged ? { executionTarget } : {}),
-        ...(!sandboxMode && hostId !== "" ? { hostId } : {}),
-        ...(!sandboxMode && hostId !== "" && workspace.trim() !== ""
+        ...(hostChanged ? { hostId } : {}),
+        ...(workspaceChanged || (hostChanged && workspace.trim())
           ? { workspace: workspace.trim() }
           : {}),
+        // Resending unchanged choices makes the server check consent again.
+        ...(overrides !== null || agentChanged || Object.keys(cleared).length > 0 || awaitsConsent
+          ? { executionOverrides: choices }
+          : {}),
+        ...(confirmed ? { confirmBroaderPermissions: true } : {}),
       };
       if (editingTask) {
-        // Thread model/effort ONLY when the agent supports them. Each control's
-        // "" (Default) maps to `null` so an update CLEARS a previously-set
-        // override; a non-default pick sends the value. When the agent has no
-        // model/effort surface we send neither key (left untouched server-side).
-        const overrides = showModelEffort
-          ? {
-              modelOverride: pickedModel === "" ? null : pickedModel,
-              reasoningEffort: pickedEffort === "" ? null : pickedEffort,
-              permissionMode: pickedPermission === "" ? null : pickedPermission,
-            }
-          : {};
         await updateMutation.mutateAsync({
           id: editingTask.id,
           input: {
             ...input,
-            ...overrides,
             // Only on a real switch: sending the unchanged agent is a server-side
             // no-op, but omitting it keeps the PATCH honest about what changed.
             ...(agentChanged && effectiveAgentId !== null ? { agentId: effectiveAgentId } : {}),
@@ -456,18 +471,14 @@ export function CreateScheduledTaskDialog({
         await createMutation.mutateAsync({
           ...input,
           agentId: effectiveAgentId,
-          // Include an override only when the agent supports model/effort AND the
-          // user picked a non-default value; an unselected control is omitted so
-          // the create uses the agent's configured defaults.
-          ...(showModelEffort && pickedModel !== "" ? { modelOverride: pickedModel } : {}),
-          ...(showModelEffort && pickedEffort !== "" ? { reasoningEffort: pickedEffort } : {}),
-          ...(showModelEffort && pickedPermission !== ""
-            ? { permissionMode: pickedPermission }
-            : {}),
         });
       }
       handleOpenChange(false);
     } catch (err) {
+      if (!confirmed && isPermissionConfirmationRequired(err)) {
+        setReviewScope(scope);
+        return;
+      }
       setError(
         err instanceof ScheduledTaskApiError
           ? err.message
@@ -543,9 +554,7 @@ export function CreateScheduledTaskDialog({
                 const config = project?.config;
                 if (pickedAgentId === null) {
                   setProjectAgent(config?.agent_id || null);
-                  setPickedModel("");
-                  setPickedEffort("");
-                  setPickedPermission("");
+                  setOverrides(null);
                 }
                 if (!workspacePicked) {
                   const pin =
@@ -557,49 +566,39 @@ export function CreateScheduledTaskDialog({
             />
           )}
           <div className="flex flex-col gap-1.5">
-            {/* "Runs with" — the unified picker offers BOTH harnesses (Claude
-                Code / Codex / Pi …) and agents (Polly / Debby), so "Agent" would
-                be misleading. */}
             <Label>Runs with</Label>
-            <div data-testid="task-agent-picker">
-              <AgentHarnessPicker
-                agentEntries={agentEntries}
-                harnessEntries={harnessEntries}
-                effectiveAgentId={effectiveAgentId}
-                agentLabel={agentLabel}
-                hasAgents={agentList.length > 0}
-                // Drives the per-row "needs setup" badges from
-                // host.configured_harnesses. Uses the pinned host if any, else
-                // falls back to the first online host so the badges show in the
-                // fresh/default state (host is optional here — see `badgeHost`).
-                host={badgeHost}
-                onSelectAgent={handleSelectAgent}
-                pendingAgent={null}
-                pendingAgentId="__unused_pending_agent__"
-                onSelectPending={() => {}}
-                // Custom-agent creation is inert until there is a way to
-                // persist a new agent independently of creating a session.
-                onCreateCustomAgent={() => {}}
-                sandboxSelected={false}
-                // Forward the dropdown open/close into the dialog's outside-click
-                // dismiss guard so opening the picker doesn't close the modal.
-                onOpenChange={handleSelectOpenChange}
-                // This picker is nested inside a Dialog. Radix DropdownMenu's
-                // default modal mode can turn an inside-dialog click into a
-                // parent Dialog outside interaction while the menu dismisses.
-                dropdownModal={false}
-                // The shared menu caps against available viewport height, so
-                // constrained screens scroll without clipping taller screens.
-                contentClassName="w-80"
-                // Full-width trigger → left-align the menu's edge to it.
-                contentAlign="start"
-                // Match the sibling <Select> fields (Frequency / host): full
-                // width, bordered, h-8, normal foreground text — not the compact
-                // muted ghost styling the composer footer uses.
-                triggerClassName="h-8 w-full justify-between rounded-lg border border-input bg-transparent px-2.5 text-foreground hover:bg-transparent hover:text-foreground dark:bg-input/30"
-                triggerLabelClassName="max-w-none text-ui"
-              />
-            </div>
+            {defaults.isError ? (
+              <p role="alert" className="text-sm text-destructive">
+                Couldn’t load agent defaults.{" "}
+                <Button type="button" variant="link" onClick={() => void defaults.refetch()}>
+                  Retry
+                </Button>
+              </p>
+            ) : (
+              <div data-testid="task-agent-picker">
+                <ExecutionDefaultsFields
+                  value={choices}
+                  inherited={inherited}
+                  agents={agentList}
+                  agentId={effectiveAgentId}
+                  agentDefaults={defaults.data?.agents}
+                  onAgentChange={handleAgentChange}
+                  placeholder={agentLabel}
+                  managed={sandboxMode}
+                  // The host is optional, so list the choices of the machine likely to run this.
+                  host={sandboxMode ? undefined : badgeHost}
+                  disabled={mutationPending || defaults.isPending}
+                  onChange={setOverrides}
+                  onOpenChange={handleSelectOpenChange}
+                />
+              </div>
+            )}
+            {awaitsConsent && (
+              <p role="alert" className="text-sm text-destructive">
+                The last run didn’t start because its permissions had become broader than you
+                approved. Save to review them.
+              </p>
+            )}
             {agentChanged && (
               <p className="text-sm text-muted-foreground">
                 Future runs use {agentLabel}; past runs keep the agent they ran with
@@ -610,35 +609,7 @@ export function CreateScheduledTaskDialog({
                 This agent is unavailable. Choose another agent.
               </p>
             )}
-            {!showModelEffort && (
-              <p className="text-sm text-muted-foreground">
-                Uses this agent&apos;s default model, effort, and permission settings
-              </p>
-            )}
           </div>
-
-          {/* Model + reasoning effort + permission mode — only for native
-              coding agents that carry the model/effort surface (Claude Code).
-              Unselected controls fall back to the agent's configured defaults. */}
-          {showModelEffort && (
-            <div data-testid="task-model-effort-field">
-              <ModelEffortFields
-                model={pickedModel}
-                effort={pickedEffort}
-                permissionMode={pickedPermission}
-                hostId={hostId}
-                onModelChange={setPickedModel}
-                onEffortChange={setPickedEffort}
-                onPermissionModeChange={setPickedPermission}
-                onSelectOpenChange={handleSelectOpenChange}
-              />
-              <p className="mt-1.5 text-sm text-muted-foreground">
-                Leave on Default to use the agent&apos;s configured model, effort, and permission
-                mode. Automations run unattended, so a prompting mode (Manual or Plan) will wait for
-                approval that never comes.
-              </p>
-            </div>
-          )}
 
           <ScheduleFields
             model={schedule}
@@ -852,7 +823,7 @@ export function CreateScheduledTaskDialog({
             Cancel
           </Button>
           <Button
-            onClick={handleSubmit}
+            onClick={() => void handleSubmit()}
             loading={mutationPending}
             disabled={!canSubmit}
             data-testid="create-scheduled-task-submit"
@@ -861,6 +832,14 @@ export function CreateScheduledTaskDialog({
             {isEdit ? "Save changes" : "Create automation"}
           </Button>
         </DialogFooter>
+        {reviewScope === scope && (
+          <ExecutionPermissionDialog
+            target={`Future unattended runs of ${name.trim()}`}
+            settings={resolved}
+            onCancel={() => setReviewScope(null)}
+            onConfirm={() => void handleSubmit(true)}
+          />
+        )}
       </DialogContent>
     </Dialog>
   );

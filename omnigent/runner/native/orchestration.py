@@ -409,6 +409,22 @@ _AUTO_CODEX_APP_SERVERS: dict[str, CodexNativeAppServer] = {}
 _AUTO_CODEX_BRIDGE_DIRS: dict[str, Path] = {}
 
 
+def _switch_bridge(session_id: str, bridge_id: str | None) -> bool:
+    """Only reuse a switch bridge belonging to this chat and this generation."""
+    prefix = f"{session_id}:switch:"
+    if not bridge_id or not bridge_id.startswith(prefix):
+        return False
+    generation = bridge_id[len(prefix) :]
+    return len(generation) == 32 and all(c in "0123456789abcdef" for c in generation)
+
+
+def _switch_proof(switched: bool, bridge_id: str | None) -> dict[str, Any]:
+    """Tell the server this recording was rebuilt from the chat's committed history."""
+    from omnigent.runner.identity import SWITCH_BRIDGE_HEADER
+
+    return {"headers": {SWITCH_BRIDGE_HEADER: bridge_id}} if switched else {}
+
+
 def codex_native_bridge_dir(session_id: str) -> Path:
     """The bridge directory a session's Codex terminal was launched into.
 
@@ -4992,7 +5008,8 @@ async def _auto_create_codex_terminal(
     account_id = runner_account_id()
     account_home = runner_account_home("codex-native", account_id)
     default_bridge = bridge_dir_for_bridge_id(session_id)
-    committed_resume = require_committed_account_history(account_id, default_bridge)
+    switched = _switch_bridge(session_id, launch_config.bridge_id)
+    committed_resume = switched or require_committed_account_history(account_id, default_bridge)
     original_external_session_id = launch_config.external_session_id
     workspace = str(launch_config.workspace)
     bridge_dir = prepare_bridge_dir(
@@ -5258,7 +5275,8 @@ async def _auto_create_codex_terminal(
         rebuild_codex_history = account_history_has_context(
             committed_codex_items,
             forwarding_prompt=(
-                launch_config.external_session_id is None
+                not switched
+                and launch_config.external_session_id is None
                 and launch_config.fork_source_external_id is None
                 and not launch_config.fork_carry_history
                 and session_init is not None
@@ -5324,13 +5342,18 @@ async def _auto_create_codex_terminal(
                 launch_config, external_session_id=target_thread_id
             )
             try:
-                await server_client.patch(
+                saved = await server_client.patch(
                     f"/v1/sessions/{urllib.parse.quote(session_id, safe='')}",
                     json={"external_session_id": target_thread_id},
+                    **_switch_proof(switched, launch_config.bridge_id),
                     params={"include_usage": "false"},
                     timeout=10.0,
                 )
+                if switched:
+                    saved.raise_for_status()
             except httpx.HTTPError:
+                if switched:
+                    raise
                 _logger.warning(
                     "Could not pre-set external_session_id for forked codex clone %s; "
                     "it will remain unset and a future relaunch will start fresh",
@@ -8739,7 +8762,11 @@ async def _auto_create_claude_terminal(
         session_id=session_id,
         session_labels=session_init.snapshot.labels if session_init is not None else None,
     )
-    bridge_id = cleared_bridge_id if existing_bridge_id == cleared_bridge_id else session_id
+    switched = _switch_bridge(session_id, existing_bridge_id)
+    committed_resume = switched or committed_resume
+    bridge_id = (
+        existing_bridge_id if switched or existing_bridge_id == cleared_bridge_id else session_id
+    )
     # A /clear or /fork replacement inherits its source's bridge id, so a fresh
     # pane for it moves the session to D(bridge_id).
     rekeyed = existing_bridge_id != bridge_id
@@ -8939,7 +8966,9 @@ async def _auto_create_claude_terminal(
         or (
             account_history_has_context(
                 await _fetch_all_session_items_for_claude_resume(server_client, session_id),
-                forwarding_prompt=session_init is not None and session_init.suppress_recovery_turn,
+                forwarding_prompt=not switched
+                and session_init is not None
+                and session_init.suppress_recovery_turn,
             )
             if committed_resume
             else has_context(await fetch_history(server_client, session_id))
@@ -8969,6 +8998,8 @@ async def _auto_create_claude_terminal(
             str(_built) if _built is not None else None,
             extra={"session_id": session_id},
         )
+        if switched and _built is None:
+            raise RuntimeError("Cannot rebuild committed Claude history for this switch")
         if _built is not None:
             resume_external_session_id = our_uuid
             resume_prefix_bytes = _measured_prefix_bytes(_built)
@@ -8976,13 +9007,18 @@ async def _auto_create_claude_terminal(
             # session and a later relaunch resumes it via the cold-resume
             # path above. Best-effort, mirroring the clone branch.
             try:
-                await server_client.patch(
+                saved = await server_client.patch(
                     f"/v1/sessions/{urllib.parse.quote(session_id, safe='')}",
                     json={"external_session_id": our_uuid},
+                    **_switch_proof(switched, bridge_id),
                     params={"include_usage": "false"},
                     timeout=10.0,
                 )
+                if switched:
+                    saved.raise_for_status()
             except httpx.HTTPError:
+                if switched:
+                    raise
                 _logger.warning(
                     "Could not pre-set external_session_id for forked clone %s; "
                     "relying on hook capture",

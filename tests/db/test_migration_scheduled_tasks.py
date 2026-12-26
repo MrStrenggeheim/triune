@@ -21,6 +21,7 @@ from uuid import uuid4
 import pytest
 import sqlalchemy as sa
 from alembic import command
+from alembic.script import ScriptDirectory
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
@@ -116,7 +117,50 @@ def test_scheduled_tasks_columns(db_engine: Engine) -> None:
         "delegation_ref",
         "additional_workspace_roots",
         "catch_up_seconds",
+        "execution_settings",
     }
+
+
+def test_execution_settings_upgrade_and_guarded_rollback(tmp_path: Path) -> None:
+    engine = sa.create_engine(f"sqlite:///{tmp_path / 'settings.db'}")
+    config = _build_alembic_config(str(engine.url))
+    before, after = "ab5b6c7d8e9f", "ab6b7c8d9e0f"
+    assert ScriptDirectory.from_config(config).get_heads() == [after]
+    command.upgrade(config, before)
+    tasks = sa.Table("scheduled_tasks", sa.MetaData(), autoload_with=engine)
+    with engine.begin() as conn:
+        conn.execute(
+            tasks.insert().values(
+                id=b"a" * 16,
+                name="daily",
+                prompt=b"p",
+                rrule="FREQ=DAILY",
+                agent_id=b"g" * 16,
+                timezone="UTC",
+                created_at=1,
+                model_override="opus",
+                permission_mode="acceptEdits",
+            )
+        )
+        expected = conn.execute(tasks.select()).one()
+    command.upgrade(config, after)
+    with engine.begin() as conn:
+        assert conn.execute(tasks.select()).one() == expected
+        assert conn.scalar(sa.text("SELECT execution_settings FROM scheduled_tasks")) is None
+        conn.execute(sa.text("UPDATE scheduled_tasks SET execution_settings='{}'"))
+    with pytest.raises(RuntimeError, match="Clear saved"):
+        command.downgrade(config, before)
+    with engine.begin() as conn:
+        assert conn.scalar(sa.text("SELECT version_num FROM alembic_version")) == after
+        conn.execute(sa.text("UPDATE scheduled_tasks SET execution_settings=NULL"))
+    command.downgrade(config, before)
+    assert set(tasks.c.keys()) == {
+        c["name"] for c in sa.inspect(engine).get_columns("scheduled_tasks")
+    }
+    command.upgrade(config, "head")
+    with engine.begin() as conn:
+        assert conn.execute(tasks.select()).one() == expected
+    engine.dispose()
 
 
 def test_execution_preferences_upgrade_and_guarded_rollback(tmp_path: Path) -> None:

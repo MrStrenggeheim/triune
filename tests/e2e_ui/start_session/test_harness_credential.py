@@ -20,6 +20,7 @@ from playwright.async_api import Route, async_playwright, expect
 from tests._helpers.async_thread import run_in_fresh_loop as _run_in_fresh_loop
 from tests._helpers.picker_routes import OWN_AGENTS
 from tests.e2e_ui.start_session.helpers import (
+    landing_agent_row,
     open_landing_harness_list,
     stub_empty_host_picker_data,
 )
@@ -214,15 +215,10 @@ async def _drive_add_key(base_url: str) -> None:
             )
 
             await open_landing_harness_list(page)
-            codex_option = page.get_by_test_id("new-chat-landing-agent-ag_codex_e2e")
+            codex_option = landing_agent_row(page, "ag_codex_e2e")
             await expect(codex_option).to_be_visible(timeout=60_000)
             await expect(codex_option).to_have_attribute("aria-disabled", "true")
-            await codex_option.get_by_text("Codex", exact=True).hover()
-            await expect(
-                page.get_by_test_id("new-chat-landing-agent-tooltip-ag_codex_e2e")
-            ).to_contain_text(
-                "Codex needs Codex authentication on e2e-host — run codex login on that machine."
-            )
+            await expect(codex_option).to_contain_text("Signed out")
             assert credential_requests == []
         finally:
             await browser.close()

@@ -7,7 +7,10 @@
 // native CLI; a mode whose `args` are empty sends no flags (the CLI keeps its
 // own configured default). Keep in sync with each CLI's `--help`.
 
-import { CLAUDE_NATIVE_DEFAULT_PERMISSION_MODE } from "@/lib/claudePermissionMode";
+import {
+  CLAUDE_NATIVE_DEFAULT_PERMISSION_MODE,
+  CLAUDE_NATIVE_PERMISSION_MODES,
+} from "@/lib/claudePermissionMode";
 import { CODEX_NATIVE_RUNTIME_APPROVAL_PRESETS } from "@/lib/codexApprovalMode";
 
 /** One selectable mode: value + label + blurb + the CLI flags it maps to. */
@@ -199,7 +202,14 @@ const codexLaunchArgs: Record<
   ],
   "approve-for-me": ["--approve-for-me"],
   "full-access": ["--sandbox", "danger-full-access", "--ask-for-approval", "never"],
-  "read-only": ["--sandbox", "read-only", "--ask-for-approval", "on-request"],
+  "read-only": [
+    "--sandbox",
+    "read-only",
+    "--ask-for-approval",
+    "on-request",
+    "-c",
+    'approvals_reviewer="user"',
+  ],
 };
 
 export const CODEX_NATIVE_DEFAULT_APPROVAL_MODE = "default";
@@ -233,3 +243,13 @@ export const CODEX_NATIVE_BYPASS_APPROVAL_OPTION: NativeHarnessMode = {
   description: "Runs Codex with no approval prompts and no command sandbox",
   args: [],
 };
+
+/** Permission modes that a saved choice or a new session can use on this harness. */
+export function launchPermissionModes(
+  harness: string | null | undefined,
+): readonly Pick<NativeHarnessMode, "value" | "label" | "description">[] {
+  if (harness === "claude-native") return CLAUDE_NATIVE_PERMISSION_MODES;
+  if (harness === "codex-native")
+    return [...CODEX_NATIVE_APPROVAL_MODES, CODEX_NATIVE_BYPASS_APPROVAL_OPTION];
+  return [];
+}

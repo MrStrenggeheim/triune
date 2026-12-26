@@ -2912,8 +2912,13 @@ class SessionForkRequest(BaseModel):
         (the fork dialog's permission-/approval-mode selector).
         **Omitting** the field keeps today's behavior — the source's args
         are carried on a same-agent fork and dropped on an agent switch. A
+        native Claude or Codex chat that forks into the other one continues
+        with the closest approval mode instead. A
         list (including ``[]``, which clears them) replaces them wholesale.
         Bounds (count / length) are validated server-side.
+    :param confirm_broader_permissions: The caller accepts that the closest
+        approval mode of the other native harness is broader. Without it such
+        a fork is refused with ``permission_confirmation_required``.
     :param codex_bypass_sandbox: Opt-in for the DANGEROUS codex-native
         full-bypass (``--dangerously-bypass-approvals-and-sandbox``) on the
         fork. The source's bypass label is ALWAYS dropped on a fork (a
@@ -2959,6 +2964,7 @@ class SessionForkRequest(BaseModel):
     reasoning_effort_literal: bool = Field(default=False, strict=True)
     terminal_launch_args: list[str] | None = None
     codex_bypass_sandbox: bool = False
+    confirm_broader_permissions: bool = False
     host_type: Literal["external", "managed"] = "external"
     sandbox_provider: str | None = None
     host_id: str | None = None

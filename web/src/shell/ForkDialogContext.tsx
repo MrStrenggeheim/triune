@@ -23,9 +23,11 @@ export interface ForkDialogContextValue {
    * submits a truncated fork ("fork from this response"); without it,
    * a full clone (the session-menu behavior).
    * `sourceSessionId` overrides the URL session as the fork source.
+   * `targetAgentId` preselects the agent the fork runs with.
    */
   openForkDialog: (opts?: {
     sourceSessionId?: string;
+    targetAgentId?: string;
     upToItemId?: string;
     workspaceRecovery?: boolean;
   }) => void;

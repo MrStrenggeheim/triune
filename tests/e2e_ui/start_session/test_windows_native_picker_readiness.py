@@ -47,6 +47,7 @@ from tests._helpers.async_thread import run_in_fresh_loop as _run_in_fresh_loop
 from tests._helpers.picker_routes import OWN_AGENTS
 from tests.e2e_ui.start_session.helpers import (
     commit_landing_workspace_picker,
+    landing_agent_row,
     open_landing_harness_list,
     open_landing_workspace_picker,
 )
@@ -55,6 +56,10 @@ _AGENT_ID = "ag_claude_native_e2e"
 _HARNESS = "claude-native"
 _WIN_WORKSPACE = "C:\\Users\\alice\\work"
 
+# The reasons the popup shows beside an account that cannot start a chat.
+_UNREADY = re.compile(
+    "Setup required|Signed out|Sign-in not verified|Update required|Check failed"
+)
 # These values mean the local machine could not stage the test precondition.
 _BROKEN_PRECONDITION_REASONS = frozenset({"binary-missing", "needs-auth", "version-too-low"})
 
@@ -278,12 +283,8 @@ async def _open_picker_on_host(page: Any, base_url: str, host_id: str) -> None:
 
 
 async def _reveal_claude_row(page: Any) -> Any:
-    """Return the Claude Code picker row, expanding "More" when it is folded."""
-    row = page.get_by_test_id(f"new-chat-landing-agent-{_AGENT_ID}")
-    if await row.count() == 0:
-        more = page.get_by_test_id("new-chat-landing-harness-more")
-        if await more.count() > 0:
-            await more.click()
+    """Return the Claude Code row of the popup."""
+    row = landing_agent_row(page, _AGENT_ID)
     await expect(row).to_be_visible(timeout=15_000)
     return row
 
@@ -315,11 +316,7 @@ async def _drive_windows_badge(base_url: str, windows_map: dict[str, Any]) -> No
             await _register_routes(page)
             await _open_picker_on_host(page, base_url, host_id)
             row = await _reveal_claude_row(page)
-            await row.hover()
-            await page.wait_for_timeout(1_200)
-            await expect(
-                page.get_by_test_id(f"new-chat-landing-agent-warning-{_AGENT_ID}")
-            ).to_be_visible(timeout=5_000)
+            await expect(row).to_contain_text(_UNREADY)
         finally:
             await context.close()
             await browser.close()
@@ -346,11 +343,7 @@ async def _drive_posix_no_badge(base_url: str, posix_map: dict[str, Any]) -> Non
             await _register_routes(page)
             await _open_picker_on_host(page, base_url, host_id)
             row = await _reveal_claude_row(page)
-            await row.hover()
-            await page.wait_for_timeout(1_200)
-            await expect(
-                page.get_by_test_id(f"new-chat-landing-agent-warning-{_AGENT_ID}")
-            ).to_have_count(0)
+            await expect(row).not_to_contain_text(_UNREADY)
         finally:
             await context.close()
             await browser.close()
@@ -376,11 +369,8 @@ async def _drive_unready_badge(base_url: str, bare_map: dict[str, Any]) -> None:
         try:
             await _register_routes(page)
             await _open_picker_on_host(page, base_url, host_id)
-            await _reveal_claude_row(page)
-            await page.wait_for_timeout(1_200)
-            await expect(
-                page.get_by_test_id(f"new-chat-landing-agent-warning-{_AGENT_ID}")
-            ).to_be_visible(timeout=10_000)
+            row = await _reveal_claude_row(page)
+            await expect(row).to_contain_text(_UNREADY)
         finally:
             await context.close()
             await browser.close()

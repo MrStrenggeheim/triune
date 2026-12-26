@@ -1342,14 +1342,23 @@ async def test_auto_create_codex_terminal_fork_uses_captured_history_despite_new
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("source_thread", "forked", "recovery_error"),
+    ("source_thread", "forked", "recovery_error", "switched"),
     [
-        (None, True, False),
-        ("019e96aa-0be2-7343-8d3b-6f914d60936b", True, False),
-        (None, False, False),
-        (None, True, True),
+        (None, True, False, False),
+        ("019e96aa-0be2-7343-8d3b-6f914d60936b", True, False, False),
+        (None, False, False, False),
+        (None, True, True, False),
+        (None, False, False, True),
+        (None, False, True, True),
     ],
-    ids=["sdk-source", "missing-codex-rollout", "cli-import", "history-unavailable"],
+    ids=[
+        "sdk-source",
+        "missing-codex-rollout",
+        "cli-import",
+        "history-unavailable",
+        "harness-switch",
+        "harness-switch-history-unavailable",
+    ],
 )
 async def test_auto_create_codex_terminal_fork_builds_rollout_from_items_and_resumes(
     tmp_path: Path,
@@ -1357,6 +1366,7 @@ async def test_auto_create_codex_terminal_fork_builds_rollout_from_items_and_res
     source_thread: str | None,
     forked: bool,
     recovery_error: bool,
+    switched: bool,
 ) -> None:
     """A carry-history codex session builds from items when no source rollout exists.
 
@@ -1368,6 +1378,7 @@ async def test_auto_create_codex_terminal_fork_builds_rollout_from_items_and_res
     :param monkeypatch: Pytest monkeypatch fixture.
     :param source_thread: Optional unavailable source Codex thread id.
     :param forked: Whether the session is a fork clone or a CLI import copy.
+    :param switched: Whether the chat switched in place from another harness.
     :returns: None.
     """
     import omnigent.harnesses.codex_native.app_server as codex_app_mod
@@ -1388,6 +1399,7 @@ async def test_auto_create_codex_terminal_fork_builds_rollout_from_items_and_res
     session_id = "70a19efac3ec27549a70acbb4d0c635a"
     source_id = "4bd4c10aa9a3237eb5213cbeda70b70f"
     codeword = "swordfish-7281"
+    bridge_id = f"{session_id}:switch:{'c' * 32}" if switched else session_id
     workspace = tmp_path / "workspace"
     workspace.mkdir()
 
@@ -1398,6 +1410,7 @@ async def test_auto_create_codex_terminal_fork_builds_rollout_from_items_and_res
     monkeypatch.setattr("omnigent.runner._entry._make_auth_token_factory", lambda: None)
 
     patched_external_ids: list[str] = []
+    patched_headers: list[dict[str, str] | None] = []
 
     class _ItemsForkSnapshotClient:
         """Server client: clone snapshot (carry-history, no source thread)
@@ -1427,7 +1440,9 @@ async def test_auto_create_codex_terminal_fork_builds_rollout_from_items_and_res
                     "include_live_status": "false",
                 }
                 labels = {FORK_CARRY_HISTORY_LABEL_KEY: "1"}
-                if forked:
+                if switched:
+                    labels = {"omnigent.codex_native.bridge_id": bridge_id}
+                elif forked:
                     labels[FORK_SOURCE_LABEL_KEY] = source_id
                 else:
                     labels[IMPORT_SOURCE_LABEL_KEY] = "codex"
@@ -1474,6 +1489,7 @@ async def test_auto_create_codex_terminal_fork_builds_rollout_from_items_and_res
             json: dict[str, Any],
             timeout: float,
             params: dict[str, str],
+            headers: dict[str, str] | None = None,
         ) -> httpx.Response:
             """
             Record the pre-set external_session_id PATCH.
@@ -1482,12 +1498,14 @@ async def test_auto_create_codex_terminal_fork_builds_rollout_from_items_and_res
             :param json: PATCH body, e.g. ``{"external_session_id": "..."}``.
             :param timeout: Request timeout in seconds.
             :param params: Snapshot response projection flags.
+            :param headers: Proof of a rebuilt recording during a harness switch.
             :returns: HTTP 200 response.
             """
             del timeout
             assert url == f"/v1/sessions/{session_id}"
             assert params == {"include_usage": "false"}
             patched_external_ids.append(json["external_session_id"])
+            patched_headers.append(headers)
             return httpx.Response(200, json={}, request=httpx.Request("PATCH", url))
 
     class _FakeCodexAppServer:
@@ -1499,7 +1517,7 @@ async def test_auto_create_codex_terminal_fork_builds_rollout_from_items_and_res
         def __init__(self) -> None:
             """:returns: None."""
             self.env = {"OPENAI_API_KEY": "sk-test"}
-            self.codex_home = codex_home_for_bridge_dir(bridge_dir_for_bridge_id(session_id))
+            self.codex_home = codex_home_for_bridge_dir(bridge_dir_for_bridge_id(bridge_id))
             self.listen_url: str | None = None
             self.started = False
             self.config_overrides: list[str] = []
@@ -1638,6 +1656,7 @@ async def test_auto_create_codex_terminal_fork_builds_rollout_from_items_and_res
     # A thread id was minted, pre-set on AP, and used for resume.
     assert len(patched_external_ids) == 1
     minted = patched_external_ids[0]
+    assert patched_headers == [{"X-Triune-Switch-Bridge": bridge_id} if switched else None]
     assert codex_native._CODEX_THREAD_ID_RE.fullmatch(minted)
     assert preload_calls == [(app_server.listen_url, minted)]
     assert forward_calls and forward_calls[0]["thread_id"] == minted
@@ -1651,7 +1670,7 @@ async def test_auto_create_codex_terminal_fork_builds_rollout_from_items_and_res
     # The rollout was BUILT (not cloned) in the clone's CODEX_HOME under the
     # minted id, carrying the source conversation's codeword — proving the
     # copied Omnigent items, not a source rollout, seeded the history.
-    clone_home = codex_home_for_bridge_dir(bridge_dir_for_bridge_id(session_id))
+    clone_home = codex_home_for_bridge_dir(bridge_dir_for_bridge_id(bridge_id))
     built = list(clone_home.glob(f"sessions/**/rollout-*-{minted}.jsonl"))
     assert len(built) == 1, f"expected one built rollout under {clone_home}, found {built}"
     body = built[0].read_text()

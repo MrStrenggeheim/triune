@@ -9,6 +9,8 @@ Existing HTTPException usage continues to work — FastAPI handles both.
 New code should prefer OmnigentError for consistency.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import errno
@@ -168,6 +170,9 @@ class ErrorCode:
     :cvar INVALID_INPUT: Request validation failed (HTTP 400).
     :cvar ALREADY_EXISTS: Duplicate resource (HTTP 409).
     :cvar CONFLICT: Operation conflicts with current state (HTTP 409).
+    :cvar PERMISSION_CONFIRMATION_REQUIRED: The settings would let an agent
+        act with broader permissions than its owner accepted (HTTP 409).
+        The same request succeeds with ``confirm_broader_permissions``.
     :cvar INTERNAL_ERROR: Unexpected server error (HTTP 500).
     :cvar HARNESS_PROTOCOL_VIOLATION: A harness emitted an SSE
         sequence that violates the Omnigent↔harness contract — e.g.
@@ -244,6 +249,7 @@ class ErrorCode:
     INVALID_INPUT = "invalid_input"
     ALREADY_EXISTS = "already_exists"
     CONFLICT = "conflict"
+    PERMISSION_CONFIRMATION_REQUIRED = "permission_confirmation_required"
     COMMAND_OUTCOME_UNKNOWN = "command_outcome_unknown"
     INTERNAL_ERROR = "internal_error"
     HARNESS_PROTOCOL_VIOLATION = "harness_protocol_violation"
@@ -282,6 +288,7 @@ _CODE_TO_HTTP_STATUS: dict[str, int] = {
     ErrorCode.INVALID_INPUT: 400,
     ErrorCode.ALREADY_EXISTS: 409,
     ErrorCode.CONFLICT: 409,
+    ErrorCode.PERMISSION_CONFIRMATION_REQUIRED: 409,
     ErrorCode.COMMAND_OUTCOME_UNKNOWN: 409,
     ErrorCode.INTERNAL_ERROR: 500,
     # Harness protocol violations are server-side bugs in the
@@ -336,6 +343,7 @@ _CODE_TO_CATEGORY: dict[str, ErrorCategory] = {
     ErrorCode.INVALID_INPUT: ErrorCategory.USER,
     ErrorCode.ALREADY_EXISTS: ErrorCategory.USER,
     ErrorCode.CONFLICT: ErrorCategory.USER,
+    ErrorCode.PERMISSION_CONFIRMATION_REQUIRED: ErrorCategory.USER,
     # Our fault, raised where the site knows it is ours.
     ErrorCode.INTERNAL_ERROR: ErrorCategory.SERVER,
     ErrorCode.HARNESS_PROTOCOL_VIOLATION: ErrorCategory.SERVER,
@@ -408,6 +416,7 @@ _CODE_TO_IMPACT: dict[str, ErrorImpact] = {
     ErrorCode.INVALID_INPUT: ErrorImpact.BENIGN,
     ErrorCode.ALREADY_EXISTS: ErrorImpact.BENIGN,
     ErrorCode.CONFLICT: ErrorImpact.BENIGN,
+    ErrorCode.PERMISSION_CONFIRMATION_REQUIRED: ErrorImpact.BENIGN,
     ErrorCode.REFRESH_UNSUPPORTED: ErrorImpact.BENIGN,
     ErrorCode.STALE_CURSOR: ErrorImpact.BENIGN,
 }
@@ -436,6 +445,7 @@ _CODE_TO_PHASE: dict[str, ErrorPhase] = {
     ErrorCode.INVALID_INPUT: ErrorPhase.REQUEST,
     ErrorCode.ALREADY_EXISTS: ErrorPhase.REQUEST,
     ErrorCode.CONFLICT: ErrorPhase.REQUEST,
+    ErrorCode.PERMISSION_CONFIRMATION_REQUIRED: ErrorPhase.REQUEST,
     ErrorCode.WRONG_REPLICA: ErrorPhase.ROUTING,
     ErrorCode.COMMAND_OUTCOME_UNKNOWN: ErrorPhase.ROUTING,
     ErrorCode.RUNNER_UNAVAILABLE: ErrorPhase.RUNNER_LAUNCH,

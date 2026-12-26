@@ -154,7 +154,7 @@ describe("shared composer controls", () => {
     expect(trigger).toHaveAttribute("aria-busy", "true");
     expect(spinner.parentElement).toBe(trigger);
     expect(screen.getByTestId("composer-agent-config-value")).not.toContainElement(spinner);
-    expect(screen.queryByLabelText("Model change pending")).toBeNull();
+    expect(screen.queryByLabelText("Change pending")).toBeNull();
     fireEvent.click(trigger);
     expect(onClick).toHaveBeenCalledOnce();
   });

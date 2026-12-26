@@ -659,6 +659,7 @@ export function LegacyAppShell() {
   // the mobile menu Clone entry's behavior. Cleared whenever the dialog
   // opens fresh or closes, so a later Clone doesn't silently truncate.
   const [forkUpToItemId, setForkUpToItemId] = useState<string | null>(null);
+  const [forkTargetAgentId, setForkTargetAgentId] = useState<string | undefined>();
   const [forkWorkspaceRecovery, setForkWorkspaceRecovery] = useState(false);
   // Agent tools & policies dialog — the mobile counterpart of the desktop
   // AgentInfoButton popover, opened from the header's three-dot menu.
@@ -2765,6 +2766,7 @@ export function LegacyAppShell() {
         setForkSourceSessionId(sourceSessionId);
         setForkHostSessionId(sourceSessionId ? (serverConversationId ?? null) : null);
         setForkUpToItemId(opts?.upToItemId ?? null);
+        setForkTargetAgentId(opts?.targetAgentId);
         setForkWorkspaceRecovery(opts?.workspaceRecovery ?? false);
         setForkOpen(true);
       },
@@ -3340,7 +3342,7 @@ export function LegacyAppShell() {
                   <ForkSessionDialog
                     // Remount per source so source-derived form defaults reset when
                     // a side-chat bubble opens the app-wide dialog.
-                    key={`fork-session-dialog-${effectiveForkSourceSessionId}-${forkWorkspaceRecovery}`}
+                    key={`fork-session-dialog-${effectiveForkSourceSessionId}-${forkWorkspaceRecovery}-${forkTargetAgentId ?? ""}`}
                     sourceSessionId={effectiveForkSourceSessionId}
                     sourceTitle={forkSourceSession?.title}
                     sourceWorkspace={
@@ -3357,6 +3359,7 @@ export function LegacyAppShell() {
                     }
                     sourceGitBranch={forkSourceSession?.gitBranch}
                     upToItemId={forkUpToItemId}
+                    targetAgentId={forkTargetAgentId}
                     workspaceRecovery={forkWorkspaceRecovery}
                     open={forkOpen}
                     onOpenChange={(open) => {

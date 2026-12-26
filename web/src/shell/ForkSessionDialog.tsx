@@ -73,10 +73,18 @@ import {
   defaultModelLabel,
   nativeModelLabel,
 } from "@/components/HarnessConfigControls";
+import { ExecutionPermissionDialog } from "@/components/ExecutionPermissionDialog";
 import { useDirectorySessions } from "@/hooks/useDirectorySessions";
+import { isPermissionConfirmationRequired } from "@/hooks/useExecutionDefaults";
 import { useRunnerHealthRegistration } from "@/hooks/RunnerHealthProvider";
 import { useRecentWorkspaces } from "@/hooks/useRecentWorkspaces";
 import { agentRootName, forkTargetCarriesHistory, harnessFamily } from "@/lib/forkHarness";
+import {
+  BROADER_CODEX_SETTINGS,
+  broaderCodexReason,
+  carriedPermission,
+  chatPermission,
+} from "@/lib/harnessSwitch";
 import { checkHostDirectory, hostDirectoryMissing } from "@/hooks/useHostFilesystem";
 import { getCliServerUrl } from "@/lib/host";
 import { useServerInfo } from "@/lib/CapabilitiesContext";
@@ -303,6 +311,18 @@ function ForkRunConfig({
     [modelOptions],
   );
 
+  // A chat that moves between Claude and Codex continues with the closest mode.
+  const carriedMode = useMemo(
+    () =>
+      sourceSession &&
+      carriedPermission(
+        nativeCodingAgentForSession(sourceSession)?.harness,
+        chatPermission(sourceSession),
+        targetHarness,
+      ),
+    [sourceSession, targetHarness],
+  );
+
   // Seed each picker: same-harness → the source's current value; switched →
   // the target harness's default. Recomputed when the target or seeding basis
   // changes so switching agents re-seeds correctly.
@@ -332,8 +352,8 @@ function ForkRunConfig({
         claudePermissionModeFromSession(sourceSession) ?? CLAUDE_NATIVE_DEFAULT_PERMISSION_MODE
       );
     }
-    return CLAUDE_NATIVE_DEFAULT_PERMISSION_MODE;
-  }, [sameAgentAsSource, sourceSession]);
+    return carriedMode ?? CLAUDE_NATIVE_DEFAULT_PERMISSION_MODE;
+  }, [sameAgentAsSource, sourceSession, carriedMode]);
   const seededModeValue = useMemo(() => {
     // Same as permission: launch args carry over only on a same-agent fork, so
     // seed the mode from the source only then; otherwise the harness's default.
@@ -361,13 +381,15 @@ function ForkRunConfig({
     ) {
       return CODEX_NATIVE_BYPASS_APPROVAL_VALUE;
     }
+    if (carriedMode) return carriedMode;
     // Match the source's launch args against the mode table (longest args first
     // so "--mode plan" isn't shadowed by an empty-args default).
     const match = [...table]
       .sort((a, b) => b.args.length - a.args.length)
       .find((m) => m.args.length > 0 && m.args.every((arg) => source.includes(arg)));
-    return match?.value ?? dflt;
-  }, [isCodex, sameAgentAsSource, sourceSession, hasApproval, hasCursor, hasAgySkip]);
+    // Older Read Only chats do not name the reviewer.
+    return match?.value ?? (source.includes("read-only") ? "read-only" : dflt);
+  }, [isCodex, sameAgentAsSource, sourceSession, carriedMode, hasApproval, hasCursor, hasAgySkip]);
 
   const [model, setModel] = useState(seededModel);
   const [effort, setEffort] = useState(seededEffort);
@@ -438,10 +460,7 @@ function ForkRunConfig({
         value.reasoningEffort = effort === EFFORT_SELECT_NONE ? "default" : effort;
       }
       if (touched.permission) {
-        value.terminalLaunchArgs =
-          permission === CLAUDE_NATIVE_DEFAULT_PERMISSION_MODE
-            ? []
-            : ["--permission-mode", permission];
+        value.terminalLaunchArgs = ["--permission-mode", permission];
       }
     } else if (hasApproval && touched.mode) {
       if (isCodex && mode === CODEX_NATIVE_BYPASS_APPROVAL_VALUE) {
@@ -746,6 +765,7 @@ function SupportedForkSessionForm({
   sourceHostId,
   sourceGitBranch,
   upToItemId,
+  targetAgentId,
   workspaceRecovery = false,
   onClose,
 }: {
@@ -755,6 +775,8 @@ function SupportedForkSessionForm({
   sourceHostId?: string | null;
   sourceGitBranch?: string | null;
   upToItemId?: string | null;
+  /** Agent selected when the form opens. Omitted keeps the source's agent. */
+  targetAgentId?: string;
   workspaceRecovery?: boolean;
   onClose: () => void;
 }) {
@@ -772,8 +794,9 @@ function SupportedForkSessionForm({
   // Name is optional — left blank, the server derives "Fork of <source
   // title>" (shown as the input's placeholder). So the field starts empty.
   const [title, setTitle] = useState("");
-  const [agentChoice, setAgentChoice] = useState<string>(SAME_AS_SOURCE);
+  const [agentChoice, setAgentChoice] = useState<string>(targetAgentId ?? SAME_AS_SOURCE);
   const [submitting, setSubmitting] = useState(false);
+  const [askingConsent, setAskingConsent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Ready-to-send model/effort/permission overrides from the run-config
   // section. Empty until that section (rendered only for a native target)
@@ -1249,7 +1272,7 @@ function SupportedForkSessionForm({
     setBrowsing(false);
   }
 
-  async function handleFork(): Promise<void> {
+  async function handleFork(allowBroader = false): Promise<void> {
     if (submitBlocker !== null) {
       // Point at what's missing rather than ignoring the click.
       setShowErrors(true);
@@ -1307,6 +1330,7 @@ function SupportedForkSessionForm({
         agentId: switching ? agentChoice : undefined,
         upToItemId: upToItemId ?? undefined,
         config: runConfig,
+        ...(allowBroader && { confirmBroaderPermissions: true }),
         // Sandbox clone: the server provisions the host, so the fork call
         // carries the compute request itself and no launchRunner follows.
         // The workspace is always explicit — the dialog's repository field
@@ -1382,7 +1406,8 @@ function SupportedForkSessionForm({
       navigate(`/c/${fork.id}`);
     } catch (e) {
       // forkSession failed — nothing created, so inputs stay editable for a resubmit.
-      setError(e instanceof Error ? e.message : "Couldn't clone the session. Try again.");
+      if (!allowBroader && isPermissionConfirmationRequired(e)) setAskingConsent(true);
+      else setError(e instanceof Error ? e.message : "Couldn't clone the session. Try again.");
     } finally {
       setSubmitting(false);
     }
@@ -1914,7 +1939,7 @@ function SupportedForkSessionForm({
         </Button>
         <Button
           data-testid="fork-session-submit"
-          onClick={handleFork}
+          onClick={() => void handleFork()}
           loading={submitting}
           // Greyed but clickable: a blocked click points at the missing field.
           aria-disabled={!canSubmit || undefined}
@@ -1923,6 +1948,19 @@ function SupportedForkSessionForm({
           {workspaceRecovery ? "Continue" : isCodingSource ? "Clone & start" : "Clone"}
         </Button>
       </DialogFooter>
+      {askingConsent && sourceSession && (
+        <ExecutionPermissionDialog
+          target="The new chat"
+          settings={BROADER_CODEX_SETTINGS}
+          reason={broaderCodexReason(chatPermission(sourceSession))}
+          action="Allow and continue"
+          onCancel={() => setAskingConsent(false)}
+          onConfirm={() => {
+            setAskingConsent(false);
+            void handleFork(true);
+          }}
+        />
+      )}
     </>
   );
 }
@@ -1954,6 +1992,7 @@ export function ForkSessionDialog({
   sourceHostId,
   sourceGitBranch,
   upToItemId,
+  targetAgentId,
   workspaceRecovery = false,
   open,
   onOpenChange,
@@ -1964,6 +2003,8 @@ export function ForkSessionDialog({
   sourceHostId?: string | null;
   sourceGitBranch?: string | null;
   upToItemId?: string | null;
+  /** Agent selected when the form opens. Omitted keeps the source's agent. */
+  targetAgentId?: string;
   workspaceRecovery?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -2024,6 +2065,7 @@ export function ForkSessionDialog({
           sourceHostId={sourceHostId}
           sourceGitBranch={sourceGitBranch}
           upToItemId={upToItemId}
+          targetAgentId={targetAgentId}
           workspaceRecovery={workspaceRecovery}
           onClose={() => onOpenChange(false)}
         />

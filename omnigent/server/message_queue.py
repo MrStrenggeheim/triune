@@ -26,6 +26,10 @@ from omnigent.server.executors import run_background
 from omnigent.server.message_delivery import discard_saved_input, return_unsent
 from omnigent.server.message_queue_store import MessageQueueStore
 from omnigent.server.schemas import SessionEventInput
+from omnigent.server.session_harness_accounts import (
+    require_harness_account_idle_transition,
+    selected_harness_account,
+)
 from omnigent.server.startup_inputs import ManagedStartupInputs, StartupInputContext, input_content
 from omnigent.stores.conversation_store import (
     PENDING_INPUT_RESPONSE_ID,
@@ -36,8 +40,10 @@ _logger = logging.getLogger(__name__)
 
 
 def execution_scope(conv: Conversation) -> dict[str, Any]:
+    account = selected_harness_account(conv.labels)
     return {
         "host_id": conv.host_id,
+        **({"harness_account_id": account} if account else {}),
         "agent_id": conv.agent_id,
         "workspace": conv.workspace,
         "workspace_revision": (conv.workspace_transition or {}).get("id"),
@@ -94,6 +100,7 @@ class DurableMessageQueue:
             raise ValueError("Chat no longer exists")
 
         def accept(state: dict[str, Any], session: Session) -> None:
+            require_harness_account_idle_transition(session_id)
             message = entry(session, conv) if callable(entry) else entry
             if message is None:
                 return

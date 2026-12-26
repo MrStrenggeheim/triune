@@ -39,13 +39,21 @@ function fastChoice(
   };
 }
 
-export function useDraftSpeed({ model, disabled, scopeKey }: SpeedOptions & { scopeKey: string }) {
+export function useDraftSpeed({
+  model,
+  disabled,
+  scopeKey,
+  preferred,
+}: SpeedOptions & {
+  scopeKey: string;
+  /** Saved speed, used until the user picks one. */ preferred?: CodexServiceTier;
+}) {
   const inherited = verifiedTier(model);
   const key = inherited ? JSON.stringify([scopeKey, model?.id, model?.model]) : null;
   const [pick, setPick] = useState<{ key: string; tier: CodexServiceTier } | null>(null);
   // Forget a paid selection even when the previous account or model is reselected.
   if (pick && pick.key !== key) setPick(null);
-  const speed = pick?.key === key ? pick.tier : undefined;
+  const speed = pick?.key === key ? pick.tier : key ? preferred : undefined;
   const speedChoice =
     inherited && key
       ? fastChoice(speed ?? inherited, disabled, (tier) => setPick({ key, tier }))

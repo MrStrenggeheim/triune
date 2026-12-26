@@ -22,8 +22,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from playwright.sync_api import Locator, Page, expect
-from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+from playwright.sync_api import Page, expect
 
 from tests._helpers.compat import apply_server_env, compat_server_cwd, server_executable
 from tests._helpers.live_server import terminate_process
@@ -34,7 +33,7 @@ from tests.e2e_ui.conftest import (
     _REPO_ROOT,
     _find_free_port,
 )
-from tests.e2e_ui.start_session.helpers import show_landing_harness_list
+from tests.e2e_ui.start_session.helpers import landing_agent_row, show_landing_harness_list
 
 TEMPLATE_AGENT_NAME = "autoresearch"
 SEEDED_AGENT_NAME = "teamresearch"
@@ -233,29 +232,7 @@ def open_landing_picker(page: Page, base_url: str) -> None:
     expect(trigger).to_be_enabled(timeout=60_000)
     trigger.click()
     show_landing_harness_list(page)
-    expect(page.get_by_text("Harnesses", exact=True)).to_be_visible(timeout=30_000)
-
-
-def reveal_row(page: Page, agent_id: str) -> Locator:
-    """The picker row for *agent_id*, opening the Other... submenus when it is not inline."""
-    row = page.get_by_test_id(f"new-chat-landing-agent-{agent_id}")
-    # count() alone matches an attached-but-hidden row; require visibility so a
-    # row still inside a closed submenu falls through to the hover path below.
-    if row.count() > 0 and row.is_visible():
-        return row
-    for submenu in ("new-chat-landing-harness-more", "new-chat-landing-custom-agents"):
-        trigger = page.get_by_test_id(submenu)
-        if trigger.count() == 0:
-            continue
-        trigger.hover()
-        try:
-            row.wait_for(state="visible", timeout=4_000)
-            return row
-        except PlaywrightTimeoutError:
-            continue
-    raise AssertionError(
-        f"picker row for agent {agent_id} not found inline or in either Other... submenu"
-    )
+    expect(page.get_by_text("Agents", exact=True)).to_be_visible(timeout=30_000)
 
 
 def test_custom_native_agents_keep_their_own_picker_rows(
@@ -286,17 +263,18 @@ def test_custom_native_agents_keep_their_own_picker_rows(
 
     page: Page = request.getfixturevalue("page")
     open_landing_picker(page, base_url)
-    stock_row = page.get_by_test_id(f"new-chat-landing-agent-{stock['id']}")
+    stock_row = landing_agent_row(page, stock["id"])
     expect(stock_row).to_be_visible(timeout=30_000)
-    expect(stock_row).to_contain_text(STOCK_LABEL)
+    # The stock row names its account; the harness stays in the row's description.
+    expect(stock_row).to_have_attribute("title", re.compile(f"^{STOCK_LABEL}"))
 
-    template_row = reveal_row(page, str(template["id"]))
+    template_row = landing_agent_row(page, template["id"])
     expect(template_row).to_be_visible(timeout=10_000)
     expect(template_row).to_contain_text(re.compile(TEMPLATE_AGENT_NAME, re.IGNORECASE))
-    seeded_row = reveal_row(page, str(seeded["id"]))
+    seeded_row = landing_agent_row(page, seeded["id"])
     expect(seeded_row).to_be_visible(timeout=10_000)
     expect(seeded_row).to_contain_text(re.compile(SEEDED_AGENT_NAME, re.IGNORECASE))
-    expect(page.get_by_role("menuitem", name=STOCK_LABEL, exact=True)).to_have_count(1)
+    expect(page.locator(f'[role="menuitemcheckbox"][title^="{STOCK_LABEL}"]')).to_have_count(1)
     if os.environ.get("OMNIGENT_E2E_RECORD_DIR"):
         # Hold the resolved picker so a recording ends on the three distinct rows.
         page.wait_for_timeout(2_000)
@@ -323,11 +301,11 @@ def test_project_settings_picker_offers_custom_native_agents(
     page.get_by_test_id("project-settings-agent").get_by_test_id(
         "new-chat-landing-agent-select"
     ).click()
-    stock_row = page.get_by_test_id(f"new-chat-landing-agent-{rows[STOCK_AGENT_NAME]['id']}")
+    stock_row = landing_agent_row(page, rows[STOCK_AGENT_NAME]["id"])
     expect(stock_row).to_be_visible(timeout=30_000)
 
     for name in (TEMPLATE_AGENT_NAME, SEEDED_AGENT_NAME):
-        row = reveal_row(page, str(rows[name]["id"]))
+        row = landing_agent_row(page, rows[name]["id"])
         expect(row).to_be_visible(timeout=10_000)
         expect(row).to_contain_text(re.compile(name, re.IGNORECASE))
-    expect(page.get_by_role("menuitem", name=STOCK_LABEL, exact=True)).to_have_count(1)
+    expect(page.locator(f'[role="menuitemcheckbox"][title^="{STOCK_LABEL}"]')).to_have_count(1)

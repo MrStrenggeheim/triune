@@ -33,6 +33,7 @@ from playwright.async_api import Route, async_playwright, expect
 from tests._helpers.picker_routes import OWN_AGENTS
 from tests._helpers.polling import poll_until_async
 from tests.e2e_ui.start_session.helpers import (
+    landing_agent_row,
     open_landing_harness_list,
     stub_empty_host_picker_data,
 )
@@ -327,18 +328,12 @@ async def _drive_smart_routing_disabled(base_url: str, session_id: str) -> None:
 
             await open_landing_harness_list(page)
             # Unavailable routing is omitted; ordinary harness selection remains available.
-            await expect(
-                page.get_by_test_id("new-chat-landing-agent-ag_claude_e2e")
-            ).to_be_visible()
+            await expect(landing_agent_row(page, "ag_claude_e2e")).to_be_visible()
             await expect(
                 page.get_by_test_id("new-chat-landing-harness-smart-routing")
             ).to_have_count(0)
 
-            await (
-                page.get_by_test_id("new-chat-landing-agent-config-ag_claude_e2e")
-                .get_by_text("Edit", exact=True)
-                .click()
-            )
+            await landing_agent_row(page, "ag_claude_e2e").click()
 
             await expect(
                 page.get_by_role("menuitemcheckbox", name="Smart Routing", exact=True)

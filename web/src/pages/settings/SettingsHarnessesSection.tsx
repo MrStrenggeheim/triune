@@ -44,7 +44,7 @@ import {
   type HarnessCatalog as ServerHarnessCatalog,
 } from "@/lib/agentLabels";
 import { isAcpHarnessAgent } from "@/lib/agentGrouping";
-import { ComposerAgentIcon } from "@/shell/NewChatDialog";
+import { ComposerAgentIcon } from "@/components/ComposerAgentIcon";
 import { checkClaudeMachineLogin, hostSupportsHarnessAccounts } from "@/lib/harnessAccountBinding";
 import { useHarnessIdentities } from "@/hooks/useHarnessIdentities";
 import { useViewerId } from "@/hooks/useViewerId";

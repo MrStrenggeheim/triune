@@ -29,7 +29,7 @@ import pytest
 from playwright.async_api import Route, async_playwright, expect
 
 from tests._helpers.polling import poll_until_async
-from tests.e2e_ui.start_session.helpers import open_landing_harness_list
+from tests.e2e_ui.start_session.helpers import landing_agent_row, open_landing_harness_list
 from tests.e2e_ui.start_session.test_start_session import (
     _HOST_ID,
     _agents_body,
@@ -245,27 +245,15 @@ async def _drive(base_url: str, session_id: str, *, initially_ready: bool) -> No
             await assert_devin_idle(0)
 
             await open_landing_harness_list(page)
-            await page.get_by_test_id("new-chat-landing-harness-more").click()
-            await expect(
-                page.get_by_test_id(f"new-chat-landing-agent-summary-{_DEVIN_AGENT_ID}")
-            ).to_have_text("swe-2")
+            await expect(landing_agent_row(page, "ag_claude_e2e")).to_be_visible()
+            row = landing_agent_row(page, _DEVIN_AGENT_ID)
             await assert_devin_idle(0)
             if not initially_ready:
-                row = page.get_by_test_id(f"new-chat-landing-agent-{_DEVIN_AGENT_ID}")
-                await expect(row).to_have_attribute("aria-disabled", "true")
-                await row.locator("span.truncate").first.hover()
-                await expect(
-                    page.get_by_test_id(f"new-chat-landing-agent-tooltip-{_DEVIN_AGENT_ID}")
-                ).to_contain_text(
-                    "Devin isn't configured on e2e-host — run omni setup on that machine."
-                )
+                # A harness that still needs setup is listed in Settings instead.
+                await expect(row).to_have_count(0)
                 assert not devin_requests
                 return
-            await (
-                page.get_by_test_id(f"new-chat-landing-agent-config-{_DEVIN_AGENT_ID}")
-                .get_by_text("Edit", exact=True)
-                .click()
-            )
+            await row.click()
 
             # Devin's own families render, from the devin-native catalog probe.
             models = page.get_by_test_id("new-chat-landing-agent-models")
@@ -315,8 +303,7 @@ async def _drive(base_url: str, session_id: str, *, initially_ready: bool) -> No
                 "aria-expanded", "false"
             )
             await page.get_by_test_id("new-chat-landing-agent-select").press("ArrowDown")
-            await page.get_by_test_id("new-chat-landing-page-back").click()
-            await page.get_by_test_id("new-chat-landing-agent-ag_claude_e2e").click()
+            await landing_agent_row(page, "ag_claude_e2e").click()
             await expect(page.get_by_test_id("new-chat-landing-agent-select")).to_have_attribute(
                 "aria-label", re.compile(r"^Claude Code,")
             )

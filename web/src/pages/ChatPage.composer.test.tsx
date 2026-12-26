@@ -7,6 +7,7 @@ import type { SkillSummary, SkillsStatus, Session } from "@/lib/types";
 
 import type * as UseWorkspaceChangedFilesModule from "@/hooks/useWorkspaceChangedFiles";
 import type * as UseSessionModule from "@/hooks/useSession";
+import type * as UseAvailableAgentsModule from "@/hooks/useAvailableAgents";
 import type * as UseHostsModule from "@/hooks/useHosts";
 import type * as UseHarnessInventoryModule from "@/hooks/useHarnessInventory";
 import type * as RunnerHealthProviderModule from "@/hooks/RunnerHealthProvider";
@@ -170,6 +171,14 @@ vi.mock("@/hooks/useChildSessions", async (importOriginal) => ({
 // HostBadge now renders in the composer's status-line tray and reads the
 // session's host binding via TanStack Query. Stub the hooks so it self-hides
 // (no host bound) without needing a QueryClient provider around these renders.
+const { targetCatalog } = vi.hoisted(() => ({
+  targetCatalog: [] as UseAvailableAgentsModule.AvailableAgent[],
+}));
+vi.mock("@/hooks/useAvailableAgents", async (original) => ({
+  ...(await original<typeof UseAvailableAgentsModule>()),
+  useAvailableAgents: () => ({ data: targetCatalog }),
+}));
+
 const { composerHosts, composerSessionSnapshot, scopedSessionSnapshots } = vi.hoisted(() => ({
   composerHosts: [] as UseHostsModule.Host[],
   scopedSessionSnapshots: new Map<string, Session>(),
@@ -2298,9 +2307,7 @@ describe("Composer model/effort label", () => {
       expect(label()).toHaveTextContent("Primary");
       expect(label()).not.toHaveTextContent("Alternate");
       if (showsPending) {
-        expect(screen.getByTestId("composer-model-pending")).toHaveAccessibleName(
-          "Model change pending",
-        );
+        expect(screen.getByTestId("composer-model-pending")).toHaveAccessibleName("Change pending");
       } else {
         expect(screen.queryByTestId("composer-model-pending")).toBeNull();
       }
@@ -7385,12 +7392,18 @@ describe("Composer config gear", () => {
 
   const gear = () => document.querySelector('[data-testid="composer-config-gear"]');
 
-  it.each([4, 2])("gates the model picker account by session permission %s", async (permission) => {
+  /** A Claude chat on a machine that also has a Codex account. */
+  function chatWithAccounts(session: Partial<Session> = {}) {
     const id = "conv_test";
     const hostId = "account-picker-host";
-    const accountId = "b".repeat(32);
-    const profilesPath = `/v1/hosts/${hostId}/harnesses/claude-native/accounts`;
-    const bindingPath = `/v1/sessions/${id}/harness-account`;
+    targetCatalog.push({
+      id: "codex-agent",
+      name: "codex-native-ui",
+      display_name: "Codex",
+      harness: "codex-native",
+      skills: [],
+      description: null,
+    });
     const previous = useChatStore.getState();
     composerHosts.push({
       host_id: hostId,
@@ -7402,7 +7415,8 @@ describe("Composer config gear", () => {
     scopedSessionSnapshots.set(id, {
       id,
       agentId: "claude",
-      agentName: "Claude Code",
+      agentName: "claude-native-ui",
+      labels: { "omnigent.wrapper": "claude-code-native-ui" },
       status: "running",
       createdAt: 1,
       title: id,
@@ -7413,9 +7427,11 @@ describe("Composer config gear", () => {
       workspace: "/workspace",
       hostId,
       harness: "claude-native",
-      permissionLevel: permission,
+      permissionLevel: 4,
+      ...session,
     });
     onTestFinished(() => {
+      targetCatalog.length = 0;
       composerHosts.length = 0;
       scopedSessionSnapshots.delete(id);
       useChatStore.setState(previous, true);
@@ -7434,6 +7450,20 @@ describe("Composer config gear", () => {
     });
     vi.spyOn(identity, "getCurrentUserId").mockReturnValue("account-owner");
     vi.spyOn(identity, "resolveIdentity").mockResolvedValue("account-owner");
+    return {
+      id,
+      accountId: "b".repeat(32),
+      profilesPath: `/v1/hosts/${hostId}/harnesses/claude-native/accounts`,
+      codexPath: `/v1/hosts/${hostId}/harnesses/codex-native/accounts`,
+      bindingPath: `/v1/sessions/${id}/harness-account`,
+      hostId,
+    };
+  }
+
+  it.each([4, 2])("gates the model picker account by session permission %s", async (permission) => {
+    const { id, hostId, accountId, profilesPath, codexPath, bindingPath } = chatWithAccounts({
+      permissionLevel: permission,
+    });
     let confirm!: () => void;
     const pending = new Promise<void>((resolve) => {
       confirm = resolve;
@@ -7441,6 +7471,10 @@ describe("Composer config gear", () => {
     const fetch = vi
       .spyOn(identity, "authenticatedFetch")
       .mockImplementation(async (path, init) => {
+        if (path === codexPath)
+          return Response.json({
+            accounts: [{ id: accountId, name: "Codex work", signed_in: true }],
+          });
         if (path === profilesPath) {
           return Response.json({ accounts: [{ id: accountId, name: "Local" }] });
         }
@@ -7494,8 +7528,19 @@ describe("Composer config gear", () => {
     expect(defaultAccount).toHaveTextContent("Claude Personal");
     expect(defaultAccount).toHaveAttribute("aria-checked", "true");
     expect(work).toHaveAttribute("data-disabled");
+    const codex = await screen.findByTestId(`chat-agent-codex-agent-${accountId}`);
+    expect(codex).toHaveAttribute("data-disabled");
     expect(switchCalls()).toHaveLength(0);
-    act(() => useChatStore.setState({ sessionStatus: "idle" }));
+    act(() =>
+      useChatStore.setState({
+        sessionStatus: "idle",
+        queuedMessages: [{ queueId: "q_1", text: "waiting", conversationId: id }],
+      }),
+    );
+    expect(screen.getByText("Send or remove shelf messages before switching.")).toBeVisible();
+    expect(codex).toHaveAttribute("data-disabled");
+    expect(work).toHaveAttribute("data-disabled");
+    act(() => useChatStore.setState({ queuedMessages: [] }));
     await waitFor(() => expect(work).not.toHaveAttribute("data-disabled"));
     await user.click(defaultAccount);
     expect(switchCalls()).toHaveLength(0);
@@ -7510,6 +7555,126 @@ describe("Composer config gear", () => {
     await waitFor(() => expect(work).toHaveAttribute("aria-checked", "true"));
     expect(screen.getByTestId("composer-config-gear")).toHaveTextContent("Work");
     expect(screen.getByTestId("composer-agent-models")).toBeVisible();
+    fetch.mockClear();
+    fetch.mockImplementation(async (path) =>
+      path === bindingPath
+        ? Response.json({ harness_account_id: accountId })
+        : Response.json({ status: "ready", agent_id: "codex-agent", session_id: id }),
+    );
+    await user.click(codex);
+    await waitFor(() =>
+      expect(fetch).toHaveBeenCalledWith(
+        `/v1/sessions/${id}/switch-agent`,
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({ agent_id: "codex-agent", harness_account_id: accountId }),
+        }),
+      ),
+    );
+    await waitFor(() =>
+      expect(fetch).toHaveBeenCalledWith(
+        bindingPath,
+        expect.objectContaining({ cache: "no-store" }),
+      ),
+    );
+  });
+
+  it.each([
+    {
+      name: "asks before Codex gets the broader mode",
+      mode: "default",
+      asks: "Claude asks before every edit and command, while Codex’s closest mode does both",
+      notice: undefined,
+    },
+    {
+      name: "names the choices that Codex cannot take over",
+      mode: "acceptEdits",
+      asks: "Codex’s closest mode edits files and runs commands inside the workspace",
+      model: "opus",
+      labels: { "omnigent.mcp_service.mail": "1" },
+      refuseEffort: true,
+      notice:
+        "Not carried over: model Opus, connector accounts, reasoning High. Codex uses its own defaults for these.",
+    },
+    { name: "leaves a read-only mode to the server", mode: "plan", notice: undefined },
+    {
+      name: "says that full access ends",
+      mode: "bypassPermissions",
+      notice:
+        "Not carried over: permission Bypass permissions. Codex uses its own defaults for these.",
+    },
+  ])("switches harness in place: $name", async (scenario) => {
+    const { id, accountId, codexPath, bindingPath } = chatWithAccounts({
+      labels: { "omnigent.wrapper": "claude-code-native-ui", ...scenario.labels },
+    });
+    const setEffort = vi.fn(async () => {
+      if (scenario.refuseEffort) throw new Error("Refused");
+    });
+    const setCodexApprovalMode = vi.fn();
+    useChatStore.setState({
+      sessionStatus: "idle",
+      claudePermissionMode: scenario.mode,
+      sessionModelOverride: scenario.model ?? null,
+      sessionReasoningEffort: "high",
+      codexModelOptions: CLAUDE_MODEL_OPTIONS,
+      refreshSessionState: vi.fn(async () => useChatStore.setState({ codexModelOptions: [] })),
+      setCodexApprovalMode,
+      setEffort,
+    });
+    const switches: unknown[] = [];
+    let account: string | null = null;
+    vi.spyOn(identity, "authenticatedFetch").mockImplementation(async (path, init) => {
+      if (path === codexPath)
+        return Response.json({ accounts: [{ id: accountId, name: "Work", signed_in: true }] });
+      if (path === bindingPath) return Response.json({ harness_account_id: account });
+      if (path === "/v1/harness-identities") return Response.json({ identities: [] });
+      if (path !== `/v1/sessions/${id}/switch-agent`) return Response.json({ accounts: [] });
+      const body = JSON.parse(String(init!.body));
+      switches.push(body);
+      if (scenario.asks && !body.confirm_broader_permissions)
+        return Response.json(
+          { error: { code: "permission_confirmation_required", message: "Confirm it." } },
+          { status: 409 },
+        );
+      account = accountId;
+      return Response.json({ status: "ready", agent_id: "codex-agent", session_id: id });
+    });
+    const info = vi.spyOn(toast, "info");
+    const error = vi.spyOn(toast, "error");
+    const user = userEvent.setup();
+    renderWithTooltips(
+      <Composer
+        {...composerProps({
+          showModels: true,
+          modelPickerKind: "claude",
+          codexModelOptions: CLAUDE_MODEL_OPTIONS,
+          permissionLevel: 4,
+        })}
+      />,
+    );
+    openSessionConfig();
+    const codex = await screen.findByTestId(`chat-agent-codex-agent-${accountId}`);
+    await waitFor(() => expect(codex).not.toHaveAttribute("data-disabled"));
+    await user.click(codex);
+    const request = { agent_id: "codex-agent", harness_account_id: accountId };
+    if (scenario.asks) {
+      const dialog = await screen.findByRole("dialog", { name: "Allow broader permissions?" });
+      expect(dialog).toHaveTextContent("This chat will use “Ask for approval” with Codex.");
+      expect(dialog).toHaveTextContent(scenario.asks);
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(switches).toEqual([request]);
+      await user.click(within(dialog).getByRole("button", { name: "Allow and switch" }));
+      await waitFor(() => expect(switches).toHaveLength(2));
+      expect(switches[1]).toEqual({ ...request, confirm_broader_permissions: true });
+    } else await waitFor(() => expect(switches).toEqual([request]));
+    await waitFor(() => expect(setEffort).toHaveBeenCalledExactlyOnceWith("high", id));
+    await waitFor(() => expect(gear()).not.toHaveAttribute("disabled"));
+    // The server chooses the closest mode. A second choice here could override it.
+    expect(setCodexApprovalMode).not.toHaveBeenCalled();
+    expect(info.mock.calls.map(([, options]) => options?.description)).toEqual(
+      scenario.notice ? [scenario.notice] : [],
+    );
+    expect(error).not.toHaveBeenCalled();
   });
 
   describe("deferred cycle shortcuts", () => {

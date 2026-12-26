@@ -87,6 +87,7 @@ class ScheduledTask:
     model_override: str | None = None
     reasoning_effort: str | None = None
     permission_mode: str | None = None
+    execution_settings: str | None = None
     max_cost_usd: float | None = None
     workspace: str | None = None
     base_branch: str | None = None

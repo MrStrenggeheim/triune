@@ -17,11 +17,17 @@ vi.mock("@/hooks/useSandboxModelOptions", async (importOriginal) => ({
   })),
 }));
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type * as ExecutionDefaultsModule from "@/hooks/useExecutionDefaults";
 import {
   useConversations as useTestConversations,
   useProjectConfig,
   useProjects,
 } from "@/hooks/useConversations";
+
+vi.mock("@/hooks/useExecutionDefaults", async (original) => ({
+  ...(await original<typeof ExecutionDefaultsModule>()),
+  useExecutionDefaults: () => ({ data: { new_chats: {}, agents: {} } }),
+}));
 
 vi.mock("@/hooks/useSidebarData", () => ({ useLoadedConversations: () => useTestConversations() }));
 
@@ -294,14 +300,11 @@ function renderRoutingLanding(): { rerender: (ui: ReactNode) => void; unmount: (
  */
 function selectAgent(agentId: string): void {
   fireEvent.pointerDown(screen.getByTestId("new-chat-landing-agent-select"), { button: 0 });
-  const back = screen.queryByTestId("new-chat-landing-page-back");
-  if (back) fireEvent.click(back);
-  if (screen.queryByTestId(`new-chat-landing-agent-${agentId}`) == null) {
-    fireEvent.click(screen.getByTestId("new-chat-landing-custom-agents"));
-  }
-  fireEvent.click(screen.getByTestId(`new-chat-landing-agent-${agentId}`));
-  const selectedRow = screen.queryByTestId(`new-chat-landing-agent-${agentId}`);
-  if (selectedRow) fireEvent.keyDown(selectedRow, { key: "Escape" });
+  const row = document.querySelector<HTMLElement>(
+    `[data-agent-id="${agentId}"][data-account-id="default"]`,
+  )!;
+  fireEvent.click(row);
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
 }
 
 async function applyWorkspace(): Promise<void> {

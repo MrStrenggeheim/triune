@@ -32,6 +32,7 @@ from playwright.async_api import Route, async_playwright, expect
 from tests._helpers.async_thread import run_in_fresh_loop as _run_in_fresh_loop
 from tests._helpers.picker_routes import OWN_AGENTS
 from tests.e2e_ui.start_session.helpers import (
+    landing_agent_row,
     open_landing_harness_list,
     stub_empty_host_picker_data,
 )
@@ -191,25 +192,15 @@ async def _drive(base_url: str) -> None:
                 );"""
             )
 
-            # 1. Default (toggle off): Claude lists inline; Goose is unconfigured
-            #    on the host, so it folds into the "More" submenu (badged "needs
-            #    setup") but is still reachable/selectable.
+            # 1. Default (toggle off): Claude is listed. Goose is unconfigured on
+            #    the host, so the popup leaves it to Settings.
             await page.goto(f"{base_url}/")
             await page.get_by_test_id("new-chat-landing-input").wait_for(
                 state="visible", timeout=30_000
             )
             await _open_picker(page)
-            await expect(
-                page.get_by_test_id(f"new-chat-landing-agent-{_CLAUDE_AGENT_ID}")
-            ).to_be_visible(timeout=30_000)
-            # Goose isn't inline — drill into "More" to reveal it.
-            await expect(
-                page.get_by_test_id(f"new-chat-landing-agent-{_GOOSE_AGENT_ID}")
-            ).to_have_count(0)
-            await page.get_by_test_id("new-chat-landing-harness-more").click()
-            await expect(
-                page.get_by_test_id(f"new-chat-landing-agent-{_GOOSE_AGENT_ID}")
-            ).to_be_visible()
+            await expect(landing_agent_row(page, _CLAUDE_AGENT_ID)).to_be_visible(timeout=30_000)
+            await expect(landing_agent_row(page, _GOOSE_AGENT_ID)).to_have_count(0)
 
             # 2. Flip the real Settings → Appearance Switch on and confirm it
             #    persists to localStorage.
@@ -229,14 +220,10 @@ async def _drive(base_url: str) -> None:
                 state="visible", timeout=30_000
             )
             await _open_picker(page)
-            await expect(
-                page.get_by_test_id(f"new-chat-landing-agent-{_CLAUDE_AGENT_ID}")
-            ).to_be_visible(timeout=30_000)
+            await expect(landing_agent_row(page, _CLAUDE_AGENT_ID)).to_be_visible(timeout=30_000)
             # count()==0 (not "not visible"): the row is conditionally rendered,
             # never just hidden.
-            await expect(
-                page.get_by_test_id(f"new-chat-landing-agent-{_GOOSE_AGENT_ID}")
-            ).to_have_count(0)
+            await expect(landing_agent_row(page, _GOOSE_AGENT_ID)).to_have_count(0)
         finally:
             await browser.close()
 
@@ -279,13 +266,8 @@ async def _drive_missing_key(base_url: str) -> None:
                 state="visible", timeout=30_000
             )
             await _open_picker(page)
-            # Claude (reported available) stays; Goose (key absent) is filtered out,
-            # not merely folded into "More" — count()==0 everywhere.
-            await expect(
-                page.get_by_test_id(f"new-chat-landing-agent-{_CLAUDE_AGENT_ID}")
-            ).to_be_visible(timeout=30_000)
-            await expect(
-                page.get_by_test_id(f"new-chat-landing-agent-{_GOOSE_AGENT_ID}")
-            ).to_have_count(0)
+            # Claude (reported available) stays; Goose (key absent) is filtered out.
+            await expect(landing_agent_row(page, _CLAUDE_AGENT_ID)).to_be_visible(timeout=30_000)
+            await expect(landing_agent_row(page, _GOOSE_AGENT_ID)).to_have_count(0)
         finally:
             await browser.close()

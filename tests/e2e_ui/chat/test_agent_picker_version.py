@@ -31,6 +31,7 @@ from tests._helpers.async_thread import run_in_fresh_loop as _run_in_fresh_loop
 from tests._helpers.picker_routes import OWN_AGENTS
 from tests._helpers.polling import poll_until_async
 from tests.e2e_ui.start_session.helpers import (
+    landing_agent_row,
     open_landing_harness_list,
     stub_empty_host_picker_data,
 )
@@ -196,12 +197,11 @@ async def _drive(base_url: str, created_session_id: str) -> None:
             await open_landing_harness_list(page)
 
             def option(agent_id: str):
-                return page.get_by_test_id(f"new-chat-landing-agent-{agent_id}")
+                return landing_agent_row(page, agent_id)
 
             # The seeded (built-in) debby lists inline. Agent A is a custom
             # agent, so it lives in the custom-agent "Other..." submenu — drill in.
             await expect(option(_DEBBY_ID)).to_be_visible()
-            await page.get_by_test_id("new-chat-landing-custom-agents").click()
             # Agent A is offered as the NEWER upload id — the stale template id
             # must not appear (it was superseded).
             await expect(option(_UPLOAD_ID)).to_be_visible()

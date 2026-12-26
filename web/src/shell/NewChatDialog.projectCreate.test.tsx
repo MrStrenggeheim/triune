@@ -18,12 +18,18 @@ vi.mock("@/hooks/useSandboxModelOptions", async (importOriginal) => ({
   })),
 }));
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type * as ExecutionDefaultsModule from "@/hooks/useExecutionDefaults";
 import {
   useConversations as useTestConversations,
   moveConversationToProject,
   useProjectConfig,
   useProjects,
 } from "@/hooks/useConversations";
+
+vi.mock("@/hooks/useExecutionDefaults", async (original) => ({
+  ...(await original<typeof ExecutionDefaultsModule>()),
+  useExecutionDefaults: () => ({ data: { new_chats: {}, agents: {} } }),
+}));
 
 vi.mock("@/hooks/useSidebarData", () => ({ useLoadedConversations: () => useTestConversations() }));
 
@@ -263,14 +269,11 @@ function renderLanding(infoOverrides: Partial<ServerInfo> = {}): {
 /** Open the picker and commit (select + close) an agent by clicking its row. */
 function selectAgent(agentId: string): void {
   fireEvent.pointerDown(screen.getByTestId("new-chat-landing-agent-select"), { button: 0 });
-  const back = screen.queryByTestId("new-chat-landing-page-back");
-  if (back) fireEvent.click(back);
-  if (screen.queryByTestId(`new-chat-landing-agent-${agentId}`) == null) {
-    fireEvent.click(screen.getByTestId("new-chat-landing-custom-agents"));
-  }
-  fireEvent.click(screen.getByTestId(`new-chat-landing-agent-${agentId}`));
-  const row = screen.queryByTestId(`new-chat-landing-agent-${agentId}`);
-  if (row) fireEvent.keyDown(row, { key: "Escape" });
+  const row = document.querySelector<HTMLElement>(
+    `[data-agent-id="${agentId}"][data-account-id="default"]`,
+  )!;
+  fireEvent.click(row);
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
 }
 
 async function submitAndReadBody(

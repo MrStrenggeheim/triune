@@ -42,6 +42,9 @@ class IdentityList(BaseModel):
 
 
 class _Record(IdentityList):
+    # Private to this registration. Never included in the public IdentityList.
+    new_chats: dict[str, object] = {}
+    agents: dict[str, dict[str, object]] = {}
     revision: int = 0
     removal_token: str | None = None
     removal_until: int = 0
@@ -107,6 +110,26 @@ class HarnessIdentityStore:
 
     def read(self, owner: str) -> _Record:
         return self._transaction(owner, "read_harness_identities")
+
+    def save_defaults(
+        self,
+        owner: str,
+        agent_id: str | None,
+        defaults: dict[str, object],
+        *,
+        expected_revision: int,
+    ) -> _Record:
+        def edit(state: _Record) -> None:
+            if state.revision != expected_revision:
+                raise OmnigentError("Defaults changed. Review and retry.", code=ErrorCode.CONFLICT)
+            if agent_id is None:
+                state.new_chats = defaults
+            elif defaults:
+                state.agents[agent_id] = defaults
+            else:
+                state.agents.pop(agent_id, None)
+
+        return self._transaction(owner, "save_execution_defaults", edit)
 
     def link(
         self,

@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import re
 from collections.abc import Mapping
+from typing import Any
 
 from fastapi import HTTPException, Request
 
@@ -128,8 +129,30 @@ async def validate_session_harness_account(
     account_id: str | None,
 ) -> HostConnection:
     """Authorize the personal host before requesting its account inventory."""
-    host_store = getattr(request.app.state, "host_store", None)
-    registry = getattr(request.app.state, "host_registry", None)
+    return await validate_personal_profile(
+        host_store=getattr(request.app.state, "host_store", None),
+        registry=getattr(request.app.state, "host_registry", None),
+        user_id=user_id,
+        host_id=host_id,
+        host_type=host_type,
+        parent_session_id=parent_session_id,
+        harness=harness,
+        account_id=account_id,
+    )
+
+
+async def validate_personal_profile(
+    *,
+    host_store: Any,
+    registry: HostRegistry | None,
+    user_id: str | None,
+    host_id: str | None,
+    host_type: str,
+    parent_session_id: str | None,
+    harness: str | None,
+    account_id: str | None,
+) -> HostConnection:
+    """Apply identical owner and registration checks to chats and unattended launches."""
     if (
         host_id is None
         or host_type != "external"

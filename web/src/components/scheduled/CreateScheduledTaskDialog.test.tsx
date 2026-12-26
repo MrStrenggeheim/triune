@@ -9,11 +9,20 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 // The agent/host hooks and the create mutation are mocked; WorkspacePicker is
 // stubbed (its filesystem browsing is out of scope here).
 
-import type * as NativeCodingAgentsModule from "@/lib/nativeCodingAgents";
+import type * as ExecutionDefaultsModule from "@/hooks/useExecutionDefaults";
+import type * as HarnessIdentitiesModule from "@/hooks/useHarnessIdentities";
 import type * as ScheduledTasksApiModule from "@/lib/scheduledTasksApi";
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render as renderUi,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   CreateScheduledTaskDialog,
   isInsidePopper,
@@ -23,6 +32,7 @@ import * as agentsHook from "@/hooks/useAvailableAgents";
 import * as hostsHook from "@/hooks/useHosts";
 import * as scheduledHooks from "@/hooks/useScheduledTasks";
 import type { AvailableAgent } from "@/hooks/useAvailableAgents";
+import { ScheduledTaskApiError } from "@/lib/scheduledTasksApi";
 import { CapabilitiesProvider } from "@/lib/CapabilitiesContext";
 import { SERVER_INFO_OFFLINE_FALLBACK } from "@/lib/bootCapabilities";
 
@@ -37,9 +47,7 @@ vi.mock("@/lib/projectsApi", () => ({
     { id: "p2", name: "Two", config: { agent_id: "ag_1", host_id: "host_1", workspace: "/two" } },
   ],
 }));
-// useHostModelOptions is consumed by the ModelEffortFields sub-form (model
-// dropdown source). Returning no data makes it fall back to the static Claude
-// alias list, which is what a no-host-pinned scheduled task uses anyway.
+// Without a host catalog the picker lists the static Claude aliases.
 vi.mock("@/hooks/useHosts", () => ({
   useHosts: vi.fn(),
   useHostModelOptions: vi.fn(() => ({ data: undefined })),
@@ -47,6 +55,7 @@ vi.mock("@/hooks/useHosts", () => ({
 vi.mock("@/hooks/useScheduledTasks", () => ({
   useCreateScheduledTask: vi.fn(),
   useUpdateScheduledTask: vi.fn(),
+  useScheduledTaskRuns: vi.fn(() => ({ data: undefined })),
 }));
 vi.mock("@/lib/agentLabels", () => ({ useBrainHarnessLabels: () => ({}) }));
 vi.mock("@/shell/WorkspacePicker", () => ({
@@ -58,91 +67,15 @@ vi.mock("@/shell/WorkspacePicker", () => ({
   ),
 }));
 
-// Stub the heavy shared picker: expose buttons that drive the exact callbacks
-// the dialog wires (select an entry, set model/effort knobs, toggle open state)
-// so we can test the dialog's selection→payload mapping + dismiss-guard without
-// the real Radix menu / QueryClient. Two entries mirror the two mapping cases:
-// a bare harness (claude-native-ui) and a plain agent (polly).
-vi.mock("@/shell/NewChatDialog", () => ({
-  AgentHarnessPicker: ({
-    onSelectAgent,
-    onOpenChange,
-    effectiveAgentId,
-    agentLabel,
-    host,
-    dropdownModal,
-    contentClassName,
-    harnessEntries,
-    agentEntries,
-  }: {
-    onSelectAgent: (a: AvailableAgent) => void;
-    onOpenChange?: (open: boolean) => void;
-    effectiveAgentId: string | null;
-    agentLabel: string;
-    host?: { host_id: string } | null;
-    dropdownModal?: boolean;
-    contentClassName?: string;
-    harnessEntries: AvailableAgent[];
-    agentEntries: AvailableAgent[];
-  }) => (
-    <div
-      data-testid="agent-picker-stub"
-      data-effective={effectiveAgentId ?? ""}
-      // Surface the host the dialog feeds the picker for badge computation, so
-      // a test can assert it's populated even when no host is pinned.
-      data-badge-host={host?.host_id ?? ""}
-      data-dropdown-modal={dropdownModal === false ? "false" : "true"}
-      data-content-class={contentClassName}
-      data-harness-entries={harnessEntries.map((agent) => agent.name).join(",")}
-      data-agent-entries={agentEntries.map((agent) => agent.name).join(",")}
-    >
-      <span>{agentLabel}</span>
-      <button
-        type="button"
-        data-testid="pick-harness-claude"
-        onClick={() =>
-          onSelectAgent(
-            testAgent("ag_claude_native", "claude-native-ui", {
-              display_name: "Claude Code",
-              harness: "claude-native",
-            }),
-          )
-        }
-      >
-        pick claude harness
-      </button>
-      <button
-        type="button"
-        data-testid="pick-agent-polly"
-        onClick={() =>
-          onSelectAgent(
-            testAgent("ag_1", "polly", { display_name: "Polly", harness: "claude-sdk" }),
-          )
-        }
-      >
-        pick polly
-      </button>
-      <button type="button" data-testid="picker-open" onClick={() => onOpenChange?.(true)}>
-        open
-      </button>
-      <button type="button" data-testid="picker-close" onClick={() => onOpenChange?.(false)}>
-        close
-      </button>
-    </div>
-  ),
+const saved = vi.hoisted(() => ({ agents: {} as Record<string, object> }));
+vi.mock("@/hooks/useExecutionDefaults", async (orig) => ({
+  ...(await orig<typeof ExecutionDefaultsModule>()),
+  useExecutionDefaults: () => ({ data: { new_chats: {}, agents: saved.agents } }),
 }));
-
-// nativeAgentHasCapability(claude-native, "permissionMode") must be true so the
-// model/effort knobs map onto the payload; polly (claude-sdk) has no knobs.
-vi.mock("@/lib/nativeCodingAgents", async (orig) => {
-  const actual = await orig<typeof NativeCodingAgentsModule>();
-  return {
-    ...actual,
-    isNativeCodingAgent: (a: AvailableAgent) => a?.name === "claude-native-ui",
-    nativeAgentHasCapability: (a: AvailableAgent | undefined | null, cap: string) =>
-      a?.name === "claude-native-ui" && cap === "permissionMode",
-  };
-});
+vi.mock("@/hooks/useHarnessIdentities", async (orig) => ({
+  ...(await orig<typeof HarnessIdentitiesModule>()),
+  useHarnessIdentities: () => ({ identities: [], error: null }),
+}));
 
 const AGENTS: AvailableAgent[] = [
   testAgent("ag_1", "polly", { display_name: "Polly", harness: "claude-sdk" }),
@@ -156,6 +89,7 @@ const mutateAsync = vi.fn();
 const updateMutateAsync = vi.fn();
 
 beforeEach(() => {
+  saved.agents = {};
   mutateAsync.mockReset().mockResolvedValue({ id: "st_new" });
   updateMutateAsync.mockReset().mockResolvedValue({ id: "st_1" });
   vi.mocked(agentsHook.useAvailableAgents).mockReturnValue({
@@ -175,6 +109,43 @@ beforeEach(() => {
 });
 
 afterEach(() => cleanup());
+
+function render(ui: ReactNode) {
+  return renderUi(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>);
+}
+
+function openPicker() {
+  const trigger = screen.getByTestId("execution-defaults-trigger");
+  if (trigger.getAttribute("aria-expanded") !== "true")
+    fireEvent.pointerDown(trigger, { button: 0 });
+}
+
+function closePicker() {
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+}
+
+function targetRow(agentId: string) {
+  const row = document.querySelector<HTMLElement>(`[data-agent-id="${agentId}"]`);
+  if (!row) throw new Error(`No picker row for ${agentId}`);
+  return row;
+}
+
+function pickTarget(agentId: string) {
+  openPicker();
+  fireEvent.click(targetRow(agentId));
+  closePicker();
+}
+
+function leaveAgent() {
+  openPicker();
+  fireEvent.click(screen.getByTestId("execution-defaults-no-agent"));
+  closePicker();
+}
+
+function fillRequired() {
+  fireEvent.change(screen.getByTestId("task-name-input"), { target: { value: "N" } });
+  fireEvent.change(screen.getByTestId("task-prompt-input"), { target: { value: "P" } });
+}
 
 function renderDialog(onOpenChange: (open: boolean) => void = vi.fn()) {
   return render(<CreateScheduledTaskDialog open onOpenChange={onOpenChange} />);
@@ -217,66 +188,25 @@ function scheduledTask(overrides: Partial<ScheduledTasksApiModule.ScheduledTask>
   } satisfies ScheduledTasksApiModule.ScheduledTask;
 }
 
-describe("agent picker readiness (needs-setup badges)", () => {
-  // TRIUNE-FULL-AUDIT-2b8ebfe3bd5acb
-  it.skip("shows the model + effort controls for the default (Claude-native) agent", () => {
-    renderDialog();
-    // The default effective agent is claude-native-ui (a capable native coding
-    // agent), so the model/effort pickers render and the "uses defaults" hint —
-    // shown only when the controls are hidden — is absent.
-    expect(screen.getByTestId("task-model-effort-field")).toBeInTheDocument();
-    expect(screen.getByTestId("task-model-trigger")).toBeInTheDocument();
-    expect(screen.getByTestId("task-effort-trigger")).toBeInTheDocument();
+it("lists harnesses above agents in one popup", () => {
+  vi.mocked(agentsHook.useAvailableAgents).mockReturnValue({
+    data: [
+      ...AGENTS,
+      testAgent("ag_grok", "grok", {
+        display_name: "Grok Build",
+        harness: "grok",
+        acpHarness: true,
+      }),
+    ],
+  } as unknown as ReturnType<typeof agentsHook.useAvailableAgents>);
+  renderDialog();
+  openPicker();
+  expect(screen.getAllByRole("menu")).toHaveLength(1);
+  const polly = targetRow("ag_1");
+  for (const id of ["ag_claude_native", "ag_grok"])
     expect(
-      screen.queryByText("Uses this agent's default model, effort, and permission settings"),
-    ).not.toBeInTheDocument();
-  });
-
-  // TRIUNE-FULL-AUDIT-8354b63b95893e
-  it.skip("feeds the picker a fallback online host so 'needs setup' badges show with no host pinned", () => {
-    renderDialog();
-    // Fresh state: no host pinned, but the dialog still passes the first online
-    // host to the picker for badge computation (badgeHost fallback) so the
-    // "needs setup" affordance isn't invisible until the user picks a host.
-    const picker = screen.getByTestId("agent-picker-stub");
-    expect(picker.getAttribute("data-badge-host")).toBe("host_1");
-  });
-
-  // TRIUNE-FULL-AUDIT-5cbf2b0de66a14
-  it.skip("embeds the agent dropdown in non-modal mode so inside-dialog clicks only close the menu", () => {
-    renderDialog();
-    expect(screen.getByTestId("agent-picker-stub")).toHaveAttribute("data-dropdown-modal", "false");
-  });
-
-  // TRIUNE-FULL-AUDIT-1fa0c076ae2537
-  it.skip("uses the shared viewport-aware menu height instead of a fixed scroll cap", () => {
-    renderDialog();
-    expect(screen.getByTestId("agent-picker-stub")).toHaveAttribute("data-content-class", "w-80");
-  });
-
-  it("groups generic ACP choices with harnesses like the main composer", () => {
-    vi.mocked(agentsHook.useAvailableAgents).mockReturnValue({
-      data: [
-        ...AGENTS,
-        testAgent("ag_jcode", "jcode", {
-          display_name: "Jcode",
-          harness: "jcode",
-          acpHarness: true,
-        }),
-        testAgent("ag_grok", "grok", {
-          display_name: "Grok Build",
-          harness: "grok",
-          acpHarness: true,
-        }),
-      ],
-    } as unknown as ReturnType<typeof agentsHook.useAvailableAgents>);
-
-    renderDialog();
-
-    const picker = screen.getByTestId("agent-picker-stub");
-    expect(picker).toHaveAttribute("data-harness-entries", "claude-native-ui,jcode,grok");
-    expect(picker).toHaveAttribute("data-agent-entries", "polly");
-  });
+      targetRow(id).compareDocumentPosition(polly) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
 });
 
 it("offers only eligible managed accounts and stores an explicit grant reference", async () => {
@@ -353,16 +283,13 @@ it("follows project defaults until a manual pick and saves one catch-up window",
   const missed = screen.getByLabelText("After downtime");
   expect(missed).toHaveTextContent("Skip missed runs");
   await pick(project, "One");
-  expect(screen.getByTestId("agent-picker-stub")).toHaveAttribute(
-    "data-effective",
-    "ag_claude_native",
-  );
+  expect(screen.getByTestId("execution-defaults-trigger")).toHaveTextContent("Claude Code");
   expect(screen.getByTestId("task-workspace-browse")).toHaveTextContent("/one");
   await pick(project, "Two");
   expect(screen.getByTestId("task-workspace-browse")).toHaveTextContent("/two");
   await pick(project, "No project");
   expect(screen.queryByTestId("task-workspace-browse")).toBeNull();
-  fireEvent.click(screen.getByTestId("pick-agent-polly"));
+  pickTarget("ag_1");
   await pick(project, "One");
   await pick(missed, "Run once if less than an hour late");
   fireEvent.click(screen.getByTestId("create-scheduled-task-submit"));
@@ -483,8 +410,7 @@ describe("CreateScheduledTaskDialog edit mode", () => {
     );
     // Edit mode offers the same picker create does, seeded with the task's own
     // agent — the harness of an existing automation is changeable.
-    expect(screen.getByTestId("agent-picker-stub")).toHaveAttribute("data-effective", "ag_1");
-    expect(screen.getByTestId("agent-picker-stub")).toHaveTextContent("Polly");
+    expect(screen.getByTestId("execution-defaults-trigger")).toHaveTextContent("Polly");
     expect(screen.getByTestId("schedule-time")).toHaveValue("08:30 AM");
   });
 
@@ -499,22 +425,18 @@ describe("CreateScheduledTaskDialog edit mode", () => {
     );
     // Without the edit-mode fallback this would silently resolve to the first
     // listed agent and switch the harness on the next save.
-    expect(screen.getByTestId("agent-picker-stub")).toHaveAttribute("data-effective", "ag_gone");
+    expect(screen.getByTestId("execution-defaults-trigger")).toHaveTextContent("ag_gone");
   });
 
   it("sends agentId when the harness is switched, clearing the old agent's settings", async () => {
     render(<CreateScheduledTaskDialog open onOpenChange={vi.fn()} editingTask={scheduledTask()} />);
-    fireEvent.click(screen.getByTestId("pick-harness-claude"));
+    leaveAgent();
     fireEvent.click(screen.getByTestId("create-scheduled-task-submit"));
 
     await waitFor(() => expect(updateMutateAsync).toHaveBeenCalledTimes(1));
     const { input } = updateMutateAsync.mock.calls[0][0];
     expect(input.agentId).toBe("ag_claude_native");
-    // The target harness carries model/effort/permission controls, so the PATCH
-    // states them explicitly — at Default, i.e. cleared.
-    expect(input.modelOverride).toBeNull();
-    expect(input.reasoningEffort).toBeNull();
-    expect(input.permissionMode).toBeNull();
+    expect(input.executionOverrides).toEqual({});
   });
 
   // TRIUNE-FULL-AUDIT-bf0971e55ead5d
@@ -575,16 +497,14 @@ describe("CreateScheduledTaskDialog edit mode", () => {
         })}
       />,
     );
-    fireEvent.click(screen.getByTestId("pick-agent-polly"));
-    fireEvent.click(screen.getByTestId("pick-harness-claude"));
+    pickTarget("ag_1");
+    leaveAgent();
     fireEvent.click(screen.getByTestId("create-scheduled-task-submit"));
 
     await waitFor(() => expect(updateMutateAsync).toHaveBeenCalledTimes(1));
     const { input } = updateMutateAsync.mock.calls[0][0];
     expect(input).not.toHaveProperty("agentId");
-    expect(input.modelOverride).toBe("opus");
-    expect(input.reasoningEffort).toBe("high");
-    expect(input.permissionMode).toBe("acceptEdits");
+    expect(input).not.toHaveProperty("executionOverrides");
   });
 
   it("keeps the task's settings when the current agent is re-picked", async () => {
@@ -598,13 +518,13 @@ describe("CreateScheduledTaskDialog edit mode", () => {
         })}
       />,
     );
-    fireEvent.click(screen.getByTestId("pick-harness-claude"));
+    pickTarget("ag_claude_native");
     fireEvent.click(screen.getByTestId("create-scheduled-task-submit"));
 
     await waitFor(() => expect(updateMutateAsync).toHaveBeenCalledTimes(1));
     const { input } = updateMutateAsync.mock.calls[0][0];
     expect(input).not.toHaveProperty("agentId");
-    expect(input.permissionMode).toBe("bypassPermissions");
+    expect(input).not.toHaveProperty("executionOverrides");
   });
 
   // TRIUNE-FULL-AUDIT-c5e5ecaae9d339
@@ -670,6 +590,32 @@ describe("CreateScheduledTaskDialog sandbox mode", () => {
     expect(arg).toMatchObject({ executionTarget: "managed_sandbox" });
     expect(arg).not.toHaveProperty("hostId");
     expect(arg).not.toHaveProperty("workspace");
+    expect(arg).not.toHaveProperty("executionOverrides");
+  });
+
+  it("clears an inherited account and speed only while a sandbox runs the task", async () => {
+    saved.agents = { ag_1: { account: "identity_work", speed: "priority", model: "opus" } };
+    renderWithSandboxes();
+    fillRequired();
+    pickTarget("ag_1");
+    openHostSelect();
+    fireEvent.click(screen.getByTestId("task-host-sandbox-option"));
+    fireEvent.click(screen.getByTestId("create-scheduled-task-submit"));
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+    expect(mutateAsync.mock.calls[0][0].executionOverrides).toEqual({ account: null, speed: null });
+
+    cleanup();
+    renderWithSandboxes();
+    fillRequired();
+    pickTarget("ag_1");
+    openHostSelect();
+    fireEvent.click(screen.getByTestId("task-host-sandbox-option"));
+    openHostSelect();
+    fireEvent.click(screen.getByRole("option", { name: "laptop" }));
+    fireEvent.click(screen.getByTestId("create-scheduled-task-submit"));
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(2));
+    expect(mutateAsync.mock.calls[1][0]).toMatchObject({ hostId: "host_1" });
+    expect(mutateAsync.mock.calls[1][0]).not.toHaveProperty("executionOverrides");
   });
 });
 
@@ -709,13 +655,12 @@ describe("CreateScheduledTaskDialog submit", () => {
     renderDialog();
     fireEvent.change(screen.getByTestId("task-name-input"), { target: { value: "N" } });
     fireEvent.change(screen.getByTestId("task-prompt-input"), { target: { value: "P" } });
-    fireEvent.click(screen.getByTestId("pick-harness-claude"));
+    pickTarget("ag_claude_native");
     fireEvent.click(screen.getByTestId("create-scheduled-task-submit"));
     await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
     const arg = mutateAsync.mock.calls[0][0];
     expect(arg.agentId).toBe("ag_claude_native");
-    expect(arg).not.toHaveProperty("modelOverride");
-    expect(arg).not.toHaveProperty("reasoningEffort");
+    expect(arg).not.toHaveProperty("executionOverrides");
   });
 
   // TRIUNE-FULL-AUDIT-b72723927993eb
@@ -723,13 +668,12 @@ describe("CreateScheduledTaskDialog submit", () => {
     renderDialog();
     fireEvent.change(screen.getByTestId("task-name-input"), { target: { value: "N" } });
     fireEvent.change(screen.getByTestId("task-prompt-input"), { target: { value: "P" } });
-    fireEvent.click(screen.getByTestId("pick-agent-polly"));
+    pickTarget("ag_1");
     fireEvent.click(screen.getByTestId("create-scheduled-task-submit"));
     await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
     const arg = mutateAsync.mock.calls[0][0];
     expect(arg.agentId).toBe("ag_1");
-    expect(arg).not.toHaveProperty("modelOverride");
-    expect(arg).not.toHaveProperty("reasoningEffort");
+    expect(arg).not.toHaveProperty("executionOverrides");
   });
 
   // TRIUNE-FULL-AUDIT-b268679df70f3b
@@ -984,103 +928,116 @@ describe("CreateScheduledTaskDialog submit", () => {
   });
 });
 
-describe("CreateScheduledTaskDialog model + effort controls", () => {
-  // TRIUNE-FULL-AUDIT-345ec014e005dc
-  it.skip("renders model + effort for a capable (Claude-native) agent, hides them for a plain agent", () => {
+describe("CreateScheduledTaskDialog execution settings", () => {
+  const polly = { harness: "claude-native", model: "sonnet", approval: "plan" };
+  const summary = () => screen.getByTestId("execution-defaults-trigger");
+
+  it("saves only the fields that differ from the agent", async () => {
+    saved.agents = { ag_1: polly };
     renderDialog();
-    // Default effective agent is the capable claude-native harness → controls show.
-    expect(screen.getByTestId("task-model-effort-field")).toBeInTheDocument();
-
-    // Switch to Polly (claude-sdk, no permissionMode capability) → controls hide.
-    fireEvent.click(screen.getByTestId("pick-agent-polly"));
-    expect(screen.queryByTestId("task-model-effort-field")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("task-model-trigger")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("task-effort-trigger")).not.toBeInTheDocument();
-    // The "uses defaults" hint returns when the controls are hidden.
-    expect(
-      screen.getByText("Uses this agent's default model, effort, and permission settings"),
-    ).toBeInTheDocument();
-  });
-
-  it("sends the selected model + effort on create for a capable agent", async () => {
-    renderDialog();
-    fireEvent.change(screen.getByTestId("task-name-input"), { target: { value: "N" } });
-    fireEvent.change(screen.getByTestId("task-prompt-input"), { target: { value: "P" } });
-
-    // Pick a model (keyboard is the reliable jsdom path for Radix Select).
-    fireEvent.keyDown(screen.getByTestId("task-model-trigger"), { key: "Enter" });
-    fireEvent.click(await screen.findByRole("option", { name: "Opus" }));
-    // Pick an effort.
-    fireEvent.keyDown(screen.getByTestId("task-effort-trigger"), { key: "Enter" });
-    fireEvent.click(await screen.findByRole("option", { name: "High" }));
-    // Pick a permission mode.
-    fireEvent.keyDown(screen.getByTestId("task-permission-trigger"), { key: "Enter" });
-    fireEvent.click(await screen.findByRole("option", { name: "Accept edits" }));
-
+    fillRequired();
+    pickTarget("ag_1");
+    expect(summary()).toHaveTextContent("Sonnet");
+    openPicker();
+    fireEvent.click(document.querySelector('[data-model-id="opus"]')!);
+    fireEvent.click(document.querySelector('[data-effort-level="high"]')!);
+    closePicker();
+    expect(summary()).toHaveTextContent("Opus");
     fireEvent.click(screen.getByTestId("create-scheduled-task-submit"));
     await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
-    const arg = mutateAsync.mock.calls[0][0];
-    expect(arg.modelOverride).toBe("opus");
-    expect(arg.reasoningEffort).toBe("high");
-    expect(arg.permissionMode).toBe("acceptEdits");
+    expect(mutateAsync.mock.calls[0][0]).toMatchObject({
+      agentId: "ag_1",
+      executionOverrides: { model: "opus", effort: "high" },
+    });
   });
 
-  it("omits model + effort + permission on create when left at Default", async () => {
-    renderDialog();
-    fireEvent.change(screen.getByTestId("task-name-input"), { target: { value: "N" } });
-    fireEvent.change(screen.getByTestId("task-prompt-input"), { target: { value: "P" } });
-    fireEvent.click(screen.getByTestId("create-scheduled-task-submit"));
-    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
-    const arg = mutateAsync.mock.calls[0][0];
-    expect(arg).not.toHaveProperty("modelOverride");
-    expect(arg).not.toHaveProperty("reasoningEffort");
-    expect(arg).not.toHaveProperty("permissionMode");
-  });
-
-  // TRIUNE-FULL-AUDIT-2c0711599d7a52
-  it.skip("prefills model + effort + permission in edit mode from the loaded task", async () => {
+  it("returns a field to the agent's own setting", async () => {
+    saved.agents = { ag_1: polly };
     render(
       <CreateScheduledTaskDialog
         open
         onOpenChange={vi.fn()}
-        editingTask={scheduledTask({
-          agentId: "ag_claude_native",
-          modelOverride: "sonnet",
-          reasoningEffort: "medium",
-          permissionMode: "acceptEdits",
-        })}
+        editingTask={scheduledTask({ executionOverrides: { model: "opus", effort: "high" } })}
       />,
     );
-    // Prefilled selections surface as the trigger's shown value.
-    expect(screen.getByTestId("task-model-trigger")).toHaveTextContent("Sonnet");
-    expect(screen.getByTestId("task-effort-trigger")).toHaveTextContent("Medium");
-    expect(screen.getByTestId("task-permission-trigger")).toHaveTextContent("Accept edits");
-  });
-
-  it("threads model + effort + permission through update on edit, nulling a cleared override", async () => {
-    render(
-      <CreateScheduledTaskDialog
-        open
-        onOpenChange={vi.fn()}
-        editingTask={scheduledTask({
-          agentId: "ag_claude_native",
-          modelOverride: "opus",
-          reasoningEffort: "high",
-          permissionMode: "plan",
-        })}
-      />,
+    openPicker();
+    expect(screen.getByTestId("execution-defaults-model-source")).toHaveTextContent(
+      "Inherit (Sonnet)",
     );
-    // Reset the model back to Default; leave effort + permission untouched.
-    fireEvent.keyDown(screen.getByTestId("task-model-trigger"), { key: "Enter" });
-    fireEvent.click(await screen.findByRole("option", { name: "Default" }));
-
+    fireEvent.click(screen.getByTestId("execution-defaults-model-source"));
+    closePicker();
     fireEvent.click(screen.getByTestId("create-scheduled-task-submit"));
     await waitFor(() => expect(updateMutateAsync).toHaveBeenCalledTimes(1));
-    const { input } = updateMutateAsync.mock.calls[0][0];
-    // Cleared model → null; untouched effort + permission → the prefilled values.
-    expect(input.modelOverride).toBeNull();
-    expect(input.reasoningEffort).toBe("high");
-    expect(input.permissionMode).toBe("plan");
+    expect(updateMutateAsync.mock.calls[0][0].input.executionOverrides).toEqual({ effort: "high" });
+  });
+
+  it.each([
+    { inheritedMode: "bypassPermissions", asks: true },
+    { inheritedMode: "plan", asks: false },
+  ])("asks before unattended runs use $inheritedMode: $asks", async ({ inheritedMode, asks }) => {
+    saved.agents = { ag_1: { ...polly, approval: inheritedMode } };
+    renderDialog();
+    fillRequired();
+    pickTarget("ag_1");
+    fireEvent.click(screen.getByTestId("create-scheduled-task-submit"));
+    if (asks) {
+      const confirm = await screen.findByRole("button", { name: "Allow and save" });
+      expect(mutateAsync).not.toHaveBeenCalled();
+      fireEvent.click(confirm);
+    }
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+    expect(mutateAsync.mock.calls[0][0].confirmBroaderPermissions).toBe(asks || undefined);
+  });
+
+  const needsConsent = () =>
+    new ScheduledTaskApiError("Confirm it.", 409, "permission_confirmation_required");
+
+  it("asks when only the server knows that the agent's permissions became broader", async () => {
+    mutateAsync.mockRejectedValueOnce(needsConsent());
+    renderDialog();
+    fillRequired();
+    fireEvent.click(screen.getByTestId("create-scheduled-task-submit"));
+    fireEvent.click(await screen.findByRole("button", { name: "Allow and save" }));
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(2));
+    const [first, second] = mutateAsync.mock.calls.map(([input]) => input);
+    expect(first).not.toHaveProperty("confirmBroaderPermissions");
+    expect(second).toEqual({ ...first, confirmBroaderPermissions: true });
+    expect(screen.queryByTestId("create-error")).toBeNull();
+  });
+
+  it("lets the owner release an automation whose agent got broader permissions", async () => {
+    saved.agents = { ag_1: { ...polly, approval: "bypassPermissions" } };
+    vi.mocked(scheduledHooks.useScheduledTaskRuns).mockReturnValue({
+      data: [{ errorCode: "permission_confirmation_required" }],
+    } as ReturnType<typeof scheduledHooks.useScheduledTaskRuns>);
+    onTestFinished(() => {
+      vi.mocked(scheduledHooks.useScheduledTaskRuns).mockReset();
+    });
+    updateMutateAsync.mockRejectedValueOnce(needsConsent());
+    const onOpenChange = vi.fn();
+    render(
+      <CreateScheduledTaskDialog
+        open
+        onOpenChange={onOpenChange}
+        editingTask={scheduledTask({
+          lastRunStatus: "failed",
+          executionOverrides: { effort: "high" },
+        })}
+      />,
+    );
+    expect(scheduledHooks.useScheduledTaskRuns).toHaveBeenLastCalledWith("st_1", true);
+    expect(screen.getByText(/The last run didn’t start/)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("create-scheduled-task-submit"));
+
+    const consent = await screen.findByRole("dialog", { name: "Allow broader permissions?" });
+    expect(consent).toHaveTextContent("“Bypass permissions”");
+    expect(onOpenChange).not.toHaveBeenCalled();
+    fireEvent.click(within(consent).getByRole("button", { name: "Allow and save" }));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    const [first, second] = updateMutateAsync.mock.calls.map(([call]) => call.input);
+    // Unchanged choices are sent again, because only they make the server ask.
+    expect(first.executionOverrides).toEqual({ effort: "high" });
+    expect(second).toEqual({ ...first, confirmBroaderPermissions: true });
   });
 });
 

@@ -746,6 +746,16 @@ Settings → Harnesses installs DeepSeek Harness on the selected host and stores
 Unix hosts update npm-managed harnesses in their existing installation and report which executable needs manual attention when another installer owns it.
 See [Harness acceptance](../feature-map/harness-acceptance.md) for the runtime and prerequisite.
 
+One composer popup lists every account with its harness icon and the configured agents below; it replaces the separate harness and agent picker.
+New chats, each agent and each automation can save harness, account, model, reasoning, speed and permissions.
+A field left out inherits, and `/v1/execution-defaults` keeps these personal choices apart from the shared agent.
+Broader permissions need `confirm_broader_permissions`; without it the server answers `permission_confirmation_required`, and an automation records a failed run.
+
+An idle chat switches between Claude and Codex in place.
+The server reserves one runner, rebuilds the recording from the committed history and accepts it only when no message arrived in between.
+If the new harness cannot start, or the machine disconnects, the chat returns to its previous harness.
+The switch keeps the closest permission mode and drops model, reasoning, speed and connector choices of the old harness; forks between the two follow the same rule.
+
 The header layout menu redistributes open views and retains each session's tabs and drafts.
 Dragging a divider resizes its two neighbors.
 Settings → Appearance → Chat defaults controls whether answers follow the reader at the bottom; new profiles hold their position.

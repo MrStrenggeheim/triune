@@ -357,8 +357,9 @@ async def test_edit_reorder_delete_preserve_identity_and_author(queue_env: _Env)
     assert (await env.client.post(path, json=bad)).status_code == 400
 
 
+@pytest.mark.parametrize("change", ["host", "account"])
 async def test_scope_failure_and_uncertain_receipt_hold_remaining_queue(
-    queue_env: _Env, monkeypatch
+    queue_env: _Env, monkeypatch, change: str
 ):
     env = queue_env
     session_id = await session(env)
@@ -367,7 +368,10 @@ async def test_scope_failure_and_uncertain_receipt_hold_remaining_queue(
     for body in (first, second):
         assert (await env.client.post(path, json=body)).status_code == 201
     queue = env.app.state.startup_inputs.message_queue
-    env.conv_store.set_host_id(session_id, uuid4().hex, "/changed")
+    if change == "host":
+        env.conv_store.set_host_id(session_id, uuid4().hex, "/changed")
+    else:
+        env.conv_store.set_labels(session_id, {"omnigent.harness_account_id": uuid4().hex})
     await queue.status(env.app, session_id, "idle", "first-turn")
     rows = (await env.client.get(path)).json()["data"]
     assert rows[0]["requiresRetry"] and "scope" in rows[0]["deliveryError"]

@@ -12719,6 +12719,7 @@ async def _create_session_from_existing_agent(
         workspace_launch_args,
     )
 
+    supplied = set(body.model_fields_set)
     project_resolution = await resolve_project_session_create(
         body=body,
         user_id=user_id,
@@ -12737,6 +12738,20 @@ async def _create_session_from_existing_agent(
         agent_store=agent_store,
         permission_store=permission_store,
         conversation_store=conversation_store,
+    )
+
+    from omnigent.runner.identity import ORCHESTRATION_SOURCE_HEADER
+    from omnigent.server.auth import RESERVED_USER_LOCAL as local_owner
+    from omnigent.server.execution_defaults import apply_chat_defaults
+
+    body = await apply_chat_defaults(
+        body,
+        supplied,
+        user_id or local_owner,
+        agent,
+        agent_cache,
+        getattr(request.app.state, "host_store", None),
+        started_by_agent=ORCHESTRATION_SOURCE_HEADER in request.headers,
     )
 
     # Top-level Smart Routing: "auto" on a native wrapper agent means the client

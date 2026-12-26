@@ -1,0 +1,37 @@
+{
+  "id": "composer-idle-harness-switch",
+  "type": "decision",
+  "title": "Continue in the same chat when changing harnesses",
+  "status": "authorized",
+  "action": "adopt",
+  "createdAt": "2026-12-26",
+  "source": "Owner clarification for SWITCH-030 on 2026-12-26, reviewing preview ac166dae5 and feature/unified-targets at 2db475bd0.",
+  "scope": "Desktop and phone in an existing chat, when selecting another harness or changing harness and account together in the composer.",
+  "body": "When an idle chat supports switching, apply the selected harness in the same chat.\nKeep the draft, transcript and workspace together.\nOffer a fork as an explicit fallback when the new target can carry history but cannot continue in place.",
+  "exceptions": [
+    "Do not change harnesses during a turn.",
+    "Keep the existing confirmation before widening permissions.",
+    "Never silently create a fork or start a fresh chat after a failed switch."
+  ],
+  "aliases": [
+    "SWITCH-030",
+    "idle switch",
+    "change harness",
+    "switch back",
+    "same chat"
+  ],
+  "files": [
+    "web/src/pages/ChatPage.tsx",
+    "web/src/hooks/useSessionHarnessAccount.ts",
+    "web/src/lib/harnessSwitch.ts",
+    "feature-map/harness-accounts.md"
+  ],
+  "links": [
+    "harness-account-selection",
+    "render-idle-harness-switch"
+  ],
+  "check": {
+    "kind": "scenario",
+    "id": "render-idle-harness-switch"
+  }
+}

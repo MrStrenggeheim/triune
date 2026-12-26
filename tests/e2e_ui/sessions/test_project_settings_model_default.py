@@ -44,6 +44,7 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from tests._helpers.host import isolated_host
+from tests.e2e_ui.start_session.helpers import landing_agent_row
 
 _CLAUDE_MOCK_MODEL = "claude-sonnet-4-20250514"
 
@@ -91,7 +92,7 @@ def _pick_default_agent(page: Page, agent_id: str) -> None:
     trigger = field.get_by_test_id("new-chat-landing-agent-select")
     expect(trigger).to_be_enabled()
     trigger.click()
-    row = page.get_by_test_id(f"new-chat-landing-agent-{agent_id}")
+    row = landing_agent_row(page, agent_id)
     expect(row).to_be_visible()
     row.click()
 

@@ -3476,13 +3476,13 @@ async def test_auto_create_claude_terminal_resumes_in_place_when_the_registry_ch
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("source_transcript", ["missing", "unreadable", "available"])
+@pytest.mark.parametrize("source_transcript", ["missing", "unreadable", "available", "switched"])
 async def test_auto_create_claude_fork_preserves_history_in_another_workspace(
     source_transcript: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A fork resumes its captured history even if the source changed after the fork."""
+    """A fork or harness switch resumes committed history, whatever the source file says."""
     from unittest.mock import AsyncMock
 
     from omnigent.harnesses.claude_native import main as claude_native
@@ -3494,6 +3494,16 @@ async def test_auto_create_claude_fork_preserves_history_in_another_workspace(
 
     session_id = "5cdbea97a2fb0c659bc09605401e2bb2"
     source_uuid = "11111111-1111-1111-1111-111111111111"
+    switched = source_transcript == "switched"
+    bridge_id = f"{session_id}:switch:{'c' * 32}"
+    labels = (
+        {"omnigent.claude_native.bridge_id": bridge_id}
+        if switched
+        else {
+            "omnigent.fork.source_external_session_id": source_uuid,
+            "omnigent.fork.carry_history": "1",
+        }
+    )
     workspace = tmp_path / "chosen-workspace"
     workspace.mkdir()
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://127.0.0.1:8000")
@@ -3540,6 +3550,8 @@ async def test_auto_create_claude_fork_preserves_history_in_another_workspace(
             external_id = json.loads(request.content).get("external_session_id")
             if external_id:
                 patched_ids.append(external_id)
+                proof = request.headers.get("X-Triune-Switch-Bridge")
+                assert proof == (bridge_id if switched else None)
             return httpx.Response(200, json={})
         assert request.url.path == f"/v1/sessions/{session_id}/items"
         history_requests.append(request.url.path)
@@ -3577,11 +3589,10 @@ async def test_auto_create_claude_fork_preserves_history_in_another_workspace(
                     created_at=0,
                     updated_at=0,
                     workspace=str(workspace),
-                    labels={
-                        "omnigent.fork.source_external_session_id": source_uuid,
-                        "omnigent.fork.carry_history": "1",
-                    },
+                    labels=labels,
                 ),
+                # A switch rebuilds even a single message that looks like a first prompt.
+                suppress_recovery_turn=switched,
             ),
             auth_token_factory=lambda: None,
             resolve_launch_config=AsyncMock(return_value=None),
@@ -3599,7 +3610,8 @@ async def test_auto_create_claude_fork_preserves_history_in_another_workspace(
     assert records and all(record["cwd"] == str(workspace) for record in records)
     assert all(record["sessionId"] == resume_id for record in records)
     assert "Remember the recovery context." in transcript.read_text(encoding="utf-8")
-    assert history_requests == [f"/v1/sessions/{session_id}/items"]
+    assert set(history_requests) == {f"/v1/sessions/{session_id}/items"}
+    assert switched or len(history_requests) == 1
     assert "Parent continued after the fork." not in transcript.read_text(encoding="utf-8")
     assert forwarder.call_args.kwargs["start_at_end"] is True
     if source_transcript != "missing":

@@ -393,7 +393,7 @@ export const ComposerHarnessTrigger = forwardRef<
       {pending && !loading && (
         <Loader2Icon
           className="size-3 shrink-0 animate-spin"
-          aria-label="Model change pending"
+          aria-label="Change pending"
           data-testid={`${testIdPrefix}-model-pending`}
         />
       )}

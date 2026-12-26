@@ -1,5 +1,7 @@
 """Integration tests for session creation with host_id and reconnect reconciliation."""
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import asyncio
@@ -26,6 +28,8 @@ from omnigent.host.frames import (
     HostHelloFrame,
     HostLaunchRunnerFrame,
     HostLaunchRunnerResultFrame,
+    HostStopRunnerFrame,
+    HostStopRunnerResultFrame,
     decode_host_frame,
     encode_host_frame,
 )
@@ -838,6 +842,69 @@ async def test_managed_session_create_without_config_fails_clearly(
         )
     assert resp.status_code == 400, resp.text
     assert "managed hosts are not configured" in resp.text
+
+
+async def test_reconnecting_machine_undoes_a_harness_switch_the_restart_interrupted(
+    runtime_init: None,
+    db_uri: str,
+    tmp_path: Path,
+) -> None:
+    from omnigent.db.utils import builtin_agent_id
+    from omnigent.native.native_coding_agents import (
+        CLAUDE_NATIVE_AGENT_NAME,
+        CODEX_NATIVE_AGENT_NAME,
+    )
+
+    artifact_store = LocalArtifactStore(str(tmp_path / "artifacts"))
+    store = SqlAlchemyConversationStore(db_uri)
+    app = create_app(
+        agent_store=SqlAlchemyAgentStore(db_uri),
+        file_store=SqlAlchemyFileStore(db_uri),
+        conversation_store=store,
+        artifact_store=artifact_store,
+        agent_cache=AgentCache(artifact_store=artifact_store, cache_dir=tmp_path / "cache"),
+        host_store=HostStore(db_uri),
+    )
+    codex = builtin_agent_id(CODEX_NATIVE_AGENT_NAME)
+    chat = store.create_conversation(agent_id=codex, host_id=_HOST_ID, workspace="/repo")
+    store.set_external_session_id(chat.id, "original-thread")
+    previous = store.get_conversation(chat.id)
+    assert previous is not None
+    store.switch_native_agent(
+        previous,
+        phase="reserve",
+        runner_id="runner_reserved",
+        agent_id=builtin_agent_id(CLAUDE_NATIVE_AGENT_NAME),
+        harness="claude-native",
+        account_id=None,
+        launch_args=None,
+        presentation={},
+        operation_id="1" * 32,
+    )
+
+    comm = await _connect_host(app, app.state.host_registry)
+    stopped: list[str] = []
+    async with asyncio.timeout(10):
+        while (current := store.get_conversation(chat.id)) and current.workspace_transition:
+            if comm.output_queue.empty():
+                await asyncio.sleep(0.01)
+                continue
+            output = await comm.receive_output()
+            try:
+                frame = decode_host_frame(output["text"])
+            except ValueError:
+                continue  # Runner-encoded ping frames share the socket.
+            if isinstance(frame, HostStopRunnerFrame):
+                stopped.append(frame.runner_id)
+                reply = HostStopRunnerResultFrame(request_id=frame.request_id, status="stopped")
+                await comm.send_input(
+                    {"type": "websocket.receive", "text": encode_host_frame(reply)}
+                )
+    assert stopped == ["runner_reserved"]
+    assert current is not None
+    assert (current.agent_id, current.external_session_id) == (codex, "original-thread")
+    assert current.runner_id is None
+    await comm.send_input({"type": "websocket.disconnect", "code": 1000})
 
 
 async def test_managed_create_returns_during_provision_and_message_rendezvouses(

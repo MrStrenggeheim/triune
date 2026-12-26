@@ -23,6 +23,7 @@ vi.mock("@/lib/CapabilitiesContext", () => ({
   }),
 }));
 vi.mock("@/lib/agentLabels", () => ({
+  fetchHarnessCatalog: vi.fn(),
   BRAIN_HARNESS_LABELS: { "claude-sdk": "Claude SDK" },
   useAcpHarnessIds: () => new Set(["jcode"]),
   useHarnessLabels: () => ({ "claude-sdk": "Claude SDK" }),

@@ -126,6 +126,16 @@ class MessageQueueStore:
             return finished
         return state
 
+    def require_empty_for_switch(self, session_id: str) -> None:
+        """Check all senders, including messages waiting inside a chat after a restart."""
+        state = self.read(session_id)
+        if state.get("messages") or state.get("inflight") or state.get("followups"):
+            raise OmnigentError(
+                "Wait for pending messages to be read and send or remove any shelf messages "
+                "before switching.",
+                code=ErrorCode.CONFLICT,
+            )
+
     def change_message(
         self, session_id: str, action: str, change: Callable[[dict[str, Any]], str | None]
     ) -> None:

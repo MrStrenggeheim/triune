@@ -88,6 +88,9 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
+const targetRow = (agentId: string) =>
+  document.querySelector<HTMLElement>(`[role="menu"] [data-agent-id="${agentId}"]`);
+
 describe("ProjectSettingsDialog", () => {
   // TRIUNE-FULL-AUDIT-787e0fef7f78b2
   it.skip("seeds fields from the project's stored config", async () => {
@@ -318,12 +321,9 @@ describe("ProjectSettingsDialog", () => {
       ),
     );
 
-    // Open the agent picker dropdown (Radix opens on pointerdown), then the
-    // custom-agent "Other..." submenu where composed agents are listed.
     fireEvent.pointerDown(screen.getByTestId("new-chat-landing-agent-select"), { button: 0 });
-    fireEvent.click(screen.getByTestId("new-chat-landing-custom-agents"));
-    expect(screen.getByTestId("new-chat-landing-agent-ag_1")).toBeInTheDocument();
-    expect(screen.queryByTestId("new-chat-landing-agent-ag_nessie")).not.toBeInTheDocument();
+    expect(targetRow("ag_1")!).toBeInTheDocument();
+    expect(targetRow("ag_nessie")).not.toBeInTheDocument();
     // And the stored default agent is pinned into discovery, so a
     // session-scoped default that the bounded scan misses still resolves here.
     expect(
@@ -358,8 +358,7 @@ describe("ProjectSettingsDialog", () => {
     // Switch the default to a plain bundle agent (under "Other...") → the
     // model field goes away.
     fireEvent.pointerDown(screen.getByTestId("new-chat-landing-agent-select"), { button: 0 });
-    fireEvent.click(screen.getByTestId("new-chat-landing-custom-agents"));
-    fireEvent.click(screen.getByTestId("new-chat-landing-agent-ag_1"));
+    fireEvent.click(targetRow("ag_1")!);
     await waitFor(() =>
       expect(screen.queryByTestId("project-settings-model")).not.toBeInTheDocument(),
     );
@@ -469,8 +468,7 @@ describe("ProjectSettingsDialog", () => {
 
     // A bundle agent has no create-time effort → no field.
     fireEvent.pointerDown(screen.getByTestId("new-chat-landing-agent-select"), { button: 0 });
-    fireEvent.click(screen.getByTestId("new-chat-landing-custom-agents"));
-    fireEvent.click(screen.getByTestId("new-chat-landing-agent-ag_1"));
+    fireEvent.click(targetRow("ag_1")!);
     await waitFor(() =>
       expect(screen.queryByTestId("project-settings-effort")).not.toBeInTheDocument(),
     );
@@ -568,7 +566,7 @@ describe("ProjectSettingsDialog", () => {
       label: "changes",
       change: () => {
         fireEvent.pointerDown(screen.getByTestId("new-chat-landing-agent-select"), { button: 0 });
-        fireEvent.click(screen.getByTestId("new-chat-landing-agent-ag_codex"));
+        fireEvent.click(targetRow("ag_codex")!);
       },
       saved: { agent_id: "ag_codex" },
     },

@@ -876,6 +876,9 @@ export async function createBundledSession(
  *   (e.g. `["--permission-mode", "auto"]`); `[]` clears the source's launch
  *   args. `codexBypassSandbox: true` (Codex only) arms the dangerous
  *   full-bypass on the fork — sent only on an explicit, banner-gated pick.
+ * @param options.confirmBroaderPermissions - The user accepts that the other
+ *   harness's closest approval mode is broader. Without it, the server refuses
+ *   such a fork with `permission_confirmation_required`.
  * @param options.sandbox - Present when the fork should run on a
  *   server-provisioned sandbox instead of a host the caller binds. It asks
  *   for the same background launch a `host_type: "managed"` create
@@ -902,6 +905,7 @@ export async function forkSession(
       terminalLaunchArgs?: string[];
       codexBypassSandbox?: boolean;
     };
+    confirmBroaderPermissions?: boolean;
     sandbox?: { provider?: string | null; workspace?: string | null; hostId?: string };
     /** Mark the fork as a side chat (hidden from the left sidebar). */
     sideChat?: boolean;
@@ -928,6 +932,7 @@ export async function forkSession(
     reasoning_effort?: string;
     terminal_launch_args?: string[];
     codex_bypass_sandbox?: boolean;
+    confirm_broader_permissions?: boolean;
     host_type?: "managed";
     sandbox_provider?: string;
     host_id?: string;
@@ -964,6 +969,7 @@ export async function forkSession(
   if (config?.codexBypassSandbox) {
     body.codex_bypass_sandbox = true;
   }
+  if (options.confirmBroaderPermissions) body.confirm_broader_permissions = true;
   if (sandbox !== undefined) {
     body.host_type = "managed";
     // A provider the server didn't name is omitted so it picks its first.

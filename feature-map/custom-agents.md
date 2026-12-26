@@ -14,6 +14,8 @@ and deletes owned agents.
 - `delete`: confirmation, in-use warning, explicit forced removal, and errors.
 - `gating`: hidden navigation without the feature/install gates; an update notice
   and disabled management when single-agent retrieval is unsupported.
+- `execution-defaults`: personal harness, account, model, reasoning, speed and permission defaults for any
+  agent, saved per user without changing the shared agent. Broader permissions ask for confirmation.
 - `states`: loading, empty, failed requests with retry, and missing agents.
 
 ## How to get to it (user POV)

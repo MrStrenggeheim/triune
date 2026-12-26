@@ -9,6 +9,7 @@ import json
 import logging
 import re
 import sqlite3
+import time
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from pathlib import PureWindowsPath
@@ -354,6 +355,54 @@ class _RowCountResult(Protocol):
     rowcount: int
 
 
+def _public_transition(raw: str | None) -> dict[str, Any] | None:
+    if not raw:
+        return None
+    state = json.loads(raw)
+    # Recovery data includes the prior private account and launch settings.
+    state.pop("_native_backup", None)
+    return state
+
+
+# Matches the runner's test for history a native recording has to contain.
+_NON_CONTEXT_ITEM_TYPES = tuple(
+    encode_item_type(name)
+    for name in (
+        "resource_event",
+        "error",
+        "routing_decision",
+        "slash_command",
+        "terminal_command",
+    )
+)
+
+
+def _switch_conflict() -> OmnigentError:
+    return OmnigentError("Chat changed during harness switch", code=ErrorCode.CONFLICT)
+
+
+def _binding_labels(labels: dict[str, str]) -> dict[str, str]:
+    """Labels that belong to the current harness and must not outlive it."""
+    from omnigent.mcp_selection import MCP_SELECTION_PREFIX
+
+    return {
+        key: value
+        for key, value in labels.items()
+        if key in _INSTANCE_SCOPED_LABEL_KEYS
+        or key
+        in {
+            UI_MODE_LABEL_KEY,
+            WRAPPER_LABEL_KEY,
+            "omnigent.harness_account_id",
+            FORK_SOURCE_EXTERNAL_SESSION_LABEL_KEY,
+            FORK_CARRY_HISTORY_LABEL_KEY,
+        }
+        or key.startswith(
+            ("omnigent.codex_native.", "omnigent.claude_native.", MCP_SELECTION_PREFIX)
+        )
+    }
+
+
 def _to_conversation(
     row: SqlConversation,
     meta: SqlConversationMetadata | None = None,
@@ -444,9 +493,7 @@ def _to_conversation(
             else None
         ),
         workspace=meta.workspace if meta else None,
-        workspace_transition=(
-            json.loads(meta.workspace_transition) if meta and meta.workspace_transition else None
-        ),
+        workspace_transition=(_public_transition(meta.workspace_transition) if meta else None),
         git_branch=meta.git_branch if meta else None,
         archived=row.archived,
         live_status=(
@@ -6918,6 +6965,238 @@ class SqlAlchemyConversationStore(ConversationStore):
     def supports_atomic_host_switch(self) -> bool:
         """Host metadata and the host-specific settings must commit together."""
         return self._engine is self._conv_engine
+
+    @staticmethod
+    def _has_model_context(session: Session, conversation_id: str, since: int = 0) -> bool:
+        """Whether committed items from *since* on carry context a native harness must see."""
+        return (
+            session.scalar(
+                select(SqlConversationItem.id)
+                .where(
+                    SqlConversationItem.workspace_id == current_workspace_id(),
+                    SqlConversationItem.conversation_id == conversation_id,
+                    SqlConversationItem.position >= since,
+                    SqlConversationItem.type.not_in(_NON_CONTEXT_ITEM_TYPES),
+                    SqlConversationItem.response_id.not_in(NON_TRANSCRIPT_RESPONSE_IDS),
+                )
+                .limit(1)
+            )
+            is not None
+        )
+
+    def has_model_context(self, conversation_id: str) -> bool:
+        """Whether switching this chat requires a rebuilt native recording."""
+        with self._session("has_model_context") as session:
+            return self._has_model_context(session, conversation_id)
+
+    @staticmethod
+    def _replace_binding_labels(
+        session: Session, conversation_id: str, old: dict[str, str], new: dict[str, str]
+    ) -> None:
+        session.execute(
+            delete(SqlConversationLabel).where(
+                SqlConversationLabel.workspace_id == current_workspace_id(),
+                SqlConversationLabel.conversation_id == conversation_id,
+                SqlConversationLabel.key.in_(old),
+            )
+        )
+        if new:
+            _upsert_labels(session, conversation_id, new, now_epoch())
+
+    def switch_native_agent(
+        self,
+        previous: Conversation,
+        *,
+        phase: Literal["reserve", "confirm"],
+        runner_id: str,
+        agent_id: str,
+        harness: str,
+        account_id: str | None,
+        launch_args: list[str] | None,
+        presentation: dict[str, str],
+        operation_id: str,
+    ) -> None:
+        """Reserve one runner generation, then accept it once it proved its recording."""
+        if not self.supports_atomic_host_switch():
+            raise OmnigentError(
+                "Switching requires a single session database", code=ErrorCode.CONFLICT
+            )
+        bridge_key = f"omnigent.{harness.replace('-', '_')}.bridge_id"
+        bridge_id = f"{previous.id}:switch:{operation_id}"
+
+        def write(session: Session) -> None:
+            identity = (current_workspace_id(), previous.id)
+            row = session.get(SqlConversation, identity, with_for_update=True)
+            meta = session.get(SqlConversationMetadata, identity, with_for_update=True)
+            if row is None or meta is None:
+                raise _switch_conflict()
+            labels = _fetch_labels(session, previous.id)
+            current = _to_conversation(row, meta, labels)
+            if (
+                (current.host_id, current.workspace, current.git_branch)
+                != (previous.host_id, previous.workspace, previous.git_branch)
+                or current.archived
+                or current.parent_conversation_id
+                or current.inference_snapshot is not None
+                or current.live_status in ("running", "waiting", "launching")
+                or current.pending_elicitation_count
+                or session.scalar(
+                    self._startup_rows(previous.id, PENDING_INPUT_RESPONSE_ID).limit(1)
+                )
+                is not None
+            ):
+                raise _switch_conflict()
+            state = json.loads(meta.workspace_transition or "{}")
+            if phase == "confirm":
+                if (
+                    state.get("id") != operation_id
+                    or state.get("kind") != "native_switch"
+                    or current.runner_id != runner_id
+                    or current.agent_id != agent_id
+                    or current.harness_override != harness
+                    or labels.get(bridge_key) != bridge_id
+                    or labels.get("omnigent.harness_account_id") != account_id
+                    or any(labels.get(key) != value for key, value in presentation.items())
+                ):
+                    raise _switch_conflict()
+                backup = state["_native_backup"]
+                # Startup may append terminal and error notices, but a message the new
+                # recording never saw would be lost to the target harness.
+                if self._has_model_context(session, previous.id, backup["position"]) or (
+                    not meta.external_session_id and self._has_model_context(session, previous.id)
+                ):
+                    raise _switch_conflict()
+                meta.workspace_transition = backup["transition"]
+                return
+
+            old_labels = _binding_labels(labels)
+            if (
+                state.get("blocked")
+                or current.workspace_transition != previous.workspace_transition
+                or current.runner_id != previous.runner_id
+                or current.agent_id != previous.agent_id
+                or current.external_session_id != previous.external_session_id
+                or current.harness_override != previous.harness_override
+                or current.model_override != previous.model_override
+                or current.reasoning_effort != previous.reasoning_effort
+                or current.terminal_launch_args != previous.terminal_launch_args
+                or old_labels != _binding_labels(previous.labels)
+            ):
+                raise _switch_conflict()
+            if previous.runner_id and session.scalar(
+                select(SqlConversationMetadata.id)
+                .where(
+                    SqlConversationMetadata.workspace_id == current_workspace_id(),
+                    SqlConversationMetadata.runner_id == previous.runner_id,
+                    SqlConversationMetadata.id != previous.id,
+                )
+                .limit(1)
+            ):
+                raise _switch_conflict()
+            last_position = session.scalar(
+                select(func.max(SqlConversationItem.position)).where(
+                    SqlConversationItem.workspace_id == current_workspace_id(),
+                    SqlConversationItem.conversation_id == previous.id,
+                )
+            )
+            # Persist recovery material before the new runner can read the binding.
+            backup = {
+                "agent": row.agent_id,
+                "overrides": row.session_overrides,
+                "external": meta.external_session_id,
+                "args": meta.terminal_launch_args,
+                "labels": old_labels,
+                "transition": meta.workspace_transition,
+                "position": 0 if last_position is None else last_position + 1,
+            }
+            meta.workspace_transition = json.dumps(
+                {
+                    "id": operation_id,
+                    "kind": "native_switch",
+                    "phase": "starting",
+                    "blocked": True,
+                    "updated_at": time.time(),
+                    "previous_workspace": meta.workspace,
+                    "target_workspace": meta.workspace,
+                    "previous_git_branch": meta.git_branch,
+                    "_native_backup": backup,
+                }
+            )
+            overrides = _decode_session_overrides(row.session_overrides)
+            row.agent_id = agent_id
+            row.session_overrides = _encode_session_overrides(
+                {
+                    "share_workspace_files": overrides["share_workspace_files"],
+                    "harness_override": harness,
+                    # A new account's catalog can default to the paid tier.
+                    "codex_service_tier": "default" if harness == "codex-native" else None,
+                }
+            )
+            meta.runner_id = runner_id
+            meta.runner_last_seen = None
+            meta.external_session_id = None
+            # The new terminal starts in this approval mode, not one applied afterwards.
+            meta.terminal_launch_args = None if launch_args is None else json.dumps(launch_args)
+            updates = {**presentation, bridge_key: bridge_id}
+            if account_id is not None:
+                updates["omnigent.harness_account_id"] = account_id
+            self._replace_binding_labels(session, previous.id, old_labels, updates)
+
+        run_write_transaction(self._session_immediate, "switch_native_agent", write)
+
+    def restore_native_switch(
+        self, conversation_id: str, *, operation_id: str, runner_id: str
+    ) -> None:
+        """Return an unconfirmed switch to the binding saved when it was reserved."""
+
+        def write(session: Session) -> None:
+            identity = (current_workspace_id(), conversation_id)
+            row = session.get(SqlConversation, identity, with_for_update=True)
+            meta = session.get(SqlConversationMetadata, identity, with_for_update=True)
+            state = json.loads(meta.workspace_transition or "{}") if meta else {}
+            if (
+                row is None
+                or meta is None
+                or state.get("id") != operation_id
+                or state.get("kind") != "native_switch"
+                or meta.runner_id != runner_id
+            ):
+                raise _switch_conflict()
+            backup = state["_native_backup"]
+            row.agent_id = backup["agent"]
+            row.session_overrides = backup["overrides"]
+            # A retired runner token must never regain authority.
+            meta.runner_id = None
+            meta.runner_last_seen = None
+            meta.external_session_id = backup["external"]
+            meta.terminal_launch_args = backup["args"]
+            meta.workspace_transition = backup["transition"]
+            self._replace_binding_labels(
+                session,
+                conversation_id,
+                _binding_labels(_fetch_labels(session, conversation_id)),
+                backup["labels"],
+            )
+
+        run_write_transaction(self._session_immediate, "restore_native_switch", write)
+
+    def list_native_switches(self, host_id: str) -> list[str]:
+        """List chats on a machine whose harness switch never settled."""
+        with self._session("list_native_switches") as session:
+            rows = session.execute(
+                select(
+                    SqlConversationMetadata.id, SqlConversationMetadata.workspace_transition
+                ).where(
+                    SqlConversationMetadata.workspace_id == current_workspace_id(),
+                    SqlConversationMetadata.host_id == host_id,
+                    SqlConversationMetadata.workspace_transition.is_not(None),
+                )
+            ).all()
+        return [
+            conversation_id
+            for conversation_id, raw in rows
+            if json.loads(raw).get("kind") == "native_switch"
+        ]
 
     def switch_host_if_unchanged(
         self,

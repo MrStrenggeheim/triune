@@ -15,7 +15,7 @@ from tests._helpers.session import bind_session_runner
 from tests.e2e_ui.conftest import configure_mock_llm
 from tests.e2e_ui.sessions.test_canvas_page import _stub_server_info
 from tests.e2e_ui.sessions.test_canvas_workspace import canvas_project as canvas_project
-from tests.e2e_ui.start_session.helpers import show_landing_harness_list
+from tests.e2e_ui.start_session.helpers import landing_agent_row, show_landing_harness_list
 
 
 def test_canvas_uses_standard_sidebar_navigation(
@@ -220,8 +220,7 @@ def test_canvas_plus_creates_session_on_the_selected_board(
         # Other tests can leave discoverable native agents on the shared server.
         page.get_by_test_id("new-chat-landing-agent-select").click()
         show_landing_harness_list(page)
-        page.get_by_test_id("new-chat-landing-custom-agents").click()
-        page.get_by_test_id(f"new-chat-landing-agent-{agent_id}").click()
+        landing_agent_row(page, agent_id).click()
         page.get_by_test_id("new-chat-landing-input").fill(prompt)
         with page.expect_response(
             lambda response: (

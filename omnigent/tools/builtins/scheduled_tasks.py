@@ -102,7 +102,9 @@ class SysScheduledTaskCreateTool(Tool):
                                 "support one (Claude Code): 'default', 'auto', "
                                 "'acceptEdits', 'plan', 'dontAsk', or 'bypassPermissions'. "
                                 "Runs are unattended, so a prompting mode ('default'/'plan') "
-                                "stalls waiting for approval — prefer an auto-running mode. "
+                                "stalls waiting for approval. Modes that run without "
+                                "prompting need the owner's confirmation: on a 409, ask "
+                                "them to set the mode in Automations. "
                                 "Omit for the agent default."
                             ),
                         },
@@ -236,7 +238,8 @@ class SysScheduledTaskUpdateTool(Tool):
                             "description": (
                                 "New permission mode for native coding agents (Claude "
                                 "Code): 'default', 'auto', 'acceptEdits', 'plan', "
-                                "'dontAsk', or 'bypassPermissions'."
+                                "'dontAsk', or 'bypassPermissions'. On a 409, ask the "
+                                "owner to confirm the broader mode in Automations."
                             ),
                         },
                         "max_cost_usd": {

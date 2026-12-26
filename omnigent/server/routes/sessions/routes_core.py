@@ -29,7 +29,7 @@ from fastapi import (
     status,
 )
 from fastapi.responses import Response
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from omnigent.codex_approval_modes import (
@@ -95,6 +95,11 @@ from omnigent.server.bundles import agent_needs_own_copy, copy_agent_bundle, val
 from omnigent.server.creation_logging import creation_metadata, creation_stage, session_created
 from omnigent.server.descendant_activity import ActivityDescendants, activity_descendants_sync
 from omnigent.server.host_registry import HostRegistry, RunnerExitReports
+from omnigent.server.native_switch import (
+    continued_approval,
+    is_native_switch,
+    require_switched_runner,
+)
 from omnigent.server.permissions import check_session_access
 from omnigent.server.queue_attachments import QUEUE_AUTHOR
 from omnigent.server.routes._auth_helpers import (
@@ -283,6 +288,13 @@ from omnigent.util.session_lifecycle import (
 )
 from omnigent.util.uuid import uuid_to_bytes
 from omnigent.version import VERSION
+
+
+class NativeAgentSwitch(SessionHarnessAccount):
+    """The target profile must be explicit, including the machine login."""
+
+    agent_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    confirm_broader_permissions: bool = False
 
 
 def _published_fork_source_files(session_id: str, file_store: FileStore) -> dict[str, StoredFile]:
@@ -2048,6 +2060,7 @@ def register_core_routes(
         async def require_same_binding(original: Conversation) -> None:
             current = await owned_account_session(session_id, user_id)
             require_idle(current)
+            await asyncio.to_thread(queue.require_empty_for_switch, session_id)
             if (
                 current.host_id,
                 current.runner_id,
@@ -2072,8 +2085,12 @@ def register_core_routes(
         async with lock:
             account_switches[session_id] = True
             try:
+                from omnigent.server.message_queue_store import MessageQueueStore
+
+                queue = MessageQueueStore(conversation_store)
                 conv = await owned_account_session(session_id, user_id)
                 require_idle(conv)
+                await asyncio.to_thread(queue.require_empty_for_switch, session_id)
                 harness = await asyncio.to_thread(
                     _resolve_harness, conv, agent_store=agent_store, agent_cache=agent_cache
                 )
@@ -2148,8 +2165,8 @@ def register_core_routes(
                 await require_same_binding(conv)
 
                 def persist_selection() -> None:
-                    # A paid override belongs to the login that opted in.
-                    if conv.codex_service_tier == "priority":
+                    # Reset even inherited Fast. The new login may default to priority.
+                    if harness == "codex-native" and conv.codex_service_tier != "default":
                         conversation_store.update_conversation(
                             session_id, codex_service_tier="default"
                         )
@@ -4153,6 +4170,10 @@ def register_core_routes(
         conv = await asyncio.to_thread(conversation_store.get_conversation, session_id)
         if conv is None:
             raise _session_not_found()
+        if is_native_switch(conv):
+            await require_switched_runner(
+                conversation_store, conv, request.headers, body.external_session_id
+            )
         if body.model_fields_set & {
             "runner_id",
             "model_override",
@@ -5062,6 +5083,23 @@ def register_core_routes(
         dropped_label_keys_set: set[str] = {*SUBCHAT_LABEL_KEYS, HARNESS_ACCOUNT_LABEL}
         if TERMINAL_ONLY_SIDE_CHAT_LABEL in source.labels:
             dropped_label_keys_set.add(TERMINAL_ONLY_SIDE_CHAT_LABEL)
+        target_native = await asyncio.to_thread(_native_coding_agent_for_agent, base_agent)
+        harnesses = {
+            source.labels.get(_CLAUDE_NATIVE_WRAPPER_LABEL_KEY, "").removesuffix("-subagent"),
+            target_native.wrapper_label if target_native else None,
+        }
+        if harnesses == {_CLAUDE_NATIVE_WRAPPER_LABEL_VALUE, _CODEX_NATIVE_WRAPPER_LABEL_VALUE}:
+            assert target_native is not None
+            # Codex's modes mean nothing in Claude. Without a pick, the fork continues with
+            # the closest approval mode, exactly as an in-place switch does.
+            dropped_label_keys_set.update(
+                key for key in source.labels if key.startswith("omnigent.codex_native.")
+            )
+            if not launch_args_set and not body.codex_bypass_sandbox:
+                launch_args_set = True
+                override_launch_args = continued_approval(
+                    source, target_native.harness, confirmed=body.confirm_broader_permissions
+                )
         if launch_args_set:
             dropped_label_keys_set |= {
                 _CLAUDE_NATIVE_PERMISSION_MODE_LABEL_KEY,
@@ -5091,7 +5129,6 @@ def register_core_routes(
         if body.durable_subchat:
             extra_labels[SUBCHAT_POLICY_LABEL] = "1"
         if body.codex_bypass_sandbox:
-            target_native = await asyncio.to_thread(_native_coding_agent_for_agent, base_agent)
             if target_native is None or target_native.harness != "codex-native":
                 raise OmnigentError(
                     "codex_bypass_sandbox is only valid for a codex-native fork target",
@@ -5121,7 +5158,6 @@ def register_core_routes(
         carry_history_into_native = target_is_cursor or await asyncio.to_thread(
             _agent_carries_native_fork_history, base_agent
         )
-        target_native = await asyncio.to_thread(_native_coding_agent_for_agent, base_agent)
         if compaction_baseline is not None and not carry_history_into_native:
             raise OmnigentError(
                 "The fork target cannot rebuild the compacted prefix.",
@@ -5422,17 +5458,262 @@ def register_core_routes(
             agent_name=base_agent.name,
         )
 
-    # ── POST /sessions/{session_id}/switch-agent (reserved) ──────
-    # Placeholder: in-place agent switching was retired and will return with a
-    # new request shape in a future release, so the path stays reserved.
-    @router.post("/sessions/{session_id}/switch-agent", include_in_schema=False)
-    async def switch_session_agent(session_id: str) -> None:
-        """Always 410: switching a session's agent in place is not available."""
-        del session_id
-        raise HTTPException(
-            status_code=410,
-            detail=(
-                "Switching a session's agent in place is not available. "
-                "Fork the session into another agent instead."
-            ),
+    @router.post(
+        "/sessions/{session_id}/switch-agent", dependencies=[Depends(require_json_content_type)]
+    )
+    async def switch_session_agent(
+        request: Request, response: Response, session_id: str, body: NativeAgentSwitch
+    ) -> dict[str, str]:
+        """Switch an idle personal native chat without dispatching a turn.
+
+        A chat blocked by an interrupted switch is first returned to its original harness.
+        The chat keeps its approval level. Where the target only offers a broader one, the
+        request must confirm it.
+        """
+        from omnigent.native.native_coding_agents import native_coding_agent_for_agent_name
+        from omnigent.runner.identity import token_bound_runner_id
+        from omnigent.server.host_transition import (
+            require_destination_ready,
+            require_host_ready,
+            require_idle_host,
         )
+        from omnigent.server.native_switch import (
+            publish_switch_change,
+            recover_native_switch,
+            stop_switch_runner,
+        )
+        from omnigent.server.routes._session_create_validation import validate_session_agent
+        from omnigent.server.routes._sessions.helpers import (
+            _launch_runner_on_host_locked,
+            _relaunch_locks,
+        )
+        from omnigent.server.session_harness_accounts import (
+            account_switches,
+            require_default_harness_ready,
+            validate_session_harness_account,
+        )
+        from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+
+        user_id = _require_user(request, auth_provider)
+        session_id = (await owned_account_session(session_id, user_id)).id
+        response.headers["Cache-Control"] = "no-store"
+        store = conversation_store
+        if (
+            not isinstance(store, SqlAlchemyConversationStore)
+            or not store.supports_atomic_host_switch()
+        ):
+            raise HTTPException(409, "This installation cannot switch harnesses atomically.")
+        registry = getattr(request.app.state, "host_registry", None)
+        router = getattr(request.app.state, "runner_router", None)
+        if registry is None or router is None:
+            raise HTTPException(409, "Native runner management is unavailable.")
+
+        lock = _relaunch_locks.setdefault(session_id, asyncio.Lock())
+        if lock.locked() or _live_settings_change(session_id).lock.locked():
+            raise HTTPException(409, "Wait for the current chat change to finish.")
+
+        async def change() -> dict[str, str]:
+            from omnigent.server.message_queue_store import MessageQueueStore
+
+            require_host_ready(session_id)
+            await recover_native_switch(session_id, store=store, registry=registry, router=router)
+            source = await owned_account_session(session_id, user_id)
+            queue = MessageQueueStore(store)
+            await asyncio.to_thread(queue.require_empty_for_switch, session_id)
+            await require_idle_host(source, store)
+            if (
+                not source.host_id
+                or not source.workspace
+                or source.parent_conversation_id
+                or source.inference_snapshot is not None
+                or not source.agent_id
+                or source.cost_control_mode_override == "on"
+                or source.live_status in ("launching", "waiting")
+            ):
+                raise HTTPException(409, "Switching requires an idle personal native chat.")
+            target = await validate_session_agent(
+                user_id=user_id,
+                agent_id=body.agent_id,
+                agent_store=agent_store,
+                permission_store=permission_store,
+                conversation_store=store,
+            )
+            original = await asyncio.to_thread(agent_store.get, source.agent_id)
+            if original is None:
+                raise HTTPException(409, "The original agent is unavailable.")
+
+            def builtin(agent: Agent):
+                native = native_coding_agent_for_agent_name(agent.name)
+                if (
+                    not agent.operator_authored
+                    or native is None
+                    or native.harness not in {"claude-native", "codex-native"}
+                    or _native_coding_agent_for_agent(agent) != native
+                ):
+                    raise HTTPException(
+                        409, "Only built-in native Claude and Codex chats can switch."
+                    )
+                return native
+
+            previous_native = await asyncio.to_thread(builtin, original)
+            native = await asyncio.to_thread(builtin, target)
+            harness = native.harness
+            current = await asyncio.to_thread(
+                _resolve_harness, source, agent_store=agent_store, agent_cache=agent_cache
+            )
+            if (
+                current == harness
+                or current != previous_native.harness
+                or source.labels.get("omnigent.wrapper") != previous_native.wrapper_label
+            ):
+                raise HTTPException(409, "Choose the other native harness.")
+            host_id, workspace = source.host_id, source.workspace
+            conn = await validate_session_harness_account(
+                request,
+                user_id=user_id,
+                host_id=host_id,
+                host_type="external",
+                parent_session_id=source.parent_conversation_id,
+                harness=harness,
+                account_id=body.harness_account_id,
+            )
+            if body.harness_account_id is None:
+                await require_default_harness_ready(registry, conn, harness)
+                if harness == "claude-native":
+                    login = await registry.request_harness_accounts(conn, harness, "check_default")
+                    if login.get("signed_in") is not True:
+                        raise HTTPException(409, "Sign in to Claude on this machine first.")
+            await registry.admit_launch(conn, session_id)
+            launch_args = continued_approval(
+                source, harness, confirmed=body.confirm_broader_permissions
+            )
+
+            async def stop(runner: str) -> None:
+                await stop_switch_runner(
+                    session_id,
+                    host_id,
+                    runner,
+                    store=store,
+                    registry=registry,
+                    router=router,
+                    conn=conn,
+                )
+
+            async def recheck() -> None:
+                fresh = await owned_account_session(session_id, user_id)
+                await asyncio.to_thread(queue.require_empty_for_switch, session_id)
+                await require_idle_host(fresh, store)
+                if (
+                    registry.get(host_id) is not conn
+                    or fresh.runner_id != source.runner_id
+                    or fresh.host_id != host_id
+                    or fresh.agent_id != source.agent_id
+                    or fresh.workspace != workspace
+                    or fresh.labels != source.labels
+                    or fresh.terminal_launch_args != source.terminal_launch_args
+                ):
+                    raise HTTPException(409, "Chat or machine changed. Refresh and retry.")
+
+            await recheck()
+            if source.runner_id:
+                await stop(source.runner_id)
+                await recheck()
+
+            token = secrets.token_urlsafe(32)
+            runner_id = token_bound_runner_id(token)
+            operation_id = secrets.token_hex(16)
+
+            async def persist(phase: Literal["reserve", "confirm"]) -> None:
+                await asyncio.to_thread(
+                    store.switch_native_agent,
+                    source,
+                    phase=phase,
+                    runner_id=runner_id,
+                    agent_id=target.id,
+                    harness=harness,
+                    account_id=body.harness_account_id,
+                    launch_args=launch_args or None,
+                    presentation=native.presentation_labels,
+                    operation_id=operation_id,
+                )
+
+            await persist("reserve")
+            launched = False
+            try:
+                publish_switch_change(session_id)
+                staged = await owned_account_session(session_id, user_id)
+                launched = True
+                attempt = await _launch_runner_on_host_locked(
+                    staged, store, registry, conn, reserved_switch_token=token
+                )
+                if attempt.error or attempt.error_code:
+                    raise HTTPException(503, "The machine refused the target harness.")
+                connection = await require_destination_ready(
+                    request, store, session_id, runner_id, host_id, workspace
+                )
+                fresh = await owned_account_session(session_id, user_id)
+                routed = router.client_for_session_resources(session_id, conversation=fresh)
+                root = await routed.client.get(
+                    f"/v1/sessions/{session_id}/resources/environments/default", timeout=5
+                )
+                if (
+                    root.status_code != 200
+                    or root.json().get("metadata", {}).get("root") != workspace
+                ):
+                    raise HTTPException(409, "The new harness opened a different workspace.")
+                relay = await _ensure_runner_relay_ready(
+                    session_id, runner_id, routed.client, store, conversation=fresh
+                )
+                if (
+                    relay is None
+                    or relay.task.done()
+                    or registry.get(host_id) is not conn
+                    or router.runner_connection(runner_id) is not connection
+                ):
+                    raise HTTPException(503, "The new harness disconnected during startup.")
+                await persist("confirm")
+            except BaseException as failure:
+                # A late launch must not regain access after we restore the old binding.
+                # If termination cannot be verified, keep the durable send gate closed.
+                try:
+                    if launched:
+                        await stop(runner_id)
+                    await asyncio.to_thread(
+                        store.restore_native_switch,
+                        session_id,
+                        operation_id=operation_id,
+                        runner_id=runner_id,
+                    )
+                except Exception as exc:
+                    _logger.exception(
+                        "Could not safely roll back harness switch for %s", session_id
+                    )
+                    raise HTTPException(
+                        503,
+                        "The switch failed and this chat is paused. It resumes on its original "
+                        "harness when the machine reconnects, or retry the switch.",
+                    ) from exc
+                if isinstance(failure, (httpx.HTTPError, ConnectionError)):
+                    raise HTTPException(503, "The new harness did not start.") from failure
+                raise
+            finally:
+                publish_switch_change(session_id)
+            return {
+                "status": "ready",
+                "session_id": session_id,
+                "agent_id": target.id,
+                "harness": harness,
+            }
+
+        async with lock:
+            account_switches[session_id] = True
+            try:
+                task = asyncio.create_task(change())
+                try:
+                    return await asyncio.shield(task)
+                except asyncio.CancelledError:
+                    with anyio.CancelScope(shield=True):
+                        await task
+                    raise
+            finally:
+                account_switches.pop(session_id, None)

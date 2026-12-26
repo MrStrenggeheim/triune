@@ -792,23 +792,19 @@ def test_picker_rows_follow_the_row_grid(
     _surface(page, chat, surface, viewport)
     if surface == "landing":
         page.get_by_test_id("new-chat-landing-agent-select").click()
-        page.get_by_test_id("new-chat-landing-page-back").click()
-        rows = page.locator(".composer-agent-menu .composer-agent-row")
+        if viewport == PHONE:
+            page.get_by_test_id("new-chat-landing-accounts-trigger").click()
+        rows = page.locator(".composer-agent-menu [data-agent-id]")
         expect(rows.first).to_be_visible()
         _settle_menu(page.locator(".composer-agent-menu").first)
         values = [box(rows.nth(index)) for index in range(min(rows.count(), 3))]
         assert len(values) >= 2
         assert_row_grid(values)
         icons = [box(rows.nth(index).locator("img, svg").first) for index in range(2)]
-        labels = [box(rows.nth(index).locator("span.truncate").first) for index in range(2)]
-        summaries = [
-            box(rows.nth(index).locator("[data-testid*='agent-summary-']")) for index in range(2)
-        ]
+        labels = [box(rows.nth(index).locator("span.wrap-anywhere").first) for index in range(2)]
         assert icons[0]["x"] == pytest.approx(icons[1]["x"], abs=TOLERANCE)
         assert labels[0]["x"] == pytest.approx(labels[1]["x"], abs=TOLERANCE)
-        assert summaries[0]["x"] + summaries[0]["width"] == pytest.approx(
-            summaries[1]["x"] + summaries[1]["width"], abs=TOLERANCE
-        )
+        expect(page.get_by_test_id("new-chat-landing-harness-smart-routing")).to_be_visible()
     else:
         page.get_by_test_id("composer-config-gear").click()
         if viewport == PHONE:
@@ -835,54 +831,6 @@ def test_picker_rows_follow_the_row_grid(
             assert_row_grid(effort_boxes)
             assert effort_boxes[0]["x"] >= model_boxes[0]["x"] + model_boxes[0]["width"]
         assert effort_boxes[0]["height"] == pytest.approx(model_boxes[0]["height"], abs=TOLERANCE)
-    if surface == "landing":
-        menu = page.locator(".composer-agent-menu").first
-        smart_routing = page.get_by_test_id("new-chat-landing-harness-smart-routing")
-        expect(smart_routing).to_be_visible()
-        headers = menu.locator("[data-harness-menu-section-label]")
-        expect(headers).to_have_count(2)
-        navigation_rows = [
-            page.get_by_test_id("new-chat-landing-harness-more"),
-            page.get_by_test_id("new-chat-landing-custom-agents"),
-        ]
-        navigation_labels = [
-            row.locator("[data-harness-menu-navigation-label]") for row in navigation_rows
-        ]
-        navigation_chevrons = [row.locator("svg") for row in navigation_rows]
-        for header_text, row, label, chevron in zip(
-            ("Harnesses", "Agents"),
-            navigation_rows,
-            navigation_labels,
-            navigation_chevrons,
-            strict=True,
-        ):
-            expect(row).to_be_visible()
-            expect(chevron).to_have_count(1)
-            header = headers.filter(has_text=header_text)
-            header_text_x = header.evaluate(
-                "el => el.getBoundingClientRect().x + parseFloat(getComputedStyle(el).paddingLeft)"
-            )
-            label_text_x = label.evaluate(
-                "el => el.getBoundingClientRect().x + parseFloat(getComputedStyle(el).paddingLeft)"
-            )
-            assert label_text_x == pytest.approx(header_text_x, abs=TOLERANCE)
-            assert_same_vertical_center(box(row), box(label))
-            assert_same_vertical_center(box(row), box(chevron))
-
-        navigation_boxes = [box(row) for row in navigation_rows]
-        assert navigation_boxes[0]["height"] == pytest.approx(
-            navigation_boxes[1]["height"], abs=TOLERANCE
-        )
-        assert navigation_boxes[0]["height"] == pytest.approx(values[0]["height"], abs=TOLERANCE)
-        assert box(navigation_chevrons[0])["x"] == pytest.approx(
-            box(navigation_chevrons[1])["x"], abs=TOLERANCE
-        )
-
-        choice_labels = menu.locator("[data-harness-menu-choice-label]")
-        assert choice_labels.count() >= 3
-        choice_xs = [box(choice_labels.nth(index))["x"] for index in range(choice_labels.count())]
-        assert max(choice_xs) - min(choice_xs) <= TOLERANCE
-        assert choice_xs[0] - box(navigation_labels[0])["x"] > TOLERANCE
 
 
 @pytest.mark.parametrize("surface", ["landing", "live"])

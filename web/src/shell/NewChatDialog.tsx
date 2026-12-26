@@ -8,15 +8,12 @@ import {
 import { useLoadedConversations } from "@/hooks/useSidebarData";
 import { useComposerContext } from "@/hooks/useComposerContext";
 import { useSlashCompletion } from "@/hooks/useSlashCompletion";
-import { supportsHarnessAccounts, useHarnessAccounts } from "@/hooks/useHarnessAccounts";
-import { labeledHarnessAccounts, useHarnessIdentities } from "@/hooks/useHarnessIdentities";
+import { supportsHarnessAccounts } from "@/hooks/useHarnessAccounts";
+import { labeledHarnessAccounts } from "@/hooks/useHarnessIdentities";
+import { useComposerTargets } from "@/hooks/useComposerTargets";
 import { hostSupportsHarnessAccounts } from "@/lib/harnessAccountBinding";
-import {
-  HarnessPicker,
-  HarnessPickerEntry,
-  HarnessPickerConfigPage,
-  HarnessPickerSubContent,
-} from "@/components/composer/HarnessPicker";
+import { ComposerAgentIcon } from "@/components/ComposerAgentIcon";
+import { HarnessPicker } from "@/components/composer/HarnessPicker";
 import {
   type ComponentProps,
   type ReactNode,
@@ -38,12 +35,8 @@ import {
 } from "@/components/composer/ComposerControls";
 import { ComposerAddMenu } from "@/components/composer/ComposerAddMenu";
 import {
-  COMPOSER_HARNESS_MENU_SIZE,
-  HarnessMenuNavigationLabel,
-  PickerSectionHeader,
-} from "@/components/composer/HarnessMenuRow";
-import {
   ComposerConfigSections,
+  composerTargetSection,
   type ComposerConfigSection,
 } from "@/components/composer/ComposerConfigSections";
 import { useComposerConfigCycleHotkeys } from "@/hooks/useComposerConfigCycleHotkeys";
@@ -73,8 +66,6 @@ import {
   MonitorOffIcon,
   CircleHelpIcon,
   ChevronDownIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
   ChevronsUpDownIcon,
   GitBranchIcon,
   LockIcon,
@@ -87,8 +78,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MenuItem } from "@/components/ui/menu-item";
-import { iconForAgent } from "@/components/AgentCard";
-import claudeCodeLogo from "@/assets/claude-code-logo.svg";
 import { showToast } from "@/components/ui/toast";
 import {
   EFFORT_UNAVAILABLE_PLACEHOLDER,
@@ -97,13 +86,7 @@ import {
   nativeModelLabel,
 } from "@/components/HarnessConfigControls";
 import { ProjectLandingIcon } from "@/components/ProjectIconPicker";
-import {
-  DropdownMenuCheckboxItem,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubTrigger,
-} from "@/components/ui/dropdown-menu";
+import { DropdownMenuCheckboxItem, DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import {
   authenticatedFetch,
   getCurrentUserId,
@@ -136,6 +119,7 @@ import {
   harnessUnconfiguredOnHost,
   harnessWarningBadgeText,
   isCodexHarness,
+  isMachineLoginIssue,
   isNativeCursorHarness,
   skillInvocationPrefix,
   usesManagedCliInstaller,
@@ -195,6 +179,12 @@ import {
   resolveHarnessPreference,
   writeLastHarness,
 } from "@/lib/harnessPreferences";
+import {
+  isLastUsed,
+  launchPreferences,
+  useExecutionDefaults,
+  type ExecutionPreferences,
+} from "@/hooks/useExecutionDefaults";
 import { readHideUnconfiguredHarnesses } from "@/lib/harnessVisibilityPreferences";
 import { readDefaultBaseBranch } from "@/lib/baseBranchPreferences";
 import { readAlwaysUseWorktree } from "@/lib/worktreeDefaultPreferences";
@@ -235,11 +225,7 @@ import {
   smartRoutingUnavailableReason,
   type SmartRoutingUnavailableCause,
 } from "@/lib/smartRoutingAvailability";
-import {
-  isAcpHarnessAgent,
-  partitionAgentsByKind,
-  selectableSessionAgents,
-} from "@/lib/agentGrouping";
+import { isAcpHarnessAgent, selectableSessionAgents } from "@/lib/agentGrouping";
 import { cn } from "@/lib/utils";
 import { CLAUDE_NATIVE_MODELS } from "@/lib/claudeNativeModels";
 import { useOmnigentAnalytics } from "@/lib/analytics";
@@ -310,12 +296,7 @@ import type { WorkspaceFile } from "@/hooks/useWorkspaceChangedFiles";
 import type { Conversation } from "@/hooks/useConversations";
 import type { NativeModelOption } from "@/lib/types";
 import { codexEffortLevelsForModel } from "@/lib/codexNativeModels";
-import {
-  currentFusionCombo,
-  fusionModelLabel,
-  fusionOption,
-  isFusionModelUid,
-} from "@/lib/devinFusion";
+import { currentFusionCombo, fusionOption, isFusionModelUid } from "@/lib/devinFusion";
 import { modelConfigurationSourceRows } from "@/lib/modelConfigurationSource";
 import {
   useProjectConfig,
@@ -357,13 +338,6 @@ import { installAgentBundle } from "@/lib/agentsApi";
 import { createBundledSession, launchRunner } from "@/lib/sessionsApi";
 import { promoteSessionDraft, recoverFailedSessionDraft } from "@/lib/sessionDrafts";
 import { readQueuedMessages, writeQueuedMessages } from "@/lib/queuedMessagePersistence";
-
-// Short picker-row blurbs — the spec descriptions are long paragraphs that
-// truncate badly in the dropdown; other dialogs keep the server values.
-const AGENT_PICKER_DESCRIPTIONS: Record<string, string> = {
-  polly: "Multi-agent coding",
-  debby: "Multi-agent debate",
-};
 
 // Agents whose bundled skills render as always-visible pills under the
 // landing composer. Deliberately an allowlist while the pattern proves
@@ -671,10 +645,6 @@ export async function describeCreateError(res: Response): Promise<string> {
     // Non-JSON body — fall through to the generic message.
   }
   return `Couldn't create the session (HTTP ${res.status}).`;
-}
-
-function isMachineLoginIssue(reason: string) {
-  return reason === "needs-auth" || reason === "auth-probe-failed";
 }
 
 /**
@@ -1156,63 +1126,6 @@ export function deriveHomeDir(entries: HostFilesystemEntry[]): string | null {
  * every required parameter. Hitting send POSTs /v1/sessions and
  * navigates to the new session — there is no modal.
  */
-const COMPOSER_HARNESS_ICONS: Record<
-  string,
-  { src: string; invertInDark: boolean; className?: string }
-> = {
-  claude: {
-    src: claudeCodeLogo,
-    invertInDark: false,
-    className: "-translate-y-[0.5px]",
-  },
-  cursor: {
-    src: "data:image/svg+xml,%3csvg%20fill='currentColor'%20fill-rule='evenodd'%20height='1em'%20style='flex:none;line-height:1'%20viewBox='0%200%2024%2024'%20width='1em'%20xmlns='http://www.w3.org/2000/svg'%3e%3ctitle%3eCursor%3c/title%3e%3cpath%20d='M22.106%205.68L12.5.135a.998.998%200%2000-.998%200L1.893%205.68a.84.84%200%2000-.419.726v11.186c0%20.3.16.577.42.727l9.607%205.547a.999.999%200%2000.998%200l9.608-5.547a.84.84%200%2000.42-.727V6.407a.84.84%200%2000-.42-.726zm-.603%201.176L12.228%2022.92c-.063.108-.228.064-.228-.061V12.34a.59.59%200%2000-.295-.51l-9.11-5.26c-.107-.062-.063-.228.062-.228h18.55c.264%200%20.428.286.296.514z'%3e%3c/path%3e%3c/svg%3e",
-    invertInDark: true,
-  },
-  codex: {
-    src: "data:image/svg+xml,%3csvg%20fill='none'%20fill-rule='evenodd'%20height='1em'%20style='flex:none;line-height:1'%20viewBox='0%200%2024%2024'%20width='1em'%20xmlns='http://www.w3.org/2000/svg'%3e%3ctitle%3eCodex%3c/title%3e%3cpath%20clip-rule='evenodd'%20d='M8.086.457a6.105%206.105%200%20013.046-.415c1.333.153%202.521.72%203.564%201.7a.117.117%200%2000.107.029c1.408-.346%202.762-.224%204.061.366l.063.03.154.076c1.357.703%202.33%201.77%202.918%203.198.278.679.418%201.388.421%202.126a5.655%205.655%200%2001-.18%201.631.167.167%200%2000.04.155%205.982%205.982%200%20011.578%202.891c.385%201.901-.01%203.615-1.183%205.14l-.182.22a6.063%206.063%200%2001-2.934%201.851.162.162%200%2000-.108.102c-.255.736-.511%201.364-.987%201.992-1.199%201.582-2.962%202.462-4.948%202.451-1.583-.008-2.986-.587-4.21-1.736a.145.145%200%2000-.14-.032c-.518.167-1.04.191-1.604.185a5.924%205.924%200%2001-2.595-.622%206.058%206.058%200%2001-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74%207.74%200%2001-.495-1.283%206.11%206.11%200%2001-.017-3.064.166.166%200%2000.008-.074.115.115%200%2000-.037-.064%205.958%205.958%200%2001-1.38-2.202%205.196%205.196%200%2001-.333-1.589%206.915%206.915%200%2001.188-2.132c.45-1.484%201.309-2.648%202.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129%200%2000.087-.087A6.016%206.016%200%20015.635%202.31C6.315%201.464%207.132.846%208.086.457zm-.804%207.85a.848.848%200%2000-1.473.842l1.694%202.965-1.688%202.848a.849.849%200%20001.46.864l1.94-3.272a.849.849%200%2000.007-.854l-1.94-3.393zm5.446%206.24a.849.849%200%20000%201.695h4.848a.849.849%200%20000-1.696h-4.848z'%20fill='url(%23codex-gradient)'%3e%3c/path%3e%3cdefs%3e%3clinearGradient%20gradientUnits='userSpaceOnUse'%20id='codex-gradient'%20x1='12'%20x2='12'%20y1='0'%20y2='24'%3e%3cstop%20stop-color='%23B1A7FF'%3e%3c/stop%3e%3cstop%20offset='.5'%20stop-color='%237A9DFF'%3e%3c/stop%3e%3cstop%20offset='1'%20stop-color='%233941FF'%3e%3c/stop%3e%3c/linearGradient%3e%3c/defs%3e%3c/svg%3e",
-    invertInDark: false,
-  },
-  opencode: {
-    src: "data:image/svg+xml,%3csvg%20fill='currentColor'%20fill-rule='evenodd'%20height='1em'%20style='flex:none;line-height:1'%20viewBox='0%200%2024%2024'%20width='1em'%20xmlns='http://www.w3.org/2000/svg'%3e%3ctitle%3eopencode%3c/title%3e%3cpath%20d='M16%206H8v12h8V6zm4%2016H4V2h16v20z'%3e%3c/path%3e%3c/svg%3e",
-    invertInDark: true,
-  },
-  pi: {
-    src: "data:image/svg+xml,%3csvg%20fill='currentColor'%20fill-rule='evenodd'%20height='1em'%20style='flex:none;line-height:1'%20viewBox='0%200%2024%2024'%20width='1em'%20xmlns='http://www.w3.org/2000/svg'%3e%3ctitle%3ePi%3c/title%3e%3cpath%20clip-rule='evenodd'%20d='M1%201h16.5v11H12v5.5H6.5V23H1V1zm5.5%205.5V12H12V6.5H6.5z'%3e%3c/path%3e%3cpath%20d='M17.5%2012H23v11h-5.5V12z'%3e%3c/path%3e%3c/svg%3e",
-    invertInDark: true,
-  },
-};
-
-export function ComposerAgentIcon({ agent }: { agent: Pick<AvailableAgent, "name" | "harness"> }) {
-  if (agent.name === "polly" || agent.name === "debby") {
-    return (
-      <svg viewBox="0 0 16 16" className="size-4 shrink-0" aria-hidden="true">
-        <path
-          fill="#FF3621"
-          d="M14.9371 6.58407L7.899 10.308L0.362478 6.3292L0 6.51327V9.40177L7.899 13.5646L14.9371 9.85487V11.3841L7.899 15.108L0.362478 11.1292L0 11.3133V11.8088L7.899 15.9717L15.7829 11.8088V8.92035L15.4204 8.73628L7.899 12.7009L0.845781 8.99115V7.46195L7.899 11.1717L15.7829 7.00885V4.16283L15.3902 3.95044L7.899 7.90089L1.20826 4.38938L7.899 0.863717L13.3966 3.76637L13.8799 3.5115V3.15752L7.899 0L0 4.16283V4.61593L7.899 8.77876L14.9371 5.05487V6.58407Z"
-        />
-      </svg>
-    );
-  }
-  const nativeAgent = nativeCodingAgentForAvailableAgent(agent);
-  const product = nativeAgent ? COMPOSER_HARNESS_ICONS[nativeAgent.iconKind] : undefined;
-  const FallbackIcon = iconForAgent(agent);
-  return product ? (
-    <img
-      src={product.src}
-      alt=""
-      aria-hidden="true"
-      className={cn(
-        "size-4 shrink-0 object-contain",
-        product.className,
-        product.invertInDark && "dark:invert",
-      )}
-    />
-  ) : (
-    <FallbackIcon className="size-4 shrink-0" aria-hidden="true" />
-  );
-}
-
 function visibleModelLabel(label: string): string {
   return label.replaceAll("`", "");
 }
@@ -1270,15 +1183,7 @@ function noReachableModelsMessage(name: string | undefined): string {
   return `No models are available for ${name ?? "this harness"}. Ask an admin to enable model access.`;
 }
 
-/**
- * Unified two-level agent/harness picker for the landing composer.
- *
- * Groups harnesses and agents, with Edit flyouts for model, effort, and SDK
- * selection where supported. Entries without those settings are plain
- * selectable rows; permissions live in the composer's hand menu. Rows select
- * directly, while Edit selects the entry before opening its settings.
-
- */
+/** Trigger and popup for accounts and agents. The caller supplies the popup's content. */
 export function AgentHarnessPicker({
   agentEntries,
   harnessEntries,
@@ -1290,13 +1195,8 @@ export function AgentHarnessPicker({
   disabledLabel,
   cacheKey = null,
   host,
-  onSelectAgent,
-  pendingAgent,
-  pendingAgentId,
-  onSelectPending,
-  onCreateCustomAgent,
-  sandboxSelected,
-  allowCreateCustomAgent = true,
+  children,
+  columns = true,
   onOpenChange,
   dropdownModal = false,
   contentClassName,
@@ -1309,16 +1209,10 @@ export function AgentHarnessPicker({
   triggerDetails = EMPTY_HARNESS_TRIGGER_DETAILS,
   modelCatalogAvailability,
   triggerIcon,
-  selectedConfigContent,
-  isEntryConfigurable,
-  entrySummaries,
-  autoHarnessAvailable = false,
   autoHarnessActive = false,
-  onSelectAutoHarness,
   openNonce = 0,
   cyclePreview,
   onDismissCyclePreview,
-  blockedReasons,
   accountHarnesses,
   onPrefetchEntries,
 }: {
@@ -1333,30 +1227,15 @@ export function AgentHarnessPicker({
   disabledLabel?: string;
   cacheKey?: string | null;
   host: Host | undefined | null;
-  onSelectAgent: (agent: AvailableAgent) => void;
-  pendingAgent: AgentBundleInput | null;
-  pendingAgentId: string;
-  onSelectPending: () => void;
-  onCreateCustomAgent: () => void;
-  sandboxSelected: boolean;
-  /** Whether to offer the "Create custom agent" action. Defaults true; an
-   *  embedder that only picks an existing agent (e.g. project settings) can
-   *  hide it since it has no interactive create flow. */
-  allowCreateCustomAgent?: boolean;
-  // ── Optional reuse hooks (all default-undefined) ─────────────────────────
-  // These let a host OTHER than the composer footer embed the picker without
-  // changing its default behavior. The interactive New Chat call site passes
-  // none of them, so it renders exactly as before. The scheduled-task create
-  // dialog passes them to: forward the dropdown open/close into its own
-  // outside-click dismiss guard (`onOpenChange`), bound + left-align the menu
-  // in a tall modal (`contentClassName` / `contentAlign`), and style the
-  // trigger to match sibling <Select> fields (`triggerClassName` /
-  // `triggerLabelClassName`).
+  /** Popup content. The function form can close the popup after a choice. */
+  children: ReactNode | ((close: () => void) => ReactNode);
+  /** Lay the content out as configuration columns. False shows one plain list. */
+  columns?: boolean;
   /** Notified when the picker dropdown opens/closes. */
   onOpenChange?: (open: boolean) => void;
   /** Whether the dropdown blocks outside interaction. Defaults false so composer clicks reach their target. */
   dropdownModal?: boolean;
-  /** Extra classes merged onto the dropdown content (e.g. a tighter max-h). */
+  /** Extra classes merged onto a plain list's dropdown content. */
   contentClassName?: string;
   /** Dropdown alignment. Defaults to "end" (composer footer). */
   contentAlign?: "start" | "center" | "end";
@@ -1380,39 +1259,21 @@ export function AgentHarnessPicker({
   modelCatalogAvailability?: ModelCatalogAvailability;
   /** Harness glyph rendered before the joined model / effort label. */
   triggerIcon?: ReactNode;
-  /** Integrated configuration menu for the currently selected entry. */
-  selectedConfigContent?: ReactNode;
-  /** Whether an entry has model settings or a configurable agent harness. */
-  isEntryConfigurable?: (agent: AvailableAgent) => boolean;
-  entrySummaries?: Readonly<Record<string, string>>;
-  /** Whether the top-level Smart Routing row is offered (routing enabled and
-   *  both native CLIs ready). Defaults off, so an embedder that doesn't wire
-   *  routing never shows it. */
-  autoHarnessAvailable?: boolean;
-  /** Whether Smart Routing is the current pick. It rides a placeholder agent,
-   *  so this also suppresses that agent's row highlight — otherwise two rows
-   *  would look selected at once. */
+  /** Whether Smart Routing is the current pick. It rides a placeholder agent. */
   autoHarnessActive?: boolean;
-  onSelectAutoHarness?: () => void;
   /** Bump to open the menu imperatively (the landing's model-picker hotkey). */
   openNonce?: number;
   cyclePreview?: ComposerConfigSection;
   onDismissCyclePreview?: () => void;
-  /** Agent id → why the target can't run it; those rows render disabled. */
-  blockedReasons?: ReadonlyMap<string, string>;
   accountHarnesses?: ReadonlySet<string>;
-  /** Called with the ids of rows the menu is about to show. */
+  /** Called with the ids of harnesses the menu is about to show. */
   onPrefetchEntries?: (agentIds: string[]) => void;
 }) {
   // Controlled so picking a row can close the menu.
   const [open, setOpen] = useState(false);
-  // Tracks the last-applied openNonce so the imperative-open effect (below,
-  // after the drill-in state it drives) skips the initial value.
   const appliedOpenNonce = useRef(0);
   const queryClient = useQueryClient();
   const info = useServerInfo();
-  // Feature ON → single "needs setup" badge; OFF → per-reason original text.
-  const collapsedBadge = isFeatureEnabled(info, "harness_install");
   const triggerSdk = triggerDetails.find((detail) => detail.label === "SDK");
   const triggerModel = triggerDetails.find((detail) => detail.label === "Model");
   const triggerEffort = triggerDetails.find(
@@ -1422,12 +1283,9 @@ export function AgentHarnessPicker({
     (agent) => agent.id === effectiveAgentId,
   );
   const selectedReadiness = harnessReadinessOnHost(selectedEntry?.harness, host);
-  const hasAlternativeAccount = useCallback(
-    (agent: AvailableAgent, reason: string) =>
-      isMachineLoginIssue(reason) &&
-      accountHarnesses?.has(nativeCodingAgentForAvailableAgent(agent)?.harness ?? ""),
-    [accountHarnesses],
-  );
+  const hasAlternativeAccount = (agent: AvailableAgent, reason: string) =>
+    isMachineLoginIssue(reason) &&
+    accountHarnesses?.has(nativeCodingAgentForAvailableAgent(agent)?.harness ?? "");
   const pickerWarning = (agent: AvailableAgent, reason: string | null) => {
     if (
       agent.harness &&
@@ -1470,12 +1328,16 @@ export function AgentHarnessPicker({
     .filter(Boolean)
     .join(", ");
   const accountAlias = triggerDetails.find((detail) => detail.label === "Account")?.value;
+  const agentSelected = agentEntries.some((agent) => agent.id === effectiveAgentId);
   const triggerText = triggerSdk
     ? agentLabel
-    : (visibleModelText && accountAlias
-        ? `${visibleModelText} · ${accountAlias}`
-        : visibleModelText) ||
-      (triggerModel === undefined ? (hasAgents ? agentLabel : "No agents") : "");
+    : agentSelected
+      ? // An agent brings its own account, so the button names the agent instead.
+        [agentLabel, visibleModelText].filter(Boolean).join(" · ")
+      : (visibleModelText && accountAlias
+          ? `${visibleModelText} · ${accountAlias}`
+          : visibleModelText) ||
+        (triggerModel === undefined ? (hasAgents ? agentLabel : "No agents") : "");
   const triggerSecondaryText = triggerSdk
     ? compactModelTriggerLabel(triggerSdk.value)
     : visibleEffortText;
@@ -1513,205 +1375,25 @@ export function AgentHarnessPicker({
     if (!loading) writeNewChatPickerCache(cacheKey, resolvedPreview);
   }, [cacheKey, loading, resolvedPreview]);
 
-  const isMobile = useIsMobileViewport();
-  const hasSelectedConfig =
-    selectedConfigContent != null &&
-    !autoHarnessActive &&
-    !selectedUnavailable &&
-    !blockedReasons?.has(effectiveAgentId ?? "");
-  const [menuPage, setMenuPage] = useState<"more" | "custom" | "config" | null>(null);
-  const promotedHarnessId = autoHarnessActive ? null : effectiveAgentId;
-
+  const changeOpen = useCallback(
+    (next: boolean) => {
+      setOpen(next);
+      onOpenChange?.(next);
+      if (!next) return;
+      // Load names and harnesses first so the list is stable before the user reads it.
+      for (const agent of [...harnessEntries, ...agentEntries]) {
+        void prefetchAvailableAgentDetails(agent, queryClient);
+      }
+      onPrefetchEntries?.(harnessEntries.map((agent) => agent.id));
+    },
+    [agentEntries, harnessEntries, onOpenChange, onPrefetchEntries, queryClient],
+  );
   useEffect(() => {
     if (!openNonce || openNonce === appliedOpenNonce.current) return;
     appliedOpenNonce.current = openNonce;
     if (previewOnly || disabledLabel !== undefined || !hasAgents) return;
-    setMenuPage(hasSelectedConfig ? "config" : null);
-    setOpen(true);
-  }, [openNonce, hasSelectedConfig, previewOnly, disabledLabel, hasAgents]);
-
-  const renderEntry = (agent: AvailableAgent): ReactNode => {
-    const active = !autoHarnessActive && agent.id === effectiveAgentId;
-    const blurb = AGENT_PICKER_DESCRIPTIONS[agent.name];
-    const details = active
-      ? triggerDetails
-          .map((detail) => compactModelTriggerLabel(detail.value))
-          .filter((value) => value !== "Default" && value !== EFFORT_UNAVAILABLE_PLACEHOLDER)
-          .join(" ")
-      : "";
-    const summary = details || entrySummaries?.[agent.id] || "Default";
-    const editable = selectedConfigContent !== undefined && (isEntryConfigurable?.(agent) ?? true);
-    const readiness = harnessReadinessOnHost(agent.harness, host);
-    const blockedReason = blockedReasons?.get(agent.id);
-    const unavailable =
-      blockedReason !== undefined ||
-      (!readiness.selectable &&
-        readiness.fallbackRelevant &&
-        !hasAlternativeAccount(agent, readiness.reason));
-    const warning =
-      blockedReason !== undefined
-        ? "No models available"
-        : harnessWarningBadgeText(readiness.reason, collapsedBadge);
-    const warningMessage = blockedReason ?? pickerWarning(agent, readiness.reason);
-    return (
-      <HarnessPickerEntry
-        key={agent.id}
-        open={false}
-        onOpenChange={(next) => {
-          if (!next) return;
-          onSelectAgent(agent);
-          setMenuPage("config");
-        }}
-        onSelect={() => onSelectAgent(agent)}
-        testId={`new-chat-landing-agent-${agent.id}`}
-        icon={<ComposerAgentIcon agent={agent} />}
-        label={agent.display_name}
-        summary={summary}
-        description={blurb}
-        active={active}
-        editable={editable && !unavailable}
-        isMobile
-        disabled={unavailable}
-        tooltip={unavailable ? warningMessage : undefined}
-        tooltipTestId={unavailable ? `new-chat-landing-agent-tooltip-${agent.id}` : undefined}
-        summaryTestId={`new-chat-landing-agent-summary-${agent.id}`}
-        editTestId={`new-chat-landing-agent-config-${agent.id}`}
-        warning={
-          unavailable && (
-            <span
-              aria-label={warning}
-              data-testid={`new-chat-landing-agent-warning-${agent.id}`}
-              className="flex size-4 shrink-0 items-center justify-center text-amber-700 dark:text-amber-300"
-            >
-              <TriangleAlertIcon className="size-3.5" aria-hidden="true" />
-            </span>
-          )
-        }
-      />
-    );
-  };
-
-  // Opt-in "hide unconfigured harnesses" filter (Settings › Appearance). When
-  // on, drop harness rows that can't launch on the selected host. Fails open:
-  // harnessUnconfiguredOnHost returns false with no host / no readiness map, so
-  // nothing is hidden in those cases, and unrecognized harnesses stay visible.
-  const hideUnconfigured = useMemo(() => readHideUnconfiguredHarnesses(), []);
-  const { readyHarnessEntries, moreHarnessEntries } = useMemo(() => {
-    const ready: AvailableAgent[] = [];
-    const more: AvailableAgent[] = [];
-    const primaryOrder = ["claude", "cursor", "codex"];
-    const secondaryOrder = ["opencode", "pi"];
-    for (const agent of harnessEntries) {
-      const selected = agent.id === effectiveAgentId;
-      const readiness = harnessReadinessOnHost(agent.harness, host);
-      const unavailable =
-        !readiness.selectable &&
-        readiness.fallbackRelevant &&
-        !hasAlternativeAccount(agent, readiness.reason);
-      if (!selected && hideUnconfigured && unavailable) continue;
-      const key = nativeCodingAgentForAvailableAgent(agent)?.iconKind ?? "";
-      const primary = primaryOrder.includes(key) || agent.id === promotedHarnessId;
-      // Unavailable primaries demote to "Other..." — the main list stays
-      // launch-ready; the selected harness always keeps its slot.
-      if (primary && (selected || !unavailable)) {
-        ready.push(agent);
-      } else more.push(agent);
-    }
-    const rank = (agent: AvailableAgent, order: string[]) => {
-      const index = order.indexOf(nativeCodingAgentForAvailableAgent(agent)?.iconKind ?? "");
-      return index < 0 ? order.length : index;
-    };
-    ready.sort((first, second) => rank(first, primaryOrder) - rank(second, primaryOrder));
-    more.sort((first, second) => rank(first, secondaryOrder) - rank(second, secondaryOrder));
-    return { readyHarnessEntries: ready, moreHarnessEntries: more };
-  }, [
-    harnessEntries,
-    host,
-    hideUnconfigured,
-    effectiveAgentId,
-    promotedHarnessId,
-    hasAlternativeAccount,
-  ]);
-  // Opening by hotkey skips onOpenChange, so prefetch here like a pointer open.
-  const prefetchedOpenNonce = useRef(0);
-  useEffect(() => {
-    if (!openNonce || openNonce === prefetchedOpenNonce.current) return;
-    prefetchedOpenNonce.current = openNonce;
-    onPrefetchEntries?.(readyHarnessEntries.map((agent) => agent.id));
-  }, [openNonce, onPrefetchEntries, readyHarnessEntries]);
-  const selectedOtherHarness = moreHarnessEntries.find((agent) => agent.id === effectiveAgentId);
-  const otherHarnessLabel =
-    selectedOtherHarness && !autoHarnessActive
-      ? `Other... (${selectedOtherHarness.display_name})`
-      : "Other...";
-
-  // Split the agents group: built-in bundle agents (Polly / Debby) stay inline
-  // in the main list; user-registered custom agents fold into an "Other..."
-  // submenu so a long roster doesn't crowd out the recommended picks.
-  const { builtins: bundleEntries, customs: customEntries } = useMemo(
-    () => partitionAgentsByKind(agentEntries),
-    [agentEntries],
-  );
-
-  // Existing custom / pending agents fold into an "Other..." submenu so a
-  // long roster doesn't crowd the recommended picks. When there are none, the
-  // submenu would hold only the create action — which is a poor place to
-  // discover it — so we surface "Create custom agent" as a top-level row
-  // instead (see below). The submenu therefore renders only when there is at
-  // least one custom / pending agent to group.
-  const hasCustomAgents = customEntries.length > 0 || pendingAgent != null;
-  // "Create custom agent" is reachable on any non-sandbox target (a managed
-  // sandbox has no create path for an uploaded bundle), unless the embedder
-  // opts out (it has no create flow to route the action to).
-  const canCreateAgent = !sandboxSelected && allowCreateCustomAgent;
-  const createAgentItem = canCreateAgent ? (
-    <DropdownMenuItem
-      data-testid="new-chat-landing-create-agent"
-      onSelect={onCreateCustomAgent}
-      className="text-muted-foreground"
-    >
-      <PlusIcon className="size-3.5" />
-      Create custom agent
-    </DropdownMenuItem>
-  ) : null;
-  const hasCustomGroup = hasCustomAgents || canCreateAgent;
-  // Shared body for the custom-agents submenu (desktop flyout + mobile page):
-  // the custom agents, the pending upload, and the create action.
-  const customAgentsBody = (
-    <>
-      {customEntries.map(renderEntry)}
-      {pendingAgent && (
-        <DropdownMenuItem
-          key={pendingAgentId}
-          data-testid="new-chat-landing-agent-pending"
-          data-active={effectiveAgentId === pendingAgentId ? "true" : undefined}
-          onSelect={onSelectPending}
-          className="items-start data-[active=true]:bg-muted data-[active=true]:text-foreground dark:data-[active=true]:bg-muted/50"
-        >
-          <div className="flex min-w-0 flex-1 items-baseline gap-2.5">
-            <span className="truncate">{pendingAgent.name}</span>
-            <span className="truncate text-sm text-muted-foreground/70">Custom</span>
-          </div>
-        </DropdownMenuItem>
-      )}
-      {canCreateAgent && (
-        <>
-          {hasCustomAgents && <DropdownMenuSeparator />}
-          {createAgentItem}
-        </>
-      )}
-    </>
-  );
-  const showMore = isMobile && menuPage === "more" && moreHarnessEntries.length > 0;
-  const showCustom = isMobile && menuPage === "custom" && hasCustomGroup;
-  const showConfig = menuPage === "config" && hasSelectedConfig;
-  // If the open page's group disappears (or the viewport grows to desktop),
-  // fall back to the main list so a reopened menu never lands on an empty page.
-  useEffect(() => {
-    if (menuPage === "more" && !showMore) setMenuPage(null);
-    if (menuPage === "custom" && !showCustom) setMenuPage(null);
-    if (menuPage === "config" && !showConfig) setMenuPage(null);
-  }, [menuPage, showMore, showCustom, showConfig]);
+    changeOpen(true);
+  }, [openNonce, previewOnly, disabledLabel, hasAgents, changeOpen]);
 
   // Structured rows (bold keys, like the session composer's pill) win over
   // prose; either renders as a real tooltip surface, never the unstyled
@@ -1739,19 +1421,7 @@ export function AgentHarnessPicker({
       cyclePreview={cyclePreview}
       onDismissCyclePreview={onDismissCyclePreview}
       open={open}
-      onOpenChange={(next) => {
-        setMenuPage(next && hasSelectedConfig ? "config" : null);
-        setOpen(next);
-        onOpenChange?.(next);
-        if (next) {
-          // Prefetch harness/description/skills for all session-discovered
-          // agents so the list is stable before the user reads it.
-          for (const agent of [...harnessEntries, ...agentEntries]) {
-            void prefetchAvailableAgentDetails(agent, queryClient);
-          }
-          onPrefetchEntries?.(readyHarnessEntries.map((agent) => agent.id));
-        }
-      }}
+      onOpenChange={changeOpen}
       trigger={{
         menuFeedback,
         disabled: disabledLabel !== undefined || previewOnly || !hasAgents,
@@ -1800,187 +1470,10 @@ export function AgentHarnessPicker({
       contentAlign={contentAlign}
       contentSide="bottom"
       contentSideOffset={6}
-      contentClassName={showConfig ? "composer-agent-config-menu" : contentClassName}
-      columns={showConfig}
+      contentClassName={columns ? "composer-agent-config-menu" : contentClassName}
+      columns={columns}
     >
-      {showConfig && isMobile ? (
-        <HarnessPickerConfigPage
-          backTestId="new-chat-landing-page-back"
-          onBack={() => setMenuPage(null)}
-        >
-          {selectedConfigContent}
-        </HarnessPickerConfigPage>
-      ) : showConfig ? (
-        <>
-          <DropdownMenuItem
-            data-testid="new-chat-landing-page-back"
-            onSelect={(event) => {
-              event.preventDefault();
-              setMenuPage(null);
-            }}
-          >
-            <ChevronLeftIcon className="size-4 shrink-0 opacity-70" />
-            Change harness
-          </DropdownMenuItem>
-          {selectedConfigContent}
-        </>
-      ) : showMore ? (
-        // Mobile drill-in page for the remaining harnesses.
-        <div className="animate-in fade-in-0 slide-in-from-right-2 duration-150">
-          <DropdownMenuItem
-            data-testid="new-chat-landing-page-back"
-            onSelect={(e) => {
-              e.preventDefault();
-              setMenuPage(null);
-            }}
-            className="items-center font-medium"
-          >
-            <ChevronLeftIcon className="size-4 shrink-0 opacity-70" />
-            <span className="truncate">Other...</span>
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          {moreHarnessEntries.map(renderEntry)}
-        </div>
-      ) : showCustom ? (
-        // Mobile drill-in page for custom agents.
-        <div className="animate-in fade-in-0 slide-in-from-right-2 duration-150">
-          <DropdownMenuItem
-            data-testid="new-chat-landing-page-back"
-            onSelect={(e) => {
-              e.preventDefault();
-              setMenuPage(null);
-            }}
-            className="items-center font-medium"
-          >
-            <ChevronLeftIcon className="size-4 shrink-0 opacity-70" />
-            <span className="truncate">Other</span>
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          {customAgentsBody}
-        </div>
-      ) : (
-        <>
-          {/* Smart Routing sits in its own unlabeled group above the
-            harnesses: it routes over them rather than being one of them. */}
-          {autoHarnessAvailable && (
-            <>
-              <DropdownMenuItem
-                data-testid="new-chat-landing-harness-smart-routing"
-                data-active={autoHarnessActive ? "true" : undefined}
-                onSelect={() => {
-                  if (!autoHarnessAvailable) return;
-                  onSelectAutoHarness?.();
-                  setOpen(false);
-                }}
-                className="group/routing items-center text-13 data-[active=true]:bg-muted data-[active=true]:text-foreground dark:data-[active=true]:bg-muted/50"
-              >
-                <WandSparklesIcon className="size-4" aria-hidden="true" />
-                <span
-                  data-harness-menu-choice-label=""
-                  className="min-w-0 flex-1 truncate text-left"
-                >
-                  {SMART_ROUTING_LABEL}
-                </span>
-                <span className="min-w-0 truncate text-right text-xs text-muted-foreground opacity-0 group-hover/routing:opacity-100 group-focus/routing:opacity-100">
-                  Harness + model
-                </span>
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-            </>
-          )}
-          {/* Primary harnesses and the selected harness stay inline;
-            the remaining harnesses fold into Other. */}
-          {(readyHarnessEntries.length > 0 || moreHarnessEntries.length > 0) && (
-            <>
-              <PickerSectionHeader>Harnesses</PickerSectionHeader>
-              {readyHarnessEntries.map(renderEntry)}
-              {moreHarnessEntries.length > 0 &&
-                (isMobile ? (
-                  // Touch: drill into a "More" page in place (with Back).
-                  <DropdownMenuItem
-                    data-testid="new-chat-landing-harness-more"
-                    onSelect={(e) => {
-                      e.preventDefault();
-                      onPrefetchEntries?.(moreHarnessEntries.map((agent) => agent.id));
-                      setMenuPage("more");
-                    }}
-                    className="items-center"
-                  >
-                    <HarnessMenuNavigationLabel>{otherHarnessLabel}</HarnessMenuNavigationLabel>
-                    <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground/70" />
-                  </DropdownMenuItem>
-                ) : (
-                  // Desktop: hover flyout submenu.
-                  <DropdownMenuSub
-                    onOpenChange={(next) => {
-                      if (next) onPrefetchEntries?.(moreHarnessEntries.map((agent) => agent.id));
-                    }}
-                  >
-                    <DropdownMenuSubTrigger
-                      data-testid="new-chat-landing-harness-more"
-                      className="cursor-pointer items-center"
-                      onPointerLeave={(event) => {
-                        const target = event.relatedTarget;
-                        if (
-                          target instanceof Element &&
-                          target.closest('[role="menu"]')?.getAttribute("aria-labelledby") ===
-                            event.currentTarget.id
-                        ) {
-                          event.preventDefault();
-                        }
-                      }}
-                    >
-                      <HarnessMenuNavigationLabel>{otherHarnessLabel}</HarnessMenuNavigationLabel>
-                    </DropdownMenuSubTrigger>
-                    <HarnessPickerSubContent className="composer-agent-menu max-h-[var(--radix-dropdown-menu-content-available-height)] w-[17.5rem] min-w-0 max-w-[calc(100vw-2rem)] overflow-y-auto p-2">
-                      {moreHarnessEntries.map(renderEntry)}
-                    </HarnessPickerSubContent>
-                  </DropdownMenuSub>
-                ))}
-              <DropdownMenuSeparator />
-            </>
-          )}
-          {/* Agents group — built-in bundle agents (Polly / Debby) inline. */}
-          <PickerSectionHeader>Agents</PickerSectionHeader>
-          {bundleEntries.map(renderEntry)}
-          {/* Existing custom agents fold into an "Other..." submenu (with
-            the pending upload and the create action). With no custom agents the
-            submenu would hold only "Create custom agent", so we surface that as
-            a top-level row instead — otherwise creation is invisible on a fresh
-            server. A managed sandbox has no create path, so neither appears. */}
-          {hasCustomGroup &&
-            (isMobile ? (
-              // Touch: drill into the custom-agent page in place (with Back).
-              <DropdownMenuItem
-                data-testid="new-chat-landing-custom-agents"
-                onSelect={(e) => {
-                  e.preventDefault();
-                  setMenuPage("custom");
-                }}
-                className="items-center"
-              >
-                <HarnessMenuNavigationLabel>Other...</HarnessMenuNavigationLabel>
-                <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground/70" />
-              </DropdownMenuItem>
-            ) : (
-              // Desktop: hover flyout submenu.
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger
-                  data-testid="new-chat-landing-custom-agents"
-                  className="cursor-pointer items-center"
-                >
-                  <HarnessMenuNavigationLabel>Other...</HarnessMenuNavigationLabel>
-                </DropdownMenuSubTrigger>
-                <HarnessPickerSubContent className="composer-agent-menu max-h-[var(--radix-dropdown-menu-content-available-height)] w-[17.5rem] min-w-0 max-w-[calc(100vw-2rem)] overflow-y-auto p-2">
-                  {customAgentsBody}
-                </HarnessPickerSubContent>
-              </DropdownMenuSub>
-            ))}
-          {/* No custom agents to group: surface the create action directly so
-            it stays discoverable instead of hiding behind an empty submenu. */}
-          {!hasCustomGroup && createAgentItem}
-        </>
-      )}
+      {typeof children === "function" ? children(() => changeOpen(false)) : children}
     </HarnessPicker>
   );
 }
@@ -2023,6 +1516,8 @@ interface LandingDraft {
   pickedModel: string;
   pickedEffort: string;
   costControlMode: CostControlMode;
+  /** Agent whose permissions the user picked. A saved default must not replace that pick. */
+  modePickedFor?: string | null;
   // Whether the agent / workspace slots still hold an untouched project-config
   // seed (drives the create's field omission). Parked so a same-project detour
   // neither turns an untouched seed into an "explicit" value nor the reverse.
@@ -2222,6 +1717,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   const projectParam = searchParams.get("project") ?? "";
   const [defaultAgentId] = useState(readDefaultAgentId);
   const [preferredAgentId] = useState(() => defaultAgentId ?? readLastAgentId());
+  const { data: executionDefaults, isLoading: executionDefaultsLoading } = useExecutionDefaults();
   const [cacheUser, setCacheUser] = useState(getCurrentUserId);
   useEffect(() => {
     let cancelled = false;
@@ -2661,6 +2157,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
           readHarnessOptions("codex-native").mode ?? CODEX_NATIVE_DEFAULT_APPROVAL_MODE,
         ),
   );
+  const [modePickedFor, setModePickedFor] = useState(restoredDraft?.modePickedFor ?? null);
   // Execution mode for Cursor (cursor-agent --mode / --yolo). Only meaningful
   // for the cursor-native wrapper; ignored otherwise.
   const [cursorExecMode, setCursorExecMode] = useState<string>(
@@ -2786,6 +2283,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     pickedModel,
     pickedEffort,
     costControlMode,
+    modePickedFor,
     agentFromConfig: agentFromConfigRef.current,
     workspaceFromConfig: workspaceFromConfigRef.current,
   };
@@ -3188,8 +2686,33 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   const pendingAgentAllowedOnTarget = !sandboxSelected;
   // A configured agent absent from templates and the first 30 Mine sessions
   // stays unavailable until the user explicitly chooses another agent.
+  const projectAgentId = (projectParam !== "" && prefillConfig?.agentId?.trim()) || null;
+  // Settings → General can fix the harness of new chats. A project's own agent wins.
+  const generalHarness = executionDefaults?.new_chats.harness;
+  const generalAgentId =
+    projectAgentId === null && typeof generalHarness === "string"
+      ? harnessEntries.find(
+          (agent) =>
+            (nativeCodingAgentForAvailableAgent(agent)?.harness ?? agent.harness) ===
+            generalHarness,
+        )?.id
+      : undefined;
+  // "Last used" there also replaces a default that this browser saved earlier.
+  const followsLastUsed =
+    projectAgentId === null && defaultAgentId !== null && isLastUsed(generalHarness);
   const configuredDefaultAgentId =
-    (projectParam !== "" ? prefillConfig?.agentId?.trim() : null) || defaultAgentId;
+    projectAgentId ?? generalAgentId ?? (followsLastUsed ? null : defaultAgentId);
+  useEffect(() => {
+    if (prefillConfig === undefined || agentExplicitlySelectedRef.current) return;
+    if (generalAgentId) {
+      setPickedAgentId(generalAgentId);
+      setPickedHarness(null);
+    } else if (followsLastUsed) {
+      const last = readLastAgentId();
+      setPickedAgentId(last);
+      setPickedHarness(initialAgentHarness(last, false));
+    }
+  }, [generalAgentId, followsLastUsed, prefillConfig]);
   const configuredAgentUnavailable =
     configuredDefaultAgentId != null &&
     agents !== undefined &&
@@ -3220,25 +2743,17 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     pickedHarness !== AUTO_NATIVE_HARNESS_ID &&
     selectedHost?.harness_accounts === true &&
     !selectedHost.sandbox_provider;
-  const hasAccountHarness = (harness: string) =>
-    pendingAgent?.harness === harness ||
-    agentList.some((agent) => nativeCodingAgentForAvailableAgent(agent)?.harness === harness);
-  const identityList = useHarnessIdentities(
-    !!personalHostId && (hasAccountHarness("codex-native") || hasAccountHarness("claude-native")),
-  );
+  const { identityList, codexAccounts, claudeAccounts, targets } = useComposerTargets({
+    agents: agentList,
+    host: sandboxSelected ? undefined : selectedHost,
+    identitiesEnabled: !!personalHostId,
+    profiles: accountsSupported,
+    agentDefaults: executionDefaults?.agents,
+    pendingHarness: pendingAgent?.harness,
+  });
   const preferredIdentity = (harness: string | null | undefined) =>
     identityList.identities.find((item) => item.harness === harness && item.preferred);
   const checkingPreferences = identityList.loading || identityList.refreshing;
-  const codexAccounts = useHarnessAccounts(
-    selectedHostId,
-    "codex-native",
-    accountsSupported && hasAccountHarness("codex-native"),
-  );
-  const claudeAccounts = useHarnessAccounts(
-    selectedHostId,
-    "claude-native",
-    accountsSupported && hasAccountHarness("claude-native"),
-  );
   const accountHarnesses = useMemo(
     () =>
       new Set([
@@ -3290,13 +2805,17 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       ? PENDING_AGENT_ID
       : agentList.some((a) => a.id === pickedAgentId)
         ? pickedAgentId
-        : configuredAgentUnavailable || pickUnresolvedOnPlaceholder
+        : configuredAgentUnavailable || pickUnresolvedOnPlaceholder || !!harnessAccount
           ? null
           : (agentsLoading || prefillConfig === undefined) &&
               agentList.some((agent) => agent.id === cachedPickerOptions?.agent.id)
             ? cachedPickerOptions!.agent.id
             : (agentList[0]?.id ?? null);
   const effectiveAgentId = automaticHarnessFallback?.candidate?.value.id ?? defaultEffectiveAgentId;
+  // A personal default can run a configured agent on another harness than its own.
+  const agentHarnessDefault = effectiveAgentId
+    ? executionDefaults?.agents[effectiveAgentId]?.harness
+    : undefined;
   const selectedAgent = useMemo(
     () =>
       effectiveAgentId === PENDING_AGENT_ID && pendingAgent
@@ -3308,8 +2827,12 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
             harness: pendingAgent.harness ?? null,
             skills: [],
           } satisfies AvailableAgent)
-        : agentList.find((a) => a.id === effectiveAgentId),
-    [agentList, effectiveAgentId, pendingAgent],
+        : agentList
+            .filter((agent) => agent.id === effectiveAgentId)
+            .map((agent) =>
+              agentHarnessDefault ? { ...agent, harness: agentHarnessDefault } : agent,
+            )[0],
+    [agentHarnessDefault, agentList, effectiveAgentId, pendingAgent],
   );
   // The selected native harness persists and restores harness-specific model,
   // effort, and permission knobs.
@@ -3318,6 +2841,14 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     ? nativeCodingAgentForHarness(selectedAgent.harness)
     : nativeCodingAgentForAvailableAgent(selectedAgent);
   const selectedNativeHarness = selectedNativeAgent?.harness ?? null;
+  // Choices saved for an agent have no meaning on another SDK picked for this chat.
+  const otherSdk =
+    !selectedNativeHarness && !!pickedHarness && pickedHarness !== selectedAgent?.harness;
+  const launchDefaults = useMemo(
+    () =>
+      otherSdk ? {} : launchPreferences(executionDefaults, effectiveAgentId, selectedNativeHarness),
+    [executionDefaults, effectiveAgentId, otherSdk, selectedNativeHarness],
+  );
   const canListHarnessAccounts =
     accountsSupported &&
     pickedHarness !== AUTO_NATIVE_HARNESS_ID &&
@@ -3340,12 +2871,28 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     !accountMatchesTarget &&
     pickedHarness !== AUTO_NATIVE_HARNESS_ID &&
     supportsHarnessAccounts(selectedNativeHarness);
-  const preferred = useServerPreference ? preferredIdentity(selectedNativeHarness) : undefined;
+  // A saved account wins over the starred one. Null is a saved machine login.
+  const defaultAccount = launchDefaults.account;
+  const savedAccountMissing =
+    useServerPreference &&
+    typeof defaultAccount === "string" &&
+    !identityList.loading &&
+    !identityList.identities.some(({ id }) => id === defaultAccount);
+  const preferred =
+    !useServerPreference || defaultAccount === null
+      ? undefined
+      : defaultAccount
+        ? identityList.identities.find(({ id }) => id === defaultAccount)
+        : preferredIdentity(selectedNativeHarness);
   const linkedId = preferred?.profiles.find(
     (profile) => profile.host_id === personalHostId,
   )?.account_id;
   const preferenceError = useServerPreference && identityList.error !== null;
   const missingLink = !!preferred && linkedId === undefined;
+  const machineLoginChosen =
+    defaultAccount === null ||
+    linkedId === null ||
+    (accountMatchesTarget && harnessAccount.id === null);
   const harnessAccountId = (accountMatchesTarget ? harnessAccount.id : linkedId) ?? undefined;
   const selectedProfile = namedAccounts.find(({ id }) => id === harnessAccountId);
   const accountForModelOptions = useRef(restoredDraft?.harnessAccount?.id ?? undefined);
@@ -3372,8 +2919,11 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     (waitingForAccountViewer && supportsHarnessAccounts(selectedNativeHarness));
   function accountValidationError() {
     if (checkingAccountIdentity) return "Checking account preferences…";
+    if (harnessAccount && !accountMatchesTarget)
+      return "The selected account is unavailable here. Choose an account on this machine.";
     if (preferenceError)
       return "Couldn’t verify account preferences. Refresh or choose an account.";
+    if (savedAccountMissing) return "The saved account no longer exists. Choose another account.";
     if (missingLink)
       return `${preferred.name} isn’t linked on this machine. Choose ${machineName} or another account.`;
     if (harnessAccountId) {
@@ -3903,7 +3453,8 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       !routingOn &&
       harnessTriggerDetails.some((row) => row.label === "Model") &&
       (hostsLoading || info === "loading" || pickerModelsLoading));
-  const pickerDataLoading = sandboxCatalogPending || pickerDataLoadingBesidesCatalog;
+  const pickerDataLoading =
+    sandboxCatalogPending || pickerDataLoadingBesidesCatalog || executionDefaultsLoading;
   const pickerTarget = JSON.stringify([
     projectParam,
     selectedHostId,
@@ -4274,69 +3825,100 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       !creating &&
       (!pickerLoading || pickerInteractiveWhileLoading),
   );
-  const selectLaunchAccount = (id: string | undefined) => {
-    if (
-      !viewerId ||
-      !personalHostId ||
-      !supportsHarnessAccounts(selectedNativeHarness) ||
-      (id &&
-        (accounts.isError ||
-          !namedAccounts.some((account) => account.id === id && account.signed_in !== false)))
-    )
-      return;
-    setHarnessAccount({
-      id: id ?? null,
-      viewerId,
-      hostId: personalHostId,
-      harness: selectedNativeHarness,
+  function targetSection(): ComposerConfigSection {
+    const section = composerTargetSection({
+      targets: sandboxSelected
+        ? targets.map((target) => ({
+            ...target,
+            disabledReason: sandboxBlockedReasons.get(target.agent.id),
+          }))
+        : targets,
+      prefix: "new-chat-landing",
+      selectedAgentId: smartRoutingHarnessSelected ? null : effectiveAgentId,
+      selectedAccountId:
+        missingLink || savedAccountMissing || preferenceError || checkingAccountIdentity
+          ? undefined
+          : (harnessAccountId ?? null),
+      state: () => ({ disabled: creating }),
+      onSelect: ({ agent, harness, accountId, group }) => {
+        handleSelectAgent(agent);
+        setPickerModelSearch("");
+        // An agent brings its own account. An account row fixes the account for this chat.
+        setHarnessAccount(
+          group === "accounts" &&
+            accountId !== undefined &&
+            accountsSupported &&
+            viewerId &&
+            personalHostId &&
+            supportsHarnessAccounts(harness)
+            ? { id: accountId, viewerId, hostId: personalHostId, harness }
+            : undefined,
+        );
+      },
     });
-  };
-  const accountSection: ComposerConfigSection | undefined = showAccountChoices
-    ? {
-        testId: "new-chat-landing-accounts",
-        header: "Account",
-        manageAccounts: { hostId: personalHostId, harness: selectedNativeHarness },
-        leading:
-          accountSelectionError || accountInventoryError ? (
-            <div className="flex items-center gap-2 px-2 py-1 text-xs text-muted-foreground">
-              <p role="status" className="min-w-0 whitespace-normal">
-                {accountSelectionError ?? "Couldn’t load accounts."}
-              </p>
-              {(accountInventoryError || preferenceError) && (
-                <Button
-                  variant="link"
-                  size="xs"
-                  disabled={accounts.isFetching}
-                  onClick={() => {
-                    if (accountInventoryError) void accounts.refetch();
-                    if (preferenceError) void identityList.refresh();
-                  }}
-                >
-                  Refresh
-                </Button>
-              )}
-            </div>
-          ) : undefined,
-        choices: [
-          {
-            key: "default",
-            label: machineName,
-            checked:
-              !harnessAccountId && !missingLink && !preferenceError && !checkingAccountIdentity,
-            onSelect: () => selectLaunchAccount(undefined),
-            testId: "new-chat-landing-account-default",
-          },
-          ...namedAccounts.map(({ id, name, signed_in }) => ({
-            key: id,
-            label: signed_in === false ? name + " (signed out)" : name,
-            checked: id === harnessAccountId && !preferenceError && !checkingAccountIdentity,
-            disabled: accounts.isError || signed_in === false,
-            onSelect: () => selectLaunchAccount(id),
-            testId: `new-chat-landing-account-${id}`,
-          })),
-        ],
-      }
-    : undefined;
+    if (smartRoutingHarnessAvailable) {
+      section.choices.unshift({
+        key: "smart-routing",
+        icon: <WandSparklesIcon className="size-4" aria-hidden="true" />,
+        label: SMART_ROUTING_LABEL,
+        note: "Harness and model",
+        checked: smartRoutingHarnessSelected,
+        testId: "new-chat-landing-harness-smart-routing",
+        onSelect: handleSelectSmartRoutingHarness,
+      });
+    }
+    if (pendingAgent && pendingAgentAllowedOnTarget) {
+      section.agents?.push({
+        key: PENDING_AGENT_ID,
+        icon: (
+          <ComposerAgentIcon
+            agent={{ name: pendingAgent.name, harness: pendingAgent.harness ?? null }}
+          />
+        ),
+        label: pendingAgent.name,
+        checked: effectiveAgentId === PENDING_AGENT_ID,
+        testId: "new-chat-landing-agent-pending",
+        onSelect: handleSelectPending,
+      });
+    }
+    return {
+      ...section,
+      actions: !sandboxSelected && (
+        <DropdownMenuItem
+          data-testid="new-chat-landing-create-agent"
+          onSelect={() => setCreateAgentOpen(true)}
+          className="text-muted-foreground"
+        >
+          <PlusIcon className="size-3.5" aria-hidden="true" />
+          Create custom agent
+        </DropdownMenuItem>
+      ),
+      manageAccounts: showAccountChoices
+        ? { hostId: personalHostId, harness: selectedNativeHarness }
+        : undefined,
+      leading:
+        accountSelectionError || accountInventoryError ? (
+          <div className="flex items-center gap-2 px-2 py-1 text-xs text-muted-foreground">
+            <p role="status" className="min-w-0 whitespace-normal">
+              {accountSelectionError ?? "Couldn’t load accounts."}
+            </p>
+            {(accountInventoryError || preferenceError) && (
+              <Button
+                variant="link"
+                size="xs"
+                disabled={accounts.isFetching}
+                onClick={() => {
+                  if (accountInventoryError) void accounts.refetch();
+                  if (preferenceError) void identityList.refresh();
+                }}
+              >
+                Refresh
+              </Button>
+            )}
+          </div>
+        ) : undefined,
+    };
+  }
   const selectDirectMode = (mode: string) => {
     if (!selectedNativeHarness || !directModeOptions.some((option) => option.value === mode))
       return;
@@ -4345,6 +3927,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     agentExplicitlySelectedRef.current = true;
     agentFromConfigRef.current = false;
     setPickedAgentId(effectiveAgentId);
+    setModePickedFor(effectiveAgentId);
     if (supportsPermissionMode) setPermissionMode(mode);
     else if (supportsApprovalMode)
       setCodexSelection(applyCodexApprovalSelection(mode, approvalMode));
@@ -4411,6 +3994,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
           )
         : null,
     disabled: creating || pickerLoading,
+    preferred: launchDefaults.speed ?? undefined,
     scopeKey: JSON.stringify([
       selectedHostId,
       selectedNativeHarness,
@@ -4418,8 +4002,8 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       effectiveAgentId,
     ]),
   });
-  const selectedConfigContent =
-    selectedAgent && isEntryConfigurable(selectedAgent) ? (
+  function renderConfig() {
+    return (
       <ComposerConfigSections
         columns
         speed={speedChoice}
@@ -4465,7 +4049,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
               }
             : undefined
         }
-        account={accountSection}
+        account={targetSection()}
         models={
           modelSection && {
             ...modelSection,
@@ -4483,55 +4067,8 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
         efforts={effortSection}
         extra={fusionSections}
       />
-    ) : null;
-  const hostModelCatalogs: Record<string, NativeModelOption[] | undefined> = {
-    "claude-native": availableClaudeModels,
-    "codex-native": availableCodexModels,
-    "pi-native": availablePiModels,
-    "devin-native": hostDevinModelOptions,
-  };
-  const pickerEntrySummaries = Object.fromEntries(
-    [...harnessEntries, ...agentEntries].map((agent) => {
-      const native = nativeCodingAgentForAvailableAgent(agent);
-      if (!native) {
-        const harness = agent.id === effectiveAgentId ? pickedHarness : readLastHarness(agent.id);
-        return [agent.id, brainHarnessLabelsAll[harness ?? agent.harness ?? ""] ?? "Default"];
-      }
-      const saved = readHarnessOptions(native.harness);
-      if (saved.routing === "on") return [agent.id, SMART_ROUTING_LABEL];
-      const catalogSuppressed = sandboxHasModelCatalog && native.harness !== previewHarness;
-      const catalog = catalogSuppressed
-        ? []
-        : native.iconKind === "claude"
-          ? claudeModelOptions
-          : native.iconKind === "codex"
-            ? codexModelOptions
-            : native.iconKind === "pi"
-              ? piModelOptions
-              : native.iconKind === "devin"
-                ? devinModelOptions
-                : [];
-      const savedFusion = fusionOption(catalog)?.fusion;
-      // Preserve saved IDs while host data is absent; an empty result is authoritative.
-      const hostCatalogUnavailable =
-        !sandboxSelected &&
-        native.harness in hostModelCatalogs &&
-        hostModelCatalogs[native.harness] === undefined;
-      const model =
-        catalog.find((option) => option.id === saved.model) ??
-        (hostCatalogUnavailable && saved.model ? { id: saved.model } : undefined);
-      const label = visibleModelLabel(
-        savedFusion !== undefined && isFusionModelUid(saved.model)
-          ? // A fusion id isn't a catalog row id, so label it from the combo.
-            fusionModelLabel(savedFusion, saved.model ?? "")
-          : model
-            ? nativeModelLabel(model)
-            : defaultModelLabel(catalog),
-      );
-      const effort = normalizeEffortLabel(saved.effort ?? "");
-      return [agent.id, [compactModelTriggerLabel(label), effort].filter(Boolean).join(" ")];
-    }),
-  );
+    );
+  }
   // Clear shared state on agent changes; the harness seed restores its own
   // saved options. Initial agent resolution must preserve the landing draft.
   const prevAgentIdRef = useRef<string | null | undefined>(undefined);
@@ -4561,7 +4098,9 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       ? prefillConfig.model
       : prefillConfig === undefined && cachedPickerOptions?.agent.id === effectiveAgentId
         ? cachedPickerOptions.model
-        : null) ?? globalDefaultModel;
+        : null) ?? (launchDefaults.model === undefined ? globalDefaultModel : launchDefaults.model);
+  // Null fixes the harness default, so a remembered model must not replace it.
+  const modelDefaultCleared = projectDefaultModel === null && launchDefaults.model === null;
   // Validate project effort against the intended model for this harness.
   const projectModelVocab =
     selectedNativeHarness === "pi-native"
@@ -4584,7 +4123,8 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     prefillConfig.agentId != null &&
     effectiveAgentId === prefillConfig.agentId
       ? prefillConfig.effort
-      : null;
+      : (launchDefaults.effort ?? null);
+  const effortDefaultCleared = projectDefaultEffort === null && launchDefaults.effort === null;
   const projectDefaultEffortValid =
     projectDefaultEffort != null &&
     (
@@ -4598,7 +4138,15 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   // default. Keyed on the harness so an in-composer edit isn't clobbered on
   // re-render — only a harness switch reseeds.
   useEffect(() => {
-    if (!selectedNativeHarness || harnessAccountId || checkingAccountIdentity) return;
+    if (!selectedNativeHarness || checkingAccountIdentity) return;
+    if (harnessAccountId) {
+      // Remembered options belong to the machine login. Saved defaults apply to any account.
+      if (launchDefaults.model && !userPickedModelRef.current)
+        setPickedModel(availableDefaultModel(launchDefaults.model, pickerModelOptions) ?? "");
+      if (launchDefaults.effort && !userPickedEffortRef.current)
+        setPickedEffort(launchDefaults.effort);
+      return;
+    }
     // In-memory edits survive late catalogs even when persistence is unavailable.
     const editedOptions =
       pickerEdits?.agentId === effectiveAgentId && pickerEdits.harness === selectedNativeHarness
@@ -4617,6 +4165,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     // Validate configured defaults independently of an explicit picker edit.
     const modelSeed = () => {
       if (userPickedModelRef.current) return null;
+      if (modelDefaultCleared) return "";
       const configured = availableDefaultModel(projectDefaultModel, pickerModelOptions);
       if (configured !== undefined || !nativeAuto || storedRoutingOn) return configured;
       // Only a fresh chat without a remembered choice can inherit native Auto.
@@ -4626,7 +4175,8 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       }
       return stored.model === undefined ? nativeAuto.id : null;
     };
-    if (projectDefaultModel != null && !userPickedModelRef.current) _setCostControlMode(null);
+    if ((projectDefaultModel != null || modelDefaultCleared) && !userPickedModelRef.current)
+      _setCostControlMode(null);
     const rememberedModel = storedRoutingOn ? "" : (stored.model ?? "");
     const model = modelSeed() ?? rememberedModel;
     setPickedModel(model);
@@ -4640,6 +4190,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     if (projectEffort != null) _setCostControlMode((mode) => (mode === "on" ? null : mode));
     const rememberedEffort =
       !storedRoutingOn &&
+      !(effortDefaultCleared && !userPickedEffortRef.current) &&
       (model === rememberedModel || levels.some(({ value }) => value === stored.effort))
         ? stored.effort
         : null;
@@ -4661,6 +4212,33 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     devinModelOptions,
     projectDefaultModel,
     projectDefaultEffort,
+    modelDefaultCleared,
+    effortDefaultCleared,
+    launchDefaults.model,
+    launchDefaults.effort,
+  ]);
+  // Saved permissions apply until the user picks a mode for this agent. Leaving such an
+  // agent restores the remembered mode, so its permissions never carry over.
+  const defaultMode = launchDefaults.approval;
+  const defaultModeHarness = useRef<string | null>(null);
+  useEffect(() => {
+    if (!supportsPermissionMode && !supportsApprovalMode) return;
+    if (effectiveAgentId !== null && modePickedFor === effectiveAgentId) return;
+    if (defaultMode === undefined && defaultModeHarness.current !== selectedNativeHarness) return;
+    const mode =
+      defaultMode === undefined && selectedNativeHarness
+        ? readHarnessOptions(selectedNativeHarness).mode
+        : defaultMode;
+    defaultModeHarness.current = defaultMode === undefined ? null : selectedNativeHarness;
+    if (supportsPermissionMode) setPermissionMode(mode ?? null);
+    else setCodexSelection(applyCodexApprovalSelection(mode ?? CODEX_NATIVE_DEFAULT_APPROVAL_MODE));
+  }, [
+    defaultMode,
+    effectiveAgentId,
+    modePickedFor,
+    selectedNativeHarness,
+    supportsPermissionMode,
+    supportsApprovalMode,
   ]);
   useEffect(() => {
     if (!sandboxDefaultModelsEnabled || !previewHarness) return;
@@ -4723,7 +4301,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     if (!selectedNativeHarness || autoRoutingSelected) return;
     // Explicit startup model defaults also override remembered routing, including
     // the choice to use the harness default when a configured model is unavailable.
-    if (projectDefaultModel != null && !userPickedModelRef.current) {
+    if ((projectDefaultModel != null || modelDefaultCleared) && !userPickedModelRef.current) {
       _setCostControlMode(null);
       return;
     }
@@ -4741,6 +4319,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     autoRoutingSelected,
     projectDefaultModel,
     projectDefaultEffortValid,
+    modelDefaultCleared,
     setCostControlMode,
     pickerEdits,
   ]);
@@ -5545,6 +5124,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     setHarnessAccount((account) => (account?.harness === harness ? account : undefined));
     agentExplicitlySelectedRef.current = true;
     setSmartRoutingDropped(null);
+    if (agent.id !== effectiveAgentId) setModePickedFor(null);
     if (agent.id !== effectiveAgentId || pickedHarness === AUTO_NATIVE_HARNESS_ID) {
       setPickedHarness(initialAgentHarness(agent.id, true));
       if (pickedHarness === AUTO_NATIVE_HARNESS_ID) _setCostControlMode(null);
@@ -5836,6 +5416,38 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
         pickedEffort
           ? pickedEffort
           : null;
+      // The server fills an omitted field from saved defaults. Send null when the user
+      // chose the harness default instead, or when a saved value cannot apply here.
+      const hasDefault = (field: keyof ExecutionPreferences) =>
+        !!executionDefaults &&
+        (field in executionDefaults.new_chats ||
+          field in (executionDefaults.agents[effectiveAgentId ?? ""] ?? {}));
+      const cleared = (field: keyof ExecutionPreferences) => (hasDefault(field) ? null : undefined);
+      // Before the catalog loads, a saved model is unverified rather than cleared.
+      const catalogReady = !pickerModelsLoading && pickerModelOptions.length > 0;
+      const launchModel =
+        normalizedModelOverride ??
+        (catalogReady || userPickedModelRef.current || launchDefaults.model == null
+          ? cleared("model")
+          : undefined);
+      const launchEffort =
+        normalizedReasoningEffort ??
+        (catalogReady || userPickedEffortRef.current || launchDefaults.effort == null
+          ? cleared("effort")
+          : undefined);
+      const launchAccountId = smartRoutingHarnessSelected
+        ? undefined
+        : (harnessAccountId ??
+          (canListHarnessAccounts && machineLoginChosen ? null : cleared("account")));
+      const launchSpeed =
+        speed ??
+        (launchDefaults.speed &&
+        nativeAgent?.harness === "codex-native" &&
+        personalHostId &&
+        !harnessAccountId
+          ? undefined
+          : cleared("speed"));
+      const launchArgs = terminalLaunchArgs ?? (hasDefault("approval") ? [] : undefined);
       // Resolved default (shown when nothing is pinned): the catalog's default
       // row's provider-facing model id, else its row id.
       const defaultModelRow = pickerModelOptions.find((option) => option.isDefault);
@@ -5926,9 +5538,11 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
         // Custom agents upload their bundle with the session, then launch on the host below.
         const bundle = await buildAgentBundle(pendingAgent);
         const metadata: Record<string, unknown> = { labels: createLabels };
-        if (harnessAccountId) metadata.harness_account_id = harnessAccountId;
-        if (speed) metadata.codex_service_tier = speed;
-        if (terminalLaunchArgs) metadata.terminal_launch_args = terminalLaunchArgs;
+        if (launchAccountId !== undefined) metadata.harness_account_id = launchAccountId;
+        if (launchSpeed !== undefined) metadata.codex_service_tier = launchSpeed;
+        if (launchArgs) metadata.terminal_launch_args = launchArgs;
+        if (launchModel !== undefined) metadata.model_override = launchModel;
+        if (launchEffort !== undefined) metadata.reasoning_effort = launchEffort;
         if (serverOwnsInitialInput) metadata.initial_input = initialInput;
         if ((serverOwnsInitialInput || harnessAccountId) && !sandboxSelected) {
           metadata.host_id = selectedHostId;
@@ -6022,8 +5636,8 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
           item.labels?.[CLIENT_CREATE_TOKEN_LABEL] === requestCreateToken;
         const createPayload = JSON.stringify({
           ...(serverOwnsInitialInput ? { initial_input: initialInput } : {}),
-          harness_account_id: harnessAccountId,
-          codex_service_tier: speed,
+          harness_account_id: launchAccountId,
+          codex_service_tier: launchSpeed,
           // Config-seeded agent on a `project_id` create: omitted so the
           // server default-fills it from the project config.
           ...(agentFromProjectConfig ? {} : { agent_id: effectiveAgentId }),
@@ -6083,12 +5697,12 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
             ...(smartRoutingHarnessSelected ? {} : createLabels),
             [CLIENT_CREATE_TOKEN_LABEL]: requestCreateToken,
           },
-          terminal_launch_args: terminalLaunchArgs,
+          terminal_launch_args: launchArgs,
           // Model + reasoning effort, persisted on the session row before
           // the runner launches. An unselected ("") knob is omitted so the
           // harness keeps its own configured/default value.
-          model_override: normalizedModelOverride ?? undefined,
-          reasoning_effort: normalizedReasoningEffort ?? undefined,
+          model_override: launchModel,
+          reasoning_effort: launchEffort,
           cost_control_mode_override: costControlOverride,
           // Top-level Smart Routing sends the same "auto" sentinel the bundle
           // path does; the server tells them apart by the bound agent being a
@@ -6098,8 +5712,8 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
           harness_override: smartRoutingHarnessSelected
             ? AUTO_HARNESS_ID
             : nativeAgent
-              ? undefined
-              : (pickedHarness ?? undefined),
+              ? (agentHarnessDefault ?? undefined)
+              : (pickedHarness ?? agentHarnessDefault ?? undefined),
           smart_routing_message:
             smartRoutingHarnessSelected || pinnedNativeRoutes ? initialPrompt : undefined,
         });
@@ -6225,7 +5839,14 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
           smartRoutingEligible: effectiveAgentId !== PENDING_AGENT_ID && smartRoutingEligible,
           costControlMode,
         });
+        // A saved default is not a choice the user made, so it never becomes "last used".
         if (launchedOptions !== null) {
+          if (launchDefaults.approval !== undefined && modePickedFor !== effectiveAgentId)
+            delete launchedOptions.mode;
+          if (launchDefaults.model !== undefined && !userPickedModelRef.current)
+            delete launchedOptions.model;
+          if (launchDefaults.effort !== undefined && !userPickedEffortRef.current)
+            delete launchedOptions.effort;
           writeHarnessOption(selectedNativeHarness, launchedOptions);
         }
       }
@@ -6957,7 +6578,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
                         onDismissCyclePreview={dismissPreview}
                         agentEntries={agentEntries}
                         harnessEntries={harnessEntries}
-                        blockedReasons={sandboxSelected ? sandboxBlockedReasons : undefined}
                         accountHarnesses={accountHarnesses}
                         onPrefetchEntries={prefetchSandboxPreviews}
                         effectiveAgentId={effectiveAgentId}
@@ -6968,12 +6588,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
                         disabledLabel={noExecutionTargetSelected ? "No host selected" : undefined}
                         cacheKey={pickerCacheKey}
                         host={harnessWarningHost}
-                        onSelectAgent={handleSelectAgent}
-                        pendingAgent={pendingAgentAllowedOnTarget ? pendingAgent : null}
-                        pendingAgentId={PENDING_AGENT_ID}
-                        onSelectPending={handleSelectPending}
-                        onCreateCustomAgent={() => setCreateAgentOpen(true)}
-                        sandboxSelected={sandboxSelected}
                         triggerTooltip={
                           smartRoutingHarnessSelected ? AUTO_HARNESS_DESCRIPTION : undefined
                         }
@@ -6998,16 +6612,12 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
                             </span>
                           ) : null
                         }
-                        selectedConfigContent={selectedConfigContent}
-                        isEntryConfigurable={isEntryConfigurable}
-                        entrySummaries={pickerEntrySummaries}
-                        autoHarnessAvailable={smartRoutingHarnessAvailable}
                         autoHarnessActive={smartRoutingHarnessSelected}
-                        onSelectAutoHarness={handleSelectSmartRoutingHarness}
-                        contentClassName={COMPOSER_HARNESS_MENU_SIZE}
                         triggerClassName="leading-5"
                         menuFeedback="composer"
-                      />
+                      >
+                        {renderConfig()}
+                      </AgentHarnessPicker>
                     </div>
                     <TooltipProvider>
                       <Tooltip
