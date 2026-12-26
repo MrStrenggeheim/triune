@@ -1577,7 +1577,14 @@ def register_events_routes(
                 from omnigent.server.managed_hosts import REQUESTED_HOST_ID_LABEL_KEY
 
                 expected_host = request.headers.get("X-Triune-Expected-Host-Id")
-                if expected_host is None and conv.host_id and not conv.parent_conversation_id:
+                # A peer request initially carries the sender's routing key.
+                # The destination replica is resolved after authorizing the source.
+                if (
+                    expected_host is None
+                    and conv.host_id
+                    and not conv.parent_conversation_id
+                    and body.type != "session_message"
+                ):
                     expected_host = request.headers.get(
                         OMNIGENT_SLICE_KEY_HEADER
                     ) or request.headers.get("X-Databricks-Omnigent-Slice-Key")

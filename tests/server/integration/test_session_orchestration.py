@@ -364,6 +364,7 @@ async def test_peer_message_tracks_runner_startup(auth_client, peers, monkeypatc
         "admin",
         "missing_binding",
         "wrong_binding",
+        "stale_destination",
         "self",
         "blank",
         "oversize",
@@ -391,6 +392,8 @@ async def test_refusal_before_delivery(condition, auth_client, auth_app, peers, 
         del auth_client.headers[RUNNER_TUNNEL_TOKEN_HEADER]
     if condition == "wrong_binding":
         auth_client.headers[RUNNER_TUNNEL_TOKEN_HEADER] = "wrong"
+    if condition == "stale_destination":
+        auth_client.headers["X-Triune-Expected-Host-Id"] = "previous-host"
     if condition == "self":
         target = source
     captured.clear()
@@ -409,7 +412,10 @@ async def test_refusal_before_delivery(condition, auth_client, auth_app, peers, 
             },
         },
     )
-    assert response.status_code in {400, 403}, response.text
+    if condition == "stale_destination":
+        assert response.status_code == 409 and "Chat binding changed" in response.text
+    else:
+        assert response.status_code in {400, 403}, response.text
     assert not captured.get("posts")
 
 
@@ -431,7 +437,11 @@ async def test_sharing_during_receiver_startup_blocks_delivery(
     assert not any("/events" in path for path, _ in captured.get("posts", []))
     items = await auth_client.get(f"/v1/sessions/{target['id']}/items")
     assert "Please inspect" not in items.text
-    [saved] = SqlAlchemyConversationStore(db_uri).list_pending_inputs(target["id"])
+    store = SqlAlchemyConversationStore(db_uri)
+    assert store.list_pending_inputs(target["id"]) == []
+    [saved] = store.list_startup_receipts(
+        target["id"], before=None, limit=1, include_peer_failures=True
+    )
     assert saved.status == "failed" and saved.data.communication is not None
 
 
@@ -1032,7 +1042,11 @@ async def test_startup_queue_admission_and_replay(
         await startup._deliver(auth_app, target["id"], pending[0])
         delivered = [body for path, body in captured.get("posts", []) if path.endswith("/events")]
         assert delivered == []
-        assert store.list_pending_inputs(target["id"])[0].status == "failed"
+        assert store.list_pending_inputs(target["id"]) == []
+        [failed] = store.list_startup_receipts(
+            target["id"], before=None, limit=1, include_peer_failures=True
+        )
+        assert failed.id == pending[0].id and failed.status == "failed"
         assert "Shared sessions cannot" in (await _send(auth_client, source, target))["detail"]
 
 
