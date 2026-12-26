@@ -69,14 +69,9 @@ def test_global_agent_default_yields_to_project(
             page.goto(gallery)
             picker = page.get_by_role("combobox", name="New sessions use")
             expect(picker).to_contain_text("Last used")
-            star = page.get_by_test_id("harness-default-claude-native")
-            star.click()
-            expect(picker).to_contain_text("Claude Code")
-            star.click()
-            expect(picker).to_contain_text("Last used")
             picker.click()
             page.get_by_role("option", name="Claude Code", exact=True).click()
-            expect(star).to_have_attribute("aria-pressed", "true")
+            expect(picker).to_contain_text("Claude Code")
             assert (
                 page.evaluate("localStorage.getItem('omnigent:default-agent-id')") == first["id"]
             )

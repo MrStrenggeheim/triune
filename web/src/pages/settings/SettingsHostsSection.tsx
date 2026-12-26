@@ -16,11 +16,11 @@ import { useHosts, useRemoveHost, useRenameHost, type Host } from "@/hooks/useHo
 import { useIdentityReady, useViewerId } from "@/hooks/useViewerId";
 import { resolveIdentity } from "@/lib/identity";
 import { Link, useNavigate } from "@/lib/routing";
-import { cn } from "@/lib/utils";
 import { CliCommandBlock } from "@/shell/CliCommandBlock";
 import { useSettingsRoute } from "@/shell/settingsNav";
 import { BackButton } from "./HarnessCatalog";
 import { HostConnectionDialog } from "./HostConnectionDialog";
+import { HostStatusDot } from "./MachineTabs";
 import { useHarnessGalleryEntries } from "./SettingsHarnessesSection";
 
 const HOSTS_PATH = "/settings/hosts";
@@ -61,18 +61,6 @@ function HostStatus({ host, detail = false }: { host: Host; detail?: boolean }) 
       </span>
       {lastSeenLabel && <span>{lastSeenLabel}</span>}
     </span>
-  );
-}
-
-function HostStatusDot({ online }: { online: boolean }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        "size-2 shrink-0 rounded-full",
-        online ? "bg-success" : "border-[1.5px] border-muted-foreground",
-      )}
-    />
   );
 }
 

@@ -5,6 +5,7 @@ import { copyText } from "@/lib/clipboard";
 import { getSessionSignInLink } from "@/lib/sessionsApi";
 import { useChatStore } from "@/store/chatStore";
 import { ConversationScopeContext } from "@/components/chat/conversationScope";
+import { FileViewerContext } from "@/shell/FileViewerContext";
 import { ForkDialogContextProvider } from "@/shell/ForkDialogContext";
 import { ErrorBanner, RoutingDecisionCard } from "./StatusBlocks";
 
@@ -12,6 +13,16 @@ vi.mock("@/lib/clipboard", () => ({ copyText: vi.fn(() => Promise.resolve()) }))
 vi.mock("@/lib/sessionsApi", () => ({ getSessionSignInLink: vi.fn() }));
 
 afterEach(cleanup);
+
+const FILE_VIEWER = {
+  openFile: () => {},
+  openGithubTab: () => {},
+  isChangedPath: () => false,
+  conversationId: undefined,
+  workspaceRoot: null,
+  workspaceHome: null,
+  sessionHostId: "lab/one",
+};
 
 const TERMINAL_ERROR = [
   "Required terminal exited unexpectedly; the session runtime is no longer available.",
@@ -261,19 +272,23 @@ describe("ErrorBanner", () => {
   it.each([
     ["native_turn_error", "Not logged in · Please run /login"],
     ["codex_reauth_required", "Login expired"],
-  ])("opens Harnesses directly from a collapsed %s", async (code, message) => {
+  ])("opens this chat's machine in Harnesses from a collapsed %s", async (code, message) => {
     render(
-      <MemoryRouter>
-        <Routes>
-          <Route
-            path="/"
-            element={<ErrorBanner message={message} source="execution" code={code} />}
-          />
-          <Route path="/settings/harnesses" element={<h1>Harnesses</h1>} />
-        </Routes>
-      </MemoryRouter>,
+      <FileViewerContext.Provider value={FILE_VIEWER}>
+        <MemoryRouter>
+          <Routes>
+            <Route
+              path="/"
+              element={<ErrorBanner message={message} source="execution" code={code} />}
+            />
+            <Route path="/settings/harnesses" element={<h1>Harnesses</h1>} />
+          </Routes>
+        </MemoryRouter>
+      </FileViewerContext.Provider>,
     );
-    fireEvent.click(screen.getByRole("link", { name: "Manage accounts" }));
+    const link = screen.getByRole("link", { name: "Manage accounts" });
+    expect(link).toHaveAttribute("href", "/settings/harnesses?host=lab%2Fone");
+    fireEvent.click(link);
     expect(await screen.findByRole("heading", { name: "Harnesses" })).toBeVisible();
   });
 

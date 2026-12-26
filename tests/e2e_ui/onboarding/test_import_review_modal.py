@@ -110,7 +110,7 @@ async def _drive(base_url: str) -> None:
             await expect(dialog).not_to_contain_text("Databricks Unity Gateway")
 
             await dialog.get_by_role("link", name="See more").click()
-            await expect(page).to_have_url(f"{base_url}/settings/harnesses")
+            await expect(page).to_have_url(f"{base_url}/settings/harnesses?host={_HOST_ID}")
             await expect(page.get_by_role("heading", name="Harnesses", exact=True)).to_be_visible()
             await expect(dialog).to_be_hidden()
             reviewed = await page.evaluate(

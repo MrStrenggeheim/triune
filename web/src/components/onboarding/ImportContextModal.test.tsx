@@ -214,10 +214,10 @@ describe("ImportContextModal – closing", () => {
   it("opens Harnesses and dismisses without confirming on See more", () => {
     const onConfirm = vi.fn();
     const onOpenChange = vi.fn();
-    renderModal(MOCK_IMPORT_CONTEXT, { onConfirm, onOpenChange });
+    renderModal(MOCK_IMPORT_CONTEXT, { hostId: "dev/laptop", onConfirm, onOpenChange });
 
     const seeMore = screen.getByRole("link", { name: "See more" });
-    expect(seeMore.getAttribute("href")).toBe("/settings/harnesses");
+    expect(seeMore.getAttribute("href")).toBe("/settings/harnesses?host=dev%2Flaptop");
     expect(seeMore.nextElementSibling).toBe(screen.getByRole("button", { name: "Confirm" }));
     fireEvent.click(seeMore);
 
