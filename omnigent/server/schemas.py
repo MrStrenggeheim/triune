@@ -4012,6 +4012,8 @@ class SessionInputConsumedPayload(BaseModel):
         client drop the matching optimistic bubble by id instead of
         by position. ``None`` for non-native messages and for messages
         that matched no pending entry (e.g. typed directly in the TUI).
+    :param awaiting_agent: Whether the agent has yet to read this
+        message. ``session.input.resolved`` follows once it has.
     """
 
     item_id: str
@@ -4022,18 +4024,22 @@ class SessionInputConsumedPayload(BaseModel):
     created_by: str | None = None
     cleared_pending_id: str | None = None
     position: int | None = Field(default=None, ge=0)
+    awaiting_agent: bool = False
 
     model_config = ConfigDict(extra="ignore")
 
 
 class SessionInputResolvedEvent(_SSEEventBase):
-    """Author-scoped delivery update for a native follow-up."""
+    """Evidence that a waiting message was read or proven unread.
+
+    Reaches only its author, unless the message is part of the conversation.
+    """
 
     type: Literal["session.input.resolved"]
     pending_id: str
     input_stable_id: str
     response_id: str | None
-    delivery_state: Literal["interrupted", "unknown", "consumed"]
+    delivery_state: Literal["interrupted", "consumed"]
 
 
 class SessionInputConsumedEvent(_SSEEventBase):

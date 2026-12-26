@@ -63,9 +63,9 @@ def test_midturn_observation_survives_pending_snapshot_and_restore() -> None:
     pending_inputs.restore("conv", drained)
     assert pending_inputs.snapshot_for("conv") == [snapshot]
     pending_inputs.mark_interrupted("conv", [pending_id])
-    assert pending_inputs.snapshot_for("conv") == []
-    pending_inputs.record("conv", [_text_block("unknown arrival")])
-    assert "sent_mid_turn" not in pending_inputs.snapshot_for("conv")[0]
+    assert pending_inputs.snapshot_for("conv") == [snapshot]
+    pending_inputs.record("conv", [_text_block("sent while idle")])
+    assert "sent_mid_turn" not in pending_inputs.snapshot_for("conv")[1]
 
 
 @pytest.mark.parametrize("hold", [True, False])
@@ -518,7 +518,7 @@ def test_restore_returns_a_drained_entry_to_the_front() -> None:
 
 
 def test_interrupted_flag_survives_nonheld_resolve_and_restore() -> None:
-    """A removed interrupted entry remains hidden after compensation restores it."""
+    """A removed interrupted entry keeps waiting after compensation restores it."""
     cancelled = pending_inputs.record("conv_restore", [_text_block("cancelled")])
     pending_inputs.mark_interrupted("conv_restore", [cancelled])
 
@@ -527,7 +527,7 @@ def test_interrupted_flag_survives_nonheld_resolve_and_restore() -> None:
 
     pending_inputs.restore("conv_restore", drained)
 
-    assert pending_inputs.snapshot_for("conv_restore") == []
+    assert [e["pending_id"] for e in pending_inputs.snapshot_for("conv_restore")] == [cancelled]
     assert pending_inputs.has_pending("conv_restore") is False
     later = pending_inputs.record("conv_restore", [_text_block("later")])
     matched = pending_inputs.resolve_matching_text("conv_restore", "later")
@@ -539,7 +539,7 @@ def test_interrupted_flag_survives_nonheld_resolve_and_restore() -> None:
 def test_interrupted_flag_survives_ttl_eviction_of_held_restore(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A TTL-evicted held interrupted entry stays hidden when reconstructed."""
+    """A TTL-evicted held interrupted entry keeps waiting when reconstructed."""
     clock = {"t": 1000.0}
     monkeypatch.setattr(pending_inputs, "_now", lambda: clock["t"])
 
@@ -553,7 +553,8 @@ def test_interrupted_flag_survives_ttl_eviction_of_held_restore(
 
     pending_inputs.restore("conv_ttl_restore", held.matched)
 
-    assert pending_inputs.snapshot_for("conv_ttl_restore") == []
+    waiting = pending_inputs.snapshot_for("conv_ttl_restore")
+    assert [entry["pending_id"] for entry in waiting] == [cancelled]
     assert pending_inputs.has_pending("conv_ttl_restore") is False
     later = pending_inputs.record("conv_ttl_restore", [_text_block("later")])
     matched = pending_inputs.resolve_matching_text("conv_ttl_restore", "later")
@@ -938,6 +939,7 @@ def test_mark_interrupted_leaves_entries_recorded_after_the_snapshot_alone() -> 
     pending_inputs.mark_interrupted("conv_a", queued_at_stop)
 
     assert [entry["pending_id"] for entry in pending_inputs.snapshot_for("conv_a")] == [
+        before_stop,
         after_stop,
         newest,
     ]
@@ -961,23 +963,23 @@ def test_mark_interrupted_skips_held_and_unknown_entries() -> None:
     # persist is rolled back it returns to the queue as an ordinary entry.
     pending_inputs.restore("conv_a", drained)
 
-    assert [entry["pending_id"] for entry in pending_inputs.snapshot_for("conv_a")] == [held]
     assert pending_inputs.pending_ids("conv_a") == [held, queued]
+    assert pending_inputs.has_pending("conv_a", except_id=queued) is True
+    assert pending_inputs.has_pending("conv_a", except_id=held) is False
 
 
-def test_has_pending_and_snapshot_ignore_interrupted_entries() -> None:
-    """A cancelled message neither keeps the session "working" nor redraws on reload."""
+def test_stopped_entries_keep_waiting_without_announcing_a_prompt() -> None:
+    """Stop leaves a message where it was; only the session stops looking busy."""
     first = pending_inputs.record("conv_a", [_text_block("first")])
     second = pending_inputs.record("conv_a", [_text_block("second")])
 
     pending_inputs.mark_interrupted("conv_a", [first])
     assert pending_inputs.has_pending("conv_a") is True
-    assert [entry["pending_id"] for entry in pending_inputs.snapshot_for("conv_a")] == [second]
 
     pending_inputs.mark_interrupted("conv_a", [second])
     assert pending_inputs.has_pending("conv_a") is False
-    assert pending_inputs.snapshot_for("conv_a") == []
-    # Neither is dropped: both are still queued for a later match to settle.
+    waiting = pending_inputs.snapshot_for("conv_a")
+    assert [entry["pending_id"] for entry in waiting] == [first, second]
     assert pending_inputs.pending_ids("conv_a") == [first, second]
 
 
@@ -993,7 +995,8 @@ def test_interrupted_flag_survives_a_held_drain_that_is_restored() -> None:
     for entry in reversed([*held.uncertain, held.matched]):
         pending_inputs.restore("conv_a", entry)
 
-    assert [entry["pending_id"] for entry in pending_inputs.snapshot_for("conv_a")] == [later]
+    waiting = pending_inputs.snapshot_for("conv_a")
+    assert [entry["pending_id"] for entry in waiting] == [cancelled, later]
     again = pending_inputs.resolve_matching_text("conv_a", "later")
     assert again.skipped == []
     assert [entry.pending_id for entry in again.uncertain] == [cancelled]
@@ -1054,7 +1057,7 @@ def test_resolve_oldest_returns_none_when_only_interrupted_or_held_entries_remai
 
 
 def test_draining_until_none_settles_live_entries_and_leaves_interrupted_ones() -> None:
-    """The ``/clear`` loop ends at the cancelled entries, which stay hidden until the TTL."""
+    """Positional draining ends at the entries a Stop caught."""
     first = pending_inputs.record("conv_a", [_text_block("first")])
     cancelled = pending_inputs.record("conv_a", [_text_block("cancelled")])
     last = pending_inputs.record("conv_a", [_text_block("/clear")])
@@ -1066,8 +1069,6 @@ def test_draining_until_none_settles_live_entries_and_leaves_interrupted_ones() 
 
     assert drained == [first, last]
     assert pending_inputs.pending_ids("conv_a") == [cancelled]
-    assert pending_inputs.has_pending("conv_a") is False
-    assert pending_inputs.snapshot_for("conv_a") == []
 
 
 def test_interrupted_entries_expire_with_the_ttl(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1127,7 +1128,7 @@ def test_stopped_followup_waits_for_exact_receipt_after_refresh(restored: bool) 
         "item_id": stable_id,
         "content": content,
         "created_by": "alice",
-        "delivery_state": "unknown",
+        "sent_mid_turn": True,
     }
     receipt = pending_inputs.hold_matching_submission("conv", stable_id).matched
     assert receipt is not None and receipt.pending_id == first
@@ -1137,68 +1138,6 @@ def test_stopped_followup_waits_for_exact_receipt_after_refresh(restored: bool) 
     assert retry is not None
     pending_inputs.release("conv", retry)
     assert pending_inputs.snapshot_for("conv") == []
-
-
-def test_recovery_requires_exact_turn_and_confirmed_input_even_for_identical_text() -> None:
-    first, second, later, ordinary = (letter * 32 for letter in "abcd")
-    for stable_id in (first, second, later, ordinary):
-        pending_inputs.record(
-            "conv",
-            [_text_block("again")],
-            stable_id=stable_id,
-            sent_mid_turn=stable_id != ordinary,
-        )
-        pending_inputs.mark_lifecycle(
-            "conv",
-            stable_id,
-            stage="native_turn_accepted",
-            lifecycle_response_id="new" if stable_id == later else "old",
-            native_turn_id="turn",
-        )
-    assert (
-        pending_inputs.mark_lifecycle(
-            "conv", later, stage="native_turn_cancelled", lifecycle_response_id="old"
-        )
-        is None
-    )
-    assert (
-        pending_inputs.mark_delivery_unconfirmed("conv", later, lifecycle_response_id="old")
-        is None
-    )
-    unknown = pending_inputs.mark_delivery_unconfirmed("conv", second, lifecycle_response_id="old")
-    assert unknown is not None and unknown.stable_id == second
-
-    def recover(turn: str = "turn") -> list[pending_inputs.DrainedInput]:
-        return pending_inputs.hold_interrupted_followups(
-            "conv",
-            lifecycle_response_id="old",
-            native_turn_id=turn,
-            stable_ids=[first, first, later, ordinary],
-        )
-
-    assert recover("wrong") == []
-    [held] = recover()
-    assert held.stable_id == first
-    assert recover() == []
-    pending_inputs.restore("conv", held)
-    assert pending_inputs.snapshot_for("conv")[0]["delivery_state"] == "unknown"
-    [retry] = recover()
-    pending_inputs.release("conv", retry)
-    assert recover() == []
-    assert [row["item_id"] for row in pending_inputs.snapshot_for("conv")] == [
-        second,
-        later,
-        ordinary,
-    ]
-    receipt = pending_inputs.hold_matching_submission("conv", second).matched
-    assert receipt is not None
-    assert not pending_inputs.hold_interrupted_followups(
-        "conv", lifecycle_response_id="old", stable_ids=[second]
-    )
-    pending_inputs.release("conv", receipt)
-    assert not pending_inputs.hold_interrupted_followups(
-        "conv", lifecycle_response_id="old", stable_ids=[second]
-    )
 
 
 def test_exact_mirror_reservation_survives_stop_and_ttl(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1218,7 +1157,6 @@ def test_exact_mirror_reservation_survives_stop_and_ttl(monkeypatch: pytest.Monk
     pending_inputs.mark_interrupted("conv", at_stop)
     now += pending_inputs._TTL_S + 1
     assert pending_inputs.pending_id_for_stable_id("conv", stable) == pending_id
-    assert pending_inputs.snapshot_for("conv")[0]["delivery_state"] == "unknown"
     assert pending_inputs.hold_matching_submission("conv", stable).matched is None
     pending_inputs.release("conv", receipt)
     assert pending_inputs.snapshot_for("conv") == []
@@ -1240,3 +1178,29 @@ def test_snapshot_preserves_canonical_input_identity_for_equal_text_sends() -> N
     assert snapshot[1]["created_by"] == "sender"
     pending_inputs.record("legacy", [_text_block("continue")])
     assert "item_id" not in pending_inputs.snapshot_for("legacy")[0]
+
+
+def test_terminal_changes_do_not_hide_a_read_message() -> None:
+    """A terminal composes accents and drops control characters it cannot paste."""
+    sent = pending_inputs.record("conv", [_text_block("cafe\u0301\x1b[1m \x07now\r\n\tplease")])
+    matched = pending_inputs.resolve_matching_text("conv", "caf\u00e9[1m now\n    please").matched
+    assert matched is not None and matched.pending_id == sent
+
+
+def test_attachment_only_messages_are_recognised_by_their_marker_lines() -> None:
+    def images(count: int) -> list[dict[str, object]]:
+        return [{"type": "input_image", "file_id": f"file_{n}"} for n in range(count)]
+
+    text = pending_inputs.record("conv", [_text_block("look")])
+    pair = pending_inputs.record("conv", images(2))
+    single = pending_inputs.record("conv", images(1))
+    marker = "[Attached: /tmp/a.png]"
+
+    assert pending_inputs.resolve_matching_text("conv", f"{marker} typed").matched is None
+    one = pending_inputs.resolve_matching_text("conv", marker, hold=True)
+    assert one.matched is not None and one.matched.pending_id == single
+    assert [entry.pending_id for entry in one.skipped] == [text, pair]
+    for entry in reversed(one.skipped):
+        pending_inputs.restore("conv", entry)
+    two = pending_inputs.resolve_matching_text("conv", f"{marker}\n{marker}").matched
+    assert two is not None and two.pending_id == pair

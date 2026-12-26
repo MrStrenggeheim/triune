@@ -1110,23 +1110,19 @@ function parseEventPayload(rawType: string, data: Record<string, unknown>): Stre
     return { type: "startup_input_receipts_changed", conversationId: data.conversation_id };
   }
   if (eventType === "session.input.resolved") {
-    const { pending_id, input_stable_id, response_id, delivery_state } = data;
+    const { pending_id, input_stable_id, delivery_state } = data;
     if (
       typeof pending_id !== "string" ||
       !pending_id ||
       typeof input_stable_id !== "string" ||
       !input_stable_id ||
-      typeof response_id !== "string" ||
-      (delivery_state !== "unknown" &&
-        delivery_state !== "interrupted" &&
-        delivery_state !== "consumed")
+      (delivery_state !== "interrupted" && delivery_state !== "consumed")
     )
       return null;
     return {
       type: "session_input_resolved",
       pendingId: pending_id,
       stableId: input_stable_id,
-      responseId: response_id,
       deliveryState: delivery_state,
     };
   }
@@ -1157,6 +1153,7 @@ function parseEventPayload(rawType: string, data: Record<string, unknown>): Stre
       ...(typeof createdBy === "string" ? { createdBy } : {}),
       data: payload,
       clearedPendingId: typeof clearedPendingId === "string" ? clearedPendingId : null,
+      ...(p.awaiting_agent === true ? { awaitingAgent: true } : {}),
     } satisfies SessionInputConsumedEvent;
   }
   if (eventType === "session.interrupted") {

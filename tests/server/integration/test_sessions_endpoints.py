@@ -1417,14 +1417,14 @@ async def test_external_session_superseded_drains_pending_inputs(
         pending_inputs.reset_for_tests()
 
 
-async def test_external_session_superseded_leaves_interrupted_entries_hidden(
+async def test_external_session_superseded_settles_interrupted_entries_too(
     client: httpx.AsyncClient,
 ) -> None:
     """
-    The ``/clear`` drain settles live entries and stops at the ones the person cancelled.
+    The ``/clear`` drain leaves nothing waiting for an agent that moved on.
 
-    The drain still ends, the ``/clear`` entry is gone, and the cancelled entry
-    stays hidden (not in the snapshot, not "working") until the TTL evicts it.
+    Messages it still holds are tracked and move with it, so an entry that stays
+    behind has no reader, also when the person pressed Stop before.
     """
     from omnigent.runtime import pending_inputs
 
@@ -1449,7 +1449,7 @@ async def test_external_session_superseded_leaves_interrupted_entries_hidden(
 
         assert pending_inputs.snapshot_for(session["id"]) == []
         assert pending_inputs.has_pending(session["id"]) is False
-        assert pending_inputs.pending_ids(session["id"]) == [cancelled]
+        assert pending_inputs.pending_ids(session["id"]) == []
         items = (await client.get(f"/v1/sessions/{session['id']}/items")).json()["data"]
         assert not any(item["type"] == "message" for item in items)
     finally:
@@ -11326,17 +11326,16 @@ async def test_interrupt_forward_success_keeps_stop_fence(
                 _interrupt_fenced_sessions.discard(session_id)
 
 
-async def test_interrupt_forward_success_marks_queued_native_messages_interrupted(
+async def test_stop_leaves_messages_waiting_that_the_agent_may_still_read(
     client: httpx.AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """
-    A delivered interrupt settles the web messages queued when Stop was pressed.
+    A delivered interrupt proves nothing about the messages queued when Stop was pressed.
 
-    The web client clears those bubbles itself and the agent may never record
-    them, so the server stops showing them as pending (session list, reload).
-    A message queued while the interrupt was still in flight is one the person
-    sent after Stop and stays live.
+    Claude reads them right after it, Codex drops them. They keep waiting until
+    one of these is proven, but only a message sent after Stop still announces a
+    prompt that is about to start.
     """
     from omnigent.runtime import pending_inputs
     from omnigent.server.routes.sessions import _interrupt_fenced_sessions
@@ -11373,10 +11372,14 @@ async def test_interrupt_forward_success_marks_queued_native_messages_interrupte
             assert resp.status_code == 202, resp.text
             assert len(sent_after_stop) == 1
             snapshot = pending_inputs.snapshot_for(session_id)
-            assert [entry["pending_id"] for entry in snapshot] == sent_after_stop
+            assert [entry["pending_id"] for entry in snapshot] == [
+                *queued_at_stop,
+                *sent_after_stop,
+            ]
             assert pending_inputs.has_pending(session_id)
-            # The cancelled entries are flagged, not dropped: the next match settles them.
-            assert pending_inputs.pending_ids(session_id) == [*queued_at_stop, *sent_after_stop]
+            pending_inputs.resolve(session_id, sent_after_stop[0])
+            assert not pending_inputs.has_pending(session_id)
+            assert pending_inputs.pending_ids(session_id) == queued_at_stop
         finally:
             pending_inputs.reset_for_tests()
             _interrupt_fenced_sessions.discard(session_id)
@@ -11717,7 +11720,7 @@ async def test_cancelled_message_the_agent_did_record_drains_as_matched(
     async with _codex_native_session(client, monkeypatch) as (session_id, published):
         cancelled = _queue_web_message(session_id, "cancel me")
         await _press_stop(client, session_id)
-        assert pending_inputs.snapshot_for(session_id) == []
+        assert pending_inputs.pending_ids(session_id) == [cancelled]
 
         first = await _mirror_user_message(client, session_id, "cancel me", "codex:cancel-me:0")
         retry = await _mirror_user_message(client, session_id, "cancel me", "codex:cancel-me:0")

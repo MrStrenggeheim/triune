@@ -59,8 +59,9 @@ and steers messages while the agent is busy.
 - `child-controls`: current runtime capabilities enable native child replies or steering; unsupported children keep a disabled composer with a reason.
 - `initial-input-recovery`: retain the first prompt, attachment bytes and create identity across failed startup/reload; clear drafts on acceptance.
 - Stop and Interrupt retain each startup input at its transcript position.
-  Waiting inputs show **Cancelled before sending**.
-  Submitted inputs show **Delivery unknown** until their exact runner receipt arrives.
+  Inputs that were never sent show **Cancelled before sending**.
+  An input the agent was given keeps waiting in the chat until the agent reads it or is proven unable to.
+  **Stopped while sending** marks one that Stop caught before its machine recorded it.
 - **Restore text to draft** copies the saved text into the composer for the user to send explicitly.
 - Startup cancellation and late-receipt recovery: `tests/server/integration/test_managed_startup_inputs.py::test_stop_retains_waiting_and_submitted_inputs_through_restart` and `tests/browser_ui/chat/test_recovery_activity_contract.py::test_cancelled_startup_inputs_survive_reload_and_restore_to_draft`.
 - `quote-subchat`: Ask Subchat and Send to new subchat create once, seed an unsent quote and open beside before runner readiness, without confirmation or internal JSON.
@@ -304,8 +305,8 @@ The [composer](../web/src/pages/ChatPage.tsx) gives an explicit native child cap
 
 | Action | Intended behavior during a running turn |
 | --- | --- |
-| Leave a draft queued | Wait for turn completion, then submit the first draft once if eligible. |
-| Always steer | Request steering when no earlier draft is waiting. Preserve existing FIFO order. |
+| Leave a draft queued | Wait on the shelf for turn completion, then submit the first draft once if eligible. |
+| Always steer | Send to the chat and request steering when no earlier draft is waiting. Preserve existing FIFO order. |
 | Send queued message now | Prioritize the selected draft where steering is supported. Other drafts wait for completion. |
 | Stop (Interrupt) | Request cancellation of the active turn, including after steering. Keep unsent drafts. |
 
@@ -321,19 +322,32 @@ The [native launch defaults](../omnigent/harnesses/codex_native/launch_args.py) 
 Explicit settings, older or unidentified versions and already running processes can behave differently.
 The test does not establish steering timing or fallback behavior for other harnesses.
 
-#### Interrupted Codex follow-ups
+#### Where a message is
 
-Accepting a follow-up during a turn does not prove Codex read it.
-On desktop and phone, check the same chat after three later turns and a reload.
+A message is in exactly one place, and it moves on only when something proves it.
+The [owner decision](../.holz/records/message-delivery-places.json) applies to every harness.
 
-| Evidence | Expected result |
+| Place | What the user sees | Enters when | Leaves when |
+| --- | --- | --- | --- |
+| Composer | The draft | The user types or edits | Sent or queued |
+| Shelf | The queued row, with **After this turn** on the next one to leave | **Always steer** is off and the agent is working | The turn ends or the user sends it |
+| Chat, waiting | **Waiting for the agent to read this** | The message is sent | Read, or proven unread |
+| Chat, read | The message without a mark | The agent’s own record or its started answer contains it | Never |
+
+Turn changes, an interrupted turn, reloads and restarts prove nothing about reading, so the message keeps waiting through them.
+
+| Harness | Proof that the agent read a message |
 | --- | --- |
-| Turn ended without a delivery receipt | Delivery stays unconfirmed during later work. |
-| Codex confirmed interruption before reading the message | The **Interrupted** row stays on the shelf until you choose an action. |
-| A delayed receipt identifies the message | Only the matching submission clears, even when two messages have identical text. |
+| Codex | Its record names the message. |
+| Claude | Its recording contains the exact text. Equal texts count one by one in the order sent. |
+| Other native terminals | Their recording contains the text, or its next prompt belongs to the oldest waiting message. |
+| Others | The model started answering a turn that includes the message, or confirmed taking it mid-turn. |
 
-Check the conversation before resending any message whose delivery remains unconfirmed.
-For a held message, open **Interrupted follow-up actions** with an empty composer and choose **Edit in composer**.
+Once the machine confirms that neither it nor the running agent has the message, a native message returns to the shelf as **Not read**.
+**Stop session** ends the agent, so its unread messages return before the command completes, usually within a second.
+If the machine cannot answer within five seconds, the message keeps its waiting mark until the session’s next start settles it.
+On other harnesses the message already belongs to the conversation, so the machine gets it again instead.
+For a returned message, open **Unread message actions** with an empty composer and choose **Edit in composer**.
 Check the text and attachments before pressing Send.
 Editing alone sends nothing, and only one of two open tabs can reclaim the same follow-up.
 With a draft present, editing stays disabled and a pending approval remains available.
@@ -862,7 +876,9 @@ Tests under `tests/browser_ui/` stub every backend call and need no instance:
 
 - Empty-composer queue submission after reload with original attachment bytes: `tests/browser_ui/chat/test_queued_attachment_chips.py::test_queue_send_controls_preserve_restored_fifo_and_attachment`.
 - An accepted mid-turn message leaves the awaiting-agent section when its saved queue receipt arrives through heartbeat recovery, even if the consume event was missed: `tests/browser_ui/chat/test_queued_input_receipts.py::test_awaiting_agent_message_settles_after_heartbeat`.
-- [Interrupted follow-up checks](../tests/browser_ui/chat/test_queued_input_receipts.py) cover later turns, reload, delayed receipts, matching text, pending approval, ordinary queue delivery and two tabs recalling one attachment.
+- [Message place checks](../tests/browser_ui/chat/test_message_delivery_states.py) follow messages from the shelf through waiting to read on desktop and phone.
+- [Scenario matrix](../tests/server/integration/test_message_delivery.py) proves one place at a time for Claude, Codex, other terminals and headless harnesses through Stop, lost connections and restarts.
+- [Unread message checks](../tests/browser_ui/chat/test_queued_input_receipts.py) cover later turns, reload, delayed receipts, matching text, pending approval, ordinary queue delivery and two tabs recalling one attachment.
 - Queue recovery, attachment restoration, deletion and ordered dispatch through a real reload: `tests/e2e_ui/chat/test_queued_message_reload.py::test_queued_messages_survive_reload_with_attachment_and_delete`; identity races, write ordering and unavailable storage: `web/src/lib/queuedMessagePersistence.test.ts`.
 
 ### Follow-up checks

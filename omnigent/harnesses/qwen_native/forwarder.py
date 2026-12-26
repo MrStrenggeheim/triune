@@ -55,7 +55,6 @@ import contextlib
 import json
 import logging
 import os
-import re
 import time
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass
@@ -64,7 +63,7 @@ from pathlib import Path
 import httpx
 
 from omnigent.harnesses.qwen_native.bridge import events_file_path
-from omnigent.inner.native_attachments import ATTACHMENT_MARKER_STRIP_PATTERN
+from omnigent.inner.native_attachments import prompt_without_attachment_markers
 
 _logger = logging.getLogger(__name__)
 
@@ -92,12 +91,6 @@ _DEDUP_WINDOW = 512
 def _new_seen(uuids: Iterable[str] | None = None) -> dict[str, None]:
     """Build the insertion-ordered dedup set (``dict`` used as an ordered set)."""
     return dict.fromkeys(uuids or [])
-
-
-# The executor injects ``[Attached: <path>]`` (or the could-not-load marker
-# from native_attachments) for web-UI attachments before submitting; strip them
-# from the mirrored bubble (internal bridge details).
-_ATTACHMENT_MARKER_RE = re.compile(ATTACHMENT_MARKER_STRIP_PATTERN)
 
 
 @dataclass
@@ -235,7 +228,7 @@ def _event_to_item(event: dict[str, object], agent_name: str) -> _MirrorItem | N
     message = event.get("message")
     if not isinstance(message, dict):
         return None
-    text = _ATTACHMENT_MARKER_RE.sub("", _text_from_content(message.get("content"))).strip()
+    text = prompt_without_attachment_markers(_text_from_content(message.get("content")))
     if not text:
         return None  # tool-only / thinking-only turn with no prose
     response_id = f"qwen:{uuid}"

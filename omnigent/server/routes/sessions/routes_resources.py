@@ -51,6 +51,7 @@ from omnigent.runner.content_search import (
 from omnigent.runner.filename_search import FilenameSearchOptions
 from omnigent.runner.routing import RunnerRouter, routing_host_id
 from omnigent.runtime.policies.approval import _ELICITATION_MODE
+from omnigent.server import message_delivery
 from omnigent.server._elicitation_registry import (
     _harness_elicitation_owners,
     _harness_elicitation_registry,
@@ -1957,6 +1958,12 @@ def register_resources_routes(
                 code=error.get("code", ErrorCode.INTERNAL_ERROR),
             )
 
+        await message_delivery.follow_agent(
+            conversation_store,
+            session_id,
+            target_session_id,
+            message_delivery.identities(payload.pop("moved_input_ids", None)),
+        )
         if conv.host_id is not None:
             await asyncio.to_thread(
                 conversation_store.set_host_id,

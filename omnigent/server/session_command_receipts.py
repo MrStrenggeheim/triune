@@ -10,7 +10,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
 
-from sqlalchemy import update
+from sqlalchemy import delete, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -64,6 +64,18 @@ class SessionCommandReceipts:
                 .values(acknowledgement=json.dumps({"queued": True, "item_id": item_id}))
             )
 
+    def release_input(self, session_id: str, input_id: str) -> None:
+        """Allow an unanswered input to be sent again once it is known never to have left."""
+        with self.session("release_input") as db:
+            db.execute(
+                delete(SqlSessionCommandReceipt).where(
+                    SqlSessionCommandReceipt.workspace_id == current_workspace_id(),
+                    SqlSessionCommandReceipt.conversation_id == session_id,
+                    SqlSessionCommandReceipt.operation_key == _input_key(input_id),
+                    SqlSessionCommandReceipt.acknowledgement.is_(None),
+                )
+            )
+
     @staticmethod
     def _accepted_input(
         db: Session, session_id: str, actor: str | None, event: SessionEventInput
@@ -101,7 +113,13 @@ class SessionCommandReceipts:
         preflight: Callable[[], Awaitable[None]] | None = None,
         *,
         runner_input: bool = False,
+        repeatable: bool = False,
     ) -> dict[str, Any]:
+        """Run a command once and answer every repeat of it the same way.
+
+        :param repeatable: The dispatch already protects itself against repeats, so an
+            attempt that ended without an answer runs again instead of staying unknown.
+        """
         if not key.isascii() or not 1 <= len(key) <= 256 or not key.isprintable():
             raise OmnigentError("Invalid command identity", code=ErrorCode.INVALID_INPUT)
         operation = _input_key(key) if runner_input else hashlib.sha256(key.encode()).hexdigest()
@@ -120,6 +138,8 @@ class SessionCommandReceipts:
                         accepted = self._accepted_input(db, session_id, actor, event)
                         if accepted is not None:
                             return accepted
+                    if repeatable:
+                        return None
                     raise OmnigentError(
                         "Command unconfirmed. Check session state before retrying.",
                         code=ErrorCode.COMMAND_OUTCOME_UNKNOWN,
@@ -151,6 +171,11 @@ class SessionCommandReceipts:
             else:
                 row.acknowledgement = json.dumps(ack, separators=(",", ":"))
 
+        async def release(reason: str) -> None:
+            await asyncio.to_thread(
+                run_write_transaction, self.session, reason, lambda db: finish(db, None)
+            )
+
         prior = await asyncio.to_thread(reserve_once)
         if prior is not None:
             return prior
@@ -158,26 +183,21 @@ class SessionCommandReceipts:
             try:
                 await preflight()
             except BaseException:
-                await asyncio.to_thread(
-                    run_write_transaction,
-                    self.session,
-                    "release_preflight",
-                    lambda db: finish(db, None),
-                )
+                await release("release_preflight")
                 raise
         try:
             ack = await dispatch()
         except OmnigentError as exc:
             # These refusals precede dispatch; keep the identity usable on readdress.
-            if isinstance(exc, DispatchRefused) or (
-                not runner_input and exc.code in {ErrorCode.HOST_OFFLINE, ErrorCode.WRONG_REPLICA}
-            ):
-                await asyncio.to_thread(
-                    run_write_transaction,
-                    self.session,
-                    "release_undelivered",
-                    lambda db: finish(db, None),
+            if (
+                repeatable
+                or isinstance(exc, DispatchRefused)
+                or (
+                    not runner_input
+                    and exc.code in {ErrorCode.HOST_OFFLINE, ErrorCode.WRONG_REPLICA}
                 )
+            ):
+                await release("release_undelivered")
             elif exc.http_status >= 500 or runner_input:
                 raise OmnigentError(
                     f"Command delivery unconfirmed for {key}. Check the session before retrying."
@@ -187,6 +207,9 @@ class SessionCommandReceipts:
                 ) from exc
             raise
         except Exception as exc:
+            if repeatable:
+                await release("release_undelivered")
+                raise
             raise OmnigentError(
                 "Command delivery unconfirmed. Check the session before retrying.",
                 code=ErrorCode.COMMAND_OUTCOME_UNKNOWN,

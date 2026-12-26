@@ -192,11 +192,16 @@ def test_local_queue_while_child_wake_is_pending(
     shelf = page.get_by_test_id("composer-queued-strip")
     rows = shelf.get_by_role("listitem")
     questions = [f"Follow-up {index}" for index in range(1, 5)]
+
+    def expect_on_shelf(drafts: list[str]) -> None:
+        # One draft leaves per turn, so only the first is promised the end of this one.
+        expect(rows).to_have_text([f"{drafts[0]}After this turn", *drafts[1:]])
+
     for question in questions:
         composer.fill(question)
         composer.press("Enter")
         expect(composer).to_have_value("")
-    expect(rows).to_have_text(questions)
+    expect_on_shelf(questions)
     assert not chat.event_posts
 
     # Consuming a system input does not acknowledge any of the four user drafts.
@@ -226,14 +231,14 @@ def test_local_queue_while_child_wake_is_pending(
         }
     )
     expect(page.get_by_text("Continuing the review", exact=True)).to_be_visible()
-    expect(rows).to_have_text(questions)
+    expect_on_shelf(questions)
     assert not chat.event_posts
     chat.update_session(status="idle", active_response_id=None)
     with page.expect_response(
         f"{chat.base_url}/v1/sessions/{chat.session_id}/events", timeout=5000
     ):
         chat.emit_idle(turn)
-    expect(rows).to_have_text(questions[1:])
+    expect_on_shelf(questions[1:])
     assert len(chat.event_posts) == 1
     assert chat.event_posts[0]["body"]["data"]["content"] == [
         {"type": "input_text", "text": questions[0]}

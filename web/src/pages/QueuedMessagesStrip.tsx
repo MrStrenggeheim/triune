@@ -107,15 +107,48 @@ interface QueuedMessagesStripProps {
   widthClassName?: string;
 }
 
+/** Says why a message is still on the shelf. Only the next one leaves when the turn ends. */
+function QueuedStatus({ message, next }: { message: QueuedMessage; next: boolean }) {
+  if (message.serverState === "saving")
+    return <OperationStatus className="shrink-0 text-xs">Saving…</OperationStatus>;
+  const failed = !message.interrupted && !!(message.deliveryError || message.requiresRetry);
+  const label = message.interrupted
+    ? message.deliveryError
+      ? "Recovery failed"
+      : "Not read"
+    : message.deliveryError ||
+      (message.requiresRetry
+        ? "Send failed"
+        : message.waitingForHost
+          ? "Waiting for host"
+          : next && "After this turn");
+  if (!label) return null;
+  return (
+    <span
+      role="status"
+      title={message.deliveryError}
+      className={cn(
+        "shrink-0 truncate text-xs text-muted-foreground max-sm:basis-full",
+        failed && "text-destructive sm:max-w-32",
+      )}
+    >
+      {label}
+    </span>
+  );
+}
+
 /** A single queued-message row, draggable by its grip when reordering is on. */
 function QueuedRow({
   message,
+  next = false,
   onDelete,
   onEdit,
   onSteer,
   reorderable,
 }: {
   message: QueuedMessage;
+  /** Leaves the shelf when the running turn ends. */
+  next?: boolean;
   onDelete: (queueId: string) => void;
   onEdit?: (queueId: string) => void;
   onSteer?: (queueId: string) => void;
@@ -197,8 +230,9 @@ function QueuedRow({
           aria-hidden="true"
         />
       )}
+      {/* Phone rows are tall enough to put the status below the preview. */}
       <div
-        className="flex min-w-0 flex-1 flex-nowrap items-center gap-2 max-sm:gap-1"
+        className="flex min-w-0 flex-1 items-center gap-2 max-sm:flex-wrap max-sm:gap-x-1 max-sm:gap-y-0"
         title={hasText && (quote || showReplyLinks) ? message.text : undefined}
       >
         {quote && <QuoteExcerpt quote={quote} className="flex-1" />}
@@ -246,39 +280,35 @@ function QueuedRow({
             )}
           </Badge>
         )}
+        <QueuedStatus message={message} next={next} />
       </div>
       {message.interrupted ? (
-        <>
-          <span className="shrink-0 text-xs text-muted-foreground" role="status">
-            {message.deliveryError ? "Recovery failed" : "Interrupted"}
-          </span>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                aria-label="Interrupted follow-up actions"
-                className={ACTION_BUTTON_CLASS}
-              >
-                <EllipsisIcon className={ACTION_ICON_CLASS} aria-hidden />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" side="top">
-              <DropdownMenuLabel>
-                {onEdit ? "Review before sending" : "Clear the composer to edit"}
-              </DropdownMenuLabel>
-              <DropdownMenuItem disabled={!onEdit} onSelect={() => onEdit?.(message.queueId)}>
-                <PencilIcon aria-hidden />
-                Edit in composer
-              </DropdownMenuItem>
-              <DropdownMenuItem variant="destructive" onSelect={() => onDelete(message.queueId)}>
-                <XIcon aria-hidden />
-                Discard follow-up
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label="Unread message actions"
+              className={ACTION_BUTTON_CLASS}
+            >
+              <EllipsisIcon className={ACTION_ICON_CLASS} aria-hidden />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" side="top">
+            <DropdownMenuLabel>
+              {onEdit ? "Review before sending" : "Clear the composer to edit"}
+            </DropdownMenuLabel>
+            <DropdownMenuItem disabled={!onEdit} onSelect={() => onEdit?.(message.queueId)}>
+              <PencilIcon aria-hidden />
+              Edit in composer
+            </DropdownMenuItem>
+            <DropdownMenuItem variant="destructive" onSelect={() => onDelete(message.queueId)}>
+              <XIcon aria-hidden />
+              Discard follow-up
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       ) : (
         <QueueActions message={message} onDelete={onDelete} onEdit={onEdit} onSteer={onSteer} />
       )}
@@ -293,77 +323,50 @@ function QueueActions({
   onSteer,
 }: Pick<QueuedMessagesStripProps, "onDelete" | "onEdit" | "onSteer"> & { message: QueuedMessage }) {
   return (
-    <>
-      {message.serverState === "saving" && (
-        <OperationStatus className="shrink-0 text-xs">Saving…</OperationStatus>
-      )}
-      {message.serverState === "accepted" && !message.deliveryError && !message.requiresRetry && (
-        <span className="shrink-0 text-xs text-muted-foreground" role="status">
-          Queued on server
-        </span>
-      )}
-      {message.deliveryError && (
-        <span
-          role="status"
-          title={message.deliveryError}
-          className="max-w-32 truncate text-xs text-destructive"
-        >
-          {message.deliveryError}
-        </span>
-      )}
-      {message.requiresRetry && !message.deliveryError && (
-        <span className="shrink-0 text-xs text-destructive">Send failed</span>
-      )}
-      {message.waitingForHost && !message.requiresRetry && (
-        <span className="shrink-0 text-xs text-muted-foreground">Waiting for host</span>
-      )}
-      {/* Always visible (not hover-gated) so the actions are discoverable;
-          they brighten on hover/focus. */}
-      <span className="flex shrink-0 items-center gap-0">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          aria-label="Edit queued message"
-          className={ACTION_BUTTON_CLASS}
-          disabled={!onEdit}
-          onClick={() => onEdit?.(message.queueId)}
-        >
-          <PencilIcon className={ACTION_ICON_CLASS} aria-hidden="true" />
-        </Button>
-        {onSteer ? (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                aria-label={
-                  message.requiresRetry ? "Retry queued message" : "Send queued message now"
-                }
-                className={ACTION_BUTTON_CLASS}
-                onClick={() => onSteer(message.queueId)}
-              >
-                <ArrowUpIcon className="size-4 max-md:size-4" aria-hidden="true" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="top">
-              {message.requiresRetry ? "Retry" : "Send now"}
-            </TooltipContent>
-          </Tooltip>
-        ) : null}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          aria-label="Remove queued message"
-          className={ACTION_BUTTON_CLASS}
-          onClick={() => onDelete(message.queueId)}
-        >
-          <XIcon className="size-4 max-md:size-4" aria-hidden="true" />
-        </Button>
-      </span>
-    </>
+    // Always visible (not hover-gated) so the actions are discoverable;
+    // they brighten on hover/focus.
+    <span className="flex shrink-0 items-center gap-0">
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-xs"
+        aria-label="Edit queued message"
+        className={ACTION_BUTTON_CLASS}
+        disabled={!onEdit}
+        onClick={() => onEdit?.(message.queueId)}
+      >
+        <PencilIcon className={ACTION_ICON_CLASS} aria-hidden="true" />
+      </Button>
+      {onSteer ? (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label={
+                message.requiresRetry ? "Retry queued message" : "Send queued message now"
+              }
+              className={ACTION_BUTTON_CLASS}
+              onClick={() => onSteer(message.queueId)}
+            >
+              <ArrowUpIcon className="size-4 max-md:size-4" aria-hidden="true" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="top">{message.requiresRetry ? "Retry" : "Send now"}</TooltipContent>
+        </Tooltip>
+      ) : null}
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-xs"
+        aria-label="Remove queued message"
+        className={ACTION_BUTTON_CLASS}
+        onClick={() => onDelete(message.queueId)}
+      >
+        <XIcon className="size-4 max-md:size-4" aria-hidden="true" />
+      </Button>
+    </span>
   );
 }
 
@@ -408,10 +411,11 @@ export function QueuedMessagesStrip({
     onReorder(String(active.id), beforeQueueId);
   };
 
-  const rows = messages.map((message) => (
+  const rows = messages.map((message, index) => (
     <QueuedRow
       key={message.queueId}
       message={message}
+      next={index === 0}
       onDelete={onDelete}
       onEdit={onEdit}
       onSteer={onSteer}

@@ -131,11 +131,11 @@ describe("session.status (FLAT envelope)", () => {
   });
 });
 
-it("requires both receipt identities before resolving a steer", () => {
+it("resolves a follow-up only by its identities and a known outcome", () => {
   const data = {
     pending_id: "p",
     input_stable_id: "s",
-    response_id: "r",
+    response_id: null,
     delivery_state: "interrupted",
   };
   expect(parse("session.input.resolved", data)).toEqual([
@@ -143,11 +143,12 @@ it("requires both receipt identities before resolving a steer", () => {
       type: "session_input_resolved",
       pendingId: "p",
       stableId: "s",
-      responseId: "r",
       deliveryState: "interrupted",
     },
   ]);
   expect(parse("session.input.resolved", { ...data, input_stable_id: null })).toEqual([]);
+  // Missing evidence is not an outcome, so it is never reported as one.
+  expect(parse("session.input.resolved", { ...data, delivery_state: "unknown" })).toEqual([]);
 });
 
 describe("session.input.consumed (NESTED envelope)", () => {

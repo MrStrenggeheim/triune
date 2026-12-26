@@ -1842,6 +1842,20 @@
             ],
             "title": "Compacted Messages"
           },
+          "compaction_id": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The harness's own id for this compaction, e.g. the uuid of Claude's summary record. It proves that this chat was compacted and keeps a repeated report from adding a second marker.",
+            "title": "Compaction Id"
+          },
           "last_item_id": {
             "description": "The item ID (inclusive) of the last conversation item covered by this summary, e.g. `\"msg_abc123\"`. Items at positions <= this item are summarized and do not need to be loaded for prompt construction.",
             "title": "Last Item Id",
@@ -2399,6 +2413,51 @@
           "name"
         ],
         "title": "CreateHarnessAccountRequest",
+        "type": "object"
+      },
+      "CreateIdentityRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "harness": {
+            "enum": [
+              "codex-native",
+              "claude-native"
+            ],
+            "title": "Harness",
+            "type": "string"
+          },
+          "host_id": {
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Host Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host_id",
+          "account_id",
+          "harness",
+          "name"
+        ],
+        "title": "CreateIdentityRequest",
         "type": "object"
       },
       "CreateManualTerminal": {
@@ -3078,7 +3137,7 @@
           "effort": {
             "anyOf": [
               {
-                "maxLength": 64,
+                "maxLength": 512,
                 "type": "string"
               },
               {
@@ -3088,7 +3147,7 @@
             "title": "Effort"
           },
           "model": {
-            "maxLength": 256,
+            "maxLength": 512,
             "minLength": 1,
             "title": "Model",
             "type": "string"
@@ -4073,6 +4132,7 @@
                     false,
                     "binary-missing",
                     "needs-auth",
+                    "auth-probe-failed",
                     "version-too-low",
                     "probe-failed"
                   ]
@@ -4241,6 +4301,17 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "signed_in": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signed In"
           }
         },
         "required": [
@@ -4309,6 +4380,7 @@
                     false,
                     "binary-missing",
                     "needs-auth",
+                    "auth-probe-failed",
                     "version-too-low",
                     "probe-failed"
                   ]
@@ -4480,6 +4552,60 @@
           "root"
         ],
         "title": "HostWorkspaceInput",
+        "type": "object"
+      },
+      "Identity": {
+        "properties": {
+          "harness": {
+            "enum": [
+              "codex-native",
+              "claude-native"
+            ],
+            "title": "Harness",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "preferred": {
+            "default": false,
+            "title": "Preferred",
+            "type": "boolean"
+          },
+          "profiles": {
+            "items": {
+              "$ref": "#/components/schemas/Profile"
+            },
+            "title": "Profiles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "harness",
+          "profiles"
+        ],
+        "title": "Identity",
+        "type": "object"
+      },
+      "IdentityList": {
+        "properties": {
+          "identities": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Identity"
+            },
+            "title": "Identities",
+            "type": "array"
+          }
+        },
+        "title": "IdentityList",
         "type": "object"
       },
       "ImportFailureRef": {
@@ -4847,6 +4973,34 @@
         "title": "LaunchRunnerRequest",
         "type": "object"
       },
+      "LinkProfileRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "host_id": {
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Host Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host_id",
+          "account_id"
+        ],
+        "title": "LinkProfileRequest",
+        "type": "object"
+      },
       "LocalImportRequest": {
         "description": "Request to import local harness sessions from a host.\n\nUnlike `/imports` (the CLI posts already-normalized items), the server\nasks the chosen host to read + normalize its own transcripts over the\ntunnel \u2014 the transcripts live on the caller's machine, not the server. A\nsupplied `session_id` loads that exact session without enumerating local\nhistory.",
         "properties": {
@@ -4944,6 +5098,20 @@
           "sessions"
         ],
         "title": "LocalImportResponse",
+        "type": "object"
+      },
+      "LogoutHarnessAccountRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "title": "Confirm",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "confirm"
+        ],
+        "title": "LogoutHarnessAccountRequest",
         "type": "object"
       },
       "MCPServerPatch": {
@@ -6963,6 +7131,32 @@
         "title": "PresenceViewer",
         "type": "object"
       },
+      "Profile": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "host_id": {
+            "title": "Host Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host_id",
+          "account_id"
+        ],
+        "title": "Profile",
+        "type": "object"
+      },
       "ProjectOrderRequest": {
         "description": "Rank owned project IDs; unranked projects append in discovery order.\n\nNull selects alphabetical mode without erasing the remembered manual IDs.\nThe serialized preference must fit in 65,535 bytes after compression and\nframing; lists below the 10,000-ID limit can still exceed this byte limit.",
         "properties": {
@@ -7747,6 +7941,16 @@
             "title": "Cancelled At",
             "type": "integer"
           },
+          "communication": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SystemReceiptOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "content": {
             "items": {
               "additionalProperties": true,
@@ -7784,6 +7988,18 @@
             ],
             "title": "State",
             "type": "string"
+          },
+          "user_authored": {
+            "anyOf": [
+              {
+                "const": false,
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Authored"
           }
         },
         "required": [
@@ -8747,6 +8963,7 @@
             "session.created": "#/components/schemas/SessionCreatedEvent",
             "session.heartbeat": "#/components/schemas/SessionHeartbeatEvent",
             "session.input.consumed": "#/components/schemas/SessionInputConsumedEvent",
+            "session.input.resolved": "#/components/schemas/SessionInputResolvedEvent",
             "session.interrupted": "#/components/schemas/SessionInterruptedEvent",
             "session.item_reference": "#/components/schemas/SessionItemReferenceEvent",
             "session.mcp_startup": "#/components/schemas/SessionMcpStartupEvent",
@@ -8843,6 +9060,9 @@
           },
           {
             "$ref": "#/components/schemas/SessionInputConsumedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/SessionInputResolvedEvent"
           },
           {
             "$ref": "#/components/schemas/SessionInterruptedEvent"
@@ -9883,6 +10103,12 @@
             "title": "Durable Subchat",
             "type": "boolean"
           },
+          "empty_history": {
+            "default": false,
+            "description": "Capture zero items, even if the parent advances. Durable subchats require this or an exact item.",
+            "title": "Empty History",
+            "type": "boolean"
+          },
           "host_id": {
             "anyOf": [
               {
@@ -9914,8 +10140,14 @@
                 "type": "null"
               }
             ],
-            "description": "Per-session LLM model override to apply to the fork, e.g. `\"claude-opus-4-7\"`. **Omitting** the field inherits the source's model (same as today, within the same provider family); an explicit value overrides it, and a clear alias (`\"default\"`, `\"off\"`, `\"reset\"`) resets the fork to the bound agent's default. Validated against a conservative model-id charset. Set by the web fork dialog's model picker.",
+            "description": "Per-session LLM model override to apply to the fork, e.g. `\"claude-opus-4-7\"`. **Omitting** the field inherits the source's model (same as today, within the same provider family); an explicit value overrides it, and a clear alias (`\"default\"`, `\"off\"`, `\"reset\"`) resets the fork to the bound agent's default.",
             "title": "Model Override"
+          },
+          "model_override_literal": {
+            "default": false,
+            "description": "Treat a clear alias as an exact model ID.",
+            "title": "Model Override Literal",
+            "type": "boolean"
           },
           "reasoning_effort": {
             "anyOf": [
@@ -9926,8 +10158,14 @@
                 "type": "null"
               }
             ],
-            "description": "Per-session reasoning-effort override to apply to the fork, e.g. `\"high\"`. **Omitting** the field inherits the source's effort; an explicit value overrides it, and a clear alias (`\"default\"`, `\"off\"`, `\"reset\"`) resets it. Validated against the shared effort vocabulary; provider support is enforced at launch. Set by the web fork dialog's effort picker.",
+            "description": "Per-session reasoning-effort override to apply to the fork, e.g. `\"high\"`. **Omitting** the field inherits the source's effort; an explicit value overrides it, and a clear alias (`\"default\"`, `\"off\"`, `\"reset\"`) resets it.",
             "title": "Reasoning Effort"
+          },
+          "reasoning_effort_literal": {
+            "default": false,
+            "description": "Treat a clear alias as an exact effort ID.",
+            "title": "Reasoning Effort Literal",
+            "type": "boolean"
           },
           "sandbox_provider": {
             "anyOf": [
@@ -9995,7 +10233,7 @@
                 "type": "null"
               }
             ],
-            "description": "Truncation point for the copied history, e.g. `\"resp_abc123\"`. When set, only items up to and including the last item of that response are copied \u2014 items after it are dropped from the fork. When `None` (default), the full history is copied.",
+            "description": "Truncation point for the copied history, e.g. `\"resp_abc123\"`. When set, only items up to and including the last item of that response are copied \u2014 items after it are dropped from the fork. Ordinary forks without a cutoff capture current committed history.",
             "title": "Up To Response Id"
           },
           "workspace": {
@@ -10270,6 +10508,12 @@
       "SessionInputConsumedPayload": {
         "description": "Inner payload of a `SessionInputConsumedEvent`.\n\nEmitted by the sessions route handler at the moment a client\ninput is persisted into `conversation_items`. Carries the\npersisted-item shape so clients can render the input (e.g.\nthe user's message bubble) at the moment of acceptance.",
         "properties": {
+          "awaiting_agent": {
+            "default": false,
+            "description": "Whether the agent has yet to read this message. `session.input.resolved` follows once it has.",
+            "title": "Awaiting Agent",
+            "type": "boolean"
+          },
           "cleared_pending_id": {
             "anyOf": [
               {
@@ -10333,6 +10577,80 @@
           "data"
         ],
         "title": "SessionInputConsumedPayload",
+        "type": "object"
+      },
+      "SessionInputResolvedEvent": {
+        "description": "Evidence that a waiting message was read or proven unread.\n\nReaches only its author, unless the message is part of the conversation.",
+        "properties": {
+          "delivery_state": {
+            "enum": [
+              "interrupted",
+              "consumed"
+            ],
+            "title": "Delivery State",
+            "type": "string"
+          },
+          "framework_input_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Framework Input Ids"
+          },
+          "input_stable_id": {
+            "title": "Input Stable Id",
+            "type": "string"
+          },
+          "pending_id": {
+            "title": "Pending Id",
+            "type": "string"
+          },
+          "response_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response Id"
+          },
+          "sequence_number": {
+            "anyOf": [
+              {
+                "format": "int64",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Sequence Number"
+          },
+          "type": {
+            "const": "session.input.resolved",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "pending_id",
+          "input_stable_id",
+          "response_id",
+          "delivery_state"
+        ],
+        "title": "SessionInputResolvedEvent",
         "type": "object"
       },
       "SessionInterruptedEvent": {
@@ -10613,6 +10931,21 @@
               }
             ],
             "title": "Child Count"
+          },
+          "codex_service_tier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "default",
+                  "priority"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codex Service Tier"
           },
           "comments_count": {
             "default": 0,
@@ -11743,6 +12076,21 @@
               }
             ]
           },
+          "codex_service_tier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "default",
+                  "priority"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codex Service Tier"
+          },
           "context_window": {
             "anyOf": [
               {
@@ -12053,7 +12401,7 @@
                 "type": "null"
               }
             ],
-            "description": "Per-session reasoning-effort hint. Accepted metadata values are `\"none\"`, `\"minimal\"`, `\"low\"`, `\"medium\"`, `\"high\"`, `\"xhigh\"`, and `\"max\"`. Provider-specific support is validated when a turn executes. `None` means use the agent default.",
+            "description": "Saved effort ID, or `None` for the agent default.",
             "title": "Reasoning Effort"
           },
           "root_conversation_id": {
@@ -13916,6 +14264,82 @@
         "title": "StoreHarnessCredentialRequest",
         "type": "object"
       },
+      "SwitchHostRequest": {
+        "properties": {
+          "expected_host_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Host Id"
+          },
+          "expected_runner_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Runner Id"
+          },
+          "expected_workspace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Workspace"
+          },
+          "git": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionGitOptions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "workspace": {
+            "title": "Workspace",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "workspace",
+          "expected_host_id",
+          "expected_runner_id",
+          "expected_workspace"
+        ],
+        "title": "SwitchHostRequest",
+        "type": "object"
+      },
+      "SystemReceiptOrigin": {
+        "properties": {
+          "kind": {
+            "const": "system",
+            "default": "system",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "title": "SystemReceiptOrigin",
+        "type": "object"
+      },
       "TerminalCommandData": {
         "description": "Data payload for a runner-side terminal command (`!cmd`) observed\nin a harness transcript (today: Claude Code's embedded TUI).\n\nListed in `NON_CONTENT_ITEM_TYPES` so the agent loop never\ninjects this as phantom content into the LLM's message history.\n\nClaude Code writes two sibling transcript records per `!cmd`\ninvocation: one `<bash-input>` record and one combined\n`<bash-stdout>`/`<bash-stderr>` record. Each maps to one\n`terminal_command` item with `kind=\"input\"` or\n`kind=\"output\"` respectively.",
         "properties": {
@@ -14376,6 +14800,38 @@
         "title": "UpdateDefaultPolicyRequest",
         "type": "object"
       },
+      "UpdateIdentityRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "preferred": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preferred"
+          }
+        },
+        "title": "UpdateIdentityRequest",
+        "type": "object"
+      },
       "UpdateProjectRequest": {
         "additionalProperties": false,
         "description": "Request body for `PATCH /v1/projects/{project_id}`.\n\nAll fields optional; `None` leaves a field unchanged.",
@@ -14493,6 +14949,21 @@
             "description": "New archived state. `True` archives (hides the session from the default sidebar listing), `False` unarchives, `None` leaves unchanged. Owner-only (unlike `title`, which needs only edit access).",
             "title": "Archived"
           },
+          "codex_service_tier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "default",
+                  "priority"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codex Service Tier"
+          },
           "collaboration_mode": {
             "anyOf": [
               {
@@ -14562,6 +15033,12 @@
             "description": "Per-session LLM model override, e.g. `\"claude-opus-4-7\"`. The value is forwarded as-is to the executor at turn start; the server does not enumerate valid models. Clear aliases such as `\"default\"`, `\"off\"`, or `\"reset\"` remove the override (matching the REPL's `/model` semantics). `None` leaves unchanged.",
             "title": "Model Override"
           },
+          "model_override_literal": {
+            "default": false,
+            "description": "Treat a clear alias as an exact model ID.",
+            "title": "Model Override Literal",
+            "type": "boolean"
+          },
           "permission_mode": {
             "anyOf": [
               {
@@ -14595,8 +15072,14 @@
                 "type": "null"
               }
             ],
-            "description": "Per-session reasoning-effort hint. Accepted metadata values are `\"none\"`, `\"minimal\"`, `\"low\"`, `\"medium\"`, `\"high\"`, `\"xhigh\"`, and `\"max\"`. Provider-specific support is validated when a turn executes. Clear aliases such as `\"default\"` remove the session override. `None` leaves unchanged.",
+            "description": "Effort ID or clear alias (`default`, `off`, `reset`). `None` leaves the selection unchanged.",
             "title": "Reasoning Effort"
+          },
+          "reasoning_effort_literal": {
+            "default": false,
+            "description": "Treat a clear alias as an exact effort ID.",
+            "title": "Reasoning Effort Literal",
+            "type": "boolean"
           },
           "runner_id": {
             "anyOf": [
@@ -16017,6 +16500,221 @@
         ]
       }
     },
+    "/v1/harness-identities": {
+      "get": {
+        "operationId": "list_identities_v1_harness_identities_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Identities",
+        "tags": [
+          "hosts"
+        ]
+      },
+      "post": {
+        "operationId": "create_identity_v1_harness_identities_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateIdentityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Identity",
+        "tags": [
+          "hosts"
+        ]
+      }
+    },
+    "/v1/harness-identities/{identity_id}": {
+      "patch": {
+        "operationId": "update_identity_v1_harness_identities__identity_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_id",
+            "required": true,
+            "schema": {
+              "title": "Identity Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateIdentityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Identity",
+        "tags": [
+          "hosts"
+        ]
+      }
+    },
+    "/v1/harness-identities/{identity_id}/profiles": {
+      "post": {
+        "operationId": "link_identity_v1_harness_identities__identity_id__profiles_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_id",
+            "required": true,
+            "schema": {
+              "title": "Identity Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkProfileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Link Identity",
+        "tags": [
+          "hosts"
+        ]
+      }
+    },
+    "/v1/harness-identities/{identity_id}/profiles/{host_id}": {
+      "delete": {
+        "operationId": "unlink_identity_v1_harness_identities__identity_id__profiles__host_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_id",
+            "required": true,
+            "schema": {
+              "title": "Identity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "host_id",
+            "required": true,
+            "schema": {
+              "title": "Host Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unlink Identity",
+        "tags": [
+          "hosts"
+        ]
+      }
+    },
     "/v1/harnesses": {
       "get": {
         "operationId": "list_harnesses_v1_harnesses_get",
@@ -16587,6 +17285,53 @@
         ]
       }
     },
+    "/v1/hosts/{host_id}/harnesses/claude-native/accounts/default/check": {
+      "post": {
+        "description": "Check Claude's local status even when a provider makes the harness ready.",
+        "operationId": "check_default_claude_account_v1_hosts__host_id__harnesses_claude_native_accounts_default_check_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host_id",
+            "required": true,
+            "schema": {
+              "title": "Host Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Check Default Claude Account V1 Hosts  Host Id  Harnesses Claude Native Accounts Default Check Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Default Claude Account",
+        "tags": [
+          "hosts"
+        ]
+      }
+    },
     "/v1/hosts/{host_id}/harnesses/refresh": {
       "post": {
         "description": "Force an immediate full harness-readiness probe on a host.",
@@ -16800,6 +17545,156 @@
           }
         },
         "summary": "Remove Harness Account",
+        "tags": [
+          "hosts"
+        ]
+      }
+    },
+    "/v1/hosts/{host_id}/harnesses/{harness}/accounts/{account_id}/check": {
+      "post": {
+        "description": "Check the selected local login without returning host diagnostics.",
+        "operationId": "check_harness_account_v1_hosts__host_id__harnesses__harness__accounts__account_id__check_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host_id",
+            "required": true,
+            "schema": {
+              "title": "Host Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "harness",
+            "required": true,
+            "schema": {
+              "title": "Harness",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Check Harness Account V1 Hosts  Host Id  Harnesses  Harness  Accounts  Account Id  Check Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Harness Account",
+        "tags": [
+          "hosts"
+        ]
+      }
+    },
+    "/v1/hosts/{host_id}/harnesses/{harness}/accounts/{account_id}/logout": {
+      "post": {
+        "description": "Sign out one local login while retaining its profile and identity links.",
+        "operationId": "logout_harness_account_v1_hosts__host_id__harnesses__harness__accounts__account_id__logout_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host_id",
+            "required": true,
+            "schema": {
+              "title": "Host Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "harness",
+            "required": true,
+            "schema": {
+              "title": "Harness",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{32}$",
+                  "type": "string"
+                },
+                {
+                  "const": "default",
+                  "type": "string"
+                }
+              ],
+              "title": "Account Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LogoutHarnessAccountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Logout Harness Account V1 Hosts  Host Id  Harnesses  Harness  Accounts  Account Id  Logout Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Logout Harness Account",
         "tags": [
           "hosts"
         ]
@@ -17369,6 +18264,60 @@
           }
         },
         "summary": "Launch Runner",
+        "tags": [
+          "hosts"
+        ]
+      }
+    },
+    "/v1/hosts/{host_id}/switch": {
+      "post": {
+        "operationId": "switch_host_v1_hosts__host_id__switch_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host_id",
+            "required": true,
+            "schema": {
+              "title": "Host Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchHostRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Switch Host V1 Hosts  Host Id  Switch Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Switch Host",
         "tags": [
           "hosts"
         ]
@@ -20889,7 +21838,7 @@
     },
     "/v1/sessions/{session_id}/items": {
       "get": {
-        "description": "List items in a session with cursor-based pagination.\n\nDelegates to the conversation items store \u2014 session_id is\nthe conversation_id. Same pagination contract as\n`GET /v1/conversations/{id}/items`.\n\n**Returns:** A `PaginatedList` of conversation items.\n\n**Raises**\n\n- `OmnigentError` \u2014 404 if no session exists.",
+        "description": "List items in a session with cursor-based pagination.\n\nDelegates to the conversation items store \u2014 session_id is\nthe conversation_id. Same pagination contract as\n`GET /v1/conversations/{id}/items`.\n\n**Parameters**\n\n- `history_revision` \u2014 Start a restore at -1, then echo the returned revision.\n\n**Returns:** A `PaginatedList` of conversation items.\n\n**Raises**\n\n- `OmnigentError` \u2014 404 if no session exists.",
         "operationId": "list_session_items_v1_sessions__session_id__items_get",
         "parameters": [
           {
@@ -22049,6 +22998,23 @@
               "title": "Queue Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "recall_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-f0-9]{32}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Recall Id"
+            }
           }
         ],
         "responses": {
@@ -22530,6 +23496,23 @@
                 }
               ],
               "title": "Turn Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "capture_turn_ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 17000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Capture Turn Ids"
             }
           }
         ],
@@ -25213,6 +26196,16 @@
             "schema": {
               "default": false,
               "title": "Include Peer Failures",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_system_receipts",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include System Receipts",
               "type": "boolean"
             }
           }

@@ -89,6 +89,7 @@ from omnigent.native.failure_telemetry import (
     provider_error_context_from_text,
 )
 from omnigent.native.input_diagnostics import (
+    failed_event_undelivered,
     input_attributes,
     log_input_event,
     with_input_attributes,
@@ -137,7 +138,7 @@ from omnigent.runtime.policies.builder import (
 )
 from omnigent.runtime.policies.engine import PolicyEngine
 from omnigent.runtime.workflow import _find_spec_by_name
-from omnigent.server import native_followups, session_live_state, shutdown_state
+from omnigent.server import message_delivery, session_live_state, shutdown_state
 from omnigent.server._elicitation_registry import (
     _harness_elicitation_owners,
     _harness_elicitation_registry,
@@ -1683,7 +1684,7 @@ def _build_session_response(
         pending_inputs=[
             item
             for item in pending_inputs.snapshot_for(conv.id)
-            if not (item.get("sent_mid_turn") or item.get("delivery_state") == "unknown")
+            if not item.get("sent_mid_turn")
             or item.get("created_by") == _attribution_user(viewer_id)
         ],
         workspace=conv.workspace,
@@ -3435,6 +3436,12 @@ def _native_mirror_lock(session_id: str) -> asyncio.Lock:
     return lock
 
 
+def _starts_with_slash(content: list[dict[str, Any]]) -> bool:
+    """Whether a queued message is a command the harness runs on its own schedule."""
+    text = next((block.get("text") for block in content if block.get("type") == "input_text"), "")
+    return isinstance(text, str) and text.lstrip().startswith("/")
+
+
 def _shell_command_input(item: NewConversationItem) -> str | None:
     """Return a mirrored shell input's command, excluding its output half."""
     if (
@@ -3546,9 +3553,13 @@ def _log_detached_mirror_persist(session_id: str, task: asyncio.Task[Any]) -> No
 
 
 async def _confirm_native_echo(
-    store: ConversationStore, session_id: str, body: SessionEventInput, persisted: ConversationItem
+    store: ConversationStore,
+    session_id: str,
+    body: SessionEventInput,
+    persisted: ConversationItem,
+    matched_input: str | None = None,
 ) -> None:
-    echoed_input = body.data.get("input_stable_id")
+    echoed_input = body.data.get("input_stable_id") or matched_input
     if (
         isinstance(echoed_input, str)
         and isinstance(persisted.data, MessageData)
@@ -3563,10 +3574,6 @@ async def _confirm_native_echo(
             echoed_input,
             persisted.id,
         )
-        if persisted.data.input_stable_id == echoed_input:
-            await native_followups.forget(
-                store, session_id, echoed_input, consumed_turn=persisted.response_id
-            )
 
 
 async def _persist_external_conversation_item_unlocked(
@@ -3674,9 +3681,22 @@ async def _persist_external_conversation_item_unlocked(
             item.exact_startup_receipt and existing.response_id in NON_TRANSCRIPT_RESPONSE_IDS
         ):
             await _confirm_native_echo(conversation_store, session_id, body, existing)
+            if isinstance(existing.data, MessageData) and existing.data.input_stable_id:
+                await message_delivery.read(
+                    conversation_store,
+                    session_id,
+                    [existing.data.input_stable_id],
+                    existing.response_id,
+                )
             return existing.id
-    if _drains_pending_inputs(item) and STARTUP_LABEL in conv.labels:
-        await restore_pending_inputs(conversation_store, session_id)
+    tracked: set[str] = set()
+    if _drains_pending_inputs(item):
+        named = body.data.get("input_stable_id")
+        tracked = await message_delivery.restore(
+            conversation_store, session_id, named if isinstance(named, str) else None
+        )
+        if STARTUP_LABEL in conv.labels:
+            await restore_pending_inputs(conversation_store, session_id)
     # Text/FIFO matching cannot establish agent authorship or confirm peer delivery.
     protected_peer_ids = set()
     if STARTUP_LABEL in conv.labels:
@@ -3702,10 +3722,12 @@ async def _persist_external_conversation_item_unlocked(
     # their slot until the append settles, so a failed append restores the
     # queue exactly and a refill meanwhile cannot evict them. Older entries a
     # text match jumped over: a user message with a retry-safe identity
-    # surfaces them as undelivered; a source-less mirror or a slash command
-    # only holds them and puts them back afterwards.
+    # returns tracked ones to the shelf and surfaces the rest as undelivered; a
+    # source-less mirror or a slash command only holds them and puts them back
+    # afterwards.
     skipped_pending: list[pending_inputs.DrainedInput] = []
     uncertain_pending: list[pending_inputs.DrainedInput] = []
+    unread_pending: list[pending_inputs.DrainedInput] = []
     held_older: list[pending_inputs.DrainedInput] = []
     if (
         item.type == "message"
@@ -3729,10 +3751,6 @@ async def _persist_external_conversation_item_unlocked(
             matched = pending_inputs.MatchedDrain(matched=None, skipped=[])
         else:
             matched = pending_inputs.hold_matching_submission(session_id, echoed_id)
-            if matched.matched is None:
-                matched = await native_followups.restore_exact(
-                    conversation_store, session_id, echoed_id
-                )
         drained = matched.matched
         match_method = matched.match_method
         if agent_message_candidate:
@@ -3740,12 +3758,25 @@ async def _persist_external_conversation_item_unlocked(
             # pending match is evidence of a web submission; preserve others.
             held_older = [*matched.skipped, *matched.uncertain]
         elif item.stable_id is not None or _is_kiro_native_session(conv):
+            jumped = [*matched.skipped, *matched.uncertain]
+            # A harness reads plain messages in order, so a tracked one it jumped
+            # over was dropped. Commands run after them and keep waiting.
+            held_older = [entry for entry in jumped if _starts_with_slash(entry.content)]
+            unread_pending = [
+                entry for entry in jumped if entry.stable_id in tracked and not entry.uncertain
+            ]
             skipped_pending = [
-                pending_inputs.classify_missing_native_record(entry) for entry in matched.skipped
+                pending_inputs.classify_missing_native_record(entry)
+                for entry in matched.skipped
+                if entry not in held_older and entry not in unread_pending
             ]
             # Jumped-over entries that a positional drain may already have
             # settled: drained without an undelivered record.
-            uncertain_pending = matched.uncertain
+            uncertain_pending = [
+                entry
+                for entry in matched.uncertain
+                if entry not in held_older and entry not in unread_pending
+            ]
         else:
             # A mirror without a source id cannot be told from a retry of an
             # already-persisted one, and a retry matching a newer identical
@@ -3757,14 +3788,17 @@ async def _persist_external_conversation_item_unlocked(
             and echoed_id is None
             and not agent_message_candidate
             and not _is_kiro_native_session(conv)
+            # Claude records exactly what it was given, so an unmatched prompt was
+            # typed in its terminal and says nothing about a waiting message.
+            and _native_pane_harness(conv) != "claude-native"
         ):
             drained = pending_inputs.resolve_oldest(
                 session_id, hold=True, exclude_stable_ids=protected_peer_ids
             )
             if drained is not None:
                 match_method = "fifo_fallback"
-                # The mirror's true owner may be any entry still queued, so none
-                # of them can be declared undelivered later.
+                # The mirror's true owner may be any entry still queued, so
+                # none of them can be declared undelivered later.
                 pending_inputs.mark_uncertain(session_id)
         if drained is not None:
             cleared_pending_id = drained.pending_id
@@ -3868,7 +3902,9 @@ async def _persist_external_conversation_item_unlocked(
         # retry drains the same entries and surfaces the same undelivered
         # messages.
         _restore_drained_inputs(
-            session_id, [*skipped_pending, *uncertain_pending, *held_older], drained
+            session_id,
+            [*skipped_pending, *uncertain_pending, *unread_pending, *held_older],
+            drained,
         )
         raise
     persisted = persisted_items[len(skipped_new_items)]
@@ -3877,7 +3913,9 @@ async def _persist_external_conversation_item_unlocked(
         # title. Every pending entry consumed above belongs to a LATER user
         # message.
         _restore_drained_inputs(
-            session_id, [*skipped_pending, *uncertain_pending, *held_older], drained
+            session_id,
+            [*skipped_pending, *uncertain_pending, *unread_pending, *held_older],
+            drained,
         )
         if (
             allow_codex_aside_partial
@@ -3908,9 +3946,31 @@ async def _persist_external_conversation_item_unlocked(
     # record — their mirror may already have been attributed by position);
     # older messages a slash command jumped over are still on their way and
     # go back into play.
-    _release_drained_inputs(session_id, [*skipped_pending, *uncertain_pending, drained])
+    settled = [entry for entry in (drained, *uncertain_pending) if entry is not None]
+    # A repeated send must find its answer before the saved message is removed.
+    await _confirm_native_echo(
+        conversation_store,
+        session_id,
+        body,
+        persisted,
+        drained.stable_id if drained is not None else None,
+    )
+    await message_delivery.read(
+        conversation_store,
+        session_id,
+        [entry.stable_id for entry in settled if entry.stable_id is not None],
+        persisted.response_id,
+        # The matched message's own item announces it below. A command has no such
+        # item, and neither does an entry settled without one.
+        silent={drained.stable_id} if drained is not None and item.type == "message" else set(),
+    )
+    _release_drained_inputs(session_id, [*skipped_pending, *settled])
     _restore_drained_inputs(session_id, held_older, None)
-    await _confirm_native_echo(conversation_store, session_id, body, persisted)
+    await message_delivery.unread(
+        conversation_store,
+        session_id,
+        {entry.stable_id for entry in unread_pending if entry.stable_id is not None},
+    )
     if item.replaces_pending_id is not None and conv.host_id is not None:
         # A saved startup input's receipt frees the next one queued behind it.
         wake_startup_worker(conv.host_id)
@@ -4115,6 +4175,7 @@ async def _record_compaction(
     async def store_and_announce() -> str:
         [stored] = await asyncio.to_thread(conversation_store.append, session_id, [item])
         if not stored.deduplicated:
+            await message_delivery.follow_compaction(conversation_store, session_id)
             _publish_compaction_completed(session_id, marker.token_count or None, stored.id)
         return stored.id
 
@@ -4174,22 +4235,6 @@ async def _persist_external_conversation_items_unlocked(
     return [persisted.id for persisted in persisted_items]
 
 
-def _failed_event_undelivered(event: Mapping[str, Any]) -> bool:
-    """
-    Return whether a ``response.failed`` event says the harness never received the message.
-
-    The harness sets ``undelivered`` on the error when the turn failed before
-    delivery (a launcher sign-in prompt, a missing bridge, a prompt that never
-    rendered). A failure after the harness may have accepted the message must
-    not settle anything: its own mirror can still arrive.
-    """
-    raw_response = event.get("response")
-    raw_error = raw_response.get("error") if isinstance(raw_response, dict) else None
-    if not isinstance(raw_error, dict):
-        raw_error = event.get("error")
-    return isinstance(raw_error, dict) and raw_error.get("undelivered") is True
-
-
 _NATIVE_INPUT_LIFECYCLE_STAGES: dict[str, pending_inputs.NativeInputDeliveryStage] = {
     "response.in_progress": "native_turn_started",
     "response.completed": "native_turn_completed",
@@ -4228,7 +4273,7 @@ def _record_native_input_lifecycle(session_id: str, event: Mapping[str, Any]) ->
     response_id = raw_response.get("id") if isinstance(raw_response, dict) else None
     native_turn_id = event.get("native_turn_id")
     cause_class: pending_inputs.NativeInputCauseClass | None = None
-    if event_type == "response.failed" and _failed_event_undelivered(event):
+    if event_type == "response.failed" and failed_event_undelivered(event):
         stage = "rejected_before_handoff"
         cause_class = "rejected_before_handoff"
     elif event_type in {"response.cancelled", "response.incomplete"}:
@@ -4287,13 +4332,11 @@ async def _settle_undelivered_native_input(
         return
     pending_id = pending_inputs.pending_id_for_stable_id(session_id, input_stable_id)
     if pending_id is None:
-        # A saved startup input submitted before a server restart is matched
-        # only once restored.
+        # A message submitted before a server restart is matched only once restored.
+        await message_delivery.restore(conversation_store, session_id)
         await restore_pending_inputs(conversation_store, session_id)
         pending_id = pending_inputs.pending_id_for_stable_id(session_id, input_stable_id)
     if pending_id is None:
-        # The request may already have timed out and released its in-memory entry.
-        await native_followups.forget(conversation_store, session_id, input_stable_id)
         return
     drained = pending_inputs.resolve(session_id, pending_id)
     if drained is None:
@@ -4327,8 +4370,13 @@ async def _settle_undelivered_native_input(
             response_id=persisted[0].response_id,
             match_method="input_stable_id",
         )
-    if drained.exact_receipt_only:
-        await native_followups.forget(conversation_store, session_id, input_stable_id)
+    await asyncio.to_thread(
+        SessionCommandReceipts(conversation_store.storage_location).confirm_input,
+        session_id,
+        input_stable_id,
+        persisted[0].id,
+    )
+    await message_delivery.forget(conversation_store, session_id, input_stable_id)
     _publish_input_consumed(session_id, persisted[0], cleared_pending_id=drained.pending_id)
 
 
@@ -7307,7 +7355,7 @@ async def _forward_native_terminal_message(
         failed = _native_runner_failure_event(resp)
         refused = (
             failed is not None
-            and _failed_event_undelivered(failed)
+            and failed_event_undelivered(failed)
             and isinstance(failed.get("input_stable_id"), str)
             and failed["input_stable_id"] == (input_delivery or {}).get("input_stable_id")
         )
@@ -7787,6 +7835,14 @@ def _runner_reject_detail(response: httpx.Response) -> str:
         body = getattr(response, "text", "") or ""
         return body.strip()[:200] or f"runner returned status {response.status_code}"
     return f"{code}: {detail}" if code else detail
+
+
+def _runner_will_report_read(response: httpx.Response) -> bool:
+    """Whether the runner took a message and will say when its agent has it."""
+    try:
+        return response.status_code == 202 and response.json().get("reports_read") is True
+    except (ValueError, AttributeError):
+        return False
 
 
 async def _require_current_dispatch_owner(store: ConversationStore, conv: Conversation) -> None:
@@ -8364,16 +8420,47 @@ async def _forward_event_to_runner(
     # and starts the turn as a background task. No streaming
     # response to drain — events flow through GET /stream.
     sent = False
+    # The conversation has the message before the agent does. Until the runner says that
+    # a turn took it, clients show it as waiting.
+    tracked = item.stable_id if "human_item_id" in runner_body else None
+    unanswered = False
 
     async def submit() -> dict[str, Any]:
-        nonlocal sent
+        nonlocal sent, unanswered
         if item.stable_id is not None and startup_input is None:
             await _require_current_dispatch_owner(conversation_store, conv)
-        _forward_resp = await runner_client.post(
-            f"/v1/sessions/{session_id}/events",
-            json=runner_body,
-            timeout=_RUNNER_FORWARD_TIMEOUT,
-        )
+        if tracked is not None:
+            active_turn = _session_active_response_cache.get(session_id)
+            await asyncio.to_thread(
+                message_delivery.track,
+                conversation_store,
+                session_id,
+                tracked,
+                body.data["content"],
+                created_by,
+                active_turn,
+                startup_input is not None,
+                mid_turn=active_turn is not None,
+                exact=True,
+                request={k: v for k, v in runner_body.items() if k != "content"},
+            )
+        try:
+            _forward_resp = await runner_client.post(
+                f"/v1/sessions/{session_id}/events",
+                json=runner_body,
+                timeout=_RUNNER_FORWARD_TIMEOUT,
+            )
+        except (httpx.HTTPError, ConnectionError):
+            if tracked is None:
+                raise
+            _logger.warning(
+                "Runner did not answer for session=%s; the message waits until it does",
+                session_id,
+                exc_info=True,
+                extra={"session_id": session_id},
+            )
+            sent = unanswered = True
+            return {"queued": True, "item_id": persisted_items[0].id}
         # httpx only raises on transport errors, so a rejection (e.g. a 400 on a
         # malformed body, or a 501 from a runner with no process manager) would
         # otherwise read as a started turn: input.consumed would tell the client
@@ -8385,7 +8472,9 @@ async def _forward_event_to_runner(
         # that only expose ``status_code`` behave as they do in production.
         status = _forward_resp.status_code
         refused = status in {400, 401, 403, 404, 405, 422, 501}
-        if startup_input is not None and status != 202 and not refused:
+        if tracked is not None and not _runner_will_report_read(_forward_resp):
+            await message_delivery.forget(conversation_store, session_id, tracked)
+        if startup_input is not None and tracked is None and status != 202 and not refused:
             raise OmnigentError(
                 f"The runner did not confirm delivery (HTTP {status}).",
                 code=ErrorCode.COMMAND_OUTCOME_UNKNOWN,
@@ -8427,7 +8516,8 @@ async def _forward_event_to_runner(
                 _reject_error,
                 failure_origin="runner_rejected_event",
             )
-            refusal = DispatchRefused if refused else OmnigentError
+            # A runner that names its reason kept nothing, whatever the status says.
+            refusal = DispatchRefused if refused or tracked is not None else OmnigentError
             raise refusal(
                 f"Runner rejected the message: {_reject_detail}",
                 code=ErrorCode.RUNNER_UNAVAILABLE,
@@ -8435,27 +8525,7 @@ async def _forward_event_to_runner(
         sent = True
         return {"queued": True, "item_id": persisted_items[0].id}
 
-    if startup_input is not None:
-        await _require_current_dispatch_owner(conversation_store, conv)
-        if not await startup_input.claim(conversation_store, session_id):
-            return startup_input.input_id
-    try:
-        if item.stable_id is not None and startup_input is None:
-            ack = await SessionCommandReceipts(conversation_store.storage_location).execute(
-                session_id, created_by, item.stable_id, body, submit, runner_input=True
-            )
-            if not sent:
-                return ack["item_id"]
-        else:
-            await submit()
-        if startup_input is not None:
-            # Until admission the claimed row blocks replay. Replace it in place
-            # so even output that raced the acknowledgement follows this input.
-            persisted_items = await asyncio.to_thread(
-                conversation_store.append, session_id, [item]
-            )
-        # Publish input.consumed AFTER the forward succeeds —
-        # the runner has the message and will start the turn.
+    def show(waiting: bool) -> None:
         _publish_input_consumed(
             session_id,
             persisted_items[0],
@@ -8464,7 +8534,43 @@ async def _forward_event_to_runner(
                 if startup_input is not None
                 else None
             ),
+            awaiting_agent=waiting,
         )
+
+    if startup_input is not None:
+        await _require_current_dispatch_owner(conversation_store, conv)
+        if not await startup_input.claim(conversation_store, session_id):
+            return startup_input.input_id
+    try:
+        async with message_delivery.sending(tracked):
+            if startup_input is not None or item.stable_id is None:
+                await submit()
+            else:
+                ack = (
+                    await message_delivery.send_once(
+                        conversation_store, session_id, created_by, item.stable_id, body, submit
+                    )
+                    if tracked is not None
+                    else await SessionCommandReceipts(conversation_store.storage_location).execute(
+                        session_id, created_by, item.stable_id, body, submit, runner_input=True
+                    )
+                )
+                if not sent:
+                    return ack.get("item_id") or persisted_items[0].id
+            if startup_input is not None:
+                # Until admission the claimed row blocks replay. Replace it in place
+                # so even output that raced the acknowledgement follows this input.
+                persisted_items = await asyncio.to_thread(
+                    conversation_store.append, session_id, [item]
+                )
+        # Publish input.consumed AFTER the forward succeeds —
+        # the runner has the message and will start the turn.
+        if tracked is None:
+            show(False)
+        else:
+            await message_delivery.announce(conversation_store, session_id, tracked, show)
+        if unanswered:
+            wake_startup_worker(conv.host_id)
         _logger.info(
             "turn dispatched to runner for session=%s",
             session_id,
@@ -9301,6 +9407,16 @@ async def _dispatch_session_event_to_runner_impl(
         # at spawn, so the in-band switch is what makes routing take on an
         # already-running pane.
         forwarded = False
+        # Every message a person sends is saved until its harness proves it was
+        # read. A command is run by the harness, so its handover settles it.
+        tracked = (
+            queues_message
+            and web_stable_id is not None
+            and body.data.get("role", "user") == "user"
+            and not body.data.get("communication")
+            and not body.data.get("origin")
+        )
+        command = tracked and _extract_user_text_for_routing(body).lstrip().startswith("/")
 
         async def submit_native() -> dict[str, Any]:
             nonlocal forwarded
@@ -9310,16 +9426,10 @@ async def _dispatch_session_event_to_runner_impl(
             ):
                 return {}
             mid_turn = _session_status_cache.get(session_id, conv.live_status) == "running"
-            observed_turn = _session_active_response_cache.get(session_id)
-            steer = (
-                mid_turn
-                and queues_message
-                and web_stable_id is not None
-                and body.type == "message"
-                and body.data.get("role", "user") == "user"
-                and not body.data.get("communication")
-                and not body.data.get("origin")
-                and not _extract_user_text_for_routing(body).lstrip().startswith("/")
+            exact = (
+                tracked
+                and not command
+                and mid_turn
                 and _native_pane_harness(conv) == "codex-native"
             )
             pending_id: str | None = (
@@ -9330,7 +9440,7 @@ async def _dispatch_session_event_to_runner_impl(
                     stable_id=web_stable_id,
                     background_titles_enabled=background_titles_enabled,
                     sent_mid_turn=mid_turn,
-                    exact_receipt_only=steer,
+                    exact_receipt_only=exact,
                 )
                 if queues_message
                 else None
@@ -9348,16 +9458,19 @@ async def _dispatch_session_event_to_runner_impl(
                     attributes=input_delivery,
                 )
             try:
-                if steer and web_stable_id is not None and isinstance(content, list):
+                if tracked and web_stable_id is not None and isinstance(content, list):
                     await asyncio.to_thread(
-                        native_followups.track,
+                        message_delivery.track,
                         conversation_store,
                         session_id,
                         web_stable_id,
                         content,
                         created_by,
-                        observed_turn,
+                        _session_active_response_cache.get(session_id),
                         startup_input is not None,
+                        mid_turn=mid_turn,
+                        exact=exact,
+                        command=command,
                     )
                 if pending_id is not None:
                     pending_inputs.mark_delivery_stage(session_id, pending_id, "forward_requested")
@@ -9379,6 +9492,8 @@ async def _dispatch_session_event_to_runner_impl(
                     and startup_input.native_child_wake,
                 )
                 forwarded = True
+                if command and web_stable_id is not None:
+                    await message_delivery.forget(conversation_store, session_id, web_stable_id)
                 if pending_id is not None:
                     pending_inputs.mark_delivery_stage(session_id, pending_id, "forward_accepted")
                 log_input_event(
@@ -9397,36 +9512,41 @@ async def _dispatch_session_event_to_runner_impl(
                     outcome="cancelled" if isinstance(exc, asyncio.CancelledError) else "error",
                     exception_type=type(exc).__name__,
                 )
-                if steer and web_stable_id is not None:
-                    if isinstance(exc, (DispatchRefused, _NativeMessageRefused)):
-                        await native_followups.forget(
+                if tracked and web_stable_id is not None:
+                    if isinstance(exc, (OmnigentError, _NativeMessageRefused)):
+                        # It failed before the handover, or the machine turned it down.
+                        await message_delivery.forget(
                             conversation_store, session_id, web_stable_id
                         )
-                        if isinstance(exc, _NativeMessageRefused):
-                            raise DispatchRefused(
-                                str(exc.detail), code=ErrorCode.INVALID_INPUT
-                            ) from exc
-                    elif observed_turn:
-                        await native_followups.settle(
-                            conversation_store,
-                            session_id,
-                            observed_turn,
-                            accepted=set(),
-                            unconsumed=set(),
-                            candidates={web_stable_id},
-                        )
+                        if isinstance(exc, OmnigentError):
+                            raise DispatchRefused(exc.message, code=exc.code) from exc
+                        raise DispatchRefused(
+                            str(exc.detail), code=ErrorCode.INVALID_INPUT
+                        ) from exc
+                    if isinstance(exc, HTTPException):
+                        # The machine may have the message and only its answer was lost.
+                        # It keeps waiting while the machine is asked what it received.
+                        forwarded = True
+                        if conv.host_id is not None:
+                            wake_startup_worker(conv.host_id)
+                        return {"queued": True, "pending_id": pending_id}
                 raise
             finally:
                 if not forwarded and pending_id is not None:
                     pending_inputs.resolve(session_id, pending_id)
             return {"queued": True, **({"pending_id": pending_id} if pending_id else {})}
 
-        if web_stable_id is not None and startup_input is None:
-            ack = await SessionCommandReceipts(conversation_store.storage_location).execute(
-                session_id, created_by, web_stable_id, body, submit_native, runner_input=True
-            )
-        else:
-            ack = await submit_native()
+        async with message_delivery.sending(web_stable_id):
+            if web_stable_id is None or startup_input is not None:
+                ack = await submit_native()
+            elif tracked:
+                ack = await message_delivery.send_once(
+                    conversation_store, session_id, created_by, web_stable_id, body, submit_native
+                )
+            else:
+                ack = await SessionCommandReceipts(conversation_store.storage_location).execute(
+                    session_id, created_by, web_stable_id, body, submit_native, runner_input=True
+                )
         pending_id = ack.get("pending_id")
         if not forwarded:
             return _SessionEventDispatchResult(item_id=ack.get("item_id"), pending_id=pending_id)
@@ -10533,6 +10653,14 @@ async def _relay_runner_stream_once(
                         )
                         continue
 
+                    if evt_type == "session.input.read":
+                        await message_delivery.reported_read(
+                            conversation_store,
+                            session_id,
+                            message_delivery.identities(event.get("input_stable_ids")),
+                        )
+                        continue
+
                     # Track the turn's response_id from lifecycle
                     # events so persisted items share one id.
                     if evt_type == "response.in_progress":
@@ -10769,7 +10897,7 @@ async def _relay_runner_stream_once(
                             (
                                 raw_input_stable_id
                                 if isinstance(raw_input_stable_id, str)
-                                and _failed_event_undelivered(event)
+                                and failed_event_undelivered(event)
                                 else None
                             ),
                             reason_code=_native_input_reason_code(event),
@@ -11014,7 +11142,7 @@ async def _relay_runner_stream_once(
                         evt_type == "response.failed"
                         and current_response_id is None
                         and not (isinstance(failed_response, dict) and failed_response.get("id"))
-                        and _failed_event_undelivered(event)
+                        and failed_event_undelivered(event)
                     ):
                         continue
 
@@ -15186,14 +15314,13 @@ async def _get_session_snapshot(
             pending["item_id"] = saved.id
             pending["created_at"] = saved.created_at
             if saved.status == "incomplete":
-                pending["delivery_state"] = "unknown"
-    if harness == "codex-native" and getattr(startup, "message_queue", None) is not None:
-        state = await asyncio.to_thread(startup.message_queue.store.read, session_id)
-        response.pending_inputs = native_followups.project_pending(
+                # The agent started and has it, so the session is not starting up any more.
+                pending["handed_over"] = True
+    if getattr(startup, "message_queue", None) is not None:
+        response.pending_inputs = message_delivery.project_waiting(
             session_id,
             response.pending_inputs,
-            state,
-            response.active_response_id if status == "running" else None,
+            await asyncio.to_thread(startup.message_queue.store.read, session_id),
             _attribution_user(viewer_id),
         )
     return response

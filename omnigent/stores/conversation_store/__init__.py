@@ -6,7 +6,7 @@ import hashlib
 import math
 import time
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
@@ -528,6 +528,10 @@ class ConversationStore(ABC):
         status: str | None,
     ) -> bool:
         """Compare-and-set delivery state; None discards a canceled, unsent input."""
+        raise NotImplementedError
+
+    def move_items_to_end(self, conversation_id: str, item_ids: Collection[str]) -> None:
+        """Place items behind everything else in the conversation, in their present order."""
         raise NotImplementedError
 
     def list_host_conversation_ids(

@@ -11,6 +11,7 @@ import time
 import weakref
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from typing import Annotated, Any, Literal, cast
 
 import httpx
@@ -82,7 +83,7 @@ from omnigent.runtime import (
 from omnigent.runtime.agent_cache import AgentCache
 from omnigent.runtime.claude_questions import CLAUDE_QUESTION_EVENT
 from omnigent.runtime.policies.approval import _ELICITATION_MODE
-from omnigent.server import native_followups, presence
+from omnigent.server import message_delivery, presence
 from omnigent.server._elicitation_registry import (
     _harness_elicitation_owners,
     _harness_elicitation_registry,
@@ -1208,9 +1209,8 @@ def register_events_routes(
                 require_failed_response,
             )
 
-            if body.type in {"message", _INTERRUPT_TYPE, _STOP_SESSION_TYPE} and (
-                native_child_provider(conv.kind, conv.labels) is not None
-            ):
+            native_child = native_child_provider(conv.kind, conv.labels) is not None
+            if native_child and body.type in {"message", _INTERRUPT_TYPE, _STOP_SESSION_TYPE}:
                 if not conv.parent_conversation_id:
                     raise OmnigentError("native_child_mapping_missing", code=ErrorCode.CONFLICT)
                 await _require_access(
@@ -1252,14 +1252,19 @@ def register_events_routes(
                 from uuid import NAMESPACE_URL, uuid5
 
                 key = "continue:" + uuid5(NAMESPACE_URL, target).hex
-            return await SessionCommandReceipts(conversation_store.storage_location).execute(
-                session_id,
-                user_id,
-                key,
-                body,
-                dispatch,
-                check_target if target is not None else None,
-            )
+            # A message carries its own identity to its handover, so an attempt that
+            # ended without an answer can run again and find out what became of it.
+            repeatable = body.type == "message" and target is None and not native_child
+            async with message_delivery.sending(f"request:{key}" if repeatable else None):
+                return await SessionCommandReceipts(conversation_store.storage_location).execute(
+                    session_id,
+                    user_id,
+                    key,
+                    body,
+                    dispatch,
+                    check_target if target is not None else None,
+                    repeatable=repeatable,
+                )
 
     router.include_router(event_router)
 
@@ -2526,15 +2531,6 @@ def register_events_routes(
             response_id = None
             active_id = _session_active_response_cache.get(session_id)
             queued_pending_ids: list[str] = []
-            stop_candidates = (
-                {
-                    item["item_id"]
-                    for item in pending_inputs.snapshot_for(session_id)
-                    if item.get("sent_mid_turn") and item.get("item_id")
-                }
-                if explicit_codex_interrupt
-                else set()
-            )
             if codex_child:
                 # Native child boundaries come from the Codex forwarder.
                 child_thread_id = (conv.labels or {}).get(
@@ -2590,8 +2586,7 @@ def register_events_routes(
                 response_id = requested_id or active_id
                 if response_id:
                     interrupt_payload["response_id"] = response_id
-                if not explicit_codex_interrupt:
-                    queued_pending_ids = pending_inputs.pending_ids(session_id)
+                queued_pending_ids = pending_inputs.pending_ids(session_id)
             runner_client = await _get_runner_client(
                 target_session_id,
                 runner_router,
@@ -2605,15 +2600,8 @@ def register_events_routes(
                 )
                 if explicit_codex_interrupt and outcome is not None:
                     assert isinstance(response_id, str)
-                    if stop_candidates and outcome == "interrupted":
-                        await native_followups.settle(
-                            conversation_store,
-                            session_id,
-                            response_id,
-                            accepted=set(),
-                            unconsumed=set(),
-                            candidates=stop_candidates,
-                        )
+                    if outcome == "interrupted":
+                        pending_inputs.mark_interrupted(session_id, queued_pending_ids)
                     # A legacy 202/204 only acknowledges dispatch. Even a confirmed
                     # terminal result cannot fence the next turn or discard its input.
                     if outcome != "accepted":
@@ -2726,6 +2714,12 @@ def register_events_routes(
                 raise
             if stop_delivered and active_id is not None:
                 _stop_turn_retry(session_id, active_id)
+            if stop_delivered:
+                await message_delivery.settle_stopped(
+                    conversation_store,
+                    session_id,
+                    partial(_get_runner_client, session_id, runner_router),
+                )
             if not stop_delivered:
                 # No runner resolved: nothing else lifts the fence (same as interrupt).
                 _interrupt_fenced_sessions.discard(session_id)
@@ -3194,12 +3188,12 @@ def register_events_routes(
                     and _is_codex_turn_response(response_id)
                     and _has_bound_runner_authority(request, conv)
                 ):
-                    await native_followups.settle(
+                    await message_delivery.end_turn(
                         conversation_store,
                         session_id,
                         response_id,
-                        accepted=native_followups.identities(body.data.get("accepted_steer_ids")),
-                        unconsumed=native_followups.identities(
+                        accepted=message_delivery.identities(body.data.get("accepted_steer_ids")),
+                        unread_ids=message_delivery.identities(
                             body.data.get("unconsumed_steer_ids")
                         )
                         if status == "idle" and body.data.get("turn_outcome") == "cancelled"

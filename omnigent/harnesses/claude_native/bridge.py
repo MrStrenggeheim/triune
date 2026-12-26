@@ -1899,9 +1899,20 @@ def prune_orphaned_bridge_dirs() -> int:
     at startup to reclaim dirs leaked by a prior runner that died without
     running the explicit delete path.
 
+    A dir whose recording is not fully mirrored stays until the session's next launch
+    mirrors the rest.
+
     :returns: The number of orphaned bridge dirs removed.
     """
-    return native_bridge_common.prune_orphaned_dirs(_BRIDGE_ROOT)
+    from omnigent.harnesses.claude_native.forwarder import recording_is_mirrored
+
+    return native_bridge_common.prune_orphaned_dirs(
+        _BRIDGE_ROOT,
+        should_prune=lambda bridge_dir: (
+            (bridge_dir / native_bridge_common.OWNER_PID_FILENAME).exists()
+            and recording_is_mirrored(bridge_dir)
+        ),
+    )
 
 
 def claude_global_config_path(

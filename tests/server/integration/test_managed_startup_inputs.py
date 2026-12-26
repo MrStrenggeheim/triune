@@ -240,9 +240,7 @@ async def test_sdk_direct_retry_cannot_bypass_startup_claim(startup_env: _Env) -
     assert not env.conv_store.list_items(sid, type="message").data
 
 
-@pytest.mark.parametrize(
-    "outcome", ["refused", "timeout", "gateway_error", "redirect", "accepted", "cancelled"]
-)
+@pytest.mark.parametrize("outcome", ["refused", "gateway_error", "timeout", "accepted"])
 async def test_sdk_startup_admission_preserves_queue_identity(
     startup_env: _Env, monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
@@ -269,14 +267,10 @@ async def test_sdk_startup_admission_preserves_queue_identity(
             if len(attempts) == 1:
                 if outcome == "refused":
                     return httpx.Response(501, json={"detail": "no process manager"})
+                if outcome == "gateway_error":
+                    return httpx.Response(502, json={"detail": "no process manager"})
                 if outcome == "timeout":
                     raise httpx.ReadTimeout("lost acknowledgement")
-                if outcome == "gateway_error":
-                    return httpx.Response(502)
-                if outcome == "redirect":
-                    return httpx.Response(302)
-                if outcome == "cancelled":
-                    raise asyncio.CancelledError
         return httpx.Response(202)
 
     async with httpx.AsyncClient(
@@ -285,38 +279,30 @@ async def test_sdk_startup_admission_preserves_queue_identity(
         monkeypatch.setattr(
             "omnigent.server.routes.sessions._get_runner_client", AsyncMock(return_value=runner)
         )
-        if outcome == "cancelled":
-            with pytest.raises(asyncio.CancelledError):
-                await startup._deliver(env.app, sid, first)
-            result = None
-        else:
-            result = await startup._deliver(env.app, sid, first)
+        result = await startup._deliver(env.app, sid, first)
         assert during_submit == [(first.id, "incomplete"), (second.id, "in_progress")]
         restarted = ManagedStartupInputs(env.conv_store, startup.hosts)
         restarted.dispatch = startup.dispatch
         await restarted._deliver(env.app, sid, first)
         assert attempts == [first.id]
-        if outcome != "accepted":
+        refused = outcome in ("refused", "gateway_error")
+        if refused:
             consumed.assert_not_called()
-            state = "failed" if outcome == "refused" else "unknown"
-            if outcome != "cancelled":
-                assert result and result["delivery_state"] == state
+            assert result and result["delivery_state"] == "failed"
+            assert "no process manager" in result["error"]
             assert not env.conv_store.list_items(sid, type="message").data
-            if state == "unknown":
-                snapshot = await restarted.pending_snapshot(sid)
-                assert [row["delivery_state"] for row in snapshot] == ["unknown", "queued"]
-                assert not await restarted.retry(sid)
-                await restarted._deliver(env.app, sid, second)
-                assert attempts == [first.id]
-                return
             assert env.conv_store.get_item(sid, first.id).status == "failed"
-            assert result and "no process manager" in result["error"]
             assert await restarted.retry(sid)
             await restarted._deliver(env.app, sid, first)
         await restarted._deliver(env.app, sid, second)
-        assert attempts == [first.id] * (2 if outcome == "refused" else 1) + [second.id]
+        assert attempts == [first.id] * (2 if refused else 1) + [second.id]
         assert [call.kwargs["cleared_pending_id"] for call in consumed.call_args_list] == [
             pending_inputs.make_pending_id(sid, row.id) for row in (first, second)
+        ]
+        # Without an answer the first message is in the chat and still waits for the agent.
+        assert [call.kwargs["awaiting_agent"] for call in consumed.call_args_list] == [
+            outcome == "timeout",
+            False,
         ]
         assert env.conv_store.list_pending_inputs(sid) == []
         messages = env.conv_store.list_items(sid, type="message", order="asc").data
@@ -324,6 +310,60 @@ async def test_sdk_startup_admission_preserves_queue_identity(
             (first.id, first.position),
             (second.id, second.position),
         ]
+
+
+@pytest.mark.parametrize("arrived", [False, True])
+async def test_sdk_startup_message_survives_a_server_restart_during_its_handover(
+    startup_env: _Env, monkeypatch: pytest.MonkeyPatch, arrived: bool
+) -> None:
+    """The server died before the runner answered, so it asks the runner what it has."""
+    from omnigent.server import message_delivery
+
+    env = startup_env
+    sid = await _create(env)
+    first = _bind(env, sid)
+    startup = env.app.state.startup_inputs
+    bodies: list[dict[str, Any]] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content or b"{}")
+        if request.url.path.endswith("/inputs/unread"):
+            assert body == {"input_stable_ids": [], "conversation_input_ids": [first.id]}
+            named = {"read_input_ids": [], "missing_input_ids": [first.id]}
+            if arrived:
+                named = {"read_input_ids": [first.id], "missing_input_ids": []}
+            return httpx.Response(200, json={"input_stable_ids": [], **named})
+        if request.url.path.endswith("/events"):
+            bodies.append(body)
+            if len(bodies) == 1:
+                raise asyncio.CancelledError
+        return httpx.Response(202, json={"status": "accepted", "reports_read": True})
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handle), base_url="http://runner"
+    ) as runner:
+        monkeypatch.setattr(
+            "omnigent.server.routes.sessions._get_runner_client", AsyncMock(return_value=runner)
+        )
+        with pytest.raises(asyncio.CancelledError):
+            await startup._deliver(env.app, sid, first)
+        snapshot = (await env.client.get(f"/v1/sessions/{sid}")).json()
+        [waiting] = snapshot["pending_inputs"]
+        assert (waiting["item_id"], waiting["handed_over"]) == (first.id, True)
+
+        await message_delivery.reconcile(env.conv_store, sid, AsyncMock(return_value=runner))
+
+        assert env.conv_store.list_pending_inputs(sid) == []
+        [message] = env.conv_store.list_items(sid, type="message").data
+        assert (message.id, message.position) == (first.id, first.position)
+        assert [body["persisted_item_id"] for body in bodies] == [first.id] * (1 if arrived else 2)
+        assert bodies[-1]["content"] == bodies[0]["content"]
+        # The message the runner had to be given again still waits; a read one does not.
+        snapshot = (await env.client.get(f"/v1/sessions/{sid}")).json()
+        assert [row["item_id"] for row in snapshot["pending_inputs"]] == (
+            [] if arrived else [first.id]
+        )
+        assert all(row["in_conversation"] for row in snapshot["pending_inputs"])
 
 
 async def test_refused_delivery_retains_input_until_explicit_retry(

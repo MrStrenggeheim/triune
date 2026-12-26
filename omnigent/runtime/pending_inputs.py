@@ -31,9 +31,10 @@ sender can adopt it and dedupe cleanly), and draining needs to run at
 the persist site so the ``session.input.consumed`` event can carry the
 cleared id. Both are caller-driven, so the access is explicit.
 
-Structured receipts settle only their named stable ID. A follow-up marked
-exact_receipt_only stays outside legacy drains even after Stop. Until a
-receipt arrives or recovery is confirmed, its delivery remains unknown.
+Structured receipts settle only their named stable ID. A message marked
+exact_receipt_only stays outside legacy drains even after Stop.
+:mod:`omnigent.server.message_delivery` decides what the evidence means and
+keeps the durable copy; this index only matches receipts to messages.
 
 Legacy draining matches the mirrored text to its entry first and falls back to
 FIFO order (oldest first). Native gives no id channel back through the
@@ -44,9 +45,10 @@ its entry at the head of the queue, and every later message would then
 drain the wrong entry — the receipt names the previous message, clients
 settle the wrong bubble, and the new message renders twice. So the
 persist site drains the oldest entry whose text equals the mirror
-(whitespace collapsed; for a message with attachments, the executor's
+(see :func:`_comparable_text`; for a message with attachments, the executor's
 generated marker lines — one per file block — are dropped from the mirror
-first) and reports the older entries it skipped, which the caller
+first, and an attachment-only message is recognised by those lines alone)
+and reports the older entries it skipped, which the caller
 persists as undelivered. Two queued messages with identical text drain in
 queue order: text alone cannot tell them apart, so if the older one was
 lost the receipt names it and the later one is surfaced as undelivered
@@ -58,14 +60,13 @@ receipt may really have belonged to one of them, so a later match that
 jumps over them drains them quietly instead of recording them as
 undelivered.
 
-A message the person cancelled with Stop before the agent recorded it would
-otherwise be recorded as undelivered at the next match. The interrupt route
-flags every entry queued at that moment (:func:`mark_interrupted`): a later
-match that jumps over one drains it quietly like an uncertain entry, and it
-no longer counts as pending or replays in the snapshot. A mirror carrying its
-own text still drains it normally, since the agent did record it after all,
-unless a live entry has the same text (a resend after Stop): that one takes
-the mirror. The positional drain (:func:`resolve_oldest`) never picks one.
+Stop says nothing about a message that is still waiting: Claude reads it right
+after stopping, Codex drops it. The interrupt route only flags every entry
+queued at that moment (:func:`mark_interrupted`), so it no longer announces a
+prompt that is about to start. It stays in the snapshot as waiting. A mirror
+carrying its own text still drains it normally, unless a live entry has the
+same text (a resend after Stop): that one takes the mirror. The positional
+drain (:func:`resolve_oldest`) never picks one.
 
 The one imperfect case is interleaving a web-composer message with a
 message typed directly in the TUI: the TUI message (which has no pending
@@ -79,8 +80,8 @@ Limitations (identical to :mod:`pending_elicitations`):
   slice. Session events are already process-affine (``session_stream``
   is in-process with no replay, and a session's runner relay + SSE
   subscribers live on one process), so this rides the same affinity.
-* Ordinary native entries do not survive a server restart. Durable startup
-  entries are restored from conversation items when a transcript arrives.
+* Entries do not survive a server restart. The durable copies are restored
+  before the next native message is matched.
 * At most :data:`_MAX_ENTRIES_PER_CONVERSATION` unheld entries per
   conversation; :func:`record` evicts the oldest unheld entries beyond that
   and never the entry it just recorded. Entries a persist in progress has
@@ -91,10 +92,8 @@ Limitations (identical to :mod:`pending_elicitations`):
   the queue never exceeds twice the cap. A drain reports at most a cap's
   worth of skipped entries, so the persist site's append stays bounded
   even right after a rolled-back drain left the queue over the cap.
-* An image-only message has no text to match, so it drains by position;
-  behind a stale head
-  entry its image can land on the wrong message. This is the positional
-  behavior that predates text matching, kept as a known limitation.
+* Attachment-only messages with the same number of files match in queue
+  order, like identical texts.
 
 A forwarded message the vendor TUI never accepts (runner crash, dropped
 keystrokes) is never persisted, so no mirror drains its entry. The next
@@ -114,6 +113,7 @@ import logging
 import re
 import threading
 import time
+import unicodedata
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
@@ -232,8 +232,8 @@ class DrainedInput:
         all clients (including collaborators who never saw the
         optimistic bubble).
     :param interrupted: Whether the person interrupted the turn while this
-        entry was queued. Preserved when the entry is restored so it remains
-        hidden and settles quietly as an uncertain entry.
+        entry was queued. Preserved when the entry is restored.
+    :param uncertain: Whether an unmatched mirror may already have carried it.
     """
 
     pending_id: str
@@ -243,8 +243,8 @@ class DrainedInput:
     background_titles_enabled: bool = True
     sent_mid_turn: bool = False
     interrupted: bool = False
+    uncertain: bool = False
     exact_receipt_only: bool = False
-    delivery_unconfirmed: bool = False
     # Reconstructed entries without original delivery metadata must remain unknown.
     input_enqueued_at_ms: int | None = None
     delivery_attempt_id: str | None = None
@@ -306,10 +306,8 @@ class _Entry:
         while this entry was queued. That mirror may have been this entry's
         own, so a later match that jumps over it must not call it undelivered.
     :param interrupted: ``True`` once the person interrupted the session's turn
-        while this entry was queued, so they cancelled it. It stops counting as
-        pending, is left out of the snapshot, and a later match that jumps over
-        it must not call it undelivered. A mirror of its own text still drains
-        it normally: the agent did record it.
+        while this entry was queued. It stops counting as a prompt about to
+        start but still waits for its own mirror.
     """
 
     pending_id: str
@@ -325,7 +323,6 @@ class _Entry:
     uncertain: bool = False
     interrupted: bool = False
     exact_receipt_only: bool = False
-    delivery_unconfirmed: bool = False
     input_enqueued_at_ms: int | None = field(default_factory=lambda: int(time.time() * 1000))
     delivery_attempt_id: str | None = field(default_factory=lambda: uuid.uuid4().hex)
     last_delivery_stage: str = "server_queued"
@@ -598,65 +595,6 @@ def mark_lifecycle(
     return None
 
 
-def mark_delivery_unconfirmed(
-    conversation_id: str, stable_id: str, *, lifecycle_response_id: str
-) -> DrainedInput | None:
-    """Keep an unresolved follow-up visible without attributing it to a later turn."""
-    if not lifecycle_response_id:
-        return None
-    with _lock:
-        _evict_stale_locked(conversation_id, _now())
-        pending_id = make_pending_id(conversation_id, stable_id)
-        entry = _pending.get(conversation_id, {}).get(pending_id)
-        if (
-            entry is None
-            or entry.stable_id != stable_id
-            or not entry.sent_mid_turn
-            or entry.lifecycle_response_id != lifecycle_response_id
-            or entry.delivery_unconfirmed
-        ):
-            return None
-        entry.exact_receipt_only = True
-        entry.delivery_unconfirmed = True
-        return _drained_input(entry)
-
-
-def hold_interrupted_followups(
-    conversation_id: str,
-    *,
-    lifecycle_response_id: str,
-    stable_ids: Iterable[str],
-    native_turn_id: str | None = None,
-) -> list[DrainedInput]:
-    """Reserve only inputs the runner confirmed unconsumed on this interrupted turn.
-
-    The caller serializes recovery with mirror persistence and releases each
-    reservation after saving it. A failed save restores an unknown delivery
-    so neither a refresh nor a later turn implies it will be delivered.
-    """
-    if not lifecycle_response_id:
-        return []
-    confirmed = set(stable_ids)
-    held = []
-    with _lock:
-        _evict_stale_locked(conversation_id, _now())
-        for entry in _pending.get(conversation_id, {}).values():
-            if (
-                entry.held
-                or not entry.sent_mid_turn
-                or not entry.stable_id
-                or entry.stable_id not in confirmed
-                or entry.lifecycle_response_id != lifecycle_response_id
-                or (native_turn_id is not None and entry.native_turn_id != native_turn_id)
-            ):
-                continue
-            entry.exact_receipt_only = True
-            entry.delivery_unconfirmed = True
-            entry.held = True
-            held.append(_drained_input(entry))
-    return held
-
-
 def classify_missing_native_record(entry: DrainedInput) -> DrainedInput:
     """Classify a skipped input from its strongest identity-linked evidence."""
     if entry.cause_class is not None:
@@ -832,12 +770,10 @@ def mark_interrupted(conversation_id: str, ids: Iterable[str]) -> None:
     """
     Flag entries the person cancelled by interrupting the session's turn.
 
-    The agent may never record a message cancelled before it reached the
-    transcript, so a later match that jumps over one drains it quietly instead
-    of recording it as undelivered. Legacy entries reserved by a mirror
-    are skipped. For an exact follow-up Stop establishes only uncertainty,
-    including when a concurrent mirror might still roll back.
-    Marking is per process, like the entries themselves.
+    Stop does not establish whether the agent read or dropped them, so they keep
+    waiting. They only stop announcing a prompt that is about to start.
+    Entries reserved by a mirror are skipped. Marking is per process, like the
+    entries themselves.
 
     :param conversation_id: Conversation/session id, e.g. ``"conv_abc123"``.
     :param ids: Ids read with :func:`pending_ids` before the interrupt was
@@ -847,11 +783,7 @@ def mark_interrupted(conversation_id: str, ids: Iterable[str]) -> None:
         entries = _pending.get(conversation_id, {})
         for pending_id in ids:
             entry = entries.get(pending_id)
-            if entry is None:
-                continue
-            if entry.sent_mid_turn and entry.exact_receipt_only:
-                entry.delivery_unconfirmed = True
-            elif not entry.held:
+            if entry is not None and not entry.held:
                 entry.interrupted = True
 
 
@@ -881,8 +813,8 @@ def restore(conversation_id: str, drained: DrainedInput) -> None:
         background_titles_enabled=drained.background_titles_enabled,
         sent_mid_turn=drained.sent_mid_turn,
         interrupted=drained.interrupted,
+        uncertain=drained.uncertain,
         exact_receipt_only=drained.exact_receipt_only,
-        delivery_unconfirmed=drained.delivery_unconfirmed,
         input_enqueued_at_ms=drained.input_enqueued_at_ms,
         delivery_attempt_id=drained.delivery_attempt_id,
         last_delivery_stage=drained.last_delivery_stage,
@@ -960,7 +892,7 @@ def resolve_matching_text(
         nothing carries this text (e.g. it was typed directly in the TUI).
         The matched entry is reported as such even when it was interrupted.
     """
-    exact_needle = _collapse_whitespace(text)
+    exact_needle = _comparable_text(text)
     if not exact_needle:
         return MatchedDrain(matched=None, skipped=[])
     with _lock:
@@ -978,10 +910,10 @@ def resolve_matching_text(
         texts = [
             _shell_command_text(entry.content)
             if shell_command
-            else _collapse_whitespace(_content_text(entry.content))
+            else _comparable_text(_content_text(entry.content))
             for _pid, entry in ordered
         ]
-        # Two passes. An exact (whitespace-collapsed) match first, so two
+        # Two passes. An exact match first, so two
         # messages that differ only in a marker-like phrase the person typed
         # at the front stay distinct. Then, for entries carrying attachments:
         # the executor pastes one generated marker line per file block ahead
@@ -995,13 +927,15 @@ def resolve_matching_text(
             marker_matches: list[int] = []
             for index, (_pid, entry) in enumerate(ordered):
                 attachments = 0 if shell_command else _attachment_count(entry.content)
-                if attachments == 0 or not texts[index]:
+                if attachments == 0:
                     continue
                 if (
-                    _collapse_whitespace(_strip_generated_markers(text, attachments))
-                    == texts[index]
+                    _comparable_text(_strip_generated_markers(text, attachments)) != texts[index]
+                    # Without text the marker lines are the whole message: none may be missing.
+                    or not (texts[index] or _strip_generated_markers(text, attachments - 1))
                 ):
-                    marker_matches.append(index)
+                    continue
+                marker_matches.append(index)
             match_index = _prefer_live(marker_matches, interrupted)
         if match_index is None:
             return MatchedDrain(matched=None, skipped=[])
@@ -1052,9 +986,7 @@ def has_pending(conversation_id: str, *, except_id: str | None = None) -> bool:
     with _lock:
         _evict_stale_locked(conversation_id, _now())
         return any(
-            not entry.interrupted
-            and not entry.delivery_unconfirmed
-            and entry.pending_id != except_id
+            not entry.interrupted and entry.pending_id != except_id
             for entry in _pending.get(conversation_id, {}).values()
         )
 
@@ -1070,13 +1002,8 @@ def snapshot_for(conversation_id: str) -> list[dict[str, Any]]:
     the transcript round-trip persists the message.
 
     Returns deep copies of the stored content so a caller mutating the
-    replayed entry cannot poison the index. Unconfirmed follow-ups retain
-    their identity and content without the mid-turn delivery promise.
-    Legacy entries the person cancelled by
-    interrupting (see :func:`mark_interrupted`) are left out, so a reload does
-    not redraw a bubble the web client already cleared. The native request-phase
-    policy hook (``routes_hooks``) also reads this as "a web prompt is in
-    flight", so a cancelled entry does not exempt a later prompt from its gate.
+    replayed entry cannot poison the index. A message stays listed after Stop,
+    because the agent can still read it.
 
     :param conversation_id: Conversation/session id to query, e.g.
         ``"conv_abc123"``.
@@ -1101,17 +1028,10 @@ def snapshot_for(conversation_id: str) -> list[dict[str, Any]]:
                 "pending_id": entry.pending_id,
                 **({"item_id": entry.stable_id} if entry.stable_id is not None else {}),
                 "content": copy.deepcopy(entry.content),
-                **(
-                    {"delivery_state": "unknown"}
-                    if entry.delivery_unconfirmed
-                    else {"sent_mid_turn": True}
-                    if entry.sent_mid_turn
-                    else {}
-                ),
+                **({"sent_mid_turn": True} if entry.sent_mid_turn else {}),
                 **({"created_by": entry.created_by} if entry.created_by is not None else {}),
             }
             for entry in entries.values()
-            if not entry.interrupted or entry.delivery_unconfirmed
         ]
 
 
@@ -1125,8 +1045,8 @@ def _drained_input(entry: _Entry) -> DrainedInput:
         background_titles_enabled=entry.background_titles_enabled,
         sent_mid_turn=entry.sent_mid_turn,
         interrupted=entry.interrupted,
+        uncertain=entry.uncertain,
         exact_receipt_only=entry.exact_receipt_only,
-        delivery_unconfirmed=entry.delivery_unconfirmed,
         input_enqueued_at_ms=entry.input_enqueued_at_ms,
         delivery_attempt_id=entry.delivery_attempt_id,
         last_delivery_stage=entry.last_delivery_stage,
@@ -1160,8 +1080,8 @@ def _first_match(texts: list[str], needle: str, interrupted: list[bool]) -> int 
     different accepted prompt, handing that entry's file attachments to the
     wrong persisted message.
 
-    :param texts: Whitespace-collapsed queued entry texts in queue order.
-    :param needle: The whitespace-collapsed mirrored text.
+    :param texts: Comparable queued entry texts in queue order.
+    :param needle: The comparable mirrored text.
     :param interrupted: Per entry, whether the person cancelled it by interrupting.
     :returns: The matching index (see :func:`_prefer_live`), or ``None``.
     """
@@ -1194,9 +1114,13 @@ def _prefer_live(candidates: list[int], interrupted: list[bool]) -> int | None:
     return first
 
 
-def _collapse_whitespace(text: str) -> str:
-    """Collapse whitespace runs so paste and mirror spacing differences cancel out."""
-    return " ".join(text.split())
+# A paste into a terminal keeps only these control characters.
+_DROPPED_CONTROLS = {code: None for code in range(0x20) if chr(code) not in "\t\n\r"}
+
+
+def _comparable_text(text: str) -> str:
+    """Cancel out what a terminal changes: spacing, control characters and Unicode form."""
+    return " ".join(unicodedata.normalize("NFC", text.translate(_DROPPED_CONTROLS)).split())
 
 
 def _attachment_count(content: list[dict[str, Any]]) -> int:
@@ -1230,7 +1154,7 @@ def _strip_generated_markers(text: str, count: int) -> str:
 
 def _shell_command_text(content: list[dict[str, Any]]) -> str:
     """Normalize a web shell input by removing one shell-mode prefix."""
-    text = _collapse_whitespace(_content_text(content))
+    text = _comparable_text(_content_text(content))
     return text[1:].lstrip() if text.startswith("!") else ""
 
 

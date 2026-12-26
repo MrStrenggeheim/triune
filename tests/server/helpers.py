@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import io
 import json
 import re
 import tarfile
+import tempfile
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -31,6 +33,16 @@ from omnigent.server.smart_routing import RoutingResult, RoutingSettings
 # sleep-and-hope. Never validated at the SSE wire (the collector
 # subscribes to the in-process pub/sub directly).
 _COLLECTOR_READY = {"type": "_collector_ready"}
+
+
+@functools.cache
+def _empty_database_dir() -> tempfile.TemporaryDirectory[str]:
+    return tempfile.TemporaryDirectory(prefix="triune-empty-db-")
+
+
+def empty_database() -> str:
+    """Return a migrated database without chats, for stores that keep theirs in memory."""
+    return f"sqlite:///{_empty_database_dir().name}/empty.db"
 
 
 @dataclass

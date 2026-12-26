@@ -674,12 +674,13 @@ export interface PendingUserMessage {
   /**
    * Sent to a native-terminal session while its turn was running. The vendor
    * agent reads such a message only after its current step (e.g. a running
-   * tool call), so the bubble says so until `session.input.consumed` promotes
-   * it. Unset on snapshot-replayed entries.
+   * tool call), so it stays below the running turn until
+   * `session.input.consumed` promotes it. No turn or status change says
+   * whether it was read.
    */
   sentMidTurn?: boolean;
-  deliveryUnconfirmed?: boolean;
-  steerResponseId?: string;
+  /** Already a conversation item, so it only marks that item as not read yet. */
+  inConversation?: boolean;
 }
 
 /** A follow-up waiting for after-turn admission; IndexedDB retains unsynced payloads. */
@@ -1851,11 +1852,23 @@ function selectedQueueTurn(conversationId: string, responseId: string, settled =
   }
 }
 
+/** Drop a message that is in the chat now from this tab's shelf. Another tab may have sent it. */
+function takeOffShelf(conversationId: string, stableIds: unknown[]): void {
+  useChatStore.setState((state) => {
+    const queuedMessages = state.queuedMessages.filter(
+      (row) =>
+        row.conversationId !== conversationId || !row.stableId || !stableIds.includes(row.stableId),
+    );
+    return queuedMessages.length === state.queuedMessages.length ? {} : { queuedMessages };
+  });
+}
+
+/** Tie a message sent from the shelf to the turn that was running when the agent read it. */
 function acknowledgeSelectedQueueSend(
-  conversationId: string | null,
-  event: SessionInputConsumedEvent,
+  conversationId: string,
+  readIds: unknown[],
+  clearedPendingId?: string | null,
 ): void {
-  if (conversationId === null || event.itemType !== "message") return;
   const sends = selectedQueueSends.get(conversationId);
   const state = setterForState(conversationId);
   const active = state?.activeResponse;
@@ -1864,12 +1877,10 @@ function acknowledgeSelectedQueueSend(
   for (const [stableId, send] of sends) {
     const pending = state.pendingUserMessages.find((message) => message.stableId === stableId);
     const matches =
-      event.itemId === stableId ||
-      event.data.settled_input_id === stableId ||
-      (!!event.clearedPendingId &&
+      readIds.includes(stableId) ||
+      (!!clearedPendingId &&
         pending !== undefined &&
-        (pending.pendingId === event.clearedPendingId ||
-          pending.tempId === event.clearedPendingId));
+        (pending.pendingId === clearedPendingId || pending.tempId === clearedPendingId));
     if (!matches || (send.responseId !== null && send.responseId !== active.responseId)) continue;
     // Native wrapper responses do not establish the vendor turn's identity.
     if (
@@ -2180,6 +2191,37 @@ async function queueRequest(
   };
 }
 
+/** Keep each queued message either on the shelf or, once it was sent, in the chat. */
+function showSentFromShelf(
+  conversationId: string,
+  messages: QueuedMessage[],
+  shelf: QueuedMessage[],
+): void {
+  if (messages.length === 0) return;
+  setterFor(conversationId)((state) => {
+    const kept = state.pendingUserMessages.filter(
+      (pending) => !shelf.some((row) => matchesSubmission(pending, row)),
+    );
+    const added = messages.filter(
+      (row) => row.dispatching && !kept.some((pending) => matchesSubmission(pending, row)),
+    );
+    if (added.length === 0 && kept.length === state.pendingUserMessages.length) return {};
+    const author = getCurrentUserId();
+    return reconcileExactPendingInputs(state.blocks, state, [
+      ...kept,
+      ...added.map((row) => ({
+        tempId: row.pendingId ?? row.queueId,
+        stableId: row.stableId,
+        content: row.serverContent ?? [],
+        posted: true,
+        sentMidTurn: true,
+        createdAtS: Math.floor(Date.now() / 1000),
+        ...(author !== null ? { author } : {}),
+      })),
+    ]);
+  });
+}
+
 function applyServerQueue(conversationId: string, { messages, recovered }: QueueSnapshot): void {
   // A local FIFO and the server's private recovery shelf can coexist.
   const held = useChatStore.getState().recoveredMessages;
@@ -2199,13 +2241,15 @@ function applyServerQueue(conversationId: string, { messages, recovered }: Queue
       ),
     }));
   if (!serverOwnsMessageQueue()) return;
+  const shelf = messages.filter((row) => !row.dispatching);
+  showSentFromShelf(conversationId, messages, shelf);
   const current = useChatStore.getState().queuedMessages;
   const own = current.filter((m) => m.conversationId === conversationId);
   const prior = new Map(own.map((m) => [m.stableId, m]));
   const ids = new Set(messages.map((m) => m.stableId));
   const pending = own.filter((m) => m.serverState !== "accepted" && !ids.has(m.stableId));
   const next: QueuedMessage[] = [
-    ...messages.map((m) => ({
+    ...shelf.map((m) => ({
       ...m,
       ...(prior.get(m.stableId)?.files ? { files: prior.get(m.stableId)!.files } : {}),
     })),
@@ -3517,9 +3561,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
                 ...(initialDraft ? { initialDraft } : {}),
                 createdAtS: Math.floor(Date.now() / 1000),
                 ...(selfAuthor !== null ? { author: selfAuthor } : {}),
-                ...(sentMidTurn
-                  ? { sentMidTurn, steerResponseId: targetState?.activeResponse?.responseId }
-                  : {}),
+                ...(sentMidTurn ? { sentMidTurn } : {}),
               },
             ],
         // A new turn does NOT supersede the background-shell tally: shells
@@ -3656,7 +3698,15 @@ const createChatState = (get: () => ChatState): ChatState => ({
           },
         },
         { holdWhenHostOffline: opts?.nativeChildAction !== "steer", expectedHostId },
-      );
+      ).catch(async (error): Promise<PostEventResponse> => {
+        const answered =
+          error instanceof ApiError &&
+          error.code !== null &&
+          error.code !== "command_outcome_unknown";
+        // Only the answer was lost when the server already keeps the message for the agent.
+        if (!answered && (await waitsForAgent(sessionId, stableId))) return { queued: true };
+        throw error;
+      });
       if (!postResult.denied && postResult.queued !== true) {
         throw new Error("The server did not acknowledge this message.");
       }
@@ -5318,33 +5368,6 @@ function entrySetter(entry: ConversationEntry): Setter {
   const set: Setter = (partial) => {
     const state = entryGetter(entry)();
     let patch = typeof partial === "function" ? partial(state) : partial;
-    // A terminal edge (including Stop) ends the timing promise, never proves delivery.
-    const response = patch.activeResponse;
-    if (
-      patch.status === "idle" ||
-      (patch.sessionStatus && patch.sessionStatus !== "running") ||
-      response
-    ) {
-      const pending = patch.pendingUserMessages ?? state.pendingUserMessages;
-      const ended = pending.filter(
-        (message) =>
-          message.sentMidTurn &&
-          (patch.status === "idle" ||
-            (patch.sessionStatus && patch.sessionStatus !== "running") ||
-            (response &&
-              (response.state !== "streaming" ||
-                (message.steerResponseId && message.steerResponseId !== response.responseId)))),
-      );
-      if (ended.length)
-        patch = {
-          ...patch,
-          pendingUserMessages: pending.map((message) =>
-            ended.includes(message)
-              ? { ...message, sentMidTurn: undefined, deliveryUnconfirmed: true }
-              : message,
-          ),
-        };
-    }
     if (
       (patch.blocks || patch.pendingUserMessages) &&
       (sessionUpdatesSocket.supportsTranscripts() ||
@@ -5885,7 +5908,7 @@ function sessionStartupPending(session: Session): boolean {
     (session.labels?.["omnigent.startup"] === "ready" &&
       (session.pendingInputs ?? []).some(
         (input) =>
-          !input.deliveryUnconfirmed &&
+          !input.handedOver &&
           !input.sentMidTurn &&
           input.communication?.kind !== "system" &&
           input.communication?.delivery_state !== "failed",
@@ -6406,7 +6429,9 @@ async function bindStream(
     // before this chat was opened wouldn't render otherwise.
     const pendingElicitationBlocks = pendingElicitationBlocksFromSnapshot(session);
     const oldestItemId = items[0]?.id ?? null;
-    const unsentDraft = hydratePending ? unsentSendToRestore(id, items) : null;
+    const unsentDraft = hydratePending
+      ? unsentSendToRestore(id, items, session.pendingInputs)
+      : null;
     snapshotSet((state) => {
       const currentBlocks = refreshItemPositions(
         withoutNativePreviews(state.blocks, snapshotNativeMessageIds),
@@ -6450,11 +6475,15 @@ async function bindStream(
       // branches that used to live here served the transcript LRU's revisit
       // path, which no longer exists — a revisit finds a live entry and never
       // re-binds.)
-      const allBlocks = [
-        ...unique,
-        ...withoutRebuiltUserInputCards(currentBlocks, unique),
-        ...uniquePendingElicitations,
-      ];
+      const allBlocks = withWaitingInputs(
+        [
+          ...unique,
+          ...withoutRebuiltUserInputCards(currentBlocks, unique),
+          ...uniquePendingElicitations,
+        ],
+        session,
+        new Set(stateBeforeFetch.blocks.map((block) => block.ctx.itemId)),
+      );
       const lastTaskError = session.lastTaskError;
       // The marked history item can account for its own saved error, but cannot
       // hide an independent status error that has no transcript item.
@@ -6488,8 +6517,8 @@ async function bindStream(
       // keeping both would double-render and strand one of them.
       const toPending = (p: PendingInput): PendingUserMessage => ({
         tempId: p.pendingId,
-        ...(p.deliveryUnconfirmed ? { deliveryUnconfirmed: true } : {}),
         ...(p.sentMidTurn ? { sentMidTurn: true } : {}),
+        ...(p.inConversation ? { inConversation: true } : {}),
         ...(p.itemId ? { itemId: p.itemId } : {}),
         ...(p.position !== undefined ? { position: p.position } : {}),
         content: p.content,
@@ -6514,10 +6543,8 @@ async function bindStream(
                 [p.itemId, p.stableId].includes(candidate.itemId)) ||
               (!candidate.itemId &&
                 !candidate.sentMidTurn &&
-                !candidate.deliveryUnconfirmed &&
                 !p.itemId &&
                 !p.sentMidTurn &&
-                !p.deliveryUnconfirmed &&
                 (!p.stableId || p.serverOwnedInitial) &&
                 !candidate.communication &&
                 !p.communication &&
@@ -7434,7 +7461,7 @@ async function rehydrateWindowOnReconnect(
   snapshotNativeMessageIds.forEach((messageId) => ignoredNativeMessageIds.add(messageId));
   const freshBlocks = snapshotTranscriptBlocks(id, fresh.items, session);
   const snapshotPending = pendingElicitationBlocksFromSnapshot(session);
-  const freshItemIds = new Set(fresh.items.map((it) => it.id));
+  const freshItemIds = new Set([...fresh.items.map((it) => it.id), ...waitingInputIds(session)]);
   const gapUserTexts = committedUserTextsOf(
     freshBlocks.filter((b) => b.ctx.itemId && !preGapIds.has(b.ctx.itemId)),
   );
@@ -7475,7 +7502,12 @@ async function rehydrateWindowOnReconnect(
       // can be a send whose POST died in the gap.
       ...reconcileSendDraftWithSnapshot(s, freshItemIds, session),
       ...reconcileExactPendingInputs(
-        snapshotCompactionSpinners(blocks, s.activeResponse, statusPatch.activeResponse) ?? blocks,
+        withWaitingInputs(
+          snapshotCompactionSpinners(blocks, s.activeResponse, statusPatch.activeResponse) ??
+            blocks,
+          session,
+          preGapIds,
+        ),
         s,
         reconcilePendingMessages(
           s.pendingUserMessages,
@@ -7567,9 +7599,7 @@ function reconcilePendingMessages(
         : unmatched.findIndex(
             (message) =>
               !message.itemId &&
-              !message.deliveryUnconfirmed &&
               !message.sentMidTurn &&
-              !input.deliveryUnconfirmed &&
               !input.sentMidTurn &&
               (!message.stableId || message.serverOwnedInitial) &&
               !input.itemId &&
@@ -7577,19 +7607,17 @@ function reconcilePendingMessages(
               !input.communication &&
               pendingContentsMatch(message, input.content),
           );
-    const delivery =
-      input.deliveryUnconfirmed || (input.sentMidTurn && session.status !== "running")
-        ? { deliveryUnconfirmed: true, sentMidTurn: undefined }
-        : input.sentMidTurn
-          ? { sentMidTurn: true, steerResponseId: session.activeResponseId ?? undefined }
-          : {};
+    const delivery = {
+      ...(input.sentMidTurn ? { sentMidTurn: true } : {}),
+      ...(input.inConversation ? { inConversation: true } : {}),
+    };
     if (matching !== -1) {
       const [message] = unmatched.splice(matching, 1);
       const at = candidates.indexOf(message!);
       candidates[at] = {
         ...message!,
         pendingId: input.pendingId,
-        ...(message!.deliveryUnconfirmed ? {} : delivery),
+        ...delivery,
         ...(input.itemId ? { itemId: input.itemId } : {}),
         ...(input.position !== undefined ? { position: input.position } : {}),
         content: input.content,
@@ -7646,7 +7674,6 @@ function reconcilePendingMessages(
       }
       if (
         message.sentMidTurn ||
-        message.deliveryUnconfirmed ||
         message.itemId ||
         message.stableId ||
         receipt.inputStableId ||
@@ -7985,7 +8012,7 @@ async function backfillOnReconnect(
 
   const snapshotBlocks = snapshotTranscriptBlocks(id, items, session);
   const snapshotPending = pendingElicitationBlocksFromSnapshot(session);
-  const snapshotItemIds = new Set(items.map((it) => it.id));
+  const snapshotItemIds = new Set([...items.map((it) => it.id), ...waitingInputIds(session)]);
   set((s) => {
     const refreshed = updateLoadedResourceItems(
       s.blocks,
@@ -8057,7 +8084,7 @@ async function backfillOnReconnect(
     return {
       ...patch,
       ...reconcileExactPendingInputs(
-        nextBlocks,
+        itemsOnly ? nextBlocks : withWaitingInputs(nextBlocks, session, preGapIds),
         s,
         itemsOnly
           ? s.pendingUserMessages
@@ -10611,6 +10638,20 @@ async function sendVerdictFromServer(
   }
 }
 
+/** The messages the server keeps until the agent has read them. */
+function waitingInputIds(session: Session): string[] {
+  return (session.pendingInputs ?? []).flatMap((input) => (input.itemId ? [input.itemId] : []));
+}
+
+/** Whether the server has a message whose POST got no answer. */
+async function waitsForAgent(sessionId: string, stableId: string): Promise<boolean> {
+  try {
+    return waitingInputIds(await getSessionSlim(sessionId)).includes(stableId);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The send a previous page of this tab left unanswered, as a failed-send draft.
  *
@@ -10619,16 +10660,17 @@ async function sendVerdictFromServer(
  * reloaded or closed mid-send, e.g. while the server held the POST for a
  * sandbox wake, which persists nothing until the wake ends. Only the sender
  * gets the text back, and only if the snapshot holds no item under its stable
- * id. Matching text is no proof: `pending_inputs` entries and native mirrors
- * carry no stable id, and another message can say the same thing.
+ * id. Matching text is no proof: another message can say the same thing.
  *
  * @param conversationId - The session being bound.
  * @param items - The snapshot's committed items.
+ * @param waiting - The snapshot's messages the agent has yet to read.
  * @returns The draft to restore, or `null`.
  */
 function unsentSendToRestore(
   conversationId: string,
   items: readonly ConversationItem[],
+  waiting: readonly PendingInput[] = [],
 ): ConversationState["failedSendDraft"] {
   const unsent = peekUnsentSend(conversationId);
   // A send still open in this tab settles on its own.
@@ -10636,13 +10678,14 @@ function unsentSendToRestore(
   const viewerId = getCurrentUserId();
   // The viewer can't be checked before identity resolves; try again once it does.
   if (viewerId === null) {
-    restoreUnsentSendOnceIdentified(conversationId, items);
+    restoreUnsentSendOnceIdentified(conversationId, items, waiting);
     return null;
   }
   forgetUnsentSend(conversationId, unsent.stableId);
   // Another account has signed in to this tab since.
   if (unsent.authorId !== viewerId) return null;
   if (
+    waiting.some((input) => input.itemId === unsent.stableId) ||
     items.some(
       (item) =>
         item.id === unsent.stableId ||
@@ -10668,17 +10711,19 @@ function unsentSendToRestore(
  *
  * @param conversationId - The session whose bind put the restore off.
  * @param items - That bind's snapshot items.
+ * @param waiting - That bind's messages the agent has yet to read.
  */
 function restoreUnsentSendOnceIdentified(
   conversationId: string,
   items: readonly ConversationItem[],
+  waiting: readonly PendingInput[],
 ): void {
   const unsubscribe = subscribeIdentity(() => {
     if (getCurrentUserId() === null) return;
     unsubscribe();
     // An evicted session keeps the record for its next bind.
     if (isConversationDisposed(conversationId)) return;
-    const draft = unsentSendToRestore(conversationId, items);
+    const draft = unsentSendToRestore(conversationId, items, waiting);
     if (draft === null) return;
     setterFor(conversationId)((state) =>
       state.failedSendDraft === null ? { failedSendDraft: draft } : {},
@@ -10789,6 +10834,43 @@ function committedContentFor(
   return preserveInputAttachments(serverContent, pendingContent);
 }
 
+/** Record whether the agent has read a conversation message. Once read, it stays read. */
+function withInputRead(blocks: AnyBlock[], itemId: string, read: boolean): AnyBlock[] {
+  const at = blocks.findLastIndex(
+    (block) => block.type === "user_message" && block.ctx.itemId === itemId,
+  );
+  const block = blocks[at];
+  if (block?.type !== "user_message" || block.awaitingAgent === false) return blocks;
+  if (read ? !block.awaitingAgent : block.awaitingAgent) return blocks;
+  return blocks.with(at, { ...block, awaitingAgent: !read });
+}
+
+/**
+ * Show which conversation messages the agent still has to read, as of a snapshot.
+ *
+ * @param requestedWith - Items shown when the snapshot was requested. It says nothing about later ones.
+ */
+function withWaitingInputs(
+  blocks: AnyBlock[],
+  session: Session,
+  requestedWith: ReadonlySet<string | null>,
+): AnyBlock[] {
+  const waiting = new Set(
+    (session.pendingInputs ?? []).flatMap((input) =>
+      input.inConversation && input.itemId ? [input.itemId] : [],
+    ),
+  );
+  let next = blocks;
+  for (const block of blocks) {
+    const { itemId } = block.ctx;
+    if (block.type !== "user_message" || !itemId) continue;
+    if (waiting.has(itemId)) next = withInputRead(next, itemId, false);
+    else if (block.awaitingAgent && requestedWith.has(itemId))
+      next = withInputRead(next, itemId, true);
+  }
+  return next;
+}
+
 /** Reconcile committed user items using only exact submission identities. */
 function reconcileExactPendingInputs(
   blocks: AnyBlock[],
@@ -10824,6 +10906,7 @@ function reconcileExactPendingInputs(
     const communication = block.communication ?? pending.communication;
     return {
       ...block,
+      ...(pending.inConversation && block.awaitingAgent !== false ? { awaitingAgent: true } : {}),
       stableKey: block.stableKey ?? pending.tempId,
       content: preserveInputAttachments(block.content, pending.content),
       ...(communication ? { communication } : {}),
@@ -11968,8 +12051,15 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
           // server-side pending_inputs TTL), and native denials roll back
           // via the POST `denied` response — so the idle-clear is never
           // needed for them and only races the round-trip.
+          //
+          // A message that is still being sent, or that the agent has yet to
+          // read, was neither consumed nor denied.
           if (!s.isNativeTerminalSession && s.pendingUserMessages.length > 0) {
-            patch.pendingUserMessages = [];
+            patch.pendingUserMessages = s.pendingUserMessages.filter(
+              (message) =>
+                message.inConversation ||
+                (message.stableId !== undefined && inFlightSends.has(message.stableId)),
+            );
           }
         }
         // Surface terminal-native failures carried only by session status.
@@ -12097,25 +12187,29 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
       if (sourceConversationId !== event.conversationId) return;
       applyToConversation({ hasStartupInputReceipts: true });
       refreshStartupInputReceipts(event.conversationId);
+      if (serverOwnsMessageQueue()) void refreshServerQueue(event.conversationId);
       return;
     case "session_input_resolved":
       if (!sourceConversationId) return;
-      applyToConversation((state) => ({
-        pendingUserMessages: state.pendingUserMessages.flatMap((pending) => {
-          if (!matchesSubmission(pending, event)) return [pending];
-          return event.deliveryState === "unknown"
-            ? [{ ...pending, sentMidTurn: undefined, deliveryUnconfirmed: true }]
-            : [];
-        }),
-        ...(event.deliveryState === "consumed"
-          ? {
-              recoveredMessages: state.recoveredMessages.filter(
-                (row) =>
-                  row.conversationId !== sourceConversationId || row.stableId !== event.stableId,
-              ),
-            }
-          : {}),
-      }));
+      if (event.deliveryState === "consumed") {
+        takeOffShelf(sourceConversationId, [event.stableId]);
+        markInputLifecycle("consumed", {
+          conversationId: sourceConversationId,
+          pendingId: event.pendingId,
+          stableId: event.stableId,
+        });
+        acknowledgeSelectedQueueSend(sourceConversationId, [event.stableId]);
+        applyToConversation((state) => ({
+          blocks: withInputRead(state.blocks, event.stableId, true),
+          pendingUserMessages: state.pendingUserMessages.filter(
+            (pending) => !matchesSubmission(pending, event),
+          ),
+          recoveredMessages: state.recoveredMessages.filter(
+            (row) => row.conversationId !== sourceConversationId || row.stableId !== event.stableId,
+          ),
+        }));
+      }
+      // An unread message leaves the chat in the same step that puts it on the shelf.
       void refreshServerQueue(sourceConversationId);
       return;
     case "session_input_consumed": {
@@ -12123,6 +12217,7 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
         refreshStartupInputReceipts(sourceConversationId);
       }
       const receiptId = event.data.settled_input_id ?? event.data.input_stable_id;
+      if (sourceConversationId) takeOffShelf(sourceConversationId, [receiptId, event.itemId]);
       const recovered = useChatStore
         .getState()
         .recoveredMessages.find(
@@ -12198,12 +12293,19 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
         return;
       }
       // A framework wake carries its own occurrence receipt, independent of any composer POST.
-      markInputLifecycle("consumed", {
-        conversationId: sourceConversationId,
-        pendingId: event.clearedPendingId ?? undefined,
-        itemId: event.itemId,
-      });
-      acknowledgeSelectedQueueSend(sourceConversationId, event);
+      if (!event.awaitingAgent) {
+        markInputLifecycle("consumed", {
+          conversationId: sourceConversationId,
+          pendingId: event.clearedPendingId ?? undefined,
+          itemId: event.itemId,
+        });
+        if (sourceConversationId && event.itemType === "message")
+          acknowledgeSelectedQueueSend(
+            sourceConversationId,
+            [event.itemId, event.data.settled_input_id],
+            event.clearedPendingId,
+          );
+      }
       applyToConversation({ startupPending: false });
       // This committed item may be a send whose POST failed client-side —
       // its arrival proves that send was delivered, so retract the draft
@@ -12279,7 +12381,6 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
         const pendingHead = s.pendingUserMessages[pendingHeadIndex];
         const canPromoteHead =
           !recovered &&
-          !pendingHead?.deliveryUnconfirmed &&
           !pendingHead?.sentMidTurn &&
           !event.data.input_stable_id &&
           isHumanAuthoredInput(event) &&
@@ -12417,6 +12518,9 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
           ],
         };
       });
+      applyToConversation((s) => ({
+        blocks: withInputRead(s.blocks, event.itemId, !event.awaitingAgent),
+      }));
       return;
     }
     case "slash_command":
@@ -12427,11 +12531,16 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
       // persistence for these (no `session.input.consumed` fires),
       // so the optimistic bubble in `pendingUserMessages` would
       // otherwise linger next to the rendered SlashCommandBlock
-      // until refresh. Pop the FIFO head here to ack the local
+      // until refresh. Pop the oldest command here to ack the local
       // send; observing clients and drafts still held locally cannot
-      // acknowledge a send, so they just render the block.
+      // acknowledge a send, so they just render the block. It says
+      // nothing about ordinary messages the agent has yet to read.
       applyToConversation((s) => {
-        const at = s.pendingUserMessages.findIndex((pending) => !pending.communication);
+        const at = s.pendingUserMessages.findIndex(
+          (pending) =>
+            !pending.communication &&
+            messageContentText(pending.content).trimStart().startsWith("/"),
+        );
         if (at < 0 || s.pendingUserMessages[at]?.initialDraft) return {};
         return { pendingUserMessages: s.pendingUserMessages.filter((_, index) => index !== at) };
       });

@@ -30,8 +30,9 @@ from omnigent.stores.artifact_store.local import LocalArtifactStore
 from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
 from tests._image_fixtures import _TINY_PNG_BASE64
+from tests.server.helpers import empty_database
 
-_SESSION_ID = "conv_test"
+_SESSION_ID = "c0e5a1d2b3f44a5e8c6d7b8a9f0e1d2c"
 
 # ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -83,6 +84,9 @@ def _make_persisted(
 class _RecordingStore:
     """Conversation-store stand-in recording get_conversation/append calls,
     with optional dedupe and an optional Nth-call append failure."""
+
+    storage_location = property(lambda self: empty_database())
+    conversation_storage_location = None
 
     def __init__(
         self,

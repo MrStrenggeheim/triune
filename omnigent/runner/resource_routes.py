@@ -891,7 +891,13 @@ def register_resource_routes(
             )
         return JSONResponse(
             status_code=200,
-            content=session_resource_view_to_dict(resource),
+            content={
+                **session_resource_view_to_dict(resource),
+                # Messages its agent has not read yet go with it.
+                "moved_input_ids": app.state.input_custody.follow_process(
+                    session_id, target_session_id
+                ),
+            },
         )
 
     @app.delete("/v1/sessions/{session_id}/resources/terminals/{terminal_id}")

@@ -12,9 +12,10 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from omnigent.runtime import pending_inputs, session_stream
 from omnigent.server.auth import LEVEL_EDIT, LEVEL_READ
+from omnigent.server.message_delivery import left_shelf, unread_messages
 from omnigent.server.message_queue import DurableMessageQueue, execution_scope
-from omnigent.server.native_followups import recovered_messages
 from omnigent.server.queue_attachments import require_queue_file_visible
 from omnigent.server.routes._auth_helpers import (
     attribution_user,
@@ -69,14 +70,16 @@ def create_message_queue_router(
     async def response(session_id: str, user: str | None) -> dict[str, Any]:
         state = await asyncio.to_thread(queue.store.read, session_id)
         return {
-            "recovered": recovered_messages(state, session_id, attribution_user(user)),
+            "recovered": unread_messages(state, session_id, attribution_user(user)),
             "data": [
                 {
-                    **{k: v for k, v in item.items() if k not in {"headers", "scope"}},
+                    **{k: v for k, v in item.items() if k not in {"headers", "scope", "selected"}},
                     "serverState": "accepted",
                     "deliveryError": item.get("error"),
                     "requiresRetry": bool(item.get("error")),
-                    "dispatching": item["stableId"] == state.get("inflight"),
+                    # Clients show these in the chat instead of on the shelf.
+                    "dispatching": left_shelf(state, item),
+                    "pendingId": pending_inputs.make_pending_id(session_id, item["stableId"]),
                 }
                 for item in state["messages"]
                 if item["author"] == user
@@ -217,12 +220,22 @@ def create_message_queue_router(
                 raise HTTPException(403, "Only the original author can change a queued message")
             receipt_id = item["stableId"] if state.get("inflight") == item["stableId"] else None
             if action == "send":
-                if state.get("inflight") and receipt_id is None:
-                    raise HTTPException(409, "Another queued delivery is in progress")
+                if receipt_id is None and any(
+                    m.get("error") and m["stableId"] == state.get("inflight")
+                    for m in state["messages"]
+                ):
+                    raise HTTPException(409, "Send or discard the message that failed first")
                 item["error"] = None
+                item["selected"] = True
                 state["messages"].remove(item)
-                state["messages"].insert(0, item)
-                state["ready"] = True
+                # The agent gets it after the messages that were sent before it.
+                earlier = [
+                    m
+                    for m in state["messages"]
+                    if receipt_id is None
+                    and (m["stableId"] == state.get("inflight") or m.get("selected"))
+                ]
+                state["messages"].insert(len(earlier), item)
                 state["selected_turn"] = state.get("turn")
             elif action == "edit":
                 assert replacement is not None
@@ -268,6 +281,11 @@ def create_message_queue_router(
             await queue.recover(request.app, session_id)
         elif action == "delete":
             await queue.retire_if_empty(request.app, session_id)
+        # The author's other clients show the same shelf.
+        session_stream.publish(
+            session_id,
+            {"type": "session.startup_inputs.changed", "conversation_id": session_id},
+        )
         return await response(session_id, user)
 
     @router.delete("/{queue_id}")

@@ -1,0 +1,38 @@
+{
+  "id": "message-delivery-places",
+  "type": "decision",
+  "status": "authorized",
+  "action": "adopt",
+  "title": "Keep every message in exactly one of four places until the agent has read it",
+  "scope": "Every message a user sends in a chat, on every harness, device and connection state.",
+  "body": "Composer: the draft.\nShelf: Always steer is off, so Triune holds the messages, which stack until the agent's turn finishes.\nOne message leaves per turn, so only the next one is labelled “After this turn”.\nChat, labelled “Waiting for the agent to read this”: the message was sent because the setting is on, because the user sent it from the shelf or because the turn finished, and the agent has yet to read it.\nChat without a label: the agent has read the message, which its own record or its started answer proves.\nA message leaves the shelf the moment it is sent.\nIt returns only once it is proven unread, labelled “Not read”.\nNever show an unconfirmed or unknown delivery, and never ask the user to check the conversation.\nWithout proof, the message keeps waiting through turns, Stop, reloads and restarts.\nAdapters report evidence for a message ID, and one shared layer owns the place and its label.",
+  "exceptions": [
+    "A definite failure keeps a clear label with a next step, such as an offline machine or a message that was not sent."
+  ],
+  "source": "Owner request and correction on 2026-12-24 after a false delivery warning on a message that Claude had received.",
+  "createdAt": "2026-12-24",
+  "aliases": [
+    "delivery unconfirmed",
+    "message states",
+    "waiting for the agent",
+    "read receipt"
+  ],
+  "links": [
+    "composer-queued-follow-up",
+    "render-interrupted-follow-up",
+    "triune-queue-attention-shelves"
+  ],
+  "check": {
+    "kind": "scenario",
+    "id": "render-interrupted-follow-up"
+  },
+  "files": [
+    "omnigent/server/message_delivery.py",
+    "omnigent/runner/input_custody.py",
+    "web/src/store/chatStore.ts",
+    "web/src/pages/QueuedMessagesStrip.tsx",
+    "web/src/components/chat/chatBubbleParts.tsx",
+    "tests/server/integration/test_message_delivery.py",
+    "tests/browser_ui/chat/test_message_delivery_states.py"
+  ]
+}

@@ -320,7 +320,11 @@ from omnigent.server.schemas import (
     TurnRetryReason,
 )
 from omnigent.server.session_metadata_logging import harness_attributes
-from omnigent.server.startup_inputs import ManagedStartupInputs, StartupInputContext
+from omnigent.server.startup_inputs import (
+    ManagedStartupInputs,
+    StartupInputContext,
+    wake_startup_worker,
+)
 from omnigent.spec.types import (
     AgentSpec,
     Phase,
@@ -1789,6 +1793,7 @@ def _publish_input_consumed(
     session_id: str,
     item: ConversationItem,
     cleared_pending_id: str | None = None,
+    awaiting_agent: bool = False,
 ) -> None:
     """
     Publish a ``session.input.consumed`` event for a just-persisted
@@ -1807,6 +1812,7 @@ def _publish_input_consumed(
         web message mirrored back from the transcript), that entry's
         id, e.g. ``"pending_a1b2c3"`` — so clients drop the optimistic
         bubble by id. ``None`` when nothing was drained.
+    :param awaiting_agent: Whether the agent has yet to read it.
 
     Hidden context items (``is_meta``, e.g. injected skill text or a
     Claude background-task notification) are published too, flagged in
@@ -1823,6 +1829,7 @@ def _publish_input_consumed(
             data=item.data.model_dump() if item.data is not None else {},
             created_by=item.created_by,
             cleared_pending_id=cleared_pending_id,
+            awaiting_agent=awaiting_agent,
         ),
     )
     session_stream.publish(session_id, event.model_dump())
@@ -5322,6 +5329,9 @@ def _publish_status(
             error_code=error.code if error is not None else None,
             error=error.message if error is not None else None,
         )
+    if status in ("idle", "failed") and pending_inputs.pending_ids(session_id):
+        # The agent may have ended with messages it never read.
+        wake_startup_worker(None)
     # Track the in-flight response id for snapshot-based reconnect (see
     # _session_active_response_cache). A running/waiting edge that names a
     # turn opens it; any idle/failed edge closes it.
@@ -5887,14 +5897,15 @@ def _publish_session_superseded(session_id: str, target_conversation_id: str) ->
     # drop the bubble on the ``session.superseded`` event above; this stops it
     # coming back. We deliberately do NOT emit ``session.input.consumed`` (that
     # would commit ``/clear`` as a user message) — the persisted clear notice
-    # already explains the rotation, so the input is simply abandoned.
-    discarded = 0
-    while pending_inputs.resolve_oldest(session_id) is not None:
-        discarded += 1
+    # already explains the rotation, so the input is simply abandoned. Messages
+    # the agent still has to read already moved with its terminal.
+    discarded = pending_inputs.pending_ids(session_id)
+    for pending_id in discarded:
+        pending_inputs.resolve(session_id, pending_id)
     if discarded:
         _logger.info(
             "Discarded %d unconsumed pending input(s) on superseded session %s",
-            discarded,
+            len(discarded),
             session_id,
             extra={"session_id": session_id},
         )
@@ -10174,7 +10185,8 @@ async def _iter_live_events(
                         if not isinstance(event_type, str):
                             raise ValueError("session stream event missing string type")
                         if event_type == "session.input.resolved" and (
-                            "_author" not in event or event["_author"] != viewer_user_id
+                            "_author" not in event
+                            or event["_author"] not in (None, viewer_user_id)
                         ):
                             continue
                         validated = (

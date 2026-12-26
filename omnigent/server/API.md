@@ -503,9 +503,11 @@ Fields:
     Authoritative list of pending inputs at snapshot time, including an empty list.
     Entries carry `pending_id`, `content` and, when available, the submission identity in `item_id`.
     A native transcript mirror clears its entry via `session.input.consumed` with `cleared_pending_id`.
-    Identified Codex follow-ups persist privately for the author across reconnects.
-    An unconfirmed entry has `delivery_state: "unknown"` and omits `sent_mid_turn`.
-    Clients must never automatically retry it or promise delivery on a later turn.
+    Each entry is a sent message that its agent has yet to read, on every harness.
+    It persists for its author across turns, Stop, reconnects and restarts.
+    `in_conversation: true` marks one whose saved item is already in the history.
+    Clients show an entry as waiting and never retry it. The server settles it once
+    the harness reports that the agent read it or can no longer read it.
 
   todos (array, default `[]`)
     Current native Plan/TODO list reported by a harness.
@@ -1175,12 +1177,16 @@ For runtime-managed loops, `response.incomplete` (reason `"user_interrupt"`) clo
 the response stream and `session.interrupted` carries the cancellation to session-aware clients.
 For Codex-native, the route emits `session.interrupted` only for a confirmed interruption
 that still matches the active turn on the same runner.
-Stop alone cannot establish whether Codex consumed a follow-up.
+An interrupt alone cannot establish whether an agent read a waiting message, so it keeps waiting on every harness.
+`stop_session` ends the agent and can end its runner, so the server first asks that runner for up to five seconds what was never read.
 The bound runner reports `accepted_steer_ids` and `unconsumed_steer_ids` on the terminal `external_session_status` for the actual response.
-Only a cancelled turn with the same stable ID in both lists can move a tracked follow-up to the interrupted shelf.
+For Codex, a cancelled turn with the same stable ID in both lists returns a tracked follow-up to the shelf.
+On other native harnesses a message returns once its runner confirms that neither it nor the running agent process has it.
 An exact user-message mirror supersedes recovery even when it arrives late.
+A message that is part of the conversation, as on headless harnesses, cannot return, so the server sends a missing one to the runner again under the same stable ID.
 
-The session's `GET /queued-messages` returns the author's interrupted drafts in `recovered`, separately from the dispatchable FIFO in `data`.
+The session's `GET /queued-messages` returns the author's unread messages in `recovered`, separately from the dispatchable FIFO in `data`.
+A row in `data` with `dispatching: true` was sent, so clients show it in the chat under its `pendingId`.
 Each recovered draft retains the original `stableId`, `pendingId` and `event.data.content`.
 For Edit, hold a local copy and use `DELETE /queued-messages/{queue_id}?recall_id={32 lowercase hex digits}`.
 Retry a lost acknowledgement with the same operation ID.
@@ -1189,13 +1195,9 @@ A competing claim or an already consumed draft returns 409.
 Discard may omit the operation ID.
 Explicit resubmission uses a new stable ID.
 
-On other native-terminal sessions an `interrupt` the runner accepted
-also settles the web messages still queued at that moment: they leave
-`pending_inputs`, and a later transcript mirror that jumps over one
-drains it without persisting a `native_prompt_not_recorded` error (an
-exact mirror of it still drains it normally, since the agent did record
-it). A message sent after the Stop, or an interrupt the runner did not
-accept, leaves the queue as it was. The internal terminal-observed
+On other native-terminal sessions a later transcript mirror that jumps
+over a waiting message proves it unread, and it returns to `recovered`. The
+internal terminal-observed
 envelopes also bypass the queue: `external_conversation_item`
 appends/broadcasts an already-observed item and returns its stored
 `item_id`, while `external_output_text_delta` publishes a transient
@@ -1437,7 +1439,7 @@ stream and surface queue/interrupt semantics.
 | `session.collaboration_mode` | `SessionCollaborationModeEvent` | `{type, conversation_id, mode: string}` |
 | `session.codex_approval_mode` | `SessionCodexApprovalModeEvent` | `{type, conversation_id, approval_mode: "ask-for-approval" \| "approve-for-me" \| "full-access" \| "read-only"}` |
 | `session.input.consumed` | `SessionInputConsumedEvent` | `{type, data: {queued_item_id, type, data, position}}` (nested envelope) |
-| `session.input.resolved` | `SessionInputResolvedEvent` | Author-only `{type, pending_id, input_stable_id, response_id, delivery_state}` with `unknown`, `interrupted` or `consumed` |
+| `session.input.resolved` | `SessionInputResolvedEvent` | `{type, pending_id, input_stable_id, response_id, delivery_state}` with `consumed` once the agent read the message or `interrupted` once it is proven unread. Reaches only the author unless the message is part of the conversation |
 | `session.interrupted` | `SessionInterruptedEvent` | `{type, data: {requested_at, queued_item_id?: null}}` (nested envelope) |
 | `session.created` | `SessionCreatedEvent` | `{type, conversation_id: <parent>, child_conversation_id, agent_id, ...}` — emitted on the PARENT session's stream when a sub-agent is spawned. |
 

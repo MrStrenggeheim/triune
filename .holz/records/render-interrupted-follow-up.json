@@ -1,20 +1,32 @@
 {
   "id": "render-interrupted-follow-up",
   "type": "scenario",
-  "title": "Recover an interrupted follow-up without resending it",
-  "source": "Chromium desktop and phone reproduction on 3141b8848, 2026-12-22, artifacts/followup-stop/baseline.xml and baseline/*/idle.png.",
-  "body": "On 3141b8848 the idle transcript still promised the agent would read the follow-up after its current step, even after three later turns and a reload.\nIn test_stopped_followup, check that only a confirmed interruption before consumption exposes Edit and Discard on the shelf.\nUnconfirmed delivery must stay labeled across later turns until an exact receipt arrives.\nIn test_interrupted_attachment_recall_across_tabs, check that just one tab can edit the original text and attachment and that only explicit submission sends them.\nIn test_edited_draft_survives_lost_recall_response, retry the same claim after a lost response and preserve the newer draft.",
+  "title": "Follow a message until the agent reads it and recover an unread one",
+  "source": "Chromium desktop and phone reproduction on d4c7fd830, 2026-12-24: a follow-up to Claude lost its waiting label 40 ms after it was sent.",
+  "body": "Typing into Claude's terminal is a short turn of its own, which d4c7fd830 took for the end of the message's turn.\nIn test_claude_followup_stays_waiting_until_claude_reads_it, check that the message keeps its waiting label through that turn until Claude's record contains it.\nIn test_shelf_waiting_and_read_are_three_places, check that each message is in one place at a time, also after a reload and in a second tab.\nIn test_stopped_followup, check that only a message proven unread returns to the shelf with Edit and Discard.\nWithout proof it keeps waiting across later turns and a reload until its exact receipt arrives.\nIn test_interrupted_attachment_recall_across_tabs, check that just one tab can edit the original text and attachment and that only explicit submission sends them.\nIn test_edited_draft_survives_lost_recall_response, retry the same claim after a lost response and preserve the newer draft.",
   "files": [
     "web/src/components/chat/Transcript.tsx",
     "web/src/components/chat/chatBubbleParts.tsx",
     "web/src/pages/ChatPage.tsx",
     "web/src/pages/QueuedMessagesStrip.tsx",
     "web/src/store/chatStore.ts",
-    "tests/browser_ui/chat/test_queued_input_receipts.py"
+    "tests/browser_ui/chat/test_queued_input_receipts.py",
+    "tests/browser_ui/chat/test_message_delivery_states.py"
   ],
   "command": [
-    "heavy-job", "--", ".venv/bin/python", "-m", "pytest", "-q", "--browser-ui-skip-build",
-    "tests/browser_ui/chat/test_queued_input_receipts.py"
+    "heavy-job",
+    "--",
+    ".venv/bin/python",
+    "-m",
+    "pytest",
+    "-q",
+    "--browser-ui-skip-build",
+    "tests/browser_ui/chat/test_queued_input_receipts.py",
+    "tests/browser_ui/chat/test_message_delivery_states.py"
   ],
-  "links": ["composer-queued-follow-up", "composer-exact-turn-stop"]
+  "links": [
+    "composer-queued-follow-up",
+    "composer-exact-turn-stop",
+    "message-delivery-places"
+  ]
 }

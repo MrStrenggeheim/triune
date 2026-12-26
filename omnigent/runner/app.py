@@ -78,9 +78,10 @@ from omnigent.harness_plugins import (
 )
 from omnigent.llms.errors import detect_request_size_overflow
 from omnigent.native.failure_telemetry import failure_log_attributes
-from omnigent.native.input_diagnostics import input_attributes
+from omnigent.native.input_diagnostics import failed_event_undelivered, input_attributes
 from omnigent.native.native_coding_agents import (
     native_coding_agent_for_harness,
+    native_coding_agent_for_terminal_name,
 )
 from omnigent.runner import native as _native
 from omnigent.runner import pending_approvals
@@ -110,6 +111,7 @@ from omnigent.runner.background_titles import (
 )
 from omnigent.runner.background_titles.service import BACKGROUND_TITLE_MAX_PROMPT_CHARS
 from omnigent.runner.codex.goal import CodexGoalRunner
+from omnigent.runner.input_custody import InputCustody
 from omnigent.runner.launch_failure import FailureDiagnosis, classify_terminal_failure
 from omnigent.runner.mcp_execution_registry import (
     McpExecutionRegistry,
@@ -233,6 +235,9 @@ _SESSION_INIT_CANCEL_TIMEOUT_S = 20.0
 
 # Pending questions outlive prompt delivery; poll outside the turn watchdog.
 _CLAUDE_PENDING_PROMPT_POLL_S = 0.5
+
+# Codex usually accepts a message within 100 milliseconds.
+_HANDOVER_GRACE_S = 1.0
 
 
 def _warn_unresolved_sub_agent(session_id: str | None, sub_agent_name: str) -> None:
@@ -1503,6 +1508,26 @@ def create_runner_app(
     _model_dialog_watchers: set[asyncio.Task[None]] = set()
     _session_message_buffers: dict[str, list[dict[str, Any]]] = {}
     app.state.session_message_buffers = _session_message_buffers
+
+    def _live_agent_process(session_id: str) -> object | None:
+        """Return the running process that holds input its agent has not read yet."""
+        server = _native_runtime._AUTO_CODEX_APP_SERVERS.get(
+            session_id
+        ) or _native_runtime._AUTO_OPENCODE_SERVERS.get(session_id)
+        if server is not None:
+            return server
+        terminals = resource_registry.terminal_registry if resource_registry is not None else None
+        for entry in terminals.list_for_conversation(session_id) if terminals is not None else []:
+            if (
+                entry.session_key == "main"
+                and entry.instance.running
+                and native_coding_agent_for_terminal_name(entry.terminal_name) is not None
+            ):
+                return entry.instance
+        return None
+
+    _input_custody = InputCustody(_live_agent_process)
+    app.state.input_custody = _input_custody
     _claude_prompt_waiters: dict[str, asyncio.Task[None]] = {}
     app.state.claude_prompt_waiters = _claude_prompt_waiters
     _author_attribution_sessions: set[str] = set()
@@ -1545,6 +1570,7 @@ def create_runner_app(
 
     _session_histories = _session_histories_ref
     _last_server_item_id: dict[str, str] = {}
+    _loaded_input_ids: dict[str, list[str]] = {}
     _session_event_queues = _session_event_queues_ref
     app.state.session_event_queues = _session_event_queues
     _session_inboxes = _session_inboxes_ref
@@ -1600,7 +1626,14 @@ def create_runner_app(
             _status_value = event_body.get("status")
             if isinstance(_status_value, str):
                 _native_pane_status[session_id] = _status_value
+        if failed_event_undelivered(event_body):
+            _input_custody.drop(session_id, [_input_stable_id(event_body)])
         _fan_out_child_delta_to_parent(session_id, event_body)
+
+    def _report_history_read(session_id: str) -> None:
+        """Name messages a model has now, for harnesses that read this runner's history."""
+        if read := _input_custody.read_history(session_id):
+            _publish_event(session_id, {"type": "session.input.read", "input_stable_ids": read})
 
     def _child_preview_from_status(
         session_id: str,
@@ -3591,8 +3624,9 @@ def create_runner_app(
     @app.delete("/v1/sessions/{session_id}")
     async def delete_session(session_id: str) -> JSONResponse:
         resource_registry.note_terminal_control_request(session_id, "delete_session")
-        _cancel_claude_prompt_waiter(session_id)
+        _discard_waiting_input(session_id)
         _session_message_buffers.pop(session_id, None)
+        _input_custody.forget_session(session_id)
         # Stop initialization before it can recreate resources during teardown.
         init_tasks = [
             task
@@ -3713,6 +3747,7 @@ def create_runner_app(
             _binding.relay.close()
         _session_histories.pop(session_id, None)
         _last_server_item_id.pop(session_id, None)
+        _loaded_input_ids.pop(session_id, None)
         _session_event_queues.pop(session_id, None)
         _session_inboxes.pop(session_id, None)
         _subagent_recovery_done.discard(session_id)
@@ -4054,17 +4089,22 @@ def create_runner_app(
     _session_history = build_session_history(
         _background_tasks=_background_tasks,
         _last_server_item_id=_last_server_item_id,
+        _loaded_input_ids=_loaded_input_ids,
         _persist_cancellation_items=_persist_cancellation_items,
         _session_histories=_session_histories,
         _session_spec_cache=_session_spec_cache,
         server_client=server_client,
     )
-    _append_cancellation_items = _session_history.append_cancellation_items
     _convert_raw_items_to_input = _session_history.convert_raw_items_to_input
     _extract_last_assistant_text = _session_history.extract_last_assistant_text
     _handle_harness_compaction = _session_history.handle_harness_compaction
     _load_history_as_input = _session_history.load_history_as_input
     _seed_last_server_item_id = _session_history.seed_last_server_item_id
+
+    def _append_cancellation_items(conv_id: str) -> None:
+        # A terminal agent records its own end, and the server mirrors that.
+        if not _is_native_harness(conv_id):
+            _session_history.append_cancellation_items(conv_id)
 
     _sign_in_watch = build_sign_in_watch(
         _background_tasks=_background_tasks,
@@ -4084,6 +4124,7 @@ def create_runner_app(
         """
         _active_turns[conv_id] = None
         _turn_bind_epoch[conv_id] = next(_turn_epoch_seq)
+        _input_custody.add_to_history(conv_id, _loaded_input_ids.pop(conv_id, []))
 
     def _release_live_turn_markers(conv_id: str) -> None:
         """Clear ``_live_response_id`` and the process-manager in-flight marker atomically.
@@ -4326,6 +4367,19 @@ def create_runner_app(
         if isinstance(target, asyncio.Task):
             await _cancel_active_turn(conv_id, expected_task=target)
 
+    async def _finish_handover(conv_id: str) -> None:
+        """Let Codex accept the messages it is being given before its turn is stopped.
+
+        The stopped turn tells which of its messages it never read. It cannot name one
+        that Codex accepts while stopping, and nobody could tell what became of it.
+        """
+        if _session_harness_name(conv_id) != _CODEX_NATIVE_HARNESS:
+            return
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(_HANDOVER_GRACE_S):
+                while (handover := _active_turns.get(conv_id)) is not None:
+                    await asyncio.wait({handover})
+
     async def _resync_turn_state(
         conv_id: str, reason: str, *, owner_response_id: str | None = None
     ) -> None:
@@ -4513,13 +4567,14 @@ def create_runner_app(
             return bridge_dir
         return None
 
-    def _cancel_claude_prompt_waiter(session_id: str) -> None:
+    def _discard_waiting_input(session_id: str) -> None:
         """Discard waiting input before stopping or deleting the session."""
         waiter = _claude_prompt_waiters.pop(session_id, None)
-        if waiter is not None or _session_harness_name(session_id) == "claude-native":
+        if waiter is not None or _is_native_harness(session_id):
             # Cancel queued work even if the terminal control fails; restoring it
             # could restart a session the user explicitly ended.
-            _session_message_buffers.pop(session_id, None)
+            discarded = _session_message_buffers.pop(session_id, [])
+            _input_custody.drop(session_id, map(_input_stable_id, discarded))
         if waiter is not None:
             waiter.cancel()
 
@@ -4622,6 +4677,8 @@ def create_runner_app(
                 next_body = buf.pop(0)
                 if not buf:
                     _session_message_buffers.pop(session_id, None)
+                if not _is_native_harness(session_id):
+                    _input_custody.add_to_history(session_id, [_input_stable_id(next_body)])
                 _session_histories.setdefault(session_id, []).append(
                     {
                         "type": "message",
@@ -4633,6 +4690,7 @@ def create_runner_app(
                 all_bodies = list(buf)
                 buf.clear()
                 _session_message_buffers.pop(session_id, None)
+                _input_custody.add_to_history(session_id, map(_input_stable_id, all_bodies))
 
                 for body in all_bodies:
                     _session_histories.setdefault(session_id, []).append(
@@ -5254,6 +5312,7 @@ def create_runner_app(
                         )
                 _on_proxy_stream_end(conv, error=error)
             finally:
+                _input_custody.hand_over(conv, _input_stable_id(msg_body))
                 # Permanent-wedge floor: guarantee _active_turns is never left stale,
                 # however the body exits — including a BaseException that escapes
                 # ``except Exception``. A setup-phase abnormal exit otherwise leaves
@@ -5380,6 +5439,7 @@ def create_runner_app(
             _session_histories[conv] = (
                 [] if is_native_harness(harness_name) else await _load_history_as_input(conv)
             )
+            _input_custody.add_to_history(conv, _loaded_input_ids.pop(conv, []))
         _raw_per_request_instructions = cast(str | None, msg_body.get("instructions"))
         if cached_spec is not None:
             spawn_env = _build_spawn_env_from_spec(
@@ -6324,6 +6384,10 @@ def create_runner_app(
                                         event["framework_input_ids"] = list(
                                             dict.fromkeys(input_ids)
                                         )
+                                if _evt_type == "response.in_progress" and not _is_native_harness(
+                                    conv_id
+                                ):
+                                    _report_history_read(conv_id)
                                 if (
                                     _evt_type == "response.compaction.in_progress"
                                     and conv_id in _sdk_compact_inprogress
@@ -6343,6 +6407,10 @@ def create_runner_app(
                                             _m for _m in _buf if _m.get("injection_id") != _inj_id
                                         ]
                                         _session_message_buffers[conv_id] = _remaining
+                                        _input_custody.add_to_history(
+                                            conv_id, map(_input_stable_id, _consumed)
+                                        )
+                                        _report_history_read(conv_id)
                                         for _m in _consumed:
                                             _session_histories.setdefault(conv_id, []).append(
                                                 {
@@ -7049,6 +7117,52 @@ def create_runner_app(
             return Response(status_code=409)
         return await _native_interrupt_runner.codex_interrupt_status(conversation_id, response_id)
 
+    @app.post("/v1/sessions/{conversation_id}/inputs/unread")
+    async def unread_inputs(conversation_id: str, request: Request) -> JSONResponse:
+        """Say what became of sent messages that the server still shows as waiting.
+
+        A message in the conversation can always reach the agent: one that never arrived
+        here is sent again. Any other one is unread for good once nobody has it.
+        """
+        from omnigent.harnesses.claude_native.forwarder import mirror_ended_recording
+
+        body = await request.json()
+
+        def named(field: str) -> list[str]:
+            return [
+                stable_id
+                for value in (body.get(field) if isinstance(body, dict) else None) or []
+                if (stable_id := _input_stable_id({"input_stable_id": value})) is not None
+            ]
+
+        saved_ids = named("conversation_input_ids")
+        stable_ids = _input_custody.unreachable(conversation_id, named("input_stable_ids"))
+        if stable_ids:
+            forwarder = _native_runtime._AUTO_FORWARDER_TASKS.get(conversation_id)
+            # An ended Claude may have recorded a message the server has not seen yet.
+            if not await mirror_ended_recording(
+                server_client,
+                session_id=conversation_id,
+                bridge_dir=await _claude_prompt_bridge_dir(conversation_id),
+                still_mirroring=forwarder is not None and not forwarder.done(),
+            ):
+                stable_ids = []
+        return JSONResponse(
+            {
+                "input_stable_ids": _input_custody.refuse(conversation_id, stable_ids),
+                "read_input_ids": [
+                    stable_id
+                    for stable_id in saved_ids
+                    if _input_custody.was_read(conversation_id, stable_id)
+                ],
+                "missing_input_ids": [
+                    stable_id
+                    for stable_id in saved_ids
+                    if _input_custody.never_arrived(conversation_id, stable_id)
+                ],
+            }
+        )
+
     @app.post("/v1/sessions/{conversation_id}/events")
     async def post_session_events(
         conversation_id: str,
@@ -7128,6 +7242,25 @@ def create_runner_app(
                 )
             message_body = dict(body)
             message_body["conversation_id"] = conversation_id
+            _input_id = _input_stable_id(message_body)
+            _resent_ids = message_body.pop("resent_input_ids", None) or []
+            _reads_history = not is_native_harness(
+                _session_harness_name(conversation_id) or message_body.get("harness")
+            )
+            if (
+                _input_id is not None
+                and _reads_history
+                and not _input_custody.never_arrived(conversation_id, _input_id)
+            ):
+                # The server lost the first answer and sent it again.
+                return JSONResponse(
+                    status_code=202, content={"status": "received", "reports_read": True}
+                )
+            if not _input_custody.receive(conversation_id, _input_id):
+                # It arrived after its sender was told that the agent will never read it.
+                return JSONResponse(
+                    status_code=409, content={"detail": "input_already_reported_unread"}
+                )
 
             _seq = _ingest_next_seq.get(conversation_id, 0)
             _ingest_next_seq[conversation_id] = _seq + 1
@@ -7158,6 +7291,7 @@ def create_runner_app(
                     if bridge is not None and bridge.active_turn_id:
                         # The server may release this specific claim only before
                         # the runner buffers the input or hands it to a harness.
+                        _input_custody.drop(conversation_id, [_input_id])
                         return JSONResponse(
                             status_code=409,
                             content={"detail": "native_child_wake_deferred_before_rpc"},
@@ -7226,6 +7360,7 @@ def create_runner_app(
                         content={
                             "status": "buffered",
                             "detail": ("Message buffered; active turn will process it."),
+                            "reports_read": True,
                         },
                     )
 
@@ -7240,7 +7375,7 @@ def create_runner_app(
                         if conversation_id not in _session_histories:
                             _session_histories[conversation_id] = await _load_history_as_input(
                                 conversation_id,
-                                drop_item_id=message_body.get("persisted_item_id"),
+                                drop_item_ids=[message_body.get("persisted_item_id")],
                             )
                         _session_message_buffers.setdefault(conversation_id, []).append(
                             message_body
@@ -7265,16 +7400,22 @@ def create_runner_app(
                     "role": message_body.get("role", "user"),
                     "content": message_body.get("content", []),
                 }
-                if conversation_id in _session_histories:
+                persisted_item_id = message_body.get("persisted_item_id")
+                # A restarted runner may have loaded this message with the history.
+                if conversation_id in _session_histories and (
+                    persisted_item_id not in _loaded_input_ids.get(conversation_id, [])
+                ):
                     _session_histories[conversation_id].append(new_item)
                 else:
-                    persisted_item_id = message_body.get("persisted_item_id")
                     loaded = await _load_history_as_input(
                         conversation_id,
-                        drop_item_id=persisted_item_id,
+                        # Messages that are sent again follow one by one.
+                        drop_item_ids=[persisted_item_id, *_resent_ids],
                     )
                     loaded.append(new_item)
                     _session_histories[conversation_id] = loaded
+                if _reads_history:
+                    _input_custody.add_to_history(conversation_id, [_input_id])
 
                 _begin_turn_slot(conversation_id)
                 _logger.info(
@@ -7309,8 +7450,12 @@ def create_runner_app(
                     content={
                         "status": "accepted",
                         "detail": "Turn started.",
+                        "reports_read": _reads_history,
                     },
                 )
+            except BaseException:
+                _input_custody.drop(conversation_id, [_input_id])
+                raise
             finally:
                 async with _cond:
                     _ingest_now_serving[conversation_id] = _seq + 1
@@ -7332,6 +7477,7 @@ def create_runner_app(
             # Stop ends the running turn only; messages typed meanwhile stay queued and
             # are delivered once a closed question or the interrupted turn frees input.
             resource_registry.note_terminal_control_request(conversation_id, "interrupt")
+            await _finish_handover(conversation_id)
             _interrupt_resp = await _native_interrupt_runner.interrupt(
                 _harness, conversation_id, expected_response_id=requested_id
             )
@@ -7505,11 +7651,16 @@ def create_runner_app(
 
         if body_type == "stop_session":
             resource_registry.note_terminal_control_request(conversation_id, "stop_session")
-            _cancel_claude_prompt_waiter(conversation_id)
+            _discard_waiting_input(conversation_id)
+            await _finish_handover(conversation_id)
             _harness = _session_harness_name(conversation_id)
             _stop_resp = await _native_interrupt_runner.stop(_harness, conversation_id)
-            if _stop_resp is not None:
+            if _stop_resp is not None and (
+                _stop_resp.status_code != 204 or _live_agent_process(conversation_id) is not None
+            ):
                 return _stop_resp
+            # Typing into an ended terminal would go on for seconds and then fail the turn.
+            # Nobody could say until then that the message was never read.
             await _cancel_inprocess_turn(conversation_id)
             return Response(status_code=204)
 

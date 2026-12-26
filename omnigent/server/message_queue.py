@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 import httpx
@@ -23,6 +23,7 @@ from omnigent.errors import OmnigentError
 from omnigent.release_admission import defer_during_update
 from omnigent.runtime import pending_elicitations, session_stream
 from omnigent.server.executors import run_background
+from omnigent.server.message_delivery import discard_saved_input, return_unsent
 from omnigent.server.message_queue_store import MessageQueueStore
 from omnigent.server.schemas import SessionEventInput
 from omnigent.server.startup_inputs import ManagedStartupInputs, StartupInputContext, input_content
@@ -462,8 +463,24 @@ class DurableMessageQueue:
             for message in state["messages"]:
                 if message["stableId"] == stable_id:
                     message["error"] = error
+            # Nothing passes a message that failed, so those sent after it wait here too.
+            return_unsent(state)
 
         await asyncio.to_thread(self.store.mutate, session_id, "hold", change)
+
+    async def _return_stopped(self, session_id: str, saved: ConversationItem) -> None:
+        """Keep a message only on the shelf when Stop came before the agent got it."""
+
+        def change(state: dict[str, Any], _: Any) -> None:
+            if state.get("inflight") == saved.id:
+                state["inflight"] = None
+                state.pop("selected_turn", None)
+
+        await self.hold(session_id, saved.id, "Stopped before it was sent.")
+        await asyncio.to_thread(self.store.mutate, session_id, "stopped", change)
+        await discard_saved_input(
+            self.startup.conversations, session_id, saved.id, expected=saved.status
+        )
 
     @defer_during_update()
     async def recover(self, app: Any, session_id: str) -> None:
@@ -478,11 +495,9 @@ class DurableMessageQueue:
         inflight = state.get("inflight")
         if inflight and pending is not None:
             if pending.response_id == RETAINED_STARTUP_RESPONSE_ID:
-                await self.hold(
-                    session_id,
-                    inflight,
-                    "Startup stopped. Restore the saved input to send it again.",
-                )
+                # Reconciliation finds out what became of a message the agent was given.
+                if inflight not in state.get("followups", {}):
+                    await self._return_stopped(session_id, pending)
                 return
             if pending.status in {"incomplete", "failed"}:
                 if pending.status == "failed":
@@ -510,13 +525,13 @@ class DurableMessageQueue:
         def claim(state: dict[str, Any], _: Any) -> bool:
             if state.get("inflight"):
                 return state["inflight"] == inflight == message["stableId"]
+            head = next(iter(state["messages"]), None)
             if (
-                not state.get("ready")
-                or not state["messages"]
-                or state["messages"][0]["stableId"] != message["stableId"]
+                head is None
+                or head["stableId"] != message["stableId"]
+                or head.get("error")
+                or not (state.get("ready") or head.get("selected"))
             ):
-                return False
-            if state["messages"][0].get("error"):
                 return False
             state["inflight"] = message["stableId"]
             state["ready"] = False
@@ -559,13 +574,7 @@ class DurableMessageQueue:
                 or input_content(item) != message["event"]["data"]["content"]
             ):
                 raise ValueError("Input identity belongs to a different message")
-            if item.response_id == RETAINED_STARTUP_RESPONSE_ID:
-                await self.hold(
-                    session_id,
-                    message["stableId"],
-                    "Startup stopped. Restore the saved input to send it again.",
-                )
-            elif item.response_id != PENDING_INPUT_RESPONSE_ID:
+            if item.response_id != PENDING_INPUT_RESPONSE_ID:
                 await self.recover(app, session_id)
             elif item.status == "in_progress":
                 self.startup.schedule_delivery(app, session_id, item)
@@ -624,7 +633,30 @@ class QueuedStartupInputs(ManagedStartupInputs):
     @defer_during_update(False)
     async def _recover_session(self, app: Any, session_id: str, connection: Any) -> bool:
         await self.message_queue.recover(app, session_id)
+        await self._reconcile_waiting(app, session_id)
         return await super()._recover_session(app, session_id, connection)
+
+    async def cancel(self, session_id: str, reason: Literal["stop", "interrupt"]) -> None:
+        await asyncio.to_thread(
+            self.message_queue.store.mutate,
+            session_id,
+            "stop",
+            lambda state, _: return_unsent(state),
+            create=False,
+        )
+        await super().cancel(session_id, reason)
+
+    async def _reconcile_waiting(self, app: Any, session_id: str) -> None:
+        from omnigent.server import message_delivery
+        from omnigent.server.routes._sessions.helpers import _get_runner_client
+
+        async def connect() -> httpx.AsyncClient | None:
+            conv = await asyncio.to_thread(self.conversations.get_conversation, session_id)
+            if conv is None:
+                return None
+            return await _get_runner_client(session_id, app.state.runner_router, conversation=conv)
+
+        await message_delivery.reconcile(self.conversations, session_id, connect)
 
     @defer_during_update()
     async def _deliver(self, app: Any, session_id: str, item: Any) -> Any:
@@ -647,7 +679,7 @@ class QueuedStartupInputs(ManagedStartupInputs):
         if queued and queued.get("command") == "compact":
             return await self._deliver_compact(app, session_id, item, queued)
         result = await self._deliver_input(
-            app, session_id, item, selected=bool(queued and state.get("selected_turn"))
+            app, session_id, item, selected=bool(queued and queued.get("selected"))
         )
         # A deferred head waits for the next lifecycle event or host sweep.
         if queued and result is not None:
@@ -698,7 +730,8 @@ class QueuedStartupInputs(ManagedStartupInputs):
             await self.message_queue.hold(
                 session_id,
                 item.id,
-                "Compaction delivery could not be confirmed. Check the CLI before retrying.",
+                "The connection dropped before the agent confirmed the compaction. "
+                "You can send it again.",
             )
             _logger.exception("Unable to deliver queued compact for %s: %s", session_id, exc)
             return None

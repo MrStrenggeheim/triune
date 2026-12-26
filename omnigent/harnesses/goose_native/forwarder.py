@@ -51,7 +51,10 @@ from pathlib import Path
 import httpx
 
 from omnigent.harnesses.terminal_history import strip_history
-from omnigent.inner.native_attachments import ATTACHMENT_MARKER_STRIP_PATTERN
+from omnigent.inner.native_attachments import (
+    ATTACHMENT_MARKER_STRIP_PATTERN,
+    prompt_without_attachment_markers,
+)
 from omnigent.native._native_post_delivery import post_external_session_status
 
 _logger = logging.getLogger(__name__)
@@ -351,7 +354,7 @@ def _message_to_items(
     per_msg_id = f"goose:{msg_id}"
 
     if role == "user":
-        text = _ATTACHMENT_MARKER_RE.sub("", strip_history(_content_text(content_json))).strip()
+        text = prompt_without_attachment_markers(strip_history(_content_text(content_json)))
         if not text:
             return []
         return [

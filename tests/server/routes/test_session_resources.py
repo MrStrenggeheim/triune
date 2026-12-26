@@ -48,6 +48,7 @@ from omnigent.server.schemas import SessionEventInput
 from omnigent.stores.host_store import HostStore
 from tests._helpers.polling import poll_until_async
 from tests.budgets import budget
+from tests.server.helpers import empty_database
 from tests.server.routes.test_shell_permission_gate import _StubPermissionStore
 
 
@@ -56,6 +57,9 @@ class _ConversationStore:
 
     :param conversations: Map of conversation_id to Conversation.
     """
+
+    storage_location = property(lambda self: empty_database())
+    conversation_storage_location = None
 
     def __init__(self) -> None:
         """
@@ -5834,12 +5838,8 @@ async def test_claude_native_mirror_matches_pending_text_and_reports_lost_input(
 
 
 @pytest.mark.asyncio
-async def test_claude_native_mirror_without_text_match_drains_the_oldest_entry() -> None:
-    """A mirror whose text the transcript reformatted still drains by position.
-
-    Nothing is skipped and no undelivered pair is written: the oldest entry is
-    the message, exactly as before text matching existed.
-    """
+async def test_prompt_typed_in_claude_never_counts_as_a_waiting_message() -> None:
+    """Claude records what it was given, so another text is another message."""
     from omnigent.runtime import pending_inputs
     from omnigent.server.routes.sessions import _persist_external_conversation_item
 
@@ -5850,7 +5850,7 @@ async def test_claude_native_mirror_without_text_match_drains_the_oldest_entry()
     assert conv is not None
     pending_id = pending_inputs.record(
         sid,
-        [{"type": "input_text", "text": "> quoted line\n\nwhat about this?"}],
+        [{"type": "input_text", "text": "what about this?"}],
         created_by="a@example.com",
     )
     body = SessionEventInput(
@@ -5859,10 +5859,10 @@ async def test_claude_native_mirror_without_text_match_drains_the_oldest_entry()
             "item_type": "message",
             "item_data": {
                 "role": "user",
-                "content": [{"type": "input_text", "text": "quoted line -- what about this?"}],
+                "content": [{"type": "input_text", "text": "typed in the terminal"}],
             },
-            "response_id": "resp_reformatted",
-            "source_id": "claude:reformatted:0",
+            "response_id": "resp_typed",
+            "source_id": "claude:typed:0",
         },
     )
 
@@ -5876,8 +5876,8 @@ async def test_claude_native_mirror_without_text_match_drains_the_oldest_entry()
 
         assert [item.type for item in store.appended_items] == ["message"]
         assert store.appended_items[0].created_by is None
-        assert pending_inputs.snapshot_for(sid) == []
-        assert pending_id  # the drained entry was the reformatted message itself
+        [waiting] = pending_inputs.snapshot_for(sid)
+        assert waiting["pending_id"] == pending_id
     finally:
         pending_inputs.reset_for_tests()
 
@@ -5934,9 +5934,9 @@ async def test_claude_native_mirror_without_text_match_never_takes_an_interrupte
         assert typed.data.content == [{"type": "input_text", "text": "typed in the terminal"}]
         assert typed.created_by == "bob@example.com"
         assert store.persisted_by_stable_id == {}
-        # The cancelled entry is untouched: hidden, and left to a later match or the TTL.
-        assert pending_inputs.pending_ids(sid) == [cancelled]
-        assert pending_inputs.snapshot_for(sid) == []
+        # The message sent before Stop is untouched and keeps waiting.
+        [waiting] = pending_inputs.snapshot_for(sid)
+        assert waiting["pending_id"] == cancelled
     finally:
         pending_inputs.reset_for_tests()
 
@@ -6098,9 +6098,7 @@ async def test_claude_native_mirrored_slash_command_drains_its_queued_entry(
 
         assert [item.type for item in store.appended_items] == ["slash_command"]
         assert pending_inputs.pending_ids(sid) == [older]
-        assert [entry["pending_id"] for entry in pending_inputs.snapshot_for(sid)] == (
-            [] if prior_state == "interrupted" else [older]
-        )
+        assert [entry["pending_id"] for entry in pending_inputs.snapshot_for(sid)] == [older]
         delayed = pending_inputs.resolve_matching_text(sid, "still on its way")
         assert delayed.matched is not None and delayed.matched.pending_id == older
         assert delayed.matched.interrupted == (prior_state == "interrupted")
@@ -6363,9 +6361,8 @@ async def test_claude_native_failed_slash_command_append_restores_its_entry(
             )
         assert store.appended_items == []
         assert pending_inputs.pending_ids(sid) == [older, command]
-        assert [entry["pending_id"] for entry in pending_inputs.snapshot_for(sid)] == (
-            [command] if prior_state == "interrupted" else [older, command]
-        )
+        waiting = [entry["pending_id"] for entry in pending_inputs.snapshot_for(sid)]
+        assert waiting == [older, command]
 
         await _persist_external_conversation_item(
             sid,
@@ -6376,9 +6373,7 @@ async def test_claude_native_failed_slash_command_append_restores_its_entry(
 
         assert [item.type for item in store.appended_items] == ["slash_command"]
         assert pending_inputs.pending_ids(sid) == [older]
-        assert [entry["pending_id"] for entry in pending_inputs.snapshot_for(sid)] == (
-            [] if prior_state == "interrupted" else [older]
-        )
+        assert [entry["pending_id"] for entry in pending_inputs.snapshot_for(sid)] == [older]
         delayed = pending_inputs.resolve_matching_text(sid, "still on its way")
         assert delayed.matched is not None and delayed.matched.pending_id == older
         assert delayed.matched.interrupted == (prior_state == "interrupted")
