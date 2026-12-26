@@ -22,7 +22,7 @@ from omnigent.server.accounts_store import SqlAlchemyAccountStore
 from omnigent.server.auth import UnifiedAuthProvider
 from omnigent.server.host_registry import HostRegistry
 from omnigent.server.routes.hosts import create_hosts_router
-from omnigent.stores.harness_identity_store import Profile, identity_key
+from omnigent.stores.harness_identity_store import Profile, QuotaSource, identity_key
 from omnigent.stores.host_store import HostStore
 from omnigent.stores.preference_store.sqlalchemy_store import SqlAlchemyPreferenceStore
 from tests.server.helpers import websocket_scope
@@ -273,11 +273,22 @@ async def test_removal_invalidates_inflight_inventory(api):
 
 
 @pytest.mark.parametrize("account_id", [ACCOUNT, "default"])
-async def test_logout_requires_confirmation_and_preserves_owned_links(api, account_id):
+async def test_logout_requires_confirmation_and_preserves_owned_links(api, account_id, db_uri):
     client, connections, rpc = api
     body = {**CREATE, "account_id": None if account_id == "default" else ACCOUNT}
     linked = (await client.post(ROOT, json=body)).json()
     assert linked["identities"]
+    store = HostStore(db_uri).harness_identities
+    store.remember_quota_source(
+        OWNER,
+        None,
+        store.read(OWNER).revision,
+        "chat",
+        QuotaSource(
+            identity=linked["identities"][0]["id"], host_id=HOST, group="group", binding="binding"
+        ),
+    )
+    assert (await client.get(ROOT)).json() == linked
     rpc.reset_mock()
     url = f"{LOCAL}/{account_id}/logout"
     confirm = {"confirm": True}
@@ -299,7 +310,9 @@ async def test_logout_requires_confirmation_and_preserves_owned_links(api, accou
     connections[HOST].account_generation = None
     rpc.assert_not_awaited()
     rpc.return_value = {"signed_in": False, "ignored": "private-marker"}
+    assert "chat" in store.read(OWNER).quota_sources
     assert (await client.post(url, json=confirm)).json() == {"signed_in": False}
+    assert not store.read(OWNER).quota_sources
     assert rpc.await_args.args[1] is connections[HOST]
     assert rpc.await_args.args[2].params == {
         "action": "logout",

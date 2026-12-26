@@ -768,6 +768,22 @@ async def test_plan_limits_post_once_and_again_after_change_failure_or_new_sessi
         )
         assert posted == []
 
+        from omnigent.runner.native import account_profiles
+
+        with monkeypatch.context() as profile:
+            profile.setattr(account_profiles, "runner_account_id", lambda: "a" * 32)
+            profile.setattr(account_profiles, "runner_account_home", lambda *_: tmp_path)
+            profile.setattr(forwarder, "read_claude_session_id", lambda _: "claude-a")
+            for _ in range(2):
+                await forwarder._forward_rate_limits(
+                    client=client, session_id="conv", bridge_dir=tmp_path, dedupe=dedupe
+                )
+            [confirmation] = posted
+            assert confirmation["data"]["kind"] == "account"
+            assert confirmation["data"]["harness_account_id"] == "a" * 32
+            assert confirmation["data"]["state"] == {}
+            posted.clear()
+
         five_hour = {"five_hour": {"used_percentage": 6.0, "observed_at": 100.0}}
         await run("claude-a", five_hour)
         await run("claude-a", five_hour)

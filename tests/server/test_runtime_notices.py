@@ -446,7 +446,7 @@ def test_linked_plan_windows_follow_current_identity_across_machines(
     harness = f"{provider}-native"
     reset = 4_000_000_000
 
-    def report(chat, sequence, used, cycle=reset, routing="workspace"):
+    def report(chat, sequence, used, cycle=reset, routing="workspace", *, login=False):
         if provider == "claude":
             observation = _claude_limits(
                 sequence,
@@ -476,6 +476,10 @@ def test_linked_plan_windows_follow_current_identity_across_machines(
                 "kind": "rate_limit",
                 "state": {"rateLimits": {"primary": {"usedPercent": used, "resetsAt": cycle}}},
             }
+        if login:
+            observation.update(
+                kind="account", state={}, harness_account_id=chat.labels.get(HARNESS_ACCOUNT_LABEL)
+            )
         return index.observe(chat.id, chat.runner_id, "alice", observation, hosts)
 
     with account_authority_scope("alice", user.account_generation):
@@ -504,6 +508,7 @@ def test_linked_plan_windows_follow_current_identity_across_machines(
         identity = identities.read("alice").identities[0].id
         source = chat("2" * 32, "a" * 32, identity)
         separate = chat("3" * 32, "a" * 32)
+        cold = chat("4" * 32, "b" * 32, identity)
         monkeypatch.setattr(session_stream, "has_subscribers", lambda sid: sid == target.id)
 
         def quotas():
@@ -517,6 +522,46 @@ def test_linked_plan_windows_follow_current_identity_across_machines(
         [shared] = quotas()
         assert (shared.used_percent, shared.observed_at) == (45, 20)
         assert runtime_quotas(store.get_conversation(target.id))[0].used_percent == 5
+
+        def restarted():
+            return RuntimeQuotaSharing(store, permissions, UnifiedAuthProvider(source="accounts"))
+
+        def cold_quotas(router):
+            return router.quotas(store.get_conversation(cold.id), "alice", HostStore(db_uri))
+
+        # A link alone never confirms a login. An authenticated account event
+        # does, even when the new runner hasn't seen a single allowance window.
+        assert cold_quotas(index) == []
+        if provider == "codex":
+            report(cold, 0, None, routing="other-workspace", login=True)
+        else:
+            index.observe(
+                cold.id,
+                cold.runner_id,
+                "alice",
+                _claude_limits(0, {}, kind="account", state={}, harness_account_id="c" * 32),
+                hosts,
+            )
+        assert cold_quotas(restarted()) == []
+        report(cold, 1, None, login=True)
+        assert cold_quotas(index)[0].used_percent == 45
+        assert cold_quotas(restarted())[0].used_percent == 45
+        permissions.revoke("alice", source.id)
+        assert cold_quotas(restarted())[0].used_percent == 5
+        permissions.grant("alice", source.id, LEVEL_OWNER)
+        permissions.revoke("alice", cold.id)
+        assert cold_quotas(restarted()) == []
+        permissions.grant("alice", cold.id, LEVEL_OWNER)
+        assert runtime_quotas(store.get_conversation(cold.id)) == []
+        changed = store.get_conversation(cold.id)
+        changed.harness_override = "claude-native" if provider == "codex" else "codex-native"
+        assert restarted().quotas(changed, "alice", hosts) == []
+        store.set_labels(cold.id, {HARNESS_ACCOUNT_LABEL: "c" * 32})
+        assert cold_quotas(restarted()) == []
+        store.set_labels(cold.id, {HARNESS_ACCOUNT_LABEL: "b" * 32})
+        store.clear_runner_id(cold.id)
+        assert store.set_runner_id(cold.id, "replacement")
+        assert cold_quotas(restarted()) == []
         if provider == "codex":
             report(source, 31, 77, routing="different")
             assert quotas()[0].used_percent == 5
@@ -541,8 +586,16 @@ def test_linked_plan_windows_follow_current_identity_across_machines(
         report(target, 35, 5, reset + 100)
         report(source, 36, 7, reset + 100)
         assert quotas()[0].used_percent == 7
+        assert (
+            restarted().quotas(store.get_conversation(target.id), "alice", hosts)[0].used_percent
+            == 7
+        )
         identities.unlink("alice", identity, source.host_id)
         assert quotas()[0].used_percent == 5
+        assert (
+            restarted().quotas(store.get_conversation(target.id), "alice", hosts)[0].used_percent
+            == 5
+        )
         report(source, 37, 88)
         assert quotas()[0].used_percent == 5
 

@@ -146,6 +146,15 @@ class CodexRuntimeNotices:
             # Older app-servers and API-key accounts may not expose these reads.
             _logger.debug("Codex account quota snapshot unavailable: %s", type(error).__name__)
             return
+        # A verified login can use another linked chat's measurements even when
+        # the initial quota read is slow or unavailable.
+        if account.get("email") and self.workspace_routing:
+            try:
+                await self._publish("account", {})
+            except httpx.HTTPError:
+                _logger.warning("Could not post Codex login confirmation", exc_info=True)
+            if epoch != self.scope_epoch:
+                return
         await self._read_quota(epoch)
 
     async def _read_quota(self, epoch: str, *, retry_on_overlap: bool = True) -> None:

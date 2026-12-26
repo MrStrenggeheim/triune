@@ -974,9 +974,16 @@ def create_hosts_router(
         conn = await harness_accounts_connection(account_owner(request), host_id, harness)
         if not body.confirm:
             raise HTTPException(422, "Confirm harness sign-out")
-        return await host_registry.request_harness_accounts(
+        result = await host_registry.request_harness_accounts(
             conn, harness, "logout", account_id=account_id
         )
+        await asyncio.to_thread(
+            host_store.harness_identities.forget_login,
+            account_owner(request),
+            harness,
+            Profile(host_id=host_id, account_id=None if account_id == "default" else account_id),
+        )
+        return result
 
     @router.delete(
         "/hosts/{host_id}/harnesses/{harness}/accounts/{account_id}",
@@ -2030,6 +2037,13 @@ def create_hosts_router(
                     params,
                 ),
             )
+            if f"{harness}-native" in HARNESS_ACCOUNT_HARNESSES:
+                await asyncio.to_thread(
+                    host_store.harness_identities.forget_login,
+                    owner,
+                    f"{harness}-native",
+                    Profile(host_id=host.host_id, account_id=account_id),
+                )
 
         await relay_host_terminal(websocket, conn, host_registry, open_login)
 

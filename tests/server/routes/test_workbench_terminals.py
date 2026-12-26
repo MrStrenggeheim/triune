@@ -96,7 +96,7 @@ def terminal_api(tmp_path: Path):
     )
     service = WorkbenchWorkspaceService(
         store=store,
-        host_store=SimpleNamespace(get_host=lambda _: host),
+        host_store=SimpleNamespace(get_host=lambda _: host, harness_identities=Mock()),
         host_registry=registry,
         conversation_store=Mock(),
         agent_store=Mock(),
@@ -197,7 +197,7 @@ def test_canonical_attach_relays_binary_without_conversation_ownership(terminal_
 
 
 def test_claude_sign_in_is_owner_only_and_uses_a_private_channel(terminal_api):
-    client, _, conn, sent, _ = terminal_api
+    client, _, conn, sent, service = terminal_api
     path = "/v1/hosts/host/harnesses/claude/login"
     with pytest.raises(WebSocketDisconnect) as exc:
         with client.websocket_connect(path, headers={"X-Forwarded-Email": "other@example.test"}):
@@ -211,6 +211,7 @@ def test_claude_sign_in_is_owner_only_and_uses_a_private_channel(terminal_api):
     request = sent[0]
     assert isinstance(request, HostTerminalRequestFrame) and request.op == "claude_login"
     assert set(request.params) == {"channel_id"}
+    service.host_store.harness_identities.forget_login.assert_called_once()
     assert not conn.terminal_channels
 
 

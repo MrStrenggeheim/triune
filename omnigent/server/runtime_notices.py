@@ -308,7 +308,7 @@ def save_runtime_notice(
             entry["state"] = previous.get("state", {}) if same_scope else {}
         if provider == "claude":
             entry["sequences"] = {**sequences, kind: sequence}
-        if kind == "account":
+        if kind == "account" and provider == "codex":
             entry["notifications"] = []
         saved[provider] = entry
         return conv if store.set_runtime_notice_state(session_id, saved) else None
