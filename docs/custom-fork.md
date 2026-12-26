@@ -522,8 +522,12 @@ Exceptional provider Notices and a compact Usage control live in the conversatio
 Usage shows one reported allowance with its percentage or two stacked meters.
 Native Claude chats read their five-hour and weekly limits from the data Claude Code sends to its status line.
 Claude Code sends them for Pro, Max and Ultra logins once it has contacted the service.
-Native Claude and Codex chats with current reports can share the latest measurement for each window across machines linked to the same subscription.
-Codex also requires matching provider account and workspace routing.
+Native Claude and Codex chats can share the latest measurement for each window across machines linked to the same subscription.
+Codex requires matching provider account and workspace routing, which it can confirm before its quota read.
+A named Claude runner can confirm its host-verified profile before reporting limits.
+Claude machine logins wait for their own report because setup readiness alone cannot confirm the active account.
+On restart, the server rechecks up to 64 recent session references per owner against the current links and original runner observations.
+Older sessions without a verified reference wait for a new report before sharing.
 Reports at least five minutes old show their age and mute the meter unless it carries a warning.
 The same data carries a session cost but no session token total, so Usage says that tokens are unavailable.
 Open Usage for provider limits, resets and session totals, or the composer ring for context consumption.

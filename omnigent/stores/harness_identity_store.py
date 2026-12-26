@@ -41,13 +41,33 @@ class IdentityList(BaseModel):
     identities: list[Identity] = []
 
 
-class _Record(IdentityList):
+class QuotaSource(BaseModel):
+    """Private pointer to a session report, without usage or provider login data."""
+
+    identity: str
+    host_id: str
+    group: str
+    binding: str
+
+
+class QuotaDirectory(IdentityList):
+    quota_sources: dict[str, QuotaSource] = {}
+    revision: int = 0
+
+
+class _Record(QuotaDirectory):
     # Private to this registration. Never included in the public IdentityList.
     new_chats: dict[str, object] = {}
     agents: dict[str, dict[str, object]] = {}
-    revision: int = 0
     removal_token: str | None = None
     removal_until: int = 0
+
+    def forget_sources(self, identity_id: str, host_id: str) -> None:
+        self.quota_sources = {
+            sid: source
+            for sid, source in self.quota_sources.items()
+            if (source.identity, source.host_id) != (identity_id, host_id)
+        }
 
     def find(self, identity_id: str) -> Identity:
         for identity in self.identities:
@@ -131,6 +151,56 @@ class HarnessIdentityStore:
 
         return self._transaction(owner, "save_execution_defaults", edit)
 
+    def remember_quota_source(
+        self,
+        owner: str,
+        generation: str | None,
+        revision: int,
+        session_id: str,
+        source: QuotaSource,
+    ) -> None:
+        """Only update existing links. Runner requests need not carry the owner's auth context."""
+
+        def write(session: Session) -> None:
+            row = session.get(
+                SqlPreference,
+                (current_workspace_id(), owner, identity_key(generation)),
+                with_for_update=True,
+            )
+            if row is None:
+                return
+            state = _Record.model_validate_json(row.value)
+            if state.revision != revision or state.quota_sources.get(session_id) == source:
+                return
+            state.quota_sources.pop(session_id, None)
+            state.quota_sources[session_id] = source
+            # Bound restart work independently of the size of the chat history.
+            state.quota_sources = dict(list(state.quota_sources.items())[-64:])
+            row.value = state.model_dump_json()
+
+        run_write_transaction(self._sessions, "remember_linked_quota_source", write)
+
+    def forget_login(self, owner: str, harness: str, profile: Profile) -> None:
+        """A new login can use the same profile without belonging to the former subscription."""
+
+        def write(session: Session) -> None:
+            row = session.get(
+                SqlPreference,
+                (current_workspace_id(), owner, identity_key(account_generation(owner))),
+                with_for_update=True,
+            )
+            if row is None:
+                return
+            state = _Record.model_validate_json(row.value)
+            for identity in state.identities:
+                if identity.harness == harness and profile in identity.profiles:
+                    state.forget_sources(identity.id, profile.host_id)
+                    state.revision += 1
+                    row.value = state.model_dump_json()
+                    break
+
+        run_write_transaction(self._sessions, "forget_harness_login_observations", write)
+
     def link(
         self,
         owner: str,
@@ -181,6 +251,7 @@ class HarnessIdentityStore:
             remaining = [p for p in target.profiles if p.host_id != host_id]
             if len(remaining) == len(target.profiles):
                 raise OmnigentError("Link not found", code=ErrorCode.NOT_FOUND)
+            state.forget_sources(identity_id, host_id)
             if remaining:
                 target.profiles = remaining
             else:

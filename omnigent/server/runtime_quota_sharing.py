@@ -7,6 +7,7 @@ from __future__ import annotations
 import threading
 import time
 from collections import OrderedDict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -32,6 +33,7 @@ from omnigent.server.runtime_notices import (
 from omnigent.server.schemas import RuntimeQuota
 from omnigent.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
 from omnigent.stores.conversation_store import ConversationStore
+from omnigent.stores.harness_identity_store import QuotaSource
 from omnigent.stores.host_store import HostStore
 from omnigent.stores.permission_store import PermissionStore
 
@@ -78,6 +80,7 @@ class _Binding:
     sequence: int
     windows: list[RuntimeQuota]
     profile: _Profile
+    source: QuotaSource | None
 
     def still_linked(self, links: _Links) -> bool:
         host, account = self.profile
@@ -124,7 +127,26 @@ class _Group:
 
 def _quota_sequence(entry: dict[str, Any]) -> int:
     # Claude notifications advance independently of status-line snapshots.
-    return entry.get("sequences", {}).get("rate_limit", entry.get("sequence", -1))
+    sequences = entry.get("sequences", {})
+    return sequences.get("rate_limit", sequences.get("account", entry.get("sequence", -1)))
+
+
+def _fingerprint(
+    conv: Conversation, owner: _Owner, provider: str, profile: _Profile, group: str
+) -> str:
+    entry = conv.runtime_notice_state[provider]
+    return _digest(
+        [
+            owner.key,
+            provider,
+            group,
+            profile,
+            conv.id,
+            conv.runner_id,
+            entry.get("scope"),
+            _quota_sequence(entry),
+        ]
+    )
 
 
 class RuntimeQuotaSharing:
@@ -133,11 +155,13 @@ class RuntimeQuotaSharing:
         store: ConversationStore,
         permissions: PermissionStore | None,
         auth: AuthProvider | None,
+        resolve_harness: Callable[[Conversation], str | None] = lambda conv: conv.harness_override,
     ) -> None:
         self.store = store
         self.permissions = permissions
         self.local = auth is not None and not authentication_requires_identity(auth)
         self.mode = auth_mode(auth)
+        self.resolve_harness = resolve_harness
         self._lock = threading.Lock()
         self._sessions: OrderedDict[tuple[int, str], str] = OrderedDict()
         self._groups: dict[str, _Group] = {}
@@ -231,25 +255,48 @@ class RuntimeQuotaSharing:
             host, account = profile
             routing = _routing_key(observation) if provider == "codex" else None
             owner_key = None
-            identity = None
+            source = None
+            group_key = None
+            confirmed_profile = (
+                provider == "claude"
+                and observation["kind"] == "account"
+                and account
+                and observation.get("harness_account_id") == account
+            )
             if (
                 entry["scope"]
                 and entry["source_kind"] == "native"
-                and observation["kind"] == "rate_limit"
-                and (routing or (provider == "claude" and "rate_limits" in entry["state"]))
+                and (
+                    routing
+                    or confirmed_profile
+                    or (provider == "claude" and "rate_limits" in entry["state"])
+                )
                 and not conv.archived
             ):
                 owner = self._owners([conv]).get(session_id)
                 if owner and (user_id is None or user_id == owner):
                     owner_key = self._owner_key(owner)
+                    if owner_key and routing and observation["kind"] == "rate_limit":
+                        group_key = _digest([owner_key.key, provider, routing, profile])
                     if hosts and host and owner_key:
-                        links = hosts.linked_profiles(
+                        links, revision, _ = hosts.linked_profiles(
                             owner, owner_key.generation, f"{provider}-native"
                         )
                         identity = links.get((host, account))
-            if provider == "claude" and not identity:
-                owner_key = None
-            candidates = self._record(conv, provider, owner_key, routing, profile, identity)
+                        if identity and self.resolve_harness(conv) == f"{provider}-native":
+                            group_key = _digest([owner_key.key, provider, routing, identity])
+                            source = QuotaSource(
+                                identity=identity,
+                                host_id=host,
+                                group=group_key,
+                                binding=_fingerprint(
+                                    conv, owner_key, provider, profile, group_key
+                                ),
+                            )
+                            hosts.harness_identities.remember_quota_source(
+                                owner, owner_key.generation, revision, session_id, source
+                            )
+            candidates = self._record(conv, provider, owner_key, group_key, profile, source)
         return {session_id, *self._active_peers(candidates)}
 
     def _record(
@@ -257,21 +304,24 @@ class RuntimeQuotaSharing:
         conv: Conversation,
         provider: str,
         owner_key: _Owner | None,
-        routing: str | None,
+        group_key: str | None,
         profile: _Profile,
-        identity: str | None,
+        source: QuotaSource | None,
+        *,
+        restoring: bool = False,
     ) -> dict[str, tuple[_Owner, _Binding]]:
         session_id = conv.id
         key = (current_workspace_id(), session_id)
         entry = conv.runtime_notice_state[provider]
         with self._lock:
+            if restoring and key in self._sessions:
+                return {}
             previous = self._sessions.pop(key, None)
             changed = set()
             if previous is not None:
                 del self._groups[previous].members[session_id]
                 changed.add(previous)
-            if owner_key:
-                group_key = _digest([owner_key.key, provider, routing, identity or profile])
+            if owner_key and group_key:
                 group = self._groups.setdefault(group_key, _Group(owner_key))
                 # An expired redraw or a fast machine clock must not supersede a live cycle.
                 cutoff = time.time() + _MAX_CLOCK_SKEW_SECONDS
@@ -284,7 +334,13 @@ class RuntimeQuotaSharing:
                     and (q.used_percent is not None or q.reset_at is not None)
                 ]
                 group.members[session_id] = _Binding(
-                    provider, identity, entry["scope"], _quota_sequence(entry), windows, profile
+                    provider,
+                    source.identity if source else None,
+                    entry["scope"],
+                    _quota_sequence(entry),
+                    windows,
+                    profile,
+                    source,
                 )
                 self._sessions[key] = group_key
                 changed.add(group_key)
@@ -314,7 +370,12 @@ class RuntimeQuotaSharing:
             return candidates
 
     def _eligible_peers(
-        self, conv: Conversation, user_id: str, sources: dict[str, _Binding], links: _Links
+        self,
+        conv: Conversation,
+        user_id: str,
+        sources: dict[str, _Binding],
+        links: _Links,
+        saved: dict[str, QuotaSource],
     ) -> dict[str, Conversation] | None:
         peers = self.store.get_conversations(list(sources))
         owners = self._owners([conv, *peers.values()])
@@ -325,42 +386,116 @@ class RuntimeQuotaSharing:
             for sid, peer in peers.items()
             if owners.get(sid) == user_id
             and sources[sid].matches(peer)
+            and (
+                not sources[sid].source
+                or (
+                    sources[sid].source == saved.get(sid)
+                    and self.resolve_harness(peer) == f"{sources[sid].provider}-native"
+                )
+            )
             and sources[sid].still_linked(links)
             and sources[sid].profile == self._profile(peer)
         }
+
+    def _restore_linked(
+        self, conv: Conversation, user_id: str, owner: _Owner, hosts: HostStore
+    ) -> tuple[_Links, dict[str, QuotaSource]]:
+        """Recover only matching, individually authenticated pointers, never scan history."""
+        harness = self.resolve_harness(conv)
+        if harness not in {"claude-native", "codex-native"}:
+            return {}, {}
+        provider = harness.removesuffix("-native")
+        links, _, sources = hosts.linked_profiles(user_id, owner.generation, harness)
+        target = sources.get(conv.id)
+        if not target or self._owners([conv]).get(conv.id) != user_id:
+            return links, {}
+
+        def verified(chat: Conversation, source: QuotaSource) -> bool:
+            entry = chat.runtime_notice_state.get(provider)
+            host, account = profile = self._profile(chat)
+            return bool(
+                host
+                and source.host_id == host
+                and links.get((host, account)) == source.identity
+                and chat.runner_id
+                and not chat.archived
+                and isinstance(entry, dict)
+                and entry.get("source_kind") == "native"
+                and entry.get("scope")
+                and entry.get("runner_id") == chat.runner_id
+                and source.binding == _fingerprint(chat, owner, provider, profile, source.group)
+                and (chat is conv or self.resolve_harness(chat) == harness)
+            )
+
+        if not verified(conv, target):
+            return links, {}
+        with self._lock:
+            missing = [
+                sid
+                for sid, source in sources.items()
+                if source.group == target.group
+                and source.identity == target.identity
+                and sid != conv.id
+                and (current_workspace_id(), sid) not in self._sessions
+            ]
+        if missing:
+            peers = self.store.get_conversations(missing)
+            owners = self._owners(list(peers.values()))
+            for sid, peer in peers.items():
+                source = sources[sid]
+                if owners.get(sid) == user_id and verified(peer, source):
+                    self._record(
+                        peer,
+                        provider,
+                        owner,
+                        source.group,
+                        self._profile(peer),
+                        source,
+                        restoring=True,
+                    )
+        self._record(
+            conv, provider, owner, target.group, self._profile(conv), target, restoring=True
+        )
+        return links, sources
 
     def quotas(
         self, conv: Conversation, user_id: str | None, hosts: HostStore | None = None
     ) -> list[RuntimeQuota]:
         local = runtime_quotas(conv)
-        with self._lock:
-            key = self._sessions.get((current_workspace_id(), conv.id))
-            if not key or not user_id:
-                return local
-            group = self._groups[key]
-            target = group.members[conv.id]
-            if not target.matches(conv):
-                return local
-            sources = {
-                sid: group.members[sid] for _, sid in group.latest.values() if sid != conv.id
-            }
-            if not sources:
-                return local
-            latest = group.latest
-            members = group.members.copy()
+        if not user_id or not conv.runner_id or conv.archived or not conv.runtime_notice_state:
+            return local
         with shared_read_scope():
             owner_key = self._owner_key(user_id, reading=True)
-            if not owner_key or owner_key != group.owner or target.profile != self._profile(conv):
+            if not owner_key:
+                return local
+            links, saved = (
+                self._restore_linked(conv, user_id, owner_key, hosts)
+                if hosts and conv.host_id
+                else ({}, {})
+            )
+            with self._lock:
+                key = self._sessions.get((current_workspace_id(), conv.id))
+                if not key:
+                    return local
+                group = self._groups[key]
+                target = group.members[conv.id]
+                if not target.matches(conv) or (
+                    target.source and target.source != saved.get(conv.id)
+                ):
+                    return local
+                sources = {
+                    sid: group.members[sid] for _, sid in group.latest.values() if sid != conv.id
+                }
+                if not sources:
+                    return local
+                latest = group.latest
+                members = group.members.copy()
+            if owner_key != group.owner or target.profile != self._profile(conv):
                 return local
             provider = target.provider
-            links = (
-                hosts.linked_profiles(user_id, owner_key.generation, f"{provider}-native")
-                if hosts
-                else {}
-            )
             if not target.still_linked(links):
                 return local
-            peers = self._eligible_peers(conv, user_id, sources, links)
+            peers = self._eligible_peers(conv, user_id, sources, links, saved)
             if peers is None:
                 return local
             if len(peers) != len(sources):
@@ -371,6 +506,7 @@ class RuntimeQuotaSharing:
                     user_id,
                     {sid: binding for sid, binding in members.items() if sid != conv.id},
                     links,
+                    saved,
                 )
                 if not peers:
                     return local

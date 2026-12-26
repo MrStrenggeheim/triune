@@ -945,7 +945,12 @@ def register_events_routes(
 
     from omnigent.server.runtime_quota_sharing import RuntimeQuotaSharing
 
-    quota_sharing = RuntimeQuotaSharing(conversation_store, permission_store, auth_provider)
+    quota_sharing = RuntimeQuotaSharing(
+        conversation_store,
+        permission_store,
+        auth_provider,
+        lambda conv: _resolve_harness(conv, agent_store=agent_store, agent_cache=agent_cache),
+    )
     event_router = APIRouter(route_class=_SessionEventBodyLimitRoute)
     captured_shell_resources = shell_resources or SessionShellResources(artifact_store)
 

@@ -6250,8 +6250,27 @@ async def _forward_rate_limits(
     if time.monotonic() < dedupe.rate_limits_retry_not_before:
         return
     record = await asyncio.to_thread(read_rate_limits, bridge_dir)
+    profile = None
     if record is None:
-        return
+        # Only named profiles have a host-verified login lease at launch.
+        from omnigent.runner.native.account_profiles import runner_account_home, runner_account_id
+
+        if dedupe.posted_rate_limits is not None:
+            return
+        try:
+            profile = runner_account_id()
+            if not profile or profile == "default":
+                return
+            native_id = read_claude_session_id(bridge_dir)
+            if not native_id or not await asyncio.to_thread(
+                runner_account_home, "claude-native", profile
+            ):
+                return
+        except (OSError, ValueError, RuntimeError):
+            dedupe.rate_limits_retry_not_before = time.monotonic() + _RATE_LIMITS_RETRY_DELAY_S
+            _logger.warning("Cannot verify Claude login profile for session %s", session_id)
+            return
+        record = {"session_id": native_id, "windows": {}}
     native_session_id = record.get("session_id")
     windows = record.get("windows")
     if not isinstance(native_session_id, str) or not isinstance(windows, dict):
@@ -6266,13 +6285,14 @@ async def _forward_rate_limits(
                 "type": "external_runtime_notice",
                 "data": {
                     "provider": "claude",
-                    "kind": "rate_limit",
+                    "kind": "account" if profile else "rate_limit",
+                    **({"harness_account_id": profile} if profile else {}),
                     "source_instance": f"claude-native:{native_session_id}",
                     "source_kind": "native",
                     "native_session_id": native_session_id,
                     "sequence": time.time_ns(),
                     "observed_at": time.time(),
-                    "state": {"rate_limits": windows},
+                    "state": {} if profile else {"rate_limits": windows},
                 },
             },
         )

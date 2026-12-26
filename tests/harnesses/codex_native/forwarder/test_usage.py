@@ -132,7 +132,13 @@ async def test_account_snapshot_and_sparse_broadcast_do_not_route_to_thread(tmp_
             elicitation_tracker=tracker,
             forwarder_state=state,
         )
-        assert [path for path, _ in client.posts] == ["/v1/sessions/bound-session/events"] * 3
+        assert all(path == "/v1/sessions/bound-session/events" for path, _ in client.posts)
+        if email:
+            confirmation = client.posts[1][1]["data"]
+            assert confirmation["kind"] == "account"
+            assert confirmation["account"] == native.account and confirmation["state"] == {}
+            assert confirmation["workspace_routing"]["chatgptAccountId"] == "workspace-account"
+            assert client.posts[2][1]["data"]["kind"] == "rate_limit"
         data = client.posts[-1][1]["data"]
         assert "account_id" not in data and data["scope_kind"] == "captured_parent"
         assert data["account"] == native.account

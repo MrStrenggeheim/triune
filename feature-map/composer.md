@@ -541,6 +541,9 @@ sends a message. Run e2e tests through the instance:
   With no events, check for polls every 30 seconds while busy and 60 seconds while idle, paused while hidden.
 - Where account sharing is supported, compare synthetic sessions with matching, different and unknown provider accounts.
   Link a machine login and a named profile on another machine to the same subscription.
+  Start a new named chat and check the meter after the runner confirms its account, before the first quota measurement.
+  Restart the preview server with those runners still bound and check that shared values retain their original timestamps.
+  A link alone, a retired runner or a mismatched Codex workspace must not establish a match.
   Check each window uses its newest measurement, even when the other chat is idle.
   Unlink one profile and verify the next read shows local values.
   Matching names alone must never share quotas.
