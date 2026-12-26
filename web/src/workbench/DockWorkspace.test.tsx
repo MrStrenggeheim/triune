@@ -1031,7 +1031,7 @@ describe("dock tab controls", () => {
     expect(dockPaneForView(current, "b")?.id).not.toBe("main");
     expect(screen.getByLabelText("Menu b")).toBe(resource);
     fireEvent.keyDown(screen.getByRole("tab", { name: "b" }), { key: "F10", shiftKey: true });
-    expect(screen.getByRole("menuitem", { name: "Split right" })).toHaveAttribute("data-disabled");
+    expect(screen.queryByRole("menuitem", { name: "Split right" })).toBeNull();
     await user.click(screen.getByRole("menuitem", { name: "Close view" }));
     expect(guard).toHaveBeenCalledWith(view("b"));
     expect(screen.getByLabelText("Menu b")).toBe(resource);

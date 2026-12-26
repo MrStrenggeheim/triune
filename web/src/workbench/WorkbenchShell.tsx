@@ -19,6 +19,7 @@ import { readFileOpening, type FileOpeningMode } from "@/lib/fileOpeningPreferen
 import { attachmentFileId, attachmentPath } from "./attachmentFiles";
 import { AttachmentFileViewer } from "./AttachmentFileViewer";
 import { filePlacement, previewPlacement } from "./filePlacement";
+import { dockPresetsFor, fitPlacement, splitEdges, type DockViewport } from "./dockViewport";
 import { OverlayScrollbars } from "@/components/OverlayScrollbars";
 import {
   AttachmentPreviewContext,
@@ -438,6 +439,13 @@ function WorkbenchShellBody({
   const serverInfo = useServerInfo();
   const canvasEnabled = isFeatureEnabled(serverInfo, "canvas");
   const dockContainer = useRef<HTMLDivElement>(null);
+  const [dockSize, setDockSize] = useState<DockViewport>();
+  const sizeRef = useRef<DockViewport | undefined>(undefined);
+  const onViewportChange = useCallback((size: DockViewport) => {
+    if (sizeRef.current?.width === size.width && sizeRef.current.height === size.height) return;
+    sizeRef.current = size;
+    setDockSize(size);
+  }, []);
   const mobileViewport = useIsMobileViewport();
   const [sidebarOpen, setSidebarOpen] = useState(() => !isMobileViewport());
   const [sidebarDragProgress, setSidebarDragProgress] = useState<number | null>(null);
@@ -765,7 +773,11 @@ function WorkbenchShellBody({
         : addDockView(
             layout,
             view,
-            conversationPlacement(layout, current.pinnedViewIds, lastConversationRef.current),
+            fitPlacement(
+              layout,
+              sizeRef.current,
+              conversationPlacement(layout, current.pinnedViewIds, lastConversationRef.current),
+            ),
           ),
     );
     setLastConversation(id);
@@ -794,7 +806,10 @@ function WorkbenchShellBody({
                 "conversation",
               )
             : { paneId, edge: mode === "beside" ? "right" : undefined };
-        current.addView(conversationView(id, titlesRef.current.get(id), options?.title), placement);
+        current.addView(
+          conversationView(id, titlesRef.current.get(id), options?.title),
+          fitPlacement(current.layout, sizeRef.current, placement, mode === "beside"),
+        );
         setLastConversation(id);
         acceptComposerFocus(focusTicket);
         if (options?.messageId) {
@@ -1040,7 +1055,16 @@ function WorkbenchShellBody({
           options?.paneId ?? openPaneOverride.current ?? options?.originPaneId ?? origin?.id;
         const viewId = randomUUID();
         current.setLayout((layout) =>
-          openCanvasTab(layout, viewId, { paneId, edge: options?.beside ? "right" : undefined }),
+          openCanvasTab(
+            layout,
+            viewId,
+            fitPlacement(
+              layout,
+              sizeRef.current,
+              { paneId, edge: options?.beside ? "right" : undefined },
+              true,
+            ),
+          ),
         );
         ensureVisible();
         return;
@@ -1061,7 +1085,12 @@ function WorkbenchShellBody({
               current.pinnedViewIds,
               "conversation",
             );
-        openConversationAt(request.conversationId, placement, undefined, request.title);
+        openConversationAt(
+          request.conversationId,
+          fitPlacement(current.layout, sizeRef.current, placement, options?.beside === true),
+          undefined,
+          request.title,
+        );
         return;
       }
       if (
@@ -1167,6 +1196,12 @@ function WorkbenchShellBody({
                 current.pinnedViewIds,
                 resource.kind === "preview" ? undefined : resource.kind,
               );
+        placement = fitPlacement(
+          current.layout,
+          sizeRef.current,
+          placement,
+          options?.beside === true || options?.fileOpening === "beside" || mode === "split",
+        );
         if (temporary && placement.edge && resource.sourceViewId) {
           // A split preference chooses the first destination. Subsequent browsing reuses it.
           const previous = current.layout.views.find(
@@ -1551,7 +1586,11 @@ function WorkbenchShellBody({
       const current = dockRef.current;
       current.addView(
         conversationView(id, titlesRef.current.get(id)),
-        conversationPlacement(current.layout, current.pinnedViewIds),
+        fitPlacement(
+          current.layout,
+          sizeRef.current,
+          conversationPlacement(current.layout, current.pinnedViewIds),
+        ),
       );
       setLastConversation(id);
       ensureVisible();
@@ -1785,12 +1824,10 @@ function WorkbenchShellBody({
       const current = dockRef.current;
       const origin = dockPaneForView(current.layout, sourceViewId);
       if (!origin) return;
-      const placement = filePlacement(
+      const placement = fitPlacement(
         current.layout,
-        origin.id,
-        readFileOpening(),
-        current.pinnedViewIds,
-        "files",
+        sizeRef.current,
+        filePlacement(current.layout, origin.id, readFileOpening(), current.pinnedViewIds, "files"),
       );
       const pane =
         !placement.edge &&
@@ -2502,8 +2539,18 @@ function WorkbenchShellBody({
       openConversationIds,
     ],
   );
+  const presets = showDock && dockSize ? dockPresetsFor(dock.layout, dockSize) : [];
+  const availableEdges =
+    dockSize && dock.layout.focusedPaneId
+      ? splitEdges(dock.layout, dockSize, dock.layout.focusedPaneId)
+      : [];
+  const direction = availableEdges.includes("right")
+    ? "right"
+    : availableEdges.includes("bottom")
+      ? "bottom"
+      : null;
   return (
-    <WorkbenchProvider value={workbench}>
+    <WorkbenchProvider value={workbench} splitDirection={direction}>
       <AttachmentPreviewContext.Provider value={attachmentNavigation}>
         <ContextReferenceNavigationContext.Provider value={referenceNavigation}>
           <ContextSearchProvider value={search}>
@@ -2564,7 +2611,9 @@ function WorkbenchShellBody({
                     }
                     openActions={newViewActions}
                     onOpenMenuChange={(open) => setHeaderSource(open ? focusedView : undefined)}
-                    onLayoutPreset={showDock ? dock.applyPreset : undefined}
+                    presets={presets}
+                    compact={!!dockSize && dockSize.width <= COMPACT_DOCK_WIDTH}
+                    onLayoutPreset={dock.applyPreset}
                   />
                 )}
                 <div className="relative flex min-h-0 min-w-0 flex-1">
@@ -2591,6 +2640,7 @@ function WorkbenchShellBody({
                       inert={!showDock}
                     >
                       <DockWorkspace
+                        onViewportChange={onViewportChange}
                         fullScreenDraft={!!dock.draft && !dock.draft.expanded && !openMenuPaneId}
                         observeConversations
                         active={showDock}

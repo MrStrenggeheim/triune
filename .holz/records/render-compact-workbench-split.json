@@ -1,0 +1,30 @@
+{
+  "id": "render-compact-workbench-split",
+  "type": "scenario",
+  "title": "Split a chat and Finder on a portrait phone",
+  "body": "At 390 × 844 enter a draft, open Finder, and check that one pane is visible.\nChoose Split down, resize it, shorten the viewport and rotate.\nRestore portrait and reload.\nCheck the draft and divider, then choose Single panel and repeat from the tab menu.\nVerify that desktop still supports three columns.",
+  "files": [
+    "web/src/workbench/DockWorkspace.tsx",
+    "web/src/workbench/dockViewport.ts",
+    "web/src/workbench/WorkbenchShell.tsx",
+    "web/src/workbench/WorkbenchAppBar.tsx",
+    "web/src/workbench/dockWorkspace.css",
+    "feature-map/unified-workspace.md",
+    "tests/browser_ui/chat/test_workspace_iteration.py"
+  ],
+  "command": [
+    "heavy-job",
+    "--",
+    ".venv/bin/python",
+    "-m",
+    "pytest",
+    "-q",
+    "--browser-ui-skip-build",
+    "--tb=short",
+    "tests/browser_ui/chat/test_workspace_iteration.py::test_session_layout_presets"
+  ],
+  "links": [
+    "viewport-action-availability",
+    "compact-workbench-split"
+  ]
+}

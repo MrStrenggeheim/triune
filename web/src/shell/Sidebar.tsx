@@ -1,4 +1,5 @@
 import { HeaderActionButton } from "@/components/HeaderActionButton";
+import { SplitDirection } from "@/workbench/dockViewport";
 import { CheckboxVisual } from "@/components/ui/checkbox";
 import "./sidebarSessionControls.css";
 import { ContentSkeleton } from "@/components/ui/loading";
@@ -4877,6 +4878,7 @@ function ConversationMenuItems({
   const atPinCap = useContext(PinCapacityContext);
   const pinSaving = useContext(PinSavingContext);
   const rebasePath = useRebasePath();
+  const direction = useContext(SplitDirection);
   const { forkDisabledReason } = useSessionActionRestrictions(conversation.id, conversation);
   // Mobile lacks the horizontal room for a side-opening submenu, so the
   // project picker replaces the menu body in place instead of flying out
@@ -4936,10 +4938,10 @@ function ConversationMenuItems({
 
   return (
     <>
-      {openConversation && (
+      {openConversation && direction && (
         <C.Item onSelect={() => openConversation(conversation.id, { beside: true })}>
           <LayoutDashboardIcon className="size-3.5" />
-          Open to side
+          {direction === "bottom" ? "Open below" : "Open to side"}
         </C.Item>
       )}
 

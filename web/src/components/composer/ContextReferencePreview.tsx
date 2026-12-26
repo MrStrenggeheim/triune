@@ -8,6 +8,7 @@ import {
   type ContextReference,
 } from "@/lib/contextReferences";
 import { ContextReferenceNavigationContext } from "@/lib/contextReferenceNavigation";
+import { SplitDirection } from "@/workbench/dockViewport";
 
 export function ContextReferencePreview({
   reference,
@@ -19,6 +20,7 @@ export function ContextReferencePreview({
   onAttach?: () => void;
 }) {
   const navigation = useContext(ContextReferenceNavigationContext);
+  const direction = useContext(SplitDirection);
   return (
     <Dialog
       open
@@ -52,7 +54,7 @@ export function ContextReferencePreview({
               Open source
             </a>
           </Button>
-          {navigation && (
+          {navigation && direction && (
             <Button
               type="button"
               variant="outline"
@@ -63,7 +65,7 @@ export function ContextReferencePreview({
                 })
               }
             >
-              Open beside
+              {direction === "bottom" ? "Open below" : "Open beside"}
             </Button>
           )}
           {onAttach && (

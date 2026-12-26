@@ -1,0 +1,33 @@
+{
+  "type": "decision",
+  "status": "authorized",
+  "action": "adopt",
+  "createdAt": "2026-12-26",
+  "source": "Owner direction on 2026-12-26 for compact workspaces, based on the 70fb5edcb preview candidate.",
+  "check": {
+    "kind": "scenario",
+    "id": "render-compact-workbench-split"
+  },
+  "id": "compact-workbench-split",
+  "title": "Offer Split down on portrait workspaces",
+  "scope": "Triune workspace layout presets, tab menus and explicit split destinations for desktop and compact phone workspaces.",
+  "body": "In a portrait workspace, let the user opt into one view above another, including a chat and Finder.\nKeep ordinary compact opens in tabs.\nOffer Split down only when two usable rows fit, and Single panel to return to tabs.\nKeep the saved split intact when the keyboard or rotation leaves too little room.\nHide directions that cannot fit.",
+  "exceptions": [
+    "Retain the desktop resize range and presentation for layouts that fit.",
+    "The terminal’s internal layout and comparison viewers have separate controls."
+  ],
+  "files": [
+    "web/src/workbench/DockWorkspace.tsx",
+    "web/src/workbench/dockViewport.ts",
+    "web/src/workbench/WorkbenchShell.tsx",
+    "web/src/workbench/WorkbenchAppBar.tsx",
+    "web/src/workbench/dockWorkspace.css",
+    "feature-map/unified-workspace.md"
+  ],
+  "links": [
+    "viewport-action-availability",
+    "triune-dock-pinning-and-resize",
+    "new-session-draft-layout",
+    "render-compact-workbench-split"
+  ]
+}
