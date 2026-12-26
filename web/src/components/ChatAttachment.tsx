@@ -346,7 +346,17 @@ export function useAttachmentResource(
     itemId,
     filename: requestedFilename,
   }: Omit<AttachmentPreviewRequest, "sessionId"> & { sessionId: string | null },
-  { preview = false, loadImages = false, requireMetadata = false } = {},
+  {
+    preview = false,
+    loadImages = false,
+    requireMetadata = false,
+    deferPreview,
+  }: {
+    preview?: boolean;
+    loadImages?: boolean;
+    requireMetadata?: boolean;
+    deferPreview?: (name: string, mime?: string) => boolean;
+  } = {},
 ) {
   const gallery = useChatImageGallery();
   const attachment = normalizeAttachmentContent(rawAttachment);
@@ -375,12 +385,17 @@ export function useAttachmentResource(
   const image =
     /\.(png|jpe?g|gif|webp|avif|svg|bmp|ico)$/i.test(filename) || inline?.startsWith("data:image/");
   const video = isAttachmentVideo(filename, inline);
+  const previewUrl =
+    url && sessionId && deferPreview?.(filename, metadata.data?.metadata.content_type ?? undefined)
+      ? url
+      : undefined;
   const content = useQuery({
     queryKey: ["chat-attachment-bytes", sessionId, fileId ?? itemId, reference, inline],
     enabled:
       ((!!url && !!sessionId) || !!inline?.startsWith("data:")) &&
       (!requireMetadata || metadata.isSuccess) &&
-      ((loadImages && (image || video)) || preview),
+      (!deferPreview || !fileId || metadata.isSuccess) &&
+      ((loadImages && (image || video)) || (preview && !previewUrl)),
     retry: false,
     gcTime: 30_000,
     staleTime: workspaceReference ? 0 : Infinity,
@@ -431,6 +446,7 @@ export function useAttachmentResource(
     filename,
     fileId,
     storedReference,
+    previewUrl,
     available,
     image,
     video,

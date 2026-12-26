@@ -1,8 +1,10 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { previewContent, TEXT_LIMIT } from "@/lib/previewBytes";
 import { useAttachmentResource, type AttachmentPreviewRequest } from "@/components/ChatAttachment";
 import { ChatImageGalleryProvider } from "@/components/ChatImageGallery";
-import { galleryAttachmentSource } from "@/components/imageGallery";
+import { galleryAttachmentSource, MAX_ATTACHMENT_PREVIEW_BYTES } from "@/components/imageGallery";
 import { useSession } from "@/hooks/useSession";
 import type { FileContentResponse } from "@/hooks/useFileContent";
 import { useRebasePath } from "@/lib/routing";
@@ -18,7 +20,25 @@ import {
 } from "@/shell/codeViewerHelpers";
 import { attachmentLink, attachmentPath } from "./attachmentFiles";
 
-const TEXT_LIMIT = 512 * 1024;
+function boundedPreview(filename: string, mime?: string) {
+  const format = capturedFileFormat(filename, mime);
+  if (isPdfFile(filename, format.mime)) return true;
+  if (
+    format.svg ||
+    format.audio ||
+    format.lang === "html" ||
+    isVideoFile(filename, format.mime) ||
+    isModelFile(filename, format.mime) ||
+    isImageFile(filename, format.mime)
+  )
+    return false;
+  return (
+    format.lang !== "text" ||
+    !!format.mime?.startsWith("text/") ||
+    isNotebookPath(filename) ||
+    /\.(txt|log|csv|tsv)$/i.test(filename)
+  );
+}
 
 /** Reuse the authenticated attachment bytes. Only PDF and model viewers need base64. */
 function useCapturedContent(blob: Blob | undefined, filename: string, mime: string | undefined) {
@@ -88,10 +108,30 @@ export function AttachmentFileViewer({
   const { sessionId } = request;
   const { session } = useSession(sessionId);
   const rebase = useRebasePath();
-  const resource = useAttachmentResource(request, { preview: true });
+  const resource = useAttachmentResource(request, { preview: true, deferPreview: boundedPreview });
   const { filename, metadata, content, fileId, blobUrl } = resource;
   const mime = metadata.data?.metadata.content_type || content.data?.type;
-  const decoded = useCapturedContent(content.data, filename, mime);
+  const { previewUrl } = resource;
+  const partial = useQuery({
+    queryKey: ["attachment-preview", previewUrl, filename, mime],
+    enabled: !!previewUrl && (!fileId || metadata.isSuccess),
+    refetchOnWindowFocus: false,
+    retry: false,
+    gcTime: 0,
+    queryFn: ({ signal }) => {
+      const pdf = isPdfFile(filename, capturedFileFormat(filename, mime).mime);
+      return previewContent(
+        previewUrl!,
+        filename,
+        mime ?? null,
+        pdf,
+        signal,
+        pdf ? MAX_ATTACHMENT_PREVIEW_BYTES : TEXT_LIMIT,
+      );
+    },
+  });
+  const captured = useCapturedContent(previewUrl ? undefined : content.data, filename, mime);
+  const decoded = previewUrl ? partial : captured;
   const path = attachmentPath(request, filename);
   const error =
     resource.error ??
@@ -142,7 +182,7 @@ export function AttachmentFileViewer({
               isSuccess: !error && !!decoded?.data,
               refetch: (options) =>
                 Promise.all([
-                  content.refetch(options),
+                  previewUrl ? partial.refetch(options) : content.refetch(options),
                   ...(fileId ? [metadata.refetch(options)] : []),
                 ]),
             },

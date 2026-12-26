@@ -609,6 +609,7 @@ function FileViewerBody({
   const liveSession = attachment ? undefined : conversationId;
   const liveVisible = !attachment && visible;
   const liveQuery = useFileContent(liveSession, attachment || isVideoFile(path) ? null : path, {
+    pdfPreview: isPdfFile(path),
     enabled: liveVisible,
   });
   const fileQuery = attachment?.fileQuery ?? liveQuery;
@@ -1727,7 +1728,11 @@ function FileViewerBody({
   }
   // The recording player groups workspace downloads with any chapter annotations.
   const playerHandlesDownload = isVideo && !attachment;
-  if (!isDeletedFile && !playerHandlesDownload && (attachment || fileQuery.data)) {
+  if (
+    !isDeletedFile &&
+    !playerHandlesDownload &&
+    (attachment || fileQuery.data || fileQuery.isError)
+  ) {
     settingsMenu.push({
       key: "download",
       label: "Download file",

@@ -2,6 +2,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import * as Identity from "@/lib/identity";
 import type { FileContentResponse } from "@/hooks/useFileContent";
 
 const { documentLoads, pageRenders, observe, disconnect } = vi.hoisted(() => {
@@ -11,7 +12,12 @@ const { documentLoads, pageRenders, observe, disconnect } = vi.hoisted(() => {
 vi.mock("@/hooks/usePermissions", () => ({ useCanEdit: () => true }));
 vi.mock("./FileSelectionMenu", () => ({ FileSelectionMenu: () => null }));
 vi.mock("react-pdf", () => ({
-  pdfjs: { GlobalWorkerOptions: {} },
+  pdfjs: {
+    GlobalWorkerOptions: {},
+    PDFDataRangeTransport: class {
+      onDataRange = vi.fn();
+    },
+  },
   Document: ({
     file,
     children,
@@ -174,4 +180,30 @@ it("mounts a bounded window, including distant comment targets and oversized pag
     .map(([props]) => props)
     .find((props) => props.pageNumber === 999 && props.renderMode === "canvas");
   expect(rendered.devicePixelRatio * 1000000).toBeLessThanOrEqual(8192);
+});
+
+it("stops showing stale pages when a later range loses access", async () => {
+  const fetch = vi
+    .spyOn(Identity, "authenticatedFetch")
+    .mockResolvedValue(new Response(null, { status: 403 }));
+  try {
+    const data: FileContentResponse = {
+      object: "session.environment.filesystem.file_content",
+      path: "long.pdf",
+      encoding: "base64",
+      content: "",
+      bytes: 1000,
+      content_type: "application/pdf",
+      pdfSource: { url: "/pdf", etag: '"v1"', total: 1000, first: new Uint8Array(100) },
+    };
+    render(<PdfViewer data={data} conversationId="chat" />);
+    await screen.findByTestId("pdf-page-1");
+    const source = documentLoads.mock.calls[0][0];
+    source.range.requestDataRange(100, 200);
+    await screen.findByText(/Reopen the file/);
+    expect(screen.queryByTestId("pdf-page-1")).toBeNull();
+    expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(true);
+  } finally {
+    fetch.mockRestore();
+  }
 });

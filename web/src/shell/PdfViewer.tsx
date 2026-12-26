@@ -1,3 +1,4 @@
+import { PDF_CHUNK, readPreviewRange } from "@/lib/previewBytes";
 import { ContentSkeleton } from "@/components/ui/loading";
 // Modified for Triune.
 import { FileSelectionMenu } from "./FileSelectionMenu";
@@ -337,18 +338,31 @@ export function PdfViewer({
   activeSelectionRef.current = activeSelection;
   const scrolledSelectionRef = useRef<ActiveSelection | null>(null);
 
-  // Hand pdf.js a Blob rather than an object URL. A URL string makes pdf.js run
-  // its own fetch on the main thread and build request Headers — under the
-  // managed (embedded) host that fetch path threw "Failed to construct
-  // 'Headers'" and the PDF never rendered. react-pdf reads a Blob via FileReader
-  // (no fetch), and — crucially — decodes fresh bytes on each load: pdf.js
-  // transfers/detaches the buffer it's handed, so a shared `{ data }` array
-  // would fail its second load (StrictMode's double-mount, a retry, a remount)
-  // with a detached-ArrayBuffer DataCloneError. The Blob is re-read each time,
-  // so every load gets its own buffer. Memoized so the Document only reloads
-  // when the file changes. A truncated PDF is a partial byte stream pdf.js can't
-  // parse, so show the error/banner UI instead.
-  const pdfFile = useMemo(() => (data.truncated ? null : fileContentToBlob(data)), [data]);
+  // PDF.js transfers its buffers, so each load needs fresh initial bytes.
+  const pdfFile = useMemo(() => {
+    if (data.truncated) return null;
+    const source = data.pdfSource;
+    if (!source) return fileContentToBlob(data);
+    if (source.first.length === source.total)
+      return new Blob([source.first.slice()], { type: "application/pdf" });
+    const controller = new AbortController();
+    const range = new pdfjs.PDFDataRangeTransport(source.total, source.first.slice(), true);
+    range.abort = () => controller.abort();
+    range.requestDataRange = (start, stop) => {
+      void readPreviewRange(source.url, start, stop, controller.signal, source)
+        .then(({ bytes }) => {
+          if (!controller.signal.aborted) range.onDataRange(start, bytes);
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) {
+            controller.abort();
+            setErrored(true);
+            setDocument(null);
+          }
+        });
+    };
+    return { range, disableStream: true, disableAutoFetch: true, rangeChunkSize: PDF_CHUNK };
+  }, [data]);
 
   useLayoutEffect(() => {
     setErrored(!!data.truncated);
@@ -590,7 +604,7 @@ export function PdfViewer({
     const body = centered(
       data.truncated
         ? "PDF is too large to preview (truncated by the server)."
-        : "Unable to render PDF.",
+        : "Unable to render PDF. Reopen the file or download the original.",
     );
     if (!data.truncated) return body;
     return (

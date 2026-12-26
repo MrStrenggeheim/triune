@@ -14,6 +14,13 @@ import { WorkbenchWorkspaceProvider } from "@/lib/workbenchWorkspace";
 import { parseVideoChapters } from "@/lib/videoChapters";
 
 vi.mock("@/lib/videoChapters", () => ({ parseVideoChapters: vi.fn() }));
+import type * as Identity from "@/lib/identity";
+import { getCurrentUserId } from "@/lib/identity";
+
+vi.mock("@/lib/identity", async (importOriginal) => ({
+  ...(await importOriginal<typeof Identity>()),
+  getCurrentUserId: vi.fn(),
+}));
 import {
   downloadWorkspaceFile,
   fetchWorkspaceFileBlob,
@@ -22,6 +29,7 @@ import {
 
 vi.mock("@/hooks/useFileContent", () => ({
   fetchWorkspaceFileBlob: vi.fn(),
+  workspaceFileUrl: vi.fn(() => "/video?download=true"),
   downloadWorkspaceFile: vi.fn(),
   useFileContent: vi.fn(),
 }));
@@ -60,6 +68,16 @@ afterEach(() => {
 const props = { conversationId: "sess_1", path: "demo.webm", title: "Feature demo" };
 
 describe("VideoPlayer", () => {
+  it("allows local browser seeking without buffering a recording in JavaScript", async () => {
+    vi.mocked(getCurrentUserId).mockReturnValueOnce("local");
+    const { container } = render(<VideoPlayer {...props} />);
+    expect(container.querySelector("video")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Play video: Feature demo" }));
+    await waitFor(() =>
+      expect(container.querySelector("video")).toHaveAttribute("src", "/video?download=true"),
+    );
+    expect(fetchBlob).not.toHaveBeenCalled();
+  });
   it("downloads a Finder recording through its workspace without a chat", () => {
     const workspace = {
       id: "video-workspace",

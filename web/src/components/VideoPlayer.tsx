@@ -21,9 +21,14 @@ import {
 import {
   downloadWorkspaceFile,
   fetchWorkspaceFileBlob,
+  workspaceFileUrl,
   useFileContent,
 } from "@/hooks/useFileContent";
 import { useWorkbenchWorkspace } from "@/lib/workbenchWorkspace";
+import { getCurrentUserId } from "@/lib/identity";
+import { isDatabricksWorkspace } from "@/lib/host";
+import { isAndroidShell, isIOSShell } from "@/lib/nativeBridge";
+import { withBasePath } from "@/lib/basePath";
 import { showToast } from "@/components/ui/toast";
 import { followLinkWithPopupFallback } from "@/lib/openLinkInApp";
 import { cn } from "@/lib/utils";
@@ -124,6 +129,20 @@ function VideoPlayerContent(props: VideoPlayerProps) {
     setFailed(false);
     setBlobSrc(undefined);
     setFrameReady(false);
+    // The local browser can seek directly. Embedded and header-authenticated hosts need authenticatedFetch.
+    if (
+      getCurrentUserId() === "local" &&
+      !isDatabricksWorkspace() &&
+      !isAndroidShell() &&
+      !isIOSShell()
+    ) {
+      setBlobSrc(
+        withBasePath(
+          workspaceFileUrl(conversationId, path, { download: "true" }, workspace ?? undefined),
+        ),
+      );
+      return;
+    }
     const controller = new AbortController();
     let objectUrl: string | undefined;
     void fetchWorkspaceFileBlob(conversationId, path, controller.signal, workspace ?? undefined)
@@ -259,6 +278,7 @@ function VideoPlayerContent(props: VideoPlayerProps) {
           {src && !failed ? (
             <span className="relative block">
               <video
+                key={reloadRevision}
                 ref={videoRef}
                 src={src}
                 aria-label={title}

@@ -1346,17 +1346,13 @@ describe("CodeViewer .ipynb routing", () => {
   });
 
   // TRIUNE-FULL-AUDIT-87434733c08a82
-  it.skip("warns about truncated notebooks instead of rendering silently-incomplete cells", async () => {
+  it("warns about truncated notebooks instead of rendering silently-incomplete cells", async () => {
     renderViewer(MINIMAL_NB.slice(0, 40), true, "analysis.ipynb", {
       viewMode: "preview",
       truncated: true,
     });
-    // Truncated JSON cannot parse — the preview shows its parse-error state…
-    expect(await screen.findByText(/Cannot render notebook/)).toBeDefined();
-    // …and the shared truncation banner is stacked above it.
-    expect(visibleNotificationTitles()).toContainEqual(
-      expect.stringContaining("truncated preview"),
-    );
+    expect(await screen.findByText(/notebook is incomplete/)).toBeDefined();
+    expect(screen.queryByText(/Cannot render notebook/)).toBeNull();
   });
 });
 
