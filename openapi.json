@@ -3882,6 +3882,45 @@
         "title": "FilesystemAttachmentsInfo",
         "type": "object"
       },
+      "ForkHarnessAccount": {
+        "additionalProperties": false,
+        "description": "Explicit machine-local login picked for a new native fork.",
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "harness": {
+            "enum": [
+              "claude-native",
+              "codex-native"
+            ],
+            "title": "Harness",
+            "type": "string"
+          },
+          "host_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Host Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host_id",
+          "harness",
+          "account_id"
+        ],
+        "title": "ForkHarnessAccount",
+        "type": "object"
+      },
       "FunctionCallData": {
         "description": "Data for a function_call item.\n\n**Parameters**\n\n- `agent` \u2014 Agent name. Serialized as `\"model\"` in JSON.",
         "properties": {
@@ -10294,6 +10333,17 @@
             "description": "Capture zero items, even if the parent advances. Durable subchats require this or an exact item.",
             "title": "Empty History",
             "type": "boolean"
+          },
+          "harness_account": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ForkHarnessAccount"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Explicit personal login on the source machine."
           },
           "host_id": {
             "anyOf": [
