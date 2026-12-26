@@ -189,7 +189,8 @@ def test_adaptive_preview_footer_density(
         page.set_viewport_size({"width": width, "height": 900})
     footer.get_by_role("button", name="first.png", exact=True).click(button="right")
     menu = page.get_by_role("menu")
-    expect(menu.get_by_role("menuitem", name="Open beside chat")).to_be_visible()
+    placement = "Open below chat" if width <= 640 else "Open beside chat"
+    expect(menu.get_by_role("menuitem", name=placement)).to_be_visible()
     expect(menu.get_by_role("menuitem", name="Open as tab")).to_be_visible()
     expect(menu.get_by_role("menuitem", name="Open in modal")).to_have_count(0)
     page.keyboard.press("Escape")

@@ -33,6 +33,8 @@ export function WorkbenchAppBar({
   openActions,
   onOpenMenuChange,
   onLayoutPreset,
+  presets = Object.keys(dockPresets) as DockPreset[],
+  compact,
 }: {
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
@@ -41,6 +43,8 @@ export function WorkbenchAppBar({
   openActions: WorkbenchOpenAction[];
   onOpenMenuChange?: (open: boolean) => void;
   onLayoutPreset?: (preset: DockPreset) => void;
+  presets?: DockPreset[];
+  compact?: boolean;
 }) {
   const appName = useAppName();
   const bar = useRef<HTMLElement>(null);
@@ -65,7 +69,7 @@ export function WorkbenchAppBar({
     for (const element of [bar.current, left.current, right.current, openButton.current])
       if (element) observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [presets.length]);
   return (
     <header
       className="workbench-app-bar relative flex h-9 min-h-9 shrink-0 items-center gap-2 border-b bg-sidebar px-2"
@@ -120,20 +124,22 @@ export function WorkbenchAppBar({
             </Button>
           </OpenViewMenu>
         </div>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <HeaderActionButton aria-label="Layout presets" disabled={!onLayoutPreset}>
-              <Columns2Icon />
-            </HeaderActionButton>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {(Object.keys(dockPresets) as DockPreset[]).map((preset) => (
-              <DropdownMenuItem key={preset} onSelect={() => onLayoutPreset?.(preset)}>
-                {dockPresets[preset]}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
+        {onLayoutPreset && presets.length > 0 && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <HeaderActionButton aria-label="Layout presets">
+                <Columns2Icon />
+              </HeaderActionButton>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {presets.map((preset) => (
+                <DropdownMenuItem key={preset} onSelect={() => onLayoutPreset?.(preset)}>
+                  {compact && preset === "rows" ? "Split down" : dockPresets[preset]}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
         <NotificationBell />
       </div>
     </header>

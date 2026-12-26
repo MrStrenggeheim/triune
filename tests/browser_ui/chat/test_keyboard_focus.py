@@ -52,7 +52,7 @@ def test_workspace_keyboard_focus(page: Page, chat_session_contract: ChatSession
     expect(tab).to_have_attribute("aria-selected", "true")
     expect(sidebar).to_have_attribute("aria-current", "page")
     page.keyboard.press("Enter")
-    item = page.get_by_role("menuitem", name="Single panel")
+    item = page.get_by_role("menuitem", name="Two columns")
     expect(item).to_be_focused()
     assert _surface_paint(item)["outline"] == ring
     page.keyboard.press("Escape")

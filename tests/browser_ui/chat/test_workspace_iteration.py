@@ -87,13 +87,20 @@ def test_chat_header_controls(
     expect(finder_action.locator("svg")).to_have_css("color", ink)
 
 
-@pytest.mark.parametrize("width", [1440, 390], ids=["desktop", "mobile"])
+@pytest.mark.parametrize(
+    "width",
+    [
+        1440,
+        pytest.param(390, marks=pytest.mark.browser_context_args(has_touch=True, is_mobile=True)),
+    ],
+    ids=["desktop", "mobile"],
+)
 def test_session_layout_presets(
     page: Page, workspace_journey: WorkspaceJourney, output_path: str, width: int
 ) -> None:
     first = workspace_journey.chats[0]
     first.contract.json(f"/v1/hosts/{first.host_id}/filesystem", list_payload([]))
-    page.set_viewport_size({"width": width, "height": 900})
+    page.set_viewport_size({"width": width, "height": 844 if width == 390 else 900})
     page.goto(first.url)
     composer = _view(page, "Chat A").get_by_label("Message the agent")
     composer.fill("Keep this draft through layout changes")
@@ -101,14 +108,21 @@ def test_session_layout_presets(
     presets = header.get_by_role("button", name="Layout presets")
     bell = header.get_by_role("button", name="Notifications")
     assert box(presets)["x"] + box(presets)["width"] <= box(bell)["x"]
-    presets.click()
-    page.get_by_role("menuitem", name="Three columns").click()
+    if width == 390:
+        _open(page, "Finder")
+        expect(page.locator(".dock-pane:visible")).to_have_count(1)
+        presets.tap()
+        expect(page.get_by_role("menuitem", name=re.compile("columns|grid"))).to_have_count(0)
+        page.get_by_role("menuitem", name="Split down", exact=True).tap()
+    else:
+        presets.click()
+        page.get_by_role("menuitem", name="Three columns").click()
     expect(composer).to_have_value("Keep this draft through layout changes")
     if width > 640:
         empty = page.locator(".dock-pane").filter(has_text="Open a chat or tool to get started.")
         expect(empty).to_have_count(2)
         empty.first.get_by_role("button", name="Open view", exact=True).click()
-        page.get_by_role("menuitem", name="New chat", exact=True).click()
+        page.get_by_role("menuitem", name="New Session", exact=True).click()
         expect(empty).to_have_count(1)
         dividers = page.get_by_role("separator", name="Resize panes")
         before = [box(divider)["x"] for divider in dividers.all()]
@@ -125,13 +139,61 @@ def test_session_layout_presets(
         assert box(dividers.first)["x"] == pytest.approx(before[0] + 40, abs=2)
         assert box(dividers.last)["x"] > before[1]
     else:
-        expect(page.locator(".dock-pane:visible")).to_have_count(1)
+        panes = page.locator(".dock-pane:visible")
+        expect(panes).to_have_count(2)
+        finder = _view(page, "Finder")
+        expect(finder).to_be_visible()
+        expect(composer).to_be_in_viewport()
+        expect(
+            _view(page, "Chat A").get_by_text("Answer from Chat A", exact=True)
+        ).to_be_in_viewport()
+        assert box(finder)["y"] > box(composer)["y"] + box(composer)["height"]
+        divider = page.get_by_role("separator", name="Resize panes")
+        before_y = box(divider)["y"]
+        device = page.context.new_cdp_session(page)
+        try:
+            for gesture, delta in (("touchStart", 3), ("touchMove", 38), ("touchEnd", None)):
+                points = [] if delta is None else [{"x": width / 2, "y": before_y + delta}]
+                device.send("Input.dispatchTouchEvent", {"type": gesture, "touchPoints": points})
+        finally:
+            device.detach()
+        assert box(divider)["y"] > before_y + 20
+        divider.press("ArrowDown")
+        assert box(divider)["y"] > before_y
+        assert min(box(pane)["height"] for pane in panes.all()) >= 280
+        _capture(page, output_path, "portrait-chat-finder")
+        for _ in range(7):
+            divider.press("ArrowUp")
+        assert box(panes.first)["height"] == pytest.approx(280, abs=1)
+        expect(composer).to_be_in_viewport()
+        assert (
+            box(composer)["y"]
+            > box(_view(page, "Chat A").locator(".workspace-control-header"))["y"]
+        )
+        _capture(page, output_path, "portrait-minimum")
+        for _ in range(4):
+            divider.press("ArrowDown")
+        page.set_viewport_size({"width": 390, "height": 495})
+        expect(panes).to_have_count(1)
+        expect(divider).to_have_count(0)
+        presets.tap()
+        expect(page.get_by_role("menuitem", name="Single panel")).to_be_visible()
+        expect(page.get_by_role("menuitem", name="Split down")).to_have_count(0)
+        page.keyboard.press("Escape")
+        page.get_by_role("tab", name="Chat A", exact=True).tap()
+        expect(composer).to_have_value("Keep this draft through layout changes")
+        page.set_viewport_size({"width": 844, "height": 390})
+        expect(panes).to_have_count(1)
+        page.set_viewport_size({"width": 390, "height": 844})
+        expect(panes).to_have_count(2)
+        assert box(divider)["y"] > before_y
     saved = _saved_dock(page)
     layout = next(
         chat["layout"] for chat in saved["chats"] if chat["conversationId"] == first.session_id
     )
-    assert len(layout["panes"]) == 3
-    _capture(page, output_path, "three-column-layout")
+    assert len(layout["panes"]) == (3 if width > 640 else 2)
+    if width > 640:
+        _capture(page, output_path, "three-column-layout")
     page.reload()
     expect(composer).to_have_value("Keep this draft through layout changes")
     restored = _saved_dock(page)
@@ -143,6 +205,24 @@ def test_session_layout_presets(
         )
         == layout
     )
+    if width == 390:
+        expect(panes).to_have_count(2)
+        presets.tap()
+        page.get_by_role("menuitem", name="Single panel").tap()
+        expect(panes).to_have_count(1)
+        tab = page.get_by_role("tab", name="Finder", exact=True)
+        tab.press("Shift+F10")
+        expect(
+            page.get_by_role("menuitem", name=re.compile("Split (right|left|top)"))
+        ).to_have_count(0)
+        page.get_by_role("menuitem", name="Split down", exact=True).tap()
+        expect(panes).to_have_count(2)
+        expect(composer).to_have_value("Keep this draft through layout changes")
+        presets.tap()
+        page.get_by_role("menuitem", name="Single panel").tap()
+        page.set_viewport_size({"width": 390, "height": 495})
+        expect(presets).to_have_count(0)
+        expect(tab).to_be_visible()
 
 
 def test_sidebar_drop_and_open_to_side_keep_chat_layout_ownership(

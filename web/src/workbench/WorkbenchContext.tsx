@@ -1,5 +1,6 @@
 // Modified for Triune.
 import { ContextReferenceNavigationContext } from "@/lib/contextReferenceNavigation";
+import { SplitDirection } from "./dockViewport";
 import type { ActivitySource } from "./ActivityView";
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { useStableCallback } from "@/hooks/useStableCallback";
@@ -98,9 +99,11 @@ const WorkbenchActionsContext = createContext<WorkbenchNavigationActions | null>
 export function WorkbenchProvider({
   value,
   children,
+  splitDirection = "right",
 }: {
   value: WorkbenchActions;
   children: ReactNode;
+  splitDirection?: "right" | "bottom" | null;
 }) {
   const openConversation = useStableCallback(value.openConversation);
   const openView = useStableCallback(value.openView);
@@ -128,7 +131,9 @@ export function WorkbenchProvider({
   return (
     <WorkbenchActionsContext.Provider value={actions}>
       <ComposerFocusContext.Provider value={value.composerFocus ?? null}>
-        <WorkbenchContext.Provider value={selection}>{children}</WorkbenchContext.Provider>
+        <SplitDirection.Provider value={splitDirection}>
+          <WorkbenchContext.Provider value={selection}>{children}</WorkbenchContext.Provider>
+        </SplitDirection.Provider>
       </ComposerFocusContext.Provider>
     </WorkbenchActionsContext.Provider>
   );

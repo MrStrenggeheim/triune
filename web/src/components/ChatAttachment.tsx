@@ -1,5 +1,6 @@
 // Modified for Triune.
 import { useMediaBatch, mediaPreviewSize } from "./MediaBatch";
+import { SplitDirection } from "@/workbench/dockViewport";
 import "./chatAttachment.css";
 import { parseSessionFileSource } from "@/lib/remoteImagePolicy";
 import { useRebasePath } from "@/lib/routing";
@@ -136,12 +137,14 @@ export function FilePreviewMenu({
   actions: FilePreviewActions;
   onOpenChange?: (open: boolean) => void;
 }) {
+  const direction = useContext(SplitDirection);
   if (!hasFilePreviewActions(actions)) return children;
   const items = (
     <>
-      {actions.openBeside && (
+      {actions.openBeside && direction && (
         <ContextMenuItem onSelect={actions.openBeside}>
-          <PanelRightIcon /> Open beside chat
+          <PanelRightIcon className={direction === "bottom" ? "rotate-90" : undefined} />
+          {direction === "bottom" ? "Open below chat" : "Open beside chat"}
         </ContextMenuItem>
       )}
       {actions.openTab && (

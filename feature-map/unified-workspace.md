@@ -31,6 +31,13 @@ Conversation and tool views share resizable, dockable panes while keeping their 
   Shift+Tab reverses the sequence, including in an overflowing strip.
   Enter on a label activates it, arrows select adjacent tabs, Alt+Left/Right reorder and Space starts a keyboard drag.
 - Drag a tab to split; use its own close control, or hover/focus its type icon to pin it across chats.
+- On a portrait phone, open Finder as a tab and choose **Layout presets → Split down** to place it below the chat.
+  The tab menu also offers **Split down** when the pane has another tab.
+  Drag the separator or press Up and Down while it has focus.
+  Each compact row retains at least 280 CSS pixels.
+  When less than 560 pixels of dock height remain, the focused view and tab strip temporarily fill the dock.
+  Restore the original height to recover both panes, or choose **Single panel** to keep one tab strip.
+  Check with `tests/browser_ui/chat/test_workspace_iteration.py::test_session_layout_presets` on desktop and phone.
 - Click a chat to restore its layout; choose Open to side or drag a sidebar chat into a tab group or split edge to add it to the current layout.
 - Follow a [link to an open view](../.holz/records/workbench-file-link-focus.json) to select its tab and focus its pane in place.
   The tab strip may scroll to reveal the target, but the tabs and panes keep their order.

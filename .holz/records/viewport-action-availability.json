@@ -1,0 +1,26 @@
+{
+  "type": "decision",
+  "status": "authorized",
+  "action": "adopt",
+  "createdAt": "2026-12-26",
+  "source": "Owner direction on 2026-12-26 for compact workspaces, based on the 70fb5edcb preview candidate.",
+  "check": {
+    "kind": "scenario",
+    "id": "render-compact-workbench-split"
+  },
+  "id": "viewport-action-availability",
+  "title": "Offer actions that work in the current viewport",
+  "scope": "Triune menus, commands and direct manipulation when viewport size or available space determines whether the action can succeed.",
+  "body": "Use the same availability check for commands, menus and drop targets.\nOmit impossible actions or disable them with a useful reason when discoverability matters.\nRecheck after resizing and before applying a delayed action.",
+  "exceptions": [
+    "Preserve existing permission checks and explicit product decisions about disabled controls.",
+    "A transient layout constraint must not discard the user’s saved state."
+  ],
+  "files": [
+    "web/src/workbench/dockViewport.ts"
+  ],
+  "links": [
+    "compact-workbench-split",
+    "render-compact-workbench-split"
+  ]
+}

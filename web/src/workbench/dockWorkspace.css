@@ -226,6 +226,19 @@
   top: calc(50% - 2px);
 }
 
+/* The middle grip is touch-sized without intercepting the tab actions at either end. */
+.dock-workspace[data-stacked] .dock-divider::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 52px;
+  height: 24px;
+  background: linear-gradient(var(--muted-foreground), var(--muted-foreground)) center / 36px 3px
+    no-repeat;
+}
+
 .dock-divider:hover::after {
   background: color-mix(in srgb, var(--primary) 30%, transparent);
 }
@@ -270,6 +283,21 @@
 }
 .dock-drop-zone[data-edge="center"] {
   inset: var(--dock-drop-edge);
+}
+.dock-drop-overlay:not(:has([data-edge="left"])) .dock-drop-zone[data-edge="center"] {
+  left: 0;
+  right: 0;
+}
+.dock-drop-overlay:not(:has([data-edge="top"])) .dock-drop-zone[data-edge="center"] {
+  top: 0;
+}
+.dock-drop-overlay:not(:has([data-edge="bottom"])) .dock-drop-zone[data-edge="center"] {
+  bottom: 0;
+}
+.dock-drop-overlay:not(:has([data-edge="left"]))
+  .dock-drop-zone:is([data-edge="bottom"], [data-edge="top"]) {
+  left: 0;
+  right: 0;
 }
 
 .dock-error {

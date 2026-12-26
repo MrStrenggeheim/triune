@@ -84,6 +84,14 @@ import {
   type SplitEdge,
 } from "./dockLayout";
 import { WorkbenchViewIcon } from "./viewIcons";
+import {
+  COMPACT_DOCK_WIDTH,
+  MIN_ROW_HEIGHT,
+  collapseDock,
+  isStacked,
+  splitEdges,
+  type DockViewport,
+} from "./dockViewport";
 import { projectedDockRect, tabDropTarget, type DockDropTarget } from "./dockDropPlacement";
 import { useResidentDockViews } from "./viewLifetime";
 import { TouchContextSensor } from "@/lib/touchContextGesture";
@@ -94,7 +102,7 @@ export interface DockViewVisibility {
   focused: boolean;
 }
 
-export const COMPACT_DOCK_WIDTH = 640;
+export { COMPACT_DOCK_WIDTH };
 
 export interface DockWorkspaceProps {
   observeConversations?: boolean;
@@ -132,12 +140,12 @@ export interface DockWorkspaceProps {
   ) => void | boolean | Promise<void | boolean>;
   /** Override responsive measurement, e.g. for a native mobile wrapper. */
   compact?: boolean;
+  onViewportChange?: (size: DockViewport) => void;
   className?: string;
 }
 
 export { CONVERSATION_DRAG_MIME };
 
-const edges: SplitEdge[] = ["left", "right", "top", "bottom"];
 const fullRect: TerminalRect = { left: 0, top: 0, width: 100, height: 100 };
 
 const dropEdgeFraction = 0.2;
@@ -145,6 +153,7 @@ const dockDropStyle = { "--dock-drop-edge": `${100 * dropEdgeFraction}%` } as CS
 
 function resolveConversationTarget(
   layout: DockLayout,
+  size: DockViewport,
   hit: EventTarget | null,
   point: SidebarDockPoint,
   viewId?: string,
@@ -160,16 +169,22 @@ function resolveConversationTarget(
     if (!bounds.width || !bounds.height) return null;
     const x = (point.x - bounds.left) / bounds.width;
     const y = (point.y - bounds.top) / bounds.height;
-    if (x < dropEdgeFraction) return { paneId, edge: "left" };
-    if (x >= 1 - dropEdgeFraction) return { paneId, edge: "right" };
-    if (y < dropEdgeFraction) return { paneId, edge: "top" };
-    if (y >= 1 - dropEdgeFraction) return { paneId, edge: "bottom" };
+    const pane = layout.panes.find((candidate) => candidate.id === paneId);
+    const edges =
+      pane?.viewIds.length === 1 && pane.viewIds[0] === viewId
+        ? []
+        : splitEdges(layout, size, paneId);
+    if (x < dropEdgeFraction && edges.includes("left")) return { paneId, edge: "left" };
+    if (x >= 1 - dropEdgeFraction && edges.includes("right")) return { paneId, edge: "right" };
+    if (y < dropEdgeFraction && edges.includes("top")) return { paneId, edge: "top" };
+    if (y >= 1 - dropEdgeFraction && edges.includes("bottom")) return { paneId, edge: "bottom" };
     return { paneId };
   }
   const paneId = target.dataset.conversationDropPane;
   if (!paneId || !layout.panes.some((pane) => pane.id === paneId)) return null;
   const edge = target.dataset.edge;
-  if (edges.includes(edge as SplitEdge)) return { paneId, edge: edge as SplitEdge };
+  if (edge && splitEdges(layout, size, paneId).includes(edge as SplitEdge))
+    return { paneId, edge: edge as SplitEdge };
   const index = target.dataset.conversationDropIndex;
   if (index === undefined) return { paneId };
   const bounds = target.getBoundingClientRect();
@@ -214,18 +229,31 @@ function DockSurface(props: DockWorkspaceProps) {
       alive.current = false;
     };
   }, []);
-  const [measuredCompact, setMeasuredCompact] = useState(false);
-  const compact = props.compact ?? measuredCompact;
-  useEffect(() => {
+  const [size, setSize] = useState<DockViewport>({ width: Infinity, height: Infinity });
+  const compact = props.compact ?? collapseDock(layout, size);
+  const stacked = !compact && isStacked(layout) && size.width <= COMPACT_DOCK_WIDTH;
+  useLayoutEffect(() => {
     if (!root) return;
     const measure = () => {
-      const width = root.getBoundingClientRect().width;
-      if (width > 0) setMeasuredCompact(width <= COMPACT_DOCK_WIDTH);
+      const bounds = root.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return;
+      const viewport = window.visualViewport;
+      const height =
+        viewport && viewport.scale === 1
+          ? Math.min(bounds.height, viewport.height + viewport.offsetTop - bounds.top)
+          : bounds.height;
+      const next = { width: bounds.width, height };
+      setSize((prev) => (prev.width === next.width && prev.height === height ? prev : next));
+      latest.current.onViewportChange?.(next);
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(root);
-    return () => observer.disconnect();
+    window.visualViewport?.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.visualViewport?.removeEventListener("resize", measure);
+    };
   }, [root]);
   const internal = useDragSession<DockDropTarget>();
   const sidebarDock = useContext(SidebarDockDragContext);
@@ -275,8 +303,13 @@ function DockSurface(props: DockWorkspaceProps) {
   const resizeRef = useRef(resize);
   const preview =
     resize?.tree === layout.tree ? resizeDockSplit(layout, resize.path, resize.ratio) : layout;
+  const rowMin = stacked ? MIN_ROW_HEIGHT / size.height : 0;
+  const display =
+    stacked && preview.tree && typeof preview.tree !== "string"
+      ? resizeDockSplit(preview, [], Math.max(rowMin, Math.min(1 - rowMin, preview.tree.ratio)))
+      : preview;
   const geometry =
-    preview.tree === null ? { panes: [], dividers: [] } : terminalLayoutGeometry(preview.tree);
+    display.tree === null ? { panes: [], dividers: [] } : terminalLayoutGeometry(display.tree);
   const sensors = useSensors(
     useSensor(MouseSensor, TAB_MOUSE_SENSOR_OPTIONS),
     useSensor(TouchContextSensor),
@@ -338,8 +371,14 @@ function DockSurface(props: DockWorkspaceProps) {
     const source = active.data.current;
     const destination = over?.data.current;
     if (source?.type !== "dock-tab" || !over || !destination) return null;
-    if (destination.type === "dock-drop")
+    if (destination.type === "dock-drop") {
+      if (
+        destination.edge &&
+        !splitEdges(layout, size, destination.paneId).includes(destination.edge)
+      )
+        return null;
       return { paneId: destination.paneId, edge: destination.edge };
+    }
     if (destination.type !== "dock-tab" && destination.type !== "dock-tabbar") return null;
     // Pointer and keyboard drags share the same displayed insertion boundaries.
     const start = active.rect.current.translated;
@@ -369,6 +408,7 @@ function DockSurface(props: DockWorkspaceProps) {
   const conversationDestination = (event: DragEvent) =>
     resolveConversationTarget(
       latest.current.layout,
+      size,
       event.target,
       { x: event.clientX, y: event.clientY },
       externalViewId.current,
@@ -414,7 +454,7 @@ function DockSurface(props: DockWorkspaceProps) {
       const viewId = currentLayout.views.find(
         (view) => view.kind === "conversation" && view.resource.conversationId === source.id,
       )?.id;
-      const destination = resolveConversationTarget(currentLayout, hit, point, viewId);
+      const destination = resolveConversationTarget(currentLayout, size, hit, point, viewId);
       return destination ? { source, destination, viewId } : null;
     };
     const bridge = {
@@ -451,7 +491,7 @@ function DockSurface(props: DockWorkspaceProps) {
       if (sidebarDock.current === bridge) sidebarDock.current = null;
       clear();
     };
-  }, [sidebarDock, root, acceptsSidebarConversations, placeConversation]);
+  }, [sidebarDock, root, acceptsSidebarConversations, placeConversation, size]);
 
   const openDroppedConversation = async (event: DragEvent) => {
     event.stopPropagation();
@@ -559,6 +599,7 @@ function DockSurface(props: DockWorkspaceProps) {
         style={dockDropStyle}
         className={`dock-workspace ${props.className ?? ""}`}
         data-compact={compact}
+        data-stacked={stacked || undefined}
       >
         {[...selectedChats].map(([id, focused]) => (
           <VisibleConversation key={id} id={id} focused={focused} />
@@ -587,6 +628,7 @@ function DockSurface(props: DockWorkspaceProps) {
                 style={rectStyle(compact ? fullRect : rect)}
                 hidden={compact && !focused}
                 compact={compact}
+                edges={splitEdges(layout, size, pane.id)}
                 focused={focused}
                 dragging={
                   internal.active
@@ -653,6 +695,7 @@ function DockSurface(props: DockWorkspaceProps) {
               <DockDivider
                 key={divider.path.join("/")}
                 divider={divider}
+                minimum={rowMin}
                 containerRef={canvasRef}
                 onResize={(ratio, final) => {
                   if (final)
@@ -762,6 +805,7 @@ const DockViewResource = memo(
 );
 
 function DockPaneChrome({
+  edges,
   prefix,
   pane,
   layout,
@@ -798,6 +842,7 @@ function DockPaneChrome({
   hidden: boolean;
   compact: boolean;
   focused: boolean;
+  edges: SplitEdge[];
   sidebarSource?: SidebarDockSource;
   sidebarView?: DockView | null;
   dragging: "tab" | "conversation" | null;
@@ -818,6 +863,10 @@ function DockPaneChrome({
   const stripRef = useRef<HTMLDivElement>(null);
   const { active: sensor, activeNode, activeNodeRect } = useDndContext();
   const active = dragging === "tab" ? sensor : null;
+  const draggingOnlyTab =
+    pane.viewIds.length === 1 &&
+    (active?.data.current?.paneId === pane.id ||
+      (sidebarView && pane.viewIds.includes(sidebarView.id)));
   const admitted = !!sidebarSource && (compact || dropTarget?.paneId === pane.id);
   const stripPreview = admitted && dropTarget?.tabIndex !== undefined;
   const sourceIndex = tabs.findIndex((tab) =>
@@ -963,6 +1012,7 @@ function DockPaneChrome({
                   insertion={dropTarget?.paneId === owner.id && dropTarget.tabIndex === tabIndex}
                   menu={
                     <DockViewMenuItems
+                      edges={edges}
                       pane={owner}
                       layout={layout}
                       viewId={id}
@@ -1083,9 +1133,10 @@ function DockPaneChrome({
       {dragging && (
         <div className="dock-drop-overlay">
           <DockDropZone paneId={pane.id} dropTarget={dropTarget} />
-          {edges.map((edge) => (
-            <DockDropZone key={edge} paneId={pane.id} edge={edge} dropTarget={dropTarget} />
-          ))}
+          {!draggingOnlyTab &&
+            edges.map((edge) => (
+              <DockDropZone key={edge} paneId={pane.id} edge={edge} dropTarget={dropTarget} />
+            ))}
         </div>
       )}
     </section>
@@ -1324,6 +1375,7 @@ function DockTabGhost({ slot }: { slot: HTMLElement }) {
 }
 
 function DockViewMenuItems({
+  edges,
   pane,
   layout,
   viewId,
@@ -1337,6 +1389,7 @@ function DockViewMenuItems({
   pane: DockPane;
   layout: DockLayout;
   viewId: string;
+  edges: SplitEdge[];
   closing: boolean;
   onClose: () => void;
   onKeep?: () => void;
@@ -1360,15 +1413,12 @@ function DockViewMenuItems({
       >
         Move tab right
       </ContextMenuItem>
-      {edges.map((edge) => (
-        <ContextMenuItem
-          key={edge}
-          disabled={pane.viewIds.length < 2}
-          onSelect={() => move(pane.id, edge)}
-        >
-          Split {edge}
-        </ContextMenuItem>
-      ))}
+      {pane.viewIds.length > 1 &&
+        edges.map((edge) => (
+          <ContextMenuItem key={edge} onSelect={() => move(pane.id, edge)}>
+            Split {edge === "bottom" ? "down" : edge}
+          </ContextMenuItem>
+        ))}
       {layout.panes
         .filter((target) => target.id !== pane.id)
         .map((target) => (
@@ -1430,9 +1480,10 @@ function DockPlacementPreview({
 }) {
   const { active } = useDndContext();
   if (!target || target.tabIndex !== undefined) return null;
-  const rect = compact
-    ? fullRect
-    : projectedDockRect(layout, target, external ? externalViewId : active?.data.current?.viewId);
+  const rect =
+    compact && !target.edge
+      ? fullRect
+      : projectedDockRect(layout, target, external ? externalViewId : active?.data.current?.viewId);
   return rect ? (
     <DropTargetSurface
       className="dock-placement-preview"
@@ -1473,16 +1524,20 @@ function DockDropZone({
 
 function DockDivider({
   divider,
+  minimum,
   containerRef,
   onResize,
   onCommit,
 }: {
   divider: TerminalDivider;
+  minimum: number;
   containerRef: RefObject<HTMLDivElement | null>;
   onResize: (ratio: number, final: boolean) => void;
   onCommit: () => void;
 }) {
   const { axis, area, ratio } = divider;
+  const adjust = (next: number, final: boolean) =>
+    onResize(Math.max(minimum, Math.min(1 - minimum, next)), final);
   const [resizing, setResizing] = useState(false);
   const commit = () => {
     setResizing(false);
@@ -1495,8 +1550,8 @@ function DockDivider({
       role="separator"
       aria-label="Resize panes"
       aria-orientation={columns ? "vertical" : "horizontal"}
-      aria-valuemin={0}
-      aria-valuemax={100}
+      aria-valuemin={Math.round(100 * minimum)}
+      aria-valuemax={Math.round(100 * (1 - minimum))}
       aria-valuenow={Math.round(offset)}
       tabIndex={0}
       className="dock-divider"
@@ -1531,7 +1586,7 @@ function DockDivider({
         const position = columns
           ? ((event.clientX - bounds.left) / bounds.width) * 100
           : ((event.clientY - bounds.top) / bounds.height) * 100;
-        onResize(
+        adjust(
           columns ? (position - area.left) / area.width : (position - area.top) / area.height,
           false,
         );
@@ -1545,7 +1600,7 @@ function DockDivider({
           : { ArrowUp: -1, ArrowDown: 1 }[event.key];
         if (step !== undefined) {
           event.preventDefault();
-          onResize(ratio + (step * 5) / (columns ? area.width : area.height), true);
+          adjust(ratio + (step * 5) / (columns ? area.width : area.height), true);
         }
       }}
     />
