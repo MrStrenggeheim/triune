@@ -1,0 +1,19 @@
+{
+  "id": "single-user-first",
+  "type": "rule",
+  "title": "Design the default experience for one person",
+  "status": "active",
+  "scope": "Future Triune decisions about onboarding, setup, account management, settings and updates.",
+  "source": "Owner direction on 2026-12-26 against preview e7ed20e9f. Design guidance only.",
+  "body": "Start with one person using one Triune account. Keep setup and everyday tasks usable without configuring a team. Offer multi-user setup as an explicit option and show administration controls when relevant. A single person may use several machines and provider accounts.",
+  "exceptions": [
+    "Keep authentication, permissions and administrator checks appropriate to the deployment. A single account alone does not establish trust.",
+    "Preserve existing shared deployments and their settings."
+  ],
+  "aliases": ["single user setup", "multi-user onboarding", "first run", "release notifications"],
+  "files": [
+    "web/src/pages/SetupPage.tsx",
+    "web/src/pages/SettingsPage.tsx",
+    "web/src/pages/settings/ServerUpdates.tsx"
+  ]
+}
