@@ -25,7 +25,7 @@ from sqlalchemy import text
 from omnigent.codex_approval_modes import CODEX_NEXT_TURN_LABEL
 from omnigent.db.utils import builtin_agent_id, get_or_create_engine
 from omnigent.entities import MessageData, NewConversationItem, ResourceEventData
-from omnigent.errors import OmnigentError
+from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.host.frames import (
     CAP_HARNESS_ACCOUNTS,
     CAP_REFRESH_HARNESSES,
@@ -51,6 +51,7 @@ from omnigent.server.execution_defaults import CODEX_ARGS
 from omnigent.server.host_registry import HostRegistry
 from omnigent.server.message_queue_store import MessageQueueStore
 from omnigent.server.native_switch import approval_after_switch, recover_host_switches
+from omnigent.server.routes._host_launch import resolve_host_launch
 from omnigent.server.routes._sessions.orchestration import _mark_dispatch_in_flight
 from omnigent.server.routes.sessions import create_sessions_router
 from omnigent.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
@@ -427,6 +428,38 @@ async def test_fork_into_the_other_harness_follows_the_same_rule(lab: _Lab) -> N
     planning = forked(await fork(_CLAUDE))
     assert planning.terminal_launch_args == ["--permission-mode", "plan"]
     assert CODEX_NEXT_TURN_LABEL not in planning.labels
+
+    profile = {"host_id": lab.host_id, "harness": "claude-native", "account_id": _ACCOUNT_ID}
+    named = forked(await fork(_CLAUDE, harness_account=profile))
+    assert named.host_id is None and named.runner_id is None
+    assert named.labels["omnigent.fork.account_host_id"] == lab.host_id
+    assert named.labels[HARNESS_ACCOUNT_LABEL] == _ACCOUNT_ID
+    assert HARNESS_ACCOUNT_LABEL not in lab.chat().labels
+    owner = _OWNER["X-Forwarded-Email"]
+    other_host = uuid4().hex
+    lab.app.state.host_store.upsert_on_connect(other_host, "other", owner)
+    for machine in (lab.host_id, other_host):
+        lab.app.state.host_registry.get.side_effect = lambda key: SimpleNamespace(host_id=key)
+        try:
+            target = resolve_host_launch(
+                user_id=owner,
+                host_id=machine,
+                session_id=named.id,
+                host_store=lab.app.state.host_store,
+                host_registry=lab.app.state.host_registry,
+                conversation_store=lab.store,
+                permission_store=None,
+            )
+        except OmnigentError as exc:
+            assert machine == other_host and exc.code == ErrorCode.CONFLICT
+        else:
+            assert target.host.host_id == machine == lab.host_id
+    lab.app.state.host_registry.get.side_effect = lambda _key: lab.machine.conn
+    before = chats()
+    for changed in ({"account_id": "b" * 32}, {"host_id": "other"}, {"harness": "codex-native"}):
+        rejected = await fork(_CLAUDE, harness_account=profile | changed)
+        assert rejected.status_code in {404, 409}
+    assert chats() == before
 
     assert (await lab.switch(_CLAUDE)).status_code == 200
     lab.store.update_conversation(

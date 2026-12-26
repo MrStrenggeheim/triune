@@ -15,7 +15,7 @@ import { WorkbenchWorkspaceProvider, type WorkbenchWorkspace } from "@/lib/workb
 import { resolveChatWorkspace, useWorkbenchSelection } from "@/hooks/useWorkbenchSelection";
 import { getCurrentUserId } from "@/lib/identity";
 import { getOmnigentServerIdentity } from "@/lib/host";
-import { ApiError } from "@/lib/sessionsApi";
+import { ApiError, type ForkAccount } from "@/lib/sessionsApi";
 import {
   consumeSearchNavigationApproval,
   guardSearchNavigation,
@@ -660,6 +660,7 @@ export function LegacyAppShell() {
   // opens fresh or closes, so a later Clone doesn't silently truncate.
   const [forkUpToItemId, setForkUpToItemId] = useState<string | null>(null);
   const [forkTargetAgentId, setForkTargetAgentId] = useState<string | undefined>();
+  const [forkTargetAccount, setForkTargetAccount] = useState<ForkAccount>();
   const [forkWorkspaceRecovery, setForkWorkspaceRecovery] = useState(false);
   // Agent tools & policies dialog — the mobile counterpart of the desktop
   // AgentInfoButton popover, opened from the header's three-dot menu.
@@ -2767,6 +2768,7 @@ export function LegacyAppShell() {
         setForkHostSessionId(sourceSessionId ? (serverConversationId ?? null) : null);
         setForkUpToItemId(opts?.upToItemId ?? null);
         setForkTargetAgentId(opts?.targetAgentId);
+        setForkTargetAccount(opts?.targetAccount);
         setForkWorkspaceRecovery(opts?.workspaceRecovery ?? false);
         setForkOpen(true);
       },
@@ -3360,6 +3362,7 @@ export function LegacyAppShell() {
                     sourceGitBranch={forkSourceSession?.gitBranch}
                     upToItemId={forkUpToItemId}
                     targetAgentId={forkTargetAgentId}
+                    targetAccount={forkTargetAccount}
                     workspaceRecovery={forkWorkspaceRecovery}
                     open={forkOpen}
                     onOpenChange={(open) => {

@@ -847,6 +847,13 @@ export async function createBundledSession(
   return { id: body.session_id, initial_input_id: body.initial_input_id };
 }
 
+export interface ForkAccount {
+  hostId: string;
+  harness: "claude-native" | "codex-native";
+  accountId: string | null;
+  label: string;
+}
+
 /**
  * Fork (clone) a session into a new one via
  * POST /v1/sessions/{source_id}/fork.
@@ -896,6 +903,7 @@ export async function forkSession(
   options: {
     title?: string;
     agentId?: string;
+    targetAccount?: ForkAccount;
     upToResponseId?: string;
     upToItemId?: string;
     emptyHistory?: boolean;
@@ -925,6 +933,11 @@ export async function forkSession(
   const body: {
     title?: string;
     agent_id?: string;
+    harness_account?: {
+      host_id: string;
+      harness: ForkAccount["harness"];
+      account_id: string | null;
+    };
     up_to_response_id?: string;
     up_to_item_id?: string;
     empty_history?: boolean;
@@ -941,6 +954,10 @@ export async function forkSession(
     durable_subchat?: boolean;
   } = {};
   if (options.durableSubchat) body.durable_subchat = true;
+  if (options.targetAccount) {
+    const { hostId, harness, accountId } = options.targetAccount;
+    body.harness_account = { host_id: hostId, harness, account_id: accountId };
+  }
   if (options.emptyHistory) body.empty_history = true;
   if (sideChat) {
     body.side_chat = true;

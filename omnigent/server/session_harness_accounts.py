@@ -20,6 +20,7 @@ from omnigent.server.host_registry import HARNESS_ACCOUNT_HARNESSES, HostConnect
 from omnigent.server.routes._host_launch import host_absent_error, resolve_host_owner
 
 HARNESS_ACCOUNT_LABEL = "omnigent.harness_account_id"
+FORK_ACCOUNT_HOST_LABEL = "omnigent.fork.account_host_id"
 account_switches: WorkspaceScopedCache[str, bool] = WorkspaceScopedCache()
 
 
@@ -116,6 +117,17 @@ async def require_default_harness_ready(
         raise OmnigentError(
             "Machine did not confirm default harness readiness", code=ErrorCode.RUNNER_UNAVAILABLE
         )
+
+
+async def require_native_machine_login(
+    registry: HostRegistry, conn: HostConnection, harness: str
+) -> None:
+    """Verify the original login chosen for a harness switch or fork."""
+    await require_default_harness_ready(registry, conn, harness)
+    if harness == "claude-native":
+        login = await registry.request_harness_accounts(conn, harness, "check_default")
+        if login.get("signed_in") is not True:
+            raise HTTPException(409, "Sign in to Claude on this machine first.")
 
 
 async def validate_session_harness_account(

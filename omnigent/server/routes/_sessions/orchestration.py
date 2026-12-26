@@ -1250,7 +1250,10 @@ def _labels_for_viewer(labels: dict[str, str], user_id: str | None) -> dict[str,
     :returns: A copy with the pin and sandbox-repo families collapsed to their
         canonical bare keys.
     """
-    from omnigent.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
+    from omnigent.server.session_harness_accounts import (
+        FORK_ACCOUNT_HOST_LABEL,
+        HARNESS_ACCOUNT_LABEL,
+    )
 
     my_key = pinned_label_key(user_id)
     my_pin = labels.get(my_key)
@@ -1260,6 +1263,7 @@ def _labels_for_viewer(labels: dict[str, str], user_id: str | None) -> dict[str,
         for k, v in labels.items()
         if k != PINNED_LABEL_KEY
         and k != HARNESS_ACCOUNT_LABEL
+        and k != FORK_ACCOUNT_HOST_LABEL
         and k != ARCHIVE_OPERATION_LABEL_KEY
         and not k.startswith(f"{PINNED_LABEL_KEY}.")
         and k != MANAGED_REPO_LABEL_KEY

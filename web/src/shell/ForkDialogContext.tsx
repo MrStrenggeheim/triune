@@ -6,6 +6,7 @@
 // including the selected committed item.
 
 import { createContext, useContext } from "react";
+import type { ForkAccount } from "@/lib/sessionsApi";
 
 export interface ForkDialogContextValue {
   /** Session described by canFork and disabledReason; scoped sources resolve their own checks. */
@@ -28,6 +29,7 @@ export interface ForkDialogContextValue {
   openForkDialog: (opts?: {
     sourceSessionId?: string;
     targetAgentId?: string;
+    targetAccount?: ForkAccount;
     upToItemId?: string;
     workspaceRecovery?: boolean;
   }) => void;

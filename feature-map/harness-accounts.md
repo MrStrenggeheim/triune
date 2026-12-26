@@ -63,6 +63,9 @@ See the [owner-approved interaction](../.holz/records/harness-account-selection.
   Switching to Codex or changing its account starts at Standard speed, even when the profile defaults to Fast.
   Switching harnesses clears chat-specific connector selections.
 - For a compatible agent that requires another chat, **Fork…** opens the fork form with that agent.
+  If a switch fails, the notification also offers **Fork…** where supported.
+  Check that opening the form creates nothing, shows the chosen account and keeps that login bound to its original machine.
+  An unavailable login must block creation or launch until it can be verified.
 
 In both composers, open the [model pill](composer.md) on desktop and choose from the leftmost column, which lists the accounts and then the agents.
 Switching requires multiple choices and an eligible chat.

@@ -282,9 +282,16 @@ def resolve_host_launch(
         if not allowed:
             raise HTTPException(status_code=404, detail="session not found")
 
-    from omnigent.server.session_harness_accounts import selected_harness_account
+    from omnigent.server.session_harness_accounts import (
+        FORK_ACCOUNT_HOST_LABEL,
+        selected_harness_account,
+    )
 
-    if conv.host_id != host.host_id and selected_harness_account(conv.labels) is not None:
+    # A fork has no workspace or host binding until its first runner launches.
+    fork_host = conv.labels.get(FORK_ACCOUNT_HOST_LABEL) if conv.host_id is None else None
+    if (conv.host_id or fork_host) != host.host_id and (
+        fork_host is not None or selected_harness_account(conv.labels) is not None
+    ):
         raise OmnigentError(
             "The selected harness account belongs to the chat's current machine",
             code=ErrorCode.CONFLICT,

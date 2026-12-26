@@ -1,5 +1,6 @@
 // Modified for Triune.
 import { WorkbenchProvider } from "@/workbench/WorkbenchContext";
+import { ForkDialogContextProvider } from "@/shell/ForkDialogContext";
 import { ScopedChatStoreProvider, useConversationChatStore } from "@/workbench/ScopedChatStore";
 import { conversationRegistry } from "@/store/conversationRegistry";
 import { create } from "zustand";
@@ -7597,6 +7598,7 @@ describe("Composer config gear", () => {
         "Not carried over: model Opus, connector accounts, reasoning High. Codex uses its own defaults for these.",
     },
     { name: "leaves a read-only mode to the server", mode: "plan", notice: undefined },
+    { name: "offers a fork only after failure", mode: "plan", fails: true, notice: undefined },
     {
       name: "says that full access ends",
       mode: "bypassPermissions",
@@ -7631,6 +7633,7 @@ describe("Composer config gear", () => {
       if (path !== `/v1/sessions/${id}/switch-agent`) return Response.json({ accounts: [] });
       const body = JSON.parse(String(init!.body));
       switches.push(body);
+      if (scenario.fails) return Response.json({ detail: "Switch unavailable" }, { status: 409 });
       if (scenario.asks && !body.confirm_broader_permissions)
         return Response.json(
           { error: { code: "permission_confirmation_required", message: "Confirm it." } },
@@ -7641,22 +7644,45 @@ describe("Composer config gear", () => {
     });
     const info = vi.spyOn(toast, "info");
     const error = vi.spyOn(toast, "error");
+    const openForkDialog = vi.fn();
     const user = userEvent.setup();
     renderWithTooltips(
-      <Composer
-        {...composerProps({
-          showModels: true,
-          modelPickerKind: "claude",
-          codexModelOptions: CLAUDE_MODEL_OPTIONS,
-          permissionLevel: 4,
-        })}
-      />,
+      <ForkDialogContextProvider value={{ canFork: true, openForkDialog }}>
+        <Composer
+          {...composerProps({
+            showModels: true,
+            modelPickerKind: "claude",
+            codexModelOptions: CLAUDE_MODEL_OPTIONS,
+            permissionLevel: 4,
+          })}
+        />
+      </ForkDialogContextProvider>,
     );
     openSessionConfig();
     const codex = await screen.findByTestId(`chat-agent-codex-agent-${accountId}`);
     await waitFor(() => expect(codex).not.toHaveAttribute("data-disabled"));
     await user.click(codex);
     const request = { agent_id: "codex-agent", harness_account_id: accountId };
+    if (scenario.fails) {
+      await waitFor(() => expect(error).toHaveBeenCalledOnce());
+      expect(openForkDialog).not.toHaveBeenCalled();
+      const action = error.mock.calls[0]![1]?.action;
+      if (!action || typeof action !== "object" || !("onClick" in action))
+        throw new Error("Missing fork action");
+      expect(action.label).toBe("Fork…");
+      Reflect.apply(action.onClick, action, []);
+      expect(openForkDialog).toHaveBeenCalledWith({
+        sourceSessionId: id,
+        targetAgentId: "codex-agent",
+        targetAccount: {
+          hostId: "account-picker-host",
+          accountId,
+          harness: "codex-native",
+          label: "Work",
+        },
+      });
+      return;
+    }
     if (scenario.asks) {
       const dialog = await screen.findByRole("dialog", { name: "Allow broader permissions?" });
       expect(dialog).toHaveTextContent("This chat will use “Ask for approval” with Codex.");
