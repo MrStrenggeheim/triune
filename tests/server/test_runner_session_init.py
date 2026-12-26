@@ -414,6 +414,53 @@ async def test_manual_followup_resolves_blocked_restart_only_after_reply(db_uri:
         )
         assert await init.reconcile_continuation(conv, None, tail) == expected
 
+    # A later unanswered prompt must not mask an earlier completed exchange.
+    store.append(
+        conv.id,
+        [
+            NewConversationItem(
+                type="message",
+                response_id="d" * 32,
+                data=MessageData(role="user", user_authored=True, content=[]),
+            )
+        ],
+    )
+    assert await init.reconcile_continuation(conv, None, tail) == "superseded"
+
+
+@pytest.mark.asyncio
+async def test_restart_followup_requires_matching_reply_across_pages(db_uri: str) -> None:
+    init, conv, _, _ = _attachment_initializer(db_uri, "sample.txt", [])
+    store = SqlAlchemyConversationStore(db_uri)
+    tail = store.item_checkpoint(conv.id)["last_item_id"]
+    assert tail
+    question = MessageData(role="user", user_authored=True, content=[])
+    reply = MessageData(
+        role="assistant", agent="test", content=[{"type": "output_text", "text": "OK"}]
+    )
+    store.append(
+        conv.id,
+        [
+            NewConversationItem(type="message", response_id="a" * 32, data=question),
+            NewConversationItem(type="message", response_id="b" * 32, data=reply),
+        ],
+    )
+    assert await init.reconcile_continuation(conv, None, tail) == "unknown"
+    store.append(
+        conv.id,
+        [
+            NewConversationItem(
+                type="message",
+                response_id="a" * 32,
+                data=reply.model_copy(update={"phase": "commentary"}),
+            )
+            for _ in range(100)
+        ],
+    )
+    assert await init.reconcile_continuation(conv, None, tail) == "unknown"
+    store.append(conv.id, [NewConversationItem(type="message", response_id="a" * 32, data=reply)])
+    assert await init.reconcile_continuation(conv, None, tail) == "superseded"
+
 
 @pytest.mark.asyncio
 async def test_scheduled_recovery_reconciles_without_resubmitting(db_uri: str) -> None:
@@ -438,6 +485,23 @@ async def test_scheduled_recovery_reconciles_without_resubmitting(db_uri: str) -
     finally:
         retry_checkpoint.reset(token)
     assert init.recovery_outcome(conv, client) == "scheduled"
+    store.append(
+        conv.id,
+        [
+            NewConversationItem(
+                type="message",
+                response_id="b" * 32,
+                data=MessageData(role="user", user_authored=True, content=[]),
+            ),
+            NewConversationItem(
+                type="message",
+                response_id="b" * 32,
+                data=MessageData(
+                    role="assistant", agent="test", content=[{"type": "output_text", "text": "OK"}]
+                ),
+            ),
+        ],
+    )
     identity = client.calls[0]["session_init"]["recovery_id"]
     evidence = {"recovery_id": identity, "recovery_turn": "continuation"}
     client.get = AsyncMock(side_effect=lambda *a, **kw: httpx.Response(200, json=evidence))

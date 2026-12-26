@@ -116,6 +116,8 @@ Portable release automation, additional platform certification and the wider pro
 Local activation snapshots live session runtimes, stops the services, verifies the new release and restores those conversations instead of waiting for them to become idle.
 Running tasks request continuation through the existing recovery path; unanswered questions and approvals are never automatically accepted.
 Session recovery retries retain the healthy release without repeating its service restart, while code/startup failures keep the existing backup and rollback behavior.
+An uncertain continuation checks the original receipt without resending the turn.
+When no runner claimed recovery, a completed manual question and reply with the same response ID supersede the restart without confirming a handoff.
 
 ### Runner scope prototype
 
