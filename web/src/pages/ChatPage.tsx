@@ -5559,6 +5559,18 @@ function hasSessionConfig({
   return showModels || showEffort;
 }
 
+function forkTarget(session: Session, target: ComposerTarget) {
+  const { harness, group, accountId, label } = target;
+  return {
+    sourceSessionId: session.id,
+    targetAgentId: target.agent.id,
+    targetAccount:
+      group === "accounts" && session.hostId && supportsHarnessAccounts(harness)
+        ? { hostId: session.hostId, harness, accountId: accountId ?? null, label }
+        : undefined,
+  };
+}
+
 /** Accounts and agents for an open chat. Rows that cannot switch in place offer a fork. */
 function SessionTargetSections({
   session,
@@ -5637,8 +5649,7 @@ function SessionTargetSections({
       };
     },
     onSelect: (target) => {
-      if (action(target) === "fork")
-        fork?.openForkDialog({ sourceSessionId: session.id, targetAgentId: target.agent.id });
+      if (action(target) === "fork") fork?.openForkDialog(forkTarget(session, target));
       else select(target);
     },
   });
@@ -5728,6 +5739,7 @@ function SessionHarnessPicker({
   });
   const [startingSession, setStartingSession] = useState(false);
   const [consent, setConsent] = useState<{ target: ComposerTarget; reason: string } | null>(null);
+  const fork = useForkDialog();
   const [cycleDraft, setCycleDraft] = useState<{
     sessionId: string | null;
     model?: { key: string; id: string | null };
@@ -5848,8 +5860,19 @@ function SessionHarnessPicker({
     try {
       await account.switchAgent(target.agent.id, target.accountId ?? null, allowBroader);
     } catch (error) {
-      if (allowBroader || !isPermissionConfirmationRequired(error)) throw error;
       if (useChatStore.getState().conversationId !== id) return;
+      if (allowBroader || !isPermissionConfirmationRequired(error)) {
+        if (!fork?.canFork || fork.disabledReason || !forkTargetCarriesHistory(harness))
+          throw error;
+        toast.error(configChangeError("harness", error), {
+          duration: 12_000,
+          action: {
+            label: "Fork…",
+            onClick: () => fork.openForkDialog(forkTarget(targetSession, target)),
+          },
+        });
+        return;
+      }
       setMenuOpen(false);
       setConfigOpen(false);
       setConsent({ target, reason: broaderCodexReason(previous.permission) });

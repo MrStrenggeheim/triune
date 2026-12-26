@@ -552,10 +552,25 @@ describe("forkSession", () => {
       }),
     );
 
-    await forkSession("conv_src", { title: "My clone" });
+    await forkSession("conv_src", {
+      title: "My clone",
+      targetAccount: {
+        hostId: "machine",
+        accountId: "a".repeat(32),
+        harness: "claude-native",
+        label: "Local name",
+      },
+    });
 
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(JSON.parse(init.body as string)).toEqual({ title: "My clone" });
+    expect(JSON.parse(init.body as string)).toEqual({
+      title: "My clone",
+      harness_account: {
+        host_id: "machine",
+        account_id: "a".repeat(32),
+        harness: "claude-native",
+      },
+    });
   });
 
   it("sends a managed fork's chosen sandbox host id", async () => {

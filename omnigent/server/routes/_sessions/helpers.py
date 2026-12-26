@@ -11079,9 +11079,12 @@ def _reject_server_reserved_label_seed(labels: dict[str, str] | None) -> None:
     """
     if not labels:
         return
-    from omnigent.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
+    from omnigent.server.session_harness_accounts import (
+        FORK_ACCOUNT_HOST_LABEL,
+        HARNESS_ACCOUNT_LABEL,
+    )
 
-    if HARNESS_ACCOUNT_LABEL in labels:
+    if HARNESS_ACCOUNT_LABEL in labels or FORK_ACCOUNT_HOST_LABEL in labels:
         raise OmnigentError(
             "Harness account selection must use the dedicated field or endpoint",
             code=ErrorCode.INVALID_INPUT,

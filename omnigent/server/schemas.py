@@ -2868,6 +2868,15 @@ class ClearCodexGoalResponse(BaseModel):
     cleared: bool
 
 
+class ForkHarnessAccount(BaseModel):
+    """Explicit machine-local login picked for a new native fork."""
+
+    model_config = ConfigDict(extra="forbid")
+    host_id: str = Field(min_length=1, max_length=256)
+    harness: Literal["claude-native", "codex-native"]
+    account_id: HarnessAccountId | None
+
+
 class SessionForkRequest(BaseModel):
     """
     Request body for ``POST /v1/sessions/{source_id}/fork``.
@@ -2918,6 +2927,7 @@ class SessionForkRequest(BaseModel):
     :param confirm_broader_permissions: The caller accepts that the closest
         approval mode of the other native harness is broader. Without it such
         a fork is refused with ``permission_confirmation_required``.
+    :param harness_account: Explicit personal login on the source machine.
     :param codex_bypass_sandbox: Opt-in for the DANGEROUS codex-native
         full-bypass (``--dangerously-bypass-approvals-and-sandbox``) on the
         fork. The source's bypass label is ALWAYS dropped on a fork (a
@@ -2964,6 +2974,7 @@ class SessionForkRequest(BaseModel):
     terminal_launch_args: list[str] | None = None
     codex_bypass_sandbox: bool = False
     confirm_broader_permissions: bool = False
+    harness_account: ForkHarnessAccount | None = None
     host_type: Literal["external", "managed"] = "external"
     sandbox_provider: str | None = None
     host_id: str | None = None

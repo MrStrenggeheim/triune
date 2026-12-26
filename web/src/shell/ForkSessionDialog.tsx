@@ -34,7 +34,7 @@ import { DisabledActionTooltip } from "@/components/DisabledActionTooltip";
 import { useSessionActionRestrictions } from "@/hooks/useSessionActionRestrictions";
 import { SESSION_ACTIONS_LOADING } from "@/lib/sessionCapabilities";
 import { TooltipButton, Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { forkSession, launchRunner } from "@/lib/sessionsApi";
+import { forkSession, launchRunner, type ForkAccount } from "@/lib/sessionsApi";
 import { useAvailableAgents, prefetchAvailableAgentDetails } from "@/hooks/useAvailableAgents";
 import type { AvailableAgent } from "@/hooks/useAvailableAgents";
 import { partitionAgentsByKind } from "@/lib/agentGrouping";
@@ -766,6 +766,7 @@ function SupportedForkSessionForm({
   sourceGitBranch,
   upToItemId,
   targetAgentId,
+  targetAccount,
   workspaceRecovery = false,
   onClose,
 }: {
@@ -777,6 +778,7 @@ function SupportedForkSessionForm({
   upToItemId?: string | null;
   /** Agent selected when the form opens. Omitted keeps the source's agent. */
   targetAgentId?: string;
+  targetAccount?: ForkAccount;
   workspaceRecovery?: boolean;
   onClose: () => void;
 }) {
@@ -968,6 +970,7 @@ function SupportedForkSessionForm({
   );
 
   const switching = agentChoice !== SAME_AS_SOURCE;
+  const account = agentChoice === targetAgentId ? targetAccount : undefined;
 
   // Source session snapshot — seeds the run-config pickers on a same-harness
   // fork (its current model / effort / permission mode). Cheap: the chat page
@@ -1129,6 +1132,12 @@ function SupportedForkSessionForm({
   // source needs a live host + valid directory; a sandbox clone needs neither
   // (the server provisions both), only a coherent repository.
   const submitBlocker = ((): { field: ForkField; message: string } | null => {
+    if (account && (sandboxSelected || selectedHostId !== account.hostId)) {
+      return {
+        field: "host",
+        message: `Choose the original machine to use ${account.label}.`,
+      };
+    }
     if (sandboxSelected) {
       // A multi-repo source inherits every repo, so it needs a multi-repo
       // destination; a single-repo provider would reject it after the fork exists.
@@ -1328,6 +1337,7 @@ function SupportedForkSessionForm({
       const fork = await forkSession(sourceSessionId, {
         title: trimmed === "" ? undefined : trimmed,
         agentId: switching ? agentChoice : undefined,
+        ...(account && { targetAccount: account }),
         upToItemId: upToItemId ?? undefined,
         config: runConfig,
         ...(allowBroader && { confirmBroaderPermissions: true }),
@@ -1700,6 +1710,12 @@ function SupportedForkSessionForm({
           </Select>
         </div>
 
+        {account && (
+          <p className="text-sm text-muted-foreground" data-testid="fork-session-account">
+            Account · {account.label}
+          </p>
+        )}
+
         {/* Run config (native targets only): model / effort / permission mode.
               Seeds from the source on a same-harness fork, else from the target
               harness's defaults. Renders nothing for a non-native target.
@@ -1993,6 +2009,7 @@ export function ForkSessionDialog({
   sourceGitBranch,
   upToItemId,
   targetAgentId,
+  targetAccount,
   workspaceRecovery = false,
   open,
   onOpenChange,
@@ -2005,6 +2022,7 @@ export function ForkSessionDialog({
   upToItemId?: string | null;
   /** Agent selected when the form opens. Omitted keeps the source's agent. */
   targetAgentId?: string;
+  targetAccount?: ForkAccount;
   workspaceRecovery?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -2066,6 +2084,7 @@ export function ForkSessionDialog({
           sourceGitBranch={sourceGitBranch}
           upToItemId={upToItemId}
           targetAgentId={targetAgentId}
+          targetAccount={targetAccount}
           workspaceRecovery={workspaceRecovery}
           onClose={() => onOpenChange(false)}
         />

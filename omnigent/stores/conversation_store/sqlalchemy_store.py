@@ -394,6 +394,7 @@ def _binding_labels(labels: dict[str, str]) -> dict[str, str]:
             UI_MODE_LABEL_KEY,
             WRAPPER_LABEL_KEY,
             "omnigent.harness_account_id",
+            "omnigent.fork.account_host_id",
             FORK_SOURCE_EXTERNAL_SESSION_LABEL_KEY,
             FORK_CARRY_HISTORY_LABEL_KEY,
         }

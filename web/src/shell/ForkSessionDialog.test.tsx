@@ -14,7 +14,7 @@ import { CapabilitiesProvider } from "@/lib/CapabilitiesContext";
 import { FALLBACK_SERVER_INFO, type ServerInfo } from "@/lib/capabilities";
 import { SANDBOX_REPO_LABEL_KEY } from "./NewChatDialog";
 import { ForkSessionDialog } from "./ForkSessionDialog";
-import { forkSession, launchRunner } from "@/lib/sessionsApi";
+import { forkSession, launchRunner, type ForkAccount } from "@/lib/sessionsApi";
 import {
   useAvailableAgents,
   prefetchAvailableAgentDetails,
@@ -132,6 +132,7 @@ function renderDialog(
     sourceGitBranch?: string | null;
     upToItemId?: string | null;
     targetAgentId?: string;
+    targetAccount?: ForkAccount;
     workspaceRecovery?: boolean;
     // Server capabilities the dialog reads. Omitted leaves the context on
     // "loading", which fails the sandbox gate closed — the world every
@@ -150,6 +151,7 @@ function renderDialog(
       sourceGitBranch={props.sourceGitBranch}
       upToItemId={props.upToItemId}
       targetAgentId={props.targetAgentId}
+      targetAccount={props.targetAccount}
       workspaceRecovery={props.workspaceRecovery}
       open
       onOpenChange={vi.fn()}
@@ -634,13 +636,29 @@ describe("ForkSessionDialog", () => {
   });
 
   it("opens with the requested target agent and forks to it", async () => {
+    const targetAccount = {
+      label: "Research",
+      hostId: "host_1",
+      accountId: "a".repeat(32),
+      harness: "claude-native",
+    } as const;
+    launchRunnerMock.mockResolvedValue({ runnerId: "r1" });
     forkSessionMock.mockResolvedValue({
       id: "conv_fork",
     } as unknown as Awaited<ReturnType<typeof forkSession>>);
-    renderDialog({ targetAgentId: "ag_claude_native" });
+    renderDialog({
+      targetAgentId: "ag_claude_native",
+      sourceHostId: "host_1",
+      sourceWorkspace: "/Users/a/repo",
+      targetAccount,
+    });
+    expect(screen.getByTestId("fork-session-account")).toHaveTextContent("Research");
     fireEvent.click(screen.getByTestId("fork-session-submit"));
     await waitFor(() => expect(forkSessionMock).toHaveBeenCalledTimes(1));
-    expect(forkSessionMock.mock.calls[0]![1]).toMatchObject({ agentId: "ag_claude_native" });
+    expect(forkSessionMock.mock.calls[0]![1]).toMatchObject({
+      agentId: "ag_claude_native",
+      targetAccount,
+    });
   });
 
   it("passes the chosen agent_id when switching agent", async () => {

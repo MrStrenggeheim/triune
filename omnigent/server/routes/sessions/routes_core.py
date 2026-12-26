@@ -5073,9 +5073,16 @@ def register_core_routes(
         # freshly chosen mode. Only on an explicit pick: an untouched picker
         # sends no launch args and the label carries over as before.
         from omnigent.harnesses.codex_native.side_chat import TERMINAL_ONLY_SIDE_CHAT_LABEL
-        from omnigent.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
+        from omnigent.server.session_harness_accounts import (
+            FORK_ACCOUNT_HOST_LABEL,
+            HARNESS_ACCOUNT_LABEL,
+        )
 
-        dropped_label_keys_set: set[str] = {*SUBCHAT_LABEL_KEYS, HARNESS_ACCOUNT_LABEL}
+        dropped_label_keys_set: set[str] = {
+            *SUBCHAT_LABEL_KEYS,
+            HARNESS_ACCOUNT_LABEL,
+            FORK_ACCOUNT_HOST_LABEL,
+        }
         if TERMINAL_ONLY_SIDE_CHAT_LABEL in source.labels:
             dropped_label_keys_set.add(TERMINAL_ONLY_SIDE_CHAT_LABEL)
         target_native = await asyncio.to_thread(_native_coding_agent_for_agent, base_agent)
@@ -5121,6 +5128,39 @@ def register_core_routes(
         # so refuse to stamp it on a non-Codex fork). Stamped via extra_labels,
         # which the store applies AFTER the drop so the opt-in wins.
         extra_labels: dict[str, str] = {}
+        profile = body.harness_account
+        if profile is not None:
+            from omnigent.server.session_harness_accounts import (
+                require_native_machine_login,
+                validate_session_harness_account,
+            )
+
+            if (
+                profile.host_id != source.host_id
+                or body.host_type != "external"
+                or body.side_chat
+                or body.durable_subchat
+                or source.inference_snapshot is not None
+                or not base_agent.operator_authored
+                or target_native is None
+                or target_native.harness != profile.harness
+            ):
+                raise HTTPException(409, "Choose the account again for this machine and agent.")
+            extra_labels[FORK_ACCOUNT_HOST_LABEL] = profile.host_id
+            registry = request.app.state.host_registry
+            conn = await validate_session_harness_account(
+                request,
+                user_id=user_id,
+                host_id=profile.host_id,
+                host_type="external",
+                parent_session_id=None,
+                harness=profile.harness,
+                account_id=profile.account_id,
+            )
+            if profile.account_id is None:
+                await require_native_machine_login(registry, conn, profile.harness)
+            else:
+                extra_labels[HARNESS_ACCOUNT_LABEL] = profile.account_id
         if body.durable_subchat:
             extra_labels[SUBCHAT_POLICY_LABEL] = "1"
         if body.codex_bypass_sandbox:
@@ -5180,6 +5220,7 @@ def register_core_routes(
         # so the runner rebuilds from the copied Omnigent items instead.
         resume_source_native_session = (
             (not switching_agent or copy_model_settings)
+            and profile is None
             and not target_is_cursor
             and body.host_type != "managed"
         )
@@ -5484,7 +5525,7 @@ def register_core_routes(
         )
         from omnigent.server.session_harness_accounts import (
             account_switches,
-            require_default_harness_ready,
+            require_native_machine_login,
             validate_session_harness_account,
         )
         from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
@@ -5569,11 +5610,7 @@ def register_core_routes(
                 account_id=body.harness_account_id,
             )
             if body.harness_account_id is None:
-                await require_default_harness_ready(registry, conn, harness)
-                if harness == "claude-native":
-                    login = await registry.request_harness_accounts(conn, harness, "check_default")
-                    if login.get("signed_in") is not True:
-                        raise HTTPException(409, "Sign in to Claude on this machine first.")
+                await require_native_machine_login(registry, conn, harness)
             await registry.admit_launch(conn, session_id)
             launch_args = continued_approval(
                 source, harness, confirmed=body.confirm_broader_permissions
