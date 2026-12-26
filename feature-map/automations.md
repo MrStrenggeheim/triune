@@ -16,6 +16,9 @@ Enable [persistent scheduling](../omnigent/server/scheduled/README.md#switching-
    The other fields should stay on Inherit and follow the agent's defaults.
    Broader permissions ask for confirmation, also when only the agent's defaults became broader.
    Such an automation records a failed run until you open it, review the permissions and save.
+   Editing a custom agent’s files also requires fresh approval for an elevated run, even if its name and permission mode stay the same.
+   Older elevated custom tasks without a recorded revision need review once.
+   Check that a restricted task still runs and that updating a built-in agent leaves approvals intact.
 7. Pause the automation and choose Run now on a harmless prompt.
    Check for one new session and a paused schedule.
    A competing run should report a conflict while the first is active.

@@ -679,6 +679,65 @@ async def _no_launch(conv: Any, task: Any) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("custom", "mode", "changed", "legacy", "blocked"),
+    [
+        (True, "bypassPermissions", True, False, True),
+        (True, "bypassPermissions", False, False, False),
+        (True, "bypassPermissions", False, True, True),
+        (True, "plan", True, False, False),
+        (False, "bypassPermissions", True, False, False),
+    ],
+    ids=["edited", "same", "unknown-revision", "restricted", "builtin"],
+)
+async def test_elevated_task_consent_tracks_the_custom_agent_bundle(
+    custom: bool, mode: str, changed: bool, legacy: bool, blocked: bool
+) -> None:
+    from omnigent.server.execution_defaults import Choices
+    from omnigent.server.scheduled.execution import resolve_task
+
+    conversations = FakeConversationStore()
+    store = FakeScheduledTaskStore()
+    deps = _personal_deps(store, conversations, {})
+    agent = deps.agent_store.get("ag_1")
+    assert agent is not None
+    if custom:
+        agent.created_by = "local"
+
+    async def review(task: ScheduledTask | None) -> ScheduledTask:
+        saved = await resolve_task(
+            owner="local",
+            host_store=deps.host_store,
+            agent=agent,
+            cache=deps.agent_cache,
+            choices=Choices(approval=mode),
+            source_agent="ag_1",
+            host_id="host_1",
+            target="connected_host",
+            workspace="/repo",
+            task=task,
+            confirmed=True,
+        )
+        return _task(**saved.storage())
+
+    task = _task(permission_mode=mode) if legacy else await review(None)
+    store._rows[task.id] = task
+    if changed:
+        agent.bundle_location = "ag_1/new-files"
+    fire = build_on_fire(deps, launch_dispatch=_no_launch)
+    await fire(0, task.id)
+    await _drain()
+    if blocked:
+        assert not conversations.created
+        assert store.runs[-1]["error_code"] == "permission_confirmation_required"
+        store._rows[task.id] = await review(task)
+        await fire(0, task.id)
+        await _drain()
+    assert store.runs[-1]["status"] == "running"
+    assert len(conversations.created) == 1
+
+
+@pytest.mark.asyncio
 async def test_task_saved_before_consent_keeps_its_mode_and_inherits_the_rest() -> None:
     """An upgrade must not stop an automation whose owner already picked a broad mode."""
     conversations = FakeConversationStore()

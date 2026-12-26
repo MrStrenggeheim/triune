@@ -595,8 +595,8 @@ export function CreateScheduledTaskDialog({
             )}
             {awaitsConsent && (
               <p role="alert" className="text-sm text-destructive">
-                The last run didn’t start because its permissions had become broader than you
-                approved. Save to review them.
+                The last run didn’t start because its permissions need review. Check the agent’s
+                current files and settings, then save to review permissions.
               </p>
             )}
             {agentChanged && (

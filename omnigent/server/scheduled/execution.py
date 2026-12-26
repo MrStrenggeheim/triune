@@ -18,6 +18,7 @@ from omnigent.server.execution_defaults import (
     require_fixed_harness,
     require_same_harness,
     validate_choices,
+    widens,
 )
 
 LEGACY = {"model_override": "model", "reasoning_effort": "effort", "permission_mode": "approval"}
@@ -153,6 +154,12 @@ async def resolve_task(
         values.get("account"),
         values.get("approval"),
     ]
+    if widens(None, scope) and not agent.operator_authored:
+        # A custom agent's files can change under the same ID. Older grants lack
+        # the reviewed bundle, so their first elevated launch requires review.
+        if not agent.bundle_location:
+            raise invalid("The automation's agent revision is unavailable.")
+        scope.insert(-1, agent.bundle_location)
     previous = reviewed_scope(task, native) if task else None
     if firing and previous:
         # An unpinned task stays unpinned in the consent record, even though each
