@@ -487,7 +487,7 @@ def create_scheduled_tasks_router(
             execution = await resolve_task(
                 owner=owner,
                 host_store=getattr(request.app.state, "host_store", None),
-                agent=agent,
+                agent=bound,
                 cache=agent_cache,
                 choices=merge_task_choices(body.model_dump(exclude_unset=True)),
                 source_agent=body.agent_id,
@@ -497,7 +497,6 @@ def create_scheduled_tasks_router(
                 task=None,
                 confirmed=body.confirm_broader_permissions,
             )
-            execution.settings.reviewed[0] = bound.id
             await account_labels(
                 body.mcp_accounts,
                 state=request.app.state,
