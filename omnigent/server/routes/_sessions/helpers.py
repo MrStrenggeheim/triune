@@ -1835,10 +1835,7 @@ def _publish_input_consumed(
     session_stream.publish(session_id, event.model_dump())
 
 
-# Wall-clock start of each session's in-flight compaction. A long compaction
-# re-announces in_progress on every status poll; carrying one stable
-# started_at lets clients anchor their elapsed counter to the true start,
-# even across a page reload (the live stream has no replay).
+# Replay the original start on reconnect even for harnesses that report it once.
 _compaction_started_at: WorkspaceScopedCache[str, int] = WorkspaceScopedCache()
 
 
@@ -10133,9 +10130,18 @@ async def _iter_live_events(
     )
 
     replay_questions: dict[str, dict[str, Any]] = {}
+    replay_compaction: dict[str, Any] | None = None
 
     def pre_ready_snapshot() -> list[dict[str, Any]]:
+        nonlocal replay_compaction
         events = inflight_text.snapshot_for(session_id)
+        started_at = _compaction_started_at.get(session_id)
+        if started_at is not None:
+            replay_compaction = {
+                "type": "response.compaction.in_progress",
+                "started_at": started_at,
+            }
+            events.append(replay_compaction)
         if recovery is not None and recovery.enabled:
             # Questions have no transcript position. Capture them at the live-tail boundary.
             for pending in pending_elicitations.snapshot_for(session_id):
@@ -10227,6 +10233,12 @@ async def _iter_live_events(
                         validate_sync_complete(session_id, event)
                         if check is not None:
                             check()
+                        if replay_compaction is not None and event is replay_compaction:
+                            # The compaction ended or was replaced during transcript replay.
+                            if replay_compaction["started_at"] != _compaction_started_at.get(
+                                session_id
+                            ):
+                                continue
                         if event_type == "response.elicitation_request" and replay_questions:
                             eid = event["elicitation_id"]
                             if replay_questions.get(eid) is event:

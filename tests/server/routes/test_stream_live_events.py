@@ -42,6 +42,30 @@ def _reset_presence_and_subscribers() -> Any:
     session_stream._subscribers.clear()
 
 
+@pytest.mark.parametrize("finish_during_replay", [False, True])
+async def test_reconnect_replays_only_live_compaction(finish_during_replay: bool) -> None:
+    from omnigent.server.routes._sessions import helpers
+
+    helpers._publish_compaction_in_progress(SESSION_ID)
+    started_at = helpers._compaction_started_at[SESSION_ID]
+    stream = helpers._iter_live_events(
+        _ConnectedRequest(), SESSION_ID, viewer_user_id=USER_ID, presence_root_id=SESSION_ID
+    )
+    try:
+        assert (await asyncio.wait_for(anext(stream), 2))["type"] == "session.heartbeat"
+        if not finish_during_replay:
+            progress = await asyncio.wait_for(anext(stream), 2)
+            assert progress["type"] == "response.compaction.in_progress"
+            assert progress["started_at"] == started_at
+        helpers._publish_compaction_completed(SESSION_ID, None)
+        assert (await asyncio.wait_for(anext(stream), 2))[
+            "type"
+        ] == "response.compaction.completed"
+    finally:
+        await stream.aclose()
+        helpers._compaction_started_at.pop(SESSION_ID, None)
+
+
 async def test_delivery_events_reach_the_author_or_everyone_in_the_conversation():
     from omnigent.server.routes._sessions.helpers import _iter_live_events
 
