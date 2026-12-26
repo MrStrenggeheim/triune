@@ -24,6 +24,8 @@ Workspace references read live files in their source message's recorded filesyst
   At Fit, the drag's dominant axis pans if an edge needs clearance; otherwise the usual navigation or dismissal swipe applies.
   Zoomed drags and pinch continuations retain pan ownership; cancellation, lost capture, resize and image changes clear stale gestures.
   Selection resets to Fit, and release clicks cannot close a newly selected image.
+  Choose 1:1 for one decoded image pixel per physical display pixel, including scans that require more than eight times the fitted width.
+  Reset zoom returns to Fit.
   The clicked image and loaded transcript images are navigable immediately.
   The gallery merges older pages in message order, retains the selected thumbnail's horizontal position and mounts only the portion of the strip near the viewport.
   Reopening a chat image reuses the scoped in-memory index and pending history requests.
@@ -31,7 +33,10 @@ Workspace references read live files in their source message's recorded filesyst
   Remote images share the renderer's exact GitHub-asset allowlist and use browser image loads with no referrer or session request headers.
 - `documents`: PDF uses the existing PDF viewer; Markdown uses the existing rendered preview; source code and structured text use bounded highlighted or plain text.
 - `pdf-navigation`: use the page field or focused viewer’s Left and Right keys to change pages, and open the PDF sidebar for thumbnails and the document outline.
-- PDF links accept `#page=` and `#nameddest=` destinations. A live PDF’s Copy link action targets its current page.
+- PDF links accept `#page=` and `#nameddest=` destinations.
+  A live PDF’s Copy link action targets its current page.
+  Jump to a distant page or saved comment and zoom there.
+  Only the visible pages and one neighbor on either side should render, with reduced raster resolution at extreme sizes.
 - `html`: HTML opens in the isolated artifact sandbox. The file viewer downloads the original bytes and offers a source view.
 - `file-viewer`: attachment cards and chips use the same preview tabs as Finder, honoring the file opening preference.
   The header shows the source chat and filename for a read-only attachment or the host and path for a workspace file.
@@ -40,6 +45,8 @@ Workspace references read live files in their source message's recorded filesyst
 - `preview-batches`: adjacent visual previews fit ordered rows to message width, with a shared stage height per row and no horizontal scrolling.
   A preview that wraps onto its own row keeps its fitted size at different browser zoom levels.
 - `media`: video attachment previews open playback in the gallery, and audio plays in the file preview.
+  Local single-user web playback can seek directly in Finder recordings through the download URL.
+  Managed and native hosts keep their authenticated Blob transport.
   Unsupported codecs retain download access and a clear error.
 - `other-files`: Office documents, archives and other binaries retain a compact filename and size card with download.
 - `native`: `triune attach-file PATH --session CHAT --server URL` uploads locally authorized bytes; native agents can use their session environment variable.
@@ -131,5 +138,11 @@ Preconditions: follow the [verification skill](skills/verify-omnigent/SKILL.md) 
 - Messages written before captured scopes existed require explicit attachments; they do not silently bind to today's workspace.
 - URL-only remote provider outputs are not fetched by the server; attach downloaded bytes through the agent's authorized tools.
 - SVG remains an image; HTML never receives application-origin privileges.
-- Text previews show at most 512 KiB, while downloads preserve the complete stored file.
+- Attachment text previews request at most 512 KiB and remain read-only.
+  Truncated notebooks skip cell parsing.
+  Download retrieves the original separately.
+- Range-capable PDF previews request 256 KiB initially and fetch more as PDF.js needs it.
+  Change or revoke the source while the document is open and jump to a page that needs more bytes.
+  The viewer must stop on a changed version or denied request.
+  Servers without ranges can return a complete PDF up to 10 MiB in Finder or 50 MiB in chat.
 - Native wrappers need separate physical-device acceptance; phone-width web evidence is not an iOS/Android binary test.

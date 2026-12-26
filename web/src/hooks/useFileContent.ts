@@ -9,6 +9,7 @@
 import { useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { withBasePath } from "@/lib/basePath";
+import { previewContent, PreviewUnavailable, type PdfSource } from "@/lib/previewBytes";
 import { isDatabricksWorkspace } from "@/lib/host";
 import { authenticatedFetch } from "@/lib/identity";
 import { isAndroidShell, isIOSShell } from "@/lib/nativeBridge";
@@ -39,6 +40,7 @@ export interface FileContentResponse {
   content: string;
   bytes: number;
   truncated?: boolean;
+  pdfSource?: PdfSource;
 }
 
 /**
@@ -196,7 +198,12 @@ export async function downloadWorkspaceFile(
 export function useFileContent(
   conversationId: string | undefined,
   path: string | null,
-  options: { enabled?: boolean; retry?: boolean; workspace?: WorkbenchWorkspace | null } = {},
+  options: {
+    enabled?: boolean;
+    retry?: boolean;
+    workspace?: WorkbenchWorkspace | null;
+    pdfPreview?: boolean;
+  } = {},
 ) {
   // A `temp:*` id (navigate-first new-chat window) has no server session yet,
   // so never request `/v1/sessions/temp:*/resources/*` for it.
@@ -232,10 +239,30 @@ export function useFileContent(
   }, [identity, path, sessionActive, queryClient]);
 
   return useQuery({
-    queryKey: ["file-content", identity, path],
-    queryFn: () => fetchFileContent(serverId!, path!, workspace),
+    queryKey: ["file-content", identity, path, ...(options.pdfPreview ? ["pdf"] : [])],
+    queryFn: async ({ signal }) => {
+      if (options.pdfPreview) {
+        const url = workspaceFileUrl(serverId, path!, { download: "true" }, workspace);
+        try {
+          return await previewContent(
+            url,
+            path!,
+            "application/pdf",
+            true,
+            signal,
+            10 * 1024 * 1024,
+          );
+        } catch (error) {
+          signal.throwIfAborted();
+          // Offline hosts may expose the capped JSON reader without supporting downloads.
+          if (!(error instanceof PreviewUnavailable)) throw error;
+        }
+      }
+      return fetchFileContent(serverId!, path!, workspace);
+    },
     enabled: options.enabled !== false && !!identity && !!path && serveable !== false,
     staleTime: 5_000,
+    ...(options.pdfPreview ? { gcTime: 0, retry: false, refetchOnWindowFocus: false } : {}),
     ...(options.retry === undefined ? {} : { retry: options.retry }),
   });
 }

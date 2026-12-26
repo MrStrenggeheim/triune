@@ -1943,6 +1943,7 @@ def register_resource_routes(
         "/{environment_id}/filesystem/{relative_path:path}"
     )
     async def read_or_list_environment_path(
+        request: Request,
         session_id: str,
         environment_id: str,
         relative_path: str,
@@ -1960,6 +1961,7 @@ def register_resource_routes(
         follow_outward_links = scope == "reach"
         if download:
             return await _fs_download(
+                request,
                 session_id,
                 environment_id,
                 relative_path,
@@ -2124,6 +2126,7 @@ def register_resource_routes(
         )
 
     async def _fs_download(
+        request: Request,
         session_id: str,
         environment_id: str,
         path: str,
@@ -2154,11 +2157,33 @@ def register_resource_routes(
         env = resource_registry.resolve_environment(session_id, environment_id, agent_spec)
         fs = CallerProcessFilesystem(env, follow_outward_links=follow_outward_links)
         fobj, resolved, size = await fs.open_download(path)
+        partial = None
+        if "range" in request.headers:
+            from omnigent.download_range import download_range
+
+            def version() -> str:
+                info = os.fstat(fobj.fileno())
+                identity = (
+                    info.st_dev,
+                    info.st_ino,
+                    info.st_size,
+                    info.st_mtime_ns,
+                    info.st_ctime_ns,
+                )
+                return '"' + hashlib.sha256(repr(identity).encode()).hexdigest() + '"'
+
+            try:
+                etag = version()
+                partial = download_range(request, size, etag)
+                fobj.seek(partial.start)
+            except BaseException:
+                fobj.close()
+                raise
 
         async def _chunks() -> AsyncIterator[bytes]:
             # Stop at the size announced in Content-Length so a file growing
             # underneath the download cannot overrun the response.
-            remaining = size
+            remaining = partial.stop - partial.start if partial else size
             try:
                 while remaining > 0:
                     chunk = await asyncio.to_thread(fobj.read, min(64 * 1024, remaining))
@@ -2174,6 +2199,8 @@ def register_resource_routes(
                             size,
                         )
                         raise RuntimeError(f"{resolved.name} shrank during download")
+                    if partial and version() != etag:
+                        raise RuntimeError("File changed during range read")
                     remaining -= len(chunk)
                     yield chunk
             finally:
@@ -2189,9 +2216,11 @@ def register_resource_routes(
         )
         return StreamingResponse(
             _chunks(),
+            status_code=206 if partial else 200,
             media_type=mimetypes.guess_type(resolved.name)[0] or "application/octet-stream",
             headers={
                 "Content-Length": str(size),
+                **(partial.headers if partial else {}),
                 "Content-Disposition": disposition,
                 "Cache-Control": "no-store",
                 "X-Content-Type-Options": "nosniff",

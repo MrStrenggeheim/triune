@@ -113,6 +113,15 @@ class LocalArtifactStore(ArtifactStore):
         finally:
             tmp_path.unlink(missing_ok=True)
 
+    def get_range(self, key: str, start: int, stop: int) -> bytes:
+        """Read only the requested bytes from the authorized blob."""
+        try:
+            with self._resolve(key).open("rb") as stream:
+                stream.seek(start)
+                return stream.read(stop - start)
+        except FileNotFoundError as exc:
+            raise KeyError(key) from exc
+
     def get(self, key: str) -> bytes:
         """
         Read bytes from a file under the root directory.

@@ -32,6 +32,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.types import Receive, Scope, Send
 
 from omnigent.db.utils import shared_read_scope
+from omnigent.download_range import download_range
 from omnigent.entities import (
     Conversation,
     StoredFile,
@@ -150,7 +151,7 @@ class _RunnerStreamResponse(StreamingResponse):
     """
 
     def __init__(self, upstream: httpx.Response, *, headers: Mapping[str, str]) -> None:
-        super().__init__(upstream.aiter_raw(), headers=headers)
+        super().__init__(upstream.aiter_raw(), headers=headers, status_code=upstream.status_code)
         self._upstream = upstream
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -599,7 +600,16 @@ def register_resources_routes(
             )
         try:
             resp = await runner_client.send(
-                runner_client.build_request("GET", runner_path, timeout=_download_timeout),
+                runner_client.build_request(
+                    "GET",
+                    runner_path,
+                    timeout=_download_timeout,
+                    headers={
+                        name: request.headers[name]
+                        for name in ("range", "if-match")
+                        if name in request.headers
+                    },
+                ),
                 stream=True,
             )
         except (httpx.HTTPError, ConnectionError) as exc:
@@ -607,7 +617,17 @@ def register_resources_routes(
                 status_code=502,
                 detail="runner download endpoint unavailable",
             ) from exc
-        if resp.status_code == 200 and "content-disposition" in resp.headers:
+        if resp.status_code in (412, 416):
+            await resp.aclose()
+            return Response(
+                status_code=resp.status_code,
+                headers={
+                    name: resp.headers[name]
+                    for name in ("content-range", "etag")
+                    if name in resp.headers
+                },
+            )
+        if resp.status_code in (200, 206) and "content-disposition" in resp.headers:
             skip_gzip(request)
             forwarded = {
                 name: resp.headers[name]
@@ -616,6 +636,9 @@ def register_resources_routes(
                     "content-length",
                     "content-encoding",
                     "content-disposition",
+                    "accept-ranges",
+                    "content-range",
+                    "etag",
                     "cache-control",
                     "x-content-type-options",
                 )
@@ -2509,7 +2532,15 @@ def register_resources_routes(
                     "Cache-Control": cache_control,
                 },
             )
-        content = await asyncio.to_thread(artifact_store.get, blob_key)
+        partial = (
+            download_range(request, stored.bytes, etag) if "range" in request.headers else None
+        )
+        if partial:
+            content = await asyncio.to_thread(
+                artifact_store.get_range, blob_key, partial.start, partial.stop
+            )
+        else:
+            content = await asyncio.to_thread(artifact_store.get, blob_key)
         media_type = (
             stored.content_type
             or mimetypes.guess_type(stored.filename)[0]
@@ -2525,12 +2556,14 @@ def register_resources_routes(
         # as an active type.
         return Response(
             content=content,
+            status_code=206 if partial else 200,
             media_type=media_type,
             headers={
                 "Content-Disposition": _attachment_disposition(stored.filename),
                 "X-Content-Type-Options": "nosniff",
                 "ETag": etag,
                 "Cache-Control": cache_control,
+                **(partial.headers if partial else {}),
             },
         )
 

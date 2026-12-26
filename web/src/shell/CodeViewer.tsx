@@ -1158,6 +1158,13 @@ function CodeViewerContent({
     );
   }
 
+  if (truncated && isNotebookPath(filename) && viewMode === "preview") {
+    return (
+      <div className="p-8 text-muted-foreground text-ui">
+        This notebook is incomplete. Download the original to view all cells.
+      </div>
+    );
+  }
   if (isMarkdownOrNotebookPreview) {
     const isNotebook = isNotebookPath(filename);
     return (
@@ -1185,7 +1192,7 @@ function CodeViewerContent({
       <Suspense fallback={<ContentSkeleton label="Loading file…" rows={3} />}>
         <MonacoCodeEditor
           key={resourceIdentity}
-          readOnly={!!attachment}
+          readOnly={!!attachment || truncated}
           position={position}
           onCopyLineLink={onCopyLineLink}
           content={content}

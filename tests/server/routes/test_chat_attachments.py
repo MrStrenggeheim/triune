@@ -76,6 +76,11 @@ async def test_reads_live_reference_without_storing_bytes(reference_capture, wor
         }
         assert response.headers["Cache-Control"] == "private, no-store"
         assert (await client.get(url, params={"path": name})).content == original
+        part = await client.get(url, params={"path": name}, headers={"Range": "bytes=1-3"})
+        assert part.status_code == 206
+        assert part.content == b"svg"
+        assert part.headers["content-range"] == f"bytes 1-3/{len(original)}"
+        assert part.headers["etag"]
         source.write_bytes(b"edited")
         downloaded = await client.get(url, params={"path": name})
         assert downloaded.content == b"edited"

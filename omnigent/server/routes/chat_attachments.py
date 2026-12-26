@@ -11,7 +11,7 @@ import json
 import logging
 import mimetypes
 import posixpath
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
 from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -37,6 +37,7 @@ class ReferenceMetadata(TypedDict):
     filename: str
     mime: str | None
     bytes: int
+    range_headers: NotRequired[dict[str, str]]
 
 
 def create_chat_attachments_router(
@@ -292,10 +293,20 @@ def create_chat_attachments_router(
                 {},
             )
             if response.status_code >= 400:
-                raise HTTPException(response.status_code, "Original workspace file unavailable")
+                raise HTTPException(
+                    response.status_code,
+                    "Original workspace file unavailable",
+                    headers={"Content-Range": response.headers["Content-Range"]}
+                    if "Content-Range" in response.headers
+                    else None,
+                )
         else:
             adapter = HostWorkspaceResources(service, workspace)
-            response = await adapter.download_file(path, max_bytes=_MAX_REFERENCE_BYTES)
+            response = await adapter.download_file(
+                path,
+                max_bytes=_MAX_REFERENCE_BYTES,
+                **({"request": request} if "range" in request.headers else {}),
+            )
             response.headers["Content-Type"] = (
                 mimetypes.guess_type(path)[0] or "application/octet-stream"
             )
@@ -333,7 +344,14 @@ def create_chat_attachments_router(
                     await close()
         filename = path.replace("\\", "/").split("/")[-1]
         mime = response.headers.get("Content-Type", "application/octet-stream")
-        return {"filename": filename, "mime": mime, "bytes": len(content)}, content
+        metadata: ReferenceMetadata = {"filename": filename, "mime": mime, "bytes": len(content)}
+        if response.status_code == 206:
+            metadata["range_headers"] = {
+                name: response.headers[name]
+                for name in ("etag", "content-range", "accept-ranges")
+                if name in response.headers
+            }
+        return metadata, content
 
     # Older clients still request metadata before opening the workspace editor.
     @router.post("/references/{item_id}/capture")
@@ -347,7 +365,9 @@ def create_chat_attachments_router(
         metadata, content = await read_reference(request, session_id, item_id, path, download=True)
         return Response(
             content,
+            status_code=206 if "range_headers" in metadata else 200,
             headers={
+                **metadata.get("range_headers", {}),
                 "Content-Type": metadata["mime"] or "application/octet-stream",
                 "Content-Disposition": "attachment; filename*=UTF-8''"
                 + quote(metadata["filename"], safe=""),

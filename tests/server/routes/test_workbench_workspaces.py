@@ -312,6 +312,15 @@ async def test_raw_download_validates_file_and_root_without_content_preread(work
             assert response.status_code == status, response.text
             if status == 200:
                 assert response.content == b"before\n"
+        url = base + "file.txt?download=true"
+        part = await client.get(url, headers={"Range": "bytes=2-4"})
+        assert part.status_code == 206
+        assert part.content == b"for"
+        assert part.headers["content-range"] == "bytes 2-4/7"
+        headers = {"Range": "bytes=0-1", "If-Match": part.headers["etag"]}
+        assert (await client.get(url, headers={**headers, **BOB})).status_code == 404
+        (root / "file.txt").write_bytes(b"updated")
+        assert (await client.get(url, headers=headers)).status_code == 412
         assert (
             await client.get(base + "file.txt", params={"download": "true"}, headers=BOB)
         ).status_code == 404

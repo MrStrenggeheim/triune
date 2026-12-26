@@ -724,13 +724,24 @@ def run_filesystem_operation(workspace: str, request: dict[str, Any]) -> dict[st
                                     "paths": paths,
                                     "size": current.st_size,
                                     "fingerprint": fingerprint(current),
+                                    "ctime_ns": current.st_ctime_ns,
                                 },
                             )
-                            return {**result, "download_id": archive_id, "size": current.st_size}
+                            return {
+                                **result,
+                                "download_id": archive_id,
+                                "size": current.st_size,
+                                "version": hashlib.sha256(
+                                    repr((fingerprint(current), current.st_ctime_ns)).encode()
+                                ).hexdigest(),
+                            }
                         metadata = read_json(transfer_fd, archive_id + ".json")
                         if metadata.get("kind") != "raw_download" or metadata["paths"] != paths:
                             raise ValueError("Download selection does not match")
-                        if fingerprint(current) != metadata["fingerprint"]:
+                        if (
+                            fingerprint(current) != metadata["fingerprint"]
+                            or metadata.get("ctime_ns", current.st_ctime_ns) != current.st_ctime_ns
+                        ):
                             raise FileExistsError("Download source changed; restart the download")
                         offset = request.get("offset", 0)
                         if (
@@ -740,8 +751,15 @@ def run_filesystem_operation(workspace: str, request: dict[str, Any]) -> dict[st
                         ):
                             raise ValueError("Invalid download offset")
                         stream.seek(offset)
-                        data = stream.read(1024 * 1024)
-                        if fingerprint(os.fstat(stream.fileno())) != metadata["fingerprint"]:
+                        length = request.get("length", 1024 * 1024)
+                        if type(length) is not int or not 1 <= length <= 1024 * 1024:
+                            raise ValueError("Invalid download length")
+                        data = stream.read(length)
+                        after = os.fstat(stream.fileno())
+                        if (
+                            fingerprint(after) != metadata["fingerprint"]
+                            or after.st_ctime_ns != current.st_ctime_ns
+                        ):
                             raise FileExistsError("Download source changed while reading")
                     return {
                         **result,
