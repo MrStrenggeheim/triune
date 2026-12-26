@@ -4,7 +4,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import * as identity from "@/lib/identity";
 import * as sessions from "@/lib/sessionsApi";
-import { useAccountOverview } from "./useAccountOverview";
+import { distinctHosts, useAccountOverview } from "./useAccountOverview";
 import { useHarnessAccountMutations, useHarnessAccounts } from "./useHarnessAccounts";
 import type { Host } from "./useHosts";
 
@@ -28,6 +28,7 @@ const second = {
   host_id: "office-2",
   configured_harnesses: { "claude-native": "needs-auth" },
 };
+const useCodexOverview = () => useAccountOverview("codex-native", first.host_id);
 const account = { id: "a".repeat(32), name: "Work", signed_in: true };
 const path = "/v1/hosts/office-1/harnesses/codex-native/accounts";
 
@@ -62,60 +63,59 @@ function setup(
   return { fetch, wrapper, client };
 }
 
-it("binds links by machine and harness and reads each eligible inventory once", async () => {
-  const { fetch, wrapper } = setup(
-    [
-      first,
-      second,
-      { ...first, host_id: "offline", status: "offline" },
-      { ...first, host_id: "other", owner: "other" },
-      { ...first, host_id: "managed", sandbox_provider: "managed" },
-      { ...first, host_id: "legacy", harness_accounts: false },
-    ],
-    (url) =>
-      url.endsWith("/default/check")
-        ? Response.json({ signed_in: url.includes(first.host_id) })
-        : Response.json({
-            accounts: url.includes("codex-native") ? [{ ...account, signed_in: url === path }] : [],
-          }),
+it("reads only the selected machine and lists only accounts linked or stored there", async () => {
+  const hosts = [
+    first,
+    second,
+    { ...first, host_id: "offline", status: "offline" as const },
+    { ...first, host_id: "other", owner: "other" },
+    { ...first, host_id: "legacy", harness_accounts: false },
+  ];
+  const { fetch, wrapper } = setup(hosts, (url) =>
+    Response.json({ accounts: [{ ...account, signed_in: url === path }] }),
   );
-  const { result } = renderHook(useAccountOverview, { wrapper });
+  const { result, rerender } = renderHook(
+    ({ hostId }) => useAccountOverview("codex-native", hostId),
+    { wrapper, initialProps: { hostId: first.host_id } },
+  );
   await waitFor(() => expect(result.current.refreshing).toBe(false));
-  const [group, other] = result.current.groups;
   expect(fetch.mock.calls.map(([url]) => url).sort()).toEqual(
-    [
-      "/v1/hosts",
-      "/v1/harness-identities",
-      ...[first, second].map(
-        (host) => `/v1/hosts/${host.host_id}/harnesses/claude-native/accounts/default/check`,
-      ),
-      ...[first, second].flatMap((host) =>
-        ["codex-native", "claude-native"].map(
-          (harness) => `/v1/hosts/${host.host_id}/harnesses/${harness}/accounts`,
-        ),
-      ),
-    ].sort(),
+    ["/v1/harness-identities", "/v1/hosts", path].sort(),
   );
-  expect(group.rows).toHaveLength(2);
-  const [linked, local] = group.rows;
-  expect(linked.identity?.preferred).toBe(true);
-  expect(linked.machines.map((chip) => [chip.accountId, chip.signedIn])).toEqual([
-    [account.id, true],
-    [undefined, null],
-    [null, null],
-    [account.id, null],
-  ]);
-  expect(linked.machines[3].host.status).toBe("unavailable");
-  expect(local.machines[0]).toMatchObject({ accountId: undefined, host: { status: "online" } });
-  expect(local.machines[1]).toMatchObject({ accountId: account.id, signedIn: false });
-  expect(other.rows.map((row) => row.name)).toEqual([
-    "Claude Personal · Desktop · office-1",
-    "Claude Personal · Desktop · office-2",
-  ]);
-  expect(other.rows.map((row) => row.machines.map((chip) => chip.signedIn))).toEqual([
-    [true, null, null, null],
-    [null, false, null, null],
-  ]);
+  expect(result.current.inventory.host.name).toBe("Desktop · office-1");
+  expect(result.current.preferredElsewhere).toBeUndefined();
+  const rows = () =>
+    result.current.rows.map(({ identity: linked, source }) => [
+      linked?.id,
+      source.accountId,
+      source.signedIn,
+    ]);
+  expect(rows()).toEqual([["subscription", account.id, true]]);
+
+  // The same profile ID on another machine stays a separate, unlinked profile.
+  rerender({ hostId: second.host_id });
+  await waitFor(() => expect(rows()).toEqual([[undefined, account.id, false]]));
+  expect(result.current.preferredElsewhere?.id).toBe("subscription");
+
+  rerender({ hostId: "offline" });
+  expect(rows()).toEqual([["subscription", null, null]]);
+  expect(result.current.inventory.host.status).toBe("offline");
+  for (const hostId of ["other", "legacy", "retired"]) {
+    rerender({ hostId });
+    expect(result.current.supported).toBe(false);
+    expect(result.current.inventory.host.status).toBe("unavailable");
+  }
+  expect(
+    fetch.mock.calls.filter(([url]) => /other|legacy|retired|offline/.test(String(url))),
+  ).toEqual([]);
+});
+
+it("keeps the machine order stable across status changes", () => {
+  const hosts = ["Desk 10", "desk 2", "Attic"].map((name) => ({ ...first, name, host_id: name }));
+  const names = (items: Host[]) => distinctHosts(items).map(({ name }) => name);
+  expect(names(hosts)).toEqual(["Attic", "desk 2", "Desk 10"]);
+  hosts[2].status = "offline";
+  expect(names([...hosts].reverse())).toEqual(["Attic", "desk 2", "Desk 10"]);
 });
 
 it("keeps the machine row when a fresh check finds expired or unknown CLI credentials", async () => {
@@ -126,26 +126,28 @@ it("keeps the machine row when a fresh check finds expired or unknown CLI creden
       ? Response.json({ signed_in: signedIn })
       : Response.json({ accounts: [] }),
   );
-  const { result } = renderHook(useAccountOverview, { wrapper });
-  const group = () => result.current.groups[1];
-  await waitFor(() => expect(group().rows[0]?.machines[0].signedIn).toBe(true));
+  const { result } = renderHook(() => useAccountOverview("claude-native", first.host_id), {
+    wrapper,
+  });
+  const group = () => result.current;
+  await waitFor(() => expect(group().rows[0]?.source.signedIn).toBe(true));
   const checkProfile = vi.fn();
   signedIn = null;
   await act(() => client.invalidateQueries({ queryKey: ["machine-sign-in"] }));
-  await waitFor(() => expect(group().rows[0].machines[0].signedIn).toBeNull());
-  const check = () => group().inventories[0].checkSignIn(null, checkProfile);
+  await waitFor(() => expect(group().rows[0].source.signedIn).toBeNull());
+  const check = () => group().inventory.checkSignIn(null, checkProfile);
   async function expectFailedCheck(status: false | null) {
     signedIn = status;
     await act(async () => {
       await expect(check()).rejects.toThrow(status === false ? /Not signed in/ : /verify|confirm/);
     });
-    await waitFor(() => expect(group().rows[0]?.machines[0].signedIn).toBe(status));
+    await waitFor(() => expect(group().rows[0]?.source.signedIn).toBe(status));
   }
   await expectFailedCheck(false);
   await expectFailedCheck(null);
   signedIn = true;
   await act(check);
-  await waitFor(() => expect(group().rows[0].machines[0].signedIn).toBe(true));
+  await waitFor(() => expect(group().rows[0].source.signedIn).toBe(true));
   expect(group().rows).toHaveLength(1);
   expect(checkProfile).not.toHaveBeenCalled();
 });
@@ -159,12 +161,12 @@ it("shares results with the single-machine hook and keeps links across failure, 
   });
   const { result } = renderHook(
     () => ({
-      overview: useAccountOverview(),
+      overview: useAccountOverview("codex-native", first.host_id),
       single: useHarnessAccounts(first.host_id, "codex-native", false),
     }),
     { wrapper },
   );
-  const chip = () => result.current.overview.groups[0].rows[0].machines[0];
+  const chip = () => result.current.overview.rows[0].source;
   await waitFor(() => expect(result.current.overview.refreshing).toBe(false));
   expect(chip()).toMatchObject({
     accountId: account.id,
@@ -194,24 +196,24 @@ it("ignores stale refresh callbacks and isolates cached profiles after an author
   const { fetch, wrapper } = setup([first], () =>
     Response.json({ accounts: authority() === "first" ? [account] : [] }),
   );
-  const { result, rerender } = renderHook(useAccountOverview, { wrapper });
-  await waitFor(() => expect(result.current.groups[0].inventories[0]?.accounts).toEqual([account]));
+  const { result, rerender } = renderHook(useCodexOverview, { wrapper });
+  await waitFor(() => expect(result.current.inventory.accounts).toEqual([account]));
   const previous = result.current;
   fetch.mockClear();
   authority.mockReturnValue("second");
   await act(previous.refresh);
-  await act(previous.groups[0].inventories[0].refresh);
+  await act(previous.inventory.refresh);
   expect(fetch).not.toHaveBeenCalled();
   rerender();
-  expect(result.current.groups[0].inventories[0].accounts).toEqual([]);
+  expect(result.current.inventory.accounts).toEqual([]);
   await waitFor(() => expect(result.current.refreshing).toBe(false));
-  expect(result.current.groups[0].rows[0].machines[0].account).toBeNull();
+  expect(result.current.rows[0].source.account).toBeNull();
 });
 
 it("keeps duplicate identity labels stable and the editable names and bindings intact", async () => {
   const other = { ...account, id: "b".repeat(32) };
   const { wrapper, client } = setup([first], () => Response.json({ accounts: [account, other] }));
-  const { result } = renderHook(useAccountOverview, { wrapper });
+  const { result } = renderHook(useCodexOverview, { wrapper });
   await waitFor(() => expect(result.current.refreshing).toBe(false));
   const identities = [account, other].map(({ id }, index) => ({
     ...result.current.directory.identities[0],
@@ -223,11 +225,7 @@ it("keeps duplicate identity labels stable and the editable names and bindings i
       client.setQueryData(["harness-identities", sessions.sessionMetadataAuthority()], items);
     });
   const labels = () =>
-    result.current.groups[0].rows.map((row) => [
-      row.name,
-      row.identity?.name,
-      row.machines[0].accountId,
-    ]);
+    result.current.rows.map((row) => [row.name, row.identity?.name, row.source.accountId]);
   const expected = [
     ["Work · abcdef0", "Work", account.id],
     ["Work · abcdef1", "Work", other.id],
@@ -289,13 +287,13 @@ it.each(["dialog", "inventory"])(
     });
     const { result } = renderHook(
       () => ({
-        overview: useAccountOverview(),
+        overview: useAccountOverview("codex-native", first.host_id),
         actions: useHarnessAccountMutations(first.host_id, "codex-native"),
       }),
       { wrapper },
     );
-    const inventory = () => result.current.overview.groups[0].inventories[0];
-    await waitFor(() => expect(inventory()?.accounts).toEqual([account]));
+    const inventory = () => result.current.overview.inventory;
+    await waitFor(() => expect(inventory().accounts).toEqual([account]));
     const background = inventory().refresh();
     await expect(result.current.actions.create.mutateAsync(saved.name)).rejects.toThrow(
       "Response lost",

@@ -74,6 +74,10 @@ def _host_link(page: Page, name: str) -> Locator:
     return page.get_by_role("link", name=re.compile(re.escape(name)))
 
 
+def _selected_machine(page: Page) -> Locator:
+    return page.locator('[role="tab"][aria-selected="true"]')
+
+
 def _fits_width(page: Page, element: Locator) -> None:
     bounds = box(element)
     viewport = page.evaluate("document.documentElement.clientWidth")
@@ -239,8 +243,8 @@ def test_hosts_details_rename_and_harness_target(
     _activate(region.get_by_role("link", name="Harnesses", exact=True), touch)
     expect(page).to_have_url(f"{chat.base_url}/settings/harnesses?host={chat.host_id}")
     expect(page.get_by_test_id("harness-card-claude-native")).to_be_visible()
-    _activate(page.get_by_role("button", name="Add harness", exact=True), touch)
-    expect(page.get_by_test_id("harness-host-select")).to_contain_text(LONG_NAME)
+    expect(_selected_machine(page)).to_contain_text(LONG_NAME)
+    _fits_width(page, page.get_by_role("tabpanel"))
 
 
 def test_hosts_connection_and_offline_removal(
@@ -267,8 +271,7 @@ def test_hosts_connection_and_offline_removal(
     _activate(connect.get_by_role("link", name="Open Harnesses"), touch)
     expect(page).to_have_url(f"{chat.base_url}/settings/harnesses?host={NEW_ID}")
     expect(page.get_by_test_id("harness-card-claude-native")).to_be_visible()
-    _activate(page.get_by_role("button", name="Add harness", exact=True), touch)
-    expect(page.get_by_test_id("harness-host-select")).to_contain_text(NEW_NAME)
+    expect(_selected_machine(page)).to_contain_text(NEW_NAME)
 
     page.goto(list_url)
     expect(_host_link(page, NEW_NAME)).to_be_visible()
@@ -342,24 +345,23 @@ def test_stale_harness_link_requires_explicit_machine_selection(
     add = page.get_by_test_id("harness-add")
 
     page.goto(url)
-    expect(page.get_by_text("This machine is offline.", exact=True)).to_be_visible()
-    expect(add).to_be_disabled()
-    expect(gallery).to_have_count(1)
-    offline = gallery.locator(f'li[data-host-id="{OFFLINE_ID}"]')
-    expect(offline).to_contain_text("Offline")
-    expect(offline.get_by_role("button")).to_have_count(0)
-    expect(offline.get_by_role("link")).to_have_count(0)
+    expect(page.get_by_test_id("harness-offline")).to_contain_text(OFFLINE_NAME)
+    expect(add).to_have_count(0)
+    expect(gallery).to_contain_text("Last known:")
+    expect(gallery.get_by_role("button")).to_have_count(0)
+    expect(gallery.get_by_role("link")).to_have_count(0)
 
     del hosts[OFFLINE_ID]
     page.reload()
-    expect(page.get_by_text("This machine is unavailable.", exact=True)).to_be_visible()
-    expect(add).to_be_disabled()
-    expect(gallery).to_have_count(1)
-    expect(offline).to_have_count(0)
+    expect(page.get_by_test_id("harness-no-host")).to_contain_text("unavailable")
+    expect(_selected_machine(page)).to_have_count(0)
+    expect(add).to_have_count(0)
+    expect(gallery).to_have_count(0)
 
-    online = gallery.locator(f'li[data-host-id="{chat.host_id}"]')
-    expect(online.get_by_role("link")).to_have_attribute(
+    _activate(page.get_by_role("tab", name=re.compile(ONLINE_NAME)), touch)
+    settings = gallery.get_by_role("link")
+    expect(settings).to_have_attribute(
         "href", f"/settings/harnesses/claude-native?host={chat.host_id}"
     )
-    _activate(online.get_by_role("link"), touch)
-    expect(page.get_by_test_id("harness-host-select")).to_contain_text(ONLINE_NAME)
+    _activate(settings, touch)
+    expect(_selected_machine(page)).to_contain_text(ONLINE_NAME)

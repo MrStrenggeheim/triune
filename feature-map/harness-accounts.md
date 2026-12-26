@@ -24,26 +24,31 @@ See the [owner-approved interaction](../.holz/records/harness-account-selection.
 
 ## How to get to it (user POV)
 
-- Open **Settings → Harnesses** and find the Codex or Claude card.
-- Choose **Manage accounts** from harness details or the composer’s Account menu to reach the same card.
+- Open **Settings → Harnesses**, choose the machine’s tab and find the Codex or Claude card.
+- Each tab lists only the accounts linked to or stored on that machine.
+- Choose **Manage accounts** from harness details or the composer’s Account menu to reach the same card on that machine’s tab.
+- **Manage accounts** on a chat’s sign-in error opens the tab of the machine that chat runs on.
 - Older `/settings/accounts` links redirect to `/settings/harnesses` with the query and fragment intact.
-- Check setup on the machine row and sign-in on each account’s machine chip separately.
+- Check setup in the card header and sign-in on each account row separately.
 - Find one flat row per identity or unlinked profile, with its name shown once and no subtitle or disclosure arrow.
-- Read each machine’s status on its chip and choose **Sign in** directly when offered.
+- Read the sign-in status under the account name and choose **Sign in** when offered.
 - Open the account’s **…** menu for **Check sign-in** or **Sign in again** where available.
 - If a Claude check times out, retry **Check sign-in** before assuming your subscription has expired.
-- If Claude reports that you are signed out, choose **Sign in** on that machine and finish the provider's sign-in flow.
+- If Claude reports that you are signed out, choose **Sign in** and finish the provider's sign-in flow.
 - To use a different subscription for a draft, choose it in the model picker and check that the draft and model are still selected.
 - Star the other account on its harness card if you also want it for future chats.
-- Use the same menu to rename the account, unlink a machine or remove an unlinked local profile.
-- With multiple linked machines, check the target in **Check sign-in on …**, **Sign in again on …**, **Sign out on …** and **Unlink from …**.
+- Use the same menu to rename the account, unlink it from this machine or remove an unlinked local profile.
+- Renaming and the star apply on every machine. Every other action affects only the selected machine.
 - Start the first machine sign-in from the harness card, **New Chat → Set up** or **+ Add harness**.
 - Enter **Account name (optional)** or leave it empty to use the suggestion, then choose **Continue** for [guided sign-in](#guided-sign-in).
 - Wait for readiness verification before checking the saved name on the harness card.
 - Without a saved name, look for **Claude Personal** or **Codex Personal** and use **Rename** to change it.
-- Choose **Add account** on the desired harness card and select a machine if several are eligible.
+- Choose **Add account** on the desired harness card. It uses the selected machine.
 - Accept the suggested name or enter another name, then choose an existing local profile or sign in to a new one.
-- On an unconnected machine’s chip, choose **Link** and explicitly select a local profile or sign in there.
+- To use a saved account on another machine, open that machine’s tab, choose **Add account** and pick it under **Account**. Then select a local profile or sign in there.
+- A profile that was never named appears only on its own machine. Use **Rename** there to save it as an account first.
+- If the starred account has no link on the selected machine, use **Link here** or **Clear preference** in the notice above the rows.
+- Accounts whose machines were all removed appear under **Accounts from removed machines** below the machine panel, with the star, **Rename** and **Remove**.
 - Check that the original machine keeps its credentials and that matching names never link accounts automatically.
 - Star the identity to use it for new chats across machines, or clear its star to return to the machine login.
 - Clearing the star restores the machine login for new chats in every browser, even with an older browser preference.
@@ -117,9 +122,9 @@ Use the following checks for any journey or process boundary the browser case le
 | --- | --- |
 | Phone sign-in | Use simulated prompts and intercepted links as in `tests/browser_ui/chat/test_mobile_harness_login.py`. Check that the controls fit, Cancel disconnects Codex and only Submit code sends the pasted Claude code. |
 | Retry | Cancel during setup from New Chat, Harnesses and + Add harness. Start again and verify that a late response from the first attempt cannot complete the second. |
-| Account rows | Check desktop and phone with matching account names. Distinguish rows by harness and machine chips without redundant machine suffixes. Verify static chips show status without button styling or a Details action. |
-| Accessible names | Check **Preferred for new chats** and **Actions for** identify the account. Focus a static chip and verify its machine and status. Action buttons also announce **Link** or **Sign in**. |
-| Sign-out scope | Link Work on Desk and Lab. Cancel, then confirm on Desk. Check the CLI warning for the original login only. Verify Lab stays signed in and the star remains selected. |
+| Account rows | Check desktop and phone with matching account names. Distinguish rows by harness. Verify rows carry no machine names and show status without button styling. |
+| Accessible names | Check **Preferred for new chats on every machine**, **Actions for** and **Sign in to** identify the account. |
+| Sign-out scope | Link Work on Desk and Lab. On Desk’s tab, cancel, then confirm. Check the CLI warning for the original login only. Verify Lab’s tab still shows Signed in and the star remains selected. |
 | Independent status | Keep a named profile signed in while the original login needs credentials. Check both statuses and verify the harness card stays visible. |
 | Stale selection | Change a binding while an action is open. Verify the action cannot target the replacement profile. |
 | First sign-in | Try both setup dialogs with a simulated terminal. Confirm interruption leaves no new identity. Verify the name after successful readiness. |
@@ -128,7 +133,7 @@ Use the following checks for any journey or process boundary the browser case le
 | Explicit links | Link two different profile IDs to one identity. Leave another profile with the same name unlinked. Verify each machine selects its linked ID. |
 | Preference | Star an identity in one browser. In a second browser with an older local preference, verify the same user sees the server star. Clear it and verify new drafts use their machine login in both browsers. |
 | Offline machines | Set each linked host offline with `harness_accounts: false`. Verify identities can still be renamed and local sign-in actions are unavailable. |
-| Missing host | Remove the last linked machine from the inventory. Check the identity can still be unlinked without a login or profile deletion. |
+| Missing host | Remove the last linked machine from the inventory. Check **Accounts from removed machines** can remove the identity without contacting a machine. |
 | Unlink | Unlink one machine and check that its profile remains usable. Unlink the last machine and check that the identity disappears. |
 | Host eligibility | Check that only capable personal Linux hosts offer local profile actions. Try a legacy host, an unsupported platform and a managed sandbox. |
 | Launch and scope | Choose a named profile in Account and send once without files and once in a new chat with an attachment. Check the ID in JSON and multipart creation respectively. Change machine or harness in a draft and confirm the previous target's ID is cleared. Start a chat with the machine login and check that creation omits the ID. |

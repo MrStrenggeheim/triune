@@ -94,11 +94,34 @@ def _codex_limits(state: dict[str, Any]) -> dict[str, Any]:
     return limits
 
 
+def _claude_windows(limits: dict[str, Any], observed_at: float) -> dict[str, dict[str, float]]:
+    """Keep the usable fields of each window in a native Claude snapshot."""
+    windows = {}
+    for name in ("five_hour", "seven_day"):
+        raw = limits.get(name)
+        if not isinstance(raw, dict):
+            continue
+        used = _finite_number(raw.get("used_percentage"))
+        reset = _finite_number(raw.get("resets_at"))
+        values = {}
+        if used is not None and 0 <= used <= 100:
+            values["used_percentage"] = used
+        if reset is not None:
+            values["resets_at"] = reset
+        if values:
+            values["observed_at"] = _window_time(raw, observed_at)
+            windows[name] = values
+    return windows
+
+
 def _quota_state(
     provider: str, previous: dict[str, Any], state: dict[str, Any], observed_at: float
 ) -> dict[str, Any]:
     """Bound sparse accumulation to the fields this observer actually uses."""
     if provider == "claude":
+        # Native snapshots are complete: a missing window is no longer reported.
+        if isinstance(limits := state.get("rate_limits"), dict):
+            return {"rate_limits": _claude_windows(limits, observed_at)}
         current = {
             key: state[key]
             for key in ("status", "resets_at", "rate_limit_type", "utilization")
@@ -194,7 +217,14 @@ def save_runtime_notice(
             or not math.isfinite(observed_at)
         ):
             raise ValueError("Invalid runtime notice timestamp")
-        if previous.get("source") == source and sequence <= previous.get("sequence", -1):
+        # Claude's hooks and status line are separate feeds: order each by itself.
+        sequences = (
+            dict(previous.get("sequences") or {})
+            if provider == "claude" and previous.get("source") == source
+            else {}
+        )
+        last_sequence = sequences.get(kind, -1) if sequences else previous.get("sequence", -1)
+        if previous.get("source") == source and sequence <= last_sequence:
             return None
         if observed_at < previous.get("observed_at", 0) and (
             previous.get("source") != source or (provider == "codex" and kind == "rate_limit")
@@ -276,6 +306,8 @@ def save_runtime_notice(
                 row,
             ][-32:]
             entry["state"] = previous.get("state", {}) if same_scope else {}
+        if provider == "claude":
+            entry["sequences"] = {**sequences, kind: sequence}
         if kind == "account":
             entry["notifications"] = []
         saved[provider] = entry
@@ -328,6 +360,19 @@ def runtime_quotas(conv: Conversation) -> list[RuntimeQuota]:
                             source_kind=source_kind,
                         )
                     )
+        elif isinstance(limits := state.get("rate_limits"), dict):
+            for window, values in _claude_windows(limits, observed_at).items():
+                quotas.append(
+                    RuntimeQuota(
+                        id=_digest([provider, entry["scope"], window]),
+                        provider=provider,
+                        window=window,
+                        used_percent=values.get("used_percentage"),
+                        reset_at=values.get("resets_at"),
+                        observed_at=values["observed_at"],
+                        source_kind=source_kind,
+                    )
+                )
         else:
             status = state.get("status")
             if status not in {"allowed", "allowed_warning", "rejected"}:

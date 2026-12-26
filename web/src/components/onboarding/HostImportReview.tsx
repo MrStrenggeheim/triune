@@ -44,6 +44,7 @@ function InventoryModal({
       status={inventory.status}
       unavailable={inventory.unavailable}
       mcpUnsupported={inventory.mcpUnsupported}
+      hostId={hostId}
       hostName={hostName}
       loadingMessage={loadingMessage}
     />

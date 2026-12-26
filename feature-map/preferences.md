@@ -12,12 +12,14 @@ local; automatic client sync and shared/machine scope controls remain deferred.
 - `subscription-identities`: The [account star](./harness-accounts.md) chooses a subscription for new chats across browsers per user and harness.
   Clearing it selects the machine login and preserves the harness and model defaults.
 - `unavailable-model`: a configured model missing from the current catalog uses the harness default; project settings can explicitly select Harness default without a catalog or inherit the global choice.
-- `new-chat-defaults`: Settings → General → New chats sets the account, model, reasoning, speed and permissions of every new chat, or Last used. It is saved for the user on all devices.
-  Order of precedence: the choice in the popup, the project, the agent's own defaults, a fixed value in General, then the older browser default, then Last used.
-  Last used follows the previous harness and the starred account of that harness. A fixed account in General wins over the star.
-- `default-agent`: Settings → Harnesses → New sessions use is the older default of one browser. General names it while it applies, and any harness or Last used chosen in General replaces it. An unavailable configured agent is reported instead of silently substituted.
+- `new-chat-defaults` — Settings → General → New chats saves harness, account, model, reasoning, speed and permissions across devices.
+  An explicit choice takes priority, followed by project settings, agent defaults, General, the legacy browser preference and Last used.
+  Last used follows the previous harness and its starred account.
+  A fixed account in General takes precedence over the star.
+- `default-agent` — General identifies any legacy browser preference still in use.
+  Changing a harness model preserves a legacy browser agent preference.
 - `last-used-agent`: With Last used selected, the app remembers the agent after a successful session create. A picker change or rejected create leaves the remembered agent as it was.
-- `auto-title`: General → Sessions contains only the automatic session-title preference.
+- `auto-title`: General → Sessions controls automatic session titles.
 - `startup-destination`: Appearance → On startup defaults to Continue last session, using the saved layout owner on cold home launch; explicit links/New chat win and inaccessible owners fall back without state loss.
 
 - `accent-surfaces`: In each mode, only Accent, Tint, Background and Contrast determine [Custom colors](../.holz/records/appearance-custom-theme-roles.json).
@@ -102,7 +104,7 @@ pass-through arguments. The native entry points and prerequisites are listed in
 **Web and desktop:** the new-session composer, in-session configuration menu,
 native terminal controls, and fork dialog have separate selection paths; see
 [Composer](./composer.md).
-Open **Settings → Harnesses**, find the Claude or Codex card and choose **General** on the target machine row to see general settings and read-only startup configuration directly.
+Open **Settings → Harnesses**, choose the machine’s tab, find the Claude or Codex card and choose **General** to see general settings and read-only startup configuration directly.
 Under **Customize**, **Skills** and **Plugins** show [all available inventories](./native-harnesses.md) grouped by machine and harness.
 Use **Filters** to narrow either list.
 **Connectors** shows MCP servers for the selected machine.
@@ -110,16 +112,16 @@ The former `?tab=skills`, `?tab=plugins` and `?tab=mcps` links should preserve t
 Confirm that viewing inventory leaves existing permissions unchanged.
 On a phone, open each page from a direct link and check the requested controls appear above the fold.
 Use **Settings sections** to return to the directory.
-In Settings → Harnesses, choose a **Machine** and set the default agent under **New sessions use** or with the star on a configured card.
-Open that machine’s **General** settings to change **Default model** where supported.
+Choose defaults for new chats in Settings → General → New chats.
+In Harnesses, open a harness’s **General** settings to change **Default model** where supported. Both apply to every machine.
 The [account star](./harness-accounts.md) on a profile row changes only the preferred account for that harness.
-These three selectors reuse the [composer’s borderless treatment](../.holz/records/harness-gallery-and-new-session-controls.json).
+The model selector uses the [composer’s borderless treatment](../.holz/records/harness-gallery-and-new-session-controls.json).
 Open General → Sessions to change automatic titles.
 Use the [harness settings browser command](./native-harnesses.md#driving-it-with-the-repro-environment) for this Settings journey.
-For manual acceptance, check that automatic titles is the only control under General → Sessions.
-Compare all three Harnesses selectors with the composer at rest, hover each one and use Tab to check for visible keyboard focus.
-On a phone, tap each selector and confirm its options open.
-Star a configured harness, save a supported model in its settings and open a fresh chat outside a project to check both defaults.
+For manual acceptance, check that the default harness selector appears only in General.
+Compare the model selector with the composer at rest, hover each one and use Tab to check for visible keyboard focus.
+On a phone, tap the model selector and confirm its options open.
+Choose a default harness, save a supported model in its settings and open a fresh chat outside a project to check both defaults.
 
 **PWA installation:** install from the configured home path; the explicit manifest preserves that canonical address, including `/omnigent` without a trailing slash.
 Verify its processed identity, launch URL, scope and icon responses from home and deep chat routes with `tests/server/integration/test_base_path.py`.

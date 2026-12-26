@@ -47,6 +47,7 @@ import type { Agent } from "@/hooks/useAgents";
 import type { Conversation } from "@/hooks/useConversations";
 import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
 import { useOmnigentAnalytics } from "@/lib/analytics";
+import { nativeCodingAgentForSubagentWrapper } from "@/lib/nativeCodingAgents";
 import { cn } from "@/lib/utils";
 import { MOBILE_GLASS_SURFACE } from "./mobileGlass";
 import { MobileWorkspaceButton } from "./MobileWorkspace";
@@ -478,6 +479,7 @@ export function ChatHeader({
             active={active}
             permissionLevel={session?.permissionLevel ?? permissionLevel}
             harness={session?.harness ?? wrapperLabel}
+            nativeSubagent={nativeCodingAgentForSubagentWrapper(wrapperLabel) !== undefined}
             hostId={isChild || session?.archived || actionConversation?.archived ? null : hostId}
           />
         )}

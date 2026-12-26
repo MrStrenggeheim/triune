@@ -219,17 +219,14 @@ def managed_harness(
 def _open_setup(
     page: Page, item: ManagedHarness, touch: bool, *, switch_machine: bool = False
 ) -> Locator:
+    if switch_machine:
+        machines = page.get_by_test_id("machine-tabs")
+        expect(machines.locator('[aria-selected="true"]')).to_contain_text("Older machine")
+        _activate(machines.get_by_role("tab", name=re.compile("Selected machine")), touch)
     _activate(page.get_by_test_id("harness-add"), touch)
     catalog = page.get_by_role("dialog", name="Add harness")
     search = catalog.get_by_role("searchbox")
     search.fill(item.label)
-    if switch_machine:
-        machine = catalog.get_by_test_id("harness-host-select")
-        expect(machine).to_contain_text("Older machine")
-        _activate(machine, touch)
-        _activate(page.get_by_role("menuitem", name="Selected machine"), touch)
-        expect(machine).to_contain_text("Selected machine")
-        expect(search).to_have_value(item.label)
     title = f"Set up {item.label}"
     _activate(catalog.get_by_role("button", name=title, exact=True), touch)
     setup = page.get_by_role("dialog", name=title, exact=True)
@@ -283,7 +280,7 @@ def test_managed_harness_install(
     assert installs == [chat.base_url + path]
     # The strict browser contract also rejects unsolicited login sockets and credential writes.
     expect(setup.locator("[data-harness-login]")).to_have_count(0)
-    expect(page).to_have_url(gallery)
+    expect(page).to_have_url(f"{gallery}?host={chat.host_id}")
     assert page.context.pages == [page]
 
 
@@ -402,14 +399,10 @@ def test_harness_dropdowns_match_composer(
         expect(popup).to_be_hidden()
         expect(trigger).to_be_focused()
 
-    machine = page.get_by_test_id("harness-host-select")
-    menu = page.get_by_role("menu")
     options = page.get_by_role("listbox")
-    expect(machine).to_have_count(0)
-    check_dropdown("sessions", page.get_by_role("combobox", name="New sessions use"), options)
+    expect(page.get_by_role("combobox", name="New sessions use")).to_have_count(0)
     _activate(page.get_by_test_id("harness-settings-claude-native"), appearance[0] == "phone")
     check_dropdown("model", page.get_by_role("combobox", name="Default model"), options)
-    check_dropdown("detail-machine", machine, menu)
 
     _evidence(output_path, "trigger-states", {"composer": reference, **measured})
     assert reference["rest"]["fill"] == "rgba(0, 0, 0, 0)"
@@ -452,12 +445,12 @@ def test_harness_settings_journey(
 
     add = page.get_by_test_id("harness-add")
     expect(add).to_have_accessible_name("Add harness")
-    label = box(heading)
+    # Add harness belongs to the selected machine, on the row that names it.
+    label = box(page.get_by_role("heading", name="Set up on Synthetic host", exact=True))
     button = box(add)
-    gap = button["x"] - (label["x"] + label["width"])
-    _evidence(output_path, "heading", {"heading": label, "add": button, "gap": gap})
+    _evidence(output_path, "heading", {"heading": label, "add": button})
     assert_same_vertical_center(label, button)
-    assert 0 < gap <= label["height"], (label, button)
+    assert label["x"] < button["x"]
     _check_add_pages(page, touch, output_path)
     expect(page.get_by_test_id("harness-card-codex-native")).to_have_count(0)
 
@@ -473,7 +466,7 @@ def test_harness_settings_journey(
         )
     )
     expect(page.get_by_role("heading", level=1, name="Claude Code")).to_be_visible()
-    expect(page.get_by_role("tablist")).to_have_count(0)
+    expect(page.get_by_role("tab")).to_have_count(1)
     model = page.get_by_role("combobox", name="Default model")
     activate(model)
     activate(page.get_by_role("option", name="Fixture model", exact=True))
@@ -488,13 +481,11 @@ def test_harness_settings_journey(
         page.goto(url)
         expect(model).to_contain_text("Fixture model")
         expect(model).to_be_in_viewport()
-        expect(page.get_by_role("tablist")).to_have_count(0)
+        expect(page.get_by_role("tab")).to_have_count(1)
 
     page.goto(f"{chat.base_url}/settings/general")
     sessions = page.get_by_test_id("settings-group-sessions")
     expect(sessions.get_by_role("switch", name="Automatically name new sessions")).to_be_visible()
-    preferences = sessions.locator('button:not([aria-label^="About "]), input, select')
-    expect(preferences).to_have_count(1)
     sessions.scroll_into_view_if_needed()
     _capture(page, output_path, "general-sessions")
 
@@ -818,28 +809,15 @@ def _check_add_pages(page: Page, touch: bool, output_path: str) -> None:
     expect(page.get_by_role("dialog")).to_have_count(0)
 
 
-def test_harness_default_selector_persists_across_reload(
-    page: Page,
-    chat_session_contract: ChatSessionContract,
-    appearance: tuple[str, str, str],
-    output_path: str,
+def test_harness_gallery_preserves_legacy_default(
+    page: Page, chat_session_contract: ChatSessionContract
 ) -> None:
     chat = chat_session_contract
     _stub_harnesses(chat)
-    touch = appearance[0] == "phone"
     page.goto(f"{chat.base_url}/settings/harnesses")
-
-    defaults = page.get_by_role("combobox", name="New sessions use")
-    _activate(defaults, touch)
-    default_options = page.get_by_role("listbox")
-    expect(default_options).to_be_visible()
-    _capture(page, output_path, "default-options")
-    _activate(default_options.get_by_role("option", name="Claude Code", exact=True), touch)
-    expect(defaults).to_contain_text("Claude Code")
-    expect(page.locator('[data-testid^="harness-default-"]')).to_have_count(0)
-    _activate(defaults, touch)
-    _activate(default_options.get_by_role("option", name="Qwen Code", exact=True), touch)
-    expect(defaults).to_contain_text("Qwen")
+    page.evaluate("localStorage.setItem('omnigent:default-agent-id', 'legacy-agent')")
     page.reload()
-    expect(defaults).to_contain_text("Qwen Code")
-    _capture(page, output_path, "saved-default")
+    expect(page.get_by_test_id("harness-settings-claude-native")).to_be_visible()
+    expect(page.get_by_role("combobox", name="New sessions use")).to_have_count(0)
+    expect(page.locator('[data-testid^="harness-default-"]')).to_have_count(0)
+    assert page.evaluate("localStorage.getItem('omnigent:default-agent-id')") == "legacy-agent"

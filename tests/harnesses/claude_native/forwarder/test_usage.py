@@ -737,3 +737,57 @@ async def test_forward_session_cost_tags_display_advance_with_model(
         estimate_box["value"] = 0.90
         await run()
         assert posted[-1] == {"policy_cost_usd": pytest.approx(0.90)}
+
+
+async def test_plan_limits_post_once_and_again_after_change_failure_or_new_session(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Each distinct set of plan limits reaches the server, including a withdrawal."""
+    records: dict[str, Any] = {"value": None}
+    monkeypatch.setattr(forwarder, "read_rate_limits", lambda _bridge: records["value"])
+    status = {"code": 200}
+    posted: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        posted.append(json.loads(request.content))
+        return httpx.Response(status["code"], json={})
+
+    dedupe = forwarder._ForwardDedupeState()
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler), base_url="http://ap"
+    ) as client:
+
+        async def run(session_id: str, windows: dict[str, Any]) -> None:
+            records["value"] = {"session_id": session_id, "windows": windows}
+            await forwarder._forward_rate_limits(
+                client=client, session_id="conv", bridge_dir=tmp_path, dedupe=dedupe
+            )
+
+        await forwarder._forward_rate_limits(
+            client=client, session_id="conv", bridge_dir=tmp_path, dedupe=dedupe
+        )
+        assert posted == []
+
+        five_hour = {"five_hour": {"used_percentage": 6.0, "observed_at": 100.0}}
+        await run("claude-a", five_hour)
+        await run("claude-a", five_hour)
+        assert len(posted) == 1
+        assert posted[0]["type"] == "external_runtime_notice"
+        data = posted[0]["data"]
+        assert data["provider"] == "claude" and data["kind"] == "rate_limit"
+        assert data["source_instance"] == "claude-native:claude-a"
+        assert data["native_session_id"] == "claude-a"
+        assert data["state"] == {"rate_limits": five_hour}
+
+        await run("claude-b", five_hour)
+        assert len(posted) == 2
+
+        status["code"] = 503
+        await run("claude-b", {})
+        await run("claude-b", {})
+        assert len(posted) == 3
+        status["code"] = 200
+        dedupe.rate_limits_retry_not_before = 0.0
+        await run("claude-b", {})
+        assert len(posted) == 4
+        assert posted[-1]["data"]["state"] == {"rate_limits": {}}

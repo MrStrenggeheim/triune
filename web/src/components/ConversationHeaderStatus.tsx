@@ -18,6 +18,7 @@ import { RuntimeNoticeIndicator } from "@/components/composer/RuntimeNoticeIndic
 import { useRuntimeNotices, type RuntimeQuota } from "@/hooks/useRuntimeNotices";
 import { useSessionHarnessAccount } from "@/hooks/useSessionHarnessAccount";
 import { formatSessionCostUsd, formatTokenCount } from "@/lib/formatCost";
+import { relativeTime } from "@/lib/relativeTime";
 import type { ModelUsage } from "@/lib/types";
 import { useConversationChatStore } from "@/workbench/ScopedChatStore";
 import { sessionMetadataAuthority } from "@/lib/sessionsApi";
@@ -34,6 +35,16 @@ function observationDate(seconds: number | null): Date | null {
   if (recordedNumber(seconds) == null) return null;
   const date = new Date(seconds! * 1000);
   return Number.isFinite(date.getTime()) ? date : null;
+}
+
+const STALE_REPORT_MS = 5 * 60_000;
+
+/** A refresh can return the same measurement while the account is idle. */
+function staleAge(quota: RuntimeQuota): string | null {
+  const observed = observationDate(quota.observed_at)?.getTime();
+  return observed != null && Date.now() - observed >= STALE_REPORT_MS
+    ? relativeTime(observed)
+    : null;
 }
 
 function UsageBar({ percent, label }: { percent: number; label: string }) {
@@ -82,13 +93,20 @@ export function ConversationUsageContent({
   cost,
   usageByModel,
   quotas,
+  quotasHidden = false,
+  nativeSubagent = false,
   harness,
 }: {
   cost: number | null;
   usageByModel: Record<string, ModelUsage> | null;
   quotas: RuntimeQuota[];
+  /** Quotas are withheld while the account is confirmed, rather than unreported. */
+  quotasHidden?: boolean;
+  /** A sub-agent inside its parent's CLI process, which reports the limits for both. */
+  nativeSubagent?: boolean;
   harness?: string | null;
 }) {
+  const claudeNative = harness === "claude-native";
   // Kiro's legacy USD-named field contains credits, with no verified USD conversion.
   const priced = !harness?.toLowerCase().includes("kiro");
   const sessionCost = priced ? recordedNumber(cost) : null;
@@ -112,18 +130,31 @@ export function ConversationUsageContent({
     models.length > 0 && models.every(([, usage]) => usage.totalTokens != null)
       ? recordedNumber(models.reduce((total, [, usage]) => total + usage.totalTokens!, 0))
       : null;
+  // Claude Code's status line carries a session cost but no cumulative token counts.
+  const tokensUnreported =
+    claudeNative && sessionTokens == null && (sessionCost != null || models.length > 0);
+  const tokensReported =
+    !claudeNative || models.some(([, usage]) => tokenRows.some(([key]) => usage[key] != null));
   return (
     <div className="flex min-w-0 flex-col gap-[var(--popup-inset)] [overflow-wrap:anywhere]">
       <section aria-label="Provider quotas" className="space-y-[var(--popup-item-gap)]">
         <h2 className="font-medium">Usage</h2>
         {!quotas.length && (
-          <p className="text-sm text-muted-foreground">No provider quota observation available.</p>
+          <p className="text-sm text-muted-foreground">
+            {!claudeNative || quotasHidden
+              ? "No provider quota observation available."
+              : nativeSubagent
+                ? "Plan limits appear in the parent chat."
+                : "No plan limits reported yet. Claude Code sends them with its next reply, on Pro, Max and Ultra plans only."}
+          </p>
         )}
         <ul className="space-y-[var(--popup-item-gap)]">
           {quotas.map((quota) => {
             const percent = recordedNumber(quota.used_percent);
             const quotaPercent = percent != null && percent <= 100 ? percent : null;
             const reset = observationDate(quota.reset_at);
+            const expired = reset != null && reset.getTime() <= Date.now();
+            const age = quotaPercent != null && !expired ? staleAge(quota) : null;
             return (
               <li key={quota.id} className="space-y-[var(--popup-text-gap)]">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-[var(--popup-item-gap)] gap-y-[var(--popup-text-gap)]">
@@ -141,9 +172,12 @@ export function ConversationUsageContent({
                 {reset != null && (
                   <p className="text-sm text-muted-foreground">
                     Resets {reset.toLocaleString()}
-                    {reset.getTime() <= Date.now() && (
-                      <span className="block">Current availability unconfirmed</span>
-                    )}
+                    {expired && <span className="block">Current availability unconfirmed</span>}
+                  </p>
+                )}
+                {age != null && (
+                  <p className="text-sm text-muted-foreground">
+                    Reported {age} ago. Usage may have changed.
                   </p>
                 )}
               </li>
@@ -230,8 +264,13 @@ export function ConversationUsageContent({
         {sessionCost == null && sessionTokens == null && (
           <p className="text-sm text-muted-foreground">Session accounting unavailable.</p>
         )}
+        {tokensUnreported && (
+          <p className="text-sm text-muted-foreground">
+            Session tokens unavailable. Claude Code sends a session cost but no token total.
+          </p>
+        )}
         {models.length > 0 && (
-          <UsageDisclosure label="Token breakdown">
+          <UsageDisclosure label={tokensReported ? "Token breakdown" : "Cost by model"}>
             {models.map(([model, usage]) => (
               <div key={model} className="min-w-0 space-y-[var(--popup-text-gap)]">
                 <h4>{model}</h4>
@@ -306,6 +345,7 @@ function headerMeters(quotas: RuntimeQuota[]) {
       {
         quota,
         percent: quota.used_percent,
+        age: staleAge(quota),
         minutes,
         label: minutes ? durationLabel(minutes) : "Limit",
       },
@@ -319,13 +359,19 @@ function headerMeters(quotas: RuntimeQuota[]) {
     .sort((a, b) => (a.minutes ?? Infinity) - (b.minutes ?? Infinity));
 }
 
-function HeaderMeter({ percent }: { percent: number }) {
+function HeaderMeter({ percent, stale }: { percent: number; stale: boolean }) {
+  // Usage only grows until its reset, so an old report near the limit keeps its warning.
+  const fill =
+    percent >= 100
+      ? "bg-destructive"
+      : percent >= 90
+        ? "bg-warning"
+        : stale
+          ? "bg-muted-foreground/50"
+          : "bg-primary";
   return (
     <span className="block h-1 w-full overflow-hidden rounded-full bg-primary/15">
-      <span
-        className={`block h-full rounded-full ${percent >= 100 ? "bg-destructive" : percent >= 90 ? "bg-warning" : "bg-primary"}`}
-        style={{ width: `${percent}%` }}
-      />
+      <span className={`block h-full rounded-full ${fill}`} style={{ width: `${percent}%` }} />
     </span>
   );
 }
@@ -334,6 +380,7 @@ function UsagePopover({
   conversationId,
   active,
   harness,
+  nativeSubagent,
   hostId,
   permissionLevel,
   quotas,
@@ -345,6 +392,7 @@ function UsagePopover({
   conversationId: string;
   active: boolean;
   harness?: string | null;
+  nativeSubagent?: boolean;
   hostId?: string | null;
   permissionLevel?: number | null;
   quotas: RuntimeQuota[];
@@ -377,7 +425,10 @@ function UsagePopover({
   const meters = headerMeters(visibleQuotas);
   const description =
     meters
-      .map(({ percent, quota }) => `${quotaTitle(quota)} · ${Math.round(percent)}% used`)
+      .map(({ percent, quota, age }) => {
+        const reported = age != null ? ` · reported ${age} ago` : "";
+        return `${quotaTitle(quota)} · ${Math.round(percent)}% used${reported}`;
+      })
       .join("\n") || undefined;
   return (
     <Popover
@@ -408,17 +459,17 @@ function UsagePopover({
                   {Math.round(meters[0].percent)}%
                 </span>
               </span>
-              <HeaderMeter percent={meters[0].percent} />
+              <HeaderMeter percent={meters[0].percent} stale={meters[0].age != null} />
             </span>
           ) : (
             <span
               aria-hidden
               className="grid w-16 grid-cols-[auto_1fr] items-center gap-x-1.5 text-left text-[11px] leading-3 tabular-nums"
             >
-              {meters.map(({ label, percent }) => (
+              {meters.map(({ label, percent, age }) => (
                 <Fragment key={label}>
                   <span>{label}</span>
-                  <HeaderMeter percent={percent} />
+                  <HeaderMeter percent={percent} stale={age != null} />
                 </Fragment>
               ))}
             </span>
@@ -480,6 +531,8 @@ function UsagePopover({
           cost={cost}
           usageByModel={usageByModel}
           quotas={visibleQuotas}
+          quotasHidden={account.hideQuotas}
+          nativeSubagent={nativeSubagent}
           harness={harness}
         />
       </PopoverContent>
@@ -530,12 +583,14 @@ export function ConversationHeaderStatus({
   active = true,
   permissionLevel,
   harness,
+  nativeSubagent,
   hostId,
 }: {
   conversationId: string;
   active?: boolean;
   permissionLevel?: number | null;
   harness?: string | null;
+  nativeSubagent?: boolean;
   hostId?: string | null;
 }) {
   const readable = permissionLevel == null || permissionLevel >= 1;
@@ -614,6 +669,7 @@ export function ConversationHeaderStatus({
         conversationId={conversationId}
         active={active}
         harness={harness}
+        nativeSubagent={nativeSubagent}
         hostId={hostId}
         permissionLevel={permissionLevel}
         quotas={

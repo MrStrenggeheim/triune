@@ -1,33 +1,19 @@
 // Modified for Triune.
 import { ContentSkeleton } from "@/components/ui/loading";
-import {
-  type ReactNode,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  ChevronDownIcon,
   KeyRoundIcon,
   Plus,
   RefreshCwIcon,
   SearchIcon,
   SettingsIcon,
   TriangleAlertIcon,
+  UnplugIcon,
 } from "lucide-react";
-import { Link, useSearchParams } from "@/lib/routing";
+import { Link, useLocation, useSearchParams } from "@/lib/routing";
 import { Button } from "@/components/ui/button";
 import { DisabledActionTooltip } from "@/components/DisabledActionTooltip";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import {
   Dialog,
   DialogContent,
@@ -57,8 +43,9 @@ import {
   type Host,
 } from "@/hooks/useHosts";
 import { supportsHarnessAccounts } from "@/hooks/useHarnessAccounts";
-import { distinctHostNames } from "@/hooks/useAccountOverview";
-import { SettingsAccountsSection } from "./SettingsAccountsSection";
+import { distinctHosts } from "@/hooks/useAccountOverview";
+import { MachineTabs } from "./MachineTabs";
+import { RemovedMachineAccounts, SettingsAccountsSection } from "./SettingsAccountsSection";
 import { ApiError } from "@/lib/sessionsApi";
 import {
   DEEPSEEK_HARNESS_ID,
@@ -79,11 +66,7 @@ import {
   AddAcpHarness,
   type AcpPreset,
 } from "./AddAcpHarness";
-import {
-  DefaultAgentControl,
-  DefaultModelSettings,
-  useHarnessDefaults,
-} from "./DefaultModelSettings";
+import { DefaultModelSettings } from "./DefaultModelSettings";
 import {
   HarnessFixDialog,
   HarnessSetupHeader,
@@ -184,91 +167,54 @@ function hasSetup(host: Host, harness: string) {
 }
 
 /**
- * Settings → Harnesses: the harness grid at /settings/harnesses, or one
- * harness's details at /settings/harnesses/<harness>. An unknown slug shows the
- * grid. Explicit machine selections are carried in the URL.
+ * Settings → Harnesses. Everything below the machine tabs belongs to the machine in
+ * `?host=`: its harness list at /settings/harnesses, or one harness at
+ * /settings/harnesses/<harness>. Settings above the tabs apply to every machine.
  */
 export const SettingsHarnessesSection = () => {
   const { harness } = useSettingsRoute();
-  const info = useServerInfo();
   const queryClient = useQueryClient();
   const hostQuery = useHosts({ refetchOnFocus: true });
-  const hosts = hostQuery.data;
   const { entries, catalog } = useHarnessGalleryEntries();
   const [searchParams, setSearchParams] = useSearchParams();
+  const { state } = useLocation();
   const requestedHostId = searchParams.get("host");
-  const requestedHarness = searchParams.get("harness");
   const viewerId = useViewerId();
   const directory = useHarnessIdentities(!harness && viewerId !== null);
-  const harnessesPath =
-    requestedHostId === null
-      ? "/settings/harnesses"
-      : `/settings/harnesses?host=${encodeURIComponent(requestedHostId)}`;
   const [credentialKinds, setCredentialKinds] = useState<Record<string, HarnessCredentialKind>>({});
 
-  // Gate the "Set up" affordance on the install feature, matching New Chat: with
-  // it off the setup dialog has no runnable install step, so we show status
-  // only (no button that opens a dead-end dialog).
-  const canSetup = isFeatureEnabled(info, "harness_install");
+  const machines = useMemo(() => distinctHosts(hostQuery.data ?? []), [hostQuery.data]);
+  const online = machines.filter((host) => host.status === "online");
+  const machine =
+    requestedHostId === null
+      ? (online[0] ?? machines[0])
+      : machines.find((host) => host.host_id === requestedHostId);
+  const machineId = machine?.host_id;
+  const harnessesPath =
+    machineId === undefined
+      ? "/settings/harnesses"
+      : `/settings/harnesses?host=${encodeURIComponent(machineId)}`;
 
-  // Online hosts first, then offline (disabled in the menu). Default the
-  // selection to the first online host; the picker can override.
-  const sortedHosts = useMemo(
-    () =>
-      distinctHostNames(hosts ?? []).sort(
-        (a, b) => Number(b.status === "online") - Number(a.status === "online"),
-      ),
-    [hosts],
-  );
-  const machine = sortedHosts.find((host) =>
-    requestedHostId === null ? host.status === "online" : host.host_id === requestedHostId,
-  );
-  const galleryHosts =
-    requestedHostId && machine
-      ? [machine, ...sortedHosts.filter((host) => host.host_id !== requestedHostId)]
-      : sortedHosts;
-  const selectedHost = machine?.status === "online" ? machine : null;
-  const installing = useInstallingHarnesses(selectedHost?.host_id ?? "");
-  // New-session defaults are global. Only the defaults filter sees this union.
-  const online = sortedHosts.filter((host) => host.status === "online");
-  const defaults = useHarnessDefaults(
-    online.length
-      ? {
-          ...online[0],
-          configured_harnesses: Object.fromEntries(
-            online.flatMap((host) =>
-              Object.entries(host.configured_harnesses ?? {}).filter(([, value]) => value === true),
-            ),
-          ),
-        }
-      : null,
-  );
+  // Pin the opening machine so a later status change cannot switch tabs.
+  useEffect(() => {
+    if (requestedHostId !== null || machineId === undefined) return;
+    const params = new URLSearchParams(searchParams);
+    params.set("host", machineId);
+    setSearchParams(params, { replace: true, state });
+  }, [requestedHostId, machineId, searchParams, setSearchParams, state]);
 
-  // Capture the selected host when the fix opens so a later host change cannot
-  // redirect an in-progress install or credential write to another machine.
-  const [fixTarget, setFixTarget] = useState<{
-    entry: HarnessEntry;
-    host: Host;
-    mode: HarnessFixMode;
-  } | null>(null);
-  const openFix = (entry: HarnessEntry, targetHost: Host, mode: HarnessFixMode) => {
-    // Older servers omit update support. Never infer it from installation.
-    const host =
-      mode === "update" && targetHost.harness_update === undefined
-        ? { ...targetHost, harness_update: false }
-        : targetHost;
-    setFixTarget({ entry, host, mode });
+  const selectMachine = (hostId: string) => {
+    const params = new URLSearchParams(searchParams);
+    params.set("host", hostId);
+    // The harness target only positions the page a link opened.
+    params.delete("harness");
+    setSearchParams(params, { replace: true, state });
   };
 
-  const [addingOn, setAddingOn] = useState<string | null>(null);
-  const addingHost = online.find((host) => host.host_id === addingOn);
-  useEffect(() => {
-    if (addingOn && !addingHost) setAddingOn(null);
-  }, [addingOn, addingHost]);
-  const applyFix = (
-    fixedHost: Host,
-    entry: HarnessEntry,
-    { configuredHarnesses, credentialKind, version, gatewayInference }: HarnessFixResult,
+  const applyFix: ApplyFix = (
+    fixedHost,
+    entry,
+    { configuredHarnesses, credentialKind, version, gatewayInference },
   ) => {
     queryClient.setQueriesData<Host[]>({ queryKey: ["hosts"] }, (cachedHosts) =>
       cachedHosts?.map((cachedHost) =>
@@ -294,274 +240,340 @@ export const SettingsHarnessesSection = () => {
       }));
     }
   };
-  const configured = entries.filter(
-    (entry) =>
-      sortedHosts.some((host) => hasSetup(host, entry.harness)) ||
-      directory.identities.some((identity) => identity.harness === entry.harness),
-  );
+
   const detail = entries.find(
     (entry) => entry.harness === harness || encodeURIComponent(entry.harness) === harness,
   );
-  const machineSelector = sortedHosts.length > 0 && (
-    <HostSelect
-      hosts={sortedHosts}
-      selected={machine ?? null}
-      onSelect={(hostId) => {
-        const nextParams = new URLSearchParams(searchParams);
-        nextParams.set("host", hostId);
-        setSearchParams(nextParams, { replace: true });
-      }}
-    />
-  );
-  let noHostMessage: string | undefined;
-  if (hostQuery.isError) {
-    noHostMessage = "Couldn’t load machines.";
-  } else if (requestedHostId !== null) {
-    noHostMessage = machine ? "This machine is offline." : "This machine is unavailable.";
-  }
-  const noHostNotice = hostQuery.isPending ? (
-    <ContentSkeleton label="Loading machines…" rows={2} />
-  ) : (
-    <NoHostNotice message={noHostMessage} />
-  );
+  const removed = hostQuery.isSuccess
+    ? directory.identities.filter(
+        ({ profiles }) =>
+          !profiles.some((profile) => machines.some((host) => host.host_id === profile.host_id)),
+      )
+    : [];
+
+  let content: ReactNode;
+  if (hostQuery.isPending) content = <ContentSkeleton label="Loading machines…" rows={2} />;
+  else if (machines.length === 0) content = !hostQuery.isError && <NoMachines />;
+  else
+    content = (
+      <MachineTabs machines={machines} selected={machine} onSelect={selectMachine}>
+        {machine && (
+          <MachinePanel
+            machine={machine}
+            entries={entries}
+            detail={detail}
+            catalog={catalog}
+            directory={directory}
+            credentialKinds={credentialKinds}
+            requestedHarness={searchParams.get("harness")}
+            onFixed={applyFix}
+            onRefresh={() => {
+              void catalog.refetch();
+              void hostQuery.refetch();
+              void queryClient.invalidateQueries({ queryKey: ["available-agents-catalog"] });
+              void queryClient.invalidateQueries({ queryKey: ["available-agents"] });
+            }}
+          />
+        )}
+      </MachineTabs>
+    );
 
   return (
-    <div className="@container">
-      {detail?.harness.startsWith("acp:") ? (
-        <>
+    <div className="@container flex min-w-0 flex-col gap-5">
+      {detail ? (
+        <div>
           <BackButton label="Harnesses" to={harnessesPath} />
-          <h1 className="settings-page-title mb-6 text-2xl font-semibold wrap-anywhere">
-            {detail.name}
-          </h1>
-          {requestedHostId !== null && machineSelector && (
-            <div className="mb-6">{machineSelector}</div>
-          )}
-          {selectedHost ? (
-            <AcpHarnessSettings
-              harness={detail.harness}
-              name={detail.name}
-              hostName={selectedHost.name}
-              configured={selectedHost.configured_harnesses?.[detail.harness] === true}
-            />
-          ) : (
-            noHostNotice
-          )}
-        </>
-      ) : detail ? (
-        <HarnessDetail
-          key={detail.harness}
-          entry={detail}
-          host={selectedHost}
-          machineSelector={
-            ((canSetup && selectedHost) || requestedHostId !== null) && machineSelector
-          }
-          harnessesPath={harnessesPath}
-          noHostNotice={noHostNotice}
-          canSetup={canSetup}
-          installing={installing.has(detail.harness)}
-          credentialKind={
-            selectedHost
-              ? credentialKinds[hostHarnessKey(selectedHost.host_id, detail.harness)]
-              : undefined
-          }
-          onFix={(mode) => selectedHost && openFix(detail, selectedHost, mode)}
-        />
-      ) : (
-        <div className="flex min-w-0 flex-col gap-5">
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 items-center gap-3">
+            <HarnessIcon entry={detail} />
             <h1 className="settings-page-title min-w-0 text-2xl font-semibold wrap-anywhere">
-              Harnesses
+              {detail.name}
             </h1>
-            <Dialog
-              open={!!addingHost}
-              onOpenChange={(open) =>
-                setAddingOn(open && selectedHost ? selectedHost.host_id : null)
-              }
-            >
-              <DialogTrigger asChild>
-                <Button disabled={!selectedHost} data-testid="harness-add">
-                  <Plus aria-hidden />
-                  Add harness
-                </Button>
-              </DialogTrigger>
-              {addingHost && (
-                <AddHarnessDialog
-                  entries={entries}
-                  host={addingHost}
-                  hosts={sortedHosts}
-                  onSelectHost={setAddingOn}
-                  canSetup={canSetup}
-                  onRefresh={() => {
-                    void catalog.refetch();
-                    void hostQuery.refetch();
-                    void queryClient.invalidateQueries({
-                      queryKey: ["available-agents-catalog"],
-                    });
-                    void queryClient.invalidateQueries({ queryKey: ["available-agents"] });
-                  }}
-                  onFixed={applyFix}
-                  onClose={() => setAddingOn(null)}
-                />
-              )}
-            </Dialog>
           </div>
-          <DefaultAgentControl defaults={defaults} />
-          {directory.error && (
-            <p role="alert" className="text-ui text-muted-foreground">
-              Couldn’t load linked accounts.{" "}
-              <Button variant="link" size="sm" onClick={() => void directory.refresh()}>
-                Retry
-              </Button>
-            </p>
-          )}
-          {catalog.isError && (
-            <p role="alert" className="text-ui text-muted-foreground">
-              Couldn’t load the full harness catalog.{" "}
-              <Button variant="link" size="sm" onClick={() => void catalog.refetch()}>
-                Retry
-              </Button>
-            </p>
-          )}
-          {hostQuery.isError && (
-            <p role="alert" className="text-ui text-muted-foreground">
-              Couldn’t refresh machines.{" "}
-              <Button variant="link" size="sm" onClick={() => void hostQuery.refetch()}>
-                Retry
-              </Button>
-            </p>
-          )}
-          {!selectedHost && !hostQuery.isError && noHostNotice}
-          {selectedHost &&
-            configured.length === 0 &&
-            (catalog.isPending || directory.loading ? (
-              <ContentSkeleton label="Loading harnesses…" rows={2} />
-            ) : (
-              <p className="text-ui break-words text-muted-foreground">
-                No machines report a harness setup. Choose Add harness to see setup options.
-              </p>
-            ))}
-          {configured.length > 0 && (
-            <div className="flex min-w-0 flex-col gap-4">
-              {configured.map((entry) => (
-                <HarnessCard
-                  key={entry.harness}
-                  entry={entry}
-                  hosts={galleryHosts}
-                  selectedHost={machine}
-                  targeted={requestedHarness === entry.harness}
-                  canSetup={canSetup}
-                  credentialKinds={credentialKinds}
-                  onFix={(host, mode) => openFix(entry, host, mode)}
-                />
-              ))}
-            </div>
-          )}
         </div>
+      ) : (
+        <h1 className="settings-page-title min-w-0 text-2xl font-semibold wrap-anywhere">
+          Harnesses
+        </h1>
       )}
-      {fixTarget && (
-        <HarnessFixDialog
-          open
-          onOpenChange={(open) => !open && setFixTarget(null)}
-          mode={fixTarget.mode}
-          host={fixTarget.host}
-          harness={fixTarget.entry.harness}
-          harnessLabel={fixTarget.entry.name}
-          onFixed={(result) => applyFix(fixTarget.host, fixTarget.entry, result)}
+      {detail && (
+        <DefaultModelSettings
+          harness={detail.harness}
+          hostId={machine?.status === "online" ? machine.host_id : null}
         />
+      )}
+      {directory.error && (
+        <p role="alert" className="text-ui text-muted-foreground">
+          Couldn’t load linked accounts.{" "}
+          <Button variant="link" size="sm" onClick={() => void directory.refresh()}>
+            Retry
+          </Button>
+        </p>
+      )}
+      {!detail && catalog.isError && (
+        <p role="alert" className="text-ui text-muted-foreground">
+          Couldn’t load the full harness catalog.{" "}
+          <Button variant="link" size="sm" onClick={() => void catalog.refetch()}>
+            Retry
+          </Button>
+        </p>
+      )}
+      {hostQuery.isError && (
+        <p role="alert" className="text-ui text-muted-foreground">
+          {machines.length ? "Couldn’t refresh machines." : "Couldn’t load machines."}{" "}
+          <Button variant="link" size="sm" onClick={() => void hostQuery.refetch()}>
+            Retry
+          </Button>
+        </p>
+      )}
+      {content}
+      {!detail && removed.length > 0 && (
+        <section
+          aria-labelledby="removed-machine-accounts"
+          className="flex min-w-0 flex-col gap-3 border-t border-border pt-5"
+        >
+          <div>
+            <h2 id="removed-machine-accounts" className="text-base font-semibold">
+              Accounts from removed machines
+            </h2>
+            <p className="text-ui text-muted-foreground">
+              No connected machine uses these. Choose Add account on a machine to use one there.
+            </p>
+          </div>
+          {entries.map(({ harness: id, name }) => {
+            const identities = removed.filter((identity) => identity.harness === id);
+            return (
+              supportsHarnessAccounts(id) &&
+              identities.length > 0 && (
+                <div key={id} className="flex min-w-0 flex-col gap-2">
+                  <h3 className="text-ui font-medium">{name}</h3>
+                  <RemovedMachineAccounts
+                    harness={id}
+                    identities={identities}
+                    directory={directory}
+                  />
+                </div>
+              )
+            );
+          })}
+        </section>
       )}
     </div>
   );
 };
 
-function NoHostNotice({
-  message = "Connect a machine to add or repair harnesses.",
-}: {
-  message?: string;
-}) {
-  return (
-    <p className="text-ui text-muted-foreground" data-testid="harness-no-host">
-      {message}
-    </p>
-  );
-}
+type ApplyFix = (host: Host, entry: HarnessEntry, result: HarnessFixResult) => void;
 
-/** Online/offline status dot, mirroring the composer host rows. */
-function HostStatusDot({ online }: { online: boolean }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "size-2 shrink-0 rounded-full",
-        online ? "bg-success" : "border-[1.5px] border-muted-foreground",
-      )}
+/** One machine's harnesses. Remounts per machine, so an open dialog never changes target. */
+function MachinePanel({
+  machine,
+  entries,
+  detail,
+  catalog,
+  directory,
+  credentialKinds,
+  requestedHarness,
+  onFixed,
+  onRefresh,
+}: {
+  machine: Host;
+  entries: HarnessEntry[];
+  detail?: HarnessEntry;
+  catalog: ReturnType<typeof useHarnessGalleryEntries>["catalog"];
+  directory: ReturnType<typeof useHarnessIdentities>;
+  credentialKinds: Record<string, HarnessCredentialKind>;
+  requestedHarness: string | null;
+  onFixed: ApplyFix;
+  onRefresh: () => void;
+}) {
+  // With installs off the setup dialog has no runnable step, so show status only.
+  const canSetup = isFeatureEnabled(useServerInfo(), "harness_install");
+  const installing = useInstallingHarnesses(machine.host_id);
+  const online = machine.status === "online";
+  const [adding, setAdding] = useState(false);
+  useEffect(() => {
+    if (!online) setAdding(false);
+  }, [online]);
+  // Capture the machine so a refresh cannot alter an install or credential write.
+  const [fixTarget, setFixTarget] = useState<{
+    entry: HarnessEntry;
+    host: Host;
+    mode: HarnessFixMode;
+  } | null>(null);
+  const openFix = (entry: HarnessEntry, mode: HarnessFixMode) => {
+    // Older servers omit update support. Never infer it from installation.
+    const host =
+      mode === "update" && machine.harness_update === undefined
+        ? { ...machine, harness_update: false }
+        : machine;
+    setFixTarget({ entry, host, mode });
+  };
+  const fixDialog = fixTarget && (
+    <HarnessFixDialog
+      open
+      onOpenChange={(open) => !open && setFixTarget(null)}
+      mode={fixTarget.mode}
+      host={fixTarget.host}
+      harness={fixTarget.entry.harness}
+      harnessLabel={fixTarget.entry.name}
+      onFixed={(result) => onFixed(fixTarget.host, fixTarget.entry, result)}
     />
   );
-}
 
-/**
- * Host picker for Add harness and General. Opens a menu
- * of hosts (online selectable, offline disabled). Mirrors the composer's host
- * rows (status dot + name) without its connect-new-host / sandbox affordances.
- */
-function HostSelect({
-  hosts,
-  selected,
-  onSelect,
-}: {
-  hosts: Host[];
-  selected: Host | null;
-  onSelect: (hostId: string) => void;
-}) {
-  const labelId = useId();
+  if (detail) {
+    return (
+      <>
+        {!online ? (
+          <div className="flex min-w-0 flex-col gap-4">
+            <div className="flex min-w-0 flex-col">
+              <h2 className="text-base font-semibold wrap-anywhere">On {machine.name}</h2>
+              <LastKnownStatus>
+                <HarnessStatusText
+                  status={harnessStatus(detail.harness, { ...machine, status: "online" })}
+                  installedOnly={!detail.tracksAuth && !detail.harness.startsWith("acp:")}
+                  enhanced={canSetup}
+                />
+              </LastKnownStatus>
+            </div>
+            <OfflineNotice host={machine} />
+          </div>
+        ) : detail.harness.startsWith("acp:") ? (
+          <AcpHarnessSettings
+            harness={detail.harness}
+            name={detail.name}
+            hostName={machine.name}
+            configured={machine.configured_harnesses?.[detail.harness] === true}
+          />
+        ) : (
+          <HarnessDetail
+            key={detail.harness}
+            entry={detail}
+            host={machine}
+            canSetup={canSetup}
+            installing={installing.has(detail.harness)}
+            credentialKind={credentialKinds[hostHarnessKey(machine.host_id, detail.harness)]}
+            onFix={(mode) => openFix(detail, mode)}
+          />
+        )}
+        {fixDialog}
+      </>
+    );
+  }
+
+  const configured = entries.filter(
+    (entry) =>
+      hasSetup(machine, entry.harness) ||
+      directory.identities.some(
+        (identity) =>
+          identity.harness === entry.harness &&
+          identity.profiles.some((profile) => profile.host_id === machine.host_id),
+      ),
+  );
   return (
-    <div className="flex min-w-0 items-center gap-2">
-      <span id={labelId} className="text-ui text-muted-foreground">
-        Machine
-      </span>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            menuFeedback="composer"
-            size="sm"
-            type="button"
-            aria-describedby={labelId}
-            className="h-8 min-w-0 shrink gap-1.5 rounded-lg border-0 px-2 md:h-7"
-            data-testid="harness-host-select"
-            componentId="settings.harnesses.host"
-          >
-            <HostStatusDot online={selected?.status === "online"} />
-            <span className="max-w-40 truncate">{selected?.name ?? "Select a host"}</span>
-            <ChevronDownIcon data-icon-size="12" className="size-3 shrink-0 opacity-60" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="min-w-52">
-          {hosts.map((h) => {
-            const online = h.status === "online";
-            return (
-              <DropdownMenuItem
-                key={h.host_id}
-                disabled={!online}
-                onSelect={() => online && onSelect(h.host_id)}
-                aria-current={h.host_id === selected?.host_id ? "true" : undefined}
-                data-active={h.host_id === selected?.host_id ? "true" : undefined}
-                data-testid={`harness-host-${h.host_id}`}
-                className="gap-1.5 data-[active=true]:bg-muted dark:data-[active=true]:bg-muted/50"
-              >
-                <HostStatusDot online={online} />
-                <span className="min-w-0 flex-1 truncate">{h.name}</span>
-                {!online && <span className="text-xs text-muted-foreground">Offline</span>}
-              </DropdownMenuItem>
-            );
-          })}
-        </DropdownMenuContent>
-      </DropdownMenu>
+    <div className="flex min-w-0 flex-col gap-4">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <h2 className="min-w-0 flex-[1_1_12rem] text-base font-semibold wrap-anywhere">
+          Set up on {machine.name}
+        </h2>
+        {online && (
+          <Dialog open={adding} onOpenChange={setAdding}>
+            <DialogTrigger asChild>
+              <Button data-testid="harness-add">
+                <Plus aria-hidden />
+                Add harness
+              </Button>
+            </DialogTrigger>
+            {adding && (
+              <AddHarnessDialog
+                entries={entries}
+                host={machine}
+                canSetup={canSetup}
+                onRefresh={onRefresh}
+                onFixed={onFixed}
+                onClose={() => setAdding(false)}
+              />
+            )}
+          </Dialog>
+        )}
+      </div>
+      {!online && <OfflineNotice host={machine} />}
+      {configured.length === 0 &&
+        (catalog.isPending || directory.loading ? (
+          <ContentSkeleton label="Loading harnesses…" rows={2} />
+        ) : (
+          <p className="text-ui break-words text-muted-foreground">
+            {online
+              ? "No harnesses are set up on this machine. Choose Add harness to see setup options."
+              : "This machine reported no harnesses before it went offline."}
+          </p>
+        ))}
+      {configured.map((entry) => (
+        <HarnessCard
+          key={entry.harness}
+          entry={entry}
+          host={machine}
+          targeted={requestedHarness === entry.harness}
+          canSetup={canSetup}
+          installing={installing.has(entry.harness)}
+          credentialKind={credentialKinds[hostHarnessKey(machine.host_id, entry.harness)]}
+          onFix={(mode) => openFix(entry, mode)}
+        />
+      ))}
+      {fixDialog}
     </div>
   );
 }
 
+function NoMachines() {
+  return (
+    <div
+      data-testid="harness-no-host"
+      className="flex min-w-0 flex-wrap items-center gap-3 rounded-xl border border-border bg-muted p-3 text-ui"
+    >
+      <p className="min-w-0 flex-[1_1_14rem]">
+        <span className="font-medium">No machines yet.</span> Connect one to set up harnesses and
+        accounts.
+      </p>
+      <Button size="sm" variant="secondary" asChild>
+        <Link to="/settings/hosts">Open Hosts</Link>
+      </Button>
+    </div>
+  );
+}
+
+function OfflineNotice({ host }: { host: Host }) {
+  const viewerId = useViewerId();
+  return (
+    <div
+      role="status"
+      data-testid="harness-offline"
+      className="flex min-w-0 flex-wrap items-center gap-3 rounded-xl border border-border bg-muted p-3 text-ui"
+    >
+      <UnplugIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      <p className="min-w-0 flex-[1_1_14rem] wrap-anywhere">
+        <span className="font-medium">{host.name} is offline.</span> You can see its last known
+        setup. Reconnect it to sign in, update or add harnesses.
+      </p>
+      {host.owner === viewerId && (
+        <Button size="sm" variant="secondary" asChild>
+          <Link to={`/settings/hosts/${encodeURIComponent(host.host_id)}`}>Open in Hosts</Link>
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** Mark a status as the machine's last report, not its current state. */
+function LastKnownStatus({ children }: { children: ReactNode }) {
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+      <span className="text-xs text-muted-foreground">Last known:</span>
+      {children}
+    </span>
+  );
+}
+
 /** Readiness of *harness* on *host*, reduced to what the grid and details show. */
-function harnessStatus(harness: string, host: Host | null) {
+function harnessStatus(harness: string, host: Host) {
   const readiness = harnessReadinessOnHost(harness, host);
   return {
     prerequisite:
@@ -577,17 +589,13 @@ function harnessStatus(harness: string, host: Host | null) {
   };
 }
 
-function credentialPresentation(
-  host: Host | null,
-  harness: string,
-  override?: HarnessCredentialKind,
-) {
+function credentialPresentation(host: Host, harness: string, override?: HarnessCredentialKind) {
   if (harness === DEEPSEEK_HARNESS_ID)
     return { label: "API key", description: "DeepSeek API key stored on this host" };
   if (override === "personal") {
     return HARNESS_CREDENTIAL_COPY.personal;
   }
-  if (override === "isaac" || host?.gateway_inference?.[harness] === true) {
+  if (override === "isaac" || host.gateway_inference?.[harness] === true) {
     return HARNESS_CREDENTIAL_COPY.isaac;
   }
   return { label: "Signed in", description: "Uses the harness's own login on this host" };
@@ -663,8 +671,6 @@ type AddPage =
 function AddHarnessDialog({
   entries,
   host,
-  hosts,
-  onSelectHost,
   canSetup,
   onFixed,
   onClose,
@@ -672,8 +678,6 @@ function AddHarnessDialog({
 }: {
   entries: HarnessEntry[];
   host: Host;
-  hosts: Host[];
-  onSelectHost: (hostId: string) => void;
   canSetup: boolean;
   onFixed: (host: Host, entry: HarnessEntry, result: HarnessFixResult) => void;
   onClose: () => void;
@@ -776,7 +780,6 @@ function AddHarnessDialog({
                   : `In-app setup is disabled on ${host.name}.`}
             </DialogDescription>
           </DialogHeader>
-          {hosts.length > 1 && <HostSelect hosts={hosts} selected={host} onSelect={onSelectHost} />}
           <div className="focus-field flex h-8 min-w-0 shrink-0 items-center gap-2 rounded-lg border border-border px-2.5">
             <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
             <input
@@ -872,90 +875,37 @@ function AddHarnessDialog({
 
 function HarnessCard({
   entry,
-  hosts,
-  selectedHost,
+  host,
   targeted,
   canSetup,
-  credentialKinds,
-  onFix,
-}: {
-  entry: HarnessEntry;
-  hosts: Host[];
-  selectedHost?: Host;
-  targeted: boolean;
-  canSetup: boolean;
-  credentialKinds: Record<string, HarnessCredentialKind>;
-  onFix: (host: Host, mode: HarnessFixMode) => void;
-}) {
-  const card = useRef<HTMLElement>(null);
-  useEffect(() => {
-    if (targeted) card.current?.scrollIntoView?.({ block: "start" });
-  }, [targeted, selectedHost?.host_id]);
-  const custom = entry.harness.startsWith("acp:");
-  return (
-    <article
-      ref={card}
-      aria-label={entry.name}
-      data-testid={`harness-card-${entry.harness}`}
-      className="flex min-w-0 scroll-mt-4 flex-col gap-3 rounded-xl border border-border bg-card p-4"
-    >
-      <div className="flex min-w-0 items-center gap-3">
-        <HarnessIcon entry={entry} />
-        <h2 className="min-w-0 flex-1 text-ui font-medium wrap-anywhere">{entry.name}</h2>
-      </div>
-      {custom && (
-        <span className="text-xs wrap-anywhere text-muted-foreground">{entry.harness}</span>
-      )}
-      <ul className="divide-y divide-border">
-        {hosts.map((host) => (
-          <HarnessMachine
-            key={host.host_id}
-            host={host}
-            entry={entry}
-            selected={host.host_id === selectedHost?.host_id}
-            canSetup={canSetup}
-            credentialKind={credentialKinds[hostHarnessKey(host.host_id, entry.harness)]}
-            onFix={(mode) => onFix(host, mode)}
-          />
-        ))}
-      </ul>
-      {supportsHarnessAccounts(entry.harness) && (
-        <div className="border-t border-border pt-3">
-          <SettingsAccountsSection harnessId={entry.harness} />
-        </div>
-      )}
-    </article>
-  );
-}
-
-function HarnessMachine({
-  entry,
-  host,
-  selected,
-  canSetup,
+  installing,
   credentialKind,
   onFix,
 }: {
   entry: HarnessEntry;
   host: Host;
-  selected: boolean;
+  targeted: boolean;
   canSetup: boolean;
+  installing: boolean;
   credentialKind?: HarnessCredentialKind;
   onFix: (mode: HarnessFixMode) => void;
 }) {
-  const reported = harnessStatus(entry.harness, host);
+  const card = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (targeted) card.current?.scrollIntoView?.({ block: "start" });
+  }, [targeted]);
+  const info = useServerInfo();
+  const online = host.status === "online";
+  // An offline machine keeps showing the setup it last reported.
+  const reported = harnessStatus(entry.harness, { ...host, status: "online" });
   const accounts = supportsHarnessAccounts(entry.harness);
   // A sign-in failure still confirms that the native CLI is installed.
   const status =
     accounts && (reported.reason === "needs-auth" || reported.reason === "auth-probe-failed")
       ? { ...reported, ready: true, needsSetup: false, reason: null }
       : reported;
-  const online = host.status === "online";
-  const installing = useInstallingHarnesses(host.host_id).has(entry.harness);
   const custom = entry.harness.startsWith("acp:");
   const target = `${entry.name} on ${host.name}`;
-  const detail = `/settings/harnesses/${encodeURIComponent(entry.harness)}?host=${encodeURIComponent(host.host_id)}`;
-  const info = useServerInfo();
   const managedUpdate =
     host.harness_update === true && harnessInstallableOnHost(info, entry.harness, host, true);
   const updateDisabled = host.sandbox_provider
@@ -963,115 +913,125 @@ function HarnessMachine({
     : !canSetup
       ? "In-app updates are disabled on this server."
       : undefined;
+  const statusText = (
+    <HarnessStatusText
+      status={status}
+      installedOnly={!custom && !accounts && !entry.tracksAuth}
+      enhanced={canSetup}
+      configuredCredential={
+        online &&
+        reported.ready &&
+        canSetup &&
+        !custom &&
+        entry.tracksAuth &&
+        (!accounts || host.gateway_inference?.[entry.harness])
+          ? credentialPresentation(host, entry.harness, credentialKind).label
+          : undefined
+      }
+    />
+  );
   return (
-    <li
+    <article
+      ref={card}
+      aria-label={entry.name}
+      data-testid={`harness-card-${entry.harness}`}
       data-host-id={host.host_id}
-      className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2"
+      className="flex min-w-0 scroll-mt-24 flex-col gap-3 rounded-xl border border-border bg-card p-4"
     >
-      <div className="flex min-w-0 flex-[1_1_10rem] flex-col gap-1">
-        <span className="flex min-w-0 items-center gap-2 text-ui wrap-anywhere">
-          <HostStatusDot online={online} />
-          {host.name}
-        </span>
-        {online ? (
-          <HarnessStatusText
-            status={status}
-            installedOnly={!custom && !accounts && !entry.tracksAuth}
-            enhanced={canSetup}
-            configuredCredential={
-              reported.ready &&
-              canSetup &&
-              !custom &&
-              entry.tracksAuth &&
-              (!accounts || host.gateway_inference?.[entry.harness])
-                ? credentialPresentation(host, entry.harness, credentialKind).label
-                : undefined
-            }
-          />
-        ) : (
-          <span className="text-xs text-muted-foreground">Offline</span>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="flex min-w-0 flex-[1_1_10rem] items-center gap-3">
+          <HarnessIcon entry={entry} />
+          <div className="flex min-w-0 flex-col">
+            <h3 className="text-ui font-medium wrap-anywhere">{entry.name}</h3>
+            {custom && (
+              <span className="text-xs wrap-anywhere text-muted-foreground">{entry.harness}</span>
+            )}
+            {online ? statusText : <LastKnownStatus>{statusText}</LastKnownStatus>}
+          </div>
+        </div>
+        {online && (
+          <div className="ml-auto flex items-center gap-1">
+            {!custom && status.ready && (
+              <DisabledActionTooltip label={`Update ${target}`} reason={updateDisabled}>
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  className="text-muted-foreground"
+                  aria-label={`Update ${target}`}
+                  data-testid={`harness-update-${entry.harness}`}
+                  disabled={!!updateDisabled}
+                  loading={installing}
+                  tooltip={
+                    managedUpdate
+                      ? `Update ${target}`
+                      : `Show manual update instructions for ${target}`
+                  }
+                  onClick={() => onFix("update")}
+                >
+                  <RefreshCwIcon aria-hidden />
+                </Button>
+              </DisabledActionTooltip>
+            )}
+            {!custom && !status.ready && canSetup && !host.sandbox_provider && (
+              <Button
+                size="sm"
+                variant="secondary"
+                aria-label={`Set up ${target}`}
+                loading={installing}
+                onClick={() => onFix("setup")}
+              >
+                Set up
+              </Button>
+            )}
+            <Button
+              asChild
+              variant="ghost"
+              size="sm"
+              aria-label={`General settings for ${target}`}
+              data-testid={`harness-settings-${entry.harness}`}
+              className="text-muted-foreground"
+            >
+              <Link
+                to={`/settings/harnesses/${encodeURIComponent(entry.harness)}?host=${encodeURIComponent(host.host_id)}`}
+                componentId="settings.harnesses.open_settings"
+              >
+                <SettingsIcon aria-hidden />
+                General
+              </Link>
+            </Button>
+          </div>
         )}
       </div>
-      {online && (
-        <div className="ml-auto flex items-center gap-1">
-          {!custom && status.ready && (
-            <DisabledActionTooltip label={`Update ${target}`} reason={updateDisabled}>
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                className="text-muted-foreground"
-                aria-label={`Update ${target}`}
-                data-testid={selected ? `harness-update-${entry.harness}` : undefined}
-                disabled={!!updateDisabled}
-                loading={installing}
-                tooltip={
-                  managedUpdate
-                    ? `Update ${target}`
-                    : `Show manual update instructions for ${target}`
-                }
-                onClick={() => onFix("update")}
-              >
-                <RefreshCwIcon aria-hidden />
-              </Button>
-            </DisabledActionTooltip>
-          )}
-          {!custom && !status.ready && canSetup && !host.sandbox_provider && (
-            <Button
-              size="sm"
-              variant="secondary"
-              aria-label={`Set up ${target}`}
-              loading={installing}
-              onClick={() => onFix("setup")}
-            >
-              Set up
-            </Button>
-          )}
-          <Button
-            asChild
-            variant="ghost"
-            size="sm"
-            aria-label={`General settings for ${target}`}
-            data-testid={selected ? `harness-settings-${entry.harness}` : undefined}
-            className="text-muted-foreground"
-          >
-            <Link to={detail} componentId="settings.harnesses.open_settings">
-              <SettingsIcon aria-hidden />
-              General
-            </Link>
-          </Button>
+      {supportsHarnessAccounts(entry.harness) && (
+        <div className="border-t border-border pt-3">
+          <SettingsAccountsSection harness={entry.harness} hostId={host.host_id} />
         </div>
       )}
-    </li>
+    </article>
   );
 }
 
-/** Details page for one harness on the selected host. */
+/** One harness on the selected online machine. */
 function HarnessDetail({
   entry,
   host,
-  machineSelector,
-  harnessesPath,
-  noHostNotice,
   canSetup,
   installing,
   credentialKind,
   onFix,
 }: {
   entry: HarnessEntry;
-  host: Host | null;
-  machineSelector: ReactNode;
-  harnessesPath: string;
-  noHostNotice: ReactNode;
+  host: Host;
   canSetup: boolean;
   installing: boolean;
   credentialKind?: HarnessCredentialKind;
   onFix: (mode: HarnessFixMode) => void;
 }) {
   const reported = harnessStatus(entry.harness, host);
-  const version = useHarnessVersion(host?.host_id, entry.harness);
-  const canFix = canSetup && !!host && !host.sandbox_provider;
-  const hasAccounts = host?.harness_accounts === true && supportsHarnessAccounts(entry.harness);
-  const gateway = host?.gateway_inference?.[entry.harness] === true;
+  const version = useHarnessVersion(host.host_id, entry.harness);
+  const canFix = canSetup && !host.sandbox_provider;
+  const hasAccounts = host.harness_accounts === true && supportsHarnessAccounts(entry.harness);
+  const gateway = host.gateway_inference?.[entry.harness] === true;
   const viewerId = useViewerId();
   const queryClient = useQueryClient();
   const canCheck =
@@ -1085,7 +1045,7 @@ function HarnessDetail({
   const login = useQuery({
     queryKey: [
       "harness-login",
-      host?.host_id,
+      host.host_id,
       entry.harness,
       viewerId,
       reported.ready,
@@ -1096,7 +1056,6 @@ function HarnessDetail({
     retry: false,
     refetchOnMount: "always",
     queryFn: async ({ signal }) => {
-      if (!host) throw new Error("Machine unavailable.");
       if (entry.harness === "claude-native") {
         const signedIn = await checkClaudeMachineLogin(host.host_id, signal);
         // The host publishes both native aliases and preserves provider readiness.
@@ -1136,46 +1095,39 @@ function HarnessDetail({
         }
       : { label: "Signed in", description: "Uses the harness's own login on this host" };
   const header = (
-    <>
-      <BackButton label="Harnesses" to={harnessesPath} />
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex min-w-0 items-center gap-3">
-          <HarnessIcon entry={entry} />
-          <div className="flex min-w-0 flex-col">
-            <h1 className="settings-page-title truncate text-2xl font-semibold">{entry.name}</h1>
-            {unverified ? (
-              <span role="status" className="text-xs text-muted-foreground">
-                {checking ? "Checking sign-in…" : "Couldn’t verify sign-in"}
-              </span>
-            ) : (
-              <HarnessStatusText
-                status={status}
-                installedOnly={!entry.tracksAuth}
-                enhanced={canSetup}
-                installedVersion={
-                  version.data || (version.isFetching ? undefined : "Version unavailable")
-                }
-                configuredCredential={
-                  status.ready && canSetup && entry.tracksAuth ? credential.label : undefined
-                }
-              />
-            )}
-          </div>
-        </div>
-        {!unverified && (status.ready || (canFix && !canCheck)) && (
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={!canFix}
-            loading={installing}
-            onClick={() => onFix(status.ready ? "update" : "setup")}
-          >
-            {status.ready ? "Update" : "Set up"}
-          </Button>
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+      <div className="flex min-w-0 flex-[1_1_12rem] flex-col">
+        <h2 className="text-base font-semibold wrap-anywhere">On {host.name}</h2>
+        {unverified ? (
+          <span role="status" className="text-xs text-muted-foreground">
+            {checking ? "Checking sign-in…" : "Couldn’t verify sign-in"}
+          </span>
+        ) : (
+          <HarnessStatusText
+            status={status}
+            installedOnly={!entry.tracksAuth}
+            enhanced={canSetup}
+            installedVersion={
+              version.data || (version.isFetching ? undefined : "Version unavailable")
+            }
+            configuredCredential={
+              status.ready && canSetup && entry.tracksAuth ? credential.label : undefined
+            }
+          />
         )}
       </div>
-      {machineSelector && <div className="mt-6">{machineSelector}</div>}
-    </>
+      {!unverified && (status.ready || (canFix && !canCheck)) && (
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={!canFix}
+          loading={installing}
+          onClick={() => onFix(status.ready ? "update" : "setup")}
+        >
+          {status.ready ? "Update" : "Set up"}
+        </Button>
+      )}
+    </div>
   );
   const credentialCard =
     status.ready && !entry.tracksAuth ? (
@@ -1193,7 +1145,7 @@ function HarnessDetail({
       <CredentialCard
         label={credentialProblem ? "Not signed in" : credential.label}
         description={
-          credentialProblem && host
+          credentialProblem
             ? hasAccounts
               ? `The machine login on ${host.name} needs credentials. Sign in here or choose another account in the model picker.`
               : missingHarnessCredentialCopy(entry.harness, entry.name, host.name)
@@ -1230,24 +1182,15 @@ function HarnessDetail({
     </div>
   ) : null;
   return (
-    <>
+    <div className="flex min-w-0 flex-col gap-6">
       {header}
-      <div className="mt-6 flex flex-col gap-6">
-        {host ? (
-          <>
-            <DefaultModelSettings harness={entry.harness} hostId={host.host_id} />
-            {!unverified && status.needsSetup && !credentialProblem && (
-              <HarnessWarning entry={entry} host={host} reason={status.reason} />
-            )}
-            {!unverified && credentialCard}
-            {accounts}
-            <StartupSettings host={host} harness={entry.harness} />
-          </>
-        ) : (
-          noHostNotice
-        )}
-      </div>
-    </>
+      {!unverified && status.needsSetup && !credentialProblem && (
+        <HarnessWarning entry={entry} host={host} reason={status.reason} />
+      )}
+      {!unverified && credentialCard}
+      {accounts}
+      <StartupSettings host={host} harness={entry.harness} />
+    </div>
   );
 }
 

@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import math
 import os
 import subprocess
 import sys
@@ -24,6 +25,11 @@ _CONTEXT_FILE = "context.json"
 # (no Python spawn on Claude's blocking statusLine path). The forwarder
 # normalizes it into ``context.json`` via :func:`sync_raw_status_context`.
 CONTEXT_RAW_FILE = "context_raw.json"
+# Plan allowance windows from the same payload, each with its observation time.
+RATE_LIMITS_FILE = "rate_limits.json"
+_RATE_LIMIT_WINDOWS = ("five_hour", "seven_day")
+# A busy turn answers every few seconds; re-dating equal values that often only adds writes.
+_UNCHANGED_LIMITS_REFRESH_S = 60.0
 _MAX_VERSION_CHARS = 32
 
 
@@ -79,15 +85,107 @@ def normalize_status_payload(payload: dict[str, object]) -> dict[str, object] | 
     return record
 
 
+def _nonnegative_number(value: object) -> float | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+        return float(value) if value >= 0 else None
+    return None
+
+
+def normalize_rate_limits(
+    payload: dict[str, object],
+    previous: dict[str, object] | None,
+    captured_at: float,
+) -> dict[str, object] | None:
+    """
+    Extract the plan allowance windows Claude Code reports to its statusLine.
+
+    Claude re-sends the last known windows whenever the pane redraws. An
+    unchanged window is only as recent as the last API response, so it keeps
+    its earlier observation time until the session's API time advances, and
+    is then re-dated at most once per minute.
+
+    Claude also omits a window once its reset passes. That window stays in the
+    record, so readers can say it expired; any other omission withdraws it.
+
+    :param payload: Decoded statusLine stdin JSON from Claude Code.
+    :param previous: Record from the previous capture, if any.
+    :param captured_at: Unix time at which the payload was written.
+    :returns: ``{"session_id", "api_duration_ms", "windows"}``. ``windows`` is
+        empty when Claude withdraws limits it reported before, and the record
+        is ``None`` while none were ever reported.
+    """
+    session_id = payload.get("session_id")
+    if not isinstance(session_id, str) or not session_id:
+        return None
+    previous = previous or {}
+    raw_previous = previous.get("windows")
+    known = raw_previous if isinstance(raw_previous, dict) else {}
+    cost = payload.get("cost")
+    api_ms = _nonnegative_number(
+        cost.get("total_api_duration_ms") if isinstance(cost, dict) else None
+    )
+    previous_ms = _nonnegative_number(previous.get("api_duration_ms"))
+    responded = (
+        previous.get("session_id") == session_id
+        and api_ms is not None
+        and previous_ms is not None
+        and api_ms > previous_ms
+    )
+    limits = payload.get("rate_limits")
+    windows: dict[str, dict[str, float]] = {}
+    for name in _RATE_LIMIT_WINDOWS:
+        raw = limits.get(name) if isinstance(limits, dict) else None
+        if not isinstance(raw, dict):
+            continue
+        used = _nonnegative_number(raw.get("used_percentage"))
+        reset = _nonnegative_number(raw.get("resets_at"))
+        values: dict[str, float] = {}
+        if used is not None and used <= 100:
+            values["used_percentage"] = used
+        if reset is not None:
+            values["resets_at"] = reset
+        if not values:
+            continue
+        old = known.get(name)
+        old = old if isinstance(old, dict) else {}
+        observed_at = _nonnegative_number(old.get("observed_at"))
+        unchanged = {key: value for key, value in old.items() if key != "observed_at"} == values
+        refresh = responded and captured_at - (observed_at or 0) >= _UNCHANGED_LIMITS_REFRESH_S
+        if observed_at is None or refresh or not unchanged:
+            observed_at = captured_at
+        windows[name] = {**values, "observed_at": observed_at}
+    omitted = {name: old for name, old in known.items() if name not in windows}
+    resets = [
+        _nonnegative_number(old.get("resets_at")) if isinstance(old, dict) else None
+        for old in omitted.values()
+    ]
+    if all(reset is not None and reset <= captured_at for reset in resets):
+        windows.update(omitted)
+    if not windows and not previous:
+        return None
+    return {"session_id": session_id, "api_duration_ms": api_ms, "windows": windows}
+
+
+def read_rate_limits(bridge_dir: Path) -> dict[str, object] | None:
+    """Read the allowance record saved for this Claude launch, if any."""
+    try:
+        record = json.loads((bridge_dir / RATE_LIMITS_FILE).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return record if isinstance(record, dict) else None
+
+
 def sync_raw_status_context(
     bridge_dir: Path,
     last_sig: tuple[int, int] | None,
 ) -> tuple[int, int] | None:
     """
-    Normalize the shim's raw statusLine capture into ``context.json``.
+    Normalize the shim's raw statusLine capture for the forwarder.
 
-    Called from the forwarder's poll loop. Cheap when nothing changed —
-    one ``stat`` against the remembered ``(mtime_ns, size)`` signature.
+    Writes ``context.json`` and, once Claude reports plan limits,
+    ``rate_limits.json``. Called from the forwarder's poll loop. Cheap when
+    nothing changed — one ``stat`` against the remembered
+    ``(mtime_ns, size)`` signature.
 
     :param bridge_dir: Bridge directory shared with the statusLine shim.
     :param last_sig: Signature returned by the previous call, or ``None``.
@@ -111,6 +209,10 @@ def sync_raw_status_context(
     record = normalize_status_payload(payload)
     if record is not None:
         _write_record_atomic(bridge_dir, record)
+    previous_limits = read_rate_limits(bridge_dir)
+    limits = normalize_rate_limits(payload, previous_limits, stat.st_mtime)
+    if limits is not None and limits != previous_limits:
+        _write_record_atomic(bridge_dir, limits, filename=RATE_LIMITS_FILE)
     return sig
 
 
@@ -176,12 +278,15 @@ def _write_context_atomic(bridge_dir: Path, payload: dict[str, object]) -> None:
         print(f"omnigent claude status: write failed: {exc}", file=sys.stderr)
 
 
-def _write_record_atomic(bridge_dir: Path, record: dict[str, object]) -> None:
+def _write_record_atomic(
+    bridge_dir: Path, record: dict[str, object], *, filename: str = _CONTEXT_FILE
+) -> None:
     """
-    Atomically write one normalized record to ``context.json``.
+    Atomically write one normalized record into the bridge directory.
 
     :param bridge_dir: Bridge directory shared with the forwarder.
-    :param record: Normalized record from :func:`normalize_status_payload`.
+    :param record: Normalized record to persist.
+    :param filename: Destination name inside *bridge_dir*.
     :raises OSError: When the temp-file write or replace fails.
     """
     bridge_dir.mkdir(parents=True, exist_ok=True)
@@ -189,7 +294,7 @@ def _write_record_atomic(bridge_dir: Path, record: dict[str, object]) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(record, handle, separators=(",", ":"))
-        os.replace(tmp_path, str(bridge_dir / _CONTEXT_FILE))
+        os.replace(tmp_path, str(bridge_dir / filename))
     except OSError:
         with contextlib.suppress(OSError):
             os.unlink(tmp_path)

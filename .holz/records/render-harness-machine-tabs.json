@@ -1,0 +1,32 @@
+{
+  "id": "render-harness-machine-tabs",
+  "type": "scenario",
+  "title": "Switch Harnesses between synthetic machines",
+  "body": "Use a matching built SPA with two online machines and one offline machine, in light and dark on desktop and phone. Open Harnesses without a host and verify the first online machine is selected and pinned in the URL. Switch tabs and verify only that machine’s cards and accounts appear. Reload, open a harness page, scroll it and verify the header stays visible with the same machine. Follow Manage accounts and an older /settings/accounts link. Open the offline machine and check its notice, last known setup and absent local actions. Check an unavailable host link, a single machine and no machines. With 17 machines and a long name, verify the selected tab scrolls into view without widening the page. Start a sign-in, change the machine beneath the dialog and verify it closes without contacting the other machine.",
+  "files": [
+    "web/src/pages/settings/MachineTabs.tsx",
+    "web/src/pages/settings/SettingsHarnessesSection.tsx",
+    "web/src/pages/settings/SettingsAccountsSection.tsx",
+    "web/src/pages/settings/HarnessAccountsSettings.tsx",
+    "web/src/pages/settings/AccountManagementDialog.tsx",
+    "web/src/hooks/useAccountOverview.ts",
+    "web/src/shell/settingsNav.tsx",
+    "tests/browser_ui/chat/test_harness_machine_tabs.py",
+    "feature-map/native-harnesses.md",
+    "feature-map/harness-accounts.md"
+  ],
+  "command": [
+    "heavy-job",
+    "--",
+    ".venv/bin/python",
+    "-m",
+    "pytest",
+    "-q",
+    "tests/browser_ui/chat/test_harness_machine_tabs.py",
+    "--browser-ui-skip-build"
+  ],
+  "links": [
+    "harness-gallery-and-new-session-controls",
+    "harness-account-selection"
+  ]
+}

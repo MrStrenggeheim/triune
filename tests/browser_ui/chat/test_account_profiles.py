@@ -132,11 +132,19 @@ def _login_step(contract: BrowserContract, slug: str) -> None:
 
 
 def _account_star(page: Page, name: str) -> Locator:
-    return page.get_by_role("button", name=f"Preferred for new chats: {name}", exact=True)
+    return page.get_by_role(
+        "button", name=f"Preferred for new chats on every machine: {name}", exact=True
+    )
 
 
 def _account_row(page: Page, name: str) -> Locator:
     return page.locator("li[data-account-row]").filter(has=page.get_by_text(name, exact=True))
+
+
+def _machine_tab(page: Page, name: str, touch: bool) -> None:
+    tab = page.get_by_role("tab", name=re.compile(rf"^{re.escape(name)}"))
+    _activate(tab, touch)
+    expect(tab).to_have_attribute("aria-selected", "true")
 
 
 def _account_action(page: Page, name: str, action: str, touch: bool) -> None:
@@ -145,7 +153,7 @@ def _account_action(page: Page, name: str, action: str, touch: bool) -> None:
 
 
 @pytest.mark.parametrize("account_id", [None, RESEARCH["id"]], ids=["default", "named"])
-def test_harness_card_sign_out_is_confirmed_per_machine(
+def test_harness_card_sign_out_is_confirmed_on_the_selected_machine(
     page: Page,
     chat_session_contract: ChatSessionContract,
     preview_appearance: bool,
@@ -185,20 +193,16 @@ def test_harness_card_sign_out_is_confirmed_per_machine(
     expect(page).to_have_url(f"{chat.base_url}/settings/harnesses{query}")
     card = page.get_by_test_id(f"harness-card-{harness}")
     expect(card).to_have_count(1)
-    expect(card.locator("li[data-host-id]")).to_have_count(2)
     # Qwen exists only on the other machine.
-    qwen = page.get_by_test_id("harness-card-qwen-native")
-    expect(qwen).to_have_count(1)
-    expect(qwen.get_by_role("button", name="Set up Qwen Code on Desk", exact=True)).to_be_enabled()
-    expect(page.locator('[data-testid^="harness-card-"]')).to_have_count(2)
+    expect(page.locator('[data-testid^="harness-card-"]')).to_have_count(1)
     expect(card.get_by_role("button", name="Add account", exact=True)).to_be_visible()
     row = card.locator("li[data-account-row]").filter(has=page.get_by_text("Work", exact=True))
     expect(row).to_have_count(1)
-    expect(row.get_by_label("Desk · Signed in", exact=True)).to_be_visible()
-    other = row.get_by_label("Lab · Signed in", exact=True)
-    expect(other).to_be_visible()
+    signed_in = row.get_by_text("Signed in", exact=True)
+    expect(signed_in).to_be_visible()
+    expect(card).not_to_contain_text("Lab")
     confirm = page.get_by_role("alertdialog", name="Sign out of Work?", exact=True)
-    _account_action(page, "Work", "Sign out on Desk", touch)
+    _account_action(page, "Work", "Sign out", touch)
     expect(confirm).to_contain_text("Desk")
     if account_id is None:
         expect(confirm).to_contain_text("outside Triune")
@@ -206,17 +210,19 @@ def test_harness_card_sign_out_is_confirmed_per_machine(
         expect(confirm).not_to_contain_text("outside Triune")
     _activate(confirm.get_by_role("button", name="Cancel", exact=True), touch)
     expect(confirm).to_be_hidden()
-    expect(row.get_by_label("Desk · Signed in", exact=True)).to_be_visible()
+    expect(signed_in).to_be_visible()
     assert requests == []
-    _account_action(page, "Work", "Sign out on Desk", touch)
+    _account_action(page, "Work", "Sign out", touch)
     _activate(confirm.get_by_role("button", name="Sign out", exact=True), touch)
     expect(confirm).to_be_hidden()
-    expect(
-        row.get_by_role("button", name="Desk · Not signed in · Sign in", exact=True)
-    ).to_be_visible()
-    expect(other).to_be_visible()
+    expect(row.get_by_text("Not signed in", exact=True)).to_be_visible()
+    expect(row.get_by_role("button", name="Sign in to Work", exact=True)).to_be_visible()
     expect(_account_star(page, "Work")).to_have_attribute("aria-pressed", "true")
     assert requests == [{"confirm": True}]
+    _machine_tab(page, "Lab", touch)
+    expect(page.get_by_test_id("harness-card-qwen-native")).to_be_visible()
+    expect(signed_in).to_be_visible()
+    expect(_account_star(page, "Work")).to_have_attribute("aria-pressed", "true")
 
 
 @pytest.mark.parametrize("harness", ["codex-native", "claude-native"])
@@ -381,20 +387,13 @@ def test_settings_manage_profiles_on_the_selected_personal_host(
     expect(writing_row.get_by_role("button", name="Writing", exact=True)).to_have_count(0)
     expect(overview.get_by_text(re.compile("Machine login|Local only|Details"))).to_have_count(0)
     expect(overview.locator('[aria-label*="Details"]')).to_have_count(0)
-    signed_in = "Personal machine · Signed in"
-    unlinked = "Lab machine · Not linked · Link"
-    status = writing_row.get_by_label(signed_in, exact=True)
+    status = writing_row.get_by_text("Signed in", exact=True)
     expect(status).to_be_visible()
     expect(status).not_to_have_css("cursor", "pointer")
-    expect(writing_row.get_by_role("button", name=signed_in, exact=True)).to_have_count(0)
-    expect(writing_row.get_by_role("button", name=unlinked, exact=True)).to_be_visible()
-    standalone_lab = _account_row(page, REMOTE["name"])
-    expect(overview.get_by_text(REMOTE["name"], exact=True)).to_be_visible()
+    # Lab's profile belongs to its own tab.
+    expect(page.get_by_role("tabpanel")).not_to_contain_text("Lab")
     machine_name = f"{slug.title()} Personal"
-    personal_row = _account_row(page, machine_name).filter(
-        has=page.get_by_label(signed_in, exact=True)
-    )
-    default_star = personal_row.get_by_role("button", name=re.compile("^Preferred for new chats:"))
+    default_star = _account_star(page, machine_name)
     expect(page.get_by_text("Default", exact=True)).to_have_count(0)
     expect(default_star).to_have_attribute("aria-pressed", "false")
     expect(page.get_by_text(REVIEW["name"], exact=True)).to_be_visible()
@@ -406,9 +405,9 @@ def test_settings_manage_profiles_on_the_selected_personal_host(
     _capture(page, output_path, "accounts-all")
     _activate(add, touch)
     add_dialog = page.get_by_role("dialog", name="Add account", exact=True)
-    expect(add_dialog.get_by_role("button", name="Lab machine", exact=True)).to_be_visible()
-    _capture(page, output_path, "machines")
-    _activate(add_dialog.get_by_role("button", name="Personal machine", exact=True), touch)
+    expect(add_dialog).to_contain_text("Personal machine")
+    # No saved account of this harness exists elsewhere yet.
+    expect(add_dialog.get_by_test_id("accounts-account")).to_have_count(0)
     name = add_dialog.get_by_role("textbox", name="Name", exact=True)
     submit = add_dialog.get_by_role("button", name="Add account", exact=True)
     expect(submit).to_be_enabled()
@@ -456,7 +455,7 @@ def test_settings_manage_profiles_on_the_selected_personal_host(
     ).to_have_count(0)
     assert checks == []
     _account_action(page, "Research", "Check sign-in", touch)
-    sign_in_chip = research.get_by_label(signed_in, exact=True)
+    sign_in_chip = research.get_by_text("Signed in", exact=True)
     expect(sign_in_chip).to_be_visible()
     assert checks == [None]
     star = _account_star(page, RESEARCH["name"])
@@ -473,22 +472,33 @@ def test_settings_manage_profiles_on_the_selected_personal_host(
     _activate(sign_in.get_by_role("button", name="Close", exact=True), touch)
     expect(sign_in).to_have_count(0)
 
-    _activate(research.get_by_role("button", name=unlinked, exact=True), touch)
+    _machine_tab(page, "Lab machine", touch)
+    expect(_account_row(page, REMOTE["name"])).to_be_visible()
+    expect(research).to_have_count(0)
+    elsewhere = page.get_by_test_id("preferred-elsewhere")
+    expect(elsewhere).to_contain_text(RESEARCH["name"])
+    _capture(page, output_path, "preferred-elsewhere")
+    # Add account offers the saved identity. Choosing it links a profile on this machine.
+    _activate(add, touch)
     dialog = page.get_by_role("dialog")
+    _activate(dialog.get_by_test_id("accounts-account"), touch)
+    _activate(page.get_by_role("menuitemradio", name=RESEARCH["name"], exact=True), touch)
+    expect(page.get_by_role("dialog", name="Link Research", exact=True)).to_contain_text(
+        "Lab machine"
+    )
+    _capture(page, output_path, "link-existing")
     _activate(dialog.get_by_test_id("accounts-profile"), touch)
     _activate(page.get_by_role("menuitemradio", name=REMOTE["name"], exact=True), touch)
     _activate(dialog.get_by_role("button", name="Link profile", exact=True), touch)
     expect(dialog).to_be_hidden()
     assert changes[-1] == {"host_id": OTHER_HOST, "account_id": REMOTE["id"]}
-    expect(standalone_lab).to_have_count(0)
+    expect(_account_row(page, REMOTE["name"])).to_have_count(0)
+    expect(elsewhere).to_have_count(0)
     expect(research).to_have_count(1)
-    expect(research.get_by_text(RESEARCH["name"], exact=True)).to_have_count(1)
-    expect(sign_in_chip).to_be_visible()
     expect(star).to_have_attribute("aria-pressed", "true")
-    lab_chip = research.get_by_role(
-        "button", name="Lab machine · Sign-in unknown · Sign in", exact=True
-    )
-    expect(lab_chip).to_be_visible()
+    lab_sign_in = research.get_by_role("button", name="Sign in to Research", exact=True)
+    expect(lab_sign_in).to_be_visible()
+    expect(research).to_contain_text("Sign-in unknown")
     assert not lab_logins
     _capture(page, output_path, "linked")
     if touch:
@@ -501,13 +511,7 @@ def test_settings_manage_profiles_on_the_selected_personal_host(
         )
     else:
         actions.click()
-    for item in (
-        "Check sign-in on Personal machine",
-        "Check sign-in on Lab machine",
-        "Sign in again on Personal machine",
-        "Unlink from Lab machine",
-    ):
-        expect(page.get_by_role("menuitem", name=item, exact=True)).to_be_visible()
+    expect(page.get_by_role("menuitem")).to_have_text(["Rename", "Check sign-in", "Unlink"])
     _capture(page, output_path, "linked-actions")
     if touch:
         after_scroll = panes.evaluate("el => el.scrollTop")
@@ -521,19 +525,18 @@ def test_settings_manage_profiles_on_the_selected_personal_host(
         assert after_y == pytest.approx(trigger["y"], abs=TOLERANCE)
     page.keyboard.press("Escape")
     expect(page.get_by_role("menu")).to_be_hidden()
-    _activate(lab_chip, touch)
+    _activate(lab_sign_in, touch)
     expect(terminal).to_have_attribute("data-state", "connected")
     assert [query["account_id"] for query in lab_logins] == [[REMOTE["id"]]]
     _activate(cancel, touch)
     expect(sign_in).to_be_hidden()
-    _account_action(page, "Research", "Check sign-in on Lab machine", touch)
-    expect(research.get_by_label("Lab machine · Signed in", exact=True)).to_be_visible()
+    _account_action(page, "Research", "Check sign-in", touch)
     expect(sign_in_chip).to_be_visible()
     if touch:
-        _account_action(page, "Research", "Sign in again on Lab machine", touch)
+        _account_action(page, "Research", "Sign in again", touch)
     else:
         actions.press("Enter")
-        target = page.get_by_role("menuitem", name="Sign in again on Lab machine", exact=True)
+        target = page.get_by_role("menuitem", name="Sign in again", exact=True)
         expect(target).to_be_visible()
         page.keyboard.press("Home")
         for _ in range(page.get_by_role("menuitem").count()):
@@ -551,18 +554,20 @@ def test_settings_manage_profiles_on_the_selected_personal_host(
     expect(sign_in).to_be_hidden()
     other.update(status="offline", harness_accounts=False)
     page.reload()
-    expect(research).to_contain_text("Lab machine")
+    expect(page.get_by_test_id("harness-offline")).to_contain_text("Lab machine")
     expect(research).to_contain_text("Offline")
     expect(star).to_be_visible()
-    expect(lab_chip).to_have_count(0)
-    expect(sign_in_chip).to_be_visible()
+    expect(lab_sign_in).to_have_count(0)
+    expect(add).to_have_count(0)
     _capture(page, output_path, "offline")
+    _machine_tab(page, "Personal machine", touch)
+    expect(sign_in_chip).to_be_visible()
 
     personal.update(status="offline", harness_accounts=False)
     page.reload()
     expect(research).to_contain_text("Offline")
-    expect(research.get_by_role("button", name=re.compile("Sign in|Link"))).to_have_count(0)
-    expect(add).to_be_disabled()
+    expect(research.get_by_role("button", name=re.compile("Sign in"))).to_have_count(0)
+    expect(add).to_have_count(0)
     _activate(actions, touch)
     expect(
         page.get_by_role("menuitem", name=re.compile("sign in|sign-in|sign out", re.I))
@@ -579,7 +584,7 @@ def test_settings_manage_profiles_on_the_selected_personal_host(
     _activate(shared_star, touch)
     expect(shared_star).to_have_attribute("aria-pressed", "false")
     assert changes[-1] == {"preferred": False}
-    _account_action(page, "Shared", "Unlink from Personal machine", touch)
+    _account_action(page, "Shared", "Unlink", touch)
     _activate(page.get_by_role("button", name="Unlink profile", exact=True), touch)
     remove_action = page.get_by_role("button", name="Actions for Research", exact=True)
     expect(remove_action).to_be_visible()
@@ -599,7 +604,7 @@ def test_settings_manage_profiles_on_the_selected_personal_host(
 
     page.goto(f"{chat.base_url}/settings/harnesses?host={LEGACY_HOST}")
     _activate(detail, touch)
-    expect(page.get_by_test_id("harness-host-select")).to_contain_text("Older machine")
+    expect(page.locator('[role="tab"][aria-selected="true"]')).to_contain_text("Older machine")
     expect(page.get_by_role("combobox", name="Default model", exact=True)).to_be_visible()
     expect(page.get_by_role("link", name="Manage accounts")).to_have_count(0)
 
@@ -607,15 +612,15 @@ def test_settings_manage_profiles_on_the_selected_personal_host(
     contract.json("/v1/hosts", {"hosts": []})
     page.goto(f"{chat.base_url}/settings/accounts?harness={harness}")
     expect(page).to_have_url(f"{chat.base_url}/settings/harnesses?harness={harness}")
-    expect(_account_row(page, "Shared")).to_contain_text("Unavailable")
+    expect(_account_row(page, "Shared")).to_contain_text("Machine removed")
     expect(
         _account_row(page, "Shared").get_by_role(
             "button", name=re.compile("Sign in|Check sign-in")
         )
     ).to_have_count(0)
     _capture(page, output_path, "missing-machine")
-    _account_action(page, "Shared", "Unlink", touch)
-    _activate(page.get_by_role("button", name="Unlink profile", exact=True), touch)
+    _account_action(page, "Shared", "Remove", touch)
+    _activate(page.get_by_role("button", name="Remove account", exact=True), touch)
     expect(page.get_by_role("alertdialog")).to_be_hidden()
     expect(shared_star).to_have_count(0)
     assert metadata == {"identities": [writing]}
@@ -638,39 +643,6 @@ def test_settings_manage_profiles_on_the_selected_personal_host(
     }
     assert len(created) == 1
     assert len(login_queries) == 2
-
-
-@pytest.mark.browser_context_args(has_touch=True, is_mobile=True)
-def test_phone_can_choose_last_machine_for_new_account(
-    page: Page, chat_session_contract: ChatSessionContract, output_path: str
-) -> None:
-    chat = chat_session_contract
-    page.set_viewport_size({"width": 375, "height": 667})
-    page.emulate_media(reduced_motion="reduce")
-    hosts = [
-        _host(f"desk-{index}", f"Desk {index}", "codex-native", supports_accounts=True)
-        for index in range(1, 17)
-    ]
-    chat.contract.json("/v1/hosts", {"hosts": hosts})
-    for host in hosts:
-        for harness in ("codex-native", "claude-native"):
-            chat.contract.json(_account_path(host["host_id"], harness), {"accounts": []})
-    page.goto(f"{chat.base_url}/settings/accounts")
-    expect(page).to_have_url(f"{chat.base_url}/settings/harnesses")
-    machine_rows = _account_row(page, "Codex Personal")
-    expect(machine_rows).to_have_count(len(hosts))
-    expect(
-        machine_rows.filter(has=page.get_by_label("Desk 16 · Signed in", exact=True))
-    ).to_have_count(1)
-    page.get_by_role("button", name="Add account", exact=True).tap()
-    dialog = page.get_by_role("dialog", name="Add account", exact=True)
-    expect(dialog.get_by_role("button", name="Desk 1", exact=True)).to_be_in_viewport()
-    last = dialog.get_by_role("button", name="Desk 16", exact=True)
-    last.scroll_into_view_if_needed()
-    expect(last).to_be_in_viewport(ratio=1)
-    _capture(page, output_path, "last-machine")
-    last.tap()
-    expect(dialog.get_by_role("textbox", name="Name", exact=True)).to_be_in_viewport()
 
 
 def _activate_account_row(row: Locator, touch: bool) -> None:
@@ -1418,9 +1390,9 @@ def test_machine_login_name_waits_for_readiness(
         expect(
             card.get_by_role("button", name=f"Update {provider} on Personal machine", exact=True)
         ).to_be_visible()
-        login = _account_row(page, suggestion).get_by_role(
-            "button", name="Personal machine · Not signed in · Sign in", exact=True
-        )
+        row = _account_row(page, suggestion)
+        expect(row.get_by_role("status")).to_have_text("Not signed in")
+        login = row.get_by_role("button", name=f"Sign in to {suggestion}", exact=True)
         expect(login).to_be_in_viewport()
         _capture(page, output_path, "landing-accounts")
         _activate(login, touch)
@@ -1590,10 +1562,10 @@ def test_claude_machine_login_recovery(
     expect(page).to_have_url(
         f"{chat.base_url}/settings/harnesses?host={chat.host_id}&harness={harness}"
     )
-    expect(
-        _account_row(page, "Personal").get_by_label("Studio · Not signed in · Sign in")
-    ).to_be_visible()
-    expect(_account_row(page, "Uni").get_by_label("Studio · Signed in")).to_be_visible()
+    personal = _account_row(page, "Personal")
+    expect(personal.get_by_role("status")).to_have_text("Not signed in")
+    expect(personal.get_by_role("button", name="Sign in to Personal", exact=True)).to_be_visible()
+    expect(_account_row(page, "Uni").get_by_role("status")).to_have_text("Signed in")
     star = _account_star(page, "Personal")
     _activate(star, touch)
     expect(star).to_have_attribute("aria-pressed", "true")

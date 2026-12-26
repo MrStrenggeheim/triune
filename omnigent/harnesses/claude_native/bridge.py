@@ -75,7 +75,7 @@ from omnigent._platform import IS_WINDOWS, is_wsl, stable_user_id
 from omnigent.harnesses.claude_native import delivery_diagnostics
 from omnigent.harnesses.claude_native.failure_telemetry import claude_failure_context
 from omnigent.harnesses.claude_native.message_display_hook import MESSAGE_DELTAS_FILE
-from omnigent.harnesses.claude_native.status import CONTEXT_RAW_FILE
+from omnigent.harnesses.claude_native.status import CONTEXT_RAW_FILE, RATE_LIMITS_FILE
 from omnigent.harnesses.claude_native.submit_verification import (
     SubmitBoundary,
     capture_submit_boundary,
@@ -1881,6 +1881,9 @@ def prepare_bridge_dir(
             OBSERVER_HOOK_STDERR_FILE,
             _TOOL_RELAY_FILE,
             _TMUX_FILE,
+            # The next launch can use another login, whose limits differ.
+            CONTEXT_RAW_FILE,
+            RATE_LIMITS_FILE,
         ):
             with contextlib.suppress(FileNotFoundError):
                 (bridge_dir / filename).unlink()

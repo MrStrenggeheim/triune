@@ -186,88 +186,103 @@ it("keeps the confirmed Usage account selected until an idle switch completes", 
   expect(usageButton).not.toHaveTextContent("25%");
 });
 
-it("clears previous quotas on a switch in another tab and remembers the boundary on reload", async () => {
-  const sessionId = "reopened-account-chat";
-  const accountId = "d".repeat(32);
-  const accountPath = `/v1/sessions/${sessionId}/harness-account`;
-  let binding: string | null = null;
-  let accountReads = 0;
-  fetch.mockImplementation(async (path) => {
-    if (path === "/v1/hosts") {
-      return Response.json({
-        hosts: [
-          {
-            host_id: "host-test",
-            owner: "header-status-viewer",
-            status: "online",
-            harness_accounts: true,
-          },
-        ],
-      });
-    }
-    if (path === "/v1/hosts/host-test/harnesses/codex-native/accounts") {
-      return Response.json({ accounts: [{ id: accountId, name: "Work profile" }] });
-    }
-    if (path === accountPath) {
-      accountReads++;
-      return Response.json({ harness_account_id: binding });
-    }
-    return Response.json({ data: [], quotas: [{ ...quota, reset_at: null }] });
-  });
-  useChatStore.setState({ conversationId: sessionId, status: "idle", sessionStatus: "idle" });
-  const header = (
-    <ConversationHeaderStatus
-      conversationId={sessionId}
-      permissionLevel={4}
-      harness="codex-native"
-      hostId="host-test"
-    />
-  );
-  const view = render(header, { wrapper });
-  const usageButton = screen.getByRole("button", { name: "Usage" });
-  fireEvent.click(usageButton);
-  expect(await screen.findByRole("combobox", { name: "Account" })).toHaveTextContent(
-    "Codex Personal",
-  );
-  fireEvent.keyDown(screen.getByRole("dialog", { name: "Conversation usage" }), { key: "Escape" });
-  await waitFor(() =>
-    expect(screen.queryByRole("dialog", { name: "Conversation usage" })).toBeNull(),
-  );
+it.each([
+  ["codex-native", "codex", "Codex Personal"],
+  ["claude-native", "claude", "Claude Personal"],
+])(
+  "clears previous %s quotas on a switch in another tab and remembers the boundary on reload",
+  async (harness, provider, machineAccount) => {
+    const sessionId = "reopened-account-chat";
+    const accountId = "d".repeat(32);
+    const accountPath = `/v1/sessions/${sessionId}/harness-account`;
+    let binding: string | null = null;
+    let accountReads = 0;
+    let reported = { ...quota, provider, reset_at: null as number | null };
+    fetch.mockImplementation(async (path) => {
+      if (path === "/v1/hosts") {
+        return Response.json({
+          hosts: [
+            {
+              host_id: "host-test",
+              owner: "header-status-viewer",
+              status: "online",
+              harness_accounts: true,
+            },
+          ],
+        });
+      }
+      if (path === `/v1/hosts/host-test/harnesses/${harness}/accounts`) {
+        return Response.json({ accounts: [{ id: accountId, name: "Work profile" }] });
+      }
+      if (path === accountPath) {
+        accountReads++;
+        return Response.json({ harness_account_id: binding });
+      }
+      return Response.json({ data: [], quotas: [reported] });
+    });
+    useChatStore.setState({ conversationId: sessionId, status: "idle", sessionStatus: "idle" });
+    const header = (
+      <ConversationHeaderStatus
+        conversationId={sessionId}
+        permissionLevel={4}
+        harness={harness}
+        hostId="host-test"
+      />
+    );
+    const view = render(header, { wrapper });
+    const usageButton = screen.getByRole("button", { name: "Usage" });
+    fireEvent.click(usageButton);
+    expect(await screen.findByRole("combobox", { name: "Account" })).toHaveTextContent(
+      machineAccount,
+    );
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "Conversation usage" }), {
+      key: "Escape",
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Conversation usage" })).toBeNull(),
+    );
 
-  binding = accountId;
-  const key = harnessAccountObservationKey(sessionMetadataAuthority(), sessionId);
-  const observation = JSON.stringify({ id: accountId, usageAfter: Date.now() / 1000 });
-  act(() => {
-    localStorage.setItem(key, observation);
-    window.dispatchEvent(new StorageEvent("storage", { key, newValue: observation }));
-  });
-  await waitFor(() => expect(usageButton).not.toHaveTextContent("25%"));
-  expect(accountReads).toBe(1);
-  fireEvent.click(usageButton);
-  await waitFor(() =>
-    expect(screen.getByRole("combobox", { name: "Account" })).toHaveTextContent("Work profile"),
-  );
-  expect(accountReads).toBe(2);
-  expect(usageButton).not.toHaveTextContent("25%");
+    binding = accountId;
+    const key = harnessAccountObservationKey(sessionMetadataAuthority(), sessionId);
+    const observation = JSON.stringify({ id: accountId, usageAfter: Date.now() / 1000 });
+    act(() => {
+      localStorage.setItem(key, observation);
+      window.dispatchEvent(new StorageEvent("storage", { key, newValue: observation }));
+    });
+    await waitFor(() => expect(usageButton).not.toHaveTextContent("25%"));
+    expect(accountReads).toBe(1);
+    fireEvent.click(usageButton);
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Account" })).toHaveTextContent("Work profile"),
+    );
+    expect(accountReads).toBe(2);
+    expect(usageButton).not.toHaveTextContent("25%");
 
-  view.unmount();
-  client.clear();
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(header, { wrapper });
-  await waitFor(() =>
-    expect(
-      fetch.mock.calls.filter(([path]) => path === `/v1/sessions/${sessionId}/runtime-notices`)
-        .length,
-    ).toBeGreaterThan(1),
-  );
-  const reloadedUsage = screen.getByRole("button", { name: "Usage" });
-  expect(reloadedUsage).not.toHaveTextContent("25%");
-  fireEvent.click(reloadedUsage);
-  expect(await screen.findByRole("combobox", { name: "Account" })).toHaveTextContent(
-    "Work profile",
-  );
-  expect(accountReads).toBe(3);
-});
+    view.unmount();
+    client.clear();
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(header, { wrapper });
+    await waitFor(() =>
+      expect(
+        fetch.mock.calls.filter(([path]) => path === `/v1/sessions/${sessionId}/runtime-notices`)
+          .length,
+      ).toBeGreaterThan(1),
+    );
+    const reloadedUsage = screen.getByRole("button", { name: "Usage" });
+    expect(reloadedUsage).not.toHaveTextContent("25%");
+    fireEvent.click(reloadedUsage);
+    expect(await screen.findByRole("combobox", { name: "Account" })).toHaveTextContent(
+      "Work profile",
+    );
+    expect(accountReads).toBe(3);
+
+    reported = { ...reported, used_percent: 5, observed_at: Date.now() / 1000 + 1 };
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["runtime-notices"] });
+    });
+    await waitFor(() => expect(reloadedUsage).toHaveTextContent("5%"));
+  },
+);
 
 it("explains missing login and keeps the previous account after a failed switch", async () => {
   const accountId = "b".repeat(32);
@@ -401,19 +416,21 @@ it("refreshes only when both busy signals clear in the same conversation", async
 });
 
 it("stacks known windows shortest first with exact usage on the shared button", async () => {
-  const short = { ...quota, reset_at: null };
+  const short = { ...quota, reset_at: null, observed_at: Date.now() / 1000 };
   const week = {
     ...short,
     id: "weekly",
     window: "secondary",
     window_minutes: 10080,
     used_percent: 82,
+    observed_at: short.observed_at - 3600,
   };
   fetch.mockResolvedValue(Response.json({ data: [], quotas: [week, short] }));
   render(<ConversationHeaderStatus conversationId="header-chat" />, { wrapper });
   const button = screen.getByRole("button", { name: "Usage" });
   await waitFor(() => expect(button).toHaveTextContent("5h7d"));
   expect(button).toHaveAccessibleDescription(/5h · 25% used.*7d · 82% used/s);
+  expect(button).toHaveAccessibleDescription(/82% used · reported 1h ago/);
   expect(button).toHaveAttribute("data-variant", "ghost");
   expect(button).toHaveAttribute("data-size", "sm");
   expect(button.querySelector("svg")).toBeNull();
@@ -444,6 +461,74 @@ it("shows a single current window with its percentage and ignores unknown and ex
   await waitFor(() => expect(button).toHaveTextContent("7d0%"));
   expect(button).toHaveAttribute("data-size", "sm");
   expect(button).toHaveAccessibleDescription(/7d · 0% used/);
+});
+
+it("shows native Claude limits in the shared meters and dates them as they age", async () => {
+  const now = Date.now() / 1000;
+  const window = {
+    provider: "claude",
+    window_minutes: null,
+    status: null,
+    source_kind: "native",
+    observed_at: now,
+  };
+  const reported = [
+    { ...window, id: "week", window: "seven_day", used_percent: 2, reset_at: now + 90_000 },
+    { ...window, id: "short", window: "five_hour", used_percent: 6, reset_at: now + 9_000 },
+  ];
+  useChatStore.setState({
+    sessionUsageByModel: { "claude-opus-5-6": { totalCostUsd: 1.25 } as ModelUsage },
+  });
+  fetch.mockImplementation(async () => Response.json({ data: [], quotas: reported }));
+  render(<ConversationHeaderStatus conversationId="header-chat" harness="claude-native" />, {
+    wrapper,
+  });
+  const button = screen.getByRole("button", { name: "Usage" });
+  await waitFor(() => expect(button).toHaveTextContent("5h7d"));
+  expect(button).toHaveAccessibleDescription(/^Claude · 5h · 6% used\s+Claude · 7d · 2% used$/);
+  fireEvent.click(button);
+  expect(screen.getAllByRole("progressbar")).toHaveLength(2);
+  expect(screen.queryByText(/Usage may have changed/)).toBeNull();
+  const accounting = screen.getByRole("region", { name: "Session accounting" });
+  expect(accounting).toHaveTextContent("Session cost$1.25 USD");
+  expect(accounting).toHaveTextContent(
+    "Session tokens unavailable. Claude Code sends a session cost but no token total.",
+  );
+  expect(screen.queryByRole("button", { name: "Token breakdown" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Cost by model" })).toBeVisible();
+  expect(button.querySelectorAll(".bg-primary")).toHaveLength(2);
+
+  // An idle chat keeps polling the same report; only its age changes.
+  vi.useFakeTimers({ toFake: ["Date"], now: (now + 2 * 3600) * 1000 });
+  try {
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["runtime-notices"] });
+    });
+    expect(screen.getAllByText("Reported 2h ago. Usage may have changed.")).toHaveLength(2);
+    expect(button).toHaveAccessibleDescription(/7d · 2% used · reported 2h ago/);
+    expect(button.querySelectorAll(".bg-primary")).toHaveLength(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("explains missing native Claude limits without showing a number", async () => {
+  fetch.mockImplementation(async () => Response.json({ data: [], quotas: [] }));
+  const header = { conversationId: "header-chat", harness: "claude-native" };
+  const { rerender } = render(<ConversationHeaderStatus {...header} />, { wrapper });
+  await waitFor(() => expect(fetch).toHaveBeenCalled());
+  const button = screen.getByRole("button", { name: "Usage" });
+  expect(button).not.toHaveTextContent("%");
+  fireEvent.click(button);
+  const limits = screen.getByRole("region", { name: "Provider quotas" });
+  expect(limits).toHaveTextContent(
+    "No plan limits reported yet. Claude Code sends them with its next reply",
+  );
+  expect(screen.queryByRole("progressbar")).toBeNull();
+
+  rerender(<ConversationHeaderStatus {...header} nativeSubagent />);
+  expect(limits).toHaveTextContent("Plan limits appear in the parent chat.");
+  expect(limits).not.toHaveTextContent("next reply");
 });
 
 it("keeps Usage reachable without Notices and shows quotas before accounting", async () => {

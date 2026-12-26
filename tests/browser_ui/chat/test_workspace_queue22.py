@@ -308,7 +308,10 @@ def test_harness_update_in_selected_host_header(
             {"command": name.lower(), "command_source": "default", "arg_count": 0},
         )
         page.goto(f"{chat.base_url}/settings/harnesses/{slug}")
-        title = page.get_by_role("heading", level=1, name=re.compile(rf"^{name}\b"))
+        expect(
+            page.get_by_role("heading", level=1, name=re.compile(rf"^{name}\b"))
+        ).to_be_visible()
+        title = page.get_by_role("tabpanel").get_by_role("heading", level=2).first
         button = page.get_by_role("button", name="Update", exact=True)
         label = page.get_by_text(version, exact=True)
         expect(label).to_be_visible()

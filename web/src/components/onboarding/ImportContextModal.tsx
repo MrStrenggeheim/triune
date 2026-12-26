@@ -242,7 +242,9 @@ export interface ImportContextModalProps {
   /** Called when the user confirms; closing with X or Escape doesn't call it. */
   onConfirm: () => void;
   status?: HarnessInventoryStatus;
-  /** Machine the harnesses run on; shown when the user has several. */
+  /** Machine the harnesses run on; See more opens its tab. */
+  hostId?: string;
+  /** Its name, shown when the user has several. */
   hostName?: string;
   /** Asset kinds the host couldn't report. */
   unavailable?: InventoryAssetKind[];
@@ -281,6 +283,7 @@ function ImportContextBody({
   context,
   onConfirm,
   status = "ready",
+  hostId,
   hostName,
   unavailable = NONE_UNAVAILABLE,
   mcpUnsupported = false,
@@ -369,7 +372,15 @@ function ImportContextBody({
       <div className="flex shrink-0 justify-end gap-2 px-5 pt-4 pb-5">
         <DialogClose asChild>
           <Button variant="outline" asChild componentId="onboarding.import.seeMore">
-            <Link to="/settings/harnesses">See more</Link>
+            <Link
+              to={
+                hostId
+                  ? `/settings/harnesses?host=${encodeURIComponent(hostId)}`
+                  : "/settings/harnesses"
+              }
+            >
+              See more
+            </Link>
           </Button>
         </DialogClose>
         <Button onClick={onConfirm} componentId="onboarding.import.confirm">

@@ -30,13 +30,13 @@ heavy-job -- .venv/bin/python -m pytest -q tests/browser_ui/chat/test_hosts_sett
    Open a long host name on the phone and check that it wraps within the page.
 2. Rename a host, recover after a failed save, and reload to verify persistence.
    Open the version's update instructions and check the local command and reconnect guidance.
-   Open Harnesses and confirm that the selected machine is the one you opened.
+   Open Harnesses and confirm that the machine you opened is the selected tab.
 3. Use Add, verify that the command names the current server, and simulate a new connection.
    Check that the new machine becomes available without a page reload.
 4. Open Reconnect on an offline host and check the instructions.
    Cancel removal and verify the host remains, then confirm removal and check the updated list.
    If a machine reconnects during removal, check that it remains and that confirmation becomes disabled.
 5. Open a Harnesses link to an offline or missing host.
-   Check that adding a harness stays disabled until you explicitly pick an online machine.
+   Check that adding a harness is unavailable until you explicitly pick an online machine’s tab.
 
 See [Login and host authentication](login-and-host-auth.md) for CLI sign-in and daemon lifecycle checks.

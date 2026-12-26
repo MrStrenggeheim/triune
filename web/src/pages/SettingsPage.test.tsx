@@ -18,11 +18,6 @@ import { FALLBACK_SERVER_INFO } from "@/lib/capabilities";
 import { fetchUsageReport, type UsageReport } from "@/lib/usageApi";
 import { SERVER_INFO_OFFLINE_FALLBACK } from "@/lib/bootCapabilities";
 import { listMcpPresets, saveMcpPreset, deleteMcpPreset } from "@/lib/mcpPresets";
-import {
-  DEFAULT_AGENT_STORAGE_KEY,
-  readDefaultAgentId,
-  writeDefaultAgentId,
-} from "@/lib/defaultAgentPreferences";
 import { BACKGROUND_SESSION_TITLES_STORAGE_KEY } from "@/lib/backgroundSessionTitlesPreferences";
 import { COMPLETION_MODE_STORAGE_KEY, getCompletionMode } from "@/lib/completionPreference";
 import { playCompletionTone, prepareCompletionTone } from "@/lib/completionTone";
@@ -271,20 +266,6 @@ vi.mock("@/lib/mcpRegistry", () => ({
 }));
 
 import { SettingsPage } from "./SettingsPage";
-import { DefaultAgentControl, useHarnessDefaults } from "./settings/DefaultModelSettings";
-
-function HarnessDefaults() {
-  const defaults = useHarnessDefaults(null);
-  return <DefaultAgentControl defaults={defaults} />;
-}
-
-function chooseLastUsed() {
-  fireEvent.change(screen.getByRole("combobox", { name: "New sessions use" }), {
-    target: {
-      value: (screen.getByRole("option", { name: "Last used" }) as HTMLOptionElement).value,
-    },
-  });
-}
 
 function conv(id: string, partial: Partial<Conversation> = {}): Conversation {
   return {
@@ -792,85 +773,8 @@ describe("SettingsPage", () => {
     const sessions = within(screen.getByTestId("settings-group-sessions"));
     expect(sessions.getByRole("switch", { name: "Automatically name new sessions" })).toBeVisible();
     expect(sessions.queryByRole("combobox")).toBeNull();
-    expect(screen.queryByTestId("settings-default-agent")).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "New sessions use" })).toBeNull();
     expect(screen.queryByTestId("settings-default-models")).toBeNull();
-  });
-
-  // TRIUNE-FULL-AUDIT-4543ae8f2f984c
-  it("clears a saved bundle agent without changing the remembered choice", () => {
-    localStorage.setItem("omnigent:last-agent-id", "remembered");
-    writeDefaultAgentId("ag_polly");
-    render(<HarnessDefaults />);
-    const selector = screen.getByRole("combobox", { name: "New sessions use" });
-    expect(selector).toHaveDisplayValue("Polly (saved agent)");
-    chooseLastUsed();
-    expect(readDefaultAgentId()).toBeNull();
-    expect(localStorage.getItem("omnigent:last-agent-id")).toBe("remembered");
-    expect(selector).toHaveDisplayValue("Last used");
-  });
-
-  // TRIUNE-FULL-AUDIT-0d0f128c95eb0c
-  it("pins a saved default into discovery and preserves an unavailable default", () => {
-    writeDefaultAgentId("missing-agent");
-    render(<HarnessDefaults />);
-    expect(useAvailableAgents).toHaveBeenCalledWith({ pinnedAgentIds: ["missing-agent"] });
-    expect(screen.getByText(/Your saved default agent is unavailable/)).toBeInTheDocument();
-    expect(readDefaultAgentId()).toBe("missing-agent");
-    chooseLastUsed();
-    expect(localStorage.getItem(DEFAULT_AGENT_STORAGE_KEY)).toBeNull();
-  });
-
-  // TRIUNE-FULL-AUDIT-e98f92a5842d55
-  it("waits for discovery before declaring the saved default unavailable", () => {
-    writeDefaultAgentId("missing-agent");
-    vi.mocked(useAvailableAgents).mockReturnValue({
-      data: [],
-      isLoading: false,
-      isPlaceholderData: true,
-    } as unknown as ReturnType<typeof useAvailableAgents>);
-    render(<HarnessDefaults />);
-    expect(screen.queryByText(/Your saved default agent is unavailable/)).not.toBeInTheDocument();
-    expect(readDefaultAgentId()).toBe("missing-agent");
-  });
-
-  // TRIUNE-FULL-AUDIT-07f0e4c7cc626b
-  it("retains the known default-agent label while its catalog refreshes", () => {
-    writeDefaultAgentId("ag_polly");
-    vi.mocked(useAvailableAgents).mockReturnValue({
-      data: [
-        { id: "ag_polly", name: "polly", display_name: "Polly", harness: "claude-sdk", skills: [] },
-      ],
-      isLoading: false,
-      isPlaceholderData: true,
-      isError: false,
-    } as unknown as ReturnType<typeof useAvailableAgents>);
-    render(<HarnessDefaults />);
-    expect(screen.getByRole("combobox", { name: "New sessions use" })).toHaveDisplayValue(/Polly/);
-  });
-
-  // TRIUNE-FULL-AUDIT-c180a31ec47210
-  it("shows catalog failure without clearing a saved default", () => {
-    writeDefaultAgentId("missing-agent");
-    vi.mocked(useAvailableAgents).mockReturnValue({
-      data: undefined,
-      isLoading: false,
-      isError: true,
-    } as unknown as ReturnType<typeof useAvailableAgents>);
-    render(<HarnessDefaults />);
-    expect(screen.getByText(/Agent catalog unavailable/)).toBeInTheDocument();
-    expect(readDefaultAgentId()).toBe("missing-agent");
-  });
-
-  // TRIUNE-FULL-AUDIT-2d66ba13f9c042
-  it("reports storage failure without pretending the default was cleared", () => {
-    writeDefaultAgentId("ag_polly");
-    render(<HarnessDefaults />);
-    vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
-      throw new Error("denied");
-    });
-    chooseLastUsed();
-    expect(screen.getByRole("alert")).toHaveTextContent("Could not save the default agent");
-    expect(readDefaultAgentId()).toBe("ag_polly");
   });
 
   // TRIUNE-FULL-AUDIT-39c56e45caf0b2
