@@ -30,7 +30,7 @@ vi.mock("react-pdf", () => ({
     useEffect(() => {
       documentLoads(file);
       load.current({
-        numPages: 2,
+        numPages: file.size === 1 ? 1000 : 2,
         getOutline: async () => [{ title: "Contents", dest: [1], items: [] }],
         getDestination: async () => [1],
       });
@@ -49,7 +49,9 @@ vi.mock("react-pdf", () => ({
     load.current = onLoadSuccess;
     pageRenders(props);
     useEffect(() => {
-      load.current?.({ getViewport: () => ({ width: 200, height: 300 }) });
+      load.current?.({
+        getViewport: () => ({ width: 200, height: pageNumber === 999 ? 1000000 : 300 }),
+      });
     }, [pageNumber]);
     return <div data-testid={`pdf-page-${pageNumber}`} data-page-number={pageNumber} />;
   },
@@ -65,7 +67,7 @@ afterEach(() => {
 });
 
 // TRIUNE-FULL-AUDIT-d2d14b88004d59
-it.skip("defers a hidden PDF, cancels hidden page rendering and retains document, zoom and geometry across A/B/A", async () => {
+it("defers a hidden PDF, cancels hidden page rendering and retains document, zoom and geometry across A/B/A", async () => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -123,7 +125,7 @@ it.skip("defers a hidden PDF, cancels hidden page rendering and retains document
 });
 
 // TRIUNE-FULL-AUDIT-d9fcf279458445
-it.skip("navigates PDF fragments, scoped keys, page numbers and outline links", async () => {
+it("navigates PDF fragments, scoped keys, page numbers and outline links", async () => {
   const data: FileContentResponse = {
     object: "session.environment.filesystem.file_content",
     path: "notes.pdf",
@@ -145,4 +147,31 @@ it.skip("navigates PDF fragments, scoped keys, page numbers and outline links", 
   fireEvent.click(screen.getByRole("button", { name: "Outline" }));
   fireEvent.click(await screen.findByRole("button", { name: "Contents" }));
   await waitFor(() => expect(field).toHaveValue("2"));
+});
+
+it("mounts a bounded window, including distant comment targets and oversized pages", async () => {
+  const data: FileContentResponse = {
+    object: "session.environment.filesystem.file_content",
+    path: "long.pdf",
+    encoding: "base64",
+    content: "AA==",
+    bytes: 1,
+    content_type: "application/pdf",
+  };
+  const view = render(<PdfViewer data={data} conversationId="chat" />);
+  await screen.findByTestId("pdf-page-1");
+  expect(screen.getAllByTestId(/^pdf-page-/).length).toBeLessThan(5);
+  view.rerender(
+    <PdfViewer
+      data={data}
+      conversationId="chat"
+      activeSelection={encodePdfAnchor(999, [], "comment")}
+    />,
+  );
+  await screen.findByTestId("pdf-page-999");
+  expect(screen.queryByTestId("pdf-page-1")).toBeNull();
+  const rendered = pageRenders.mock.calls
+    .map(([props]) => props)
+    .find((props) => props.pageNumber === 999 && props.renderMode === "canvas");
+  expect(rendered.devicePixelRatio * 1000000).toBeLessThanOrEqual(8192);
 });

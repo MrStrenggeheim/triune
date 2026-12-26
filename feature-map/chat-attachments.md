@@ -31,7 +31,10 @@ Workspace references read live files in their source message's recorded filesyst
   Remote images share the renderer's exact GitHub-asset allowlist and use browser image loads with no referrer or session request headers.
 - `documents`: PDF uses the existing PDF viewer; Markdown uses the existing rendered preview; source code and structured text use bounded highlighted or plain text.
 - `pdf-navigation`: use the page field or focused viewer’s Left and Right keys to change pages, and open the PDF sidebar for thumbnails and the document outline.
-- PDF links accept `#page=` and `#nameddest=` destinations. A live PDF’s Copy link action targets its current page.
+- PDF links accept `#page=` and `#nameddest=` destinations.
+  A live PDF’s Copy link action targets its current page.
+  Jump to a distant page or saved comment and zoom there.
+  Only the visible pages and one neighbor on either side should render, with reduced raster resolution at extreme sizes.
 - `html`: HTML opens in the isolated artifact sandbox. The file viewer downloads the original bytes and offers a source view.
 - `file-viewer`: attachment cards and chips use the same preview tabs as Finder, honoring the file opening preference.
   The header shows the source chat and filename for a read-only attachment or the host and path for a workspace file.

@@ -94,6 +94,34 @@ export interface PdfViewerProps {
 type PdfOutline = Awaited<ReturnType<PDFDocumentProxy["getOutline"]>>;
 type PdfPageSizes = Record<number, { width: number; height: number }>;
 
+// Include the gutter in each stride. Unknown pages use a portrait estimate until mounted.
+function pageLayout(count: number, sizes: PdfPageSizes, fittedWidth?: number) {
+  const starts = [0];
+  for (let page = 1; page <= count; page++) {
+    const size = sizes[page] ?? { width: 612, height: 792 };
+    starts.push(starts[page - 1] + ((fittedWidth ?? size.width) * size.height) / size.width + 16);
+  }
+  function indexAt(offset: number) {
+    let low = 0;
+    let high = count;
+    while (low + 1 < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (starts[mid] <= offset) low = mid;
+      else high = mid;
+    }
+    return low;
+  }
+  return { starts, indexAt };
+}
+
+function rasterDensity(width: number, height: number, pages: number) {
+  return Math.min(
+    window.devicePixelRatio || 1,
+    8192 / Math.max(width, height),
+    Math.sqrt(24_000_000 / pages / width / height),
+  );
+}
+
 async function pageForPdfDestination(
   document: PDFDocumentProxy,
   destination: string | unknown[],
@@ -158,11 +186,13 @@ function PdfPageThumbnails({
   currentPage,
   pageSizes,
   onSelect,
+  measure,
 }: {
   document: PDFDocumentProxy;
   currentPage: number;
   pageSizes: PdfPageSizes;
   onSelect: (page: number) => void;
+  measure: (page: number, viewport: { width: number; height: number }) => void;
 }) {
   const list = useRef<HTMLDivElement>(null);
   const rows = useVirtualizer({
@@ -201,6 +231,9 @@ function PdfPageThumbnails({
                   pdf={document}
                   pageNumber={page}
                   width={thumbnailWidth}
+                  renderMode={size ? "canvas" : "none"}
+                  devicePixelRatio={1}
+                  onLoadSuccess={(loaded) => measure(page, loaded.getViewport({ scale: 1 }))}
                   renderTextLayer={false}
                   renderAnnotationLayer={false}
                   loading={null}
@@ -345,15 +378,6 @@ export function PdfViewer({
     [numPages],
   );
 
-  useLayoutEffect(() => {
-    const container = containerRef.current;
-    if (!active || !container || pendingPage === null) return;
-    const target = container.querySelector<HTMLElement>(`[data-pdf-page="${pendingPage}"]`);
-    if (!target) return;
-    container.scrollTop = target.offsetTop - 16;
-    if (Object.keys(pageSizes).length === numPages) setPendingPage(null);
-  }, [active, pendingPage, numPages, pageSizes]);
-
   useEffect(() => {
     if (!active || !pdfDocument || !destination || lastDestination.current === destination) return;
     let cancelled = false;
@@ -396,7 +420,10 @@ export function PdfViewer({
   useEffect(() => {
     const el = containerRef.current;
     if (!active || !el || typeof ResizeObserver === "undefined") return;
-    const measure = () => setContainerWidth(el.clientWidth);
+    const measure = () => {
+      if (el.clientWidth > 32) setContainerWidth(el.clientWidth);
+      setHeight(el.clientHeight);
+    };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
@@ -407,6 +434,43 @@ export function PdfViewer({
   const pageWidth = useMemo(
     () => (containerWidth ? Math.max(0, containerWidth - 32) * scale : undefined),
     [containerWidth, scale],
+  );
+
+  const [containerHeight, setHeight] = useState(0);
+  const [top, setTop] = useState(0);
+  const layout = useMemo(
+    () => pageLayout(numPages, pageSizes, pageWidth),
+    [numPages, pageSizes, pageWidth],
+  );
+  const previousLayout = useRef(layout);
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    if (!active || !container) return;
+    const old = previousLayout.current;
+    previousLayout.current = layout;
+    if (pendingPage !== null && pendingPage <= numPages) {
+      container.scrollTop = layout.starts[pendingPage - 1];
+      setPendingPage(null);
+    } else if (old.starts.length === numPages + 1 && numPages && old !== layout) {
+      const index = old.indexAt(top);
+      const fraction = (top - old.starts[index]) / (old.starts[index + 1] - old.starts[index]);
+      container.scrollTop =
+        layout.starts[index] + fraction * (layout.starts[index + 1] - layout.starts[index]);
+    }
+    setTop(container.scrollTop);
+  }, [active, layout, numPages, pendingPage, top]);
+  const first = Math.max(0, layout.indexAt(top) - 1);
+  const end = Math.min(numPages, layout.indexAt(top + containerHeight) + 2);
+  const measurePage = useCallback(
+    (page: number, { width, height }: { width: number; height: number }) => {
+      if (!(width > 0 && height > 0 && Number.isFinite(width + height))) return;
+      setPageSizes((old) =>
+        old[page]?.width === width && old[page]?.height === height
+          ? old
+          : { ...old, [page]: { width, height } },
+      );
+    },
+    [],
   );
 
   const zoomOut = () => setScale((s) => Math.max(MIN_SCALE, s - SCALE_STEP));
@@ -425,7 +489,7 @@ export function PdfViewer({
 
   // Scroll the page containing the active comment into view.
   useEffect(() => {
-    if (!active || scrolledSelectionRef.current === activeSelection) return;
+    if (!active || !numPages || scrolledSelectionRef.current === activeSelection) return;
     scrolledSelectionRef.current = activeSelection;
     if (!activeSelection) return;
     const anchor = decodePdfAnchor(activeSelection.anchor_content);
@@ -433,8 +497,9 @@ export function PdfViewer({
     const pageEl = containerRef.current?.querySelector(
       `[data-page-number="${anchor.page}"]`,
     ) as HTMLElement | null;
-    pageEl?.scrollIntoView({ block: "center" });
-  }, [active, activeSelection]);
+    if (pageEl) pageEl.scrollIntoView({ block: "center" });
+    else goToPage(anchor.page);
+  }, [active, activeSelection, numPages, goToPage]);
 
   // Drop the native selection once our overlay covers it — otherwise the app
   // theme's ::selection highlight stacks underneath and looks misaligned.
@@ -686,6 +751,7 @@ export function PdfViewer({
                 document={pdfDocument}
                 currentPage={currentPage}
                 pageSizes={pageSizes}
+                measure={measurePage}
                 onSelect={goToPage}
               />
             ) : (
@@ -714,6 +780,7 @@ export function PdfViewer({
         )}
         <div
           ref={containerRef}
+          style={{ overflowAnchor: "none" }}
           className="pdf-viewer relative min-h-0 min-w-0 flex-1 overflow-auto bg-muted/30 p-4"
           tabIndex={0}
           aria-label="PDF document"
@@ -722,24 +789,16 @@ export function PdfViewer({
           onScroll={(event) => {
             if (pendingPage !== null) return;
             const container = event.currentTarget;
-            const pages = container.querySelectorAll<HTMLElement>("[data-pdf-page]");
-            if (!pages.length) return;
-            if (
+            setTop(container.scrollTop);
+            const bottom =
               container.scrollTop > 0 &&
-              container.scrollHeight - container.clientHeight - container.scrollTop <= 1
-            ) {
-              setCurrentPage(pages.length);
-              return;
-            }
-            const readingPosition = container.scrollTop + Math.min(container.clientHeight / 3, 120);
-            let low = 0;
-            let high = pages.length;
-            while (low < high) {
-              const mid = Math.floor((low + high) / 2);
-              if (pages[mid].offsetTop <= readingPosition) low = mid + 1;
-              else high = mid;
-            }
-            setCurrentPage(Math.max(1, low));
+              container.scrollHeight - container.clientHeight - container.scrollTop <= 1;
+            setCurrentPage(
+              bottom
+                ? numPages
+                : 1 +
+                    layout.indexAt(container.scrollTop + Math.min(container.clientHeight / 3, 120)),
+            );
           }}
         >
           {opened && pdfFile && (
@@ -753,55 +812,56 @@ export function PdfViewer({
               onLoadError={() => setErrored(true)}
               loading={<ContentSkeleton label="Loading PDF…" rows={8} className="min-h-64" />}
               error={centered("Unable to render PDF.", "error")}
-              className="flex flex-col items-center gap-4"
+              className="min-w-full w-max"
             >
-              {Array.from({ length: numPages }, (_, i) => {
-                const pageNumber = i + 1;
-                const size = pageSizes[pageNumber];
-                const width = pageWidth ?? size?.width;
-                return (
-                  <div
-                    key={pageNumber}
-                    data-pdf-page={pageNumber}
-                    // Retain page geometry when hidden canvas/text tasks are cancelled.
-                    style={
-                      size && width
-                        ? { width, height: (width * size.height) / size.width }
-                        : undefined
-                    }
-                  >
-                    <Page
-                      pageNumber={pageNumber}
-                      width={pageWidth}
-                      renderMode={active ? "canvas" : "none"}
-                      renderTextLayer={active}
-                      renderAnnotationLayer={active}
-                      onLoadSuccess={(page) => {
-                        const viewport = page.getViewport({ scale: 1 });
-                        setPageSizes((previous) => ({
-                          ...previous,
-                          [pageNumber]: { width: viewport.width, height: viewport.height },
-                        }));
-                      }}
-                      className="shadow-md"
-                      loading={
-                        <ContentSkeleton
-                          label={`Rendering page ${pageNumber}…`}
-                          rows={6}
-                          className="min-h-64"
-                        />
-                      }
+              <div
+                className="relative mx-auto"
+                style={{ width: pageWidth ?? 612, height: layout.starts[numPages] - 16 }}
+              >
+                {Array.from({ length: end - first }, (_, offset) => {
+                  const index = first + offset;
+                  const pageNumber = index + 1;
+                  const size = pageSizes[pageNumber];
+                  const width = pageWidth ?? size?.width ?? 612;
+                  const pageHeight = layout.starts[index + 1] - layout.starts[index] - 16;
+                  const paint = active && !!size;
+                  return (
+                    <div
+                      key={pageNumber}
+                      data-pdf-page={pageNumber}
+                      className="absolute left-0"
+                      style={{ top: layout.starts[index], width, height: pageHeight }}
                     >
-                      <PdfCommentHighlights
-                        page={pageNumber}
-                        comments={comments}
-                        activeSelection={activeSelection}
-                        onCommentClick={handleCommentClick}
-                      />
-                    </Page>
-                  </div>
-                );
-              })}
+                      <Page
+                        pageNumber={pageNumber}
+                        width={pageWidth}
+                        devicePixelRatio={rasterDensity(width, pageHeight, end - first)}
+                        renderMode={paint ? "canvas" : "none"}
+                        renderTextLayer={paint}
+                        renderAnnotationLayer={paint}
+                        onLoadSuccess={(page) =>
+                          measurePage(pageNumber, page.getViewport({ scale: 1 }))
+                        }
+                        className="shadow-md"
+                        loading={
+                          <ContentSkeleton
+                            label={`Rendering page ${pageNumber}…`}
+                            rows={6}
+                            className="min-h-64"
+                          />
+                        }
+                      >
+                        <PdfCommentHighlights
+                          page={pageNumber}
+                          comments={comments}
+                          activeSelection={activeSelection}
+                          onCommentClick={handleCommentClick}
+                        />
+                      </Page>
+                    </div>
+                  );
+                })}
+              </div>
             </Document>
           )}
         </div>
