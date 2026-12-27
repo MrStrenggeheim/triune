@@ -10,11 +10,8 @@ through the spawn workflow) — the route depends only on
 and the relay-fed ``_session_status_cache``, so direct seeding gives
 fast, deterministic coverage of every response field.
 
-The tasks table has been removed. ``current_task_id`` and ``agent_name``
-(previously derived from task rows) are now always ``None``.
-``current_task_status`` is derived from session lifecycle state when
-available, and is otherwise ``None``. ``agent_id`` is populated from the
-conversation row's ``agent_id`` column.
+The summary projects agent identity separately from dispatch and lifecycle state.
+An unbound child can still have a role from its title.
 """
 
 from __future__ import annotations
@@ -99,9 +96,8 @@ def _seed_child(
     Create a child sub-agent conversation.
 
     Mirrors what :func:`omnigent.tools.builtins.spawn._spawn_one` does,
-    minus the workflow start and SSE publish. The tasks table has been
-    removed — ``current_task_id``, ``current_task_status``, and
-    ``agent_name`` fields in the summary are always ``None``.
+    minus the workflow start and SSE publish.
+    No dispatch or lifecycle status is seeded.
 
     :param conv_store: Store for the child conversation.
     :param parent_id: Parent conversation id, e.g. ``"0c4b962f26d3fb76dce69d9dade142f5"``.
@@ -169,8 +165,7 @@ async def test_child_sessions_returns_seeded_child_with_full_shape(
     """
     A single seeded child surfaces every documented summary field.
 
-    The tasks table has been removed — ``current_task_id``,
-    ``current_task_status``, and ``agent_name`` are always ``None``.
+    The title supplies the role even before the first dispatch.
     ``agent_id`` is populated from the conversation row's ``agent_id``
     column. ``busy`` is derived from the relay-fed cache (defaults to
     ``False`` with no cache entry).
@@ -209,8 +204,7 @@ async def test_child_sessions_returns_seeded_child_with_full_shape(
 
     # agent_id comes from the conversation row (tasks table removed).
     assert row["agent_id"] == session["agent_id"]
-    # agent_name and task fields are None (no tasks table).
-    assert row["agent_name"] is None
+    assert row["agent_name"] == "researcher"
     assert row["current_task_id"] is None
     assert row["current_task_status"] is None
     assert row["last_task_error"] is None
@@ -546,7 +540,7 @@ async def test_child_sessions_handles_child_without_agent_id(
     assert row["current_task_id"] is None
     assert row["current_task_status"] is None
     assert row["agent_id"] is None
-    assert row["agent_name"] is None
+    assert row["agent_name"] == "coder"
     assert row["busy"] is False
 
 
@@ -1251,6 +1245,8 @@ async def test_child_sessions_per_child_fields_isolated_across_fanout(
             title=f"{tool}:{session_name}",
             agent_id=session["agent_id"],
         )
+        # A saved summary keeps the independent background title lookup out of the preview test.
+        conv_store.set_task_summary(child.id, f"Assignment {i}")
         # Distinct latest message per child so a misaligned preview
         # query maps the wrong text and the assertion catches it.
         preview = f"child {i} latest status line"
@@ -1263,6 +1259,7 @@ async def test_child_sessions_per_child_fields_isolated_across_fanout(
                     data=MessageData(
                         role="assistant",
                         agent=tool,
+                        phase="final_answer",
                         content=[{"type": "output_text", "text": preview}],
                     ),
                 ),
@@ -1276,7 +1273,7 @@ async def test_child_sessions_per_child_fields_isolated_across_fanout(
             child_id=child.id,
             tool=tool,
             session_name=session_name,
-            preview=preview,
+            preview=f"Reply: {preview}",
             busy=cached_status in ("running", "waiting"),
         )
 
@@ -1330,6 +1327,7 @@ async def test_child_sessions_per_child_fields_isolated_across_fanout(
             # neighbor's. A mismatch on any one points at a lookup
             # keyed on the wrong id during the per-child build.
             assert row["tool"] == exp.tool
+            assert row["agent_name"] == exp.tool
             assert row["session_name"] == exp.session_name
             assert row["last_message_preview"] == exp.preview
             assert row["busy"] is exp.busy
@@ -2197,7 +2195,7 @@ async def test_subagent_message_503s_when_heal_finds_no_live_ancestor(
 
 @pytest.mark.parametrize(
     ("parent_runner", "expected_status"),
-    [("runner_replacement", 409), ("runner_side", 409), ("runner_side", 202)],
+    [("runner_replacement", 409), ("runner_side", 409), ("runner_side", 503)],
     ids=["parent-relaunched", "host-reports-runner-gone", "transient-outage"],
 )
 async def test_side_chat_message_after_runner_loss(
@@ -2252,10 +2250,15 @@ async def test_side_chat_message_after_runner_loss(
     assert resp.status_code == expected_status, resp.text
     after = conv_store.get_conversation(child["id"])
     assert after is not None
+    assert conv_store.list_items(child["id"]).data == []
     if expected_status == 409:
-        assert conv_store.list_items(child["id"]).data == []
         assert after.labels.get(CLOSED_LABEL_KEY) == CLOSED_LABEL_VALUE
     else:
+        assert resp.json()["error"] == {
+            "code": "runner_unavailable",
+            "message": "parent_runtime_unavailable",
+        }
+        assert after.runner_id == parent_runner
         assert CLOSED_LABEL_KEY not in after.labels
 
 

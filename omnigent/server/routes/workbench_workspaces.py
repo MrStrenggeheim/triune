@@ -59,11 +59,6 @@ def create_workbench_workspaces_router(service: WorkbenchWorkspaceService) -> AP
     async def get_workspace(request: Request, workspace_id: str) -> dict[str, Any]:
         return await service.metadata(await service.require_workspace(request, workspace_id))
 
-    @router.api_route(
-        "/{workspace_id}/resources/{resource:path}",
-        methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        response_model=None,
-    )
     async def workspace_resource(request: Request, workspace_id: str, resource: str) -> Any:
         restricted_search = (
             request.method == "POST" and resource == "environments/default/content-search"
@@ -123,4 +118,12 @@ def create_workbench_workspaces_router(service: WorkbenchWorkspaceService) -> AP
             skip_gzip(request)
         return result
 
+    # FastAPI assigns one OpenAPI operation ID per route.
+    for method in ("GET", "POST", "PUT", "PATCH", "DELETE"):
+        router.add_api_route(
+            "/{workspace_id}/resources/{resource:path}",
+            workspace_resource,
+            methods=[method],
+            response_model=None,
+        )
     return router
