@@ -181,19 +181,15 @@ from omnigent.runner.subagent_work import (
     _SUBAGENT_DELIVERY_MISSING_PARENT_INBOX,
     _SUBAGENT_TERMINAL_STATUSES,
     _WAKE_POST_MAX_ATTEMPTS,
-    _child_session_parents,
-    _ChildParentMeta,
     _deliver_subagent_completion,
     _deliver_subagent_wake_post,
     _format_subagent_wake_notice,
     _session_inboxes_ref,
-    _session_status_to_task_status,
     _subagent_delivery_not_confirmed_response,
     _subagent_recovery_done,
     _subagent_recovery_locks,
     _SubagentDeliveryAck,
     _SubagentWorkEntry,
-    _truncate_child_preview,
     get_subagent_work,
     is_codex_native_subagent_wrapper,
     latest_wake_eligible_subagent_work,
@@ -1622,151 +1618,25 @@ def create_runner_app(
             queue = asyncio.Queue()
             _session_event_queues[session_id] = queue
         queue.put_nowait(event_body)
-        if event_body.get("type") == "session.status":
-            _status_value = event_body.get("status")
-            if isinstance(_status_value, str):
-                _native_pane_status[session_id] = _status_value
+        is_status = event_body.get("type") == "session.status"
+        status = event_body.get("status") if is_status else None
+        if isinstance(status, str):
+            _native_pane_status[session_id] = status
         if failed_event_undelivered(event_body):
             _input_custody.drop(session_id, [_input_stable_id(event_body)])
-        _fan_out_child_delta_to_parent(session_id, event_body)
+        if is_status:
+            _subagent_work.publish_child_status(
+                session_id,
+                status,
+                publish=_publish_event,
+                error=event_body.get("error"),
+                read_history=_extract_last_assistant_text,
+            )
 
     def _report_history_read(session_id: str) -> None:
         """Name messages a model has now, for harnesses that read this runner's history."""
         if read := _input_custody.read_history(session_id):
             _publish_event(session_id, {"type": "session.input.read", "input_stable_ids": read})
-
-    def _child_preview_from_status(
-        session_id: str,
-        *,
-        latest_assistant_text: str | None = None,
-        allow_history_preview_fallback: bool = True,
-    ) -> str | None:
-        if latest_assistant_text is not None:
-            reply_source = latest_assistant_text
-        elif allow_history_preview_fallback:
-            reply_source = _extract_last_assistant_text(session_id)
-        else:
-            return None
-        reply = reply_source.strip()
-        if not reply:
-            return None
-        return _truncate_child_preview(reply)
-
-    def _child_status_body(
-        session_id: str,
-        meta: _ChildParentMeta,
-        status: str | None,
-        *,
-        error: dict[str, str] | None = None,
-        include_error: bool = False,
-    ) -> _JsonObject:
-        busy = status in ("running", "waiting")
-        child: _JsonObject = {
-            "id": session_id,
-            "title": meta.title,
-            "tool": meta.tool,
-            "session_name": meta.session_name,
-            "busy": busy,
-            "current_task_status": _session_status_to_task_status(status),
-        }
-        if include_error:
-            child["last_task_error"] = error
-        if status in ("running", "waiting"):
-            child["failure_dispatch_id"] = None
-            child["failure_report_confirmed"] = False
-        return child
-
-    def _child_error_from_status_event(
-        status: str | None,
-        event: _JsonObject,
-    ) -> dict[str, str] | None:
-        if status != "failed":
-            return None
-        raw_error = event.get("error")
-        if not isinstance(raw_error, dict):
-            return None
-        raw_code = raw_error.get("code")
-        raw_message = raw_error.get("message")
-        if not isinstance(raw_code, str) or not isinstance(raw_message, str):
-            return None
-        if not raw_code or not raw_message:
-            return None
-        return {"code": raw_code, "message": raw_message}
-
-    def _build_child_status_update(
-        session_id: str,
-        meta: _ChildParentMeta,
-        status: str | None,
-        *,
-        error: dict[str, str] | None = None,
-        latest_assistant_text: str | None = None,
-        allow_history_preview_fallback: bool = True,
-    ) -> _JsonObject | None:
-        if status in ("running", "waiting"):
-            mark_subagent_work_started(session_id)
-        # A trailing pane-idle edge must not turn a failed or aborted task
-        # into success. A new running/waiting edge clears the terminal outcome.
-        if status == "idle" and meta.last_task_status in ("failed", "cancelled"):
-            return None
-        busy = status in ("running", "waiting")
-        task_status = _session_status_to_task_status(status)
-        error_signature = (error["code"], error["message"]) if error is not None else None
-        include_error = status in ("running", "waiting") or error is not None
-        if (
-            meta.last_busy == busy
-            and meta.last_task_status == task_status
-            and meta.last_error == error_signature
-        ):
-            return None
-        meta.last_busy = busy
-        meta.last_task_status = task_status
-        meta.last_error = error_signature
-        child = _child_status_body(
-            session_id,
-            meta,
-            status,
-            error=error,
-            include_error=include_error,
-        )
-        if not busy:
-            preview = _child_preview_from_status(
-                session_id,
-                latest_assistant_text=latest_assistant_text,
-                allow_history_preview_fallback=allow_history_preview_fallback,
-            )
-            if preview is not None:
-                child["last_message_preview"] = preview
-        return {
-            "type": "session.child_session.updated",
-            "conversation_id": meta.parent_id,
-            "child_session_id": session_id,
-            "child": child,
-        }
-
-    def _fan_out_child_delta_to_parent(
-        session_id: str,
-        event: _JsonObject,
-        *,
-        latest_assistant_text: str | None = None,
-        allow_history_preview_fallback: bool = True,
-    ) -> None:
-        meta = _child_session_parents.get(session_id)
-        if meta is None:
-            return
-        evt_type = event.get("type")
-        if evt_type == "session.status":
-            raw_status = event.get("status")
-            status = raw_status if isinstance(raw_status, str) else None
-            child_update = _build_child_status_update(
-                session_id,
-                meta,
-                status,
-                error=_child_error_from_status_event(status, event),
-                latest_assistant_text=latest_assistant_text,
-                allow_history_preview_fallback=allow_history_preview_fallback,
-            )
-            if child_update is not None:
-                _publish_event(meta.parent_id, child_update)
 
     if resource_registry is None:
         resource_registry = SessionResourceRegistry(
@@ -7540,11 +7410,8 @@ def create_runner_app(
                 child_status = (
                     "idle" if terminal_status == "completed" else terminal_status or status
                 )
-                _fan_out_child_delta_to_parent(
-                    conversation_id,
-                    {"type": "session.status", "status": child_status},
-                    latest_assistant_text=output,
-                    allow_history_preview_fallback=False,
+                _subagent_work.publish_child_status(
+                    conversation_id, child_status, publish=_publish_event, output=output
                 )
             turn_completed = data.get("turn_completed") if isinstance(data, dict) else None
             interrupt_pending = False

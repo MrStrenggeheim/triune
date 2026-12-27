@@ -1156,8 +1156,7 @@ def _session_status_to_task_status(status: object) -> str | None:
 
     :param status: A ``session.status`` value, e.g. ``"running"``.
     :returns: ``"launching"`` / ``"in_progress"`` / ``"completed"`` /
-        ``"failed"`` / ``"cancelled"``, or ``None`` for an unrecognized status (caller
-        omits the field).
+        ``"failed"`` / ``"cancelled"``, or ``None`` for an unrecognized status.
     """
     if status == "launching":
         return "launching"
@@ -1184,6 +1183,77 @@ def _truncate_child_preview(text: str) -> str:
     if len(text) > _CHILD_PREVIEW_MAX_CHARS:
         return text[:_CHILD_PREVIEW_MAX_CHARS].rstrip() + "…"
     return text
+
+
+def _child_failure_signature(error: object) -> tuple[str, str] | None:
+    if not isinstance(error, dict):
+        return None
+    code = error.get("code")
+    message = error.get("message")
+    if isinstance(code, str) and code and isinstance(message, str) and message:
+        return code, message
+    return None
+
+
+def publish_child_status(
+    session_id: str,
+    status: object,
+    *,
+    publish: Callable[[str, _JsonObject], None],
+    error: object = None,
+    output: str | None = None,
+    read_history: Callable[[str], str] | None = None,
+) -> None:
+    """Mirror a changed child status, reading local history only for runner-owned previews."""
+    meta = _child_session_parents.get(session_id)
+    if meta is None:
+        return
+    if not isinstance(status, str):
+        status = None
+    # A trailing pane idle cannot turn a failed or aborted task into success.
+    if status == "idle" and meta.last_task_status in ("failed", "cancelled"):
+        return
+
+    task_status = _session_status_to_task_status(status)
+    busy = task_status == "in_progress"
+    if busy:
+        # A new dispatch can start while the parent's last update still says busy.
+        mark_subagent_work_started(session_id)
+    failure = _child_failure_signature(error) if status == "failed" else None
+    if (meta.last_busy, meta.last_task_status, meta.last_error) == (busy, task_status, failure):
+        return
+    meta.last_busy, meta.last_task_status, meta.last_error = busy, task_status, failure
+
+    child: _JsonObject = {
+        "id": session_id,
+        "title": meta.title,
+        "tool": meta.tool,
+        "session_name": meta.session_name,
+        "busy": busy,
+        "current_task_status": task_status,
+    }
+    if busy:
+        child["last_task_error"] = None
+        child["failure_dispatch_id"] = None
+        child["failure_report_confirmed"] = False
+    else:
+        if failure is not None:
+            code, message = failure
+            child["last_task_error"] = {"code": code, "message": message}
+        if output is None and read_history is not None:
+            output = read_history(session_id)
+        if output is not None and (preview := output.strip()):
+            child["last_message_preview"] = _truncate_child_preview(preview)
+
+    publish(
+        meta.parent_id,
+        {
+            "type": "session.child_session.updated",
+            "conversation_id": meta.parent_id,
+            "child_session_id": session_id,
+            "child": child,
+        },
+    )
 
 
 # Module-level ref to _session_inboxes. Populated inside create_runner_app;
