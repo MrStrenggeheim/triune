@@ -13,8 +13,6 @@ from typing import TYPE_CHECKING
 
 from cachetools import LRUCache
 
-from omnigent.db.db_models import current_workspace_id
-from omnigent.db.workspace_cache import WorkspaceScopedCache
 from omnigent.native.shell_resources import (
     ENDED_SHELL_STATUSES,
     MAX_SHELL_RESOURCES,
@@ -24,7 +22,6 @@ from omnigent.native.shell_resources import (
     shell_resource_fields,
 )
 from omnigent.server.schemas import BackgroundTaskInfo
-from omnigent.server.session_activity import finish_in_thread
 from omnigent.terminals.history import ActivityEntry, bounded_output
 from omnigent.util.json_types import JsonObject
 
@@ -64,6 +61,9 @@ class SessionShellResources:
     """Capture trusted producer records; callers authorize the owning session first."""
 
     def __init__(self, artifact_store: ArtifactStore | None = None) -> None:
+        # Runners use registered_shell_resource without the server's workspace cache.
+        from omnigent.db.workspace_cache import WorkspaceScopedCache
+
         self.artifact_store = artifact_store
         # One lock per chat in use; unrelated chats never wait for each other.
         self._locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
@@ -73,6 +73,8 @@ class SessionShellResources:
 
     @staticmethod
     def _key(session_id: str) -> str:
+        from omnigent.db.db_models import current_workspace_id
+
         digest = hashlib.sha256(session_id.encode()).hexdigest()
         return f"session-shells/{current_workspace_id()}/{digest}.json"
 
@@ -169,6 +171,8 @@ class SessionShellResources:
 
     async def capture(self, session_id: str, records: list[object]) -> list[JsonObject]:
         """Merge bounded evidence atomically; an empty live tally does not erase history."""
+        from omnigent.server.session_activity import finish_in_thread
+
         lock = self._locks.get(session_id)
         if lock is None:
             lock = self._locks[session_id] = asyncio.Lock()
