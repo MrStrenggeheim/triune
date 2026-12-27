@@ -1330,7 +1330,11 @@ def _labels_for_viewer(labels: dict[str, str], user_id: str | None) -> dict[str,
 
 
 def _session_pending_count(conv: Conversation, cached_count: int) -> int:
-    """Use the persisted cross-replica mirror only for runner-bound sessions."""
+    """Keep parked approvals visible even on replicas without the runner's tunnel.
+
+    For unbound sessions the local index is authoritative. The persisted
+    mirror can lag a resolution and would briefly restore a cleared prompt.
+    """
     return (
         max(cached_count, conv.pending_elicitation_count or 0)
         if conv.runner_id is not None
@@ -1376,6 +1380,40 @@ def _require_queue_binding(
         raise DispatchRefused(
             "Chat target changed. Review before sending.", code=ErrorCode.CONFLICT
         )
+
+
+def _session_fields_for_viewer(conv: Conversation, viewer_id: str | None) -> dict[str, Any]:
+    """Project the fields shared by list rows and snapshots without loading detail.
+
+    Labels are a fresh viewer-filtered copy. Branch ancestry and the queue
+    target still use the original stored labels.
+    """
+    transition = conv.workspace_transition
+    return {
+        "id": conv.id,
+        "agent_id": conv.agent_id,
+        "created_at": conv.created_at,
+        "updated_at": conv.updated_at,
+        "sidebar_updated_at": conv.sidebar_updated_at,
+        "title": title_without_closed_marker(conv.title),
+        "labels": labels_with_closed_status(
+            _labels_for_viewer(conv.labels, viewer_id), conv.title
+        ),
+        "runner_id": conv.runner_id,
+        "host_id": conv.host_id,
+        "reasoning_effort": conv.reasoning_effort,
+        "codex_service_tier": conv.codex_service_tier,
+        "external_session_id": conv.external_session_id,
+        "workspace": conv.workspace,
+        "workspace_switching": bool(transition and transition.get("blocked")),
+        "workspace_revision": transition.get("id") if transition else None,
+        "queue_binding": _queue_binding(conv, viewer_id),
+        "git_branch": conv.git_branch,
+        "archived": conv.archived,
+        "parent_session_id": conv.parent_conversation_id,
+        "branch": conv.branch,
+        "project_id": conv.project_id,
+    }
 
 
 def _build_session_list_item(
@@ -1448,8 +1486,6 @@ def _build_session_list_item(
     if activity is not None:
         descendant_running = activity.descendant_running
     return SessionListItem(
-        id=conv.id,
-        agent_id=conv.agent_id,
         agent_name=agent_names_by_id.get(conv.agent_id),
         harness=harness,
         activity=activity
@@ -1463,41 +1499,9 @@ def _build_session_list_item(
             else _session_status_with_child_rollup(conv.id, child_session_ids, conv.live_status),
             conv.id,
         ),
-        created_at=conv.created_at,
-        updated_at=conv.updated_at,
-        sidebar_updated_at=conv.sidebar_updated_at,
-        title=title_without_closed_marker(conv.title),
-        # Collapse per-user pin keys to the canonical bare key for this viewer
-        # (never leak another user's pin key), then add the closed marker.
-        labels=labels_with_closed_status(_labels_for_viewer(conv.labels, user_id), conv.title),
-        runner_id=conv.runner_id,
-        host_id=conv.host_id,
-        reasoning_effort=conv.reasoning_effort,
-        codex_service_tier=conv.codex_service_tier,
         permission_level=level,
         owner=owner,
-        external_session_id=conv.external_session_id,
-        # The persisted row count is a CROSS-REPLICA mirror: the replica
-        # holding the runner's tunnel writes it, and a replica that doesn't
-        # hold it falls back to the row (max() prefers "shows the parked
-        # approval" whichever side lags). That fallback only makes sense for
-        # a runner-bound session — an unbound session (no runner_id) has no
-        # tunnel on any replica, so the local in-memory index is
-        # authoritative and the row (an async mirror that lags a resolve's
-        # decrement) must not override it. Gating on runner_id keeps the
-        # cross-replica fallback where it's needed while making the unbound
-        # path index-only and free of the persist-lag race.
         pending_elicitations_count=_session_pending_count(conv, pending_count),
-        workspace=conv.workspace,
-        workspace_switching=bool(
-            conv.workspace_transition and conv.workspace_transition.get("blocked")
-        ),
-        workspace_revision=conv.workspace_transition.get("id")
-        if conv.workspace_transition
-        else None,
-        queue_binding=_queue_binding(conv, user_id),
-        git_branch=conv.git_branch,
-        archived=conv.archived,
         comments_count=comments_fingerprint.count if comments_fingerprint else 0,
         comments_updated_at=(
             comments_fingerprint.last_updated_at if comments_fingerprint else None
@@ -1507,9 +1511,7 @@ def _build_session_list_item(
         # Transient; set by the store only on a content search. The WS
         # push-stream path leaves it None (no query in flight there).
         search_snippet=conv.search_snippet,
-        parent_session_id=conv.parent_conversation_id,
-        branch=conv.branch,
-        project_id=conv.project_id,
+        **_session_fields_for_viewer(conv, user_id),
     )
 
 
@@ -1697,51 +1699,34 @@ def _build_session_response(
             cumulative_output_tokens=int(own_usage.get("output_tokens", 0) or 0),
             cumulative_cache_read_input_tokens=cached,
         )
-    # Collapse per-user pin keys to the canonical bare key for this viewer, so
-    # the snapshot never carries another user's pin key (see _labels_for_viewer).
-    labels = labels_with_closed_status(_labels_for_viewer(conv.labels, viewer_id), conv.title)
+    fields = _session_fields_for_viewer(conv, viewer_id)
     # Restore terminal access for older custom native sessions. Child mirrors
     # can inherit the parent's harness without owning a terminal of their own.
     if conv.parent_conversation_id is None and (
         agent_name in (_CLAUDE_NATIVE_MODEL, _CODEX_NATIVE_MODEL)
         or native_coding_agent_for_harness(harness) is not None
     ):
-        labels = {**labels, _CLAUDE_NATIVE_UI_LABEL_KEY: _CLAUDE_NATIVE_UI_LABEL_VALUE}
-    # A codex /side child whose ephemeral fork's runner is gone (parent resumed
-    # onto a new runner) can never be sent to again. Surface it as closed so the
-    # composer reads-only itself instead of letting the user fire a turn at a
-    # vanished thread. Computed per-response (not persisted) — self-heals.
+        fields["labels"][_CLAUDE_NATIVE_UI_LABEL_KEY] = _CLAUDE_NATIVE_UI_LABEL_VALUE
+    # A lost Codex /side fork is read-only. Report that in the snapshot
+    # without changing the stored branch or labels.
     if side_chat_sealed:
-        labels = {**labels, CLOSED_LABEL_KEY: CLOSED_LABEL_VALUE}
+        fields["labels"][CLOSED_LABEL_KEY] = CLOSED_LABEL_VALUE
+        branch = fields["branch"]
+        if branch is not None:
+            fields["branch"] = branch.model_copy(update={"recovery": "unavailable"})
     return SessionResponse(
-        id=conv.id,
-        agent_id=conv.agent_id,
+        **fields,
         agent_name=agent_name,
         status=status,
         background_task_count=background_task_count,
         background_tasks=background_tasks,
-        created_at=conv.created_at,
-        updated_at=conv.updated_at,
-        sidebar_updated_at=conv.sidebar_updated_at,
-        title=title_without_closed_marker(conv.title),
-        labels=labels,
-        runner_id=conv.runner_id,
-        host_id=conv.host_id,
         runner_online=runner_online,
         host_online=host_online,
         host_resumable=host_resumable,
-        reasoning_effort=conv.reasoning_effort,
-        codex_service_tier=conv.codex_service_tier,
         items=items,
         permission_level=permission_level,
         sub_agent_name=conv.sub_agent_name,
         kind=conv.kind,
-        parent_session_id=conv.parent_conversation_id,
-        branch=(
-            conv.branch.model_copy(update={"recovery": "unavailable"})
-            if side_chat_sealed and conv.branch is not None
-            else conv.branch
-        ),
         root_conversation_id=conv.root_conversation_id,
         llm_model=llm_model,
         harness=harness,
@@ -1762,7 +1747,6 @@ def _build_session_response(
         usage_by_model=_usage_by_model_for_display(display_usage),
         native_usage_baseline=native_usage_baseline,
         last_task_error=last_task_error,
-        external_session_id=conv.external_session_id,
         terminal_launch_args=conv.terminal_launch_args,
         # Replay outstanding approval prompts into the snapshot.
         # The live SSE stream has no buffer, so a prompt emitted
@@ -1785,16 +1769,6 @@ def _build_session_response(
             if not item.get("sent_mid_turn")
             or item.get("created_by") == _attribution_user(viewer_id)
         ],
-        workspace=conv.workspace,
-        workspace_switching=bool(
-            conv.workspace_transition and conv.workspace_transition.get("blocked")
-        ),
-        workspace_revision=conv.workspace_transition.get("id")
-        if conv.workspace_transition
-        else None,
-        queue_binding=_queue_binding(conv, viewer_id),
-        git_branch=conv.git_branch,
-        archived=conv.archived,
         # Replay the last native Plan after a Server restart.
         todos=conv.session_todos,
         model_options=[
@@ -1823,7 +1797,6 @@ def _build_session_response(
         active_response_id=_session_active_response_cache.get(conv.id),
         turn_retry=_session_turn_retry(conv.id),
         native_child_capabilities=native_child_capabilities,
-        project_id=conv.project_id,
     )
 
 

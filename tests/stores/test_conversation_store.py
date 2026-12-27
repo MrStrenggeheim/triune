@@ -1922,6 +1922,8 @@ def test_list_items_cursor_rejects_duplicate_identity(
         )
     with pytest.raises(MultipleResultsFound):
         conversation_store.list_items(conv.id, after=item.id)
+    with pytest.raises(MultipleResultsFound):
+        conversation_store.get_item(conv.id, item.id)
 
 
 def _captured_item_statement_limits(store: SqlAlchemyConversationStore, run) -> list[int]:
@@ -2042,6 +2044,46 @@ def test_list_items_large_page_desc_and_cursor_cross_chunks(
     after_page = conversation_store.list_items(conv.id, limit=430, after=items[9].id)
     assert [it.id for it in after_page.data] == [it.id for it in items[10:440]]
     assert after_page.has_more is True
+
+
+def test_transcript_reads_skip_orm_hydration_and_search_text(
+    conversation_store: SqlAlchemyConversationStore,
+) -> None:
+    """A full chunk plus its lookahead row needs two reads and no ORM objects."""
+    from omnigent.stores.conversation_store.sqlalchemy_store import (
+        _LIST_ITEMS_MAX_ROWS_PER_STATEMENT as chunk_size,
+    )
+
+    store = conversation_store
+    conv = store.create_conversation()
+    items = _append_n_messages(store, conv.id, chunk_size + 1)
+    loads = 0
+
+    def record_load(_item, _context):
+        nonlocal loads
+        loads += 1
+
+    def read() -> None:
+        page = store.list_items(conv.id, limit=chunk_size)
+        assert page.data == items[:-1]
+        assert page.has_more
+        assert store.get_item(conv.id, items[-1].id) == items[-1]
+        with workspace_scope(91):
+            empty = store.list_items(conv.id)
+            assert empty.data == [] and not empty.has_more
+            assert empty.first_id is empty.last_id is None
+            assert store.get_item(conv.id, items[-1].id) is None
+
+    event.listen(SqlConversationItem, "load", record_load)
+    try:
+        statements = _captured_sql(store, read)
+    finally:
+        event.remove(SqlConversationItem, "load", record_load)
+
+    selects = [sql for sql in statements if sql.lstrip().upper().startswith("SELECT")]
+    assert len(selects) == 5
+    assert loads == 0
+    assert all("search_text" not in sql for sql in selects)
 
 
 def test_list_items_small_page_stays_single_statement(
@@ -7277,7 +7319,7 @@ def test_failed_queue_mutation_recovers_commit_interruption(fixture_name, reques
         ),
     )
 
-    def edit(state):
+    def edit(state, session: Session):
         state["messages"][0]["text"] = "new"
         state["inflight"] = None
         return receipt.id
@@ -7299,14 +7341,17 @@ def test_failed_queue_mutation_recovers_commit_interruption(fixture_name, reques
                 )
                 queue.change_message(sid, "edit", edit)
         else:
-            event.listen(Session, "after_flush_postexec", interrupt)
-            try:
-                queue.change_message(sid, "edit", edit)
-            finally:
-                event.remove(Session, "after_flush_postexec", interrupt)
+
+            def interrupt_after_flush(state, session: Session):
+                event.listen(session, "after_flush_postexec", interrupt)
+                return edit(state, session)
+
+            queue.change_message(sid, "edit", interrupt_after_flush)
 
     reopened = MessageQueueStore(conversations)
-    if not queue.split_database:
+    if queue.split_database:
+        assert conversations.get_item(sid, receipt.id) is None
+    else:
         assert conversations.get_item(sid, receipt.id).status == "failed"
         before = reopened.read(sid)
         assert before["inflight"] == receipt.id and before["messages"][0]["text"] == "old"
@@ -8307,6 +8352,11 @@ def test_item_data_seam_subclass_encodes_and_decodes(db_uri: str) -> None:
     # Reads reverse the transform and recover the entity.
     [item] = store.list_items(conv.id).data
     assert item.data.content[0]["text"] == "secret-payload"
+    assert store.get_item(conv.id, item.id) == item
+    assert store.latest_transcript_items([conv.id]) == {conv.id: item}
+    assert store.latest_transcript_items([conv.id], before_positions={conv.id: 0}) == {
+        conv.id: None
+    }
 
 
 def test_item_search_text_seam_redirects_persisted_value(db_uri: str) -> None:

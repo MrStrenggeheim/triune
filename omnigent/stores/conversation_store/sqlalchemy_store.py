@@ -18,6 +18,7 @@ from typing import Any, Literal, Protocol, TypeGuard, cast
 from sqlalchemy import (
     ColumnElement,
     LargeBinary,
+    Row,
     Select,
     String,
     and_,
@@ -1000,14 +1001,27 @@ def _is_sidebar_final_answer(item: NewConversationItem) -> bool:
     )
 
 
-def _to_item(row: SqlConversationItem, data_json: str) -> ConversationItem:
+# Read-only item queries need the payload and entity fields, without the wide
+# search_text or the cost of constructing ORM instances for an entire page.
+_ITEM_COLUMNS = (
+    SqlConversationItem.id,
+    SqlConversationItem.response_id,
+    SqlConversationItem.created_at,
+    SqlConversationItem.status,
+    SqlConversationItem.position,
+    SqlConversationItem.type,
+    SqlConversationItem.data,
+    SqlConversationItem.created_by,
+)
+
+
+def _to_item(row: SqlConversationItem | Row[Any], data_json: str) -> ConversationItem:
     """
-    Convert a :class:`SqlConversationItem` ORM row to a
-    :class:`ConversationItem` entity.
+    Convert a stored item to a :class:`ConversationItem` entity.
 
     Parses *data_json* into the appropriate typed data model.
 
-    :param row: The SQLAlchemy ORM row to convert.
+    :param row: An ORM instance or a row projected with ``_ITEM_COLUMNS``.
     :param data_json: The row's already-decoded ``data`` JSON. Callers decode a
         page of rows up front via
         :meth:`SqlAlchemyConversationStore._decode_item_data_batch` (identity by
@@ -1145,14 +1159,7 @@ def _ranked_latest_message_items(conversation_ids: list[str] | Select) -> Subque
     return (
         select(
             SqlConversationItem.conversation_id,
-            SqlConversationItem.id,
-            SqlConversationItem.response_id,
-            SqlConversationItem.created_at,
-            SqlConversationItem.status,
-            SqlConversationItem.position,
-            SqlConversationItem.type,
-            SqlConversationItem.data,
-            SqlConversationItem.created_by,
+            *_ITEM_COLUMNS,
             func.row_number()
             .over(
                 partition_by=SqlConversationItem.conversation_id,
@@ -3366,12 +3373,12 @@ class SqlAlchemyConversationStore(ConversationStore):
         """
         with self._conv_session("get_item") as session:
             row = session.execute(
-                select(SqlConversationItem).where(
+                select(*_ITEM_COLUMNS).where(
                     SqlConversationItem.workspace_id == current_workspace_id(),
                     SqlConversationItem.conversation_id == conversation_id,
                     SqlConversationItem.id == item_id,
                 )
-            ).scalar_one_or_none()
+            ).one_or_none()
             if row is None:
                 return None
             [data] = self._decode_item_data_batch([row.data])
@@ -3547,32 +3554,10 @@ class SqlAlchemyConversationStore(ConversationStore):
         with self._conv_session("list_items") as session:
             is_asc = order == "asc"
             sort_fn = asc if is_asc else desc
-            # Load only the columns _to_item reads. search_text is a wide Text
-            # column (roughly mirrors the message body) that this read path never
-            # touches; on Postgres it is TOAST-ed, so omitting it skips a detoast
-            # and roughly halves the bytes pulled per row on a chatty conversation.
-            stmt = (
-                select(SqlConversationItem)
-                .options(
-                    load_only(
-                        SqlConversationItem.id,
-                        SqlConversationItem.type,
-                        SqlConversationItem.status,
-                        SqlConversationItem.response_id,
-                        SqlConversationItem.created_at,
-                        SqlConversationItem.data,
-                        SqlConversationItem.created_by,
-                        # position stitches chunked reads below; loading it here
-                        # avoids a per-chunk lazy refresh that would pull the
-                        # wide search_text column back in.
-                        SqlConversationItem.position,
-                    )
-                )
-                .where(
-                    SqlConversationItem.workspace_id == current_workspace_id(),
-                    SqlConversationItem.conversation_id == conversation_id,
-                    SqlConversationItem.response_id.not_in(NON_TRANSCRIPT_RESPONSE_IDS),
-                )
+            stmt = select(*_ITEM_COLUMNS).where(
+                SqlConversationItem.workspace_id == current_workspace_id(),
+                SqlConversationItem.conversation_id == conversation_id,
+                SqlConversationItem.response_id.not_in(NON_TRANSCRIPT_RESPONSE_IDS),
             )
             if response_id is not None:
                 stmt = stmt.where(SqlConversationItem.response_id == response_id)
@@ -3606,7 +3591,7 @@ class SqlAlchemyConversationStore(ConversationStore):
             # single statement they always were.
             stmt = stmt.order_by(sort_fn(SqlConversationItem.position))
             target = limit + 1  # one sentinel row decides has_more
-            rows: list[SqlConversationItem] = []
+            rows: list[Row[Any]] = []
             last_position: int | None = None
             while len(rows) < target:
                 chunk_stmt = stmt
@@ -3617,7 +3602,7 @@ class SqlAlchemyConversationStore(ConversationStore):
                         else SqlConversationItem.position < last_position
                     )
                 chunk_size = min(target - len(rows), _LIST_ITEMS_MAX_ROWS_PER_STATEMENT)
-                chunk = list(session.execute(chunk_stmt.limit(chunk_size)).scalars().all())
+                chunk = session.execute(chunk_stmt.limit(chunk_size)).all()
                 rows.extend(chunk)
                 if len(chunk) < chunk_size:
                     break
@@ -3721,20 +3706,9 @@ class SqlAlchemyConversationStore(ConversationStore):
             .correlate(conversation)
             .scalar_subquery()
         )
-        columns = (
-            item.id,
-            item.type,
-            item.status,
-            item.response_id,
-            item.created_at,
-            item.data,
-            item.created_by,
-            item.position,
-            item.conversation_id,
-        )
         with self._conv_session("latest_transcript_items") as session:
             rows = session.execute(
-                select(*columns)
+                select(*_ITEM_COLUMNS, item.conversation_id)
                 .select_from(conversation)
                 .join(
                     item,
@@ -3748,7 +3722,7 @@ class SqlAlchemyConversationStore(ConversationStore):
             ).all()
             decoded = self._decode_item_data_batch([row.data for row in rows])
             for row, data in zip(rows, decoded, strict=True):
-                result[row.conversation_id] = _to_item(row, data)  # type: ignore[arg-type]
+                result[row.conversation_id] = _to_item(row, data)
         return result
 
     @staticmethod
@@ -3886,7 +3860,7 @@ class SqlAlchemyConversationStore(ConversationStore):
             ).all()
             decoded = self._decode_item_data_batch([row.data for row in rows])
             for row, data_json in zip(rows, decoded, strict=True):
-                result[row.conversation_id].append(_to_item(row, data_json))  # type: ignore[arg-type]
+                result[row.conversation_id].append(_to_item(row, data_json))
         return result
 
     def _encode_item_data(self, data_json: str) -> str:

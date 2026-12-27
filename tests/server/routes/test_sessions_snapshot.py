@@ -3631,6 +3631,63 @@ async def test_side_chat_fork_lost_trusts_only_a_host_verdict(
     )  # type: ignore[arg-type]
 
 
+def test_list_and_snapshot_scope_session_fields_to_the_viewer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from omnigent.runtime import pending_inputs
+
+    conv = Conversation(
+        id="shared",
+        root_conversation_id="shared",
+        agent_id="agent",
+        created_at=1,
+        updated_at=2,
+        title="Review:closed:shared",
+        labels={
+            "omnigent.pinned.alice": "1",
+            "omnigent.pinned.bob": "2",
+            "omnigent.harness_account_id": "a" * 32,
+            "omnigent.fork.account_host_id": "private",
+            "omnigent.archive_operation": "operation",
+        },
+        workspace_transition={"id": "revision", "blocked": True},
+        search_snippet="match",
+    )
+    private = {"sent_mid_turn": True, "created_by": "alice"}
+    shared = {"created_by": "bob"}
+    inputs = Mock(return_value=[private, shared])
+    monkeypatch.setattr(pending_inputs, "snapshot_for", inputs)
+    bindings = set()
+    for viewer, pin in (("alice", "1"), ("bob", "2")):
+        inputs.reset_mock()
+        row = _sessions_mod._build_session_list_item(
+            conv,
+            agent_names_by_id={},
+            grants=[],
+            user_id=viewer,
+            user_is_admin=False,
+            permissions_enabled=False,
+            pending_count=0,
+            child_session_ids=[],
+            comments_fingerprint=None,
+            harness="codex-native",
+        )
+        inputs.assert_not_called()
+        detail = _build_session_response(
+            conv, [], "idle", viewer_id=viewer, resolved_harness="codex-native"
+        )
+        assert row.title == detail.title == "Review"
+        assert row.labels == {"omnigent.pinned": pin, "omnigent.closed": "true"}
+        assert detail.labels == {**row.labels, "omnigent.ui": "terminal"}
+        assert row.workspace_switching and detail.workspace_switching
+        assert row.workspace_revision == detail.workspace_revision == "revision"
+        assert row.queue_binding is not None and row.queue_binding == detail.queue_binding
+        bindings.add(row.queue_binding)
+        assert row.search_snippet == "match" and "search_snippet" not in detail.model_dump()
+        assert detail.pending_inputs == ([private, shared] if viewer == "alice" else [shared])
+    assert len(bindings) == 2
+
+
 @pytest.mark.parametrize("agent", [CODEX_NATIVE_CODING_AGENT, CLAUDE_NATIVE_CODING_AGENT])
 @pytest.mark.parametrize("ownership", ["root", "mirror", "explicit_child"])
 @pytest.mark.skipif(
@@ -3686,6 +3743,9 @@ def test_legacy_native_side_chat_exposes_honest_branch_recovery(sealed: bool) ->
     assert snapshot.branch.source_item_id is None
     assert snapshot.branch.inherited_item_count is None
     assert snapshot.branch.recovery == ("unavailable" if sealed else "legacy_unknown")
+    assert snapshot.labels.get("omnigent.closed") == ("true" if sealed else None)
+    assert "omnigent.closed" not in conv.labels
+    assert conv.branch is not None and conv.branch.recovery == "legacy_unknown"
     # The old delegation fields remain intact for existing lifecycle/ACL code.
     assert snapshot.kind == "sub_agent"
     assert snapshot.parent_session_id == "parent"
