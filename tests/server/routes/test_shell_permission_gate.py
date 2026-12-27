@@ -65,10 +65,14 @@ from omnigent.server.routes.sessions import create_sessions_router
 # The server route is mounted under /v1 and proxies to the runner at the
 # same path, so the client URL and the recorded runner path are identical.
 _SHELL_PATH = "/v1/sessions/conv_share/resources/environments/default/shell"
+# Durable approval lookups require a UUID even when the conversation is in memory.
+_APPROVAL_SESSION = "a" * 32
 
 
 class _StubConversationStore:
-    """In-memory conversation store exposing ``get_conversation``."""
+    """Keep conversations in memory and durable approval lookups in the test database."""
+
+    storage_location: str
 
     def __init__(self) -> None:
         self._conversations: dict[str, Conversation] = {}
@@ -318,21 +322,30 @@ def runner_client() -> _RecordingRunnerClient:
 
 
 @pytest.fixture
-def app(runner_globals_reset: None, runner_client: _RecordingRunnerClient) -> FastAPI:
+def conv_store() -> _StubConversationStore:
+    return _StubConversationStore()
+
+
+@pytest.fixture
+def app(
+    runner_globals_reset: None,
+    runner_client: _RecordingRunnerClient,
+    conv_store: _StubConversationStore,
+) -> FastAPI:
     del runner_globals_reset
-    conv_store = _StubConversationStore()
-    conv_store.add("conv_share")
+    perm_store = _StubPermissionStore()
+    for session_id in ("conv_share", _APPROVAL_SESSION):
+        conv_store.add(session_id)
+        perm_store.add_grant("owner@example.com", session_id, LEVEL_EDIT)
+        perm_store.add_grant("viewer@example.com", session_id, LEVEL_READ)
+        perm_store.add_grant("manager@example.com", session_id, LEVEL_MANAGE)
+        perm_store.add_grant("real-owner@example.com", session_id, LEVEL_OWNER)
     # A second session whose owner opted into sharing workspace files with
     # view-level collaborators — same grant shape, share flag on.
     conv_store.add("conv_open", share_workspace_files=True)
     # A sub-agent of conv_share: nobody holds a direct grant on it, so every
     # caller's access is inherited through the parent.
     conv_store.add("conv_child", parent="conv_share")
-    perm_store = _StubPermissionStore()
-    perm_store.add_grant("owner@example.com", "conv_share", LEVEL_EDIT)
-    perm_store.add_grant("viewer@example.com", "conv_share", LEVEL_READ)
-    perm_store.add_grant("manager@example.com", "conv_share", LEVEL_MANAGE)
-    perm_store.add_grant("real-owner@example.com", "conv_share", LEVEL_OWNER)
     perm_store.add_grant("owner@example.com", "conv_open", LEVEL_EDIT)
     perm_store.add_grant("viewer@example.com", "conv_open", LEVEL_READ)
     perm_store.add_grant("real-owner@example.com", "conv_open", LEVEL_OWNER)
@@ -869,9 +882,15 @@ async def test_filesystem_windows_absolute_is_owner_gated_too(
 # the user) are answered by any collaborator who can drive the agent
 # (``LEVEL_EDIT``); a read-only share can neither see nor answer them.
 
-_ELICITATION_PATH = "/v1/sessions/conv_share/elicitations/elicit_0123456789abcdef"
+_ELICITATION_PATH = f"/v1/sessions/{_APPROVAL_SESSION}/elicitations/elicit_0123456789abcdef"
 
 
+@pytest.fixture
+def approval_storage(conv_store: _StubConversationStore, db_uri: str) -> None:
+    conv_store.storage_location = db_uri
+
+
+@pytest.mark.usefixtures("approval_storage")
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "caller,expected",
@@ -898,6 +917,7 @@ async def test_elicitation_resolve_requires_edit(
     assert resp.status_code == expected, resp.text
 
 
+@pytest.mark.usefixtures("approval_storage")
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "caller,expected",
