@@ -19,7 +19,7 @@ def test_approval_migration_roundtrip_preserves_parent_data_and_single_head(tmp_
     conversation = conversations.create_conversation(title="preserved existing conversation")
     conversations.set_labels(conversation.id, {"preserved": "label value"})
     config = _build_alembic_config(uri)
-    assert len(ScriptDirectory.from_config(config).get_heads()) == 1
+    (head,) = ScriptDirectory.from_config(config).get_heads()
     with engine.begin() as connection:
         config.attributes["connection"] = connection
         command.downgrade(config, "bq1a2b3c4d5e")
@@ -50,12 +50,15 @@ def test_approval_migration_roundtrip_preserves_parent_data_and_single_head(tmp_
     }
     store.reserve(conversation.id, "question", payload, expected_runner_binding=None)
     with pytest.raises(RuntimeError, match="Preserve approval delivery records"):
-        with engine.begin() as connection:
+        # SQLite's legacy driver otherwise commits the first batch CREATE before any DML.
+        with engine.begin() as connection, connection.begin_nested():
             config.attributes["connection"] = connection
             command.downgrade(config, "bq1a2b3c4d5e")
     assert store.read(conversation.id, "question")["state"] == "held"
     # Delete only the synthetic fixture record to exercise the empty-journal rollback.
     with engine.begin() as connection:
+        assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == head
+        assert "_alembic_tmp_scheduled_tasks" not in sa.inspect(connection).get_table_names()
         connection.execute(sa.text("DELETE FROM omnigent_approval_deliveries"))
         config.attributes["connection"] = connection
         command.downgrade(config, "bq1a2b3c4d5e")
