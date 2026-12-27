@@ -363,6 +363,25 @@ def test_reload_rereads_external_html_in_place_and_protects_unsaved_source(
     assert browser_errors == []
 
 
+def _question_receipt(session_id: str, action: str, questions: list[dict]) -> dict:
+    return {
+        "id": "queue31-question-receipt",
+        "type": "resource_event",
+        "status": "completed",
+        "response_id": "queue31-question-response",
+        "resource_type": "question_batch",
+        "event_type": "session.question.answered",
+        "resource": {
+            "version": 1,
+            "session_id": session_id,
+            "elicitation_id": "queue31-question",
+            "submission_id": "queue31-submission",
+            "action": action,
+            "questions": questions,
+        },
+    }
+
+
 def test_answered_card_keeps_independent_single_line_previews_and_adaptive_count(
     page: Page,
     workspace_journey: WorkspaceJourney,
@@ -376,25 +395,14 @@ def test_answered_card_keeps_independent_single_line_previews_and_adaptive_count
     answer_one = "Keep the nested-frame and reload evidence " + "answer-detail " * 24
     question_two = "How should the second verification start " + "next-question " * 24
     answer_two = "Start with touch geometry and preserve context " + "next-answer " * 24
-    receipt = {
-        "id": "queue31-question-receipt",
-        "type": "resource_event",
-        "status": "completed",
-        "response_id": "queue31-question-response",
-        "resource_type": "question_batch",
-        "event_type": "session.question.answered",
-        "resource": {
-            "version": 1,
-            "session_id": workspace_journey.chats[0].session_id,
-            "elicitation_id": "queue31-question",
-            "submission_id": "queue31-submission",
-            "action": "accept",
-            "questions": [
-                {"id": "first", "question": question_one, "answered": True, "answer": answer_one},
-                {"id": "second", "question": question_two, "answered": True, "answer": answer_two},
-            ],
-        },
-    }
+    receipt = _question_receipt(
+        workspace_journey.chats[0].session_id,
+        "accept",
+        [
+            {"id": "first", "question": question_one, "answered": True, "answer": answer_one},
+            {"id": "second", "question": question_two, "answered": True, "answer": answer_two},
+        ],
+    )
     workspace_journey.chats[0].set_items([receipt])
     page.goto(workspace_journey.chats[0].url)
     card = _view(page, "Chat A").get_by_test_id("approval-card")
@@ -446,4 +454,88 @@ def test_answered_card_keeps_independent_single_line_previews_and_adaptive_count
     Path(output_path, "answered-card-geometry.json").write_text(
         json.dumps({"first": first, "second": second}, indent=2) + "\n"
     )
+    assert browser_errors == []
+
+
+def test_declined_receipt_label_fits_beside_pagination_after_reload(
+    page: Page,
+    workspace_journey: WorkspaceJourney,
+    browser_errors: list[str],
+    surface: tuple[int, int, bool],
+    output_path: str,
+) -> None:
+    width, height, touch = surface
+    chat = workspace_journey.chats[0]
+    titles = ["Which files should I review?", "Should I include the tests?"]
+    receipt = _question_receipt(
+        chat.session_id,
+        "decline",
+        [{"id": str(i), "question": title, "answered": False} for i, title in enumerate(titles)],
+    )
+    receipt["resource"]["source"] = {"framework_input_id": "control"}
+    control = message_item(
+        "control",
+        "user",
+        json.dumps({"event": "question_submission", "action": "decline", "answers": []}),
+        response_id="queue31-question-response",
+    )
+    control.update(
+        user_authored=False,
+        communication={
+            "kind": "system",
+            "message_id": "control",
+            "destination_conversation_id": chat.session_id,
+            "source_title": "Question request declined",
+            "delivery_state": "confirmed",
+        },
+    )
+    chat.set_items([control, receipt])
+    page.goto(chat.url)
+    card = _view(page, "Chat A").get_by_test_id("approval-card")
+    label = card.get_by_text("Question declined", exact=True)
+    expect(label).to_be_visible()
+    page.reload()
+    expect(label).to_be_visible()
+    expect(page.get_by_text("question_submission", exact=False)).to_have_count(0)
+    expect(page.get_by_test_id("system-message")).to_have_count(0)
+    page.evaluate("document.fonts.ready")
+
+    def check_header() -> None:
+        # A visible element can still lose the last glyph to its parent's overflow clip.
+        bounds = label.evaluate(
+            """label => {
+              const range = document.createRange();
+              range.selectNodeContents(label);
+              const box = label.parentElement.getBoundingClientRect();
+              const header = label.closest('[data-resource-row]').getBoundingClientRect();
+              const text = range.getBoundingClientRect();
+              return {left: text.left - box.left, right: box.right - text.right,
+                      top: text.top - header.top, bottom: header.bottom - text.bottom};
+            }"""
+        )
+        assert min(bounds.values()) >= -0.5, (page.viewport_size, density, bounds)
+        if touch:
+            expect(card.locator("[data-resource-row]")).to_have_css("height", "44px")
+        buttons = card.get_by_role("button")
+        expect(buttons).to_have_count(3)
+        size = 44 if touch else 24
+        for button in buttons.all():
+            expect(button).to_have_css("width", f"{size}px")
+            expect(button).to_have_css("height", f"{size}px")
+
+    for density in ("comfortable", "compact"):
+        page.locator("html").evaluate("(el, value) => el.dataset.listDensity = value", density)
+        for viewport in [320, 360, 375, 430, width] if touch else [width]:
+            page.set_viewport_size({"width": viewport, "height": height})
+            expect(card.get_by_text(titles[0], exact=True)).to_be_visible()
+            check_header()
+            if viewport == width:
+                card.screenshot(path=Path(output_path) / f"decline-{density}.png")
+        card.get_by_role("button", name="Next question").click()
+        expect(card.get_by_test_id("ask-user-question-progress")).to_have_text("Question 2 of 2")
+        card.get_by_role("button", name="Expand activity").click()
+        expect(card.locator(".activity-message-body")).to_have_text(titles[1])
+        check_header()
+        card.get_by_role("button", name="Collapse activity").click()
+        card.get_by_role("button", name="Previous question").click()
     assert browser_errors == []
