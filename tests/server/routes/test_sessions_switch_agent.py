@@ -585,13 +585,17 @@ async def test_another_clients_pending_message_keeps_its_target(lab: _Lab, waiti
 
 
 @pytest.mark.parametrize("target", ["account", "harness"])
-async def test_suspended_editor_draft_survives_owner_switch(lab: _Lab, target: str) -> None:
+@pytest.mark.parametrize("immediate", [False, True])
+async def test_suspended_editor_draft_survives_owner_switch(
+    lab: _Lab, target: str, immediate: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from omnigent.server.message_queue import QueuedStartupInputs, execution_scope
     from omnigent.server.routes.message_queue import create_message_queue_router
     from tests.server.integration.test_message_queue import message
 
     permissions = SqlAlchemyPermissionStore(lab.db_uri)
     startup = QueuedStartupInputs(lab.store, lab.app.state.host_registry)
+    lab.app.state.startup_inputs = startup
     queue = startup.message_queue
     lab.app.include_router(
         create_message_queue_router(
@@ -605,28 +609,70 @@ async def test_suspended_editor_draft_survives_owner_switch(lab: _Lab, target: s
     path = f"{lab.path}/queued-messages"
     draft = message("private editor draft")
     draft["requiresRetry"] = True
+    original = "b" * 32
+    lab.store.set_labels(lab.session_id, {HARNESS_ACCOUNT_LABEL: original})
     scope = execution_scope(lab.chat())
+
+    async def switch(headers: dict[str, str] = _OWNER) -> httpx.Response:
+        if target == "account":
+            return await lab.client.put(
+                f"{lab.path}/harness-account",
+                headers=headers,
+                json={"harness_account_id": _ACCOUNT_ID},
+            )
+        return await lab.switch(headers=headers)
+
     try:
         assert (await lab.client.post(path, headers=_EDITOR, json=draft)).status_code == 201
+        if immediate:
+            active = queue.store.read(lab.session_id)
+            assert (await switch(_EDITOR)).status_code == 403
+            assert (await switch()).status_code == 409
+            assert queue.store.read(lab.session_id) == active
         permissions.revoke(_EDITOR["X-Forwarded-Email"], lab.session_id)
-        await queue.recover(lab.app, lab.session_id)
+        if not immediate:
+            await queue.recover(lab.app, lab.session_id)
+        with monkeypatch.context() as checks:
+            recovery = AsyncMock(side_effect=AssertionError("Switch must not recover deliveries"))
+            checks.setattr(queue, "recover", recovery)
+            before = queue.store.read(lab.session_id)
+            if immediate:
+
+                async def start_turn(*_: Any) -> None:
+                    lab.store.set_session_live_status(lab.session_id, "running")
+                    raise HTTPException(403)
+
+                denied = await switch(_STRANGER)
+                assert denied.status_code == 404 and original not in denied.text
+                lab.store.set_session_live_status(lab.session_id, "running")
+                assert (await switch()).status_code == 409
+                lab.store.set_session_live_status(lab.session_id, "idle")
+                with monkeypatch.context() as fault:
+                    fault.setattr(queue, "authorize", AsyncMock(side_effect=HTTPException(503)))
+                    unavailable = await switch()
+                    assert unavailable.status_code == 409 and original not in unavailable.text
+                    fault.setattr(queue, "authorize", start_turn)
+                    assert (await switch()).status_code == 409
+                    assert lab.chat().live_status == "running"
+                    lab.store.set_session_live_status(lab.session_id, "idle")
+                assert queue.store.read(lab.session_id) == before
+                assert lab.chat().labels[HARNESS_ACCOUNT_LABEL] == original
+                assert lab.machine.running == {lab.chat().runner_id}
+            result = await switch()
+            assert result.status_code == 200, result.text
+            assert original not in result.text and draft["text"] not in result.text
+            recovery.assert_not_awaited()
+            assert not lab.store.list_pending_inputs(lab.session_id)
         permissions.grant(_EDITOR["X-Forwarded-Email"], lab.session_id, LEVEL_EDIT)
         assert lab.session_id not in startup._host_work_ids(lab.host_id)
         await startup._recover_session(lab.app, lab.session_id, lab.machine.conn)
         assert not lab.store.list_pending_inputs(lab.session_id)
-        if target == "account":
-            result = await lab.client.put(
-                f"{lab.path}/harness-account",
-                headers=_OWNER,
-                json={"harness_account_id": _ACCOUNT_ID},
-            )
-        else:
-            result = await lab.switch()
-        assert result.status_code == 200, result.text
         assert execution_scope(lab.chat()) != scope
         [saved] = queue.store.read(lab.session_id)["suspended"]
         assert saved["scope"] == scope and saved["text"] == draft["text"]
         assert (await lab.client.get(path, headers=_OWNER)).json()["data"] == []
+        reviewed = await lab.client.get(path, headers=_EDITOR)
+        assert original not in reviewed.text and reviewed.json()["data"][0]["requiresRetry"]
     finally:
         await startup.shutdown()
 

@@ -156,14 +156,12 @@ class MessageQueueStore:
         )
         return existing is not None
 
-    def suspend_author(
-        self, session_id: str, messages: list[dict[str, Any]]
-    ) -> dict[str, Any] | None:
+    def suspend_author(self, session_id: str, snapshot: dict[str, Any]) -> dict[str, Any] | None:
         """Park only unsent drafts from the denied head's author under the queue lock."""
-        author = messages[0]["author"]
+        author = snapshot["messages"][0]["author"]
 
         def suspend(state: dict[str, Any], session: Session) -> dict[str, Any] | None:
-            if state["inflight"] or state["messages"] != messages:
+            if state["inflight"] or state != snapshot:
                 return None
             drafts = [m for m in state["messages"] if m["author"] == author]
             ids = [m["stableId"] for m in drafts]
@@ -187,7 +185,7 @@ class MessageQueueStore:
     def require_empty_for_switch(self, session_id: str) -> None:
         """Check all senders, including messages waiting inside a chat after a restart."""
         state = self.read(session_id)
-        if state.get("messages") or state.get("inflight") or state.get("followups"):
+        if any(state.get(key) for key in ("messages", "inflight", "followups", "control_turn")):
             raise OmnigentError(
                 "Wait for pending messages to be read and send or remove any shelf messages "
                 "before switching.",
