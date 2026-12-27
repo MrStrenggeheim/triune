@@ -346,7 +346,7 @@ def test_host_enable_subcommand_installs_user_service(
 
     assert result.exit_code == 0, result.output
     assert captured == [(None, {"HOME": str(tmp_path)})]
-    assert "Enabled the Omnigent host user service for local" in result.output
+    assert "Enabled the Triune host user service for local" in result.output
 
 
 def _record_for(target: str) -> cli_module._HostDaemonRecord:
@@ -498,7 +498,7 @@ def test_host_disable_subcommand_removes_user_service(
 
     assert result.exit_code == 0, result.output
     assert removed == [True]
-    assert "Disabled the Omnigent host user service" in result.output
+    assert "Disabled the Triune host user service" in result.output
 
 
 def test_host_rejects_unknown_plain_token_as_subcommand(
@@ -952,6 +952,7 @@ def _patch_background_host_spawn(
     """
     from omnigent.cli import _SpawnedDaemonProcess
 
+    monkeypatch.delenv("OMNIGENT_WRAPPER_COMMAND", raising=False)
     monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
     monkeypatch.setattr("omnigent.cli._HOST_PID_PATH", tmp_path / "host.pid")
     # No fixed grace: the stubbed pid is trivially "alive", so waiting for it
@@ -1010,7 +1011,7 @@ def test_host_background_spawns_detached_daemon(
     assert log_path.name in result.output
     # `--server` was omitted, so the stop hint omits it too — a bare `host
     # stop` resolves its target exactly like the bare `host` that started it.
-    assert "omnigent host stop" in result.output
+    assert "triune host stop" in result.output
     assert "--server" not in result.output
     # Bare `--background` is local mode: the daemon owns the local server, so
     # its URL is reported too (the Web UI is otherwise unreachable).
@@ -1131,7 +1132,7 @@ def test_host_background_reuses_running_daemon(
     assert "already running (pid 5150" in result.output
     assert "server: http://127.0.0.1:6767" in result.output
     # Local mode was requested explicitly, so the stop hint says so too.
-    assert 'omnigent host stop --server ""' in result.output
+    assert 'triune host stop --server ""' in result.output
     assert spawned_args == [], "a healthy daemon must not be respawned"
 
 
@@ -1467,7 +1468,7 @@ def test_host_background_signs_in_before_spawning(
     # and named in the stop hint because a bare stop would resolve the
     # configured target instead.
     assert "server: https://example.databricksapps.com" in result.output
-    assert "omnigent host stop --server https://example.databricksapps.com" in result.output
+    assert "triune host stop --server https://example.databricksapps.com" in result.output
 
 
 _VANITY_API = "https://vanity.databricks.com/api/2.0/omnigent"
@@ -2316,8 +2317,7 @@ def test_start_spawns_background_host_and_suggests_stop(
     ``start`` is the friendly spelling of ``host --background``.
 
     It must spawn the same detached daemon (local mode here, so the daemon
-    brings up the local server too) and suggest the matching off switch —
-    ``omnigent stop``, not the host-specific teardown.
+    brings up the local server too) and suggest ``triune stop``.
     """
     spawned_args, _ = _patch_background_host_spawn(monkeypatch, tmp_path)
     foreground_runs: list[str] = []
@@ -2332,7 +2332,7 @@ def test_start_spawns_background_host_and_suggests_stop(
     assert foreground_runs == []
     assert "pid 4242" in result.output
     assert "server: http://127.0.0.1:6767" in result.output
-    assert "omnigent stop" in result.output
+    assert "triune stop" in result.output
     assert "host stop" not in result.output
     assert spawned_args and "--local" in spawned_args[0]
 
