@@ -1665,10 +1665,12 @@ def test_next_web_message_starts_new_codex_turn_after_forwarder_marks_idle(
     ]
 
 
+@pytest.mark.parametrize("ended_before_reply", [False, True])
 def test_stale_completed_turn_steer_retries_once_as_new_turn(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     caplog: pytest.LogCaptureFixture,
+    ended_before_reply: bool,
 ) -> None:
     """Codex's explicit no-active-turn response reconciles and starts once."""
 
@@ -1682,7 +1684,13 @@ def test_stale_completed_turn_steer_retries_once_as_new_turn(
                 raise CodexAppServerResponseError(
                     {"code": -32600, "message": "no active turn to steer"}
                 )
-            return await super().request(method, params)
+            reply = await super().request(method, params)
+            if method == "turn/start" and ended_before_reply:
+                from omnigent.harnesses.codex_native import bridge
+
+                bridge.update_active_turn_id(tmp_path, "turn_1")
+                assert bridge.clear_active_turn_id_if_matches(tmp_path, "turn_1")
+            return reply
 
     _StaleSteerClient.requests = []
     _StaleSteerClient.created = []
@@ -1706,7 +1714,13 @@ def test_stale_completed_turn_steer_retries_once_as_new_turn(
     assert _StaleSteerClient.requests[0][1]["expectedTurnId"] == "turn_completed"
     state = read_bridge_state(tmp_path)
     assert state is not None
-    assert state.active_turn_id == "turn_1"
+    assert state.accepted_steer_ids == ()
+    if ended_before_reply:
+        assert state.active_turn_id is None and state.accepted_start_id is None
+        assert (state.ended_turn_id, state.ended_start_id) == ("turn_1", "a" * 32)
+    else:
+        assert (state.active_turn_id, state.accepted_start_id) == ("turn_1", "a" * 32)
+        assert state.ended_turn_id == "turn_completed"
     outcomes = [
         record.attributes
         for record in caplog.records

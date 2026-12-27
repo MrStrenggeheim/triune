@@ -4784,12 +4784,10 @@ async def _handle_terminal_turn_boundary(
         )
 
 
-async def _unconsumed_inputs(
-    client: CodexAppServerClient, state: CodexNativeBridgeState, opening_id: str | None
-) -> tuple[str, ...]:
+async def _interrupted_turn_items(
+    client: CodexAppServerClient, state: CodexNativeBridgeState
+) -> list[object] | None:
     """Only a full, interrupted native turn can rule out a delayed web mirror."""
-    from omnigent.native.communication import native_input_stable_id
-
     try:
         # Summary omits even consumed steers. Never infer absence across a turn change.
         async with asyncio.timeout(3):
@@ -4799,11 +4797,11 @@ async def _unconsumed_inputs(
             )
     except Exception:
         _logger.warning("Codex interrupted turn history unavailable", exc_info=True)
-        return ()
+        return None
     result = response.get("result")
     turns = result.get("data") if isinstance(result, dict) else None
     if not isinstance(turns, list) or len(turns) != 1:
-        return ()
+        return None
     turn = turns[0]
     if (
         not isinstance(turn, dict)
@@ -4812,14 +4810,16 @@ async def _unconsumed_inputs(
         or turn.get("itemsView") != "full"
         or not isinstance(turn.get("items"), list)
     ):
-        return ()
-    # Stop can preempt even the opening userMessage. Only the start ACK
-    # identifies that input. An empty notification alone proves nothing.
-    if not turn["items"]:
-        return (opening_id,) if opening_id else ()
+        return None
+    return turn["items"]
+
+
+def _unconsumed_steers(items: list[object], state: CodexNativeBridgeState) -> tuple[str, ...]:
+    from omnigent.native.communication import native_input_stable_id
+
     consumed: set[str] = set()
     saw_user = False
-    for item in turn["items"]:
+    for item in items:
         if not isinstance(item, dict) or not isinstance(item.get("type"), str):
             return ()
         if item["type"] != "userMessage":
@@ -4834,6 +4834,37 @@ async def _unconsumed_inputs(
     if not saw_user:
         return ()
     return tuple(value for value in state.accepted_steer_ids if value not in consumed)
+
+
+async def _interrupted_inputs(
+    client: CodexAppServerClient,
+    bridge_dir: Path,
+    bridge: CodexNativeBridgeState,
+    *,
+    check_opening: bool,
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Return accepted and proven unread IDs for this interrupted turn."""
+    accepted = bridge.accepted_steer_ids
+    if not accepted and not check_opening:
+        return (), ()
+    items = await _interrupted_turn_items(client, bridge)
+    opening_id = bridge.accepted_start_id if check_opening else None
+    if check_opening and items == [] and not opening_id:
+        # A late start reply can land after the clear, during the history read.
+        ended = read_bridge_state(bridge_dir)
+        if (
+            ended
+            and ended.session_id == bridge.session_id
+            and ended.thread_id == bridge.thread_id
+            and ended.socket_path == bridge.socket_path
+            and ended.ended_turn_id == bridge.active_turn_id
+        ):
+            opening_id = ended.ended_start_id
+    if opening_id:
+        accepted = (opening_id, *accepted)
+        if items == []:
+            return accepted, (opening_id,)
+    return accepted, _unconsumed_steers(items, bridge) if items else ()
 
 
 async def _handle_terminal_turn_boundary_inner(
@@ -4904,6 +4935,7 @@ async def _handle_terminal_turn_boundary_inner(
         unconsumed: tuple[str, ...] = ()
         if (
             bridge
+            and bridge_dir is not None
             and bridge.session_id == session_id
             and bridge.thread_id == params.get("threadId")
             and bridge.active_turn_id == terminal.edge.turn_id
@@ -4911,17 +4943,13 @@ async def _handle_terminal_turn_boundary_inner(
         ):
             accepted = bridge.accepted_steer_ids
             if terminal.edge.turn_outcome == "cancelled" and codex_client is not None:
-                opening_id = bridge.accepted_start_id
-                if not _turn_items_are_empty(params) or (
+                check_opening = _turn_items_are_empty(params) and not (
                     forwarder_state
                     and forwarder_state.has_posted_user_message(bridge.active_turn_id)
-                ):
-                    opening_id = None
-                # The existing receipt lists carry stable IDs for both RPCs.
-                if opening_id:
-                    accepted = (opening_id, *accepted)
-                if accepted:
-                    unconsumed = await _unconsumed_inputs(codex_client, bridge, opening_id)
+                )
+                accepted, unconsumed = await _interrupted_inputs(
+                    codex_client, bridge_dir, bridge, check_opening=check_opening
+                )
         await _post_turn_status_edge(
             client,
             session_id,

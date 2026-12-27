@@ -198,6 +198,8 @@ class CodexNativeBridgeState:
     thread_service_tier: str | None = None
     accepted_steer_ids: tuple[str, ...] = ()
     accepted_start_id: str | None = None
+    ended_turn_id: str | None = None
+    ended_start_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1063,6 +1065,8 @@ def _write_bridge_state_unlocked(bridge_dir: Path, state: CodexNativeBridgeState
                     "active_turn_id": state.active_turn_id,
                     "accepted_steer_ids": state.accepted_steer_ids,
                     "accepted_start_id": state.accepted_start_id,
+                    "ended_turn_id": state.ended_turn_id,
+                    "ended_start_id": state.ended_start_id,
                     "cwd": state.cwd,
                     "thread_service_tier": state.thread_service_tier,
                 },
@@ -1579,6 +1583,8 @@ def read_bridge_state_result(bridge_dir: Path) -> CodexNativeBridgeStateRead:
     active_turn_id = raw.get("active_turn_id")
     accepted = raw.get("accepted_steer_ids")
     start = raw.get("accepted_start_id")
+    ended_turn = raw.get("ended_turn_id")
+    ended_start = raw.get("ended_start_id")
     cwd = raw.get("cwd")
     tier = raw.get("thread_service_tier")
     if (
@@ -1603,6 +1609,8 @@ def read_bridge_state_result(bridge_dir: Path) -> CodexNativeBridgeStateRead:
             codex_home=codex_home,
             active_turn_id=parsed_active_turn_id,
             accepted_start_id=start if parsed_active_turn_id and isinstance(start, str) else None,
+            ended_turn_id=ended_turn if isinstance(ended_turn, str) else None,
+            ended_start_id=ended_start if isinstance(ended_start, str) else None,
             accepted_steer_ids=tuple(value for value in accepted if isinstance(value, str))
             if parsed_active_turn_id and isinstance(accepted, list)
             else (),
@@ -1632,6 +1640,20 @@ def native_input_ready(session_id: str, instance: TerminalInstance) -> bool:
     return state is not None and state.session_id == session_id
 
 
+def _ended_turn(state: CodexNativeBridgeState) -> CodexNativeBridgeState:
+    """Keep the last turn's opening receipt separate from steerable state."""
+    if state.active_turn_id is None:
+        return state
+    return replace(
+        state,
+        ended_turn_id=state.active_turn_id,
+        ended_start_id=state.accepted_start_id,
+        active_turn_id=None,
+        accepted_start_id=None,
+        accepted_steer_ids=(),
+    )
+
+
 def update_active_turn_id(bridge_dir: Path, active_turn_id: str | None) -> None:
     """
     Update the active Codex turn id in bridge state.
@@ -1643,20 +1665,10 @@ def update_active_turn_id(bridge_dir: Path, active_turn_id: str | None) -> None:
     """
     with _bridge_state_lock(bridge_dir):
         state = read_bridge_state(bridge_dir)
-        if state is None:
+        if state is None or state.active_turn_id == active_turn_id:
             return
         _write_bridge_state_unlocked(
-            bridge_dir,
-            replace(
-                state,
-                active_turn_id=active_turn_id,
-                accepted_start_id=state.accepted_start_id
-                if active_turn_id == state.active_turn_id
-                else None,
-                accepted_steer_ids=state.accepted_steer_ids
-                if active_turn_id == state.active_turn_id
-                else (),
-            ),
+            bridge_dir, replace(_ended_turn(state), active_turn_id=active_turn_id)
         )
 
 
@@ -1679,6 +1691,17 @@ def record_accepted_input(
             starting and state.active_turn_id == turn_id
         ):
             return
+        # Idle before and after the RPC can conceal an entire turn. Its
+        # late receipt can still identify the prompt, never reopen the turn.
+        if starting and state.active_turn_id is None:
+            if state.ended_turn_id == turn_id:
+                if stable_id and state.ended_start_id is None:
+                    _write_bridge_state_unlocked(
+                        bridge_dir, replace(state, ended_start_id=stable_id)
+                    )
+                return
+            if state.ended_turn_id != expected.ended_turn_id:
+                return
         accepted = state.accepted_steer_ids if turn_id == state.active_turn_id else ()
         start = state.accepted_start_id if turn_id == state.active_turn_id else None
         if starting:
@@ -1795,9 +1818,6 @@ def clear_active_turn_id_if_matches(
                 return False
         elif state.active_turn_id != completed_turn_id:
             return False
-        _write_bridge_state_unlocked(
-            bridge_dir,
-            replace(state, active_turn_id=None, accepted_steer_ids=(), accepted_start_id=None),
-        )
+        _write_bridge_state_unlocked(bridge_dir, _ended_turn(state))
         _run_on_cleared()
         return True
