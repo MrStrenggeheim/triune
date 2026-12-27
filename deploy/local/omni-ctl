@@ -6,9 +6,9 @@ SUDO=""; [ "$(id -u)" -eq 0 ] || SUDO="sudo"
 case "${1:-status}" in
   status)
     systemctl --no-pager --lines=0 status omnigent-server omnigent-host | grep -E "●|Active:" || true
-    sudo -iu agent omni host status 2>/dev/null | sed -n '1,3p'
-    curl -sf -m3 -o /dev/null http://127.0.0.1:6767/healthz && echo "health: ok" || echo "health: DOWN"
-    echo "url:    https://jarvis-vps.tail2a853d.ts.net:6767" ;;
+    sudo -iu agent triune host status 2>/dev/null | sed -n '1,3p'
+    curl -sf -m3 -o /dev/null http://127.0.0.1:6767/health && echo "health: ok" || echo "health: DOWN"
+    echo "url:    https://jarvis-vps.tail2a853d.ts.net/triune" ;;
   start)    $SUDO systemctl start omnigent.target ;;
   stop)     $SUDO systemctl stop omnigent.target ;;      # stays off until start/reboot
   restart)  $SUDO systemctl restart omnigent.target ;;   # NOTE: ends running agent sessions

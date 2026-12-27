@@ -150,6 +150,40 @@ def _executable(path: Path, text: str) -> None:
     path.chmod(0o755)
 
 
+def test_legacy_status_reports_triune_host_health_and_public_url(tmp_path: Path) -> None:
+    fake_bin = tmp_path / "bin"
+    _executable(fake_bin / "id", "#!/bin/sh\necho 1000\n")
+    for command in ("grep", "sed"):
+        (fake_bin / command).symlink_to(Path("/usr/bin") / command)
+    _executable(
+        fake_bin / "systemctl",
+        '#!/bin/sh\n[ "$*" = "--no-pager --lines=0 status omnigent-server omnigent-host" ]'
+        ' && echo "Active: active"\n',
+    )
+    _executable(
+        fake_bin / "sudo",
+        '#!/bin/sh\n[ "$*" = "-iu agent triune host status" ] && echo "Host: fixture online"\n',
+    )
+    _executable(
+        fake_bin / "curl",
+        '#!/bin/sh\n[ "$*" = "-sf -m3 -o /dev/null http://127.0.0.1:6767/health" ]\n',
+    )
+    result = subprocess.run(
+        ["/bin/sh", str(_ROOT / "deploy/local/omni-ctl"), "status"],
+        cwd=tmp_path,
+        env={"PATH": str(fake_bin)},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.splitlines() == [
+        "Active: active",
+        "Host: fixture online",
+        "health: ok",
+        "url:    https://jarvis-vps.tail2a853d.ts.net/triune",
+    ]
+
+
 def test_legacy_upgrade_requests_the_guarded_custom_deployment(tmp_path: Path) -> None:
     fake_bin = tmp_path / "bin"
     calls = tmp_path / "calls"
