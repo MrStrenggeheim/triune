@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from unittest.mock import AsyncMock, Mock
 
 import httpx
@@ -74,6 +75,36 @@ def _unavailable(response):
     assert response.json()["error"]["code"] == "elicitation_unavailable"
     assert response.json()["error"]["message"]
     assert "queued" not in response.json()
+
+
+@pytest.mark.parametrize("action", ["accept", "decline"])
+async def test_reopened_link_reports_only_a_current_scoped_verdict(hook, monkeypatch, action):
+    client, sid, stream, tracker, store, writes = hook
+    native = _FakeCodexAppServerClient()
+    tracker.start(client, native, session_id=sid, event=_COMMAND)
+    eid = (await stream.next_event())["elicitation_id"]
+    path = f"/v1/sessions/{sid}/elicitations/{eid}"
+    assert (await client.get(path)).json()["status"] == "pending"
+    assert (await _submit(client, sid, eid, {"action": action}, url=True)).status_code == 202
+    await asyncio.wait_for(tracker.drain(), 5)
+
+    verdicts = sessions._harness_pre_resolved_elicitations
+    verdict = verdicts[eid]
+    assert (await client.get(path)).json() == {"status": "resolved", "resolution": "confirmed"}
+    assert verdicts[eid] is verdict
+    assert writes.await_count == 1
+
+    other = store.create_conversation().id
+    assert (await client.get(f"/v1/sessions/{other}/elicitations/{eid}")).json() == {
+        "status": "resolved"
+    }
+    for incomplete in (
+        replace(verdict, result=None),
+        replace(verdict, request_fingerprint=None),
+        replace(verdict, created_at=0),
+    ):
+        monkeypatch.setitem(verdicts, eid, incomplete)
+        assert (await client.get(path)).json() == {"status": "resolved"}
 
 
 async def test_repost_uses_same_card_and_replacement_owner_cannot_collect_its_answer(

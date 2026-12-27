@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any
 
 from fastapi import (
@@ -11,6 +12,7 @@ from fastapi import (
     Request,
 )
 
+from omnigent.harnesses.codex_native.elicitation import CODEX_ELICITATION_PREFIX
 from omnigent.runner.routing import RunnerRouter
 from omnigent.runtime import (
     pending_elicitations,
@@ -36,6 +38,7 @@ from omnigent.server.routes._auth_helpers import (
 )
 from omnigent.server.routes._errors import session_not_found as _session_not_found
 from omnigent.server.routes._sessions.common import (
+    _HARNESS_PRE_RESOLVED_ELICITATION_TTL_S,
     _logger,
     get_server_runner_router,
     set_server_runner_router,
@@ -185,7 +188,8 @@ def register_elicitations_routes(
             ``"resolved"``), and when pending: ``message``,
             ``phase``, ``policy_name``, ``content_preview``. Native requests
             may include ``resolution`` (``"unanswered"`` or ``"confirmed"``)
-            after clearing; absence alone does not prove native confirmation.
+            after clearing. A bare "resolved" means only that the request
+            is no longer pending.
         :raises OmnigentError: 404 if the session does not exist.
         """
         user_id = _get_user_id(request, auth_provider)
@@ -230,6 +234,21 @@ def register_elicitations_routes(
         found = pending_elicitations.lookup(elicitation_id, conversation_id=session_id)
         if found is None:
             resolution = pending_elicitations.native_resolution_for(session_id, elicitation_id)
+            if (
+                resolution is None
+                and attempt is None
+                and elicitation_id.startswith(CODEX_ELICITATION_PREFIX)
+            ):
+                # Leave the original verdict and its expiry intact for a reconnecting hook.
+                verdict = _harness_pre_resolved_elicitations.get(elicitation_id)
+                if (
+                    verdict is not None
+                    and verdict.session_id == session_id
+                    and verdict.request_fingerprint
+                    and verdict.result is not None
+                    and time.time() - verdict.created_at <= _HARNESS_PRE_RESOLVED_ELICITATION_TTL_S
+                ):
+                    resolution = "confirmed"
             return {
                 "status": "resolved",
                 **({"resolution": resolution} if resolution else {}),
