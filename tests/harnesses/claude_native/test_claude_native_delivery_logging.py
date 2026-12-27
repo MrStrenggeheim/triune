@@ -1,3 +1,5 @@
+# Modified for Triune.
+
 """Delivery diagnostics distinguish missing evidence from a submitted prompt."""
 
 from __future__ import annotations
@@ -46,6 +48,10 @@ def test_delivery_diagnostics(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    monkeypatch.setattr(bridge, "_TRUSTED_PARENT", tmp_path)
+    bridge_dir = tmp_path / "claude-native"
+    monkeypatch.setattr(bridge, "_BRIDGE_ROOT", bridge_dir)
+    bridge_dir.mkdir(mode=0o700)
     secret = "private customer prompt"
     if scenario == "unknown_command":
         secret = "/private-customer-command"
@@ -122,7 +128,7 @@ def test_delivery_diagnostics(
     monkeypatch.setattr(bridge, "_SUBMIT_RETRY_INTERVAL_S", 0.02)
 
     if scenario == "session_fallback":
-        (tmp_path / bridge._CONFIG_FILE).write_text(
+        (bridge_dir / bridge._CONFIG_FILE).write_text(
             json.dumps({"active_session_id": "bridge-session"})
         )
 
@@ -140,14 +146,14 @@ def test_delivery_diagnostics(
         ),
     ):
         if outcome == "returned":
-            bridge.inject_user_message(tmp_path, content=content)
+            bridge.inject_user_message(bridge_dir, content=content)
         else:
             expected = bridge.ClaudeInjectionCancelled if scenario == "cancelled" else RuntimeError
             if scenario.startswith("pending_"):
                 expected = bridge.ClaudeUserPromptPending
             match = "capture is unavailable" if scenario == "empty_capture" else None
             with pytest.raises(expected, match=match):
-                bridge.inject_user_message(tmp_path, content=content)
+                bridge.inject_user_message(bridge_dir, content=content)
 
     records = [
         r for r in caplog.records if getattr(r, "event_name", "").startswith("claude_native_")

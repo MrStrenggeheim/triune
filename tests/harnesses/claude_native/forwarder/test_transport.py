@@ -1,3 +1,5 @@
+# Modified for Triune.
+
 """Transport tests for Claude-native forwarding."""
 
 from __future__ import annotations
@@ -53,10 +55,24 @@ async def test_handback_provenance_is_transported_outside_message_content(candid
         None if candidate else "native-agent-1"
     )
     assert captured[0]["data"].get("agent_message_candidate", False) == candidate
-    assert captured[0]["data"]["item_data"] == item.data
+    expected_data = item.data if candidate else {**item.data, "phase": "final_answer"}
+    assert captured[0]["data"]["item_data"] == expected_data
+    assert "phase" not in item.data
     assert "subagent_return_id" not in captured[0]["data"]["item_data"]
     assert "agent_message_candidate" not in captured[0]["data"]["item_data"]
     assert forwarder._external_conversation_item_event(item) == captured[0]
+
+    if not candidate:
+        result = ClaudeTranscriptItem(
+            source_id="native-tool-result",
+            item_type="function_call_output",
+            data={"call_id": "tool-1", "output": "Done."},
+            response_id="parent-turn",
+            subagent_return_id="native-agent-1",
+        )
+        event = forwarder._external_conversation_item_event(result)
+        assert event["data"]["item_data"] == result.data
+        assert event["data"]["subagent_return_id"] == "native-agent-1"
 
 
 class _CountingAuth(httpx.Auth):

@@ -310,7 +310,8 @@ def test_subagent_batches_obey_count_and_exact_byte_limits() -> None:
     assert len(oversized) == 1
     truncated_output = oversized[0][0].item.data["output"]
     assert isinstance(truncated_output, str)
-    assert "content truncated by omnigent" in truncated_output
+    assert "content truncated by triune:" in truncated_output
+    assert truncated_output.endswith(" of 6000000 bytes omitted]")
     for batch in [*tiny_batches, *large_batches, *oversized]:
         assert (
             len(forwarder._encoded_subagent_batch(batch))
@@ -368,7 +369,8 @@ def test_oversized_subagent_terminal_text_is_truncated(
     assert fitted.item.data["kind"] == kind
     terminal_text = fitted.item.data[field_name]
     assert isinstance(terminal_text, str)
-    assert "content truncated by omnigent" in terminal_text
+    assert "content truncated by triune:" in terminal_text
+    assert terminal_text.endswith(" of 2048 bytes omitted]")
     assert len(forwarder._encoded_subagent_batch([fitted])) <= 1024
 
 
