@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for native turn sequencing, message flow, and recovery."""
 
 from __future__ import annotations
@@ -1685,7 +1686,7 @@ async def test_cancelled_turn_publishes_idle_so_client_unsticks() -> None:
     assert "idle" in statuses, f"Cancelled turn must publish a terminal status; got: {statuses}"
 
 
-class _FakeServerClient:
+class _FakeServerClient(NullServerClient):
     """Fake server_client that returns paginated history items.
 
     Items must have an ``"id"`` field. Supports ``after`` cursor
@@ -1892,8 +1893,7 @@ async def test_session_creation_does_not_replay_trailing_user_for_codex_native(
     runner_app_mod._session_histories_ref.pop(session_id, None)
 
     monkeypatch.setattr(
-        runner_app_mod,
-        "_auto_create_codex_terminal",
+        "omnigent.runner.native.orchestration._auto_create_codex_terminal",
         _fake_auto_create_codex_terminal,
     )
 
@@ -1977,8 +1977,7 @@ async def test_catch_up_scan_skips_codex_native_history_entries(
         return spec
 
     monkeypatch.setattr(
-        runner_app_mod,
-        "_auto_create_codex_terminal",
+        "omnigent.runner.native.orchestration._auto_create_codex_terminal",
         _fake_auto_create_codex_terminal,
     )
 
@@ -2071,14 +2070,10 @@ async def test_session_creation_stays_idle_for_completed_conversation() -> None:
 
 
 @pytest.mark.asyncio
-async def test_session_creation_auto_starts_turn_for_pending_tool_call() -> None:
-    """POST /v1/sessions with history ending in a function_call starts a recovery turn.
-
-    Breakage this catches: if the detection only checks for user
-    messages and misses pending tool calls, tool-interrupted sessions
-    would stay stuck after crash recovery.
-    """
-    import asyncio as _aio
+async def test_session_creation_requires_explicit_recovery_for_pending_tool_call() -> None:
+    """A missing tool result cannot prove it is safe to repeat the operation."""
+    from omnigent.runtime.framework_input import RECOVERY_INSTRUCTION
+    from tests.runner.test_suppress_recovery_turn import _session_init_payload
 
     history = [
         {
@@ -2096,26 +2091,33 @@ async def test_session_creation_auto_starts_turn_for_pending_tool_call() -> None
         },
     ]
     app, _pm, hc = _build_recovery_app(history)
+    payload = _session_init_payload(suppress_recovery_turn=False)
 
     async with _runner_client(app) as client:
-        resp = await client.post(
-            "/v1/sessions",
-            json={
-                "session_id": "f74b6cc12acef4605aa5808eb214b53c",
-                "agent_id": "880b5afda28ad55ff74cbeb9b5fc67fb",
-            },
+        attached = await client.post("/v1/sessions", json=payload)
+        assert attached.status_code == 201, attached.text
+        assert attached.json()["status"] == "idle"
+        assert attached.json()["recovery_turn"] == "none"
+        assert hc.posted_bodies == []
+
+        payload["session_init"].update(
+            resume_interrupted_turn=True, recovery_id="tool-interrupted"
         )
-        assert resp.status_code == 201
-        assert resp.json()["status"] == "running"
+        for _ in range(2):
+            resumed = await client.post("/v1/sessions", json=payload)
+            assert resumed.status_code == 201, resumed.text
+            assert resumed.json()["recovery_handoff"] is True
+            if turn := app.state.active_turns.get(payload["session_id"]):
+                await asyncio.wait_for(turn, timeout=5)
 
-        await _aio.sleep(0.5)
-
-    # 1 POST = recovery turn for the pending tool call.
-    assert len(hc.posted_bodies) == 1, (
-        f"Expected 1 harness POST (recovery for pending tool_call), "
-        f"got {len(hc.posted_bodies)}. 0 = detection missed "
-        f"function_call items."
-    )
+    [continuation] = hc.posted_bodies
+    content = continuation["content"]
+    assert [item.get("call_id") for item in content if item["type"] == "function_call"] == [
+        "call_1"
+    ]
+    original, recovered = [item for item in content if item.get("role") == "user"]
+    assert original["content"] == history[0]["content"]
+    assert recovered["content"][-1]["text"] == RECOVERY_INSTRUCTION
 
 
 @pytest.mark.asyncio
