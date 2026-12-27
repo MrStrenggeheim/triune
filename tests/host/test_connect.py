@@ -5814,32 +5814,38 @@ async def test_rejected_host_bearer_rediscovers_repaired_credentials(
     assert resolved == (["rejected-token", credential] if auth_rejected else ["rejected-token"])
 
 
-def test_build_connect_headers_slice_key_only_on_workspace_host(
+@pytest.mark.parametrize(
+    ("setting", "workspace_keyed", "self_hosted_keyed"),
+    [(None, True, False), ("0", False, False), ("1", True, True)],
+    ids=["default", "disabled", "opt-in"],
+)
+def test_build_connect_headers_slice_key_for_sharded_hosts(
     monkeypatch: pytest.MonkeyPatch,
+    setting: str | None,
+    workspace_keyed: bool,
+    self_hosted_keyed: bool,
 ) -> None:
-    """The slice key rides the handshake only on a host-sharded mount.
-
-    A host-sharded server (``/api/2.0/omnigent``) routes through the
-    sharding layer, so the host pins its tunnel with the slice key (its host_id).
-    An unsharded / local server has no sharding layer, so the key is omitted to
-    keep that server's logs clean.
-
-    :param monkeypatch: The pytest monkeypatch fixture.
-    :returns: None.
-    """
+    """Workspace mounts default to sharding, while self-hosted ingress opts in."""
     import omnigent.runner._entry as entry_mod
 
     # Isolate the slice-key branch from the bearer/managed-token paths.
     monkeypatch.delenv("OMNIGENT_HOST_TOKEN", raising=False)
-    monkeypatch.delenv("OMNIGENT_HOST_SLICE_KEY_ENABLED", raising=False)
+    if setting is None:
+        monkeypatch.delenv("OMNIGENT_HOST_SLICE_KEY_ENABLED", raising=False)
+    else:
+        monkeypatch.setenv("OMNIGENT_HOST_SLICE_KEY_ENABLED", setting)
     monkeypatch.setattr(entry_mod, "_make_auth_token_factory", lambda *, server_url=None: None)
 
-    workspace = _host("https://acme.databricks.com/api/2.0/omnigent")._build_connect_headers()
-    assert workspace["X-Databricks-Triune-Slice-Key"] == "host_test_connect"
-
-    self_hosted = _host("http://127.0.0.1:6767")._build_connect_headers()
-    assert "X-Databricks-Triune-Slice-Key" not in self_hosted
-    assert "X-Databricks-Omnigent-Slice-Key" not in self_hosted
+    for url, keyed in (
+        ("https://acme.databricks.com/api/2.0/omnigent", workspace_keyed),
+        ("http://127.0.0.1:6767", self_hosted_keyed),
+    ):
+        headers = _host(url)._build_connect_headers()
+        assert "X-Databricks-Triune-Slice-Key" not in headers
+        if keyed:
+            assert headers["X-Databricks-Omnigent-Slice-Key"] == "host_test_connect"
+        else:
+            assert "X-Databricks-Omnigent-Slice-Key" not in headers
 
 
 def test_build_runner_env_carries_host_id() -> None:
@@ -6929,7 +6935,9 @@ def test_run_host_process_keys_its_tunnel_from_the_launch_config(
     run_host_process(server_url="https://srv.example.com", config_path=config)
 
     headers = spy.calls[0]["additional_headers"]
-    assert headers["X-Databricks-Triune-Slice-Key"] == host_id  # type: ignore[index]
+    assert isinstance(headers, dict)
+    assert headers["X-Databricks-Omnigent-Slice-Key"] == host_id
+    assert "X-Databricks-Triune-Slice-Key" not in headers
 
 
 def test_run_host_process_announces_session_log_dir_on_start(
