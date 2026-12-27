@@ -282,6 +282,12 @@ Children started through `sys_session_send` are ordinary sessions and report the
 | Devin | The completion notice | A child appears only after it has finished |
 | Cursor, Goose, Hermes, Kimi, Kiro, OpenCode, Pi, Qwen | — | Their own child agents are not registered |
 
+## Driving it with the repro environment
+
+Preconditions: build the matching web UI and start an isolated instance with `verify-env start`, then run `verify-env doctor`.
+The instance configures the mock model for Claude and Codex.
+For another harness, follow its linked development skill or install its CLI, sign in with a test account and run its tests separately with `uv run pytest`.
+
 ### Verify history restoration
 
 | Native harness | Evidence for reuse | Fallback |
@@ -326,15 +332,6 @@ Protect current input separately from the replay copy.
 See [session continuity](../docs/session-continuity.md) for cross-client rules and shared checks.
 
 Run `tests/harnesses/test_resume_checkpoint.py`, `tests/harnesses/test_replay_budget.py` and `tests/e2e/test_codex_cold_resume_compaction_tool_e2e.py` for the shared checks and native Codex loopback.
-
-## Driving it with the repro environment
-
-Preconditions: a running instance (`verify-env start`, then `verify-env
-doctor`) and the built web UI. Only Claude and Codex are configured with the
-mock model there. For any other harness, install its CLI, sign in with a test
-account, and run its tests with plain `uv run pytest` instead, or follow its dev
-skill when one is linked above.
-
 
 ### Product rendering contract
 
@@ -586,15 +583,16 @@ Cross-harness journeys:
   `web/src/pages/SettingsPage.test.tsx`, plus
   `web/src/shell/settingsNav.test.tsx` and
   `tests/e2e_ui/onboarding/test_import_review_modal.py::test_import_modal_opens_once_and_links_to_harnesses`.
-  Start the isolated instance without release flags. Check the Harnesses sidebar
-  link and direct links to the gallery and a harness detail page. Stop it, then
-  use `OMNIGENT_FEATURES=import_review verify-env start`; without that feature the
-  import review modal never opens. Connect a new host, then click See more
-  beside Confirm. Check that the modal closes and Harnesses opens. Open Import
-  sessions and check that only session imports remain. The Harnesses sidebar
-  and direct links remain available without the import-review flag. The server
-  response contract is covered by
-  `tests/server/integration/test_utility_endpoints.py::test_info_returns_expected_fields`.
+  Import review is enabled by default.
+  Connect a new test host with importable assets, then click See more beside Confirm.
+  Check that the modal closes and Harnesses opens on that machine.
+  Reload and verify the review stays dismissed.
+  Open Import sessions and check that only session imports remain.
+  For a host without assets, use `tests/e2e_ui/onboarding/test_import_review_modal.py::test_import_modal_stays_closed_without_assets`.
+  Both browser cases simulate an enabled server and host inventory.
+  To check the disabled state separately, stop the isolated instance and restart with `OMNIGENT_FEATURES=-import_review verify-env start`.
+  Check that no review opens automatically and the Harnesses sidebar, gallery link and detail links still work.
+  Verify the server response with `tests/server/integration/test_utility_endpoints.py::test_info_returns_expected_fields`.
 
 - **`needs-auth`:**
   Use `web/src/pages/settings/SettingsHarnessesSection.test.tsx` to check the credential warning and setup action when setup is enabled.

@@ -125,7 +125,7 @@ user-visible behavior. It then uses exactly these four H2 sections in order:
 - [Independent workspaces](./workbench-workspaces.md) covers selected resource targets, persistent file/search state and independently owned manual terminals.
 - [Chat activity](./chat-activity.md) covers agents, live shell sessions and retained command/shell history.
 
-- [Mobile Workspace](./mobile-workspace.md) covers the separate chat menu and Workspace button, shared tool tabs and remembered mobile navigation.
+- [Mobile Workspace](./mobile-workspace.md) covers docked views, touch selection and the compatibility drawer’s remembered tool tabs.
 
 - [Notifications](./notifications.md) covers shared popups, retained history, required prompts, archive recovery and transfer activity from conversation, file-viewer and Files drawer bells.
 
@@ -135,6 +135,8 @@ user-visible behavior. It then uses exactly these four H2 sections in order:
 
 - [Session orchestration](./session-orchestration.md) covers private-owner
   messaging, top-level worker creation, polling results and sharing restrictions.
+
+- [Automations](./automations.md) covers creating and editing scheduled tasks, reviewing unattended access, missed runs, manual runs and managed connector accounts.
 
 - [Workspace content search](./workspace-content-search.md) covers runner-backed
   text search, result navigation and its release flag.
@@ -209,7 +211,7 @@ map an area, remove it here in the same change.
 - Comments: `tests/e2e_ui/comments/`
 - Sharing and session permissions: `tests/e2e_ui/collaboration/`
 - GitHub integration: `tests/e2e_ui/github/`
-- [Automations](automations.md) and `tests/e2e_ui/scheduled/`
+- Agent-requested scheduling approvals in `tests/e2e_ui/scheduled/test_agent_scheduled_task_requires_approval.py` remain separate from the owner’s execution review in [Automations](./automations.md).
 - In-app browser: `tests/e2e_ui/browser/` (session cookie sharing is covered in
   Sessions; other browser behavior remains unmapped)
 - Desktop app: `tests/e2e_ui/desktop/`
@@ -261,21 +263,25 @@ budgets, MCP servers, sandbox providers, and smart routing.
 
 ## Keeping the map current
 
-- **Every PR, enforced:** `tests/dev/test_verify_omnigent_feature_map.py` fails
-  when a referenced test is renamed or removed, a feature file breaks the entry
-  contract, a native harness has no matrix row, or a UI test area or CLI command
-  is neither mapped nor listed under [Not yet mapped](#not-yet-mapped). It also
-  checks that the harness acceptance checklist maps every registered bench
-  probe; this is a documentation check, not a harness acceptance run. It runs
-  in CI and in the E2E UI workflow, so UI-only PRs are checked too.
+Run the full map check from the checkout root, including the [reviewed tests](../tests/README.md#temporary-test-audit).
+
+```sh
+TRIUNE_RUN_REVIEWED_TESTS=1 .venv/bin/python -m pytest -q tests/dev/test_verify_omnigent_feature_map.py --reruns 0
+```
+
+The default run checks referenced Python test files and names.
+During the temporary test audit, the flag also enables the index, entry structure, document links, verification helper, native harness matrix, bench probe inventory, UI area and CLI command checks.
+Passing these checks verifies the map’s structure and references.
+Run the linked journeys separately to establish product behavior.
+
+- **E2E UI workflow:** the workflow runs the map test file, subject to the same audit skips.
 - **Every PR, advisory:** when a PR changes user-facing code, the Polly review
   adds a non-blocking note if the change adds or removes an entry point that the
   matching feature file does not reflect.
-- **Weekly:** the feature-map upkeep workflow checks feature files against
-  source and runs their referenced tests. Scheduled runs are report-only;
-  opening an automatic correction PR requires an explicit
-  apply run after validation. An incomplete or blocked pass must identify its
-  gaps and must not publish corrections. A real product regression is reported,
-  not documented away.
+- **Upkeep:** check feature files against source and run their referenced tests.
+  Keep scheduled reviews report-only.
+  Open an automatic correction PR only on an explicit apply run after validation.
+  Report gaps in incomplete or blocked reviews and withhold publication.
+  Report real product regressions separately.
 - **After review:** when a reviewer says a change missed a surface, add that
   surface to the feature file in the same change.

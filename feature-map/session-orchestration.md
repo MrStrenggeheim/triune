@@ -7,33 +7,9 @@ workers on its host or a new managed sandbox. Triune enables the
 A persistent personal Agent communication setting takes effect on new actions immediately,
 without restarting the server. Ordinary native/child subagents are unchanged.
 
-## Independent child completion
-
-A parent can close a child by ID after receiving its result, including a child with a plain title from `sys_session_create`.
-The close tool checks the parent link and shared root before marking the child closed.
-Verify that a root or a different tree cannot be closed in `tests/runner/test_runner_dispatch.py` and `tests/tools/builtins/test_sys_session.py`.
-
-A parent using `sys_session_send` can end its turn while its child continues.
-The released parent publishes its ordinary idle status on runner-owned turns; the child session retains its own activity.
-A new user message can run immediately, and child completion delivers a System input through the existing durable input queue.
-The runner serializes parent inputs and `sys_read_inbox` collects the child result.
-Frontend clients observe the System occurrence and subsequent parent turn; opening a child card requires no synthetic resume message.
-
-A submitted wake without a consumption receipt stays pending until the runtime can confirm delivery.
-Triune-owned dispatches have restart-recoverable child results and stable wake identities.
-When a native Codex child finishes after its parent goes idle, Triune records the child turn and queues a System input for the parent.
-The parent can finish its first turn immediately and read the child's result on its next turn.
-Each wake retains a fallback for every included child; missing or truncated results identify the session and turn for lookup.
-The transcript omits confirmed wake rows whose recorded child outcomes all succeeded, regardless of excerpt text or loaded child cards.
-Failed, cancelled and uncertain outcomes retain their diagnostics.
-Explicit `wait_agent` calls continue to receive the native wait result.
-During a native wait, the parent activity indicator names the target children and the transcript omits the wait tool card.
-For independent background work requiring a Triune inbox wake, use `sys_session_send`.
-
-The gated mock-provider scenario in `tests/e2e/test_delegation_yield.py` exercises both idle and busy parent delivery.
-
 ## Sub-features
 
+- `child-completion` delivers results after the parent yields and lets the parent close a child in its own tree.
 - `dispatch-cards`: each child has one updating activity card; steering and lifecycle events retain assignment inputs, reports and source references without duplicate task rows.
 - `native-identity`: a matching dispatch's late native nickname replaces generic attribution without changing captured task identity or an expanded card.
 - `task-labels`: identifier-like labels use readable words and sentence capitalization while preserving acronyms and full handoff text.
@@ -117,6 +93,31 @@ can supply their own provider through the existing launcher interface.
 
 - Personal setting browser checks: `tests/e2e_ui/sessions/test_background_session_titles_setting.py::test_agent_communication_defaults_on_and_persists_without_restart` covers desktop/mobile server saves and reload persistence.
 - Personal setting API/store checks: `tests/server/routes/test_preferences.py`, `tests/stores/test_preference_store.py` and `tests/server/integration/test_session_orchestration.py` cover strict input, identity isolation and immediate admission changes.
+
+### Independent child completion
+
+A parent can close a child by ID after receiving its result, including a child with a plain title from `sys_session_create`.
+The close tool checks the parent link and shared root before marking the child closed.
+Verify that a root or a different tree cannot be closed in `tests/runner/test_runner_dispatch.py` and `tests/tools/builtins/test_sys_session.py`.
+
+A parent using `sys_session_send` can end its turn while its child continues.
+The released parent publishes its ordinary idle status on runner-owned turns; the child session retains its own activity.
+A new user message can run immediately, and child completion delivers a System input through the existing durable input queue.
+The runner serializes parent inputs and `sys_read_inbox` collects the child result.
+Frontend clients observe the System occurrence and subsequent parent turn; opening a child card requires no synthetic resume message.
+
+A submitted wake without a consumption receipt stays pending until the runtime can confirm delivery.
+Triune-owned dispatches have restart-recoverable child results and stable wake identities.
+When a native Codex child finishes after its parent goes idle, Triune records the child turn and queues a System input for the parent.
+The parent can finish its first turn immediately and read the child's result on its next turn.
+Each wake retains a fallback for every included child; missing or truncated results identify the session and turn for lookup.
+The transcript omits confirmed wake rows whose recorded child outcomes all succeeded, regardless of excerpt text or loaded child cards.
+Failed, cancelled and uncertain outcomes retain their diagnostics.
+Explicit `wait_agent` calls continue to receive the native wait result.
+During a native wait, the parent activity indicator names the target children and the transcript omits the wait tool card.
+For independent background work requiring a Triune inbox wake, use `sys_session_send`.
+
+The gated mock-provider scenario in `tests/e2e/test_delegation_yield.py` exercises both idle and busy parent delivery.
 
 ## Gotchas
 

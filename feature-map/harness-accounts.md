@@ -76,7 +76,7 @@ Both actions return to the models and restore focus to **Account**.
 
 An eligible chat is unarchived, with a ready workspace and no active turn, startup, background work, pending terminal operation, queued input, approval, or question.
 
-## Renew or sign out
+### Renew or sign out
 
 Open the account’s **…** menu and choose **Sign in again** to renew the login on one machine.
 For a signed-in profile, choose **Sign out** and check the account name, machine and CLI before confirming.
@@ -91,7 +91,7 @@ Signing out of the original machine login also signs you out of that machine’s
 The harness card, profile, links and preferred account stay in place.
 Other profiles and machines keep their logins.
 
-## Guided sign-in
+### Guided sign-in
 
 Check the machine and account before you start.
 On a phone or desktop, choose **Open** followed by the provider hostname, or use **Copy link** to open the link in your browser.
@@ -110,7 +110,7 @@ The **Back** arrow at the top of **+ Add harness** returns to the filtered harne
 
 ## Driving it with the repro environment
 
-Use a matching built SPA with two synthetic personal Linux hosts advertising `harness_accounts: true`, no managed sandbox provider and a configured `codex-native` or `claude-native` harness.
+Preconditions: use a matching built SPA with two synthetic personal Linux hosts advertising `harness_accounts: true`, no managed sandbox provider and a configured `codex-native` or `claude-native` harness.
 Use disposable profile directories and simulated login and provider responses for host or runner checks.
 
 The browser contract lives in `tests/browser_ui/chat/test_account_profiles.py`.
