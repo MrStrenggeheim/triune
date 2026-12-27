@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Non-blocking semantic titles for newly started sessions."""
 
 from __future__ import annotations
@@ -507,6 +508,9 @@ class BackgroundSessionTitleCoordinator:
         """Wait for currently scheduled jobs; used by focused tests."""
         while self._pending:
             await asyncio.gather(*tuple(self._pending))
+            # For already finished jobs gather can return before their callbacks run.
+            if self._pending:
+                await asyncio.sleep(0)
 
     async def shutdown(self) -> None:
         """Cancel and drain pending title jobs during server shutdown."""
