@@ -14,7 +14,6 @@ from collections.abc import Callable
 from io import BytesIO
 from typing import Any
 
-from omnigent.db.db_models import current_workspace_id, normalize_uuid
 from omnigent.entities import StoredFile
 from omnigent.entities.conversation import MessageData, NativeToolData, NewConversationItem
 from omnigent.inner.native_attachments import DISPLAY_DELIVERY, INLINE_DELIVERY
@@ -22,6 +21,7 @@ from omnigent.server.queue_attachments import QUEUE_AUTHOR
 from omnigent.stores.artifact_store import ArtifactStore
 from omnigent.stores.conversation_store import NON_TRANSCRIPT_RESPONSE_IDS
 from omnigent.stores.file_store import FileStore
+from omnigent.util.uuid import normalize_uuid
 
 logger = logging.getLogger(__name__)
 _MAX_OUTPUT_BYTES = 50 * 1024 * 1024
@@ -89,6 +89,9 @@ def _native_image(payload: str) -> tuple[bytes, str, str]:
 def _file_id(
     owner: str, content: bytes, mime: str, filename: str, replay: dict[str, Any] | None
 ) -> str:
+    # Host startup reads attachment metadata without loading the server database.
+    from omnigent.db.db_models import current_workspace_id
+
     scope: list[Any] = [current_workspace_id(), owner, mime, filename]
     if replay is not None:
         scope.append(replay)

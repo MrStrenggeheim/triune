@@ -9,15 +9,6 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
-
-from omnigent.db.db_models import SqlFile, current_workspace_id
-from omnigent.db.utils import (
-    get_or_create_engine,
-    make_named_managed_session_maker,
-    run_write_transaction,
-)
 from omnigent.errors import ErrorCode, OmnigentError
 
 QUEUE_AUTHOR = "omnigent.queue_author"
@@ -53,6 +44,17 @@ def publish_queue_attachments(
     }
     if not ids:
         return
+    # Hosts also import QUEUE_AUTHOR, but only server-side publication needs storage.
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+
+    from omnigent.db.db_models import SqlFile, current_workspace_id
+    from omnigent.db.utils import (
+        get_or_create_engine,
+        make_named_managed_session_maker,
+        run_write_transaction,
+    )
+
     session_maker = make_named_managed_session_maker(
         get_or_create_engine(file_store.storage_location),
         query_name_prefix="omnigent.queue_attachments",
