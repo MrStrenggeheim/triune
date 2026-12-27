@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Integration tests for session permission endpoints.
 
 Exercises the full middleware -> route -> store pipeline for the
@@ -16,8 +17,10 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator
+from contextlib import aclosing
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -31,6 +34,7 @@ from omnigent.runtime.agent_cache import AgentCache
 from omnigent.server import presence
 from omnigent.server.app import create_app
 from omnigent.server.auth import LEVEL_EDIT, LEVEL_MANAGE, LEVEL_OWNER, LEVEL_READ
+from omnigent.server.routes.sessions import routes_events
 from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
 from omnigent.stores.artifact_store.local import LocalArtifactStore
 from omnigent.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
@@ -602,6 +606,7 @@ async def test_read_grant_allows_get_but_blocks_post_events(
 
 async def test_edit_grant_blocked_from_stop_session_requires_owner(
     auth_client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An editor can post ordinary events but cannot stop the session.
 
@@ -626,15 +631,22 @@ async def test_edit_grant_blocked_from_stop_session_requires_owner(
     )
     assert resp.status_code == 200
 
-    # Sanity: the edit grant DOES let user-b post an ordinary event
-    # (interrupt requires only LEVEL_EDIT). If this 403s, the setup is
-    # wrong and the stop_session 403 below wouldn't prove the extra
-    # owner gate — it'd just be the edit gate failing.
-    resp = await auth_client.post(
-        f"/v1/sessions/{session_id}/events",
-        json={"type": "interrupt", "data": {}},
-        headers={"X-Forwarded-Email": "user-b"},
-    )
+    # An authorized interrupt still needs an acknowledgement from the runner.
+    def acknowledge(request: httpx.Request) -> httpx.Response:
+        assert request.method == "POST"
+        assert request.url.path == f"/v1/sessions/{session_id}/events"
+        assert json.loads(request.content)["type"] == "interrupt"
+        return httpx.Response(202)
+
+    transport = httpx.MockTransport(acknowledge)
+    async with httpx.AsyncClient(transport=transport, base_url="http://runner") as runner:
+        with monkeypatch.context() as patch:
+            patch.setattr(routes_events, "_get_runner_client", AsyncMock(return_value=runner))
+            resp = await auth_client.post(
+                f"/v1/sessions/{session_id}/events",
+                json={"type": "interrupt", "data": {}},
+                headers={"X-Forwarded-Email": "user-b"},
+            )
     assert resp.status_code == 202, (
         f"user-b with edit grant should be able to post interrupt "
         f"(LEVEL_EDIT), got {resp.status_code}: {resp.text}"
@@ -3149,24 +3161,21 @@ async def test_list_child_sessions_allows_read_grant(
 # snapshot-on-connect frames) becomes readable.
 
 
-async def _end_stream_via_close(session_id: str, task: asyncio.Task[Any]) -> httpx.Response:
-    """
-    Terminate a buffered SSE stream request and return its response.
+@pytest.fixture
+def close_after_presence(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Close the buffered request only after the asynchronous snapshot reaches SSE."""
+    live_events = routes_events._iter_live_events
 
-    Repeatedly broadcasts end-of-stream — ``close`` only reaches
-    subscribers whose slot is already registered, and the stream task
-    may not have subscribed yet — until the request task completes.
+    async def stream(
+        request: Any, session_id: str, *args: Any, **kwargs: Any
+    ) -> AsyncIterator[Any]:
+        async with aclosing(live_events(request, session_id, *args, **kwargs)) as events:
+            async for event in events:
+                yield event
+                if event["type"] == "session.presence":
+                    session_stream.close(session_id)
 
-    :param session_id: The streamed session, e.g. ``"d1f9214d74c38b9f9a9db17ed8352dc4"``.
-    :param task: The background ``client.get(...)`` request task.
-    :returns: The completed (fully buffered) SSE response.
-    """
-    for _ in range(200):
-        session_stream.close(session_id)
-        if task.done():
-            break
-        await asyncio.sleep(0.01)
-    return await asyncio.wait_for(task, 2.0)
+    monkeypatch.setattr(routes_events, "_iter_live_events", stream)
 
 
 def _sse_presence_events(body: str) -> list[dict[str, Any]]:
@@ -3186,6 +3195,7 @@ def _sse_presence_events(body: str) -> list[dict[str, Any]]:
     return events
 
 
+@pytest.mark.usefixtures("close_after_presence")
 async def test_stream_presence_join_broadcast_and_snapshot(
     auth_client: httpx.AsyncClient,
 ) -> None:
@@ -3212,7 +3222,7 @@ async def test_stream_presence_join_broadcast_and_snapshot(
         assert [v["user_id"] for v in join["viewers"]] == ["alice@example.com"]
         assert join["viewers"][0]["idle"] is True
 
-        resp = await _end_stream_via_close(session_id, task)
+        resp = await asyncio.wait_for(task, 5)
         assert resp.status_code == 200
         # The buffered body holds the snapshot-on-connect frames: the
         # presence snapshot must list the connecting viewer themself.
@@ -3269,6 +3279,7 @@ async def test_stream_disconnect_broadcasts_leave_after_grace(
         await collector.stop()
 
 
+@pytest.mark.usefixtures("close_after_presence")
 async def test_stream_local_single_user_not_tracked(
     local_auth_client: httpx.AsyncClient,
 ) -> None:
@@ -3287,7 +3298,7 @@ async def test_stream_local_single_user_not_tracked(
 
     task = asyncio.create_task(local_auth_client.get(f"/v1/sessions/{session_id}/stream"))
     try:
-        resp = await _end_stream_via_close(session_id, task)
+        resp = await asyncio.wait_for(task, 5)
         assert resp.status_code == 200
         assert resp.headers["x-omnigent-stream-epoch"] == inflight_text.stream_epoch()
         # The stream's own snapshot-on-connect ran AFTER any (buggy)

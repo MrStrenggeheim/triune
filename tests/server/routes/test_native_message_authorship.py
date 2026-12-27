@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Native provenance distinguishes internal deliveries from human-authored agent markup."""
 
 import json
@@ -77,8 +78,15 @@ async def test_native_authorship_survives_delivery_and_retries(
     [item] = SqlAlchemyConversationStore(db_uri).list_items(conv.id, type="message").data
     assert item.data.content == content
     assert item.created_by == (None if internal else author)
-    assert item.data.user_authored is (not internal)
-    assert item.data.is_meta is internal
+    # A terminal sender can be known without evidence of a matching web submission.
+    web_submission = matching and not internal
+    handback = origin is not None and origin["kind"] == "peer"
+    assert item.data.user_authored is web_submission
+    assert item.data.is_meta is (internal and not handback)
+    if handback:
+        assert item.data.communication.kind == "native_agent"
+        assert item.data.communication.source_agent_id == "agent-1"
+        assert item.data.subagent_return_id == "agent-1"
     assert [row["pending_id"] for row in pending_inputs.snapshot_for(conv.id)] == pending
     [receipt] = [
         call.args[1]["data"]
@@ -86,7 +94,12 @@ async def test_native_authorship_survives_delivery_and_retries(
         if call.args[1]["type"] == "session.input.consumed"
     ]
     assert receipt.get("cleared_pending_id") == (match if not internal else None)
-    assert receipt["data"].get("user_authored", False) is (not internal)
+    assert receipt["data"].get("user_authored", False) is web_submission
+    assert receipt["data"].get("is_meta", False) is item.data.is_meta
+    assert receipt.get("created_by") == item.created_by
+    if handback:
+        assert receipt["data"]["communication"]["kind"] == "native_agent"
+        assert receipt["data"]["subagent_return_id"] == "agent-1"
     # Replaying a transcript record must not acknowledge a newer identical submission.
     pending.append(pending_inputs.record(conv.id, content))
     await _persist_external_conversation_item(conv.id, conv, body, store, created_by=author)
