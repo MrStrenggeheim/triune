@@ -1,5 +1,7 @@
 """Model picks are checked against the catalog of the actual Codex launch."""
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import asyncio
@@ -133,6 +135,8 @@ async def codex_launch_harness(
 
     def request(request: httpx.Request) -> httpx.Response:
         if request.method == "GET":
+            if request.url.path == f"/v1/sessions/{_SESSION_ID}/items":
+                return httpx.Response(200, json={"data": [], "has_more": False})
             assert request.url.path == f"/v1/sessions/{_SESSION_ID}"
             return httpx.Response(200, json=snapshot)
         if request.method == "PATCH" and set(json.loads(request.content)) == {
@@ -710,23 +714,22 @@ def _seed_fork_source(harness: _LaunchHarness, *, source_model: str, carry_histo
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("source_model", "carry_history", "rebuilt"),
+    ("source_model", "carry_history"),
     [
-        ("system.ai.gpt-6-astra", True, True),
-        ("gpt-6.1-sol", True, False),
-        # Without the item rebuild, the clone is the only way to carry the history.
-        ("system.ai.gpt-6-astra", False, False),
+        ("system.ai.gpt-6-astra", True),
+        ("gpt-6.1-sol", True),
+        # A source thread alone requires rebuilding even without the carry-history label.
+        ("system.ai.gpt-6-astra", False),
     ],
     ids=["source-on-other-model", "source-on-fork-model", "no-history-rebuild"],
 )
 async def test_fork_onto_another_model_rebuilds_history_instead_of_cloning(
     source_model: str,
     carry_history: bool,
-    rebuilt: bool,
     codex_launch_harness: _LaunchHarness,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A fork whose model differs from the source's last turn is rebuilt from items."""
+    """Every fork rebuilds its captured prefix, even when the parent used the same model."""
     harness = codex_launch_harness
     _seed_fork_source(harness, source_model=source_model, carry_history=carry_history)
     rebuild = AsyncMock(
@@ -742,17 +745,22 @@ async def test_fork_onto_another_model_rebuilds_history_instead_of_cloning(
     await harness.launch()
 
     assert harness.builds[0]["model"] == _FORK_PICK
-    assert rebuild.await_count == (1 if rebuilt else 0)
+    rebuild.assert_awaited_once()
+    assert rebuild.await_args.kwargs["session_id"] == _SESSION_ID
+    assert rebuild.await_args.kwargs["model"] == _FORK_PICK
+    thread_id = rebuild.await_args.kwargs["external_session_id"]
+    assert thread_id != harness.snapshot["labels"]["omnigent.fork.source_external_session_id"]
     clone_home = harness.builds[0]["codex_home"]
-    assert bool(list(clone_home.glob("sessions/**/rollout-*.jsonl"))) is not rebuilt
+    assert not list(clone_home.glob("sessions/**/rollout-*.jsonl"))
     preload.assert_awaited_once()
+    assert preload.await_args.args[1] == thread_id
 
 
 @pytest.mark.asyncio
 async def test_fork_onto_another_model_fails_when_its_history_cannot_be_rebuilt(
     codex_launch_harness: _LaunchHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The declined clone leaves only the rebuild, so a fresh launch would drop the history."""
+    """A failed rebuild must stop the launch before a fresh thread loses the fork history."""
     from omnigent.harnesses.codex_native.main import _CodexResumeHistoryUnavailableError
 
     harness = codex_launch_harness
