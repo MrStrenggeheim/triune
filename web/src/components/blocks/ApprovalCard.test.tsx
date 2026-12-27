@@ -215,6 +215,34 @@ describe("ApprovalCard — binary approve/reject", () => {
     expect(screen.getByRole("button", { name: /reject/i })).toBeDefined();
   });
 
+  it("removes all Codex approval actions while unavailable and restores them on a new offer", () => {
+    const props = {
+      elicitationId: "elic_cmd",
+      message: "Run date?",
+      phase: "codex_command_approval",
+      policyName: "codex_native_command_approval",
+      contentPreview: "",
+      requestedSchema: {},
+      codexCommand: { command: "date", cwd: null, reason: null, execPolicyAmendment: ["date"] },
+    };
+    const { rerender } = render(<ApprovalCard {...props} status="pending" response={null} />);
+    expect(screen.getByRole("button", { name: /approve and remember/i })).toBeEnabled();
+    rerender(
+      <ApprovalCard
+        {...props}
+        status="responded"
+        response={{ action: "auto_resolved", reason: "unavailable" }}
+      />,
+    );
+    expect(screen.getByText("No longer available")).toBeVisible();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByLabelText(/answered outside/)).toBeNull();
+    expect(screen.queryByText(/Resolved elsewhere|Approved|Rejected|expired/)).toBeNull();
+    rerender(<ApprovalCard {...props} status="pending" response={null} />);
+    expect(screen.getByRole("button", { name: /approve and remember/i })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /Reject/ })).toBeEnabled();
+  });
+
   it("submits Codex execpolicy amendments when the remember option is clicked", () => {
     const submitSpy = vi.fn().mockResolvedValue(undefined);
     useChatStore.setState({ submitApproval: submitSpy } as Partial<

@@ -44,6 +44,7 @@ vi.mock("@/components/blocks/ApprovalCard", async (importActual) => {
       const properties = props.requestedSchema?.properties;
       if (
         props.nativeDelivery ||
+        props.phase.startsWith("codex_") ||
         props.runnerDelivery ||
         props.permissionDirectories ||
         (properties && typeof properties === "object" && "branch" in properties)
@@ -82,6 +83,7 @@ vi.mock("@/hooks/useConversations", async (importActual) => ({
 vi.mock("@/hooks/useCommentInbox", () => ({ useCommentInbox: vi.fn() }));
 vi.mock("@/lib/sessionsApi", async (importActual) => ({
   ApiError: (await importActual<typeof sessionsApi>()).ApiError,
+  isElicitationUnavailable: (await importActual<typeof sessionsApi>()).isElicitationUnavailable,
   getSession: vi.fn(),
   approve: vi.fn(),
   fetchSessionItemsPage: vi.fn(),
@@ -304,6 +306,54 @@ describe("InboxPage approval items", () => {
       "/c/sess_1",
     );
     expect(item).not.toHaveTextContent("Claude wants to call");
+  });
+
+  it("keeps a Codex choice after transport loss and retires only the stale offer", async () => {
+    const row = conversation();
+    vi.mocked(conversationsHook.useConversations).mockReturnValue(conversationsStub([row]));
+    const snapshot = {
+      pendingElicitations: [
+        rawElicitation("eli_1", "Pick?", {
+          phase: "codex_request_user_input",
+          ask_user_question: {
+            questions: [{ id: "pick", question: "Pick?", options: [{ label: "Blue" }] }],
+          },
+        }),
+      ],
+    } as unknown as Awaited<ReturnType<typeof sessionsApi.getSession>>;
+    vi.mocked(sessionsApi.getSession).mockResolvedValue(snapshot);
+    let reject!: (error: Error) => void;
+    vi.mocked(sessionsApi.approve)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, fail) => {
+            reject = fail;
+          }),
+      );
+    const client = new QueryClient();
+    renderPage(client);
+    const choice = await screen.findByLabelText("Blue");
+    fireEvent.click(choice);
+    const submit = screen.getByRole("button", { name: /Submit/ });
+    fireEvent.click(submit);
+    await waitFor(() => expect(submit).toBeEnabled());
+    expect(choice).toBeChecked();
+    fireEvent.click(submit);
+    expect(submit).toBeDisabled();
+    expect(screen.queryByText("Answered")).toBeNull();
+    await act(async () => reject(new sessionsApi.ApiError("Gone", 409, "elicitation_unavailable")));
+    expect(screen.getByText("No longer available")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Submit|Decline/ })).toBeNull();
+    expect(sessionsApi.approve).toHaveBeenLastCalledWith("sess_1", "eli_1", {
+      action: "accept",
+      content: { pick: "Blue" },
+    });
+    await act(async () => {
+      client.setQueryData(["inbox-elicitations", row.id], snapshot);
+    });
+    expect(await screen.findByLabelText("Blue")).toBeEnabled();
+    expect(sessionsApi.approve).toHaveBeenCalledTimes(2);
   });
 
   it("submits an approve verdict via approve() and flips the card to responded", async () => {

@@ -102,20 +102,24 @@ import { latestOutputPreview } from "@/lib/lastAssistantText";
 import { relativeTime } from "@/lib/relativeTime";
 import { Link } from "@/lib/routing";
 import { useOmnigentAnalytics } from "@/lib/analytics";
-import { ApiError, approve, fetchSessionItemsPage, getSession } from "@/lib/sessionsApi";
+import {
+  ApiError,
+  approve,
+  fetchSessionItemsPage,
+  getSession,
+  isElicitationUnavailable,
+  type ElicitResult,
+} from "@/lib/sessionsApi";
+import { isCodexElicitation } from "@/lib/blocks";
 import { userColor, userInitials } from "@/lib/userBadge";
 import { cn } from "@/lib/utils";
 import { conversationDisplayLabel } from "@/shell/sidebarNav";
 
-/** Optimistic verdicts keyed by elicitation id, mirroring the chat store's flip. */
+/** A stale request stays inactive until its own session supplies a new snapshot. */
 type RespondedMap = Record<
   string,
-  {
-    action: "accept" | "decline" | "cancel";
-    content?: Record<string, unknown>;
-    _meta?: Record<string, unknown>;
-    attempt?: string;
-  }
+  | (ElicitResult & { attempt?: string })
+  | { action: "auto_resolved"; reason: "unavailable"; attempt?: never; snapshot: string }
 >;
 
 const INBOX_TABS: { value: InboxFilter; label: string }[] = [
@@ -299,7 +303,11 @@ export function InboxPage() {
 
   // A newer delivery attempt supersedes optimistic sending, even if the
   // old POST is still in flight. Other prompts retain their refresh behavior.
-  const snapshotVersionKey = snapshotQueries.map((q) => q.dataUpdatedAt ?? 0).join(",");
+  const snapshotVersion = (id: string) =>
+    JSON.stringify([id, queryClient.getQueryState(["inbox-elicitations", id])?.dataUpdateCount]);
+  const snapshotVersionKey = JSON.stringify(
+    snapshotQueries.map((query, i) => [rows[i].id, query.dataUpdatedAt]),
+  );
   const isFirstRender = useRef(true);
   useEffect(() => {
     // Skip the first render — there are no stale verdicts yet.
@@ -313,6 +321,8 @@ export function InboxPage() {
         .filter((item) => {
           const { elicitation } = item;
           const verdict = prev[approvalKey(item)];
+          if (verdict?.action === "auto_resolved")
+            return verdict.snapshot !== snapshotVersion(item.row.id);
           return (
             verdict &&
             (elicitation.nativeDelivery
@@ -341,12 +351,12 @@ export function InboxPage() {
   const failedSessionCount =
     failedSnapshots.length + commentInbox.failedCount + Number(Boolean(conversationsQuery.isError));
 
-  // Mirrors `chatStore.submitApproval`: optimistic flip → resolve POST →
-  // rollback on error. Success invalidates the session list so the row's
-  // count (and the sidebar badge) drop without waiting for the socket.
+  // Keep the live Codex form and its choices mounted until the POST settles.
   const makeSubmit = (item: InboxItem): SubmitApprovalFn => {
     return (elicitationId, action, content, meta) => {
       const key = approvalKey(item);
+      const codex = isCodexElicitation(item.elicitation);
+      const snapshot = snapshotVersion(item.row.id);
       const attempt = item.elicitation.nativeDelivery?.attempt;
       const previous = pendingSubmissions.current.get(key);
       if (previous && previous.attempt === attempt) return;
@@ -357,8 +367,8 @@ export function InboxPage() {
         ...(meta === undefined ? {} : { _meta: meta }),
       };
       pendingSubmissions.current.set(key, verdict);
-      setResponded((prev) => ({ ...prev, [key]: verdict }));
-      void approve(item.resolveSessionId, elicitationId, {
+      if (!codex) setResponded((prev) => ({ ...prev, [key]: verdict }));
+      const submission = approve(item.resolveSessionId, elicitationId, {
         action,
         ...(content === undefined ? {} : { content }),
         ...(meta === undefined ? {} : { _meta: meta }),
@@ -366,15 +376,24 @@ export function InboxPage() {
         () => {
           if (pendingSubmissions.current.get(key) !== verdict) return;
           pendingSubmissions.current.delete(key);
+          if (codex) setResponded((prev) => ({ ...prev, [key]: verdict }));
           void queryClient.invalidateQueries({ queryKey: ["conversations"] });
           const queryKey = ["inbox-elicitations", item.row.id];
           void queryClient
             .cancelQueries({ queryKey })
             .then(() => queryClient.invalidateQueries({ queryKey }));
         },
-        () => {
+        (error) => {
           if (pendingSubmissions.current.get(key) !== verdict) return;
           pendingSubmissions.current.delete(key);
+          if (codex) {
+            if (isElicitationUnavailable(error) && snapshotVersion(item.row.id) === snapshot)
+              setResponded((prev) => ({
+                ...prev,
+                [key]: { action: "auto_resolved", reason: "unavailable", snapshot },
+              }));
+            return;
+          }
           // Roll back to pending so the buttons reappear and the user
           // can retry — same recovery the chat store uses.
           setResponded((prev) => {
@@ -384,6 +403,7 @@ export function InboxPage() {
           });
         },
       );
+      return codex ? submission : undefined;
     };
   };
 
@@ -443,7 +463,7 @@ export function InboxPage() {
             requestedSchema={item.elicitation.requestedSchema}
             url={item.elicitation.url}
             nativeDelivery={
-              verdict && item.elicitation.nativeDelivery
+              verdict && verdict.action !== "auto_resolved" && item.elicitation.nativeDelivery
                 ? {
                     ...item.elicitation.nativeDelivery,
                     state: "sending",

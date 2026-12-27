@@ -35,6 +35,8 @@ import { ElicitationMessage } from "@/components/blocks/ElicitationMessage";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { authenticatedFetch } from "@/lib/identity";
+import { ApiError, approve, isElicitationUnavailable } from "@/lib/sessionsApi";
+import { isCodexElicitation } from "@/lib/blocks";
 import { formatPreview } from "@/lib/previewFormat";
 
 interface ElicitationData {
@@ -51,8 +53,9 @@ interface ElicitationData {
 
 type PageState =
   | { kind: "loading" }
-  | { kind: "pending"; data: ElicitationData }
+  | { kind: "pending"; data: ElicitationData; deliveryError?: string }
   | { kind: "resolved" }
+  | { kind: "unavailable" }
   | { kind: "recovering" }
   | { kind: "submitted"; action: "accept" | "decline" | "cancel" }
   | { kind: "error"; message: string };
@@ -70,6 +73,9 @@ export function ApprovePage() {
   });
 
   useEffect(() => {
+    submission.current = { revision: submission.current.revision + 1, pending: false };
+    setState({ kind: "loading" });
+    setSending(false);
     if (!sessionId || !elicitationId) {
       setState({ kind: "error", message: "Missing session or elicitation ID" });
       return;
@@ -100,7 +106,8 @@ export function ApprovePage() {
           (data.status !== "resolved" && revision !== submission.current.revision);
         if (data.status === "resolved") {
           submission.current = { revision: submission.current.revision + 1, pending: false };
-          setState({ kind: polling ? "recovering" : "resolved" });
+          const unavailable = elicitationId.startsWith("elicit_codex_") && !data.resolution;
+          setState({ kind: polling ? "recovering" : unavailable ? "unavailable" : "resolved" });
         } else if (revision === submission.current.revision) {
           // A new server attempt supersedes the POST still waiting on its response.
           if (
@@ -153,23 +160,29 @@ export function ApprovePage() {
         setState({ kind: "submitted", action });
       }
       try {
-        const res = await authenticatedFetch(
-          `/v1/sessions/${encodeURIComponent(sessionId)}/elicitations/${encodeURIComponent(elicitationId)}/resolve`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              action,
-              ...(content ? { content } : {}),
-              ...(meta ? { _meta: meta } : {}),
-            }),
-          },
-        );
-        if (!res.ok && submission.current === submitted) {
-          setState({ kind: "error", message: `Resolve failed: ${res.status}` });
-        }
+        await approve(sessionId, elicitationId, { action, content, _meta: meta });
       } catch (err) {
-        if (submission.current === submitted) {
+        if (submission.current !== submitted) return;
+        if (
+          state.kind === "pending" &&
+          isCodexElicitation({
+            elicitationId,
+            phase: state.data.phase ?? "",
+            policyName: state.data.policy_name ?? "",
+            nativeDelivery: state.data.native_delivery,
+            runnerDelivery: state.data.runner_delivery,
+          })
+        ) {
+          if (isElicitationUnavailable(err)) setState({ kind: "unavailable" });
+          else
+            setState({
+              ...state,
+              deliveryError:
+                err instanceof ApiError ? `Resolve failed: ${err.status}` : "Delivery unconfirmed",
+            });
+        } else if (err instanceof ApiError) {
+          setState({ kind: "error", message: `Resolve failed: ${err.status}` });
+        } else {
           setState({ kind: "error", message: `Network error: ${String(err)}` });
         }
       } finally {
@@ -190,6 +203,12 @@ export function ApprovePage() {
           <AlertDescription className="text-sm">
             The approval request is temporarily unavailable. Checking for recovery…
           </AlertDescription>
+        </Alert>
+      )}
+
+      {state.kind === "unavailable" && (
+        <Alert>
+          <AlertTitle>No longer available</AlertTitle>
         </Alert>
       )}
 
@@ -264,6 +283,7 @@ export function ApprovePage() {
             </AlertTitle>
             <AlertDescription className="flex flex-col gap-2">
               <ElicitationMessage message={state.data.message ?? ""} />
+              {state.deliveryError && <span role="status">{state.deliveryError}</span>}
               {state.data.content_preview && (
                 <pre className="max-h-64 overflow-y-auto rounded bg-muted px-2 py-1 font-mono text-sm whitespace-pre-wrap break-words">
                   {formatPreview(state.data.content_preview)}

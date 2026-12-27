@@ -127,6 +127,13 @@ describe("ApprovePage states", () => {
     ).toBeInTheDocument();
   });
 
+  it("does not claim a verdict on a cleared Codex URL without confirmation", async () => {
+    vi.mocked(identity.authenticatedFetch).mockResolvedValue(jsonResponse({ status: "resolved" }));
+    renderPage("sess_1", "elicit_codex_missing");
+    expect(await screen.findByText("No longer available")).toBeVisible();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
   it("shows the resolved state when the elicitation is no longer pending", async () => {
     // WHY: a `status: "resolved"` payload means the prompt was already
     // resolved/timed-out/cancelled — no buttons, just an informational alert.
@@ -163,6 +170,26 @@ describe("ApprovePage submission", () => {
       jsonResponse({ status: "pending", message: "Run the migration?" }),
     );
   });
+
+  it.each([
+    [{ error: { code: "elicitation_unavailable", message: "Gone" } }, "No longer available"],
+    [{ error: { code: "conflict", message: "elicitation_unavailable" } }, "Resolve failed: 409"],
+    [{ error_code: "elicitation_unavailable" }, "Resolve failed: 409"],
+  ] as const)(
+    "checks the structured stale response %j before reporting a verdict",
+    async (body, label) => {
+      vi.mocked(identity.authenticatedFetch)
+        .mockResolvedValueOnce(jsonResponse({ status: "pending", phase: "codex_command_approval" }))
+        .mockResolvedValueOnce(jsonResponse(body, { ok: false, status: 409 }));
+      renderPage();
+      fireEvent.click(await screen.findByRole("button", { name: "Reject" }));
+      expect(await screen.findByText(label)).toBeVisible();
+      expect(screen.queryByText(/Approved|Rejected|Elicitation resolved/)).toBeNull();
+      if (label === "No longer available") expect(screen.queryByRole("button")).toBeNull();
+      else expect(screen.getByRole("button", { name: "Reject" })).toBeEnabled();
+      expect(identity.authenticatedFetch).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it("approves: posts accept and shows the Approved confirmation", async () => {
     // WHY: clicking Approve POSTs `{action: "accept"}` to the resolve endpoint

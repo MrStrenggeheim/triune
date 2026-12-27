@@ -11628,6 +11628,99 @@ function elicitationBlock(id: string): ElicitationBlock {
 }
 
 describe("chatStore — submitApproval", () => {
+  const unavailable = () =>
+    mockResponse(
+      { error: { code: "elicitation_unavailable", message: "Gone" } },
+      { ok: false, status: 409 },
+    );
+  const codex = {
+    ...elicitationBlock("elic_cmd"),
+    phase: "codex_command_approval",
+    policyName: "codex_native_command_approval",
+    targetSessionId: "conv_child",
+  };
+
+  it("retires only the original Codex request on a stale mirrored submission", async () => {
+    const side = bindConversationForTest("conv_side", {
+      blocks: [codex, elicitationBlock("other")],
+    });
+    bindConversationForTest("conv_main", { blocks: [codex] });
+    fetchMock.mockResolvedValueOnce(unavailable());
+    const submit = () =>
+      useChatStore.getState().submitApproval(
+        "elic_cmd",
+        "accept",
+        {
+          execpolicy_amendment: ["date"],
+        },
+        undefined,
+        "conv_side",
+      );
+    const posting = submit();
+    expect(side.get().blocks[0]).toMatchObject({ status: "pending" });
+    await posting;
+    expect(side.get().blocks).toMatchObject([
+      { status: "responded", response: { action: "auto_resolved", reason: "unavailable" } },
+      { status: "pending", response: null },
+    ]);
+    expect(useChatStore.getState().blocks[0]).toEqual(codex);
+    await submit();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]![0]).toMatch(/conv_child\/elicitations\/elic_cmd\/resolve$/);
+    handleSessionEvent(
+      { type: "elicitation_resolved", elicitationId: "elic_cmd", reason: "unanswered" },
+      "conv_side",
+    );
+    expect(side.get().blocks[0]).toMatchObject({ response: { reason: "unanswered" } });
+  });
+
+  it.each(["transport", "other conflict", "other status", "non-Codex"])(
+    "keeps the original pending card on %s",
+    async (kind) => {
+      const card = kind === "non-Codex" ? elicitationBlock("elic_cmd") : codex;
+      bindConversationForTest("conv_post", { blocks: [card] });
+      if (kind === "transport")
+        fetchMock.mockRejectedValueOnce(new Error("elicitation_unavailable"));
+      else
+        fetchMock.mockResolvedValueOnce(
+          mockResponse(
+            {
+              error: {
+                code: kind === "other conflict" ? "conflict" : "elicitation_unavailable",
+                message: "elicitation_unavailable",
+              },
+            },
+            { ok: false, status: kind === "other status" ? 500 : 409 },
+          ),
+        );
+      await useChatStore.getState().submitApproval("elic_cmd", "decline");
+      expect(useChatStore.getState().blocks).toEqual([card]);
+    },
+  );
+
+  it("does not overwrite a real verdict with a late unavailable response", async () => {
+    bindConversationForTest("conv_race", { blocks: [codex] });
+    let finish!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const posting = useChatStore.getState().submitApproval("elic_cmd", "accept");
+    handleSessionEvent({
+      type: "elicitation_resolved",
+      elicitationId: "elic_cmd",
+      action: "decline",
+    });
+    finish(unavailable());
+    await posting;
+    expect(useChatStore.getState().blocks[0]).toMatchObject({
+      status: "responded",
+      response: { action: "decline" },
+    });
+  });
+
   it("keeps Kiro pending, deduplicates clicks and ignores a late failed POST after receipt", async () => {
     bindConversationForTest("conv_kiro");
     useChatStore.setState({
@@ -13566,57 +13659,65 @@ describe("chatStore — pumpStreamEvents frame batching", () => {
     controller.abort();
   });
 
-  it("settles an approval resolved before its buffered card reaches the store", async () => {
-    useChatStore.setState({ conversationId: "conv_fast_elicitation", blocks: [] });
-    const sink = pushableStream();
-    const controller = new AbortController();
-    const manual = manualScheduler();
-    void pumpStreamEvents(
-      "conv_fast_elicitation",
-      sink.stream,
-      controller,
-      setState,
-      getState,
-      manual.scheduler,
-    );
-
-    sink.push(sse("response.created", { id: "resp_fast", status: "in_progress", output: [] }));
-    sink.push(delta("A"));
-    await tick();
-
-    sink.push(
-      sse("response.elicitation_request", {
-        elicitation_id: "elic_fast",
-        params: {
-          mode: "form",
-          message: "Approve fast operation?",
-          phase: "codex_mcp_elicitation",
-          policy_name: "codex_native_mcp_elicitation",
-          content_preview: "",
-        },
-      }),
-    );
-    sink.push(
-      sse("response.elicitation_resolved", {
-        elicitation_id: "elic_fast",
-      }),
-    );
-    await tick();
-
-    expect(manual.pending()).toBe(true);
-    manual.fire();
-
-    const card = useChatStore
-      .getState()
-      .blocks.find(
-        (block): block is ElicitationBlock =>
-          block.type === "elicitation" && block.elicitationId === "elic_fast",
+  it.each([
+    [{}, { action: "auto_resolved" }],
+    [{ action: "accept" }, { action: "accept" }],
+    [{ reason: "unanswered" }, { action: "auto_resolved", reason: "unanswered" }],
+  ])(
+    "settles an approval resolved with %j before its buffered card reaches the store",
+    async (event, expected) => {
+      useChatStore.setState({ conversationId: "conv_fast_elicitation", blocks: [] });
+      const sink = pushableStream();
+      const controller = new AbortController();
+      const manual = manualScheduler();
+      void pumpStreamEvents(
+        "conv_fast_elicitation",
+        sink.stream,
+        controller,
+        setState,
+        getState,
+        manual.scheduler,
       );
-    expect(card?.status).toBe("responded");
-    expect(card?.response).toEqual({ action: "auto_resolved" });
 
-    controller.abort();
-  });
+      sink.push(sse("response.created", { id: "resp_fast", status: "in_progress", output: [] }));
+      sink.push(delta("A"));
+      await tick();
+
+      sink.push(
+        sse("response.elicitation_request", {
+          elicitation_id: "elic_fast",
+          params: {
+            mode: "form",
+            message: "Approve fast operation?",
+            phase: "codex_mcp_elicitation",
+            policy_name: "codex_native_mcp_elicitation",
+            content_preview: "",
+          },
+        }),
+      );
+      sink.push(
+        sse("response.elicitation_resolved", {
+          elicitation_id: "elic_fast",
+          ...event,
+        }),
+      );
+      await tick();
+
+      expect(manual.pending()).toBe(true);
+      manual.fire();
+
+      const card = useChatStore
+        .getState()
+        .blocks.find(
+          (block): block is ElicitationBlock =>
+            block.type === "elicitation" && block.elicitationId === "elic_fast",
+        );
+      expect(card?.status).toBe("responded");
+      expect(card?.response).toEqual(expected);
+
+      controller.abort();
+    },
+  );
 
   it("appends live command output to the running tool card", async () => {
     useChatStore.setState({ conversationId: "conv_tool_delta", blocks: [] });
@@ -20353,6 +20454,112 @@ describe("chatStore — elicitations across stream drops and re-publishes", () =
 
     await closeLoop(sinks, loop);
   });
+
+  it("prefers an exact receipt recovered during a gap over a late stale question POST", async () => {
+    const id = "conv_codex_receipt";
+    seedSession(id);
+    const { sinks, loop } = await openLoop(id);
+    sinks[0]!.push(
+      sse("response.elicitation_request", {
+        elicitation_id: "batch",
+        params: {
+          phase: "codex_request_user_input",
+          ask_user_question: { questions: [{ id: "q", question: "Pick?", options: [] }] },
+        },
+      }),
+    );
+    await drainAsync();
+    let finish!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const posting = useChatStore.getState().submitApproval("batch", "decline");
+    seedSessionItems(id, [
+      {
+        id: "receipt",
+        response_id: "turn",
+        position: 1,
+        type: "resource_event",
+        resource_type: "question_batch",
+        event_type: "session.question.answered",
+        resource: {
+          version: 1,
+          session_id: id,
+          elicitation_id: "batch",
+          submission_id: "received",
+          action: "accept",
+          questions: [{ id: "q", question: "Pick?", answered: true, answer: "Blue" }],
+        },
+      } as unknown as ConversationItem,
+    ]);
+    sinks[0]!.error();
+    await drainAsync();
+    finish(
+      mockResponse({ error: { code: "elicitation_unavailable" } }, { ok: false, status: 409 }),
+    );
+    await posting;
+    expect(elicitationCards()).toMatchObject([
+      {
+        phase: "question_receipt",
+        status: "responded",
+        response: { action: "accept", content: { q: "Blue" } },
+      },
+    ]);
+    await closeLoop(sinks, loop);
+  });
+
+  it.each(["snapshot", "stream"])(
+    "revives a missing Codex batch from a fresh %s offer",
+    async (source) => {
+      const id = "conv_codex_gap";
+      seedSession(id, []);
+      const { sinks, loop } = await openLoop(id);
+      const raw = {
+        elicitation_id: "batch",
+        params: {
+          phase: "codex_request_user_input",
+          target_session_id: "child",
+          ask_user_question: { questions: [{ id: "q", question: "Pick?", options: [] }] },
+        },
+      };
+      sinks[0]!.push(sse("response.elicitation_request", raw));
+      await drainAsync();
+      sinks[0]!.push(
+        sse("response.elicitation_request", {
+          ...raw,
+          params: { ...raw.params, message: "Still pending" },
+        }),
+      );
+      await drainAsync();
+      expect(elicitationCards()).toMatchObject([{ status: "pending", message: "Still pending" }]);
+      sinks[0]!.error();
+      await drainAsync();
+      expect(elicitationCards()).toMatchObject([
+        {
+          status: "responded",
+          response: { action: "auto_resolved", reason: "unavailable" },
+        },
+      ]);
+      const offered = { ...raw, params: { ...raw.params, message: "Fresh offer" } };
+      if (source === "snapshot") {
+        seedPendingElicitations(id, [offered]);
+        sinks.at(-1)!.error();
+      } else sinks.at(-1)!.push(sse("response.elicitation_request", offered));
+      await drainAsync();
+      expect(elicitationCards()).toMatchObject([
+        {
+          status: "pending",
+          response: null,
+          targetSessionId: "child",
+          message: "Fresh offer",
+        },
+      ]);
+      await closeLoop(sinks, loop);
+    },
+  );
 
   it("flips a card resolved during the gap to Resolved elsewhere", async () => {
     seedSession("conv_gapres", []);

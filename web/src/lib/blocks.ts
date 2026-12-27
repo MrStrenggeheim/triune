@@ -637,18 +637,30 @@ export interface ResponseEndBlock {
   response: Response | null;
 }
 
+/** Native Codex requests have no durable delivery attempt to recheck. */
+export function isCodexElicitation(
+  request: Pick<
+    ElicitationBlock,
+    "phase" | "policyName" | "elicitationId" | "nativeDelivery" | "runnerDelivery"
+  >,
+): boolean {
+  return (
+    !request.nativeDelivery &&
+    !request.runnerDelivery &&
+    (request.phase.startsWith("codex_") ||
+      request.policyName.startsWith("codex_native_") ||
+      request.elicitationId.startsWith("elicit_codex_"))
+  );
+}
+
 /**
  * An MCP-shape elicitation request, surfaced as an inline approval
  * prompt. Emitted from `response.elicitation_request` SSE events
  * (policy ASK round-trips). The user accepts or rejects via the
  * approval card; the store calls `approve()` on
- * `POST /v1/sessions/{id}/events` to resolve the parked tool.
+ * `POST /v1/sessions/{id}/elicitations/{eid}/resolve`.
  *
- * The `status` field is locally mutable — flips to `"responded"`
- * (with `response` populated) when the user submits. There is no
- * server-emitted "elicitation resolved" event; the agent simply
- * resumes (or refuses) and emits whatever the policy outcome
- * dictates as the next stream events.
+ * Receipts and response.elicitation_resolved can arrive before the POST finishes.
  */
 export interface ElicitationBlock {
   nativeDelivery?: NativePermissionDelivery;
@@ -677,18 +689,12 @@ export interface ElicitationBlock {
   /** Standalone approval page URL when ``mode === "url"``. */
   url?: string | null;
   /**
-   * Local UI state — `"responded"` after the user submits via this
-   * card OR after the chat store auto-resolves it (the matching
-   * function call's `output_item.done` arrived while still pending,
-   * meaning Claude proceeded via the TUI prompt). The auto-resolve
-   * path sets `response.action` to `"auto_resolved"` so the card
-   * renders a neutral "Resolved elsewhere" pill rather than the
-   * Approved/Rejected pair that would imply a verdict the UI never
-   * actually received.
+   * A responded card has no active controls. Only an explicit action is a verdict.
    */
   status: "pending" | "responded";
   /**
-   * What the user submitted, or `null` while still pending.
+   * Pending Codex and Kiro cards can carry an in-flight submission.
+   * Show a verdict only after the card becomes responded.
    * ``content`` is the optional MCP ``ElicitResult.content`` —
    * populated for multi-choice elicitations (AskUserQuestion) so
    * the responded card can render "Selected: <label>" rather than
@@ -701,9 +707,9 @@ export interface ElicitationBlock {
     /**
      * Refines `auto_resolved`: `"unanswered"` means the server cleared
      * the prompt because the hook stopped waiting before anyone
-     * answered, so the card says the prompt expired and how to resume.
+     * answered. "unavailable" means only that the request is no longer pending.
      */
-    reason?: "unanswered";
+    reason?: "unanswered" | "unavailable";
     content?: Record<string, unknown>;
     _meta?: Record<string, unknown>;
   } | null;
