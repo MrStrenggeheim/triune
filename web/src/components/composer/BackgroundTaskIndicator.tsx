@@ -26,8 +26,8 @@ export function BackgroundTaskIndicator({ shelf = false }: { shelf?: boolean }) 
   const [open, setOpen] = useState(false);
   const visible = useConversationChatVisible();
   const triggerRef = useRef<HTMLButtonElement>(null);
-  // Escape returns to the trigger; session switches must never move focus.
-  const closeReasonRef = useRef<"session-change" | "escape" | null>(null);
+  // Escape returns to the trigger. Navigation leaves focus with the destination.
+  const closeReasonRef = useRef<"session-change" | "navigation" | "escape" | null>(null);
 
   // An explicit zero closes the popover; closing here (not only via the null
   // render below) keeps it from re-opening if the count later recovers, and
@@ -99,9 +99,10 @@ export function BackgroundTaskIndicator({ shelf = false }: { shelf?: boolean }) 
             if (closeReasonRef.current === "escape") closeReasonRef.current = null;
           }}
           onCloseAutoFocus={(event) => {
-            if (closeReasonRef.current === "session-change") {
-              // Closed by a conversation switch, not a user gesture: never
-              // move focus to the new session's trigger.
+            if (
+              closeReasonRef.current === "session-change" ||
+              closeReasonRef.current === "navigation"
+            ) {
               event.preventDefault();
             } else if (closeReasonRef.current === "escape") {
               // A rapid reopen can retain Radix's previous outside-click state.
@@ -117,6 +118,10 @@ export function BackgroundTaskIndicator({ shelf = false }: { shelf?: boolean }) 
             reported={bgTasks}
             count={bgCount}
             active={open && visible}
+            onShowInOrchestration={() => {
+              closeReasonRef.current = "navigation";
+              setOpen(false);
+            }}
           />
         </PopoverContent>
       </Popover>
@@ -129,11 +134,13 @@ function BackgroundTasksList({
   reported,
   count,
   active,
+  onShowInOrchestration,
 }: {
   conversationId: string | null;
   reported: BackgroundTaskInfo[];
   count: number;
   active: boolean;
+  onShowInOrchestration: () => void;
 }) {
   const resources = useSessionShellResources(conversationId, { enabled: active });
   const { error: resourceError, refetch: refetchResources } = resources;
@@ -166,6 +173,7 @@ function BackgroundTasksList({
               <ShellResourceRow
                 task={task}
                 conversationId={conversationId ?? ""}
+                onShowInOrchestration={onShowInOrchestration}
                 allowStop={active && !resources.error && resources.data !== undefined}
               />
             </li>

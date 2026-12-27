@@ -512,6 +512,60 @@ def _seed_agent_popup(journey: WorkspaceJourney, contract: BrowserContract) -> d
     return child
 
 
+def test_shelf_navigation_focuses_the_requested_resource(
+    page: Page,
+    workspace_journey: WorkspaceJourney,
+    browser_contract: BrowserContract,
+    appearance: tuple[str, str, str],
+    browser_errors: list[str],
+) -> None:
+    first = workspace_journey.chats[0]
+    child = _seed_agent_popup(workspace_journey, browser_contract)
+    shells = f"/v1/sessions/{first.session_id}/resources/shells"
+    shell = {
+        "id": "checks",
+        "source": "codex_native",
+        "resource_id": "checks",
+        "command": "pnpm test",
+        "status": "running",
+        "can_open": True,
+        "resource_url": f"{shells}/codex_native/checks",
+    }
+    first.update_session(background_task_count=1, background_tasks=[shell])
+    browser_contract.json(shells, list_payload([shell]))
+    page.goto(first.url)
+    first.wait_for_stream()
+    chat = _view(page, "Chat A")
+    editor = chat.get_by_label("Message the agent", exact=True)
+    draft = "Keep this draft through both shelf shortcuts"
+    editor.fill(draft)
+    for trigger, label, selector in (
+        ("subagent-task-pill", child["title"], f'[data-agent-id="{child["id"]}"]'),
+        ("background-task-pill", shell["command"], '[data-shell-id="codex_native:checks"]'),
+    ):
+        pill = chat.get_by_test_id(trigger)
+        touch = appearance[0] == "phone"
+        if touch:
+            pill.tap()
+        else:
+            pill.click()
+        popup = page.locator(".resource-popup[role=dialog]")
+        action = popup.get_by_role("button", name=f"Show {label} in Orchestration", exact=True)
+        if touch:
+            action.tap()
+        else:
+            action.press("Enter")
+        destination = _view(page, "Orchestration").locator(selector)
+        expect(popup).to_have_count(0)
+        expect(destination).to_be_in_viewport()
+        expect(destination).to_be_focused()
+        expect(destination).to_contain_text(label)
+        expect(page.get_by_role("tab", name="Orchestration", exact=True)).to_have_count(1)
+        page.get_by_role("tab", name="Chat A", exact=True).click()
+        expect(editor).to_have_value(draft)
+    assert browser_errors == []
+
+
 def _agent_popup_geometry(
     page: Page, journey: WorkspaceJourney, contract: BrowserContract, output_path: str
 ) -> dict:

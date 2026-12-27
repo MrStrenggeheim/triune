@@ -485,9 +485,18 @@ function ChatActivityContent({
         ? element.dataset.shellId === highlightedShell
         : element.dataset.agentId === highlightedAgent,
     );
-    row?.scrollIntoView?.({ block: "nearest" });
     if (row) {
       handledIntent.current = consumedIntent.current;
+      row.scrollIntoView?.({ block: "nearest" });
+      // A late inventory response must not take focus back from another control or pane.
+      const { activeElement, body } = row.ownerDocument;
+      if (
+        linkRequestId &&
+        !row.closest('[data-dock-view][data-focused="false"]') &&
+        (activeElement === body || activeElement?.closest('.resource-popup[data-state="closed"]'))
+      ) {
+        row.focus({ preventScroll: true });
+      }
       onConsumeLinkIntent?.();
     }
   }, [
@@ -587,7 +596,11 @@ function ChatActivityContent({
       !!highlightedShell &&
       (highlightedShell === focusId || commands?.some(({ id }) => id === highlightedShell));
     return (
-      <li key={focusId ?? task.id} data-shell-id={selected ? highlightedShell : focusId}>
+      <li
+        key={focusId ?? task.id}
+        data-shell-id={selected ? highlightedShell : focusId}
+        tabIndex={selected ? -1 : undefined}
+      >
         <ShellResourceRow
           task={task}
           conversationId={conversationId}
@@ -665,6 +678,7 @@ function ChatActivityContent({
                     <li
                       key={child.id}
                       data-agent-id={child.id}
+                      tabIndex={highlightedAgent === child.id ? -1 : undefined}
                       className="flex min-w-0 items-start gap-1"
                       style={{ paddingInlineStart: depth * 12 }}
                     >
@@ -804,6 +818,7 @@ export function shellFocusId(task: BackgroundTaskInfo): string | undefined {
 export function ShellResourceRow({
   task,
   conversationId,
+  onShowInOrchestration,
   selected = false,
   inOrchestration = false,
   allowStop = false,
@@ -813,6 +828,7 @@ export function ShellResourceRow({
   task: BackgroundTaskInfo;
   history?: RecordedCommand[];
   conversationId: string;
+  onShowInOrchestration?: () => void;
   selected?: boolean;
   inOrchestration?: boolean;
   allowStop?: boolean;
@@ -820,7 +836,7 @@ export function ShellResourceRow({
 }) {
   const queryClient = useQueryClient();
   const workbench = useWorkbenchActions();
-  const orchestration = useResourceOrchestration(conversationId);
+  const orchestration = useResourceOrchestration(conversationId, onShowInOrchestration);
   const name = task.command?.trim() || task.description?.trim() || "Background task";
   const focusId = shellFocusId(task);
   const outcome = shellState({ status: task.status, exitCode: task.exit_code });
@@ -912,7 +928,7 @@ export function ShellResourceRow({
   );
 }
 
-export function useResourceOrchestration(conversationId: string) {
+export function useResourceOrchestration(conversationId: string, onNavigate?: () => void) {
   const workbench = useWorkbenchActions();
   return workbench && conversationId
     ? (focus: { focusAgentId?: string; focusShellId?: string }) => {
@@ -924,6 +940,7 @@ export function useResourceOrchestration(conversationId: string) {
           linkRequestId: crypto.randomUUID(),
           title: "Orchestration",
         };
+        onNavigate?.();
         workbench.openView(request);
       }
     : undefined;
@@ -932,6 +949,7 @@ export function useResourceOrchestration(conversationId: string) {
 type AgentResourceRowProps = Pick<ChatActivityPanelProps, "canStopAgent" | "onStopAgent"> & {
   child: ChildSessionInfo;
   conversationId: string;
+  onShowInOrchestration?: () => void;
   inOrchestration?: boolean;
   active?: boolean;
   selected?: boolean;
@@ -960,6 +978,7 @@ function NativeAgentResourceRow(props: AgentResourceRowProps) {
 function AgentResourceContent({
   child,
   conversationId,
+  onShowInOrchestration,
   onOpen,
   active = true,
   selected,
@@ -968,7 +987,7 @@ function AgentResourceContent({
   inOrchestration,
   href,
 }: AgentResourceRowProps & { canStop: boolean }) {
-  const orchestration = useResourceOrchestration(conversationId);
+  const orchestration = useResourceOrchestration(conversationId, onShowInOrchestration);
   const display = useAgentPresentation(child.id, conversationId, { child });
   const name = display.name;
   const running = ["launching", "working", "awaiting"].includes(childStatus(child).activity);

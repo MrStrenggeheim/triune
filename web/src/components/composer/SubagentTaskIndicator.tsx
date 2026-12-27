@@ -92,6 +92,7 @@ function SubagentNavigationRow({
       <AgentResourceRow
         child={child}
         conversationId={conversationId}
+        onShowInOrchestration={onNavigate}
         href={`/c/${encodeURIComponent(child.id)}${search ? `?${search.replace(/^\?/, "")}` : ""}`}
         onOpen={() => {
           onNavigate();
@@ -125,11 +126,8 @@ export function SubagentTaskIndicator({
   const count = items.length;
 
   const [open, setOpen] = useState(false);
-  // Why the popover closed last; only a session switch suppresses Radix's
-  // close-autofocus, so ordinary Escape/outside closes keep restoring the
-  // trigger. Mirrors BackgroundTaskIndicator so the switch effect can stay
-  // free of an `open` dependency.
-  const closeReasonRef = useRef<"session-change" | null>(null);
+  // Navigation and session changes leave focus with the destination.
+  const closeReasonRef = useRef<"session-change" | "navigation" | null>(null);
   const openRef = useRef(false);
   useEffect(() => {
     openRef.current = open;
@@ -211,9 +209,7 @@ export function SubagentTaskIndicator({
           collisionPadding={8}
           aria-label={countLabel}
           onCloseAutoFocus={(event) => {
-            if (closeReasonRef.current === "session-change") {
-              // Closed by a conversation switch, not a user gesture: never
-              // move focus to the new session's trigger.
+            if (closeReasonRef.current) {
               event.preventDefault();
               closeReasonRef.current = null;
             }
@@ -226,7 +222,10 @@ export function SubagentTaskIndicator({
                 key={item.child.id}
                 item={item}
                 conversationId={conversationId!}
-                onNavigate={() => setOpen(false)}
+                onNavigate={() => {
+                  closeReasonRef.current = "navigation";
+                  setOpen(false);
+                }}
               />
             ))}
           </ul>
