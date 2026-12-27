@@ -53,7 +53,7 @@ import type { ReactNode } from "react";
 import { authenticatedFetch, getCurrentUserId, subscribeIdentity } from "@/lib/identity";
 import { preferredHarnessAccountKey } from "@/lib/harnessAccountBinding";
 import { sessionMetadataAuthority } from "@/lib/sessionsApi";
-import { readQueuedMessages } from "@/lib/queuedMessagePersistence";
+import { readQueuedMessages, writeQueuedMessages } from "@/lib/queuedMessagePersistence";
 import { authorizeRegistryService, registryRequest } from "@/lib/mcpRegistry";
 
 vi.mock("@/lib/mcpRegistry", () => ({
@@ -1151,6 +1151,133 @@ describe("NewChatLandingScreen create flow", () => {
       expect(
         JSON.parse(changed.get("metadata") as string).labels["omnigent.client_create_token"],
       ).not.toBe(metadata.labels["omnigent.client_create_token"]);
+    },
+  );
+
+  it.each([false, true])(
+    "never restores the old file after a replacement write fails (embedded=%s)",
+    async (pane) => {
+      vi.stubGlobal("indexedDB", new IDBFactory());
+      vi.mocked(getCurrentUserId).mockReturnValue("owner@example.test");
+      const embedded = pane
+        ? { draftId: "replace", active: true, isCurrent: () => true, onCreated: vi.fn() }
+        : undefined;
+      const mount = () => renderLanding([], {}, embedded);
+      const attach = (file: File) =>
+        fireEvent.change(screen.getByTestId("new-chat-landing-file-input"), {
+          target: { files: [file] },
+        });
+      mount();
+      await waitForWorkspaceSeed();
+      typeMessage("same text");
+      attach(new File(["A"], "A.txt", { type: "text/plain" }));
+      cleanup();
+      const scope = Object.keys(sessionStorage).find((key) => key.startsWith("initial-input:"))!;
+      await waitFor(async () =>
+        expect((await readQueuedMessages(scope))[0]?.files?.[0]?.name).toBe("A.txt"),
+      );
+      mount();
+      fireEvent.click(screen.getByLabelText("Remove A.txt"));
+      const bytes = vi.fn().mockRejectedValue(new Error("unreadable replacement"));
+      attach(
+        Object.assign(new File(["B"], "B.txt", { type: "text/plain" }), { arrayBuffer: bytes }),
+      );
+      cleanup();
+      await waitFor(() => expect(bytes).toHaveBeenCalled());
+      resetLandingDraft(true);
+      mount();
+      await waitForWorkspaceSeed();
+      await act(async () => {
+        await readQueuedMessages(scope);
+      });
+      expect(screen.getByTestId("new-chat-landing-input")).toHaveValue("same text");
+      expect(screen.queryByText("A.txt")).toBeNull();
+    },
+  );
+
+  it("changes the create token when identical file metadata hides different bytes", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    vi.mocked(getCurrentUserId).mockReturnValue("owner");
+    vi.mocked(authenticatedFetch).mockImplementation(
+      async () => new Response("offline", { status: 503 }),
+    );
+    renderLanding([], { durable_host_initial_input: true });
+    await waitForWorkspaceSeed();
+    typeMessage("same text");
+    const send = async (data: string) => {
+      const file = new File([data], "same.txt", { type: "text/plain", lastModified: 123 });
+      fireEvent.change(screen.getByTestId("new-chat-landing-file-input"), {
+        target: { files: [file] },
+      });
+      fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
+      await screen.findByTestId("new-chat-landing-error");
+      const form = vi.mocked(authenticatedFetch).mock.lastCall![1]!.body as FormData;
+      return JSON.parse(String(form.get("metadata"))).labels["omnigent.client_create_token"];
+    };
+    const original = await send("A");
+    fireEvent.click(screen.getByLabelText("Remove same.txt"));
+    expect(await send("B")).not.toBe(original);
+  });
+
+  it("keeps a pending file save and its cleanup with the original viewer", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    vi.mocked(getCurrentUserId).mockReturnValue("alice");
+    const listeners = new Set<() => void>();
+    vi.mocked(subscribeIdentity).mockImplementation((listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    });
+    renderLanding();
+    await waitForWorkspaceSeed();
+    typeMessage("private text");
+    let release!: (value: ArrayBuffer) => void;
+    const pending = new Promise<ArrayBuffer>((resolve) => {
+      release = resolve;
+    });
+    const file = Object.assign(new File(["A"], "private.txt", { type: "text/plain" }), {
+      arrayBuffer: () => pending,
+    });
+    fireEvent.change(screen.getByTestId("new-chat-landing-file-input"), {
+      target: { files: [file] },
+    });
+    vi.mocked(getCurrentUserId).mockReturnValue("bob");
+    act(() => listeners.forEach((notify) => notify()));
+    expect(screen.getByTestId("new-chat-landing-input")).toHaveValue("");
+    expect(screen.queryByText("private.txt")).toBeNull();
+    typeMessage("bob text");
+    cleanup();
+    release(new ArrayBuffer(1));
+    const scopes = Object.keys(sessionStorage).filter((key) => key.startsWith("initial-input:"));
+    const alice = scopes.find((key) => key.includes("alice"))!;
+    const bob = scopes.find((key) => key.includes("bob"))!;
+    await waitFor(async () =>
+      expect((await readQueuedMessages(alice))[0]?.files?.[0]?.name).toBe("private.txt"),
+    );
+    expect(JSON.parse(sessionStorage.getItem(bob)!).message).toBe("bob text");
+    expect(await readQueuedMessages(bob)).toEqual([]);
+  });
+
+  it.each([true, false])(
+    "restores legacy bytes only with matching tab metadata (present=%s)",
+    async (present) => {
+      vi.stubGlobal("indexedDB", new IDBFactory());
+      vi.mocked(getCurrentUserId).mockReturnValue("owner");
+      sessionStorage.setItem("omnigent.landingDraftTab", "legacy");
+      const scope = "initial-input:" + location.origin + ":owner:legacy";
+      if (present)
+        sessionStorage.setItem(scope, JSON.stringify({ message: "", files: [], project: "" }));
+      await writeQueuedMessages(scope, [
+        {
+          queueId: "initial-input",
+          conversationId: "landing",
+          text: "",
+          files: [new File(["A"], "legacy.txt")],
+        },
+      ]);
+      renderLanding();
+      await waitForWorkspaceSeed();
+      if (present) await screen.findByText("legacy.txt");
+      else expect(screen.queryByText("legacy.txt")).toBeNull();
     },
   );
 

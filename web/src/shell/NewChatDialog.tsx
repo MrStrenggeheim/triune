@@ -25,6 +25,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { useLocation, useNavigate, useSearchParams } from "@/lib/routing";
 import { MAIN_CANVAS_ID } from "@/canvas/canvasLayout";
@@ -335,9 +336,19 @@ import {
 import { CreateAgentDialog } from "./CreateAgentDialog";
 import { buildAgentBundle, type AgentBundleInput } from "@/lib/agentBundle";
 import { installAgentBundle } from "@/lib/agentsApi";
-import { createBundledSession, launchRunner } from "@/lib/sessionsApi";
+import { createBundledSession, launchRunner, sessionMetadataAuthority } from "@/lib/sessionsApi";
 import { promoteSessionDraft, recoverFailedSessionDraft } from "@/lib/sessionDrafts";
-import { readQueuedMessages, writeQueuedMessages } from "@/lib/queuedMessagePersistence";
+import {
+  getLandingDraftStore,
+  landingDraftKey,
+  readLandingFiles,
+  writeLandingDraft,
+  type LaunchHarnessAccount,
+  type LandingDraft,
+  type LandingDraftStore,
+} from "./landingDrafts";
+
+export { resetLandingDraft } from "./landingDrafts";
 
 // Agents whose bundled skills render as always-visible pills under the
 // landing composer. Deliberately an allowlist while the pattern proves
@@ -1478,172 +1489,6 @@ export function AgentHarnessPicker({
   );
 }
 
-// Keep startup recovery until acceptance, including attachment bytes on reload.
-interface LaunchHarnessAccount {
-  viewerId: string;
-  hostId: string;
-  harness: string;
-  id: string | null;
-}
-
-interface LandingDraft {
-  createToken?: string;
-  startupError?: string;
-  // `?project=` context the draft was composed under ("" = plain visit).
-  // A draft restored under a DIFFERENT project only brings back its text and
-  // attachments — the agent/host/workspace slots are discarded so the new
-  // project's stored defaults win (the prefill writes are fill-empty-only).
-  project: string;
-  message: string;
-  files: File[];
-  pickedAgentId: string | null;
-  agentExplicitlySelected: boolean;
-  selectedHostId: string | null;
-  harnessAccount?: LaunchHarnessAccount;
-  sandboxSelected: boolean;
-  sandboxProvider: string | null;
-  sandboxRepoSelections: LastSandboxRepo[];
-  workspace: string;
-  branchName: string;
-  autoSeededBranch: string;
-  permissionMode: string | null;
-  approvalMode: string;
-  bypassSandbox: boolean;
-  cursorExecMode: string;
-  agySkipMode: string;
-  devinPermissionMode: string;
-  pickedHarness: string | null;
-  pickedModel: string;
-  pickedEffort: string;
-  costControlMode: CostControlMode;
-  /** Agent whose permissions the user picked. A saved default must not replace that pick. */
-  modePickedFor?: string | null;
-  // Whether the agent / workspace slots still hold an untouched project-config
-  // seed (drives the create's field omission). Parked so a same-project detour
-  // neither turns an untouched seed into an "explicit" value nor the reverse.
-  agentFromConfig: boolean;
-  workspaceFromConfig: boolean;
-}
-
-interface LandingDraftStore {
-  pendingToken?: string;
-  id?: string;
-  draft: LandingDraft | null;
-  owner: string | null;
-  revision: number;
-  writes: Promise<void>;
-}
-
-function createLandingDraftStore(id?: string): LandingDraftStore {
-  return { id, draft: null, owner: null, revision: 0, writes: Promise.resolve() };
-}
-
-const globalLandingDraft = createLandingDraftStore();
-const embeddedLandingDrafts = new Map<string, LandingDraftStore>();
-
-function getLandingDraftStore(id?: string): LandingDraftStore {
-  if (!id) return globalLandingDraft;
-  const key = JSON.stringify([location.origin, getCurrentUserId(), id]);
-  let store = embeddedLandingDrafts.get(key);
-  if (!store) {
-    store = createLandingDraftStore(id);
-    embeddedLandingDrafts.set(key, store);
-  }
-  return store;
-}
-
-function landingDraftKey(draft: LandingDraft): string {
-  return JSON.stringify({
-    ...draft,
-    createToken: undefined,
-    startupError: undefined,
-    files: draft.files.map((file) => [file.name, file.size, file.type, file.lastModified]),
-  });
-}
-
-function landingDraftScope(store = globalLandingDraft): string | null {
-  const userId = getCurrentUserId();
-  if (!userId) return null;
-  let tabId = sessionStorage.getItem("omnigent.landingDraftTab");
-  if (!tabId) {
-    tabId = newTempConversation().token;
-    sessionStorage.setItem("omnigent.landingDraftTab", tabId);
-  }
-  return `initial-input:${location.origin}:${userId}:${tabId}${store.id ? `:draft:${store.id}` : ""}`;
-}
-
-function writeLandingDraft(draft: LandingDraft | null, store = globalLandingDraft): Promise<void> {
-  store.draft = draft;
-  store.owner = getCurrentUserId();
-  store.revision += 1;
-  try {
-    const scope = landingDraftScope(store);
-    if (scope === null) return Promise.resolve();
-    if (draft) sessionStorage.setItem(scope, JSON.stringify({ ...draft, files: [] }));
-    else sessionStorage.removeItem(scope);
-    if (typeof indexedDB === "undefined") return Promise.resolve();
-    store.writes = store.writes
-      .then(() =>
-        writeQueuedMessages(
-          scope,
-          draft
-            ? [
-                {
-                  queueId: "initial-input",
-                  conversationId: "landing",
-                  text: draft.message,
-                  files: draft.files,
-                },
-              ]
-            : [],
-        ),
-      )
-      .catch(() => {
-        showToast(
-          "Couldn't save the startup draft for reload. Keep this tab open until it is accepted.",
-        );
-      });
-    return store.writes;
-  } catch {
-    showToast(
-      "Couldn't save the startup draft for reload. Keep this tab open until it is accepted.",
-    );
-    return Promise.resolve();
-  }
-}
-
-function restoreLandingDraft(store = globalLandingDraft): void {
-  if (store.owner !== getCurrentUserId()) {
-    store.draft = null;
-    store.owner = getCurrentUserId();
-  }
-  if (store.draft) return;
-  try {
-    const scope = landingDraftScope(store);
-    const saved = scope && sessionStorage.getItem(scope);
-    if (!saved) return;
-    const draft = JSON.parse(saved) as LandingDraft;
-    if (typeof draft.message === "string" && Array.isArray(draft.files)) store.draft = draft;
-  } catch {
-    showToast("Couldn't restore the saved startup draft.");
-  }
-}
-
-// Test-only: clears the preserved landing draft so each case starts from a
-// clean module state (the draft is module-scoped and survives unmount by
-// design, which would otherwise leak between tests).
-export function resetLandingDraft(preserveStorage = false): void {
-  if (preserveStorage) {
-    globalLandingDraft.draft = null;
-    globalLandingDraft.revision += 1;
-    embeddedLandingDrafts.clear();
-  } else {
-    void writeLandingDraft(null);
-    for (const store of embeddedLandingDrafts.values()) void writeLandingDraft(null, store);
-    embeddedLandingDrafts.clear();
-  }
-}
-
 export interface EmbeddedNewChat {
   draftId: string;
   projectName?: string;
@@ -1669,10 +1514,36 @@ function initialAgentHarness(agentId: string | null, fixed: boolean) {
 }
 
 export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat } = {}) {
-  const [draftStore] = useState(() => getLandingDraftStore(embedded?.draftId));
+  const viewer = useSyncExternalStore(subscribeIdentity, getCurrentUserId, () => null);
+  const draftStore = getLandingDraftStore(embedded?.draftId);
+  const [mounted, setMounted] = useState({ viewer, draftStore, id: embedded?.draftId, key: 0 });
+  if (mounted.draftStore !== draftStore) {
+    // Keep edits made during the initial identity probe when the viewer has no saved draft.
+    const continuing =
+      !mounted.viewer &&
+      viewer &&
+      mounted.id === embedded?.draftId &&
+      !draftStore.draft &&
+      mounted.draftStore.draft;
+    setMounted({
+      viewer,
+      draftStore,
+      id: embedded?.draftId,
+      key: continuing ? mounted.key : mounted.key + 1,
+    });
+  }
+  return <LandingComposer key={mounted.key} embedded={embedded} draftStore={draftStore} />;
+}
+
+function LandingComposer({
+  embedded,
+  draftStore,
+}: {
+  embedded?: EmbeddedNewChat;
+  draftStore: LandingDraftStore;
+}) {
   const landingDock = useContext(LandingDockContext);
   const dock = embedded ?? landingDock?.pane;
-  restoreLandingDraft(draftStore);
   const landingDraft =
     landingDock &&
     draftStore.pendingToken &&
@@ -2294,70 +2165,82 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     draftRef.current.createToken = submittedDraftRef.current.createToken;
   }
   const draftIdentity = landingDraftKey(draftRef.current);
+  const [restoringFiles, setRestoringFiles] = useState(draftStore.restoring);
   useEffect(() => {
-    if (!isEmbedded) return;
-    const save = () => {
-      if (!submittedRef.current && createAttemptRef.current === null)
-        void saveDraft(draftRef.current);
-    };
-    const timer = setTimeout(save, 200);
-    window.addEventListener("pagehide", save);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener("pagehide", save);
-    };
-  }, [isEmbedded, draftIdentity, saveDraft]);
-  useEffect(() => {
-    const restore = draftRef.current;
+    if (!draftStore.restoring) return;
+    const restore = draftStore.draft;
+    const revision = draftStore.revision;
     let cancelled = false;
-    let scope: string | null = null;
-    try {
-      scope = landingDraftScope(draftStore);
-    } catch {
-      showToast("Couldn't restore the saved startup draft.");
-    }
-    if (scope && restore.files.length === 0 && typeof indexedDB !== "undefined") {
-      void draftStore.writes
-        .then(() => readQueuedMessages(scope))
-        .then((saved) => {
-          if (
-            cancelled ||
-            draftRef.current.message !== restore.message ||
-            draftRef.current.files.length > 0
-          )
-            return;
-          const draft = saved[0];
-          if (draft?.text === restore.message && draft.files?.length) {
-            const submitted = submittedDraftRef.current;
-            if (
-              submitted?.createToken &&
-              submitted.message === draft.text &&
-              !submitted.files.length
-            )
-              submittedDraftRef.current = { ...submitted, files: draft.files };
-            restoreFiles(draft.files);
-          }
-        })
-        .catch(() => showToast("Couldn't restore the startup attachments."));
-    }
+    const current = () =>
+      !cancelled &&
+      draftStore.owner === sessionMetadataAuthority() &&
+      draftStore.revision === revision &&
+      draftRef.current.files.length === 0;
+    void readLandingFiles(draftStore)
+      .then((saved) => {
+        if (!current()) return;
+        if (saved.length && restore && restore.message === draftRef.current.message) {
+          draftStore.draft = { ...restore, files: saved };
+          const submitted = submittedDraftRef.current;
+          if (submitted?.createToken) submittedDraftRef.current = { ...submitted, files: saved };
+          restoreFiles(saved);
+        } else if (saved.length) {
+          submittedDraftRef.current = null;
+        }
+        draftStore.restoring = false;
+        draftStore.failed = false;
+        setRestoringFiles(false);
+      })
+      .catch(() => {
+        if (!current()) return;
+        submittedDraftRef.current = null;
+        draftStore.failed = true;
+        setRestoringFiles(false);
+        showToast("Couldn't restore the startup attachments. Check the files before sending.");
+      });
     return () => {
       cancelled = true;
     };
   }, [draftStore, restoreFiles]);
-  useEffect(() => {
-    // Re-set on setup so StrictMode's setup→cleanup→setup double-invoke
-    // doesn't leave the screen marked gone.
+
+  // Checkpoint both landing surfaces before a navigation or chunk failure can unmount them.
+  useLayoutEffect(() => {
+    const draft = draftRef.current;
+    if (submittedRef.current || createAttemptRef.current !== null) return;
+    if (
+      draftStore.restoring &&
+      !draft.files.length &&
+      (restoringFiles || draftStore.draft?.message === draft.message)
+    )
+      return;
+    if (!draft.message && !draft.files.length && (!draftStore.draft || draftStore.pendingToken))
+      return;
+    if (draftStore.restoring) {
+      submittedDraftRef.current = null;
+      setRestoringFiles(false);
+    }
+    void saveDraft(draft);
+  }, [draftStore, draftIdentity, restoringFiles, saveDraft]);
+  useLayoutEffect(() => {
     onScreenRef.current = true;
     return () => {
       onScreenRef.current = false;
-      if (!submittedRef.current) {
-        saveDraft({
+      if (
+        !draftStore.scope &&
+        draftStore.owner !== sessionMetadataAuthority() &&
+        getCurrentUserId()
+      ) {
+        void saveDraft(null);
+        return;
+      }
+      if (!submittedRef.current && !draftStore.restoring && !draftStore.pendingToken) {
+        void saveDraft({
           ...draftRef.current,
           agentExplicitlySelected: agentExplicitlySelectedRef.current,
         });
       }
     };
-  }, [saveDraft]);
+  }, [draftStore, saveDraft]);
 
   const { recent, addRecent } = useRecentWorkspaces(selectedHostId);
   const { addRecentHarness } = useRecentHarnesses();
@@ -4989,6 +4872,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   }, [pickerLoading, pickerSelectionError, pickerEdits]);
 
   const canSubmit =
+    !restoringFiles &&
     (message.trim().length > 0 || files.length > 0) &&
     !pickerLoading &&
     !workspaceStartLoading &&
@@ -5005,7 +4889,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     ? null
     : pendingSkillCompletion
       ? "Loading skills…"
-      : pickerLoading || workspaceStartLoading || worktreeRequestPending
+      : restoringFiles || pickerLoading || workspaceStartLoading || worktreeRequestPending
         ? "Loading session configuration…"
         : pickerSelectionError || sandboxCatalogError
           ? (pickerSelectionError ?? sandboxCatalogError)
@@ -5269,6 +5153,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     // and form-submit paths that call this directly can't create a session with
     // a blank message, host, agent, or workspace.
     const submittedPane = embeddedRef.current;
+    if (draftStore.owner !== sessionMetadataAuthority()) return;
     if (submittedPane && !submittedPane.isCurrent()) return;
     if (!canSubmit) {
       if (submitDisabledReason !== null) setSubmitTooltipState("pinned");
@@ -5341,6 +5226,10 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       submittedDraftRevisionRef.current = draftStore.revision;
       submittedRef.current = true;
       await saved;
+      if (draftStore.owner !== sessionMetadataAuthority()) {
+        returnDraftToUser();
+        return;
+      }
       trackClick("new_chat.start_session", "button");
       if (sandboxRepoSelections.length > 0) {
         writeLastSandboxRepos(sandboxRepoSelections);
@@ -5537,6 +5426,10 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       if (effectiveAgentId === PENDING_AGENT_ID && pendingAgent) {
         // Custom agents upload their bundle with the session, then launch on the host below.
         const bundle = await buildAgentBundle(pendingAgent);
+        if (draftStore.owner !== sessionMetadataAuthority()) {
+          returnDraftToUser();
+          return;
+        }
         const metadata: Record<string, unknown> = { labels: createLabels };
         if (launchAccountId !== undefined) metadata.harness_account_id = launchAccountId;
         if (launchSpeed !== undefined) metadata.codex_service_tier = launchSpeed;
