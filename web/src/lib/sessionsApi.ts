@@ -33,6 +33,7 @@ import {
 import { backgroundSessionTitlesRequestHeaders } from "./backgroundSessionTitlesPreferences";
 import { parseBackgroundTasks } from "./sse";
 import { readMessageCommunication } from "./messageCommunication";
+import { nextWorkspaceOrder, workspaceReads } from "./workspaceTransition";
 import type {
   BackgroundTaskInfo,
   CodexServiceTier,
@@ -1380,6 +1381,7 @@ export async function getSessionSlim(
   const authority = sessionMetadataAuthority();
   const fetcher = getOmnigentHostConfig().fetcher;
   const before = sessionRoutingSnapshot(sessionId);
+  const workspaceOrder = nextWorkspaceOrder();
   const params = new URLSearchParams({
     include_items: "false",
     include_liveness: "false",
@@ -1399,6 +1401,7 @@ export async function getSessionSlim(
     !options.signal?.aborted &&
     (!options.routingGuard || options.routingGuard.isCurrent());
   const session = sessionFromWire(wire, recordRouting);
+  if (typeof wire.workspace_switching === "boolean") workspaceReads.set(session, workspaceOrder);
   const receipt = {
     authority,
     before,

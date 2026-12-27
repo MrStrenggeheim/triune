@@ -541,6 +541,7 @@ export interface SessionWorkspaceEvent {
   type: "session_workspace";
   conversationId: string;
   switching: boolean;
+  operationId?: string;
 }
 
 export interface SessionTurnRetryEvent {

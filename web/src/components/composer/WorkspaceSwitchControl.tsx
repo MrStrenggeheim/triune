@@ -13,6 +13,7 @@ import { FileViewerContext } from "@/shell/FileViewerContext";
 import { useRecentWorkspaces } from "@/hooks/useRecentWorkspaces";
 import { authenticatedFetch } from "@/lib/identity";
 import { apiErrorFromResponse } from "@/lib/sessionsApi";
+import { nextWorkspaceOrder } from "@/lib/workspaceTransition";
 import { notify, toast, updateNotification } from "@/lib/notifications";
 import { useChatStore } from "@/store/chatStore";
 
@@ -27,6 +28,7 @@ interface Operation {
   recovery_error?: string | null;
 }
 interface Snapshot {
+  readOrder: number;
   host_id: string;
   workspace: string;
   runner_id: string | null;
@@ -42,11 +44,12 @@ const PHASES: Record<string, string> = {
 };
 
 async function readWorkspace(sessionId: string): Promise<Snapshot> {
+  const readOrder = nextWorkspaceOrder();
   const response = await authenticatedFetch(
     `/v1/sessions/${encodeURIComponent(sessionId)}/workspace`,
   );
   if (!response.ok) throw await apiErrorFromResponse(response);
-  return response.json();
+  return { ...(await response.json()), readOrder };
 }
 
 interface WorkspaceSwitchProps {
@@ -101,16 +104,19 @@ function WorkspaceSwitchState({
   const operation = query.data?.operation;
   const busy = !!operation?.blocked && !query.data?.can_recover;
 
-  const reflect = (snapshot: Snapshot, reveal = false) => {
+  const reflect = (snapshot: Snapshot, reveal = false, settles?: string) => {
     const op = snapshot.operation;
+    const observation = { order: snapshot.readOrder, operationId: op?.id, settles };
     if (!op) {
-      if (!mutation.isPending) useChatStore.getState().setWorkspaceSwitching(sessionId, false);
+      if (settles || !mutation.isPending)
+        useChatStore.getState().setWorkspaceSwitching(sessionId, false, observation);
       return;
     }
     const id = `workspace-switch:${sessionId}:${op.id}`;
-    if (mutation.isPending && activeNotice.current && activeNotice.current !== id) return;
+    if (!settles && mutation.isPending && activeNotice.current && activeNotice.current !== id)
+      return;
     const switching = op.blocked;
-    useChatStore.getState().setWorkspaceSwitching(sessionId, switching);
+    useChatStore.getState().setWorkspaceSwitching(sessionId, switching, observation);
     if (!switching && activeNotice.current === id && settledNotice.current !== id) {
       settledNotice.current = id;
       void queryClient.invalidateQueries({ queryKey: ["session", sessionId] });
@@ -147,7 +153,15 @@ function WorkspaceSwitchState({
   }, [query.data, query.dataUpdatedAt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const mutation = useMutation({
-    mutationFn: async ({ target, recover }: { target: string; recover?: string }) => {
+    mutationFn: async ({
+      target,
+      recover,
+      requestId,
+    }: {
+      target: string;
+      recover?: string;
+      requestId: string;
+    }) => {
       const before = await readWorkspace(sessionId);
       if ((before.workspace !== workspace || before.host_id !== hostId) && !recover) {
         queryClient.setQueryData(["session-workspace", sessionId], before);
@@ -156,10 +170,14 @@ function WorkspaceSwitchState({
           "Workspace changed elsewhere. Reopen the switcher and review the current folder.",
         );
       }
-      const requestId = crypto.randomUUID();
       activeNotice.current = `workspace-switch:${sessionId}:${requestId}`;
       toast.loading("Changing workspace", { id: activeNotice.current, description: target });
-      useChatStore.getState().setWorkspaceSwitching(sessionId, true);
+      const readOrder = nextWorkspaceOrder();
+      useChatStore.getState().setWorkspaceSwitching(sessionId, true, {
+        order: readOrder,
+        operationId: requestId,
+        local: true,
+      });
       const response = await authenticatedFetch(
         `/v1/sessions/${encodeURIComponent(sessionId)}/workspace`,
         {
@@ -176,12 +194,15 @@ function WorkspaceSwitchState({
         },
       );
       if (!response.ok) throw await apiErrorFromResponse(response);
-      return (await response.json()) as Snapshot;
+      return { ...(await response.json()), readOrder } as Snapshot;
     },
-    onSuccess: async (snapshot) => {
+    onSuccess: async (snapshot, { requestId }) => {
       queryClient.setQueryData(["session-workspace", sessionId], snapshot);
       if (snapshot.unchanged) {
-        useChatStore.getState().setWorkspaceSwitching(sessionId, false);
+        useChatStore.getState().setWorkspaceSwitching(sessionId, false, {
+          order: snapshot.readOrder,
+          settles: requestId,
+        });
         if (activeNotice.current)
           updateNotification(
             activeNotice.current,
@@ -195,7 +216,7 @@ function WorkspaceSwitchState({
           );
         setWorkspaceTrigger(null);
         return;
-      } else reflect(snapshot, true);
+      } else reflect(snapshot, true, requestId);
       if (snapshot.operation?.blocked && snapshot.operation.phase !== "failed") return;
       if (snapshot.operation?.phase === "failed") {
         setError(snapshot.operation.error);
@@ -220,19 +241,19 @@ function WorkspaceSwitchState({
           { replace: true },
         );
     },
-    onError: async (failure) => {
+    onError: async (failure, { requestId }) => {
       const message = failure instanceof Error ? failure.message : String(failure);
       setError(message);
-      let blocked: boolean;
+      const order = nextWorkspaceOrder();
       try {
         const snapshot = await readWorkspace(sessionId);
-        blocked = !!snapshot.operation?.blocked;
         queryClient.setQueryData(["session-workspace", sessionId], snapshot);
-        reflect(snapshot, true);
+        reflect(snapshot, true, requestId);
       } catch {
-        blocked = true;
+        useChatStore
+          .getState()
+          .setWorkspaceSwitching(sessionId, true, { order, settles: requestId });
       }
-      useChatStore.getState().setWorkspaceSwitching(sessionId, blocked);
       if (activeNotice.current)
         updateNotification(
           activeNotice.current,
@@ -300,7 +321,11 @@ function WorkspaceSwitchState({
         if (!approved) return false;
       }
       if (sequence !== prepareSequence.current) return false;
-      await mutation.mutateAsync({ target: prepared.validated_workspace ?? target, recover });
+      await mutation.mutateAsync({
+        target: prepared.validated_workspace ?? target,
+        recover,
+        requestId: crypto.randomUUID(),
+      });
       return false;
     } catch (failure) {
       if (sequence !== prepareSequence.current) return false;

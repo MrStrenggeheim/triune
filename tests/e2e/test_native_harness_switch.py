@@ -5,6 +5,8 @@ import json
 import os
 import shutil
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
@@ -12,7 +14,7 @@ import httpx
 import pytest
 
 from dev.repro_env.runtime import write_model_config
-from tests._helpers.host import isolated_host
+from tests._helpers.host import Host, isolated_host
 from tests._helpers.live_server import isolated_local_server
 from tests._helpers.session import send_user_text
 from tests.e2e.conftest import configure_mock_llm, get_mock_requests, set_fallback_mock_llm
@@ -29,32 +31,52 @@ main()
 """
 
 
-@pytest.mark.posix_only
-@pytest.mark.timeout(300)
-def test_idle_native_switch_replays_intervening_turns(
-    tmp_path: Path, isolated_mock_llm_server_url: str
-) -> None:
+@contextmanager
+def native_switch_stack(
+    tmp_path: Path, mock: str, *, web_dist: Path | None = None, extra_args: tuple[str, ...] = ()
+) -> Iterator[tuple[httpx.Client, Host, Path]]:
+    """Give native API and browser tests the same isolated host and provider setup."""
     for binary in ("claude", "codex", "tmux"):
         if shutil.which(binary) is None:
             pytest.skip(f"Requires {binary}")
-    mock = isolated_mock_llm_server_url
     root = tmp_path / "config"
     write_model_config(root, mock, "claude-sonnet-4-20250514", "gpt-5.4-mini")
     config = json.loads((root / "config.yaml").read_text())
-    base = {key: os.environ[key] for key in ("PATH", "LANG", "LC_ALL") if key in os.environ}
+    base = {
+        key: os.environ[key]
+        for key in (
+            "PATH",
+            "LANG",
+            "LC_ALL",
+            "OMNIGENT_HARNESS_TMP_PARENT",
+            "PYTHONDONTWRITEBYTECODE",
+        )
+        if key in os.environ
+    }
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     env = {
         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
         "OMNIGENT_SKIP_ONBOARD": "1",
         "OMNIGENT_NO_UPDATE_CHECK": "1",
-        "OMNIGENT_SKIP_WEB_UI": "true",
         "TERM": "xterm-256color",
     }
     set_fallback_mock_llm(mock, key="_policy_llm_", text='{"action":"allow","reason":""}')
     set_fallback_mock_llm(mock, key="default", text="Acknowledged.")
     with (
-        isolated_local_server(tmp_path / "server", base_env=base, env=env) as url,
+        isolated_local_server(
+            tmp_path / "server",
+            base_env=base,
+            env={
+                **env,
+                **(
+                    {"OMNIGENT_WEB_UI_DIST": str(web_dist)}
+                    if web_dist
+                    else {"OMNIGENT_SKIP_WEB_UI": "true"}
+                ),
+            },
+            extra_args=extra_args,
+        ) as url,
         isolated_host(
             tmp_path / "host",
             url,
@@ -71,6 +93,16 @@ def test_idle_native_switch_replays_intervening_turns(
         ) as client,
     ):
         host.wait_online(client)
+        yield client, host, workspace
+
+
+@pytest.mark.posix_only
+@pytest.mark.timeout(300)
+def test_idle_native_switch_replays_intervening_turns(
+    tmp_path: Path, isolated_mock_llm_server_url: str
+) -> None:
+    mock = isolated_mock_llm_server_url
+    with native_switch_stack(tmp_path, mock) as (client, host, workspace):
         codex = _codex_native_agent_id(client)
         claude = _claude_native_agent_id(client)
         created = client.post(

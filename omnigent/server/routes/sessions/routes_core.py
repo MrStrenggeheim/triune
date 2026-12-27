@@ -5575,6 +5575,7 @@ def register_core_routes(
         )
         from omnigent.server.native_switch import (
             publish_switch_change,
+            publish_switch_settled,
             recover_native_switch,
             stop_switch_runner,
         )
@@ -5843,11 +5844,13 @@ def register_core_routes(
                         "The switch failed and this chat is paused. It resumes on its original "
                         "harness when the machine reconnects, or retry the switch.",
                     ) from exc
+                publish_switch_settled(session_id, operation_id, restored=True)
                 if isinstance(failure, (httpx.HTTPError, ConnectionError)):
                     raise HTTPException(503, "The new harness did not start.") from failure
                 raise
             finally:
                 publish_switch_change(session_id)
+            publish_switch_settled(session_id, operation_id, restored=False)
             return {
                 "status": "ready",
                 "session_id": session_id,

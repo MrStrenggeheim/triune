@@ -775,6 +775,7 @@ function parseEventPayload(rawType: string, data: Record<string, unknown>): Stre
       type: "session_workspace",
       conversationId: data.conversation_id,
       switching: data.switching,
+      operationId: typeof data.operation_id === "string" ? data.operation_id : undefined,
     };
   }
   if (eventType === "session.turn_retry") {

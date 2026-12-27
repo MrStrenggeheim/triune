@@ -756,7 +756,12 @@ it.skip("parses workspace transition admission events without interpreting them 
       switching: true,
       operation_id: "switch",
     }),
-  ).toEqual({ type: "session_workspace", conversationId: "chat", switching: true });
+  ).toEqual({
+    type: "session_workspace",
+    conversationId: "chat",
+    switching: true,
+    operationId: "switch",
+  });
 });
 
 it("retains saved preview identity and phase for only the second of two same-turn previews", () => {

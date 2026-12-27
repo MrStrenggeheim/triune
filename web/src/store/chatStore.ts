@@ -1,6 +1,12 @@
 // Modified for Triune.
 import { startupInputReceiptKey } from "@/lib/startupInputReceipts";
 import { runtimeNoticesChanged } from "@/lib/runtimeNoticeEvents";
+import {
+  nextWorkspaceOrder,
+  sessionWorkspacePatch,
+  workspacePatch,
+  type WorkspaceObservation,
+} from "@/lib/workspaceTransition";
 import { invalidateLiveWorkspaceComparisons } from "@/lib/workspaceFileEvents";
 import {
   recordTranscriptLoadedRange,
@@ -828,6 +834,7 @@ export interface ConversationState {
   sessionStatus: SessionStatus;
   turnRetry: { responseId: string; reason: NonNullable<Session["turnRetry"]> | null } | null;
   workspaceSwitching: boolean;
+  workspaceObservation: WorkspaceObservation | null;
   backgroundTaskCount: number;
   /**
    * Per-shell detail behind `backgroundTaskCount`, kept in lockstep with it,
@@ -1298,7 +1305,11 @@ export interface AppChatState {
 
 /** Actions exposed on the root store. */
 export interface ChatActions {
-  setWorkspaceSwitching: (sessionId: string, switching: boolean) => void;
+  setWorkspaceSwitching: (
+    sessionId: string,
+    switching: boolean,
+    observation?: WorkspaceObservation,
+  ) => void;
   send: (text: string, agentId: string, files?: File[], opts?: SendOptions) => Promise<void>;
   clearSideChatToOpen: () => void;
   /** Open a generic side chat as a rail tab under `parentId`, seeding its
@@ -2781,6 +2792,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
   sessionStatus: "idle",
   turnRetry: null,
   workspaceSwitching: false,
+  workspaceObservation: null,
   backgroundTaskCount: 0,
   backgroundTasks: [],
   blockedOn: null,
@@ -3561,8 +3573,8 @@ const createChatState = (get: () => ChatState): ChatState => ({
       };
     });
   },
-  setWorkspaceSwitching: (sessionId, switching) => {
-    setterFor(sessionId)({ workspaceSwitching: switching });
+  setWorkspaceSwitching: (sessionId, switching, observation = { order: nextWorkspaceOrder() }) => {
+    setterFor(sessionId)((state) => workspacePatch(state, switching, observation));
   },
   send: async (text, agentId, files, opts) => {
     if (!agentId) {
@@ -6294,6 +6306,8 @@ function sessionBindingPatch(
     | "llmModel"
     | "sessionModelOverride"
     | "sandboxActionDismissed"
+    | "workspaceSwitching"
+    | "workspaceObservation"
   >,
   launchBeforeFetch: ConversationState["mcpStartupLaunch"] | undefined,
 ): Pick<
@@ -6326,6 +6340,7 @@ function sessionBindingPatch(
 > {
   const retainModelSeed = state.sessionModelSeeded && session.llmModel == null;
   return {
+    ...sessionWorkspacePatch(state, session),
     isNativeTerminalSession: isNativeTerminalSessionFn(session),
     // Native wrapper whose model lives in the vendor TUI (no Omnigent picker):
     // qwen/goose/cursor/pi/opencode. nativeModelFamilyForSession is non-null
@@ -6382,6 +6397,8 @@ function sessionBindingPatch(
  */
 async function refreshSessionBinding(id: string): Promise<void> {
   if (queryClient === null) return;
+  const entry = conversationRegistry.peek(id);
+  const authority = sessionMetadataAuthority();
   const launchBeforeFetch = mcpStartupBeforeSnapshot(id, setterForState(id));
   let session: Session;
   try {
@@ -6394,6 +6411,8 @@ async function refreshSessionBinding(id: string): Promise<void> {
   } catch {
     return;
   }
+  if (!entry || entry.disposed || session.id !== id || sessionMetadataAuthority() !== authority)
+    return;
   void queryClient?.invalidateQueries({ queryKey: ["skills", id] });
   // Apply to the conversation this refresh was for, not whichever is on screen:
   // an agent switch in a backgrounded conversation must still re-derive its
@@ -6956,7 +6975,6 @@ async function bindStream(
         historyGeneration: state.historyGeneration + 1,
         // The voided page's stale early-return skips its own flag clear.
         loadingMoreHistory: false,
-        workspaceSwitching: session.workspaceSwitching ?? false,
         blockedOn: null,
         // This conversation's own effective effort, which is what a warm switch
         // back re-projects (it does not re-bind, so it cannot recompute it).
@@ -7279,7 +7297,7 @@ function reconnectStatusPatch(
         : null,
     startupPending: sessionStartupPending(session),
     hasStartupInputReceipts,
-    workspaceSwitching: session.workspaceSwitching ?? false,
+    ...sessionWorkspacePatch(s, session),
     ...mcpStartupSnapshotPatch(session, s, launchBeforeFetch),
     ...launchSnapshotPatch(session, s),
     // A `session.model` missed in the gap would otherwise hold a first
@@ -11426,7 +11444,10 @@ async function refetchRunnerBackedSessionState(
   // one-shot nudges with no replay, and a live background conversation is never
   // re-bound on return — dropping the nudge here would leave its
   // model catalog empty for as long as the entry stays live.
-  if (isConversationDisposed(conversationId)) return;
+  const entry = conversationRegistry.peek(conversationId);
+  if (!entry || entry.disposed) return;
+  const authority = sessionMetadataAuthority();
+  const current = () => !entry.disposed && sessionMetadataAuthority() === authority;
   const launchBeforeFetch = mcpStartupBeforeSnapshot(
     conversationId,
     setterForState(conversationId),
@@ -11447,6 +11468,7 @@ async function refetchRunnerBackedSessionState(
       // The event can race the bind snapshot's in-flight query. Once that
       // request settles, issue a second read instead of accepting its stale [].
       session = await getSessionSlim(conversationId);
+      if (!current() || session.id !== conversationId) return;
       queryClient?.setQueryData(["session", conversationId], session);
     }
   } catch {
@@ -11459,6 +11481,7 @@ async function refetchRunnerBackedSessionState(
   // the conversation it was fetched for rather than dropping it — a background
   // session's model catalog must be there when the user
   // returns. `setterForState` / `setterFor` no-op once it has been evicted.
+  if (!current() || session.id !== conversationId) return;
   const currentState = setterForState(conversationId);
   if (currentState === null) return;
   if (options.modelOptionsResolved === true && (session.codexModelOptions ?? []).length > 0) {
@@ -11700,6 +11723,20 @@ async function recoverMissingUpdatedResourceItem(
     clearTimeout(timeout);
     binding?.signal.removeEventListener("abort", abort);
     pending.delete(key);
+  }
+}
+
+async function reconcileWorkspace(id: string) {
+  const entry = conversationRegistry.peek(id);
+  const authority = sessionMetadataAuthority();
+  try {
+    const snapshot = await getSessionSlim(id);
+    if (!entry || entry.disposed || authority !== sessionMetadataAuthority() || snapshot.id !== id)
+      return;
+    entrySetter(entry)((state) => sessionWorkspacePatch(state, snapshot));
+  } catch (error) {
+    // Keep the existing guard until a later snapshot or terminal event.
+    console.warn("Could not verify the workspace transition", error);
   }
 }
 
@@ -12217,15 +12254,34 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
       // visible session would be rejected as an owner mismatch.
       emitBrowserActionRequest(event, sourceConversationId);
       return;
-    case "session_workspace":
-      applyToNamedConversation(event.conversationId, (s) => ({
-        workspaceSwitching: event.switching,
+    case "session_workspace": {
+      const { conversationId, operationId, switching } = event;
+      if (conversationId !== sourceConversationId) return;
+      const state = setterForState(conversationId);
+      if (!state) return;
+      const previous = state.workspaceObservation;
+      // UUIDs identify operations but do not order them. A delayed completion
+      // cannot release another operation, nor can a late start revive its own.
+      const sameOperation = operationId && operationId === previous?.operationId;
+      if (switching && sameOperation && !state.workspaceSwitching) return;
+      const ambiguous =
+        !!(operationId || previous?.operationId) && !sameOperation && state.workspaceSwitching;
+      applyToNamedConversation(conversationId, (s) => ({
+        ...workspacePatch(s, ambiguous || switching, {
+          order: nextWorkspaceOrder(),
+          operationId: ambiguous ? null : operationId,
+        }),
         queuedMessages: s.queuedMessages.map((message) =>
           message.conversationId === event.conversationId
             ? { ...message, requiresRetry: true }
             : message,
         ),
       }));
+      // A missed start or out-of-order event needs a new read, even when
+      // the workspace picker isn't mounted. Don't join a pre-event GET.
+      if (ambiguous || (switching && !sameOperation && (operationId || previous?.operationId))) {
+        void reconcileWorkspace(conversationId);
+      }
       if (queryClient !== null) {
         void queryClient.invalidateQueries({
           queryKey: ["session-workspace", event.conversationId],
@@ -12240,6 +12296,7 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
         }
       }
       return;
+    }
     case "session_turn_retry":
       applyToNamedConversation(event.conversationId, (s) => {
         if (
