@@ -1218,11 +1218,12 @@ def register_hooks_routes(
         )
         if result is None:
             return Response(status_code=status.HTTP_200_OK)
-        if result.action == "decline":
-            # Explicit user decline: interrupt Codex before returning the
-            # deny response, same as the Claude-native path. The await
-            # ensures the abort signal reaches Codex before it processes
-            # the decline result and lets the LLM continue.
+        # The forwarder targets the original turn for requestUserInput and sends
+        # async declines as framework input. A session interrupt could hit a later turn.
+        if result.action == "decline" and codex_request.method not in {
+            "item/tool/requestUserInput",
+            "item/completed",
+        }:
             await _forward_session_change_to_runner(
                 session_id,
                 get_server_runner_router(),

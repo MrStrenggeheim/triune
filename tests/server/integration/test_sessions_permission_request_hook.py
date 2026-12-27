@@ -122,6 +122,30 @@ async def _post_approval(
     )
 
 
+async def _submit_question(
+    client: httpx.AsyncClient,
+    session_id: str,
+    elicitation_id: str,
+    action: str,
+    content: dict[str, Any] | None = None,
+) -> str:
+    """Return the submission ID persisted for this exact question batch."""
+    verdict = await _post_approval(client, session_id, elicitation_id, action, content)
+    assert verdict.status_code == 202, verdict.text
+    history = await client.get(f"/v1/sessions/{session_id}/items")
+    assert history.status_code == 200, history.text
+    [receipt] = [
+        item["resource"]
+        for item in history.json()["data"]
+        if item.get("resource_type") == "question_batch" and item["resource_id"] == elicitation_id
+    ]
+    assert receipt["session_id"] == session_id
+    assert receipt["action"] == action
+    submission_id = receipt["submission_id"]
+    assert isinstance(submission_id, str) and submission_id.startswith("question_submission_")
+    return submission_id
+
+
 async def _claude_permission_payload(tool_name: str = "Bash") -> dict[str, Any]:
     """
     Build a realistic Claude PermissionRequest hook body.
@@ -492,12 +516,20 @@ async def test_qwen_permission_request_hook_allow_round_trip(
     assert params["content_preview"] == "echo hi > out.txt"
     assert params["ask_user_question"] == payload["ask_user_question"]
 
-    verdict = await _post_approval(client, session_id, elicitation_id, "accept")
-    assert verdict.status_code == 202, verdict.text
+    submission_id = await _submit_question(client, session_id, elicitation_id, "accept")
 
     resp = await hook_task
     assert resp.status_code == 200, resp.text
-    assert resp.json() == {"action": "accept"}
+    assert resp.json() == {
+        "action": "accept",
+        "_meta": {
+            "question_submission": {
+                "session_id": session_id,
+                "elicitation_id": elicitation_id,
+                "submission_id": submission_id,
+            }
+        },
+    }
 
 
 async def test_cursor_permission_request_hook_stamps_ask_user_question_extra(
@@ -2872,26 +2904,138 @@ async def test_codex_request_user_input_hook_returns_id_keyed_answers(
     assert ask_payload["questions"][0]["question"] == "Which framework?"
     assert ask_payload["questions"][0]["options"] == [{"label": "React", "description": "JS UI"}]
 
-    verdict = await _post_approval(
+    submission_id = await _submit_question(
         client,
         session_id,
         event["elicitation_id"],
         action,
         content={"framework": "React"},
     )
-    assert verdict.status_code == 202, verdict.text
 
     resp = await hook_task
     assert resp.status_code == 200, resp.text
-    assert resp.json() == {
-        "answers": {"framework": {"answers": ["React"]}} if action == "accept" else {}
-    }
     if action == "decline":
-        forwarded.assert_awaited_once()
-        assert forwarded.await_args.args[0] == session_id
-        assert forwarded.await_args.args[2] == {"type": "interrupt"}
+        assert resp.json() == {
+            "answers": {},
+            "question_submission": {
+                "action": "decline",
+                "session_id": session_id,
+                "elicitation_id": event["elicitation_id"],
+                "submission_id": submission_id,
+                "codex_request_id": "req_9",
+                "thread_id": "thread_123",
+                "turn_id": "turn_123",
+                "item_id": "item_123",
+            },
+        }
     else:
-        forwarded.assert_not_awaited()
+        assert resp.json() == {"answers": {"framework": {"answers": ["React"]}}}
+    forwarded.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "scenario", ["active", "replaced", "nonblocking", "async", "missing-turn"]
+)
+async def test_codex_question_decline_targets_only_the_captured_turn(
+    client: httpx.AsyncClient,
+    app: FastAPI,
+    db_uri: str,
+    monkeypatch: pytest.MonkeyPatch,
+    scenario: str,
+) -> None:
+    """Deliver a real hook verdict to the forwarder, with only native RPCs simulated."""
+    from omnigent.harnesses.codex_native import forwarder
+    from omnigent.harnesses.codex_native.app_server import CodexAppServerResponseError
+    from omnigent.harnesses.codex_native.async_questions import async_question_framework_input_id
+    from omnigent.native.communication import NATIVE_INPUT_CLIENT_ID_PREFIX
+    from tests.server.integration.test_sessions_attribution import _bind_runner
+
+    forwarded = AsyncMock()
+    monkeypatch.setattr(
+        "omnigent.server.routes.sessions.routes_hooks._forward_session_change_to_runner",
+        forwarded,
+    )
+    agent = await create_test_agent(client, "test-codex-decline")
+    session_id = await _create_session(client, agent["id"])
+    params: dict[str, Any] = {"threadId": "thread", "turnId": "original"}
+    if scenario == "async":
+        method = "item/completed"
+        params["item"] = {
+            "type": "agentMessage",
+            "id": "question",
+            "delivery": "async",
+            "questions": [{"title": "Pick one"}],
+        }
+    else:
+        method = "item/tool/requestUserInput"
+        params.update(
+            itemId="question",
+            isBlocking=scenario != "nonblocking",
+            questions=[{"id": "choice", "question": "Pick one"}],
+        )
+        if scenario == "missing-turn":
+            del params["turnId"]
+
+    native = AsyncMock()
+    runner = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://runner",
+        headers=_bind_runner(db_uri, session_id),
+    )
+    collector = await start_session_stream_collector(session_id)
+    task = asyncio.create_task(
+        forwarder._handle_codex_elicitation_request(
+            runner,
+            native,
+            session_id=session_id,
+            event={"id": "question", "method": method, "params": params},
+        )
+    )
+    try:
+        event = await collector.next_event()
+        assert event["type"] == "response.elicitation_request"
+        assert event["params"]["isBlocking"] == (scenario not in {"async", "nonblocking"})
+        if scenario in {"replaced", "nonblocking"}:
+            native.request.side_effect = CodexAppServerResponseError(
+                {"code": -32600, "message": "expected active turn id original but found newer"}
+            )
+        elif scenario == "async":
+            active = {"id": "newer", "status": "inProgress", "items": []}
+            native.request.return_value = {"result": {"thread": {"turns": [active]}}}
+        verdict = await _post_approval(client, session_id, event["elicitation_id"], "decline")
+        assert verdict.status_code == 202, verdict.text
+        await asyncio.wait_for(task, 5)
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        await collector.stop()
+        await runner.aclose()
+
+    forwarded.assert_not_awaited()
+    native.respond.assert_not_awaited()
+    if scenario == "missing-turn":
+        native.request.assert_not_awaited()
+    elif scenario == "async":
+        read, steer = native.request.await_args_list
+        assert read.args == ("thread/read", {"threadId": "thread", "includeTurns": True})
+        name, sent = steer.args
+        assert name == "turn/steer"
+        assert sent["threadId"] == "thread"
+        assert sent["expectedTurnId"] == "newer"
+        framework_id = async_question_framework_input_id("thread", "question")
+        assert sent["clientUserMessageId"] == NATIVE_INPUT_CLIENT_ID_PREFIX + framework_id
+        header, control = sent["input"]
+        assert f"event_id={framework_id}" in header["text"]
+        assert json.loads(control["text"]) == {
+            "event": "question_submission",
+            "item_id": "question",
+            "action": "decline",
+            "answers": {},
+        }
+    else:
+        native.request.assert_awaited_once_with(
+            "turn/interrupt", {"threadId": "thread", "turnId": "original"}
+        )
 
 
 async def test_codex_plan_mode_final_prompt_round_trip(
