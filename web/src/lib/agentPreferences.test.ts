@@ -1,5 +1,8 @@
+// Modified for Triune.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readLastAgentId, writeLastAgentId } from "./agentPreferences";
+
+vi.mock("./identity", () => ({ getCurrentUserId: () => "alice" }));
 
 afterEach(() => {
   localStorage.clear();
