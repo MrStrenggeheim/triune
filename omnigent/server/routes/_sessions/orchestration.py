@@ -8508,8 +8508,12 @@ async def _forward_event_to_runner(
         # that only expose ``status_code`` behave as they do in production.
         status = _forward_resp.status_code
         refused = status in {400, 401, 403, 404, 405, 422, 501}
-        if tracked is not None and not _runner_will_report_read(_forward_resp):
-            await message_delivery.forget(conversation_store, session_id, tracked)
+        if tracked is not None:
+            if 300 <= status < 400:
+                # A redirect leaves admission unknown. Keep the original ID for reconciliation.
+                unanswered = True
+            elif not _runner_will_report_read(_forward_resp):
+                await message_delivery.forget(conversation_store, session_id, tracked)
         if startup_input is not None and tracked is None and status != 202 and not refused:
             raise OmnigentError(
                 f"The runner did not confirm delivery (HTTP {status}).",
