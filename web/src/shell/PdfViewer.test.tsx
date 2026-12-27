@@ -180,6 +180,53 @@ it("mounts a bounded window, including distant comment targets and oversized pag
     .map(([props]) => props)
     .find((props) => props.pageNumber === 999 && props.renderMode === "canvas");
   expect(rendered.devicePixelRatio * 1000000).toBeLessThanOrEqual(8192);
+  const cleanupPage = vi.fn();
+  rendered.onRenderSuccess({ cleanup: cleanupPage });
+  expect(cleanupPage).toHaveBeenCalledOnce();
+});
+
+async function openRangeDocument() {
+  const data: FileContentResponse = {
+    object: "session.environment.filesystem.file_content",
+    path: "long.pdf",
+    encoding: "base64",
+    content: "",
+    bytes: 1000,
+    content_type: "application/pdf",
+    pdfSource: { url: "/pdf", etag: '"v1"', total: 1000, first: new Uint8Array(100) },
+  };
+  render(<PdfViewer data={data} conversationId="chat" />);
+  await screen.findByTestId("pdf-page-1");
+  return documentLoads.mock.calls[0][0].range;
+}
+
+it("bounds simultaneous page lookups and drops queued ranges on close", async () => {
+  const requests: ((response: Response) => void)[] = [];
+  const fetch = vi.spyOn(Identity, "authenticatedFetch").mockImplementation(
+    () =>
+      new Promise<Response>((resolve) => {
+        requests.push(resolve);
+      }),
+  );
+  try {
+    const range = await openRangeDocument();
+    for (let start = 100; start < 900; start += 10) range.requestDataRange(start, start + 10);
+    expect(fetch).toHaveBeenCalledTimes(6);
+    requests[0](
+      new Response(new Uint8Array(10), {
+        status: 206,
+        headers: { etag: '"v1"', "Content-Range": "bytes 100-109/1000" },
+      }),
+    );
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(7));
+    expect(range.onDataRange).toHaveBeenCalledWith(100, new Uint8Array(10));
+    range.abort();
+    expect(fetch.mock.calls.at(-1)?.[1]?.signal?.aborted).toBe(true);
+    range.requestDataRange(900, 910);
+    expect(fetch).toHaveBeenCalledTimes(7);
+  } finally {
+    fetch.mockRestore();
+  }
 });
 
 it("stops showing stale pages when a later range loses access", async () => {
@@ -187,19 +234,8 @@ it("stops showing stale pages when a later range loses access", async () => {
     .spyOn(Identity, "authenticatedFetch")
     .mockResolvedValue(new Response(null, { status: 403 }));
   try {
-    const data: FileContentResponse = {
-      object: "session.environment.filesystem.file_content",
-      path: "long.pdf",
-      encoding: "base64",
-      content: "",
-      bytes: 1000,
-      content_type: "application/pdf",
-      pdfSource: { url: "/pdf", etag: '"v1"', total: 1000, first: new Uint8Array(100) },
-    };
-    render(<PdfViewer data={data} conversationId="chat" />);
-    await screen.findByTestId("pdf-page-1");
-    const source = documentLoads.mock.calls[0][0];
-    source.range.requestDataRange(100, 200);
+    const range = await openRangeDocument();
+    range.requestDataRange(100, 200);
     await screen.findByText(/Reopen the file/);
     expect(screen.queryByTestId("pdf-page-1")).toBeNull();
     expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(true);

@@ -1,10 +1,8 @@
-import { PDF_CHUNK, readPreviewRange } from "@/lib/previewBytes";
+import { readPreviewRange } from "@/lib/previewBytes";
 import { ContentSkeleton } from "@/components/ui/loading";
 // Modified for Triune.
 import { FileSelectionMenu } from "./FileSelectionMenu";
-// Render a PDF file inline via react-pdf (pdf.js). Mirrors ImageViewer's blob
-// lifecycle: build an object URL from the file response, revoke on cleanup, and
-// treat a truncated (partial, unparseable) byte stream as an error.
+// Render a PDF inline via react-pdf using authenticated ranges or a complete Blob.
 //
 // The pages render in a scrollable column fit to the container width, with a
 // small toolbar for zoom and page count. This module is lazy-loaded from
@@ -17,7 +15,7 @@ import { FileSelectionMenu } from "./FileSelectionMenu";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
-import type { PDFDocumentProxy } from "pdfjs-dist";
+import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
@@ -74,6 +72,12 @@ const MIN_SCALE = 0.5;
 const MAX_SCALE = 3;
 const SCALE_STEP = 0.25;
 const EMPTY_COMMENTS: Comment[] = [];
+
+// The canvas owns the painted pixels. PDF.js otherwise keeps decoded scans in
+// its page cache after scrolling, even once react-pdf has discarded the canvas.
+function releaseRaster(page: PDFPageProxy) {
+  page.cleanup();
+}
 
 interface FloatingAnchor {
   x: number;
@@ -234,6 +238,7 @@ function PdfPageThumbnails({
                   width={thumbnailWidth}
                   renderMode={size ? "canvas" : "none"}
                   devicePixelRatio={1}
+                  onRenderSuccess={releaseRaster}
                   onLoadSuccess={(loaded) => measure(page, loaded.getViewport({ scale: 1 }))}
                   renderTextLayer={false}
                   renderAnnotationLayer={false}
@@ -316,7 +321,8 @@ export function PdfViewer({
   const [pdfDocument, setDocument] = useState<PDFDocumentProxy | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageField, setPageField] = useState("1");
-  const [pendingPage, setPendingPage] = useState<number | null>(null);
+  const [anchor, setAnchor] = useState({ index: 0, fraction: 0 });
+  const lastScrollLayout = useRef<ReturnType<typeof pageLayout> | null>(null);
   const [sidebar, setSidebar] = useState<"pages" | "outline" | null>(null);
   const [outline, setOutline] = useState<PdfOutline | null>(null);
   const [navigationError, setNavigationError] = useState("");
@@ -347,21 +353,45 @@ export function PdfViewer({
       return new Blob([source.first.slice()], { type: "application/pdf" });
     const controller = new AbortController();
     const range = new pdfjs.PDFDataRangeTransport(source.total, source.first.slice(), true);
-    range.abort = () => controller.abort();
-    range.requestDataRange = (start, stop) => {
-      void readPreviewRange(source.url, start, stop, controller.signal, source)
-        .then(({ bytes }) => {
-          if (!controller.signal.aborted) range.onDataRange(start, bytes);
-        })
-        .catch(() => {
-          if (!controller.signal.aborted) {
-            controller.abort();
-            setErrored(true);
-            setDocument(null);
-          }
-        });
+    // A flat page tree can trigger one simultaneous lookup per page at open.
+    const pending: [number, number][] = [];
+    let reading = 0;
+    range.abort = () => {
+      pending.length = 0;
+      controller.abort();
     };
-    return { range, disableStream: true, disableAutoFetch: true, rangeChunkSize: PDF_CHUNK };
+    const readNext = async () => {
+      if (reading >= 6 || !pending.length || controller.signal.aborted) return;
+      const [start, stop] = pending.shift()!;
+      reading++;
+      try {
+        const { bytes } = await readPreviewRange(
+          source.url,
+          start,
+          stop,
+          controller.signal,
+          source,
+        );
+        if (!controller.signal.aborted) range.onDataRange(start, bytes);
+      } catch {
+        if (!controller.signal.aborted) {
+          range.abort();
+          setErrored(true);
+          setDocument(null);
+        }
+      } finally {
+        reading--;
+        void readNext();
+      }
+    };
+    range.requestDataRange = (start, stop) => {
+      if (controller.signal.aborted) return;
+      pending.push([start, stop]);
+      void readNext();
+    };
+    // Keep PDF.js's 64 KiB lookup granularity after the initial 256 KiB read.
+    // Larger chunks pull entire scans when page dictionaries sit between images.
+    return { range, disableStream: true, disableAutoFetch: true };
   }, [data]);
 
   useLayoutEffect(() => {
@@ -369,7 +399,7 @@ export function PdfViewer({
     setNumPages(0);
     setDocument(null);
     setOutline(null);
-    setPendingPage(null);
+    setAnchor({ index: 0, fraction: 0 });
     setCurrentPage(1);
     lastDestination.current = null;
     setPageSizes({});
@@ -385,7 +415,8 @@ export function PdfViewer({
       if (!Number.isSafeInteger(page) || page < 1 || page > numPages) return false;
       setCurrentPage(page);
       setPageField(String(page));
-      setPendingPage(page);
+      lastScrollLayout.current = null;
+      setAnchor({ index: page - 1, fraction: 0 });
       setNavigationError("");
       return true;
     },
@@ -451,29 +482,25 @@ export function PdfViewer({
   );
 
   const [containerHeight, setHeight] = useState(0);
-  const [top, setTop] = useState(0);
   const layout = useMemo(
     () => pageLayout(numPages, pageSizes, pageWidth),
     [numPages, pageSizes, pageWidth],
   );
-  const previousLayout = useRef(layout);
+  // Choose the visible pages and restore the scroll offset from the same
+  // page-relative position. Using the old pixel offset mounts unrelated
+  // pages during zoom and can clamp a distant jump to the old scroll height.
+  const anchorIndex = Math.min(anchor.index, Math.max(0, numPages - 1));
+  const top = numPages
+    ? layout.starts[anchorIndex] +
+      anchor.fraction * (layout.starts[anchorIndex + 1] - layout.starts[anchorIndex])
+    : 0;
   useLayoutEffect(() => {
     const container = containerRef.current;
-    if (!active || !container) return;
-    const old = previousLayout.current;
-    previousLayout.current = layout;
-    if (pendingPage !== null && pendingPage <= numPages) {
-      container.scrollTop = layout.starts[pendingPage - 1];
-      setPendingPage(null);
-    } else if (old.starts.length === numPages + 1 && numPages && old !== layout) {
-      const index = old.indexAt(top);
-      const fraction = (top - old.starts[index]) / (old.starts[index + 1] - old.starts[index]);
-      container.scrollTop =
-        layout.starts[index] + fraction * (layout.starts[index + 1] - layout.starts[index]);
-    }
-    setTop(container.scrollTop);
-  }, [active, layout, numPages, pendingPage, top]);
-  const first = Math.max(0, layout.indexAt(top) - 1);
+    if (!active || !container || lastScrollLayout.current === layout) return;
+    lastScrollLayout.current = layout;
+    container.scrollTop = top;
+  }, [active, anchor, layout, top]);
+  const first = Math.max(0, anchorIndex - 1);
   const end = Math.min(numPages, layout.indexAt(top + containerHeight) + 2);
   const measurePage = useCallback(
     (page: number, { width, height }: { width: number; height: number }) => {
@@ -506,13 +533,13 @@ export function PdfViewer({
     if (!active || !numPages || scrolledSelectionRef.current === activeSelection) return;
     scrolledSelectionRef.current = activeSelection;
     if (!activeSelection) return;
-    const anchor = decodePdfAnchor(activeSelection.anchor_content);
-    if (!anchor) return;
+    const commentAnchor = decodePdfAnchor(activeSelection.anchor_content);
+    if (!commentAnchor) return;
     const pageEl = containerRef.current?.querySelector(
-      `[data-page-number="${anchor.page}"]`,
+      `[data-page-number="${commentAnchor.page}"]`,
     ) as HTMLElement | null;
     if (pageEl) pageEl.scrollIntoView({ block: "center" });
-    else goToPage(anchor.page);
+    else goToPage(commentAnchor.page);
   }, [active, activeSelection, numPages, goToPage]);
 
   // Drop the native selection once our overlay covers it — otherwise the app
@@ -798,12 +825,13 @@ export function PdfViewer({
           className="pdf-viewer relative min-h-0 min-w-0 flex-1 overflow-auto bg-muted/30 p-4"
           tabIndex={0}
           aria-label="PDF document"
-          onWheel={() => setPendingPage(null)}
-          onPointerDown={() => setPendingPage(null)}
           onScroll={(event) => {
-            if (pendingPage !== null) return;
+            if (!numPages || !active) return;
             const container = event.currentTarget;
-            setTop(container.scrollTop);
+            const offset = Math.max(0, container.scrollTop);
+            const index = layout.indexAt(offset);
+            const start = layout.starts[index];
+            setAnchor({ index, fraction: (offset - start) / (layout.starts[index + 1] - start) });
             const bottom =
               container.scrollTop > 0 &&
               container.scrollHeight - container.clientHeight - container.scrollTop <= 1;
@@ -828,8 +856,9 @@ export function PdfViewer({
               error={centered("Unable to render PDF.", "error")}
               className="min-w-full w-max"
             >
+              {/* Even a reduced-motion transition exposes the old height when restoring scroll. */}
               <div
-                className="relative mx-auto"
+                className="relative mx-auto transition-none"
                 style={{ width: pageWidth ?? 612, height: layout.starts[numPages] - 16 }}
               >
                 {Array.from({ length: end - first }, (_, offset) => {
@@ -843,13 +872,14 @@ export function PdfViewer({
                     <div
                       key={pageNumber}
                       data-pdf-page={pageNumber}
-                      className="absolute left-0"
+                      className="absolute left-0 transition-none"
                       style={{ top: layout.starts[index], width, height: pageHeight }}
                     >
                       <Page
                         pageNumber={pageNumber}
                         width={pageWidth}
                         devicePixelRatio={rasterDensity(width, pageHeight, end - first)}
+                        onRenderSuccess={releaseRaster}
                         renderMode={paint ? "canvas" : "none"}
                         renderTextLayer={paint}
                         renderAnnotationLayer={paint}

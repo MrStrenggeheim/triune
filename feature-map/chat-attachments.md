@@ -25,6 +25,7 @@ Workspace references read live files in their source message's recorded filesyst
   Zoomed drags and pinch continuations retain pan ownership; cancellation, lost capture, resize and image changes clear stale gestures.
   Selection resets to Fit, and release clicks cannot close a newly selected image.
   Choose 1:1 for one decoded image pixel per physical display pixel, including scans that require more than eight times the fitted width.
+  At 1:1 the lightbox preserves hard pixel edges even when centering or panning lands between display pixels.
   Reset zoom returns to Fit.
   The clicked image and loaded transcript images are navigable immediately.
   The gallery merges older pages in message order, retains the selected thumbnail's horizontal position and mounts only the portion of the strip near the viewport.
@@ -124,10 +125,14 @@ Preconditions: follow the [verification skill](skills/verify-omnigent/SKILL.md) 
 - Filename-only path chips, live Markdown preview/download and deleted-source reload: `tests/e2e_ui/files/test_chat_attachments.py::test_inline_file_reference_keeps_filename_and_original_preview`.
 - File card, sandbox, media controls, errors and query identity: `web/src/components/ChatAttachment.test.tsx`.
 - Image fitting, lightbox and responsive footer geometry: `web/src/components/MediaBatch.test.tsx`, `web/src/components/ImageLightbox.test.tsx` and `tests/browser_ui/chat/test_media_refinements.py`.
+- Use `test_native_image_pixel_contrast` in that browser suite to check alternating display pixels at 1:1 on desktop and phone.
+- Use `test_zoom_keeps_a_distant_raster_page` to check a real PDF.js page jump, zoom and canvas budget.
+  `web/src/shell/PdfViewer.test.tsx` and `web/src/lib/previewBytes.test.ts` cover cancellation, authorization failures and malformed responses.
 - Message-order inventory, captured source identity, cursor progress and fit-only gesture decisions: `web/src/components/imageGallery.test.ts`.
 - Iteration6 candidate CDP touch pinch, surviving-contact pan, bounds, cancellation, Fit swipes and desktop wheel/navigation: `tests/browser_ui/chat/test_iteration6.py::test_gallery_native_pinch_pan_and_fit_navigation`.
 - After parent freeze/build, pinch a portrait image, lift either finger and pan to an edge, then reverse; expect bounded motion without jumping, navigation or dismissal.
-- Reset to 100%, swipe across both gallery endpoints and dismiss vertically; expect centered selection, stable stage geometry, retained transcript position and unchanged original download bytes.
+- Reset to Fit, swipe across both gallery endpoints and dismiss vertically.
+  Expect centered selection, stable stage geometry, retained transcript position and unchanged original download bytes.
 - Live file-only messages and stream finalization: `web/src/lib/blockStream.test.ts`; fork references: `tests/stores/test_chat_attachment_fork.py`.
 
 ## Gotchas
@@ -142,7 +147,13 @@ Preconditions: follow the [verification skill](skills/verify-omnigent/SKILL.md) 
   Truncated notebooks skip cell parsing.
   Download retrieves the original separately.
 - Range-capable PDF previews request 256 KiB initially and fetch more as PDF.js needs it.
+  Each document allows six simultaneous follow-up requests with a 64 KiB lookup granularity.
+  PDF.js can combine adjacent chunks or need most of the file when page records are scattered.
+  The viewer budgets 24 million pixels across the main page canvases and releases decoded page resources after painting.
   Change or revoke the source while the document is open and jump to a page that needs more bytes.
   The viewer must stop on a changed version or denied request.
   Servers without ranges can return a complete PDF up to 10 MiB in Finder or 50 MiB in chat.
+- Open large scans directly in Finder when a host-backed chat reference exceeds its 50 MiB source limit.
+  The authenticated gallery and file card stop reading media at the preview limit even without a reliable Content-Length.
+  The browser still decodes whole images, so a small compressed file can require substantial memory.
 - Native wrappers need separate physical-device acceptance; phone-width web evidence is not an iOS/Android binary test.
