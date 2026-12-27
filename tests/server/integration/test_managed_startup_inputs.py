@@ -240,10 +240,27 @@ async def test_sdk_direct_retry_cannot_bypass_startup_claim(startup_env: _Env) -
     assert not env.conv_store.list_items(sid, type="message").data
 
 
-@pytest.mark.parametrize("outcome", ["refused", "gateway_error", "timeout", "accepted"])
+@pytest.mark.parametrize(
+    "status,waiting",
+    [
+        pytest.param(501, False, id="refused"),
+        pytest.param(502, False, id="gateway_error"),
+        pytest.param(None, True, id="timeout"),
+        pytest.param(300, True, id="multiple_choices"),
+        pytest.param(302, True, id="redirect"),
+        pytest.param(307, True, id="temporary_redirect"),
+        pytest.param(308, True, id="permanent_redirect"),
+        pytest.param(399, True, id="unknown_redirect"),
+        pytest.param(200, False, id="ok"),
+        pytest.param(202, False, id="accepted"),
+        pytest.param(204, False, id="no_content"),
+    ],
+)
 async def test_sdk_startup_admission_preserves_queue_identity(
-    startup_env: _Env, monkeypatch: pytest.MonkeyPatch, outcome: str
+    startup_env: _Env, monkeypatch: pytest.MonkeyPatch, status: int | None, waiting: bool
 ) -> None:
+    from omnigent.server import message_delivery
+
     env = startup_env
     sid = await _create(env)
     first = _bind(env, sid)
@@ -265,12 +282,13 @@ async def test_sdk_startup_admission_preserves_queue_identity(
                 (row.id, row.status) for row in env.conv_store.list_pending_inputs(sid)
             )
             if len(attempts) == 1:
-                if outcome == "refused":
-                    return httpx.Response(501, json={"detail": "no process manager"})
-                if outcome == "gateway_error":
-                    return httpx.Response(502, json={"detail": "no process manager"})
-                if outcome == "timeout":
+                if status is None:
                     raise httpx.ReadTimeout("lost acknowledgement")
+                if status >= 400:
+                    return httpx.Response(status, json={"detail": "no process manager"})
+                if status >= 300:
+                    return httpx.Response(status, headers={"Location": "/login"})
+                return httpx.Response(status)
         return httpx.Response(202)
 
     async with httpx.AsyncClient(
@@ -285,7 +303,7 @@ async def test_sdk_startup_admission_preserves_queue_identity(
         restarted.dispatch = startup.dispatch
         await restarted._deliver(env.app, sid, first)
         assert attempts == [first.id]
-        refused = outcome in ("refused", "gateway_error")
+        refused = status in (501, 502)
         if refused:
             consumed.assert_not_called()
             assert result and result["delivery_state"] == "failed"
@@ -299,17 +317,20 @@ async def test_sdk_startup_admission_preserves_queue_identity(
         assert [call.kwargs["cleared_pending_id"] for call in consumed.call_args_list] == [
             pending_inputs.make_pending_id(sid, row.id) for row in (first, second)
         ]
-        # Without an answer the first message is in the chat and still waits for the agent.
-        assert [call.kwargs["awaiting_agent"] for call in consumed.call_args_list] == [
-            outcome == "timeout",
-            False,
-        ]
+        awaiting = [call.kwargs["awaiting_agent"] for call in consumed.call_args_list]
+        assert awaiting == [waiting, False]
         assert env.conv_store.list_pending_inputs(sid) == []
         messages = env.conv_store.list_items(sid, type="message", order="asc").data
         assert [(row.id, row.position) for row in messages] == [
             (first.id, first.position),
             (second.id, second.position),
         ]
+        if waiting:
+            for receipt, expected in [(second.id, [first.id]), (first.id, [])]:
+                await message_delivery.reported_read(env.conv_store, sid, {receipt})
+                snapshot = (await env.client.get(f"/v1/sessions/{sid}")).json()
+                assert [row["item_id"] for row in snapshot["pending_inputs"]] == expected
+            assert attempts == [first.id, second.id]
 
 
 @pytest.mark.parametrize("arrived", [False, True])
