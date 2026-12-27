@@ -5695,6 +5695,7 @@ def _patch_connect(monkeypatch: pytest.MonkeyPatch, spy: _ConnectSpy) -> None:
 
     monkeypatch.setattr(entry_mod, "_make_auth_token_factory", lambda *, server_url=None: None)
     monkeypatch.setattr(ws_client, "connect", spy)
+    monkeypatch.delenv("OMNIGENT_WRAPPER_COMMAND", raising=False)
 
 
 def _host(
@@ -5830,12 +5831,14 @@ def test_build_connect_headers_slice_key_only_on_workspace_host(
 
     # Isolate the slice-key branch from the bearer/managed-token paths.
     monkeypatch.delenv("OMNIGENT_HOST_TOKEN", raising=False)
+    monkeypatch.delenv("OMNIGENT_HOST_SLICE_KEY_ENABLED", raising=False)
     monkeypatch.setattr(entry_mod, "_make_auth_token_factory", lambda *, server_url=None: None)
 
     workspace = _host("https://acme.databricks.com/api/2.0/omnigent")._build_connect_headers()
-    assert workspace["X-Databricks-Omnigent-Slice-Key"] == "host_test_connect"
+    assert workspace["X-Databricks-Triune-Slice-Key"] == "host_test_connect"
 
     self_hosted = _host("http://127.0.0.1:6767")._build_connect_headers()
+    assert "X-Databricks-Triune-Slice-Key" not in self_hosted
     assert "X-Databricks-Omnigent-Slice-Key" not in self_hosted
 
 
@@ -5909,7 +5912,7 @@ async def test_run_retries_on_login_redirect(
     ``InvalidURI`` because the redirect scheme isn't ws/wss. This can
     happen transiently during server restarts, so the host must retry
     with backoff rather than dying. The warning still surfaces the single
-    ``omnigent login`` remediation so the operator can act if the cause
+    ``triune login`` remediation so the operator can act if the cause
     is persistent.
     """
     monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
@@ -5928,10 +5931,10 @@ async def test_run_retries_on_login_redirect(
     # 2 = redirect attempt + cancel attempt → it genuinely reconnected.
     assert spy.call_count == 2
     # The warning surfaces the login-page cause and the credentials hint —
-    # the single remediation message recommending `omnigent login <url>`.
+    # the single remediation message recommending `triune login <url>`.
     assert any("login page" in r.message for r in caplog.records)
     assert any(
-        "omnigent login https://app.example.databricks.com" in r.message for r in caplog.records
+        "triune login https://app.example.databricks.com" in r.message for r in caplog.records
     )
 
 
@@ -5942,10 +5945,10 @@ async def test_login_redirect_prints_warning_to_terminal(
     """The first login redirect of a streak warns on stderr, not just the log.
 
     ``_logger.warning`` goes to the CLI log file, so before this fix a
-    not-logged-in ``omnigent host`` sat completely silent on the terminal
+    not-logged-in ``triune host`` sat completely silent on the terminal
     while retrying (the user's only signal was Ctrl-C and reading the log).
     The terminal warning must name the cause and the copy-pasteable
-    ``omnigent login <url>`` remedy.
+    ``triune login <url>`` remedy.
     """
     monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
     spy = _ConnectSpy(
@@ -5964,7 +5967,7 @@ async def test_login_redirect_prints_warning_to_terminal(
     # regression is back (warning only in the log file).
     assert "login page" in err
     # The exact remedy command, URL included, so the user can copy-paste.
-    assert "omnigent login https://app.example.databricks.com" in err
+    assert "triune login https://app.example.databricks.com" in err
 
 
 async def test_fresh_host_fails_loud_after_persistent_login_redirects(
@@ -5991,7 +5994,7 @@ async def test_fresh_host_fails_loud_after_persistent_login_redirects(
     message = str(excinfo.value)
     # The fatal message identifies the auth cause and the exact remedy.
     assert "login page" in message
-    assert "omnigent login https://app.example.databricks.com" in message
+    assert "triune login https://app.example.databricks.com" in message
     # 3 = _LOGIN_REDIRECT_FATAL_ATTEMPTS: enough retries to absorb a
     # one-off proxy blip, then fail. 1 would mean the blip
     # tolerance regressed; more (or no raise at all) would mean the
@@ -6189,7 +6192,8 @@ async def test_never_connected_host_fails_loud_on_404(
     message = str(excinfo.value)
     assert "HTTP 404" in message
     assert "host tunnel route" in message
-    # A 404 is not an auth failure, so no `omnigent login` remedy.
+    # A 404 should never recommend signing in.
+    assert "triune login" not in message
     assert "omnigent login" not in message
     # Exactly one attempt — fails loud immediately, unlike the
     # already-connected ride-out path above.
@@ -6354,10 +6358,10 @@ async def test_run_fails_loud_on_permanent_4xx(
 
 
 @pytest.mark.parametrize("status", [401, 403])
-async def test_auth_rejection_suggests_omnigent_login(
+async def test_auth_rejection_suggests_triune_login(
     monkeypatch: pytest.MonkeyPatch, status: int
 ) -> None:
-    """401/403 rejections point the user at ``omnigent login``.
+    """401/403 rejections point the user at ``triune login``.
 
     Both statuses are auth failures the user can resolve by logging in to
     an accounts/OIDC-mode server (a Databricks profile token may
@@ -6376,13 +6380,13 @@ async def test_auth_rejection_suggests_omnigent_login(
 
     # The exact, copy-pasteable command — URL included — must be present,
     # not just the bare word "login".
-    assert f"omnigent login {server_url}" in str(excinfo.value)
+    assert f"triune login {server_url}" in str(excinfo.value)
 
 
 async def test_non_auth_permanent_4xx_omits_login_hint(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A non-auth permanent 4xx (404) does NOT suggest ``omnigent login``.
+    """A non-auth permanent 4xx (404) does NOT suggest ``triune login``.
 
     The login remedy is specific to credential/authorization failures;
     surfacing it on a 404 ("wrong URL / route missing") would misdirect
@@ -6399,6 +6403,7 @@ async def test_non_auth_permanent_4xx_omits_login_hint(
     # Confirm we got the actual 404 fatal message (not some unrelated
     # error that happens to lack "login") before asserting the absence.
     assert "HTTP 404" in message
+    assert "triune login" not in message
     assert "omnigent login" not in message
 
 
@@ -6924,7 +6929,7 @@ def test_run_host_process_keys_its_tunnel_from_the_launch_config(
     run_host_process(server_url="https://srv.example.com", config_path=config)
 
     headers = spy.calls[0]["additional_headers"]
-    assert headers["X-Databricks-Omnigent-Slice-Key"] == host_id  # type: ignore[index]
+    assert headers["X-Databricks-Triune-Slice-Key"] == host_id  # type: ignore[index]
 
 
 def test_run_host_process_announces_session_log_dir_on_start(
@@ -8464,14 +8469,16 @@ async def test_run_reconnects_promptly_after_suspend(
 
 def test_post_connect_auth_rejection_escalates_without_going_fatal(
     capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A 401/403 AFTER the host has connected retries forever (never fatal),
     but a sustained streak escalates the operator message from a transient-
-    network hint to a re-auth prompt that names ``omnigent login`` — so a
+    network hint to a re-auth prompt that names ``triune login`` — so a
     permanently-rejected credential surfaces instead of looping silently.
     """
     from omnigent.host.connect import _AUTH_REJECT_ESCALATE_ATTEMPTS
 
+    monkeypatch.delenv("OMNIGENT_WRAPPER_COMMAND", raising=False)
     host = _make_host_process()
     host._ever_connected = True
 
@@ -8479,19 +8486,22 @@ def test_post_connect_auth_rejection_escalates_without_going_fatal(
     assert host._classify_http_status(403) is None
     first = capsys.readouterr().err
     assert "network dropped" in first
+    assert "triune login" not in first
     assert "omnigent login" not in first
 
     # Streak climbs toward — but not to — the escalation threshold: stays quiet
     # so a brief VPN outage never raises a false re-auth alarm.
     for _ in range(2, _AUTH_REJECT_ESCALATE_ATTEMPTS):
         assert host._classify_http_status(403) is None
-    assert "omnigent login" not in capsys.readouterr().err
+    before_threshold = capsys.readouterr().err
+    assert "triune login" not in before_threshold
+    assert "omnigent login" not in before_threshold
 
     # Crossing the threshold escalates — names the real remedy — and is STILL
     # retryable (no fatal error, so a recoverable daemon is never killed).
     assert host._classify_http_status(403) is None
     escalated = capsys.readouterr().err
-    assert "omnigent login http://localhost:8000" in escalated
+    assert "triune login http://localhost:8000" in escalated
     assert "no longer a transient network blip" in escalated
     assert host._auth_retry_streak == _AUTH_REJECT_ESCALATE_ATTEMPTS
 
