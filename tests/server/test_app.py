@@ -27,6 +27,7 @@ from omnigent.native.native_coding_agents import (
     ANTIGRAVITY_NATIVE_AGENT_NAME,
     QWEN_NATIVE_AGENT_NAME,
 )
+from omnigent.runner.transports.ws_tunnel.registry import RunnerSession
 from omnigent.runtime.agent_cache import AgentCache
 from omnigent.server import app as server_app
 from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
@@ -166,7 +167,7 @@ class _StubWebSocket:
         raise AssertionError("the liveness test must not receive on the tunnel socket")
 
 
-def _register_live_runner(app: FastAPI, runner_id: str) -> None:
+def _register_live_runner(app: FastAPI, runner_id: str) -> RunnerSession:
     """
     Register a live runner tunnel on the app's registry.
 
@@ -182,7 +183,7 @@ def _register_live_runner(app: FastAPI, runner_id: str) -> None:
     """
     from omnigent.runner.transports.ws_tunnel.frames import HelloFrame
 
-    app.state.tunnel_registry.register(
+    return app.state.tunnel_registry.register(
         runner_id,
         _StubWebSocket(),
         HelloFrame(runner_version="0.0.0-test", frame_protocol_version=1),
@@ -2436,17 +2437,14 @@ def _bind_sessions(db_uri: str, runner_id: str, count: int = 1) -> list[str]:
 
 def _attach_live_connection(
     app: FastAPI, monkeypatch: pytest.MonkeyPatch, runner_id: str
-) -> object:
-    """Make the tunnel registry report a live connection and stub relay helpers."""
-    import types
-
+) -> RunnerSession:
+    """Register a live connection and stub relay helpers."""
     import omnigent.server.routes.sessions as sessions_routes
 
     async def _noop_async(*_a: object, **_k: object) -> None:
         return None
 
-    connection = types.SimpleNamespace(generation=1)
-    monkeypatch.setattr(app.state.tunnel_registry, "get", lambda _rid: connection)
+    connection = _register_live_runner(app, runner_id)
     monkeypatch.setattr(sessions_routes, "_ensure_runner_relay", lambda *a, **k: None)
     monkeypatch.setattr(sessions_routes, "prefetch_session_routing_catalogs", lambda *a, **k: None)
     monkeypatch.setattr(sessions_routes, "_publish_runner_recovered_status", _noop_async)
@@ -2605,9 +2603,6 @@ async def test_on_runner_connect_defers_idle_tree_initialization_until_demand(
     )
     store.set_session_live_status(orphan.id, "running")
     connection = _attach_live_connection(app, monkeypatch, runner_id)
-    monkeypatch.setattr(
-        app.state.tunnel_registry, "get", lambda rid: connection if rid == runner_id else None
-    )
     routed = RoutedRunner(runner_id=runner_id, client=object())  # type: ignore[arg-type]
     app.state.runner_router.client_for_session_resources = lambda *_a, **_k: routed  # type: ignore[assignment]
     initialized: list[tuple[str, bool]] = []
@@ -2683,9 +2678,6 @@ async def test_on_runner_connect_logs_deferred_init_event_for_idle_and_archived(
     store.update_conversation(archived.id, archived=True)
     store.set_session_live_status(active.id, "running")
     connection = _attach_live_connection(app, monkeypatch, runner_id)
-    monkeypatch.setattr(
-        app.state.tunnel_registry, "get", lambda rid: connection if rid == runner_id else None
-    )
     routed = RoutedRunner(runner_id=runner_id, client=object())  # type: ignore[arg-type]
     app.state.runner_router.client_for_session_resources = lambda *_a, **_k: routed  # type: ignore[assignment]
 
@@ -2733,7 +2725,7 @@ async def test_on_runner_connect_logs_deferred_init_event_for_idle_and_archived(
     assert decisions[archived.id]["archived"] is True
     assert decisions[active.id]["decision"] == "initialize_now"
     for attrs in decisions.values():
-        assert attrs["runner_generation"] == 1
+        assert attrs["runner_generation"] == connection.generation
         assert attrs["runner_id"] == runner_id
         assert attrs["init_trigger"] == "runner_connect"
         assert "server_commit_sha" in attrs
