@@ -20,6 +20,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    SerializationInfo,
     SerializerFunctionWrapHandler,
     Strict,
     field_validator,
@@ -2540,6 +2541,7 @@ class SessionResponse(BaseModel):
     workspace: str | None = None
     workspace_switching: bool = False
     workspace_revision: str | None = None
+    queue_binding: str | None = None
     git_branch: str | None = None
     archived: bool = False
     archive_operation_id: str | None = None
@@ -3251,6 +3253,7 @@ class SessionListItem(BaseModel):
     workspace: str | None = None
     workspace_switching: bool = False
     workspace_revision: str | None = None
+    queue_binding: str | None = None
     git_branch: str | None = None
     archived: bool = False
     comments_count: int = 0
@@ -3271,6 +3274,19 @@ class SessionListItem(BaseModel):
     sidebar_tree_working: bool | None = None
     latest_error: Literal["clear", "error", "unknown"] | None = None
     sidebar_descendants: list[SidebarDescendant] | None = None
+
+    @model_serializer(mode="wrap")
+    def _keep_queue_binding(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
+        """A null target asks for review even on list pages that omit other nulls."""
+        data = handler(self)
+        if (
+            self.queue_binding is None
+            and info.exclude_none
+            and (info.include is None or "queue_binding" in info.include)
+            and (info.exclude is None or "queue_binding" not in info.exclude)
+        ):
+            data["queue_binding"] = None
+        return data
 
 
 class SessionList(BaseModel):

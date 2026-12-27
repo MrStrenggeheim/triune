@@ -1312,6 +1312,46 @@ def _session_pending_count(conv: Conversation, cached_count: int) -> int:
     )
 
 
+def _queue_binding(conv: Conversation, viewer: str | None) -> str | None:
+    """Identify a browser draft's author and persistent target across runner reconnects."""
+    from omnigent.db.db_models import current_workspace_id
+    from omnigent.server.message_queue import execution_scope
+
+    if not conv.agent_id:
+        return None
+    try:
+        scope = execution_scope(conv)
+    except OmnigentError as exc:
+        # A malformed stored login must not become the machine login or break the list.
+        if exc.code != ErrorCode.CONFLICT:
+            raise
+        return None
+    target = (
+        "triune.queue.v1",
+        current_workspace_id(),
+        conv.id,
+        _attribution_user(viewer),
+        scope["host_id"] or conv.labels.get(REQUESTED_HOST_ID_LABEL_KEY),
+        scope["workspace"],
+        scope["workspace_revision"],
+        scope["agent_id"],
+        conv.sub_agent_name,
+        scope["harness_override"],
+        scope.get("harness_account_id"),
+    )
+    return hashlib.sha256(json.dumps(target, separators=(",", ":")).encode()).hexdigest()
+
+
+def _require_queue_binding(
+    conv: Conversation | None, viewer: str | None, expected: str | None
+) -> None:
+    """A missing precondition is reserved for ordinary sends and older clients."""
+    if expected is not None and (conv is None or expected != _queue_binding(conv, viewer)):
+        raise DispatchRefused(
+            "Chat target changed. Review before sending.", code=ErrorCode.CONFLICT
+        )
+
+
 def _build_session_list_item(
     conv: Conversation,
     *,
@@ -1429,6 +1469,7 @@ def _build_session_list_item(
         workspace_revision=conv.workspace_transition.get("id")
         if conv.workspace_transition
         else None,
+        queue_binding=_queue_binding(conv, user_id),
         git_branch=conv.git_branch,
         archived=conv.archived,
         comments_count=comments_fingerprint.count if comments_fingerprint else 0,
@@ -1725,6 +1766,7 @@ def _build_session_response(
         workspace_revision=conv.workspace_transition.get("id")
         if conv.workspace_transition
         else None,
+        queue_binding=_queue_binding(conv, viewer_id),
         git_branch=conv.git_branch,
         archived=conv.archived,
         # Replay the last native Plan after a Server restart.
@@ -7881,11 +7923,18 @@ def _runner_will_report_read(response: httpx.Response) -> bool:
         return False
 
 
-async def _require_current_dispatch_owner(store: ConversationStore, conv: Conversation) -> None:
+async def _require_current_dispatch_owner(
+    store: ConversationStore,
+    conv: Conversation,
+    *,
+    expected_queue_binding: str | None = None,
+    created_by: str | None = None,
+) -> None:
     """Routing and attachment preparation may outlive the selected runner."""
     from omnigent.server.workspace_transition import require_workspace_ready
 
     fresh = await asyncio.to_thread(store.get_conversation, conv.id)
+    _require_queue_binding(fresh, created_by, expected_queue_binding)
     require_workspace_ready(conv.id, fresh)
     if fresh is None or (fresh.host_id, fresh.runner_id, fresh.workspace) != (
         conv.host_id,
@@ -7912,6 +7961,7 @@ async def _forward_event_to_runner(
     host_store: HostStore | None = None,
     agent_revision: str | None = None,
     startup_input: StartupInputContext | None = None,
+    expected_queue_binding: str | None = None,
 ) -> str:
     """
     Persist a user event and forward it to the runner.
@@ -8463,8 +8513,15 @@ async def _forward_event_to_runner(
 
     async def submit() -> dict[str, Any]:
         nonlocal sent, unanswered
-        if item.stable_id is not None and startup_input is None:
-            await _require_current_dispatch_owner(conversation_store, conv)
+        if startup_input is None and (
+            item.stable_id is not None or expected_queue_binding is not None
+        ):
+            await _require_current_dispatch_owner(
+                conversation_store,
+                conv,
+                expected_queue_binding=expected_queue_binding,
+                created_by=created_by,
+            )
         if tracked is not None:
             active_turn = _session_active_response_cache.get(session_id)
             await asyncio.to_thread(
@@ -8563,6 +8620,14 @@ async def _forward_event_to_runner(
                 code=ErrorCode.RUNNER_UNAVAILABLE,
             )
         sent = True
+        if startup_input is None and 200 <= status < 300:
+            await asyncio.to_thread(
+                publish_queue_attachments,
+                file_store,
+                session_id,
+                body.data.get("content"),
+                created_by,
+            )
         return {"queued": True, "item_id": persisted_items[0].id}
 
     def show(waiting: bool) -> None:
@@ -8581,6 +8646,10 @@ async def _forward_event_to_runner(
         await _require_current_dispatch_owner(conversation_store, conv)
         if not await startup_input.claim(conversation_store, session_id):
             return startup_input.input_id
+        # A claimed startup input is already server-owned. Browser drafts wait for acceptance.
+        await asyncio.to_thread(
+            publish_queue_attachments, file_store, session_id, body.data.get("content"), created_by
+        )
     try:
         async with message_delivery.sending(tracked):
             if startup_input is not None or item.stable_id is None:
@@ -9126,6 +9195,7 @@ async def _dispatch_session_event_to_runner_impl(
     background_titles_enabled: bool = True,
     agent_revision: str | None = None,
     startup_input: StartupInputContext | None = None,
+    expected_queue_binding: str | None = None,
 ) -> _SessionEventDispatchResult:
     """
     Forward an item-event to the runner with harness-aware dispatch.
@@ -9203,6 +9273,7 @@ async def _dispatch_session_event_to_runner_impl(
     from omnigent.server.workspace_transition import require_workspace_ready
 
     fresh = await asyncio.to_thread(conversation_store.get_conversation, session_id)
+    _require_queue_binding(fresh, created_by, expected_queue_binding)
     require_workspace_ready(session_id, fresh)
     if runner_router is not None:
         await asyncio.to_thread(runner_router.require_mcp_registry_support, conv)
@@ -9327,9 +9398,6 @@ async def _dispatch_session_event_to_runner_impl(
                     ),
                 )
                 return _SessionEventDispatchResult(item_id=None, pending_id=repeated_pending_id)
-        await asyncio.to_thread(
-            publish_queue_attachments, file_store, session_id, body.data.get("content"), created_by
-        )
         # ── Server-side routing for native terminal sessions ────────
         # Same logic as the SDK path in _forward_event_to_runner: if
         # the toggle is on and no model_override is set, call the
@@ -9460,11 +9528,18 @@ async def _dispatch_session_event_to_runner_impl(
 
         async def submit_native() -> dict[str, Any]:
             nonlocal forwarded
-            await _require_current_dispatch_owner(conversation_store, conv)
-            if startup_input is not None and not await startup_input.claim(
-                conversation_store, session_id
-            ):
-                return {}
+            await _require_current_dispatch_owner(
+                conversation_store,
+                conv,
+                expected_queue_binding=expected_queue_binding,
+                created_by=created_by,
+            )
+            if startup_input is not None:
+                if not await startup_input.claim(conversation_store, session_id):
+                    return {}
+                await asyncio.to_thread(
+                    publish_queue_attachments, file_store, session_id, content, created_by
+                )
             mid_turn = _session_status_cache.get(session_id, conv.live_status) == "running"
             exact = (
                 tracked
@@ -9574,6 +9649,10 @@ async def _dispatch_session_event_to_runner_impl(
             finally:
                 if not forwarded and pending_id is not None:
                     pending_inputs.resolve(session_id, pending_id)
+            if startup_input is None:
+                await asyncio.to_thread(
+                    publish_queue_attachments, file_store, session_id, content, created_by
+                )
             return {"queued": True, **({"pending_id": pending_id} if pending_id else {})}
 
         async with message_delivery.sending(web_stable_id):
@@ -9623,9 +9702,6 @@ async def _dispatch_session_event_to_runner_impl(
                     decision_id=_native_decision_id,
                 )
         return _SessionEventDispatchResult(item_id=None, pending_id=pending_id)
-    await asyncio.to_thread(
-        publish_queue_attachments, file_store, session_id, body.data.get("content"), created_by
-    )
     item_id = await _forward_event_to_runner(
         session_id,
         conv,
@@ -9640,6 +9716,7 @@ async def _dispatch_session_event_to_runner_impl(
         host_store=host_store,
         agent_revision=agent_revision,
         startup_input=startup_input,
+        expected_queue_binding=expected_queue_binding,
     )
     return _SessionEventDispatchResult(item_id=item_id, pending_id=None)
 
@@ -13716,6 +13793,7 @@ async def _create_session_from_existing_agent(
         agent_cache=agent_cache,
         liveness_lookup=liveness_lookup,
         conversation=conv,
+        viewer_id=user_id,
         request=request,
     )
     return response, conv

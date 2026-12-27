@@ -1001,6 +1001,100 @@ async def test_another_clients_pending_message_keeps_its_target(lab: _Lab, waiti
     assert lab.machine.running == {runner_id} and lab.machine.launches == []
 
 
+async def _browser_binding(client: httpx.AsyncClient, path: str) -> str | None:
+    """Compare the editor's snapshot with both paged and lightweight sidebar rows."""
+    snapshot = await client.get(path)
+    assert snapshot.status_code == 200, snapshot.text
+    binding = snapshot.json()["queue_binding"]
+    for query in ("limit=1", "limit=1&sidebar=roots", "limit=1&sidebar=matches"):
+        page = await client.get(f"/v1/sessions?{query}")
+        assert page.status_code == 200, page.text
+        [row] = page.json()["data"]
+        assert row["id"] == snapshot.json()["id"]
+        assert row["queue_binding"] == binding
+        assert HARNESS_ACCOUNT_LABEL not in row["labels"]
+    return binding
+
+
+@pytest.mark.parametrize(
+    "target", ["harness", "machine-to-named", "named-to-named", "named-to-machine"]
+)
+async def test_offline_browser_queue_keeps_the_editors_target(
+    lab: _Lab, target: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from omnigent.server.auth import LEVEL_READ
+    from tests.server.integration.test_message_queue import message
+    from tests.server.integration.test_sessions_web_send_stable_id import _stub_runner
+
+    editor_id = _EDITOR["X-Forwarded-Email"]
+    permissions = SqlAlchemyPermissionStore(lab.db_uri)
+    if target.startswith("named-to-"):
+        lab.store.set_labels(lab.session_id, {HARNESS_ACCOUNT_LABEL: "b" * 32})
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=lab.app), base_url="http://test", headers=_EDITOR
+    ) as editor:
+        captured = await _browser_binding(editor, lab.path)
+        assert captured and lab.host_id not in captured and editor_id not in captured
+        draft = message("offline follow-up")
+        headers = {
+            "X-Triune-Expected-Host-Id": lab.host_id,
+            "X-Triune-Expected-Queue-Binding": captured,
+            "Idempotency-Key": draft["stableId"],
+            "x-omnigent-hold-when-host-offline": "on",
+        }
+        events = f"{lab.path}/events"
+        permissions.grant(editor_id, lab.session_id, LEVEL_READ)
+        denied = await editor.post(events, headers=headers, json=draft["event"])
+        assert denied.status_code == 403, denied.text
+        if target == "harness":
+            changed = await lab.switch(_CLAUDE)
+        else:
+            changed = await lab.client.put(
+                f"{lab.path}/harness-account",
+                headers=_OWNER,
+                json={"harness_account_id": None if target == "named-to-machine" else _ACCOUNT_ID},
+            )
+        assert changed.status_code == 200, changed.text
+        assert lab.chat().host_id == lab.host_id
+        assert lab.chat().agent_id == (_CLAUDE if target == "harness" else _CODEX)
+        permissions.grant(editor_id, lab.session_id, LEVEL_EDIT)
+        current = await _browser_binding(editor, lab.path)
+        assert current and current != captured and _ACCOUNT_ID not in current
+        lab.store.set_runner_id(lab.session_id, uuid4().hex)
+        lab.store.update_conversation(lab.session_id, title="Renamed after reconnect")
+        assert await _browser_binding(editor, lab.path) == current
+
+        calls: list[dict[str, Any]] = []
+        runner = _stub_runner(monkeypatch, calls)
+        relay_ready = "omnigent.server.routes.sessions._ensure_runner_relay_ready"
+        monkeypatch.setattr(relay_ready, AsyncMock())
+        try:
+            stale = await editor.post(events, headers=headers, json=draft["event"])
+            assert stale.status_code == 409, stale.text
+            assert stale.json()["error"]["message"] == (
+                "Chat target changed. Review before sending."
+            )
+            assert not calls and not lab.store.get_item(lab.session_id, draft["stableId"])
+            assert not lab.store.list_pending_inputs(lab.session_id)
+            # Only an explicit review submits this same input against the new target.
+            headers["X-Triune-Expected-Queue-Binding"] = current
+            accepted = await editor.post(events, headers=headers, json=draft["event"])
+            assert accepted.status_code == 202, accepted.text
+            assert [c["content"] for c in calls if c.get("type") == "message"] == [
+                draft["event"]["data"]["content"]
+            ]
+        finally:
+            await runner.aclose()
+
+
+async def test_invalid_stored_login_is_an_explicit_null_browser_target(lab: _Lab) -> None:
+    lab.store.set_labels(lab.session_id, {HARNESS_ACCOUNT_LABEL: "malformed"})
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=lab.app), base_url="http://test", headers=_EDITOR
+    ) as editor:
+        assert await _browser_binding(editor, lab.path) is None
+
+
 @pytest.mark.parametrize("target", ["account", "harness"])
 @pytest.mark.parametrize("immediate", [False, True])
 async def test_suspended_editor_draft_survives_owner_switch(
