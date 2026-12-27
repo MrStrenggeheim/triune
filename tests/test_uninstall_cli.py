@@ -1,5 +1,7 @@
+# Modified for Triune. Inherited notices remain applicable.
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import tempfile
@@ -53,7 +55,10 @@ def test_uninstall_cli_refuses_without_install_signal(monkeypatch) -> None:
     result = runner.invoke(cli_module.cli, ["uninstall", "--json"])
 
     assert result.exit_code == 3
-    assert "no Omnigent install detected" in result.output
+    report = json.loads(result.output)
+    assert report["error"] == "no Triune install detected"
+    assert report["exit_code"] == 3
+    assert report["actions"] == []
 
 
 def test_uninstall_cli_defaults_to_dry_run_without_destructive_flags(
@@ -89,7 +94,7 @@ def test_uninstall_cli_human_refusal_exits_three(monkeypatch) -> None:
     result = runner.invoke(cli_module.cli, ["uninstall"])
 
     assert result.exit_code == 3
-    assert "No Omnigent install detected" in result.output
+    assert "No Triune install detected; nothing to uninstall." in result.output
 
 
 def test_uninstall_cli_uses_exclusive_manifest_and_cleans_temp_script(

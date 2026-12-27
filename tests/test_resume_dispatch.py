@@ -1,6 +1,7 @@
+# Modified for Triune. Inherited notices remain applicable.
 """
 Tests for :mod:`omnigent.resume_dispatch` — the top-level
-``omnigent resume`` dispatcher.
+``triune resume`` dispatcher.
 
 The dispatcher's job is to translate the user's "take me back to
 where I was" intent into the right wrapper call. The two important
@@ -524,11 +525,12 @@ def test_dispatch_by_runtime_non_wrapper_local_raises_with_hint(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """
-    Local non-wrapper conv surfaces the ``omnigent run --resume`` hint.
+    Local non-wrapper conv surfaces the ``triune run --resume`` hint.
 
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
+    monkeypatch.delenv("OMNIGENT_WRAPPER_COMMAND", raising=False)
     monkeypatch.setattr(
         resume_dispatch,
         "_read_wrapper_label_local",
@@ -542,9 +544,7 @@ def test_dispatch_by_runtime_non_wrapper_local_raises_with_hint(
         )
 
     msg = excinfo.value.message
-    assert "11dc2163ab84c5afa09348998a2b6690" in msg
-    assert "omnigent run --resume" in msg
-    assert "<agent.yaml>" in msg
+    assert "triune run --resume 11dc2163ab84c5afa09348998a2b6690 <agent.yaml>" in msg
 
 
 def test_read_wrapper_label_local_reads_persistent_store(
@@ -584,7 +584,7 @@ def test_dispatch_by_runtime_non_claude_native_remote_raises_with_hint(
 ) -> None:
     """
     Remote non-claude-native conv ⇒ ``ClickException`` with a
-    copy-pasteable ``omnigent run --resume`` hint.
+    copy-pasteable ``triune run --resume`` hint.
 
     The hint MUST include both the conv id and the original
     ``--server`` URL so the user's next attempt works without
@@ -592,6 +592,7 @@ def test_dispatch_by_runtime_non_claude_native_remote_raises_with_hint(
     surfaced a generic "wrong runtime" error would leave the
     user stuck.
     """
+    monkeypatch.delenv("OMNIGENT_WRAPPER_COMMAND", raising=False)
     monkeypatch.setattr(
         resume_dispatch,
         "_read_wrapper_label_remote",
@@ -611,10 +612,10 @@ def test_dispatch_by_runtime_non_claude_native_remote_raises_with_hint(
             server="https://example.com",
         )
     msg = excinfo.value.message
-    # All three load-bearing pieces of the hint must appear.
-    assert "12b8fd5b4413ededb99560e847b32b0e" in msg
-    assert "omnigent run --resume" in msg
-    assert "https://example.com" in msg
+    assert (
+        "triune run --resume 12b8fd5b4413ededb99560e847b32b0e <agent.yaml> "
+        "--server https://example.com" in msg
+    )
 
 
 # ── _read_wrapper_label_remote ────────────────────────────
