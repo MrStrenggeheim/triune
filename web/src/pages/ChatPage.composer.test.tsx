@@ -7544,7 +7544,11 @@ describe("Composer config gear", () => {
     act(() =>
       useChatStore.setState({
         sessionStatus: "idle",
-        queuedMessages: [{ queueId: "q_1", text: "waiting", conversationId: id }],
+        // An ordinary queued message drains as soon as the bound agent becomes idle.
+        boundAgentId: "claude",
+        queuedMessages: [
+          { queueId: "q_1", text: "waiting", conversationId: id, requiresRetry: true },
+        ],
       }),
     );
     expect(screen.getByText("Send or remove shelf messages before switching.")).toBeVisible();
