@@ -5124,6 +5124,17 @@ describe("Composer pending elicitation", () => {
 });
 
 describe("Composer reply quotes", () => {
+  function expectDraftText(editor: HTMLElement, text: string) {
+    if (editor instanceof HTMLTextAreaElement) {
+      expect(editor).toHaveValue(text);
+      return;
+    }
+    // The rich editor draws line breaks as <br> and keeps the exact source in its field.
+    expect(editor).toHaveAttribute("contenteditable", "true");
+    expect(editor.textContent).toBe(text.replaceAll("\n", ""));
+    expect(editor.parentElement?.previousElementSibling).toHaveValue(text);
+  }
+
   beforeEach(() => {
     clearSessionDrafts();
     localStorage.clear();
@@ -5279,9 +5290,7 @@ describe("Composer reply quotes", () => {
     expect(getSessionDraft("conv_test")?.text).toBe(
       "Draft\n\n> Quoted line\n> \n> Another paragraph",
     );
-    expect(screen.getByTestId("composer-reply-quote")).toHaveTextContent(
-      "Quoted line Another paragraph",
-    );
+    expect(screen.getByTestId("composer-reply-quote")).toHaveTextContent(/^Quoted line…$/);
   });
 
   it("can send a quote-only draft and does not carry it into the next message", () => {
@@ -5399,7 +5408,7 @@ describe("Composer reply quotes", () => {
       const props = composerProps();
       render(<Composer {...props} />);
       expect(screen.queryAllByTestId("composer-reply-quote")).toHaveLength(0);
-      expect(textarea()).toHaveValue(text);
+      expectDraftText(textarea(), text);
       fireEvent.keyDown(textarea(), { key: "Enter" });
       expect(props.onSend).toHaveBeenCalledWith(text.trimEnd(), undefined);
     },
@@ -5420,11 +5429,11 @@ describe("Composer reply quotes", () => {
     act(() => useChatStore.setState({ conversationId: "conv_test" }));
     expect(getSessionDraft("conv_test")).toEqual(saved);
     expect(screen.getAllByTestId("composer-reply-quote")).toHaveLength(2);
-    expect(screen.getByLabelText("Reply text before quote 1")).toHaveValue(before);
-    expect(screen.getByLabelText("Reply text before quote 2")).toHaveValue(tail);
+    expectDraftText(screen.getByLabelText("Reply text before quote 1"), before);
+    expectDraftText(screen.getByLabelText("Reply text before quote 2"), tail);
     fireEvent.click(screen.getAllByRole("button", { name: "Remove quote" })[1]!);
     fireEvent.click(screen.getByRole("button", { name: "Remove quote" }));
-    expect(textarea()).toHaveValue(before + tail);
+    expectDraftText(textarea(), before + tail);
   });
 
   it("recalls actual cards from history without reclassifying authored Markdown", () => {
@@ -5442,7 +5451,7 @@ describe("Composer reply quotes", () => {
     render(<Composer {...props} />);
     fireEvent.keyDown(textarea(), { key: "ArrowUp" });
     expect(screen.getAllByTestId("composer-reply-quote")).toHaveLength(1);
-    expect(screen.getByLabelText("Reply text before quote 1")).toHaveValue(before);
+    expectDraftText(screen.getByLabelText("Reply text before quote 1"), before);
     expect(textarea()).toHaveValue("My answer\n\n\n");
     fireEvent.keyDown(textarea(), { key: "Enter" });
     expect(props.onSend).toHaveBeenLastCalledWith(...sent);
@@ -5501,7 +5510,7 @@ describe("Composer reply quotes", () => {
       }),
     );
     expect(screen.queryAllByTestId("composer-reply-quote")).toHaveLength(structured ? 1 : 0);
-    expect(textarea()).toHaveValue(structured ? "Answer" : text);
+    expectDraftText(textarea(), structured ? "Answer" : text);
     fireEvent.keyDown(textarea(), { key: "Enter" });
     expect(vi.mocked(props.onSend).mock.calls[0]?.[0]).toBe(text);
     if (structured) expect(vi.mocked(props.onSend).mock.calls[0]?.[2]).toEqual(replyDraft);
@@ -5750,7 +5759,7 @@ describe("Composer reply quotes", () => {
       renderWithTooltips(<Composer {...props} />);
       fireEvent.click(screen.getByRole("button", { name: "Edit queued message" }));
       expect(screen.queryAllByTestId("composer-reply-quote")).toHaveLength(structured ? 1 : 0);
-      expect(textarea()).toHaveValue(structured ? "Answer" : text);
+      expectDraftText(textarea(), structured ? "Answer" : text);
       expect(useChatStore.getState().queuedMessages).toHaveLength(0);
       expect(getSessionDraft("conv_test")?.text).toBe(text);
       expect(getSessionDraft("conv_test")?.replyDraft).toEqual(structured ? replyDraft : undefined);
@@ -6300,7 +6309,7 @@ describe("Composer failed-send attachment restore", () => {
 
 describe("Composer sub-agent placeholder", () => {
   beforeEach(() => {
-    setComposerState({ conversationId: "conv_test", skills: [] });
+    setComposerState({ conversationId: "conv_test", skills: [], sessionStatus: "idle" });
   });
 
   afterEach(() => {
