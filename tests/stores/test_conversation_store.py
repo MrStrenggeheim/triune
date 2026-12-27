@@ -1011,17 +1011,47 @@ def test_append_without_metadata_keeps_an_empty_resource_scope(
     conv = store.create_conversation()
     with store._engine.begin() as conn:
         conn.execute(delete(SqlConversationMetadata).where(SqlConversationMetadata.id == conv.id))
-    [saved] = store.append(
+    [saved, claimed] = store.append(
         conv.id,
         [
             NewConversationItem(
                 type="message",
                 response_id="scope",
                 data=MessageData(role="assistant", agent="synthetic", content=[]),
-            )
+            ),
+            NewConversationItem(
+                type="message",
+                response_id="scope",
+                data=MessageData(
+                    role="user", content=[], resource_scope={"workspace": "/claimed"}
+                ),
+            ),
         ],
     )
     assert saved.data.resource_scope is None
+    assert claimed.data.resource_scope is None
+    assert store.list_items(conv.id).data == [saved, claimed]
+
+
+@pytest.mark.parametrize("store_fixture", ["conversation_store", "split_db_conversation_store"])
+def test_append_rejects_orphaned_scope_metadata(
+    request: pytest.FixtureRequest, store_fixture: str
+) -> None:
+    """Deletion commits the conversation removal before metadata cleanup."""
+    from sqlalchemy import delete
+
+    from omnigent.db.db_models import SqlConversation
+    from omnigent.errors import ErrorCode, OmnigentError
+
+    store = request.getfixturevalue(store_fixture)
+    conv = store.create_conversation(workspace="/original")
+    with store._conv_engine.begin() as conn:
+        conn.execute(delete(SqlConversation).where(SqlConversation.id == conv.id))
+
+    with pytest.raises(OmnigentError) as error:
+        store.append(conv.id, [_user_message("late", response_id="seed")])
+    assert error.value.code == ErrorCode.NOT_FOUND
+    assert store.list_items(conv.id).data == []
 
 
 def test_append_records_human_author_attribution(

@@ -4177,20 +4177,21 @@ class SqlAlchemyConversationStore(ConversationStore):
             raise OmnigentError(
                 "Reserved startup receipt response ID", code=ErrorCode.INVALID_INPUT
             )
-        if any(isinstance(item.data, MessageData) for item in items):
-            conversation = self.get_conversations(
-                [conversation_id], include_execution_state=False
-            ).get(conversation_id)
-            if conversation is not None:
+        has_messages = any(isinstance(item.data, MessageData) for item in items)
+        if has_messages:
+            # The binding lives in metadata. The write transaction checks the parent under lock.
+            meta = self._get_meta(conversation_id, include_execution_state=False)
+            scope = None
+            if meta is not None and meta.workspace:
                 host = (
-                    HostStore(self.storage_location).get_host(conversation.host_id)
-                    if conversation.host_id
+                    HostStore(self.storage_location).get_host(meta.host_id)
+                    if meta.host_id
                     else None
                 )
                 scope = {
-                    "host_id": conversation.host_id,
-                    "workspace": conversation.workspace,
-                    "runner_id": conversation.runner_id,
+                    "host_id": meta.host_id,
+                    "workspace": meta.workspace,
+                    "runner_id": meta.runner_id,
                     "generation": (
                         host.sandbox_id
                         if host.sandbox_provider
@@ -4199,16 +4200,14 @@ class SqlAlchemyConversationStore(ConversationStore):
                     if host
                     else None,
                 }
-                if not conversation.workspace:
-                    scope = None
-                items = [
-                    item.model_copy(
-                        update={"data": item.data.model_copy(update={"resource_scope": scope})}
-                    )
-                    if isinstance(item.data, MessageData)
-                    else item
-                    for item in items
-                ]
+            items = [
+                item.model_copy(
+                    update={"data": item.data.model_copy(update={"resource_scope": scope})}
+                )
+                if isinstance(item.data, MessageData)
+                else item
+                for item in items
+            ]
 
         staged = self._stage_item_attachments(conversation_id, items, now=now)
         items = [item for item, _ in staged]
@@ -4418,6 +4417,8 @@ class SqlAlchemyConversationStore(ConversationStore):
                     )
 
             conv_row = session.get(SqlConversation, (current_workspace_id(), conversation_id))
+            if conv_row is None and has_messages:
+                raise OmnigentError("Session not found", code=ErrorCode.NOT_FOUND)
             has_new_conversation_activity = any(
                 item.type != "resource_event"
                 and (item.stable_id is None or item.stable_id not in existing_by_id)
