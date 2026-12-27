@@ -1,3 +1,4 @@
+# Modified for Triune. Inherited notices remain applicable.
 """Tests for the runner zygote forkserver and its host-side client.
 
 These drive a REAL zygote subprocess (``os.fork`` works on macOS and Linux even
@@ -1101,10 +1102,13 @@ def test_fork_refused_after_source_change_with_stale_build_info(
     """Changed package source refuses a fork even when build metadata is stale."""
     source = tmp_path / "service.py"
     source.write_text("old = True\n")
+    # Backdate the baseline so a same-size rewrite changes mtime even on coarse clocks.
+    os.utime(source, (1000, 1000))
     graph_stamp = _GraphStamp(
         build=(1000.0, "stale-sha"),
         sources=_source_file_stamps([source]),
     )
+    assert graph_stamp.sources is not None
     source.write_text("new = True\n")
 
     daemon, daemon_peer = socket.socketpair()
