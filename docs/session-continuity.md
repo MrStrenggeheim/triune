@@ -40,11 +40,22 @@ Automatic dispatch requires a running client, and another device does not show t
 | --- | --- |
 | Final text appears | Keep waiting while the turn is running. |
 | Status readings disagree | Recheck the session and ignore an older result if a newer turn starts. |
-| Turn ends and the chat is ready | If the first draft is eligible, remove it before submitting it once. |
-| The head needs a retry or a host check | Keep the queue in order and wait for resolution. |
+| Turn ends and the chat is ready | Submit the first eligible draft once and retain its contents until acknowledgment. |
+| The first draft needs review or a retry | Hold automatic delivery in this chat until the author resolves it. |
 | Input accepted | Match the saved input receipt separately from turn completion. |
 
-Removing the draft first prevents repeated completion signals from triggering another request for it.
+The client removes a sending draft from the visible shelf to avoid double submissions.
+Browser storage retains the pending text and files while the send is in progress when storage is available.
+
+The session detail and list responses include an opaque `queue_binding` for the author and current chat destination.
+The client captures it with the queued draft and sends it in `X-Triune-Expected-Queue-Binding`.
+The server checks it against the current destination at admission.
+A move, harness change or account change can therefore prevent an automatic send even when the browser has a stale view.
+
+If the saved destination is missing or has changed, open the held draft in the composer, check the selected destination and send it explicitly.
+A browser that loaded an older web client needs a refresh to use this protection.
+The check compares current access and destination with the captured destination.
+It cannot detect a revocation and restoration that happened entirely offline with identical final access and destination.
 
 A server queue row with `dispatching: true` has left the shelf.
 Show it in the chat as waiting for the agent, under its `pendingId`, until it is read or returns in `recovered`.

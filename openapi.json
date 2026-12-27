@@ -11409,6 +11409,17 @@
             ],
             "title": "Project Id"
           },
+          "queue_binding": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queue Binding"
+          },
           "reasoning_effort": {
             "anyOf": [
               {
@@ -12673,6 +12684,17 @@
               }
             ],
             "title": "Project Id"
+          },
+          "queue_binding": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queue Binding"
           },
           "reasoning_effort": {
             "anyOf": [

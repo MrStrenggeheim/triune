@@ -21,8 +21,10 @@ Those previously Apache-licensed features retain their original permissions.
 - Keep personal account and execution choices private when launching shared agents.
 - Require a fresh review when an automation’s effective access changes before confirmation.
 - Distinguish queued messages from unread inputs and check runner readiness before recovery.
+- Hold queued follow-ups for review if another client changes the machine, harness or account.
 - Preserve a former editor’s unsent drafts privately while other participants continue the chat.
 - Track resumed background agents and compaction progress through reconnects.
+- Show the task beside long agent names and close the shelf popup when navigating to Orchestration.
 - Restore the mobile selection toolbar above the active composer and its shelves.
 - Offer stacked panes on phones with enough space and keep Compact controls at their visible size.
 - Load PDF pages on demand, preserve the current page through zoom and support native-pixel image inspection.

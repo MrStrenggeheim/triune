@@ -901,6 +901,9 @@ Tests under `tests/browser_ui/` stub every backend call and need no instance:
 
 ### Follow-up checks
 
+- [Offline queue](../tests/browser_ui/chat/test_queued_input_receipts.py) changes the machine, harness or login while a draft with an attachment waits in browser storage.
+  Verify that the draft stays private and can be reopened for review, including when a switch races submission.
+  An unchanged destination should receive one copy.
 - [Browser fallback](../tests/browser_ui/chat/test_final_answer_queue.py) queues during streaming with the capability absent and counts session event submissions after completion, steering and a workspace change.
 - [Client state](../web/src/store/finalAnswerQueue.test.ts) checks repeated completion signals, stale status and a newer turn overtaking a read.
 - [Server queue](../tests/server/integration/test_message_queue.py) exercises the queue API directly, including missed completion, selected steering and repeated idle events.
