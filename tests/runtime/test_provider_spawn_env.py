@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Tests for the generic-provider routing branch of the per-harness spawn-env
 builders in ``omnigent/runtime/workflow.py``.
@@ -2420,9 +2421,7 @@ def test_stale_login_cache_cannot_shadow_claude_sdk_fallback(
     # binary path). Binary resolution is stubbed so the cache is hit — and the
     # status subprocess never spawns — on machines with no claude install.
     fake_binary = "/fake/bin/claude"
-    monkeypatch.setattr(
-        harness_install, "shutil", SimpleNamespace(which=lambda _name: fake_binary)
-    )
+    monkeypatch.setattr(harness_install, "resolve_cli_binary", lambda _name: fake_binary)
     harness_install._LOGIN_PROBE_CACHE[("anthropic", fake_binary)] = time.monotonic() + 3600.0
     monkeypatch.setenv("HOME", str(config_home))
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)

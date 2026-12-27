@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Tests for :func:`omnigent.runtime.tool_output.cap_tool_output` — the canonical
 size cap applied to every ``function_call_output`` producer's ``output`` field.
@@ -16,7 +17,7 @@ from omnigent.runtime.tool_output import MAX_TOOL_OUTPUT_BYTES, cap_tool_output
 from omnigent.runtime.tool_result_replay import tool_result_content_blocks
 from tests._image_fixtures import _TINY_PNG_BASE64
 
-_TRUNCATION_MARKER = "[output truncated by omnigent:"
+_TRUNCATION_MARKER = "[output truncated by triune:"
 
 
 @pytest.mark.skipif(

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Per-harness inference bindings survive snapshots and do not activate other gateways."""
 
 from __future__ import annotations
@@ -232,9 +233,15 @@ async def test_bound_claude_launch_never_falls_back_to_cli_login() -> None:
     resources = Mock(terminal_registry=None)
     resources.launch_required_terminal = AsyncMock()
     resolver = AsyncMock(side_effect=ValueError("credential unavailable"))
+
+    def session_response(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/items"):
+            return httpx.Response(200, json={"data": [], "has_more": False})
+        return httpx.Response(200, json={"labels": {}})
+
     async with httpx.AsyncClient(
         base_url="http://test-server",
-        transport=httpx.MockTransport(lambda request: httpx.Response(200, json={"labels": {}})),
+        transport=httpx.MockTransport(session_response),
     ) as client:
         with inference_config_scope(_profile()), pytest.raises(ValueError, match="credential"):
             await _auto_create_claude_terminal(
@@ -242,8 +249,10 @@ async def test_bound_claude_launch_never_falls_back_to_cli_login() -> None:
                 resources,
                 lambda _session, _event: None,
                 server_client=client,
+                auth_token_factory=lambda: None,
                 resolve_launch_config=resolver,
             )
+    resolver.assert_awaited_once_with()
     resources.launch_required_terminal.assert_not_called()
 
 
