@@ -47,7 +47,12 @@ def test_activity_projection_matches_light_read_and_preserves_branch_validation(
         connection.execute(
             update(SqlConversation)
             .where(SqlConversation.id == child.id)
-            .values(archived=True, session_overrides='{"model_override":"private-model"}')
+            .values(
+                archived=True,
+                sidebar_updated_at=child.created_at + 10,
+                updated_at=child.created_at + 20,
+                session_overrides='{"model_override":"private-model"}',
+            )
         )
     with store._engine.begin() as connection:
         connection.execute(
@@ -72,6 +77,7 @@ def test_activity_projection_matches_light_read_and_preserves_branch_validation(
         "id",
         "created_at",
         "updated_at",
+        "sidebar_updated_at",
         "root_conversation_id",
         "parent_conversation_id",
         "kind",
@@ -85,6 +91,7 @@ def test_activity_projection_matches_light_read_and_preserves_branch_validation(
     }
     for name in activity_fields:
         assert getattr(row, name) == getattr(original, name), name
+    assert row.sidebar_updated_at == child.created_at + 10
     assert row.branch == original.branch
     assert row.branch.source_conversation_id == "legacy-source"
     assert row.session_state == {}
@@ -100,6 +107,7 @@ def test_activity_projection_matches_light_read_and_preserves_branch_validation(
     refreshed = store.get_activity_conversations([child.id])[child.id]
     assert refreshed.live_status == "failed"
     assert refreshed.branch.source_conversation_id == root.id
+    assert refreshed.branch.inherited_item_count == 0
 
 
 def test_activity_projection_tenant_scope_missing_metadata_and_empty_reads(
