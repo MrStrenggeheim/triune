@@ -801,6 +801,10 @@ def test_default_app_logs_skip_whitespace_credential_matching(message: str) -> N
         ("foo-token=example", "foo-token=[REDACTED]"),
         ("_token=example", "_token=[REDACTED]"),
         ("(--password = example )", "(--password = [REDACTED] )"),
+        ("passwd=synthetic-pass status=401", "passwd=[REDACTED] status=401"),
+        ("Authorization: Basic synthetic-auth status=401", "Authorization: [REDACTED] status=401"),
+        ("Proxy-Authorization: bAsIc\tsynthetic-auth", "Proxy-Authorization: [REDACTED]"),
+        ('{"Authorization": "Basic synthetic-auth"}', '{"Authorization": "[REDACTED]"}'),
         ('{"access_token": "some secret"}', '{"access_token": "[REDACTED]"}'),
         ("{'api-key': 'some secret'}", "{'api-key': '[REDACTED]'}"),
         ("api key: some-secret status=401", "api key: [REDACTED] status=401"),
@@ -1034,6 +1038,18 @@ def test_redact_log_text_preserves_normal_identifiers() -> None:
 
     for value in values:
         assert redact_log_text(value) == value
+
+
+def test_read_raw_log_tail_preserves_complete_records_within_budget(tmp_path: Path) -> None:
+    log = tmp_path / "process.log"
+    payload = b"first\r\nsecond\rthird"
+    log.write_bytes(payload)
+
+    assert process_logging.read_raw_log_tail(log, max_bytes=0) == ""
+    assert process_logging.read_raw_log_tail(log, max_bytes=len(payload)) == payload.decode()
+    assert process_logging.read_raw_log_tail(log, max_bytes=len(payload) - 1) == "second\rthird"
+    assert process_logging.read_raw_log_tail(log, max_bytes=7) == "third"
+    assert process_logging.read_raw_log_tail(log, max_bytes=3) is None
 
 
 def test_redacting_log_formatter_scrubs_interpolated_args_and_tracebacks() -> None:
@@ -1425,6 +1441,8 @@ def test_log_once_respects_level_and_captures_exc_info(
     ("text", "expected"),
     [
         ("see https://u:p@h.example/x", "see https://[REDACTED]@h.example/x"),
+        ("db://user:p@ss@db.example/app", "db://[REDACTED]@db.example/app"),
+        ("https://h.example/path@ref?q=a@b", "https://h.example/path@ref?q=a@b"),
         ("git clone ssh://git@github.com/o/r", "git clone ssh://[REDACTED]@github.com/o/r"),
         ("plain https://h.example/p?q=1#f", "plain https://h.example/p?q=1#f"),
         ("an email a@b.c and a path /x@y", "an email a@b.c and a path /x@y"),

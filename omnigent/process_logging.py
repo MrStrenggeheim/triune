@@ -113,14 +113,14 @@ _LEVEL_COLORS = {
 }
 _REDACTED = "[REDACTED]"
 _QUOTED_OR_NONSPACE_VALUE = r'(?:"[^"\r\n]*"|\'[^\'\r\n]*\'|\S+)'
-_AUTHORIZATION_VALUE = r'(?:(?:"[^"\r\n]*"|\'[^\'\r\n]*\')|(?:bearer\s+)?\S+)'
+_SECRET_VALUE = rf"(?:bearer\s+\S+|{_QUOTED_OR_NONSPACE_VALUE})"
 _AUTHORIZATION_PATTERN = re.compile(
-    rf"(?i)(\bauthorization\b[\"']?\s*[:=]\s*)({_AUTHORIZATION_VALUE})"
+    rf"(?i)(\bauthorization\b[\"']?\s*[:=]\s*)(basic[ \t]+\S+|{_SECRET_VALUE})"
 )
 _NAMED_SECRET_PATTERN = re.compile(
     # Start once per possible key, avoiding retries within long dotted/hyphenated values.
-    rf"(?i)((?<![\w.-])[\w.-]*(?:token|api(?:[_-]|[ \t]+)?key|secret|password|credential)"
-    rf"\b[\"']?\s*[:=]\s*)({_AUTHORIZATION_VALUE})"
+    rf"(?i)((?<![\w.-])[\w.-]*(?:token|api(?:[_-]|[ \t]+)?key|secret|password|passwd|credential)"
+    rf"\b[\"']?\s*[:=]\s*)({_SECRET_VALUE})"
 )
 _WHITESPACE_SECRET_PATTERN = re.compile(
     # Scan prefixes only from each key's start, as for assignment keys above.
@@ -132,14 +132,14 @@ _WHITESPACE_SECRET_PATTERN = re.compile(
     # Preserve clear diagnostic phrases, but still redact quoted or ambiguous single values.
     r"(?!(?:(?:is|was)[ \t]+(?:missing|invalid|required|expired|not[ \t]+(?:set|found|configured))"
     r"|has[ \t]+expired|(?:authentication|validation|refresh)[ \t]+failed)\b)"
-    rf"(?![:=])({_AUTHORIZATION_VALUE})"
+    rf"(?![:=])({_SECRET_VALUE})"
 )
 _SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
     # Keep the broad standalone-bearer behavior: short or punctuation-heavy
     # credentials are still secrets.
     re.compile(r"(?i)(\bbearer\s+)\S+"),
     # URL userinfo (``scheme://user:pass@host``): keep the "@" and the host.
-    re.compile(r"(://)[^\s/?#@]+(?=@)"),
+    re.compile(r"(://)[^\s/?#]+(?=@)"),
     # Common provider-specific token shapes.
     re.compile(r"\bsk-[A-Za-z0-9_-]{10,}\b"),
     re.compile(r"\bdapi[A-Za-z0-9]{10,}\b"),
@@ -183,6 +183,27 @@ def redact_log_text(text: str, *, include_whitespace_credentials: bool = False) 
             text,
         )
     return text
+
+
+def read_raw_log_tail(path: Path, *, max_bytes: int) -> str | None:
+    """Read bounded, unredacted log text, or None if only a fragment fits.
+
+    Drop the first line of a partial window because a credential label or
+    URL scheme may have been cut off. Callers handle I/O errors and redact
+    the surviving lines before display.
+    """
+    if max_bytes <= 0:
+        return ""
+    with path.open("rb") as stream:
+        size = stream.seek(0, os.SEEK_END)
+        offset = max(0, size - max_bytes)
+        stream.seek(offset)
+        raw = stream.read(max_bytes).decode("utf-8", errors="replace")
+    if offset:
+        # Only a physical line ending establishes a new record in a clipped window.
+        boundary = re.search(r"\r\n?|\n", raw)
+        return raw[boundary.end() :] if boundary and boundary.end() < len(raw) else None
+    return raw
 
 
 def format_log_level_name(levelno: int, levelname: str, *, use_colors: bool) -> str:

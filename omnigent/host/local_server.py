@@ -40,6 +40,7 @@ from omnigent.process_logging import (
     PROCESS_LOG_FILE_ENV_VAR,
     child_logging_popen_kwargs,
     open_process_log_file,
+    read_raw_log_tail,
 )
 
 _logger = logging.getLogger(__name__)
@@ -1217,10 +1218,6 @@ def _raise_local_server_failed(base_url: str, log_path: Path) -> None:
     )
 
 
-# ANSI escapes (CSI + lone ESC-<final>) and C0 controls except newline/tab:
-# stripped before terminal display so logs cannot inject terminal control.
-_ANSI_OR_CONTROL = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[@-_]|[\x00-\x08\x0b-\x1f\x7f]")
-
 # Max age (seconds) for a failure record's log: the failing spawn happened
 # within this CLI invocation's discovery window, so older ones are stale.
 _SERVER_LOG_FRESHNESS_S = 300.0
@@ -1278,29 +1275,15 @@ def _read_log_tail(log_path: Path, max_lines: int = 50) -> str:
     from omnigent.cli_diagnostics import redact_secrets
 
     try:
-        with log_path.open("rb") as fh:
-            fh.seek(0, os.SEEK_END)
-            size = fh.tell()
-            offset = max(0, size - _TAIL_MAX_BYTES)
-            fh.seek(offset)
-            raw = fh.read(_TAIL_MAX_BYTES).decode(errors="replace")
+        raw = read_raw_log_tail(log_path, max_bytes=_TAIL_MAX_BYTES)
     except OSError as exc:
         return f"(could not read log file: {exc})"
+    if raw is None:
+        return "(log tail suppressed: last line exceeds the tail read window)"
     lines = raw.splitlines()
     if not lines:
         return "(empty log file)"
-    if offset:
-        # The window starts mid-file, so the first decoded line is (almost
-        # always) the chopped remainder of a longer line. A fragment whose
-        # ``scheme://`` prefix fell outside the window would defeat the
-        # URL-userinfo redaction below and leak ``user:password@host`` —
-        # exactly what this tail promises to scrub — so drop the partial
-        # line entirely: better a missing line than a credential-bearing one.
-        del lines[0]
-        if not lines:
-            return "(log tail suppressed: last line exceeds the tail read window)"
-    tail = "\n".join(lines[-max_lines:])
-    return redact_secrets(_ANSI_OR_CONTROL.sub("", tail))
+    return redact_secrets("\n".join(lines[-max_lines:]))
 
 
 def consume_failed_server_log_tail(

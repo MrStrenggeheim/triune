@@ -41,6 +41,7 @@ from typing import cast
 import click
 
 from omnigent.cli_invocation import cli_invocation
+from omnigent.harnesses.diagnostics import sanitize_diagnostic_text
 from omnigent.process_logging import (
     RedactingLogFormatter,
     effective_log_level,
@@ -116,21 +117,16 @@ _redirected_logging_streams: list[_LoggingStreamSnapshot] = []
 # Surfaced log-tail redaction
 # ---------------------------------------------------------------------------
 
-#: URL userinfo: ``scheme://user:password@host`` — e.g. a database URI baked
-#: into a migration error's copy-pasteable command. Redacts the whole
-#: userinfo (the lookahead keeps the ``@host`` part readable). The shared
-#: :func:`omnigent.process_logging.redact_log_text` filter does not cover
-#: URL userinfo, so :func:`redact_secrets` applies this pattern on top.
-#:
-#: The greedy ``\S+`` anchors on the *last* ``@`` in the whitespace-delimited
-#: token: passwords may legally contain ``/`` and ``@`` (SQLAlchemy accepts
-#: ``postgresql://user:p/ss@host``), so stopping at the first ``/`` or ``@``
-#: would leak the rest of the password. Anchoring on the last ``@`` can
-#: over-redact a credential-free URL whose path contains ``@``, which is the
-#: safe direction for surfaced log text.
-_URL_USERINFO_PATTERN = re.compile(r"(://)\S+(?=@)")
+# Consume each URL candidate once even if it contains many "://" and no "@".
+_URL_TOKEN = re.compile(r"://\S+")
 
-_REDACTED = "[REDACTED]"
+
+def _redact_url_token(match: re.Match[str]) -> str:
+    # Migration errors can include raw '/' and '@' in database passwords.
+    # For displayed tails, err on the side of hiding through the final '@'.
+    token = match.group()
+    _, separator, target = token.rpartition("@")
+    return f"://[REDACTED]@{target}" if separator else token
 
 
 def redact_secrets(text: str) -> str:
@@ -146,7 +142,7 @@ def redact_secrets(text: str) -> str:
     :param text: Arbitrary log text (may include tracebacks).
     :returns: Scrubbed text.
     """
-    return _URL_USERINFO_PATTERN.sub(rf"\g<1>{_REDACTED}", redact_log_text(text))
+    return _URL_TOKEN.sub(_redact_url_token, sanitize_diagnostic_text(text))
 
 
 class _RedactingStderr(io.TextIOBase):

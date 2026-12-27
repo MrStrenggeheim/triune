@@ -1597,6 +1597,9 @@ def test_log_tail_redacts_credentials_and_strips_control_sequences(tmp_path: Pat
     log.write_text(
         "RuntimeError: ... Take a backup of your database, then run\n"
         "    omnigent debug db-upgrade 'postgresql+psycopg://user:secret@host/db'\n"
+        "Set-Cookie: session=synthetic-cookie; Path=/\n"
+        "DATABASE_PASSWORD synthetic-pass status=401\n"
+        "password authentication failed for user example\n"
         "\x1b[31mred alert\x1b[0m and a bell \x07 plus \x1b]0;title\x1b\\\n"
     )
 
@@ -1604,6 +1607,9 @@ def test_log_tail_redacts_credentials_and_strips_control_sequences(tmp_path: Pat
 
     assert "secret" not in tail  # the password never reaches the terminal
     assert "[REDACTED]@host/db" in tail  # host part stays readable
+    assert "synthetic" not in tail
+    assert "Set-Cookie: [REDACTED]\nDATABASE_PASSWORD [REDACTED] status=401" in tail
+    assert "password authentication failed for user example" in tail
     assert "\x1b" not in tail and "\x07" not in tail  # no terminal control
     assert "red alert" in tail  # visible text survives
 

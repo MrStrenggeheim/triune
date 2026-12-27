@@ -188,7 +188,7 @@ from omnigent.process_logging import (
     nonblocking_terminal_stdio,
     open_process_log_file,
     process_log_dir,
-    redact_log_text,
+    read_raw_log_tail,
     should_log_to_stderr,
 )
 from omnigent.runner._zygote import ZYGOTE_ENABLED_ENV_VAR
@@ -387,21 +387,16 @@ def _read_log_tail(path: Path, max_bytes: int = _LOG_TAIL_MAX_BYTES) -> str:
         1" answer into a failure.
     """
     try:
-        with path.open("rb") as fh:
-            fh.seek(0, os.SEEK_END)
-            size = fh.tell()
-            fh.seek(max(0, size - max_bytes))
-            return fh.read().decode("utf-8", errors="replace")
+        return read_raw_log_tail(path, max_bytes=max_bytes) or ""
     except OSError:
         return ""
 
 
 def _redact_log_tail(tail: str) -> str:
-    """Mask credentials before runner-log excerpts reach the API or SPA.
+    """Apply the same redaction as the CLI's server startup errors."""
+    from omnigent.cli_diagnostics import redact_secrets
 
-    Reuse the shared redactor, including whitespace-separated credentials.
-    """
-    return redact_log_text(tail, include_whitespace_credentials=True)
+    return redact_secrets(tail)
 
 
 def _runner_exit_error(exit_code: int | None, log_path: Path) -> str:

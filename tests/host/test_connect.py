@@ -1925,7 +1925,7 @@ async def test_watch_runner_reports_refused_credentials_as_sign_in(
         assert died.attributes["error_phase"] == "runner_launch"
 
 
-def test_runner_exit_error_redacts_credential_values(tmp_path: Path) -> None:
+async def test_runner_exit_error_redacts_credential_values(tmp_path: Path) -> None:
     """Redact credentials before exit reports reach the server or SPA."""
     log = tmp_path / "runner-x.log"
     log.write_text(
@@ -1933,6 +1933,9 @@ def test_runner_exit_error_redacts_credential_values(tmp_path: Path) -> None:
         "OPENAI_API_KEY=sk-live-abc123\n"
         "authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig\n"
         "using ghp_0123456789abcdef0123456789abcdef\n"
+        "db=postgresql://user:synthetic/p@ss@db.example/app\n"
+        'headers={"Cookie": "session=synthetic-cookie", "request": "trace-7"}\n'
+        "\x1b[31m--password\x1b[0m synthetic-value status=401\n"
         "tunnel rejected: bad frame\n",
         encoding="utf-8",
     )
@@ -1944,9 +1947,29 @@ def test_runner_exit_error_redacts_credential_values(tmp_path: Path) -> None:
     # Standalone provider-shaped tokens are masked even without a key label.
     assert "ghp_0123456789abcdef0123456789abcdef" not in error
     assert "OPENAI_API_KEY=[REDACTED]" in error
+    assert "synthetic" not in error
+    assert "db=postgresql://[REDACTED]@db.example/app" in error
+    assert 'headers={"Cookie": "[REDACTED]", "request": "trace-7"}' in error
+    assert "--password [REDACTED] status=401" in error
+    assert "\x1b" not in error
     # Keep the diagnostic cause.
     assert "tunnel rejected: bad frame" in error
     assert "code 3" in error
+
+
+async def test_runner_exit_error_omits_partial_first_line(tmp_path: Path) -> None:
+    """A clipped label must never leave the remainder of its value in the report."""
+    log = tmp_path / "runner-x.log"
+    summary = _runner_exit_error(7, log)
+    assert "code 7" in summary and log.name in summary
+    log.write_bytes(b"password=" + b"synthetic-" * 500 + b"\x0bsynthetic-suffix")
+    assert _runner_exit_error(7, log) == summary
+
+    with log.open("ab") as stream:
+        stream.write(b"\nfailed: \xff bad frame\n")
+    error = _runner_exit_error(7, log)
+    assert "synthetic" not in error
+    assert error.endswith("failed: \ufffd bad frame")
 
 
 async def test_watch_runner_silent_on_intentional_stop(
