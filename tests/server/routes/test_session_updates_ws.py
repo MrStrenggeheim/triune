@@ -689,6 +689,8 @@ def test_no_change_emits_no_changed_frame(
     heartbeats — so a static list generates no diff traffic."""
     s1 = _seed_session(stores, owner=ALICE, title="static")
     if with_question:
+        # A previous full app can leave a background count writer attached to the index.
+        monkeypatch.setattr(pending_elicitations, "_count_persist_hook", None)
         _publish_question(s1, "idle")
     reads = []
     snapshot = pending_elicitations.snapshot_for
@@ -1933,6 +1935,11 @@ def test_passive_watch_signals_question_replacement_and_persisted_clear(app, sto
     sid = _seed_session(stores, owner=ALICE, title="hidden")
     stores[0].set_runner_id(sid, "runner")
     monkeypatch.setattr(session_live_state, "_store", stores[0])
+    # Hold the mirror writes until the watch has read the previous persisted count.
+    writes = []
+    monkeypatch.setattr(
+        pending_elicitations, "_count_persist_hook", lambda cid, count: writes.append((cid, count))
+    )
     _publish_question(sid, "first")
     stores[0].set_pending_elicitation_count(sid, 1)
     with TestClient(app).websocket_connect(
@@ -1950,7 +1957,8 @@ def test_passive_watch_signals_question_replacement_and_persisted_clear(app, sto
         # A list projection can still see the previous count until the mirror commits.
         ws.send_json({"type": "watch", "sidebar": True, "session_ids": [sid]})
         assert _recv_until(ws, {"snapshot"})["items"][0]["pending_elicitations_count"] == 1
-        session_live_state.persist_pending_count(sid, 0)
+        assert writes == [(sid, 1), (sid, 0), (sid, 1), (sid, 0)]
+        session_live_state.persist_pending_count(*writes[-1])
         assert _recv_until(ws, {"changed"})["items"][0]["pending_elicitations_count"] == 0
         assert pending_elicitations.snapshot_for(sid) == []
 
