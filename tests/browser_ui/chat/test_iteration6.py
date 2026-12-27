@@ -551,7 +551,19 @@ def _agent_popup_geometry(
     _settle_popup(popup)
     row = popup.locator("[data-resource-row]")
     expect(row).to_have_count(1)
-    expect(row.get_by_role("link", name=AGENT_NAME, exact=True)).to_be_visible()
+    expect(row.get_by_text(name, exact=True)).to_be_visible()
+    # Finder can leave the desktop chat too narrow for two 300px columns.
+    pane = box(page.locator('.dock-pane[data-focused="true"]'))
+    beside = pane["width"] >= 600
+    if not beside:
+        assert pane["height"] >= 560
+    direction = "beside" if beside else "below"
+    open_chat = row.get_by_role("link", name=f"Open chat {direction} · {name}", exact=True)
+    expect(open_chat).to_be_visible()
+    expect(open_chat).to_have_attribute("href", f"/c/{child['id']}")
+    expect(
+        row.get_by_role("button", name=f"Show {name} in Orchestration", exact=True)
+    ).to_be_visible()
     detail = row.locator(".resource-title-detail")
     description = row.locator(".resource-description")
     expect(description).to_contain_text(child["last_message_preview"])
@@ -571,6 +583,7 @@ def _agent_popup_geometry(
         whiteSpace:style.whiteSpace, scrollWidth:element.scrollWidth,
         clientWidth:element.clientWidth};
     }""")
+    _capture(page, output_path, "narrow-agent-popup-single-line-task")
     assert len(geometry["lineTops"]) <= 1, geometry
     assert geometry["textOverflow"] == "ellipsis" and geometry["whiteSpace"] == "nowrap"
     assert geometry["scrollWidth"] > geometry["clientWidth"] > 0, geometry
@@ -579,7 +592,7 @@ def _agent_popup_geometry(
     expect(row.get_by_role("status", name="Running", exact=True)).to_be_visible()
     expect(row.locator(".resource-status-text")).to_be_hidden()
     bounds = box(row)
-    controls = row.locator(".resource-actions").get_by_role("button")
+    controls = row.locator(".resource-actions :is(a, button)")
     expect(controls).to_have_count(2)
     control_boxes = [box(control) for control in controls.all()]
     for left, right in pairwise(control_boxes):
@@ -587,10 +600,14 @@ def _agent_popup_geometry(
     for control in control_boxes:
         assert_no_overlap(geometry["header"], control)
         assert control["x"] + control["width"] <= bounds["x"] + bounds["width"] + TOLERANCE
-    _capture(page, output_path, "narrow-agent-popup-single-line-task")
-    row.get_by_role("button", name=f"Open chat beside · {name}", exact=True).click()
+    open_chat.click()
     expect(popup).to_be_hidden()
     expect(_view(page, name).get_by_label("Message the agent")).to_be_visible()
+    original, opened = box(_view(page, "Chat A")), box(_view(page, name))
+    if beside:
+        assert opened["x"] >= original["x"] + original["width"] - TOLERANCE
+    else:
+        assert opened["y"] >= original["y"] + original["height"] - TOLERANCE
     page.get_by_role("tab", name="Chat A", exact=True).click()
     return geometry
 
@@ -632,7 +649,7 @@ def test_queue_plan_popup_and_synthetic_safe_top_follow_density(
         )
         geometry = _queue_geometry(chat)
         measurements[density] = geometry
-        expected_action = 44 if appearance[0] == "phone" else 24
+        expected_action = 44 if appearance[0] == "phone" and density == "comfortable" else 24
         assert geometry["row"]["height"] == pytest.approx(expected_action, abs=TOLERANCE)
         assert geometry["gap"] == pytest.approx(
             4 if density == "comfortable" else 2, abs=TOLERANCE

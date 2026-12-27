@@ -119,6 +119,7 @@ export function ActivityRow({
   }
   const name = entryLabel ?? (typeof title === "string" ? title : "resource");
   const disclosure = expanded ? "Collapse activity" : "Expand activity";
+  const pairedTitleWidth = titleDetail ? "w-auto max-w-[55%] shrink" : null;
   const titleContent = (
     <span className="min-w-0 truncate" title={typeof title === "string" ? title : undefined}>
       {title}
@@ -134,7 +135,7 @@ export function ActivityRow({
         aria-description={
           descriptionText ?? (typeof description === "string" ? description : undefined)
         }
-        className={`h-auto ${titleDetail ? "w-auto max-w-[55%] shrink" : "w-full"} min-w-0 justify-start rounded-none p-0 text-left font-medium hover:bg-transparent`}
+        className={`h-auto ${pairedTitleWidth ?? "w-full"} min-w-0 justify-start rounded-none p-0 text-left font-medium hover:bg-transparent`}
         onClick={href ? undefined : onOpen}
         asChild={!!href}
       >
@@ -164,7 +165,7 @@ export function ActivityRow({
       </Button>
     ) : (
       <div
-        className="flex min-w-0 items-center gap-1.5 truncate"
+        className={`min-w-0 truncate ${pairedTitleWidth ?? "flex items-center gap-1.5"}`}
         title={typeof title === "string" ? title : undefined}
       >
         {title}
@@ -201,7 +202,12 @@ export function ActivityRow({
         {titleDetail ? (
           <div className="flex min-w-0 items-center gap-1">
             {heading}
-            <span className="resource-title-detail min-w-0 flex-1 truncate">{titleDetail}</span>
+            <span
+              className="resource-title-detail min-w-0 flex-1 truncate"
+              title={typeof titleDetail === "string" ? titleDetail : descriptionText}
+            >
+              {titleDetail}
+            </span>
           </div>
         ) : (
           heading
