@@ -182,6 +182,10 @@ export async function readQueuedMessages(scope: string): Promise<QueuedMessage[]
           : randomUUID().replace(/-/g, ""),
       ...(message.agentId ? { agentId: message.agentId } : {}),
       ...(typeof message.hostId === "string" ? { hostId: message.hostId } : {}),
+      ...(message.queueBinding !== undefined
+        ? { queueBinding: typeof message.queueBinding === "string" ? message.queueBinding : null }
+        : {}),
+      ...(typeof message.queueOwner === "string" ? { queueOwner: message.queueOwner } : {}),
       ...(typeof message.workspaceRoot === "string"
         ? { workspaceRoot: message.workspaceRoot }
         : {}),
@@ -238,6 +242,7 @@ export function persistMessageQueue({
 }) {
   interface Owner {
     scope: string;
+    sending: Map<string, QueuedMessage>;
     messages: QueuedMessage[];
     persisted: QueuedMessage[];
     removed: Set<string>;
@@ -272,8 +277,13 @@ export function persistMessageQueue({
     }
   };
   const save = async (owner: Owner, messages: QueuedMessage[]) => {
-    await writeQueuedMessages(owner.scope, messages, owner.persisted);
-    owner.persisted = messages;
+    // Removal from the visible shelf reserves a send. Only an answer may retire its bytes.
+    const pending = [...owner.sending.values()].filter(
+      (row) => !messages.some((message) => message.queueId === row.queueId),
+    );
+    const snapshot = pending.length ? [...pending, ...messages] : messages;
+    await writeQueuedMessages(owner.scope, snapshot, owner.persisted);
+    owner.persisted = snapshot;
     if (owner.messages === messages) owner.removed.clear();
     owner.error = undefined;
     owner.reported = false;
@@ -292,6 +302,7 @@ export function persistMessageQueue({
     if (!owner) {
       owner = {
         scope: next,
+        sending: new Map(),
         messages: initial,
         persisted: [],
         removed: new Set(),
@@ -365,6 +376,23 @@ export function persistMessageQueue({
   return {
     refreshScope,
     settled,
+    retainUntilSettled(message: QueuedMessage) {
+      const owner = active;
+      if (!owner || owner.scope !== scope()) return;
+      if (message.queueOwner !== undefined && owner.scope !== message.queueOwner) return;
+      const held = { ...message, requiresRetry: true };
+      owner.sending.set(message.queueId, held);
+      return () => {
+        if (stopped || owner.sending.get(message.queueId) !== held) return;
+        owner.sending.delete(message.queueId);
+        if (active !== owner || scope() !== owner.scope) {
+          // A different viewer cannot take back this draft.
+          owner.messages = [held, ...owner.messages.filter((row) => row.queueId !== held.queueId)];
+        }
+        const snapshot = owner.messages;
+        writes = writes.then(() => save(owner, snapshot)).catch((error) => failure(owner, error));
+      };
+    },
     saved: async () => {
       const revision = generation;
       await settled();

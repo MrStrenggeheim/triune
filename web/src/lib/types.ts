@@ -380,6 +380,8 @@ export interface Session {
    */
   workspaceSwitching?: boolean;
   workspaceRevision?: string | null;
+  /** Omitted by legacy servers. Null means the target cannot be verified. */
+  queueBinding?: string | null;
   workspace?: string | null;
   /**
    * Native-terminal CLI args the session was launched with, e.g.
