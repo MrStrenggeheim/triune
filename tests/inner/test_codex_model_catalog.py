@@ -1,3 +1,4 @@
+# Modified for Triune; inherited notices remain applicable.
 """The session-private codex model catalog that makes GLM spawnable.
 
 Codex validates ``spawn_agent``'s ``model`` against its own model catalog
@@ -10,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -273,7 +275,7 @@ def test_a_transient_probe_failure_is_retried_after_the_ttl(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-796fe3c6aabfe9"
 )
-def test_the_catalog_probe_runs_off_the_event_loop(
+async def test_the_catalog_probe_runs_off_the_event_loop(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -284,17 +286,35 @@ def test_the_catalog_probe_runs_off_the_event_loop(
     to the probe) through ``asyncio.to_thread``; run on the loop it stalled every
     other session sharing it for the probe's whole timeout.
     """
-    import inspect
-
     from omnigent.harnesses.codex_native import app_server as codex_native_app_server
 
-    for module in (codex_executor, codex_native_app_server):
-        source = inspect.getsource(module)
-        assert "await asyncio.to_thread(\n            _populate_codex_home_config," in source, (
-            f"{module.__name__} must populate the codex home off the event loop"
-        )
-        assert "\n        _populate_codex_home_config(" not in source
-    del tmp_path, monkeypatch
+    loop_thread = threading.get_ident()
+
+    class HomePopulationReached(Exception):
+        """Stop startup before launching a worker."""
+
+    def populate(*args: object, **kwargs: object) -> None:
+        assert threading.get_ident() != loop_thread
+        raise HomePopulationReached
+
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "source"))
+    monkeypatch.setattr(codex_executor, "_populate_codex_home_config", populate)
+    monkeypatch.setattr(codex_native_app_server, "_populate_codex_home_config", populate)
+    session = codex_executor._CodexAppServerSession(
+        codex_path="/bin/echo", cwd=str(tmp_path), env={}, tool_executor=None
+    )
+    server = codex_native_app_server.CodexNativeAppServer(
+        codex_path="/bin/echo",
+        socket_path=tmp_path / "codex.sock",
+        codex_home=tmp_path / "native",
+        env={},
+        config_overrides=[],
+        cwd=tmp_path,
+        bridge_dir=tmp_path / "bridge",
+    )
+    for launcher in (session, server):
+        with pytest.raises(HomePopulationReached):
+            await launcher.start()
 
 
 @pytest.mark.parametrize(

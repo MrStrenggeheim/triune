@@ -1,3 +1,4 @@
+# Modified for Triune; inherited notices remain applicable.
 """Tests for the native Claude Code bridge executor."""
 
 from __future__ import annotations
@@ -1779,6 +1780,8 @@ async def test_run_turn_preserves_refused_input_but_keeps_post_submit_failures_a
     """
     Refusals preserve input; a prompt after Enter may belong to its accepted turn.
     """
+    monkeypatch.setattr(claude_bridge, "_TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr(claude_bridge, "_BRIDGE_ROOT", tmp_path)
     bridge_dir = tmp_path / "bridge"
     bridge_dir.mkdir()
     pane = "❯ "

@@ -2866,6 +2866,10 @@ async def test_run_turn_emits_correlated_codex_builtin_tool_events() -> None:
                     },
                 },
             },
+            {
+                "method": "turn/completed",
+                "params": {"turn": {"id": "turn-1", "status": "completed"}},
+            },
         ]
         for event in events:
             await session._events.put(event)
