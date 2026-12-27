@@ -1610,23 +1610,23 @@ def register_events_routes(
                 from omnigent.cli_auth import OMNIGENT_SLICE_KEY_HEADER
                 from omnigent.server.managed_hosts import REQUESTED_HOST_ID_LABEL_KEY
 
-                expected_host = request.headers.get("X-Triune-Expected-Host-Id")
+                expected_hosts = request.headers.getlist("X-Triune-Expected-Host-Id")
                 # A peer request initially carries the sender's routing key.
                 # The destination replica is resolved after authorizing the source.
                 if (
-                    expected_host is None
+                    not expected_hosts
                     and conv.host_id
                     and not conv.parent_conversation_id
                     and body.type != "session_message"
                 ):
-                    expected_host = request.headers.get(
-                        OMNIGENT_SLICE_KEY_HEADER
-                    ) or request.headers.get("X-Databricks-Omnigent-Slice-Key")
+                    # Check every origin so a current key cannot mask a stale 0.1.9 key.
+                    expected_hosts = request.headers.getlist(OMNIGENT_SLICE_KEY_HEADER)
+                    expected_hosts.extend(request.headers.getlist("X-Databricks-Triune-Slice-Key"))
                 bound_host = conv.host_id or conv.labels.get(REQUESTED_HOST_ID_LABEL_KEY)
                 if (
                     body.data.get("expected_host_id", conv.host_id) != conv.host_id
                     or body.data.get("expected_runner_id", conv.runner_id) != conv.runner_id
-                    or (expected_host is not None and expected_host != bound_host)
+                    or any(host != bound_host for host in expected_hosts)
                 ):
                     raise DispatchRefused(
                         "Chat binding changed. Refresh before sending.",
