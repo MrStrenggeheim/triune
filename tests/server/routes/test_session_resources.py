@@ -20,7 +20,7 @@ from urllib.parse import quote
 
 import httpx
 import pytest
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 
 from omnigent.entities import DEFAULT_ENVIRONMENT_ID, Conversation, ConversationItem, PagedList
@@ -43,8 +43,11 @@ from omnigent.server.auth import (
     UnifiedAuthProvider,
 )
 from omnigent.server.host_registry import HostRegistry
+from omnigent.server.message_queue_store import MessageQueueStore
 from omnigent.server.routes.sessions import _ancestor_session_ids, create_sessions_router
 from omnigent.server.schemas import SessionEventInput
+from omnigent.stores.conversation_store import PENDING_INPUT_RESPONSE_ID
+from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 from omnigent.stores.host_store import HostStore
 from tests._helpers.polling import poll_until_async
 from tests.budgets import budget
@@ -279,6 +282,12 @@ class _ConversationStore:
                 self.persisted_by_stable_id[item.stable_id] = persisted
             result.append(persisted)
         return result
+
+    def list_pending_inputs(self, conversation_id: str) -> list[ConversationItem]:
+        """Only saved startup inputs have transcript positions at acknowledgement."""
+        return [
+            item for item in self.appended_items if item.response_id == PENDING_INPUT_RESPONSE_ID
+        ]
 
     def list_items(
         self,
@@ -522,8 +531,11 @@ def runner_globals_reset() -> Iterator[None]:
 @pytest.fixture
 def app(runner_globals_reset: None) -> FastAPI:
     del runner_globals_reset
+    return _resource_app(_ConversationStore())
+
+
+def _resource_app(conversation_store: _ConversationStore | SqlAlchemyConversationStore) -> FastAPI:
     app = FastAPI()
-    conversation_store = _ConversationStore()
     host_registry = HostRegistry()
     app.state.test_conversation_store = conversation_store
     app.state.test_host_registry = host_registry
@@ -558,6 +570,31 @@ def app(runner_globals_reset: None) -> FastAPI:
         prefix="/v1",
     )
     return app
+
+
+@pytest.fixture
+def native_store(db_uri: str) -> Iterator[SqlAlchemyConversationStore]:
+    """Give each identified send its own chat rows, queue and command receipts."""
+    from omnigent.runtime import pending_inputs
+
+    store = SqlAlchemyConversationStore(db_uri)
+    canned = _ConversationStore()
+    for sid in ("64a784c3aa907d1774f44313546947c6", "823dbd1aab969b5a813fac59bb977a77"):
+        conv = canned.get_conversation(sid)
+        assert conv is not None
+        store.create_conversation(conversation_id=sid, agent_id=conv.agent_id, labels=conv.labels)
+    pending_inputs.reset_for_tests()
+    yield store
+    pending_inputs.reset_for_tests()
+
+
+@pytest.fixture
+async def native_client(
+    native_store: SqlAlchemyConversationStore, runner_globals_reset: None
+) -> AsyncIterator[httpx.AsyncClient]:
+    transport = httpx.ASGITransport(app=_resource_app(native_store))
+    async with httpx.AsyncClient(transport=transport, base_url="http://server") as client:
+        yield client
 
 
 @pytest.fixture
@@ -758,7 +795,8 @@ async def test_list_session_resources_local_fallback_lists_default(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stable_id", [None, "a" * 32, "private-invalid-id"])
 async def test_claude_native_message_forwards_to_runner_without_persisting(
-    client: httpx.AsyncClient,
+    native_client: httpx.AsyncClient,
+    native_store: SqlAlchemyConversationStore,
     caplog: pytest.LogCaptureFixture,
     stable_id: str | None,
 ) -> None:
@@ -774,7 +812,7 @@ async def test_claude_native_message_forwards_to_runner_without_persisting(
     set_runner_router(_FakeRunnerRouter(fake_runner))  # type: ignore[arg-type]
     set_runner_client(fake_runner)  # type: ignore[arg-type]
 
-    resp = await client.post(
+    resp = await native_client.post(
         "/v1/sessions/64a784c3aa907d1774f44313546947c6/events",
         json={
             "type": "message",
@@ -794,6 +832,11 @@ async def test_claude_native_message_forwards_to_runner_without_persisting(
     body = resp.json()
     assert body["queued"] is True
     assert body["pending_id"].startswith("pending_")
+    assert set(body) == {"queued", "pending_id"}
+    sid = "64a784c3aa907d1774f44313546947c6"
+    assert native_store.list_items(sid).data == []
+    waiting = MessageQueueStore(native_store).read(sid).get("followups", {})
+    assert list(waiting) == (["a" * 32] if stable_id == "a" * 32 else [])
     assert fake_runner.calls == [
         ("POST", "/v1/sessions/64a784c3aa907d1774f44313546947c6/resources/terminals"),
         ("POST", "/v1/sessions/64a784c3aa907d1774f44313546947c6/events"),
@@ -827,7 +870,12 @@ async def test_claude_native_message_forwards_to_runner_without_persisting(
                 "delivery_attempt_id": forwarded["delivery_attempt_id"],
                 "input_enqueued_at_ms": forwarded["input_enqueued_at_ms"],
                 **(
-                    {"stable_id": stable_id, "input_stable_id": stable_id}
+                    {
+                        "stable_id": stable_id,
+                        "input_stable_id": stable_id,
+                        "human_item_id": stable_id,
+                        "capture_provisional": True,
+                    }
                     if stable_id == "a" * 32
                     else {}
                 ),
@@ -5404,14 +5452,16 @@ async def test_native_dispatch_fast_fails_and_consumes_message_on_terminal_error
 async def test_kiro_native_dispatch_forwards_without_persisting(
     caplog: pytest.LogCaptureFixture,
     agent_revision: str | None,
+    native_store: SqlAlchemyConversationStore,
 ) -> None:
-    """Kiro web-chat input is mirrored by Kiro's session forwarder."""
+    """Kiro's forwarder writes the transcript once across both retry paths."""
+    from starlette.datastructures import Headers
+
     from omnigent.runtime import pending_inputs
     from omnigent.server.routes.sessions import _dispatch_session_event_to_runner
+    from omnigent.server.startup_inputs import StartupInputContext
 
-    pending_inputs.reset_for_tests()
-    store = _ConversationStore()
-    conv = store.get_conversation("823dbd1aab969b5a813fac59bb977a77")
+    conv = native_store.get_conversation("823dbd1aab969b5a813fac59bb977a77")
     assert conv is not None
     client = _FakeRunnerClient()
     body = SessionEventInput(
@@ -5424,69 +5474,73 @@ async def test_kiro_native_dispatch_forwards_without_persisting(
     )
     caplog.set_level("INFO")
 
-    try:
-        result = await _dispatch_session_event_to_runner(
-            "823dbd1aab969b5a813fac59bb977a77",
-            conv,
-            body,
-            store,  # type: ignore[arg-type]
-            client,  # type: ignore[arg-type]
-            agent_name="kiro-native-ui",
-            agent_revision=agent_revision,
-            file_store=None,
-            artifact_store=None,
-            created_by="alice@example.com",
-        )
-
-        assert result.item_id is None
-        assert result.pending_id is not None
-        assert result.pending_id.startswith("pending_")
-        assert [call[0] for call in client.post_json_calls] == [
-            "/v1/sessions/823dbd1aab969b5a813fac59bb977a77/resources/terminals",
-            "/v1/sessions/823dbd1aab969b5a813fac59bb977a77/events",
-        ]
-        pending = pending_inputs.snapshot_for("823dbd1aab969b5a813fac59bb977a77")
-        assert len(pending) == 1
-        assert pending[0]["content"] == [{"type": "input_text", "text": "hello"}]
-        assert store.appended_items == []
-        forwarded = client.post_json_calls[1][1]
-        assert forwarded["agent_id"] == "2c515637c67d0717ad0bebc2747b71bc"
-        if agent_revision is None:
-            assert "agent_revision" not in forwarded
-        else:
-            assert forwarded["agent_revision"] == agent_revision
-        assert forwarded["model"] == "kiro-native-ui"
-        assert forwarded["input_stable_id"] == "a" * 32
-        assert forwarded["pending_id"] == result.pending_id
-        assert len(forwarded["delivery_attempt_id"]) == 32
-        assert forwarded["input_enqueued_at_ms"] > 0
-        repeated = await _dispatch_session_event_to_runner(
+    async def send(startup: StartupInputContext | None = None):
+        return await _dispatch_session_event_to_runner(
             conv.id,
             conv,
             body,
-            store,
+            native_store,
             client,  # type: ignore[arg-type]
             agent_name="kiro-native-ui",
             agent_revision=agent_revision,
             file_store=None,
             artifact_store=None,
             created_by="alice@example.com",
+            startup_input=startup,
         )
-        assert repeated.pending_id == result.pending_id
-        assert len([call for call in client.post_json_calls if call[0].endswith("/events")]) == 1
-        events = {getattr(r, "event_name", None): r for r in caplog.records}
-        for event_name in (
-            "native_input_enqueued",
-            "turn_dispatched",
-            "native_input_retry_deduplicated",
-        ):
-            attrs = events[event_name].attributes
-            assert attrs["input_stable_id"] == "a" * 32
-            assert attrs["pending_id"] == result.pending_id
-            assert attrs["delivery_attempt_id"] == forwarded["delivery_attempt_id"]
-            assert "hello" not in repr(attrs)
-    finally:
-        pending_inputs.reset_for_tests()
+
+    result = await send()
+    assert result.item_id is None
+    assert result.pending_id is not None
+    assert result.pending_id.startswith("pending_")
+    assert native_store.list_items(conv.id).data == []
+    assert [call[0] for call in client.post_json_calls] == [
+        f"/v1/sessions/{conv.id}/resources/terminals",
+        f"/v1/sessions/{conv.id}/events",
+    ]
+    [pending] = pending_inputs.snapshot_for(conv.id)
+    assert pending["content"] == [{"type": "input_text", "text": "hello"}]
+    assert pending["pending_id"] == result.pending_id
+    assert pending["created_by"] == "alice@example.com"
+    forwarded = client.post_json_calls[1][1]
+    assert forwarded["agent_id"] == "2c515637c67d0717ad0bebc2747b71bc"
+    if agent_revision is None:
+        assert "agent_revision" not in forwarded
+    else:
+        assert forwarded["agent_revision"] == agent_revision
+    assert forwarded["model"] == "kiro-native-ui"
+    assert forwarded["input_stable_id"] == "a" * 32
+    assert forwarded["pending_id"] == result.pending_id
+    assert len(forwarded["delivery_attempt_id"]) == 32
+    assert forwarded["input_enqueued_at_ms"] > 0
+    assert (
+        pending_inputs.delivery_attributes_for(conv.id, result.pending_id)["last_delivery_stage"]
+        == "forward_accepted"
+    )
+
+    # Browser retries read the durable receipt.
+    # Startup retries also check the live queue.
+    assert (await send()).pending_id == result.pending_id
+    startup = StartupInputContext(
+        app=FastAPI(), headers=Headers(), user_id="alice@example.com", input_id="a" * 32
+    )
+    assert (await send(startup)).pending_id == result.pending_id
+    assert [body for path, body in client.post_json_calls if path.endswith("/events")] == [
+        forwarded
+    ]
+    assert native_store.list_items(conv.id).data == []
+    assert pending_inputs.snapshot_for(conv.id) == [pending]
+    for event_name in (
+        "native_input_enqueued",
+        "turn_dispatched",
+        "native_input_retry_deduplicated",
+    ):
+        [record] = [r for r in caplog.records if getattr(r, "event_name", None) == event_name]
+        attrs = record.attributes
+        assert attrs["input_stable_id"] == "a" * 32
+        assert attrs["pending_id"] == result.pending_id
+        assert attrs["delivery_attempt_id"] == forwarded["delivery_attempt_id"]
+        assert "hello" not in repr(attrs)
 
 
 @pytest.mark.asyncio
@@ -5547,15 +5601,14 @@ async def test_codex_side_dispatch_forwards_without_pending_input_diagnostics(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("cancelled", [False, True])
 async def test_kiro_native_dispatch_clears_pending_when_injection_fails(
-    cancelled: bool, caplog: pytest.LogCaptureFixture
+    cancelled: bool, caplog: pytest.LogCaptureFixture, native_store: SqlAlchemyConversationStore
 ) -> None:
-    """A failed Kiro tmux injection must not leave a ghost pending input."""
+    """Both exceptions unwind live state. Only an explicit refusal rules out delivery."""
     from omnigent.runtime import pending_inputs
     from omnigent.server.routes.sessions import _dispatch_session_event_to_runner
+    from omnigent.server.session_command_receipts import DispatchRefused
 
-    pending_inputs.reset_for_tests()
-    store = _ConversationStore()
-    conv = store.get_conversation("823dbd1aab969b5a813fac59bb977a77")
+    conv = native_store.get_conversation("823dbd1aab969b5a813fac59bb977a77")
     assert conv is not None
 
     class _FailingForwardClient(_FakeRunnerClient):
@@ -5564,11 +5617,8 @@ async def test_kiro_native_dispatch_clears_pending_when_injection_fails(
                 raise asyncio.CancelledError()
             return super()._make_response(method, url)
 
-    client = _FailingForwardClient(
-        responses={
-            "/v1/sessions/823dbd1aab969b5a813fac59bb977a77/events": (500, {"error": "tmux failed"})
-        }
-    )
+    url = f"/v1/sessions/{conv.id}/events"
+    client = _FailingForwardClient(responses={url: (422, {"error": "invalid input"})})
     body = SessionEventInput(
         type="message",
         data={
@@ -5579,40 +5629,133 @@ async def test_kiro_native_dispatch_clears_pending_when_injection_fails(
     )
     caplog.set_level("INFO")
 
-    try:
-        with pytest.raises(asyncio.CancelledError if cancelled else HTTPException):
-            await _dispatch_session_event_to_runner(
-                "823dbd1aab969b5a813fac59bb977a77",
-                conv,
-                body,
-                store,  # type: ignore[arg-type]
-                client,  # type: ignore[arg-type]
-                agent_name="kiro-native-ui",
-                file_store=None,
-                artifact_store=None,
-                created_by="alice@example.com",
-            )
+    async def send():
+        return await _dispatch_session_event_to_runner(
+            conv.id,
+            conv,
+            body,
+            native_store,
+            client,  # type: ignore[arg-type]
+            agent_name="kiro-native-ui",
+            file_store=None,
+            artifact_store=None,
+            created_by="alice@example.com",
+        )
 
-        assert [call[0] for call in client.post_json_calls] == [
-            "/v1/sessions/823dbd1aab969b5a813fac59bb977a77/resources/terminals",
-            "/v1/sessions/823dbd1aab969b5a813fac59bb977a77/events",
-        ]
-        assert store.appended_items == []
-        assert pending_inputs.snapshot_for("823dbd1aab969b5a813fac59bb977a77") == []
-        [record] = [
-            record
-            for record in caplog.records
-            if getattr(record, "event_name", None) == "native_input_forward_finished"
-        ]
-        forwarded = client.post_json_calls[1][1]
-        attrs = record.attributes
-        assert attrs["outcome"] == ("cancelled" if cancelled else "error")
-        assert attrs["input_stable_id"] == "a" * 32
-        for key in ("pending_id", "delivery_attempt_id", "input_enqueued_at_ms"):
-            assert attrs[key] == forwarded[key]
-        assert "private prompt" not in repr(attrs)
-    finally:
-        pending_inputs.reset_for_tests()
+    if cancelled:
+        with pytest.raises(asyncio.CancelledError):
+            await send()
+    else:
+        with pytest.raises(DispatchRefused, match=r"delivery failed \(422\)") as refused:
+            await send()
+        assert refused.value.code == ErrorCode.INVALID_INPUT
+
+    assert [call[0] for call in client.post_json_calls] == [
+        f"/v1/sessions/{conv.id}/resources/terminals",
+        url,
+    ]
+    assert native_store.list_items(conv.id).data == []
+    assert pending_inputs.snapshot_for(conv.id) == []
+    [record] = [
+        record
+        for record in caplog.records
+        if getattr(record, "event_name", None) == "native_input_forward_finished"
+    ]
+    forwarded = client.post_json_calls[1][1]
+    attrs = record.attributes
+    assert attrs["outcome"] == ("cancelled" if cancelled else "error")
+    assert attrs["input_stable_id"] == "a" * 32
+    for key in ("pending_id", "delivery_attempt_id", "input_enqueued_at_ms"):
+        assert attrs[key] == forwarded[key]
+    assert "private prompt" not in repr(attrs)
+    waiting = MessageQueueStore(native_store).read(conv.id)["followups"]
+    if cancelled:
+        assert waiting["a" * 32]["state"] == "pending"
+        assert (await send()).pending_id == forwarded["pending_id"]
+        assert [payload for path, payload in client.post_json_calls if path == url] == [forwarded]
+    else:
+        assert waiting == {}
+
+
+def _native_user_mirror(source: str, text: str) -> SessionEventInput:
+    """A native transcript reports the recorded text and its own identity."""
+    return SessionEventInput(
+        type="external_conversation_item",
+        data={
+            "item_type": "message",
+            "item_data": {"role": "user", "content": [{"type": "input_text", "text": text}]},
+            "response_id": source,
+            "source_id": f"{source}:0",
+        },
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("lost_reply", [False, True], ids=["runner-500", "lost-reply"])
+async def test_kiro_unknown_acknowledgement_waits_for_the_mirror_without_resending(
+    native_client: httpx.AsyncClient,
+    native_store: SqlAlchemyConversationStore,
+    caplog: pytest.LogCaptureFixture,
+    lost_reply: bool,
+) -> None:
+    """An ambiguous runner response leaves one recoverable input until Kiro records it."""
+    from omnigent.runtime import pending_inputs
+    from omnigent.server.routes.sessions import _persist_external_conversation_item
+
+    sid = "823dbd1aab969b5a813fac59bb977a77"
+    conv = native_store.get_conversation(sid)
+    assert conv is not None
+    url = f"/v1/sessions/{sid}/events"
+    runner = _FakeRunnerClient(
+        exc_paths={url: httpx.ReadTimeout("lost reply")} if lost_reply else {},
+        responses={url: (500, {"error": "tmux failed"})},
+    )
+    set_runner_router(_FakeRunnerRouter(runner))  # type: ignore[arg-type]
+    set_runner_client(runner)  # type: ignore[arg-type]
+    stable = "a" * 32
+    content = [{"type": "input_text", "text": "private prompt"}]
+    event = {"type": "message", "data": {"role": "user", "content": content, "stable_id": stable}}
+    caplog.set_level("INFO")
+    response = await native_client.post(url, json=event)
+    assert response.status_code == 202, response.text
+    assert runner.calls == [("POST", f"/v1/sessions/{sid}/resources/terminals"), ("POST", url)]
+    [forwarded] = [payload for path, payload in runner.post_json_calls if path == url]
+    assert forwarded["input_stable_id"] == stable
+    pending_id = forwarded["pending_id"]
+    assert response.json() == {"queued": True, "pending_id": pending_id}
+    assert pending_inputs.delivery_attributes_for(sid, pending_id)["last_delivery_stage"] == (
+        "forward_requested"
+    )
+    [waiting] = pending_inputs.snapshot_for(sid)
+    assert waiting["content"] == content
+    assert waiting["item_id"] == stable
+    assert waiting["pending_id"] == pending_id
+    queue = MessageQueueStore(native_store)
+    assert queue.read(sid)["followups"][stable]["state"] == "pending"
+    assert native_store.list_items(sid).data == []
+    [finished] = [
+        record
+        for record in caplog.records
+        if getattr(record, "event_name", None) == "native_input_forward_finished"
+    ]
+    assert finished.attributes["outcome"] == "error"
+    for key in ("input_stable_id", "pending_id", "delivery_attempt_id", "input_enqueued_at_ms"):
+        assert finished.attributes[key] == forwarded[key]
+    assert "private prompt" not in repr(finished.attributes)
+
+    pending_inputs.reset_for_tests()
+    retry = await native_client.post(url, json=event)
+    assert retry.status_code == 202, retry.text
+    assert retry.json() == response.json()
+    assert [payload for path, payload in runner.post_json_calls if path == url] == [forwarded]
+    mirror = _native_user_mirror("kiro:prompt", "private prompt")
+    item_id = await _persist_external_conversation_item(sid, conv, mirror, native_store)
+    [saved] = native_store.list_items(sid).data
+    assert saved.id == item_id
+    assert saved.data.input_stable_id == stable
+    assert saved.data.content == content
+    assert pending_inputs.snapshot_for(sid) == []
+    assert queue.read(sid)["followups"] == {}
 
 
 @pytest.mark.asyncio
@@ -6770,7 +6913,55 @@ async def test_claude_native_append_stays_bounded_after_a_rolled_back_overflow()
 
 @pytest.mark.asyncio
 async def test_claude_native_reformatted_mirror_never_brands_later_messages_undelivered(
-    monkeypatch: pytest.MonkeyPatch,
+    published_stream_events: list[dict[str, Any]],
+) -> None:
+    """Unmatched Claude text cannot settle a web input or borrow its author's identity."""
+    from omnigent.runtime import pending_inputs
+    from omnigent.server.routes.sessions import _persist_external_conversation_item
+
+    pending_inputs.reset_for_tests()
+    store = _ConversationStore()
+    sid = "64a784c3aa907d1774f44313546947c6"
+    conv = store.get_conversation(sid)
+    assert conv is not None
+    first = "first waiting message"
+    second = "> quoted\n\nwhat about this?"
+    typed = "quoted -- what about this?"
+
+    def queue(text: str) -> str:
+        return pending_inputs.record(
+            sid, [{"type": "input_text", "text": text}], created_by="alice@example.com"
+        )
+
+    async def mirror(text: str, key: str) -> None:
+        event = _native_user_mirror(f"claude:{key}", text)
+        await _persist_external_conversation_item(sid, conv, event, store)  # type: ignore[arg-type]
+
+    try:
+        waiting = [queue(first), queue(second)]
+        await mirror(typed, "typed")
+        assert [entry["pending_id"] for entry in pending_inputs.snapshot_for(sid)] == waiting
+        [unmatched] = store.appended_items
+        assert unmatched.data.content == [{"type": "input_text", "text": typed}]
+        assert unmatched.created_by is None
+        assert unmatched.data.settled_input_id is None
+        for key, text in (("first", first), ("second", second)):
+            await mirror(text, key)
+        assert pending_inputs.snapshot_for(sid) == []
+        assert [item.type for item in store.appended_items] == ["message"] * 3
+        assert [item.created_by for item in store.appended_items[1:]] == ["alice@example.com"] * 2
+        assert [
+            event["data"]["cleared_pending_id"]
+            for event in published_stream_events
+            if event["type"] == "session.input.consumed"
+        ] == [None, *waiting]
+    finally:
+        pending_inputs.reset_for_tests()
+
+
+@pytest.mark.asyncio
+async def test_codex_native_reformatted_mirror_never_brands_later_messages_undelivered(
+    published_stream_events: list[dict[str, Any]],
 ) -> None:
     """A positional drain leaves no entry that a later match could call undelivered.
 
@@ -6782,54 +6973,44 @@ async def test_claude_native_reformatted_mirror_never_brands_later_messages_unde
     from omnigent.runtime import pending_inputs
     from omnigent.server.routes.sessions import _persist_external_conversation_item
 
-    published: list[tuple[str, dict[str, Any]]] = []
-    monkeypatch.setattr(
-        session_stream,
-        "publish",
-        lambda conversation_id, event: published.append((conversation_id, event)),
-    )
     pending_inputs.reset_for_tests()
     store = _ConversationStore()
     sid = "64a784c3aa907d1774f44313546947c6"
     conv = store.get_conversation(sid)
     assert conv is not None
-
-    def mirror(text: str, key: str) -> SessionEventInput:
-        return SessionEventInput(
-            type="external_conversation_item",
-            data={
-                "item_type": "message",
-                "item_data": {"role": "user", "content": [{"type": "input_text", "text": text}]},
-                "response_id": f"resp_{key}",
-                "source_id": f"claude:{key}:0",
-            },
-        )
+    conv.labels["omnigent.wrapper"] = "codex-native-ui"
 
     try:
         lost = pending_inputs.record(
             sid, [{"type": "input_text", "text": "lost in the reconnect"}]
         )
-        pending_inputs.record(
+        second = pending_inputs.record(
             sid, [{"type": "input_text", "text": "> quoted\n\nwhat about this?"}]
         )
         # B is delivered, but its mirror is reformatted: no match, so A drains by position.
         await _persist_external_conversation_item(
             sid,
             conv,
-            mirror("quoted -- what about this?", "b"),
+            _native_user_mirror("codex:b", "quoted -- what about this?"),
             store,  # type: ignore[arg-type]
         )
         assert [item.type for item in store.appended_items] == ["message"]
-        assert len(pending_inputs.snapshot_for(sid)) == 1
+        assert store.appended_items[0].data.settled_input_id == lost
+        assert [entry["pending_id"] for entry in pending_inputs.snapshot_for(sid)] == [second]
 
         third = pending_inputs.record(sid, [{"type": "input_text", "text": "and now?"}])
-        await _persist_external_conversation_item(sid, conv, mirror("and now?", "c"), store)  # type: ignore[arg-type]
+        await _persist_external_conversation_item(
+            sid,
+            conv,
+            _native_user_mirror("codex:c", "and now?"),
+            store,  # type: ignore[arg-type]
+        )
 
         assert [item.type for item in store.appended_items] == ["message", "message"]
         assert pending_inputs.snapshot_for(sid) == []
         receipts = [
             event["data"]["cleared_pending_id"]
-            for _conversation_id, event in published
+            for event in published_stream_events
             if event.get("type") == "session.input.consumed"
         ]
         assert receipts == [lost, third]
@@ -7078,8 +7259,6 @@ async def test_native_dispatch_tunnel_drop_retries_ensure_after_runner_reconnect
     under an in-flight request and the ``httpx.ConnectError`` of a runner
     already offline when the request is sent.
     """
-    import dataclasses
-
     from omnigent.runtime import pending_inputs
     from omnigent.server.routes._sessions import orchestration as orchestration_module
     from omnigent.server.routes.sessions import _dispatch_session_event_to_runner
@@ -7088,7 +7267,7 @@ async def test_native_dispatch_tunnel_drop_retries_ensure_after_runner_reconnect
     store = _ConversationStore()
     conv = store.get_conversation("64a784c3aa907d1774f44313546947c6")
     assert conv is not None
-    conv = dataclasses.replace(conv, runner_id="runner_one")
+    conv.runner_id = "runner_one"
     terminals_path = "/v1/sessions/64a784c3aa907d1774f44313546947c6/resources/terminals"
     drop: Exception = (
         ConnectionError(_TUNNEL_CLOSED)
@@ -7295,11 +7474,11 @@ def published_stream_events(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, A
 
 def _host_bound_native_conv(store: _ConversationStore) -> Conversation:
     """The canned native session row, bound to a host and to a runner on it."""
-    import dataclasses
-
     conv = store.get_conversation("64a784c3aa907d1774f44313546947c6")
     assert conv is not None
-    return dataclasses.replace(conv, runner_id="runner_one", host_id="host_x")
+    conv.runner_id = "runner_one"
+    conv.host_id = "host_x"
+    return conv
 
 
 def _tunnel_loss(kind: str, terminals_path: str) -> Exception:
@@ -10263,7 +10442,9 @@ async def test_native_send_rechecks_runtime_after_upload(
         json={"type": "message", "data": {"role": "user", "content": content}},
     )
     assert response.status_code == 409, response.text
-    assert "Update Omnigent" in response.text
+    assert response.json()["error"]["code"] == "conflict"
+    assert "Update Triune on this host and restart it" in response.text
+    assert "cannot restore these files when a session resumes" in response.text
     assert runner.post_json_calls == []
     assert len(file_conv_store.appended_items) == 1 + int(retained_history)
 
@@ -10325,11 +10506,19 @@ async def test_native_send_requires_delivery_support_for_new_types(
     )
     assert response.status_code == status, response.text
     if status == 202:
-        assert runner.post_json_calls
+        [forwarded] = [
+            body
+            for path, body in runner.post_json_calls
+            if path == f"/v1/sessions/{session_id}/events"
+        ]
+        assert forwarded["content"] == content
+        assert response.json() == {"queued": True, "pending_id": forwarded["pending_id"]}
     else:
         assert runner.post_json_calls == []
         if not retained_history:
             assert "this file type" in response.text
+        else:
+            assert "cannot restore these files when a session resumes" in response.text
 
 
 @pytest.mark.asyncio

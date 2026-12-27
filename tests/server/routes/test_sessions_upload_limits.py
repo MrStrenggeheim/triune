@@ -1,3 +1,5 @@
+# Modified for Triune.
+
 """Attachment upload type/size enforcement on POST /v1/sessions/{id}/resources/files."""
 
 from __future__ import annotations
@@ -394,33 +396,39 @@ def test_send_rechecks_unsent_upload_after_fork_into_another_harness(
         )
 
     monkeypatch.setattr(sessions, "get_agent_cache", lambda: SimpleNamespace(load=load))
-    changed = client.post(f"/v1/sessions/{source_id}/fork", json={"agent_id": target.id})
+    fork_url = f"/v1/sessions/{source_id}/fork"
+    fork: dict[str, object] = {"agent_id": target.id}
+    if target_harness == "codex-native":
+        refused = client.post(fork_url, json=fork)
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["error"]["code"] == "permission_confirmation_required"
+        fork["confirm_broader_permissions"] = True
+    changed = client.post(fork_url, json=fork)
     assert changed.status_code == 201, changed.text
     session_id = changed.json()["id"]
     files = SqlAlchemyFileStore(db_uri).list(session_id).data
     assert len(files) == 1
     assert files[0].filename == filename
+    assert files[0].session_id == session_id
+    assert files[0].id != uploaded.json()["id"]
     conversations = SqlAlchemyConversationStore(db_uri)
     before = conversations.list_items(session_id).data
 
-    # Stop admitted inputs at policy so the test never needs a live runner.
+    # First distinguish harness admission from a subsequent policy denial.
     policy = AsyncMock(return_value={"verdict": "deny", "reason": "test policy"})
     dispatch = AsyncMock()
     monkeypatch.setattr(routes_events, "_evaluate_input_policy", policy)
     monkeypatch.setattr(routes_events, "_persist_policy_deny_sentinel", AsyncMock())
     monkeypatch.setattr(routes_events, "_dispatch_session_event_to_runner", dispatch)
-    response = client.post(
-        f"/v1/sessions/{session_id}/events",
-        json={
-            "type": event_type,
-            "data": {
-                "role": "user",
-                "content": [
-                    {"type": block_type, "file_id": files[0].id, "filename": "renamed.txt"}
-                ],
-            },
+    url = f"/v1/sessions/{session_id}/events"
+    event = {
+        "type": event_type,
+        "data": {
+            "role": "user",
+            "content": [{"type": block_type, "file_id": files[0].id, "filename": "renamed.txt"}],
         },
-    )
+    }
+    response = client.post(url, json=event)
     assert response.status_code == status, response.text
     if status == 415:
         assert filename in response.text
@@ -429,6 +437,23 @@ def test_send_rechecks_unsent_upload_after_fork_into_another_harness(
     else:
         assert response.json()["denied"] is True
         policy.assert_awaited_once()
+    if target_harness in {"claude-native", "codex-native"}:
+        # A compatible harness still needs a capable runtime after policy allows the send.
+        policy.return_value = None
+        runner = AsyncMock(spec=httpx.AsyncClient)
+        monkeypatch.setattr(routes_events, "_get_runner_client", AsyncMock(return_value=runner))
+        host_id = "d75381f2c94b4e49a3c684946d4ddbc4"
+        conversations.set_host_id(session_id, host_id, workspace="/tmp/fork")
+        registry = client.app.state.host_registry
+        registry.get(host_id).hello.capabilities = []
+        rejected = client.post(url, json=event)
+        assert rejected.status_code == 409, rejected.text
+        assert "cannot restore these files when a session resumes" in rejected.text
+        registry.deregister(host_id)
+        unavailable = client.post(url, json=event)
+        assert unavailable.status_code == 409, unavailable.text
+        assert "Connect an updated Triune host" in unavailable.text
+        runner.post.assert_not_awaited()
     dispatch.assert_not_awaited()
     assert conversations.list_items(session_id).data == before
 
@@ -708,7 +733,9 @@ def test_old_host_refuses_new_types_without_storing(
     client.app.state.host_registry.get("d75381f2c94b4e49a3c684946d4ddbc4").hello.capabilities = []
     response = _upload(client, session_id, filename, b"data", "application/octet-stream")
     assert response.status_code == 409, response.text
-    assert "Update Omnigent" in response.text
+    assert response.json()["error"]["code"] == "conflict"
+    assert "Update Triune on this host and restart it" in response.text
+    assert "cannot restore these files when a session resumes" in response.text
     assert SqlAlchemyFileStore(db_uri).list(session_id).data == []
 
 
