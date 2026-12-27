@@ -3,13 +3,14 @@
 
 import re
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from playwright.sync_api import Page, Route, expect
 
 from tests.browser_ui.chat.session_contract import (
     ChatSessionContract,
+    install_chat_session_routes,
     message_item,
     transcript_items,
 )
@@ -436,3 +437,134 @@ def test_interrupted_shelf_with_pending_approval(
     expect(approval).to_be_visible()
     expect(actions).to_be_visible()
     assert not chat.event_posts
+
+
+def _queue_offline_attachment(page: Page, chat: ChatSessionContract, *, legacy: bool) -> None:
+    _native_queue(chat, [])
+    if not legacy:
+        chat.update_session(queue_binding="binding-a")
+    chat.event_ack = {"queued": True, "pending_id": "pending-target"}
+    chat.reject_uploads = False
+    for index in (1, 2):
+        chat.contract.json(
+            f"/v1/sessions/{chat.session_id}/resources/files/browser-upload-{index}",
+            {"name": "notes.txt", "metadata": {"bytes": 5, "content_type": "text/plain"}},
+        )
+    chat.emit_busy()
+    page.goto(chat.url)
+    chat.wait_for_stream()
+    composer = page.get_by_label("Message the agent")
+    expect(composer).to_be_visible()
+    page.context.set_offline(True)
+    try:
+        page.locator('form.chat-composer-form input[type="file"]').set_input_files(
+            {"name": "notes.txt", "mimeType": "text/plain", "buffer": b"Notes"}
+        )
+        composer.fill("Private follow-up")
+        page.get_by_role("button", name="Send", exact=True).click()
+        shelf = page.get_by_test_id("composer-queued-strip")
+        expect(shelf).to_contain_text("Private follow-up")
+        expect(shelf.get_by_test_id("queued-message-attachments")).to_contain_text("notes.txt")
+        assert not chat.upload_requests and not chat.event_posts
+        # Unload A before the other device finishes so only persisted input can return.
+        page.goto("about:blank")
+    finally:
+        page.context.set_offline(False)
+
+
+@pytest.mark.parametrize("change", ["account", "host", "harness", "legacy", "conflict", "same"])
+def test_offline_queue_target_admission(
+    page: Page, chat_session_contract: ChatSessionContract, change: str
+) -> None:
+    """A changed destination requires author review, even if it races the last snapshot."""
+    chat = chat_session_contract
+    _queue_offline_attachment(page, chat, legacy=change == "legacy")
+    if change == "host":
+        chat.host_id = "other-host"
+        install_chat_session_routes(chat)
+    elif change == "harness":
+        chat.harness = "claude-native"
+        chat.update_session(labels={"omnigent.wrapper": "claude-code-native-ui"})
+    # The account itself is private. Only the opaque binding changes on the wire.
+    target = "binding-a" if change == "same" else "binding-b"
+    chat.update_session(queue_binding="binding-a" if change == "conflict" else target)
+    chat.emit_idle()
+    events = chat.base_url + f"/v1/sessions/{chat.session_id}/events"
+    attempts: list[str | None] = []
+
+    def admit(route: Route) -> None:
+        binding = route.request.headers.get("x-triune-expected-queue-binding")
+        attempts.append(binding)
+        if binding != target:
+            chat.update_session(queue_binding=target)
+            route.fulfill(
+                status=409,
+                json={
+                    "error": {
+                        "code": "conflict",
+                        "message": "Chat target changed. Review before sending.",
+                    }
+                },
+            )
+            return
+        route.fallback()
+
+    page.route(events, admit)
+    if change in {"same", "conflict"}:
+        with page.expect_response(events) as admission:
+            page.goto(chat.url)
+        assert attempts == ["binding-a"]
+        assert admission.value.status == (409 if change == "conflict" else 200)
+    else:
+        page.goto(chat.url)
+    chat.wait_for_stream()
+    shelf = page.get_by_test_id("composer-queued-strip")
+    composer = page.get_by_label("Message the agent")
+    if change != "same":
+        expect(shelf).to_contain_text(re.compile("review", re.I))
+        expect(shelf).to_contain_text("Private follow-up")
+        expect(shelf.get_by_test_id("queued-message-attachments")).to_contain_text("notes.txt")
+        expect(shelf.get_by_role("button", name="Send queued message now")).to_have_count(0)
+        assert not chat.event_posts
+        assert attempts == (["binding-a"] if change == "conflict" else [])
+        assert len(chat.upload_requests) == (1 if change == "conflict" else 0)
+        if change == "account":
+            chat.contract.json("/v1/me", {"user_id": "other", "is_admin": False})
+            page.reload()
+            chat.wait_for_stream()
+            expect(composer).to_be_visible()
+            expect(shelf).to_have_count(0)
+            expect(composer).to_have_value("")
+            expect(page.get_by_text("notes.txt", exact=True)).to_have_count(0)
+            chat.contract.json("/v1/me", {"user_id": "local", "is_admin": True})
+        page.reload()
+        chat.wait_for_stream()
+        expect(shelf).to_contain_text(re.compile("review", re.I))
+        assert not chat.event_posts
+        shelf.get_by_role("button", name=re.compile("Review|Edit queued message")).click()
+        expect(composer).to_have_value("Private follow-up")
+        expect(page.get_by_role("button", name="Remove notes.txt", exact=True)).to_be_visible()
+        assert not chat.event_posts
+        page.get_by_role("button", name="Send", exact=True).click()
+
+    expect(page.get_by_test_id("awaiting-agent-messages")).to_contain_text("Private follow-up")
+    expect(shelf).to_have_count(0)
+    chat.emit_idle()
+    page.reload()
+    chat.wait_for_stream()
+    expect(composer).to_be_visible()
+    expect(shelf).to_have_count(0)
+    assert attempts == (["binding-a", target] if change == "conflict" else [target])
+    [post] = chat.event_posts
+    assert len(chat.upload_requests) in ((1, 2) if change == "conflict" else (1,))
+    for upload in chat.upload_requests:
+        assert parse_qs(urlsplit(upload["url"]).query)["private_queue"] == ["true"]
+        assert b"Notes" in upload["body_bytes"]
+    sent = post["body"]["data"]
+    assert sent["stable_id"]
+    assert {"type": "input_text", "text": "Private follow-up"} in sent["content"]
+    assert {
+        "type": "input_file",
+        "file_id": f"browser-upload-{len(chat.upload_requests)}",
+        "filename": "notes.txt",
+    } in sent["content"]
