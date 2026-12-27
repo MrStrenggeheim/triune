@@ -137,6 +137,7 @@ import {
   holdsInitialDraft,
   isCodexTurn,
   queueBlockedBySnapshot,
+  queuedMessageForTarget,
   serverOwnsMessageQueue,
   isStaleTempConvId,
   isTempConvId,
@@ -4493,7 +4494,9 @@ function ComposerImpl(
         {/* Follow-ups held for this conversation drain in order when the agent goes idle. */}
         <QueuedMessagesStrip
           conversationId={conversationId}
-          messages={composerQueuedMessages}
+          messages={composerQueuedMessages.map((message) =>
+            queuedMessageForTarget(message, composerSession ?? undefined),
+          )}
           recoveredMessages={composerRecoveries}
           onDelete={(queueId) => {
             if (composerRecoveries.some((row) => row.queueId === queueId)) {

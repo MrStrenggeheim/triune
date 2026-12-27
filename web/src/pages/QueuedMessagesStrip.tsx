@@ -116,12 +116,14 @@ function QueuedStatus({ message, next }: { message: QueuedMessage; next: boolean
     ? message.deliveryError
       ? "Recovery failed"
       : "Not read"
-    : message.deliveryError ||
-      (message.requiresRetry
-        ? "Send failed"
-        : message.waitingForHost
-          ? "Waiting for host"
-          : next && "After this turn");
+    : message.requiresTargetReview
+      ? "Review target"
+      : message.deliveryError ||
+        (message.requiresRetry
+          ? "Send failed"
+          : message.waitingForHost
+            ? "Waiting for host"
+            : next && "After this turn");
   if (!label) return null;
   return (
     <span
@@ -321,6 +323,8 @@ function QueueActions({
   onEdit,
   onSteer,
 }: Pick<QueuedMessagesStripProps, "onDelete" | "onEdit" | "onSteer"> & { message: QueuedMessage }) {
+  const review = message.requiresTargetReview;
+  const editLabel = review ? "Review queued message in composer" : "Edit queued message";
   return (
     // Always visible (not hover-gated) so the actions are discoverable;
     // they brighten on hover/focus.
@@ -329,14 +333,17 @@ function QueueActions({
         type="button"
         variant="ghost"
         size="icon-xs"
-        aria-label="Edit queued message"
+        aria-label={editLabel}
+        aria-description={
+          review && !onEdit ? "Clear the composer to review this message." : undefined
+        }
         className={ACTION_BUTTON_CLASS}
         disabled={!onEdit}
         onClick={() => onEdit?.(message.queueId)}
       >
         <PencilIcon className={ACTION_ICON_CLASS} aria-hidden="true" />
       </Button>
-      {onSteer ? (
+      {onSteer && !review ? (
         <Tooltip>
           <TooltipTrigger asChild>
             <Button

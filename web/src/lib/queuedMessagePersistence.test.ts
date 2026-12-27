@@ -141,6 +141,7 @@ it("restores FIFO, files, reply context and retry flags after a fresh client boo
     replyDraft,
     files: [new File(["attachment bytes"], "notes.txt", { type: "text/plain", lastModified: 123 })],
     requiresRetry: true,
+    requiresTargetReview: true,
     workspaceRoot: "/captured/root",
     workspaceRevision: "captured-revision",
   };
@@ -164,6 +165,7 @@ it("restores FIFO, files, reply context and retry flags after a fresh client boo
   expect(rows[0]).toMatchObject({
     stableId: "stable-a",
     requiresRetry: true,
+    requiresTargetReview: true,
     agentId: "agent-a",
     workspaceRoot: "/captured/root",
     workspaceRevision: "captured-revision",
