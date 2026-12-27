@@ -642,8 +642,9 @@ async def test_inheritance_changes_model_but_cannot_widen_automation_permissions
     await _drain()
     assert conversations.created[0]["codex_service_tier"] == "priority"
     assert "read-only" in conversations.created[0]["terminal_launch_args"]
-    assert conversations.updated[0]["model_override"] == "after"
-    assert conversations.updated[0]["reasoning_effort"] == "high"
+    assert conversations.created[0]["model_override"] == "after"
+    assert conversations.created[0]["reasoning_effort"] == "high"
+    assert not conversations.updated
     state.agents["ag_1"]["approval"] = "full-access"
     await fire(0, "task_1")
     await _drain()
@@ -752,7 +753,7 @@ async def test_task_saved_before_consent_keeps_its_mode_and_inherits_the_rest() 
     assert [c["terminal_launch_args"] for c in conversations.created] == [
         ["--permission-mode", "acceptEdits"]
     ] * 2
-    assert conversations.updated[0]["model_override"] == "opus"
+    assert conversations.created[0]["model_override"] == "opus"
 
 
 @pytest.mark.asyncio
@@ -772,7 +773,7 @@ async def test_task_on_a_private_copy_inherits_what_was_saved_for_the_original()
     await build_on_fire(deps, launch_dispatch=_no_launch)(0, "task_1")
     await _drain()
     assert store.runs[0]["status"] == "running"
-    assert conversations.updated[0]["model_override"] == "opus"
+    assert conversations.created[0]["model_override"] == "opus"
 
 
 @pytest.mark.asyncio
@@ -1016,7 +1017,8 @@ async def test_spec_reasoning_effort_seeded_at_fire() -> None:
     await on_fire(0, "task_1")
     await _drain()
 
-    assert any(u.get("reasoning_effort") == "high" for u in conv_store.updated)
+    assert conv_store.created[0]["reasoning_effort"] == "high"
+    assert not conv_store.updated
 
 
 @pytest.mark.asyncio
@@ -1035,7 +1037,7 @@ async def test_task_reasoning_effort_overrides_spec_at_fire() -> None:
     await on_fire(0, "task_1")
     await _drain()
 
-    assert any(u.get("reasoning_effort") == "low" for u in conv_store.updated)
+    assert conv_store.created[0]["reasoning_effort"] == "low"
     assert not any(u.get("reasoning_effort") == "high" for u in conv_store.updated)
 
 
@@ -1055,6 +1057,7 @@ async def test_no_reasoning_effort_when_spec_has_none() -> None:
     await on_fire(0, "task_1")
     await _drain()
 
+    assert conv_store.created[0]["reasoning_effort"] is None
     assert not any("reasoning_effort" in u for u in conv_store.updated)
 
 
