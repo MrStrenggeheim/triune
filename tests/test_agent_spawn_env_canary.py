@@ -1,3 +1,4 @@
+# Modified for Triune. Inherited notices remain applicable.
 """No agent-CLI subprocess may inherit unrelated host secrets (#3445).
 
 The pi and codex executors filtered; goose, kimi, qwen, acp and hermes did not,
@@ -12,6 +13,7 @@ and still missed five siblings.
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 
 import pytest
 
@@ -76,7 +78,7 @@ def _bare(cls, **attrs):
     """An executor carrying only the attributes its env builder reads.
 
     The constructors want a live config, an event loop and a spawned CLI. The
-    builders do not — they read ``_os_env`` and, for hermes, ``_hermes_home``.
+    builders only need ``_os_env`` and any harness-specific session paths.
     Bypassing ``__init__`` keeps the canary on the real method without dragging
     in the rest of the executor.
     """
@@ -113,7 +115,7 @@ def _qwen_spawn_env():
 def _kimi_spawn_env():
     from omnigent.inner.kimi_executor import KimiExecutor
 
-    return _bare(KimiExecutor)._build_spawn_env()
+    return _bare(KimiExecutor, _session_home=Path("/test/kimi-session"))._build_spawn_env()
 
 
 def _hermes_spawn_env():
