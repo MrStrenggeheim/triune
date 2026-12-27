@@ -70,6 +70,10 @@ def test_transient_stream_404_recovers_without_manual_reload(
         match="Say hello",
     )
 
+    # An updates socket without transcript support uses the HTTP stream fallback.
+    page.route_web_socket(
+        "**/v1/sessions/updates*", lambda socket: socket.send('{"type":"capabilities"}')
+    )
     attempts = _fail_stream_then_recover(page, session_id)
 
     page.goto(f"{base_url}/c/{session_id}")

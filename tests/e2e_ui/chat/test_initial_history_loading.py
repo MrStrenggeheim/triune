@@ -5,8 +5,8 @@ history from the transcript's layout effect until it found the previous user
 prompt. The reader watched history land for seconds after the page had already
 settled, with the content shifting under them, having never scrolled.
 
-So: the open is exactly one items request, and nothing more happens until the
-reader actually scrolls toward the top — at which point paging still works.
+When the first page fills the reading area, opening needs exactly one items
+request. Scrolling toward the top should still fetch earlier pages.
 """
 
 from __future__ import annotations
@@ -74,15 +74,15 @@ def _seed_long_transcript(base_url: str, session_id: str, latest_prompt: str) ->
         _seed_message(
             client, session_id, response_id="resp_old", role="user", text="oldest prompt"
         )
-        # Comfortably beyond the initial window, so `has_more` stays true and
-        # a regression that resumes paging has something to page into.
+        # Short pages intentionally load more until they fill two viewports.
+        # Give the first window enough height without adding another user prompt.
         for index in range(130):
             _seed_message(
                 client,
                 session_id,
                 response_id=f"resp_fill_{index:03d}",
                 role="assistant",
-                text=f"filler {index}",
+                text="\n\n".join(f"filler {index} paragraph {n}" for n in range(6)),
             )
         _seed_message(
             client, session_id, response_id="resp_latest", role="user", text=latest_prompt
