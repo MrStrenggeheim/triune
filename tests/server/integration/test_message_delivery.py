@@ -263,10 +263,21 @@ async def test_message_moves_only_on_evidence(machine: _Machine, way: str, resta
     assert (await place(), machine.given) == (READ, [body["stableId"]])
 
 
-async def test_identical_messages_are_read_one_by_one(machine: _Machine):
+@pytest.mark.parametrize("between_sends", ["nothing", "server restart", "interrupt"])
+async def test_identical_messages_are_read_one_by_one(machine: _Machine, between_sends: str):
     first, second = message("Same words"), message("Same words")
     await machine.turn("running")
     await machine.send(first)
+    if between_sends == "server restart":
+        # The runner still holds the first message when the server loses its in-memory index.
+        pending_inputs.reset_for_tests()
+    elif between_sends == "interrupt":
+        stopped = await machine.env.client.post(
+            f"{machine.url}/events",
+            json={"type": "interrupt", "data": {"response_id": machine.turn_id}},
+        )
+        assert stopped.status_code == 202, stopped.text
+        await machine.turn("running")
     await machine.send(second)
     assert await machine.places(first, second) == [WAITING, WAITING]
     await machine.read(first["stableId"])
