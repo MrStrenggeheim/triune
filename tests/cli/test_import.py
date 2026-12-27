@@ -1,5 +1,7 @@
 """Tests for the top-level ``omnigent import`` command."""
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import json
@@ -442,7 +444,7 @@ def test_import_command_continues_batch_after_network_failure(tmp_path: Path) ->
     assert result.exit_code == 1, result.output
     assert "Imported: 1" in result.output
     assert "Failed: 1" in result.output
-    assert "Could not reach the Omnigent server" in result.output
+    assert "Could not reach the Triune server" in result.output
 
 
 def test_import_command_requires_exactly_one_session_selector() -> None:

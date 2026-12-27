@@ -12,6 +12,8 @@ plus the guard rails: the ``databricks`` extra gate, the
 app-rejects-token failure, and non-interference with accounts mode.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import base64
@@ -444,7 +446,8 @@ def test_login_rejects_workspace_mismatch_without_changing_login(
     assert "Requested workspace 123," in result.output
     assert "reports workspace 123456." in result.output
     assert "truncated" in result.output
-    assert "Saved Omnigent login details were not changed" in result.output
+    assert "Saved Triune login details were not changed" in result.output
+    assert "triune stop" not in result.output
     assert "omnigent stop" not in result.output
     assert fake.requests[-1]["params"] == {"o": "123"}
     assert auth_file.read_bytes() == original_auth
@@ -514,6 +517,7 @@ def test_verified_selector_write_failure_is_actionable(
     if entry_point == "login":
         result = CliRunner().invoke(cli_group, ["login", f"{_WORKSPACE_API_URL}?o=123"])
         assert result.exit_code != 0
+        assert "triune stop" not in result.output
         assert "omnigent stop" not in result.output
         error_message = result.output
     else:

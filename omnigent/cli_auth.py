@@ -676,7 +676,8 @@ DATABRICKS_ORG_ID_HEADER = "X-Databricks-Org-Id"
 # control tunnel, its runners' tunnels, and their session traffic all land on
 # one replica when they carry the same key (the host_id). Omitted for an
 # unsharded / single-replica deployment, which needs no sticky routing.
-OMNIGENT_SLICE_KEY_HEADER = "X-Databricks-Triune-Slice-Key"
+# The ingress and browser use this wire name independently of CLI branding.
+OMNIGENT_SLICE_KEY_HEADER = "X-Databricks-Omnigent-Slice-Key"
 
 # Opaque extra request headers for dev/test: a JSON object of header name→value
 # in :data:`DATABRICKS_EXTRA_HEADERS_ENV_VAR`. Databricks deployments use it to
@@ -755,7 +756,7 @@ def databricks_request_headers(
         server URL. When omitted, the selector from the stored login record is
         used. An explicit value wins over stored state.
     :returns: A header dict carrying ``Authorization``, ``X-Databricks-Org-Id``,
-        ``X-Databricks-Triune-Slice-Key``, ``X-Omnigent-Installation-Id``,
+        ``X-Databricks-Omnigent-Slice-Key``, ``X-Omnigent-Installation-Id``,
         and/or the configured extra headers as available, possibly empty.
     """
     from omnigent.telemetry.request_headers import telemetry_request_headers

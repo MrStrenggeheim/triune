@@ -1,4 +1,4 @@
-"""Tests for ``omnigent setup --no-internal-beta`` (CLI model-provider config).
+"""Tests for ``triune setup --no-internal-beta`` (CLI model-provider config).
 
 Drives the click command tree with :class:`click.testing.CliRunner` and
 piped stdin, then asserts on the **exact config mutations** written to a
@@ -12,9 +12,9 @@ add/set-default/remove write paths surfaces here rather than silently.
 harness on a single compact row — the name on the left, then an aligned
 ``✓``/``✗`` status column — in 0.3 priority order: ``1=Claude``,
 ``2=Codex``, ``3=Cursor``, ``4=OpenCode``, ``5=Hermes``, ``6=Pi``,
-``7=Antigravity``, ``8=Qwen Code``, ``9=Goose``, ``10=Copilot``, ``11=Kiro``,
-``12=Kimi Code``, ``13=Import from OpenClaw``, ``14=Custom ACP agent``,
-``15=Quit``. There is no "More" folding — every harness is visible at once —
+``7=Antigravity``, ``8=Qwen Code``, ``9=Goose``, then native Devin, the built-in
+ACP CLIs, Copilot, Kiro, Kimi Code, OpenClaw import, custom ACP and Quit.
+There is no "More" folding — every harness is visible at once —
 and the actionable hint (install command / next step)
 renders only for the highlighted row, as the selector's description line.
 Selecting a harness drills into level 2 — its configured credentials, then ``+ Add a
@@ -35,10 +35,14 @@ coexist; selecting a provider sets only its harness's default) is the most
 load-bearing behavior — it has dedicated coverage below.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import os
+import sys
 import tomllib
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -1829,6 +1833,7 @@ def test_overview_lists_all_harnesses_in_priority_order(isolated_config, monkeyp
         # the sole "Devin" row. The remaining builtin ACP CLI rows follow, sorted
         # by id, before the non-ACP harnesses.
         "Devin",
+        "DeepSeek Harness",
         "Grok Build",
         "Jcode",
         "Copilot",
@@ -2015,9 +2020,7 @@ def test_setup_imports_openclaw_agents(isolated_config) -> None:
         encoding="utf-8",
     )
 
-    # 16 is the OpenClaw import row: hiding Devin's builtin ACP row moved every
-    # row after it one lower (see the dispatch table's note).
-    stdin = "\n".join(["16", "", "", "q"]) + "\n"
+    stdin = "\n".join(["17", "", "", "q"]) + "\n"
     result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
 
     assert result.exit_code == 0, result.output
@@ -2039,7 +2042,7 @@ def test_setup_imports_openclaw_agents_from_user_selected_path(isolated_config) 
         encoding="utf-8",
     )
 
-    stdin = "\n".join(["16", "", str(selected), "", "q"]) + "\n"
+    stdin = "\n".join(["17", "", str(selected), "", "q"]) + "\n"
     result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
 
     assert result.exit_code == 0, result.output
@@ -2059,7 +2062,7 @@ def test_setup_rejects_user_selected_unrelated_file(isolated_config) -> None:
     selected = isolated_config / "package.json"
     selected.write_text('{"name": "unrelated"}', encoding="utf-8")
 
-    stdin = "\n".join(["16", "", str(selected), "2", "q"]) + "\n"
+    stdin = "\n".join(["17", "", str(selected), "2", "q"]) + "\n"
     result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
 
     assert result.exit_code == 0, result.output
@@ -2253,17 +2256,15 @@ def test_overview_truncates_long_status_for_narrow_terminal(isolated_config, mon
         ("5", "_manage_hermes_harness"),
         ("8", "_manage_qwen_harness"),
         ("9", "_manage_goose_harness"),
-        # 10 is Devin's NATIVE row (devin-native), in the slot its builtin ACP
-        # row used to hold. The ACP path is deprecated (not offered), so 11-12
-        # are the remaining builtin ACP CLI rows (Grok Build, Jcode; sorted by
-        # id); every row after them sits one lower.
         ("10", "_manage_devin_harness"),
+        # Built-in ACP rows in id order: DeepSeek Harness, Grok Build, Jcode.
         ("11", "_show_acp_cli_harness"),
         ("12", "_show_acp_cli_harness"),
-        ("13", "_manage_copilot_harness"),
-        ("14", "_manage_kiro_harness"),
-        ("15", "_manage_kimi_harness"),
-        ("17", "_add_acp_agent"),
+        ("13", "_show_acp_cli_harness"),
+        ("14", "_manage_copilot_harness"),
+        ("15", "_manage_kiro_harness"),
+        ("16", "_manage_kimi_harness"),
+        ("18", "_add_acp_agent"),
     ],
 )
 @pytest.mark.skipif(
@@ -3033,7 +3034,7 @@ def test_cursor_drillin_offers_install_when_sdk_missing(
     assert result.exit_code == 0, result.output
     out = result.output
     assert "isn't installed" in out
-    assert "omnigent[cursor]" in out
+    assert "triune[cursor]" in out
 
 
 def test_cursor_key_settable_when_sdk_missing(isolated_config, _cursor_sdk_absent) -> None:
@@ -3053,10 +3054,25 @@ def test_cursor_key_settable_when_sdk_missing(isolated_config, _cursor_sdk_absen
     assert secrets.load_secret("cursor") == "crsr_key_no_sdk"
 
 
+def _assert_checkout_install(argv: list[str], extra: str) -> None:
+    """Only the running interpreter, bundled SDKs and local extra may appear."""
+    root = Path(__file__).resolve().parents[2]
+    assert argv == [
+        sys.executable,
+        "-P",
+        "-m",
+        "pip",
+        "install",
+        f"omnigent-client @ {(root / 'sdks/python-client').as_uri()}",
+        f"omnigent-ui-sdk @ {(root / 'sdks/ui').as_uri()}",
+        f"triune[{extra}] @ {root.as_uri()}",
+    ]
+
+
 def test_cursor_install_now_invokes_runner_without_index(
     isolated_config, _cursor_sdk_absent, monkeypatch
 ) -> None:
-    """Choosing "install it now" shells the install with ``omnigent[cursor]``.
+    """Choosing "install it now" targets the local ``triune[cursor]`` checkout.
 
     Mocks the subprocess and asserts the argv targets the extra and carries NO
     hardcoded index URL / proxy. Forces the ``uv``-absent path for determinism.
@@ -3079,11 +3095,7 @@ def test_cursor_install_now_invokes_runner_without_index(
     assert result.exit_code == 0, result.output
 
     assert len(calls) == 1, f"expected exactly one install invocation, got {calls}"
-    argv = calls[0]
-    assert "omnigent[cursor]" in argv
-    assert "install" in argv
-    # No index URL / proxy is baked into committed code.
-    assert not any("index" in part or "://" in part for part in argv)
+    _assert_checkout_install(calls[0], "cursor")
 
 
 # ── Antigravity auth flow ───────────────────────────────────────────────────
@@ -3306,8 +3318,8 @@ def test_antigravity_overview_install_command_is_selection_only(
     options, selectable, descriptions, _, _max_visible = _capture_setup_overview(monkeypatch)
     names = _overview_row_names(options, selectable)
     antigravity = names.index("Antigravity")
-    assert "omnigent[antigravity]" in Text.from_markup(descriptions[antigravity]).plain
-    assert "omnigent[antigravity]" not in Text.from_markup(options[antigravity]).plain
+    assert "triune[antigravity]" in Text.from_markup(descriptions[antigravity]).plain
+    assert "triune[antigravity]" not in Text.from_markup(options[antigravity]).plain
 
 
 @pytest.fixture()
@@ -3336,7 +3348,7 @@ def test_copilot_overview_install_command_is_selection_only(
     """With the copilot extra absent, the Copilot row's install command is its description.
 
     Mirrors the Cursor / Antigravity selection-only-hint contract for the third
-    soft-SDK-extra harness: the ``omnigent[copilot]`` install command is the
+    soft-SDK-extra harness: the ``triune[copilot]`` install command is the
     per-row description (shown only when highlighted), never baked into the
     always-visible row label.
     """
@@ -3345,7 +3357,7 @@ def test_copilot_overview_install_command_is_selection_only(
     options, selectable, descriptions, _, _max_visible = _capture_setup_overview(monkeypatch)
     names = _overview_row_names(options, selectable)
     copilot = names.index("Copilot")
-    assert "omnigent[copilot]" in Text.from_markup(descriptions[copilot]).plain
+    assert "triune[copilot]" in Text.from_markup(descriptions[copilot]).plain
     assert "pip install" not in Text.from_markup(options[copilot]).plain
 
 
@@ -3408,7 +3420,7 @@ def test_antigravity_drillin_offers_install_when_sdk_missing(
     assert result.exit_code == 0, result.output
     out = result.output
     assert "isn't installed" in out
-    assert "omnigent[antigravity]" in out
+    assert "triune[antigravity]" in out
 
 
 def test_antigravity_key_settable_when_sdk_missing(
@@ -3434,7 +3446,7 @@ def test_antigravity_key_settable_when_sdk_missing(
 def test_antigravity_install_now_invokes_runner_without_index(
     isolated_config, _antigravity_sdk_absent, monkeypatch
 ) -> None:
-    """Choosing "install it now" shells the install with ``omnigent[antigravity]``.
+    """Choosing "install it now" targets the local ``triune[antigravity]`` checkout.
 
     Mocks the subprocess and asserts the argv targets the extra and carries NO
     hardcoded index URL / proxy. Forces the ``uv``-absent path for a deterministic argv.
@@ -3458,11 +3470,7 @@ def test_antigravity_install_now_invokes_runner_without_index(
     assert result.exit_code == 0, result.output
 
     assert len(calls) == 1, f"expected exactly one install invocation, got {calls}"
-    argv = calls[0]
-    assert "omnigent[antigravity]" in argv
-    assert "install" in argv
-    # No index URL / proxy is baked into committed code.
-    assert not any("index" in part or "://" in part for part in argv)
+    _assert_checkout_install(calls[0], "antigravity")
 
 
 def _other_key_add_menu_index(family: str) -> int:

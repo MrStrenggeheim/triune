@@ -1,5 +1,7 @@
 """Tests for :mod:`omnigent.update_check`."""
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import json
@@ -16,6 +18,7 @@ from click.testing import CliRunner
 from omnigent.cli import cli
 from omnigent.update_check import (
     _STALENESS_SECONDS,
+    TRIUNE_UPDATE_GUIDANCE,
     _CacheEntry,
     _fetch_and_count,
     _find_repo_root,
@@ -815,16 +818,7 @@ def test_unredact_ssh_userinfo(stored: str, expected: str) -> None:
 def test_read_wheel_info_repairs_redacted_ssh_user(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An end-to-end repair: redacted ``direct_url.json`` → runnable command.
-
-    Reproduces the SSH-redaction bug: uv recorded the SSH install URL with the
-    user redacted to ``****``. We assert the repair survives all the
-    way through ``_build_upgrade_suggestion`` into a runnable
-    ``uv tool install --reinstall git+ssh://git@…`` command. If the
-    repair were dropped, ``info.vcs_url`` (and therefore the suggested
-    command) would still contain ``****@`` and the user would hit
-    ``Permission denied (publickey)`` when they confirmed the prompt.
-    """
+    """Repair legacy SSH metadata without offering to reinstall from that URL."""
     redacted_url = "ssh://****@github.com/omnigent-ai/omnigent.git"
     dist = _write_fake_dist_info(
         tmp_path,
@@ -849,13 +843,10 @@ def test_read_wheel_info_repairs_redacted_ssh_user(
     assert "****" not in info.vcs_url
 
     suggestion = _build_upgrade_suggestion(info)
-    # The command the user sees and (on confirm) we run is the repaired,
-    # runnable form — not the broken ``****@`` URL.
-    assert suggestion.runnable is True
-    assert (
-        suggestion.command
-        == f"uv tool install --reinstall{_UV_PY} git+ssh://git@github.com/omnigent-ai/omnigent.git"
-    )
+    assert suggestion.runnable is False
+    assert suggestion.command == TRIUNE_UPDATE_GUIDANCE
+    assert "****@" not in suggestion.command
+    assert info.vcs_url not in suggestion.command
 
 
 @pytest.mark.skipif(
@@ -1798,12 +1789,12 @@ def test_build_upgrade_suggestion_vcs_preserves_extras() -> None:
     )
 
 
-def test_build_upgrade_suggestion_pip_still_forms_command() -> None:
-    """pip commands are still generated; ``omni upgrade`` refuses to run them."""
-    assert (
-        _build_upgrade_suggestion(_make_info("pip", extras=("all",))).command
-        == f"{_pip_invocation()} install -U omnigent[all]"
-    )
+def test_pip_upgrade_suggestion_is_manual_even_with_known_extras() -> None:
+    suggestion = _build_upgrade_suggestion(_make_info("pip", extras=("all",)))
+    assert suggestion.runnable is False
+    assert suggestion.command == TRIUNE_UPDATE_GUIDANCE
+    assert "existing extras" in suggestion.command
+    assert "pip install" not in suggestion.command
 
 
 @pytest.mark.skipif(
@@ -1811,7 +1802,7 @@ def test_build_upgrade_suggestion_pip_still_forms_command() -> None:
 )
 def test_read_uv_tool_extras_from_receipt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """`_read_uv_tool_extras` parses extras from ``uv-receipt.toml``."""
-    tool_dir = tmp_path / "omnigent"
+    tool_dir = tmp_path / "triune"
     bin_dir = tool_dir / "bin"
     bin_dir.mkdir(parents=True)
     receipt = tool_dir / "uv-receipt.toml"
@@ -1820,7 +1811,8 @@ def test_read_uv_tool_extras_from_receipt(tmp_path: Path, monkeypatch: pytest.Mo
             """
             [tool]
             requirements = [
-                { name = "omnigent", extras = ["all", "server"] },
+                { name = "omnigent", extras = ["legacy"] },
+                { name = "triune", extras = ["all", "server"] },
                 { name = "black", extras = ["jupyter"] },
             ]
             """
@@ -1851,14 +1843,14 @@ def test_read_installed_wheel_info_uses_uv_tool_receipt(
     dist = _write_fake_dist_info(tmp_path, installer="uv")
     monkeypatch.setattr("omnigent.update_check._get_distribution", lambda: dist)
 
-    tool_dir = tmp_path / "omnigent"
+    tool_dir = tmp_path / "triune"
     bin_dir = tool_dir / "bin"
     bin_dir.mkdir(parents=True)
     (tool_dir / "uv-receipt.toml").write_text(
         textwrap.dedent(
             """
             [tool]
-            requirements = [{ name = "omnigent", extras = ["all"] }]
+            requirements = [{ name = "triune", extras = ["all"] }]
             """
         )
     )
@@ -2476,25 +2468,14 @@ def test_run_upgrade_command_returns_minus_one_when_binary_missing(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6ea359b32436fa"
 )
 def test_format_version_falls_back_to_bare_version_when_build_info_missing() -> None:
-    """Without ``_build_info``, ``--version`` prints ``omnigent <ver>``.
-
-    Source checkouts (and any wheel built without our setup.py hook)
-    hit this path. The line must remain stable across releases —
-    scripts that grep for "omnigent X.Y.Z" must keep working.
-    """
+    """Without build metadata the CLI prints just the product and version."""
     # The autouse fixture has already blocked sys.modules['omnigent._build_info']
     # via the None sentinel, so _read_build_info returns None.
     from omnigent.cli import _format_version
+    from omnigent.version import VERSION
 
-    out = _format_version()
-    # Exact prefix match — if the format ever gains extra content
-    # in the no-build-info case, scripts that look for "omnigent
-    # X.Y.Z" at the start of the line still work.
-    assert out.startswith("omnigent ")
-    # The version comes from importlib.metadata; just check it's
-    # non-empty and contains no parenthesized build-info suffix.
-    assert "(" not in out
-    assert "built" not in out
+    assert VERSION
+    assert _format_version() == f"Triune {VERSION}"
 
 
 @pytest.mark.skipif(
@@ -2675,7 +2656,7 @@ def _make_wheel_info(**kwargs: object) -> _InstalledWheelInfo:
 def test_cli_upgrade_refuses_pip_and_prints_manual_command(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """pip installs are refused because extras cannot be recovered."""
+    """Registry pip installs get manual source guidance and a failure exit."""
     monkeypatch.setattr(
         "omnigent.update_check._read_installed_wheel_info",
         lambda: _make_wheel_info(installer="pip", detected_installer="pip"),
@@ -2685,9 +2666,10 @@ def test_cli_upgrade_refuses_pip_and_prints_manual_command(
 
     runner = CliRunner()
     result = runner.invoke(cli, ["upgrade"])
-    assert result.exit_code == 0
-    assert "pip does not record which extras" in result.output
-    assert "pip install -U omnigent" in result.output
+    assert result.exit_code == 1
+    assert result.stderr == f"Error: {TRIUNE_UPDATE_GUIDANCE}\n"
+    assert "existing extras" in result.stderr
+    assert "pip install" not in result.output
 
 
 def test_cli_upgrade_refuses_uv_pip_and_prints_manual_command(
@@ -2703,9 +2685,10 @@ def test_cli_upgrade_refuses_uv_pip_and_prints_manual_command(
 
     runner = CliRunner()
     result = runner.invoke(cli, ["upgrade"])
-    assert result.exit_code == 0
-    assert "uv pip" in result.output
-    assert "uv pip install -U omnigent" in result.output
+    assert result.exit_code == 1
+    assert result.stderr == f"Error: {TRIUNE_UPDATE_GUIDANCE}\n"
+    assert "existing extras" in result.stderr
+    assert "pip install" not in result.output
 
 
 @pytest.mark.skipif(
@@ -2714,7 +2697,7 @@ def test_cli_upgrade_refuses_uv_pip_and_prints_manual_command(
 def test_cli_upgrade_dry_run_uv_tool_with_extras(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``--dry-run`` prints the command without touching sessions or index."""
+    """A uv tool dry run preserves extras guidance without running an installer."""
     monkeypatch.setattr(
         "omnigent.update_check._read_installed_wheel_info",
         lambda: _make_wheel_info(installer="uv", detected_installer="uv", extras=("all",)),
@@ -2730,8 +2713,9 @@ def test_cli_upgrade_dry_run_uv_tool_with_extras(
     runner = CliRunner()
     result = runner.invoke(cli, ["upgrade", "--dry-run"])
     assert result.exit_code == 0
-    assert f"uv tool install --reinstall{_UV_PY} omnigent[all]" in result.output
-    assert "Would run:" in result.output
+    assert result.stdout == f"{TRIUNE_UPDATE_GUIDANCE}\n"
+    assert "existing extras" in result.stdout
+    assert "uv tool install" not in result.output
 
 
 @pytest.mark.skipif(
@@ -2740,7 +2724,7 @@ def test_cli_upgrade_dry_run_uv_tool_with_extras(
 def test_cli_upgrade_check_still_allows_pip(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``--check`` is not an auto-upgrade, so pip installs can use it."""
+    """Even with a newer version available, --check reports no package lookup."""
     monkeypatch.setattr(
         "omnigent.update_check._read_installed_wheel_info",
         lambda: _make_wheel_info(installer="pip", detected_installer="pip"),
@@ -2751,8 +2735,9 @@ def test_cli_upgrade_check_still_allows_pip(
 
     runner = CliRunner()
     result = runner.invoke(cli, ["upgrade", "--check"])
-    assert result.exit_code == 1
-    assert "A new release is available" in result.output
+    assert result.exit_code == 0
+    assert result.stdout == f"{TRIUNE_UPDATE_GUIDANCE}\n"
+    assert "No package index or release check was performed." in result.stdout
 
 
 @pytest.mark.skipif(

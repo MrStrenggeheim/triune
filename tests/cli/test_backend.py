@@ -8,6 +8,8 @@ remote spawn + reuse), ``_ensure_backend`` (the single resolver), and
 wiring that routes ``--server`` through them.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import hashlib
@@ -2428,7 +2430,7 @@ def test_host_stop_local_daemon_points_at_full_stop(
     result = CliRunner().invoke(cli_group, ["host", "stop", "--server", ""])
 
     assert result.exit_code == 0, result.output
-    assert "the local Omnigent server (web UI / history)" in result.output
+    assert "the local Triune server (web UI / history)" in result.output
     assert f"{cli.cli_invocation()} stop" in result.output
 
 
@@ -2461,6 +2463,7 @@ def test_host_stop_remote_daemon_omits_local_server_hint(
     )
 
     assert result.exit_code == 0, result.output
+    assert "the local Triune server" not in result.output
     assert "the local Omnigent server" not in result.output
     assert f"{cli.cli_invocation()} stop" not in result.output
 

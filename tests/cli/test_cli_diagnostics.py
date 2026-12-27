@@ -1,5 +1,7 @@
 """Tests for the always-on CLI diagnostics log."""
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import io
@@ -283,8 +285,9 @@ def test_stale_host_hint_recommends_generic_stop_command(
     hint = terminal_stderr.getvalue()
     assert "runner tunnel rejection (HTTP 401)" in hint
     assert "stale host processes" in hint
-    assert "`omnigent stop`" in hint
-    assert "existing Omnigent host instances" in hint
+    assert "`triune stop`" in hint
+    assert "existing Triune host instances" in hint
+    assert "triune setup" not in hint
     assert "omnigent setup" not in hint
 
 
@@ -301,6 +304,7 @@ def test_stale_host_hint_names_configured_wrapper(
     hint = terminal_stderr.getvalue()
     assert "`isaac omni stop`" in hint
     # The naked binary token must not be suggested when it would be refused.
+    assert "`triune stop`" not in hint
     assert "`omnigent stop`" not in hint
 
 
@@ -657,6 +661,7 @@ def test_main_reports_cloud_failure_without_runner_recovery_hint(
     assert f"Error: {expected_error}" in output
     assert "stale host processes" not in output
     assert "runner tunnel rejection" not in output
+    assert "triune stop" not in output
     assert "omnigent stop" not in output
     assert "Traceback" not in output
 
@@ -848,7 +853,7 @@ def test_daemon_exit_error_carries_server_log_tail(
         cli._discover_local_server_url(timeout=1.0)
 
     message = str(excinfo.value)
-    assert "daemon exited before its Omnigent server became ready" in message
+    assert "daemon exited before its Triune server became ready" in message
     assert "Server log" in message
     assert "omnigent[postgres]" in message  # the actionable cause, inline
 
@@ -883,7 +888,7 @@ def test_daemon_exit_error_omits_tail_without_attributable_record(
         cli._discover_local_server_url(timeout=1.0)
 
     message = str(excinfo.value)
-    assert "daemon exited before its Omnigent server became ready" in message
+    assert "daemon exited before its Triune server became ready" in message
     assert "unrelated humming server" not in message
     assert "Last 50 lines" not in message
 

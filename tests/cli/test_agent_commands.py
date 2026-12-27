@@ -1,5 +1,7 @@
 """``omnigent agent add|list|remove`` against a mocked ``/v1/agents``."""
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import gzip
@@ -465,7 +467,7 @@ def test_list_without_agents_says_how_to_add_one(server: _FakeServer) -> None:
     server.pages = [{"data": [], "has_more": False, "last_id": None}]
     result = CliRunner().invoke(cli_mod.cli, ["agent", "list"])
     assert result.exit_code == 0, result.output
-    assert "No agents yet. Install one with: omnigent agent add <path>" in result.output
+    assert "No agents yet. Install one with: triune agent add <path>" in result.output
 
 
 def test_agent_is_a_registered_subcommand() -> None:

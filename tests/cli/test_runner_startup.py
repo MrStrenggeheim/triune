@@ -17,6 +17,8 @@ back to the opaque pre-fix state ("Local runner did not register
 within 60s.").
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import re
@@ -166,8 +168,8 @@ def test_runner_startup_progress_plain_mode_prints_to_stderr(
     # to consumers that should see only the agent's reply).
     assert captured.out == ""
     # Both phases land on stderr with the standard prefix.
-    assert "omnigent: Starting local runner" in captured.err
-    assert "omnigent: Waiting for runner to register" in captured.err
+    assert "triune: Starting local runner" in captured.err
+    assert "triune: Waiting for runner to register" in captured.err
 
 
 def test_runner_startup_progress_plain_mode_does_not_swallow_exceptions(
@@ -190,7 +192,7 @@ def test_runner_startup_progress_plain_mode_does_not_swallow_exceptions(
             raise RuntimeError("boom")
     # The initial message still printed; the exception did not
     # suppress it.
-    assert "omnigent: Starting" in capsys.readouterr().err
+    assert "triune: Starting" in capsys.readouterr().err
 
 
 def test_runner_startup_progress_rich_mode_writes_only_to_stderr(
@@ -322,4 +324,4 @@ def test_runner_startup_progress_auto_detects_tty(monkeypatch, capsys) -> None:
     monkeypatch.setattr(sys.stderr, "isatty", lambda: False, raising=False)
     with runner_startup_progress(initial_message="Starting\u2026"):
         pass
-    assert "omnigent: Starting" in capsys.readouterr().err
+    assert "triune: Starting" in capsys.readouterr().err

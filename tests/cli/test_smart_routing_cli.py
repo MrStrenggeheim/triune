@@ -1,5 +1,7 @@
 """Tests for CLI-side Smart Routing: preflight, the armed create, and launch."""
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import json
@@ -541,7 +543,7 @@ def test_run_smart_routing_is_removed(args: list[str]) -> None:
 
     assert result.exit_code == 1, result.output
     assert "per-harness first-message only" in result.output
-    assert "omnigent claude --smart-routing" in result.output
+    assert "triune claude --smart-routing" in result.output
     assert "web UI" in result.output
 
 
@@ -717,6 +719,20 @@ def test_claude_route_survives_codex_being_on_a_subscription() -> None:
 
 
 @respx.mock
+def test_gateway_error_uses_setup_through_configured_wrapper(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OMNIGENT_WRAPPER_COMMAND", "isaac omni")
+    _mock_info()
+    _mock_hosts({"codex-native": False})
+
+    with pytest.raises(ClickException, match=r"`isaac omni setup`"):
+        check_smart_routing_available(
+            base_url=_BASE, harnesses=("codex-native",), host_id=_HOST_ID
+        )
+
+
+@respx.mock
 @pytest.mark.parametrize(
     ("args", "gateway"),
     [
@@ -749,7 +765,7 @@ def test_smart_routing_entry_points_error_on_an_ungatewayed_harness(
     assert result.exit_code == 1, result.output
     assert "not AI-Gateway-backed" in result.output
     # The error names the harness and the way out, not just "unavailable".
-    assert "omnigent configure harnesses" in result.output
+    assert "triune setup" in result.output
     # Nothing was created: a pick that cannot be applied is not attempted, so
     # preflight's reads are the only traffic.
     assert all(call.request.method == "GET" for call in respx.calls)
