@@ -22,10 +22,11 @@ from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from omnigent.db.account_authority import account_generation, current_account_user
+from omnigent.debug_logging import add_audit_attrs
 from omnigent.entities import Agent, ScheduledTask, ScheduledTaskRun
 from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.server.auth import RESERVED_USER_LOCAL, AuthProvider
@@ -49,6 +50,7 @@ from omnigent.server.scheduled.accounts import (
 )
 from omnigent.server.scheduled.execution import (
     LEGACY,
+    TaskReviewRequired,
     merge_task_choices,
     resolve_task,
     task_overrides,
@@ -72,13 +74,34 @@ _MANAGED_SANDBOX_WITH_HOST_MSG = (
 )
 
 
-class CreateScheduledTaskRequest(BaseModel):
+def _review_response(response: Response, exc: TaskReviewRequired) -> dict[str, Any]:
+    response.status_code = exc.http_status
+    response.headers["Cache-Control"] = "no-store"
+    add_audit_attrs(
+        code=str(exc.code),
+        http_status=str(exc.http_status),
+        error_category=exc.category.value,
+        error_impact=exc.impact.value,
+        error_phase=exc.phase.value,
+    )
+    return {"error": {"code": exc.code, "message": exc.message, "review": exc.review.model_dump()}}
+
+
+class TaskPermissionConfirmation(BaseModel):
+    confirm_broader_permissions: bool = Field(default=False, strict=True)
+    permission_revision: str | None = Field(
+        default=None,
+        pattern=r"^[a-f0-9]{64}$",
+        description="Echo error.review.revision after confirming the unattended scope.",
+    )
+
+
+class CreateScheduledTaskRequest(TaskPermissionConfirmation):
     """Body for ``POST /v1/scheduled-tasks``."""
 
     model_config = ConfigDict(extra="forbid")
 
     execution_overrides: Choices = Field(default_factory=Choices)
-    confirm_broader_permissions: bool = Field(default=False, strict=True)
 
     name: str
     prompt: str
@@ -119,13 +142,12 @@ class CreateScheduledTaskRequest(BaseModel):
         return self
 
 
-class UpdateScheduledTaskRequest(BaseModel):
+class UpdateScheduledTaskRequest(TaskPermissionConfirmation):
     """Body for ``PATCH /v1/scheduled-tasks/{id}``. Unset fields are unchanged."""
 
     model_config = ConfigDict(extra="forbid")
 
     execution_overrides: Choices = Field(default_factory=Choices)
-    confirm_broader_permissions: bool = Field(default=False, strict=True)
 
     name: str | None = None
     prompt: str | None = None
@@ -459,6 +481,7 @@ def create_scheduled_tasks_router(
     @router.post("/scheduled-tasks")
     async def create_scheduled_task(
         request: Request,
+        response: Response,
         body: CreateScheduledTaskRequest,
     ) -> dict[str, Any]:
         """Create a scheduled task and arm it on the live scheduler."""
@@ -482,12 +505,12 @@ def create_scheduled_tasks_router(
         roots = await _validate_roots(
             request, agent, owner_id, body.host_id, workspace, body.additional_workspace_roots
         )
-        bound = await _bind_agent(agent, owner_id)
+        delegation_ref = encode_accounts(body.mcp_accounts)
         try:
             execution = await resolve_task(
                 owner=owner,
                 host_store=getattr(request.app.state, "host_store", None),
-                agent=bound,
+                agent=agent,
                 cache=agent_cache,
                 choices=merge_task_choices(body.model_dump(exclude_unset=True)),
                 source_agent=body.agent_id,
@@ -497,7 +520,13 @@ def create_scheduled_tasks_router(
                 additional_workspace_roots=roots,
                 task=None,
                 confirmed=body.confirm_broader_permissions,
+                permission_revision=body.permission_revision,
+                delegation_ref=delegation_ref,
             )
+        except TaskReviewRequired as exc:
+            return _review_response(response, exc)
+        bound = await _bind_agent(agent, owner_id)
+        try:
             await account_labels(
                 body.mcp_accounts,
                 state=request.app.state,
@@ -514,12 +543,12 @@ def create_scheduled_tasks_router(
                 rrule=body.rrule,
                 user_id=owner_id,
                 agent_id=bound.id,
-                delegation_ref=encode_accounts(body.mcp_accounts),
+                delegation_ref=delegation_ref,
                 project_id=body.project_id,
                 additional_workspace_roots=roots,
                 catch_up_seconds=body.catch_up_seconds,
                 timezone=body.timezone,
-                **execution.storage(),
+                **execution.storage(bound),
                 max_cost_usd=body.max_cost_usd,
                 workspace=workspace,
                 host_id=body.host_id,
@@ -692,6 +721,7 @@ def create_scheduled_tasks_router(
     @router.patch("/scheduled-tasks/{scheduled_task_id}")
     async def update_scheduled_task(
         request: Request,
+        response: Response,
         scheduled_task_id: str,
         body: UpdateScheduledTaskRequest,
     ) -> dict[str, Any]:
@@ -705,6 +735,7 @@ def create_scheduled_tasks_router(
             _validate_timezone_or_400(body.timezone)
         fields = body.model_dump(exclude_unset=True)
         fields.pop("confirm_broader_permissions", None)
+        fields.pop("permission_revision", None)
         if "project_id" in fields:
             await _validate_project(body.project_id, owner_id)
         target_agent_id = fields.get("agent_id") or existing.agent_id
@@ -716,11 +747,13 @@ def create_scheduled_tasks_router(
         review_execution = (
             agent_changed
             or body.confirm_broader_permissions
+            or body.permission_revision is not None
             or bool(
                 (
                     LEGACY.keys()
                     | {
                         "execution_overrides",
+                        "prompt",
                         "host_id",
                         "workspace",
                         "execution_target",
@@ -834,33 +867,16 @@ def create_scheduled_tasks_router(
                         "additional_workspace_roots", list(existing.additional_workspace_roots)
                     ),
                 )
-            if agent_changed:
-                bound = await _bind_agent(agent, owner_id)
-                fields["agent_id"] = bound.id
-                new_copy = bound if bound.id != agent.id else None
+        accounts = fields.pop("mcp_accounts", None)
+        if accounts is not None:
+            fields["delegation_ref"] = encode_accounts(accounts)
+        launch_agent = None
         try:
-            if "mcp_accounts" in fields:
-                accounts = fields.pop("mcp_accounts")
-                if accounts:
-                    launch_agent = await asyncio.to_thread(
-                        agent_store.get, fields.get("agent_id") or existing.agent_id
-                    )
-                    await account_labels(
-                        accounts,
-                        state=request.app.state,
-                        owner=owner,
-                        agent=launch_agent,
-                        agent_cache=agent_cache,
-                        host_id=fields.get("host_id", existing.host_id),
-                        launch=False,
-                    )
-                fields["delegation_ref"] = encode_accounts(accounts)
-            if review_execution:
-                launch_agent = await asyncio.to_thread(
-                    agent_store.get, fields.get("agent_id") or existing.agent_id
-                )
+            if review_execution or accounts:
+                launch_agent = await asyncio.to_thread(agent_store.get, target_agent_id)
                 if launch_agent is None:
                     raise OmnigentError("Agent unavailable", code=ErrorCode.NOT_FOUND)
+            if review_execution and launch_agent is not None:
                 execution = await resolve_task(
                     owner=owner,
                     host_store=getattr(request.app.state, "host_store", None),
@@ -874,13 +890,32 @@ def create_scheduled_tasks_router(
                     additional_workspace_roots=fields.get(
                         "additional_workspace_roots", existing.additional_workspace_roots
                     ),
-                    task=None if agent_changed else existing,
+                    task=existing,
                     confirmed=body.confirm_broader_permissions,
+                    permission_revision=body.permission_revision,
+                    delegation_ref=fields.get("delegation_ref", existing.delegation_ref),
                 )
-                fields.update(execution.storage())
+                if agent_changed:
+                    launch_agent = await _bind_agent(launch_agent, owner_id)
+                    fields["agent_id"] = launch_agent.id
+                    if launch_agent.id != target_agent_id:
+                        new_copy = launch_agent
+                fields.update(execution.storage(new_copy))
+            if accounts:
+                await account_labels(
+                    accounts,
+                    state=request.app.state,
+                    owner=owner,
+                    agent=launch_agent,
+                    agent_cache=agent_cache,
+                    host_id=fields.get("host_id", existing.host_id),
+                    launch=False,
+                )
             updated = store.update(scheduled_task_id, **fields)
             if updated is None:
                 raise OmnigentError("Scheduled task not found", code=ErrorCode.NOT_FOUND)
+        except TaskReviewRequired as exc:
+            return _review_response(response, exc)
         except Exception as exc:
             # The task never bound the copy, so nothing else uses it.
             if new_copy is not None:
