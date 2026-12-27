@@ -20,7 +20,7 @@ import {
 import { DELETE_WORKTREES_ON_ARCHIVE_STORAGE_KEY } from "./archiveWorktreePreferences";
 import { COMPOSER_SEND_SHORTCUT_STORAGE_KEY } from "./composerSendShortcutPreferences";
 import { DEFAULT_MODELS_STORAGE_KEY } from "./defaultModelPreferences";
-import { DEFAULT_AGENT_STORAGE_KEY } from "./defaultAgentPreferences";
+import { agentPreferenceStorageKey, DEFAULT_AGENT_STORAGE_KEY } from "./agentPreferences";
 import { FOLD_ASSISTANT_NARRATION_STORAGE_KEY } from "./foldNarrationPreferences";
 import {
   STARTUP_DESTINATION_KEY,
@@ -74,6 +74,11 @@ const EXPORTABLE_KEYS = [
 
 const CURRENT_VERSION = 1;
 
+// Keep the portable field name stable while resolving its browser owner.
+function storageKey(key: string) {
+  return key === DEFAULT_AGENT_STORAGE_KEY ? agentPreferenceStorageKey(key) : key;
+}
+
 export interface ExportedSettings {
   version: number;
   settings: Record<string, string>;
@@ -102,7 +107,9 @@ export function collectSettings(): ExportedSettings | null {
   const settings: Record<string, string> = {};
   try {
     for (const key of EXPORTABLE_KEYS) {
-      const value = window.localStorage.getItem(key);
+      const target = storageKey(key);
+      if (!target) continue;
+      const value = window.localStorage.getItem(target);
       if (value !== null) settings[key] = value;
     }
   } catch {
@@ -168,7 +175,8 @@ export function applyImportedSettings(imported: ExportedSettings): number {
   // Clear all exportable keys first to honor the "overwrite" contract.
   for (const key of EXPORTABLE_KEYS) {
     try {
-      window.localStorage.removeItem(key);
+      const target = storageKey(key);
+      if (target) window.localStorage.removeItem(target);
     } catch {
       // Swallow individual removal failures.
     }
@@ -179,7 +187,9 @@ export function applyImportedSettings(imported: ExportedSettings): number {
   for (const [key, value] of Object.entries(imported.settings)) {
     if (!allowedKeys.has(key)) continue;
     try {
-      window.localStorage.setItem(key, value);
+      const target = storageKey(key);
+      if (!target) continue;
+      window.localStorage.setItem(target, value);
       count++;
     } catch {
       // Swallow individual write failures.

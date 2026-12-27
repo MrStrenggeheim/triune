@@ -1,4 +1,6 @@
+// Modified for Triune.
 import { z } from "zod";
+import { getBasePath } from "./basePath";
 import { readRecentWorkspaces } from "@/hooks/useRecentWorkspaces";
 import { readLastAgentId } from "./agentPreferences";
 import { readDefaultAgentId } from "./defaultAgentPreferences";
@@ -81,19 +83,24 @@ export type NewChatPermissionPreview = z.infer<typeof permissionPreviewSchema>;
 export type NewChatWorkspacePreview = z.infer<typeof workspacePreviewSchema>;
 export type NewChatPickerOptions = z.infer<typeof pickerOptionsSchema>;
 
+const pickerPrefix = "omnigent:new-chat-picker:v3:";
+
 export function getNewChatPickerCacheKey(project?: string, userId?: string | null): string | null {
   if (project === undefined) return null;
   const server = getOmnigentServerIdentity();
   const user = userId === undefined ? getCurrentUserId() : userId;
-  if (server === null || user === null) return null;
-  return `omnigent:new-chat-picker:v2:${JSON.stringify([server, user, project])}`;
+  if (!server || !user) return null;
+  return pickerPrefix + JSON.stringify([server, getBasePath(), user, project]);
 }
 
-function preferenceSignature(preview: { agent: NewChatPickerPreview["agent"] }): string {
+function preferenceSignature(
+  preview: { agent: NewChatPickerPreview["agent"] },
+  viewer: string,
+): string {
   const harness =
     nativeCodingAgentForAvailableAgent(preview.agent)?.harness ?? preview.agent.harness;
-  const defaultAgentId = readDefaultAgentId();
-  const preferredAgentId = defaultAgentId ?? readLastAgentId();
+  const defaultAgentId = readDefaultAgentId(viewer);
+  const preferredAgentId = defaultAgentId ?? readLastAgentId(viewer);
   return JSON.stringify([
     defaultAgentId,
     preferredAgentId,
@@ -115,19 +122,31 @@ function workspacePreferenceSignature(preview: NewChatWorkspacePreview): string 
   ]);
 }
 
+// Use the viewer resolved at boot even if the global getter is still pending.
+function pickerViewer(key: string): string | null {
+  // Options, permissions and workspace entries append a suffix after the scope tuple.
+  const [server, base, user] = JSON.parse(key.slice(pickerPrefix.length, key.lastIndexOf("]") + 1));
+  const current = getCurrentUserId();
+  if (server !== getOmnigentServerIdentity() || base !== getBasePath()) return null;
+  if (current && current !== user) return null;
+  return typeof user === "string" ? user : null;
+}
+
 function readPreview<T>(
   key: string | null,
   schema: z.ZodType<T>,
-  signature: (preview: T) => string,
+  signature: (preview: T, viewer: string) => string,
 ): T | null {
   if (key === null || typeof window === "undefined") return null;
   try {
+    const viewer = pickerViewer(key);
+    if (!viewer) return null;
     const cacheSchema = z.object({ preview: schema, preferences: z.string(), savedAt: z.number() });
     const parsed = cacheSchema.safeParse(JSON.parse(window.localStorage.getItem(key) ?? "null"));
     if (!parsed.success) return null;
     const { preview, savedAt, preferences } = parsed.data;
     const age = Date.now() - savedAt;
-    if (age < 0 || age > MAX_AGE_MS || preferences !== signature(preview)) return null;
+    if (age < 0 || age > MAX_AGE_MS || preferences !== signature(preview, viewer)) return null;
     return preview;
   } catch {
     return null;
@@ -137,17 +156,19 @@ function readPreview<T>(
 function writePreview<T>(
   key: string | null,
   preview: T | null,
-  signature: (preview: T) => string,
+  signature: (preview: T, viewer: string) => string,
 ): void {
   if (key === null || typeof window === "undefined") return;
   try {
+    const viewer = pickerViewer(key);
+    if (!viewer) return;
     if (preview === null) {
       window.localStorage.removeItem(key);
       return;
     }
     window.localStorage.setItem(
       key,
-      JSON.stringify({ preview, preferences: signature(preview), savedAt: Date.now() }),
+      JSON.stringify({ preview, preferences: signature(preview, viewer), savedAt: Date.now() }),
     );
   } catch {
     // Storage can be unavailable or full; the live picker still works.

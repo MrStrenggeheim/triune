@@ -71,6 +71,8 @@ import {
 import { ComposerAddMenu } from "@/components/composer/ComposerAddMenu";
 import { CapabilitiesProvider } from "@/lib/CapabilitiesContext";
 import type { ServerInfo } from "@/lib/capabilities";
+import { readLastAgentId, writeLastAgentId } from "@/lib/agentPreferences";
+import { writeDefaultAgentId } from "@/lib/defaultAgentPreferences";
 import { authenticatedFetch, getCurrentUserId, resolveIdentity } from "@/lib/identity";
 import { BACKGROUND_SESSION_TITLES_STORAGE_KEY } from "@/lib/backgroundSessionTitlesPreferences";
 import {
@@ -426,8 +428,6 @@ const RECENT_KEY = "omnigent:recent-workspaces";
 const HARNESS_OPTIONS_KEY = "omnigent:last-mode-by-harness";
 // Last harness pick per agent (see lib/harnessPreferences).
 const LAST_HARNESS_KEY = "omnigent:last-harness-by-agent";
-// Last agent pick (see lib/agentPreferences).
-const LAST_AGENT_KEY = "omnigent:last-agent-id";
 
 /**
  * Build a minimal Conversation for the directory-conflict helpers/warning.
@@ -1375,6 +1375,13 @@ async function applyWorkspacePicker() {
   );
 }
 
+function setAgentPreferenceViewer() {
+  getCurrentUserIdMock.mockReturnValue("corey");
+  resolveIdentityMock.mockResolvedValue("corey");
+  // Draft storage is per viewer. Clear this viewer's draft before seeding a preference.
+  resetLandingDraft();
+}
+
 function renderLanding(
   infoOverrides: Partial<ServerInfo> = {},
   route = "/",
@@ -1840,7 +1847,8 @@ describe("NewChatLandingScreen initial picker loading", () => {
   }
 
   it("keeps one placeholder through agents, host selection, models, and saved preference seeding", async () => {
-    localStorage.setItem(LAST_AGENT_KEY, "a1");
+    setAgentPreferenceViewer();
+    writeLastAgentId("a1");
     localStorage.setItem("omnigent:last-host-choice", "host_1");
     localStorage.setItem(
       HARNESS_OPTIONS_KEY,
@@ -2118,7 +2126,8 @@ describe("NewChatLandingScreen initial picker loading", () => {
   );
 
   it("waits for project config, pinned agents, and the configured host's model before showing its defaults", () => {
-    localStorage.setItem(LAST_AGENT_KEY, "a2");
+    setAgentPreferenceViewer();
+    writeLastAgentId("a2");
     localStorage.setItem(
       HARNESS_OPTIONS_KEY,
       JSON.stringify({ "claude-native": { model: "opus", effort: "max" } }),
@@ -2187,7 +2196,7 @@ describe("NewChatLandingScreen cached picker preview", () => {
     getCurrentUserIdMock.mockReturnValue("picker-user@example.test");
     resetLandingDraft();
     setOmnigentHostConfig({ serverIdentity: "picker-test-server" });
-    localStorage.setItem(LAST_AGENT_KEY, "a1");
+    writeLastAgentId("a1");
     localStorage.setItem("omnigent:last-host-choice", "host_1");
     localStorage.setItem(
       HARNESS_OPTIONS_KEY,
@@ -2557,7 +2566,7 @@ describe("NewChatLandingScreen cached picker preview", () => {
             ? CODEX_MODEL_OPTIONS_RESULT
             : CLAUDE_MODEL_OPTIONS_RESULT) as ReturnType<typeof useHostModelOptions>,
       );
-      localStorage.setItem(LAST_AGENT_KEY, switchAgent ? "a1" : "a2");
+      writeLastAgentId(switchAgent ? "a1" : "a2");
       localStorage.setItem(
         HARNESS_OPTIONS_KEY,
         JSON.stringify({
@@ -5566,7 +5575,8 @@ describe("NewChatLandingScreen", () => {
 
   // TRIUNE-FULL-AUDIT-5e5ad71406d2b9
   it.skip("falls back from an unavailable remembered native harness to the first ready harness", () => {
-    localStorage.setItem(LAST_AGENT_KEY, "a1");
+    setAgentPreferenceViewer();
+    writeLastAgentId("a1");
     mockHosts([
       {
         ...host("online"),
@@ -6058,7 +6068,8 @@ describe("NewChatLandingScreen", () => {
     ["read-only", "Read Only"],
     ["bypass", "Bypass approvals & sandbox"],
   ])("remembers Codex %s across harness switches and fresh visits", (mode, label) => {
-    localStorage.setItem(LAST_AGENT_KEY, "a2");
+    setAgentPreferenceViewer();
+    writeLastAgentId("a2");
     renderLanding();
     pickPermissionOption("read-only");
     pickPermissionOption(mode);
@@ -6132,7 +6143,8 @@ describe("NewChatLandingScreen", () => {
   });
 
   it("keeps the explicit mode and agent when the host changes readiness", async () => {
-    localStorage.setItem(LAST_AGENT_KEY, "a1");
+    setAgentPreferenceViewer();
+    writeLastAgentId("a1");
     localStorage.setItem(
       HARNESS_OPTIONS_KEY,
       JSON.stringify({ "codex-native": { mode: "bypass" } }),
@@ -10080,13 +10092,14 @@ describe("NewChatLandingScreen Smart Routing harness row", () => {
 
   /** Seed the store as a previous session that ended on Smart Routing. */
   function seedStoredSmartRouting(): void {
-    localStorage.setItem(LAST_AGENT_KEY, "a1");
+    setAgentPreferenceViewer();
+    writeLastAgentId("a1");
     localStorage.setItem(LAST_HARNESS_KEY, JSON.stringify({ a1: "auto-native" }));
   }
 
   it("uses a fixed Claude wrapper ahead of the same agent's remembered Smart Routing", () => {
     seedStoredSmartRouting();
-    localStorage.setItem("omnigent:default-agent-id", "a1");
+    writeDefaultAgentId("a1");
     renderLanding({ smart_routing_enabled: true });
     expect(screen.getByTestId("new-chat-landing-agent-select")).toHaveAccessibleName(/Claude/);
     expect(JSON.parse(localStorage.getItem(LAST_HARNESS_KEY) ?? "{}")).toEqual({
@@ -10095,15 +10108,16 @@ describe("NewChatLandingScreen Smart Routing harness row", () => {
   });
 
   it("stores Smart Routing under the placeholder wrapper only after creation", async () => {
+    setAgentPreferenceViewer();
     authenticatedFetchMock.mockResolvedValue({
       ok: true,
       json: async () => ({ id: "conv_routed" }),
     } as unknown as Response);
     renderLanding({ smart_routing_enabled: true });
     selectSmartRoutingHarness();
-    expect(localStorage.getItem(LAST_AGENT_KEY)).toBeNull();
+    expect(readLastAgentId()).toBeNull();
     await submitAndReadBody();
-    await waitFor(() => expect(localStorage.getItem(LAST_AGENT_KEY)).toBe("a1"));
+    await waitFor(() => expect(readLastAgentId()).toBe("a1"));
     expect(JSON.parse(localStorage.getItem(LAST_HARNESS_KEY) ?? "{}")).toEqual({
       a1: "auto-native",
     });
@@ -10290,6 +10304,7 @@ describe("NewChatLandingScreen Smart Routing harness row", () => {
   });
 
   it("leaves a bundle agent's remembered brain harness alone", async () => {
+    setAgentPreferenceViewer();
     // The sentinel shares the store with per-agent brain-harness picks, so
     // writing/degrading it must not disturb another agent's entry.
     localStorage.setItem(LAST_HARNESS_KEY, JSON.stringify({ ag_polly: "openai-agents" }));
@@ -10300,7 +10315,7 @@ describe("NewChatLandingScreen Smart Routing harness row", () => {
     renderLanding({ smart_routing_enabled: true });
     selectSmartRoutingHarness();
     await submitAndReadBody();
-    await waitFor(() => expect(localStorage.getItem(LAST_AGENT_KEY)).toBe("a1"));
+    await waitFor(() => expect(readLastAgentId()).toBe("a1"));
     expect(JSON.parse(localStorage.getItem(LAST_HARNESS_KEY) ?? "{}")).toEqual({
       ag_polly: "openai-agents",
       a1: "auto-native",
@@ -10680,7 +10695,8 @@ describe("NewChatLandingScreen bundle-agent Smart Routing", () => {
 
   // TRIUNE-FULL-AUDIT-5f6302b0e6a40a
   it.skip("preselects Smart Routing on a later visit", () => {
-    localStorage.setItem(LAST_AGENT_KEY, "ag_debby");
+    setAgentPreferenceViewer();
+    writeLastAgentId("ag_debby");
     localStorage.setItem(LAST_HARNESS_KEY, JSON.stringify({ ag_debby: "auto" }));
     renderLanding({ smart_routing_enabled: true });
     // Restored as Debby-with-a-routed-brain, so the chip is hers; the gear row is
@@ -10697,7 +10713,8 @@ describe("NewChatLandingScreen bundle-agent Smart Routing", () => {
     // select blank with no way back — while the create still asked the server to
     // route. Degrade to the agent's own brain instead, silently: the user did
     // nothing this visit to lose it.
-    localStorage.setItem(LAST_AGENT_KEY, "ag_debby");
+    setAgentPreferenceViewer();
+    writeLastAgentId("ag_debby");
     localStorage.setItem(LAST_HARNESS_KEY, JSON.stringify({ ag_debby: "auto" }));
     authenticatedFetchMock.mockResolvedValue({
       ok: true,
@@ -11329,8 +11346,9 @@ describe("managed sandbox gateway preview", () => {
   });
 
   it("waits for the selected harness's catalog without probing a host", () => {
+    setAgentPreferenceViewer();
     mockHosts([]);
-    localStorage.setItem(LAST_AGENT_KEY, "a2");
+    writeLastAgentId("a2");
     vi.mocked(useSandboxModelOptions).mockReturnValue({
       data: undefined,
       isLoading: true,

@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { writeLastAgentId } from "./agentPreferences";
 import { writeDefaultAgentId } from "./defaultAgentPreferences";
@@ -88,6 +89,24 @@ afterEach(() => {
 });
 
 describe("newChatPickerCache", () => {
+  it("uses the resolved boot viewer and rejects stale keys after an account or path change", () => {
+    writeNewChatPickerCache(key, preview);
+    vi.mocked(getCurrentUserId).mockReturnValue(null);
+    expect(getNewChatPickerCacheKey("")).toBeNull();
+    expect(readNewChatPickerCache(getNewChatPickerCacheKey("", "user-a@example.test"))).toEqual(
+      preview,
+    );
+    vi.mocked(getCurrentUserId).mockReturnValue("user-b@example.test");
+    expect(readNewChatPickerCache(key)).toBeNull();
+    writeNewChatPickerCache(key, null);
+    vi.mocked(getCurrentUserId).mockReturnValue("user-a@example.test");
+    vi.stubGlobal("__OMNIGENT_BASE_PATH__", "/other");
+    expect(getNewChatPickerCacheKey("")).not.toBe(key);
+    expect(readNewChatPickerCache(key)).toBeNull();
+    vi.unstubAllGlobals();
+    expect(readNewChatPickerCache(key)).toEqual(preview);
+  });
+
   it("invalidates stale menu choices after changing harness defaults in Settings", () => {
     writeNewChatPickerOptionsCache(key, options);
     writeDefaultModel("codex-native", "coding-model");
