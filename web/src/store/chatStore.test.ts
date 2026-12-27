@@ -17,6 +17,8 @@
 // helpers so tests can model capped snapshots and full transcripts.
 
 import * as serverCapabilities from "@/lib/capabilities";
+import { IDBFactory } from "fake-indexeddb";
+import { readQueuedMessages, writeQueuedMessages } from "@/lib/queuedMessagePersistence";
 import type * as IdentityModule from "@/lib/identity";
 
 import { createElement, type ReactNode } from "react";
@@ -50,7 +52,12 @@ import { messageInputKind, type MessageCommunication } from "@/lib/messageCommun
 import { buildBubbles } from "@/lib/renderItems";
 import { projectPeerDeliveryIssues } from "@/lib/peerMessagePlacement";
 import { resourceViewStorageScope } from "@/lib/resourceViewStorage";
-import { getSessionSlim, INITIAL_WINDOW_ITEMS, SESSION_HISTORY_PAGE_SIZE } from "@/lib/sessionsApi";
+import {
+  getSessionSlim,
+  INITIAL_WINDOW_ITEMS,
+  SESSION_HISTORY_PAGE_SIZE,
+  sessionMetadataAuthority,
+} from "@/lib/sessionsApi";
 import { SSE_STALL_TIMEOUT_MS, parseSseStream, withStallGuard } from "@/lib/sse";
 import { sessionUpdatesSocket, type TranscriptResponse } from "@/lib/sessionUpdatesSocket";
 import { serializeReplyDraft, type StoredReplyDraft } from "@/lib/replyDraft";
@@ -24102,6 +24109,125 @@ describe("browser queue binding", () => {
     clearUnsentSends();
   });
 
+  it("checks restored file retries against exact author, session and submission receipts", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    const owner = sessionMetadataAuthority();
+    const row = (stableId: string) => ({
+      conversationId: id,
+      queueId: stableId,
+      stableId,
+      queueBinding: "original",
+      queueOwner: owner,
+      text: "identical",
+      requiresRetry: true,
+      awaitingReceipt: true,
+      files: [new File(["private"], "private.txt")],
+    });
+    const remaining = [
+      row("unknown"),
+      row("refused"),
+      { ...row("explicit-refusal"), awaitingReceipt: false },
+      row("other-author"),
+      { ...row("other-owner"), queueOwner: "other" },
+      { ...row("other-session"), conversationId: "another" },
+    ];
+    await writeQueuedMessages(owner, [row("sent"), row("native"), row("waiting"), ...remaining]);
+    const committed = (itemId: string) => ({
+      ...userMessage("turn", "identical"),
+      id: itemId,
+      created_by: "writer",
+    });
+    seedSessionItems(id, [
+      committed("sent"),
+      committed("refused"),
+      committed("explicit-refusal"),
+      committed("other-owner"),
+      committed("other-session"),
+      { ...committed("other-author"), created_by: "reader" },
+      { ...committed("native-item"), settled_input_id: "native" },
+    ]);
+    fetchMock.mockImplementation((input, init) =>
+      String(input).startsWith("/v1/sessions/" + id + "?")
+        ? mockResponse({
+            id,
+            status: "failed",
+            last_task_error: { code: "runner_rejected_event", item_id: "refused" },
+            pending_inputs: [
+              { item_id: "waiting", pending_id: "p", created_by: "writer", content: [] },
+            ],
+          })
+        : defaultFetchHandler(input, init),
+    );
+    const seen: string[] = [];
+    const unsubscribe = useChatStore.subscribe(({ queuedMessages }) => {
+      seen.push(...queuedMessages.map((message) => message.queueId));
+    });
+    try {
+      initChatStore(client);
+      const expected = remaining.map((message) => message.stableId);
+      await vi.waitFor(async () => {
+        const saved = await readQueuedMessages(owner);
+        expect(saved.map((message) => message.stableId)).toEqual(expected);
+        expect(saved.every((message) => message.files?.[0]?.size === 7)).toBe(true);
+        expect(saved.find((m) => m.stableId === "refused")?.awaitingReceipt).toBeUndefined();
+      });
+      expect([...new Set(seen)]).toEqual(expected);
+      expect(posts()).toHaveLength(0);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it("bounds startup reads and drops stale viewer verdicts without publishing routes", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    const owner = sessionMetadataAuthority();
+    const rows = Array.from({ length: 6 }, (_, index) => ({
+      conversationId: "held-" + index,
+      queueId: "q-" + index,
+      stableId: "stable-" + index,
+      queueOwner: owner,
+      requiresRetry: true,
+      awaitingReceipt: true,
+      text: "private",
+    }));
+    await writeQueuedMessages(owner, rows);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const reads: string[] = [];
+    const verdicts: string[] = [];
+    fetchMock.mockImplementation(async (input, init) => {
+      const path = new URL(String(input), "http://test.local").pathname;
+      if (path.startsWith("/v1/sessions/held-")) {
+        const chat = path.split("/")[3]!;
+        if (path.endsWith("/items")) {
+          reads.push(chat);
+          return mockResponse({ data: [], has_more: true });
+        }
+        verdicts.push(chat);
+        await gate;
+        return mockResponse({ id: chat, host_id: "old-viewer-host" });
+      }
+      return defaultFetchHandler(input, init);
+    });
+    initChatStore(client);
+    try {
+      await vi.waitFor(() => expect(verdicts).toHaveLength(2));
+      expect(reads).toHaveLength(2);
+      expect(useChatStore.getState().queuedMessages).toHaveLength(0);
+      vi.mocked(getCurrentUserId).mockReturnValue("another");
+      vi.mocked(subscribeIdentity).mock.calls.at(-1)![0]();
+    } finally {
+      release();
+    }
+    await tick();
+    expect(reads).toHaveLength(2);
+    expect(getSessionHost("held-0")).not.toBe("old-viewer-host");
+    expect(useChatStore.getState().queuedMessages).toHaveLength(0);
+    expect(await readQueuedMessages(owner)).toEqual(rows);
+  });
+
   it.each(["automatic", "selected", "batch", "background"])(
     "holds a stale %s row before upload",
     async (mode) => {
@@ -27193,6 +27319,59 @@ describe("exact native input reconciliation", () => {
     await frames(sse("response.output_item.done", { item }));
     expect(useChatStore.getState().pendingUserMessages.map((p) => p.stableId)).toEqual(
       pending.map((p) => p.stableId),
+    );
+  });
+
+  it("retires a retained send on sync and keeps its identical sibling through heartbeat and replay", async () => {
+    vi.mocked(getCurrentUserId).mockReturnValue("writer");
+    onTestFinished(() => {
+      vi.mocked(getCurrentUserId).mockReturnValue(null);
+    });
+    const row = {
+      queueId: "held",
+      conversationId: id,
+      queueOwner: sessionMetadataAuthority(),
+      stableId: "accepted",
+      requiresRetry: true,
+      awaitingReceipt: true,
+      text: "same",
+    };
+    const other = { ...row, queueId: "other", stableId: "unknown" };
+    seedSession(id);
+    useChatStore.setState({
+      conversationId: id,
+      queuedMessages: [row, other],
+      abortController: new AbortController(),
+    });
+    const item = {
+      ...userMessage("turn", "same"),
+      id: "native-id",
+      position: 0,
+      input_stable_id: row.stableId,
+      created_by: "writer",
+    };
+    const boundary = {
+      reset: true,
+      last_position: 0,
+      last_item_id: item.id,
+      item_count: 1,
+      stream_epoch: "queue-sync",
+      item_revision: 1,
+      reset_revision: 0,
+    };
+    const replay = [
+      sse("session.sync", { ...boundary, phase: "start" }),
+      sse("response.output_item.done", { item }),
+      sse("session.sync", { ...boundary, phase: "complete" }),
+      sse("session.heartbeat", { ...boundary, reconcile_required: false }),
+    ];
+    await frames(...replay);
+    await vi.waitFor(() => expect(useChatStore.getState().queuedMessages).toEqual([other]));
+    await frames(...replay);
+    expect(useChatStore.getState().queuedMessages).toEqual([other]);
+    expect(useChatStore.getState().blocks).toHaveLength(1);
+    expect(fetchMock.mock.calls.some(([url]) => /\/(items|events)\b/.test(String(url)))).toBe(
+      false,
     );
   });
 

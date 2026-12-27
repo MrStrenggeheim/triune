@@ -726,6 +726,8 @@ export interface QueuedMessage extends QueueTarget {
   stableId?: string;
   /** A failed send stays queued until the user explicitly retries or edits it. */
   requiresRetry?: boolean;
+  /** Saved while the POST was outstanding. A refused retry is a different state. */
+  awaitingReceipt?: boolean;
   /** The captured destination is unsafe to retry. Only a new composer submission may send. */
   requiresTargetReview?: boolean;
   /** The session's host was offline; held until it reconnects, then sent. */
@@ -1860,12 +1862,146 @@ function selectedQueueTurn(conversationId: string, responseId: string, settled =
   }
 }
 
+/** Only the single-user viewer has unattributed browser submissions. */
+function ownSubmission(author?: string | null): boolean {
+  const viewer = getCurrentUserId();
+  return !!viewer && (author ?? "local") === viewer;
+}
+
+function retainedSubmission(
+  row: QueuedMessage,
+  owner: string,
+): row is QueuedMessage & { stableId: string } {
+  return !!(
+    row.requiresRetry &&
+    row.awaitingReceipt &&
+    row.stableId &&
+    row.queueOwner === owner &&
+    !row.requiresTargetReview &&
+    !row.serverState &&
+    !row.command
+  );
+}
+
+/** Match only server-attributed message identities, never text or attachment names. */
+function submissionIds(blocks: AnyBlock[]): Set<string> {
+  const ids = new Set<string>();
+  for (const block of blocks) {
+    if (
+      block.type !== "user_message" ||
+      block.isMeta ||
+      block.communication ||
+      block.ctx.responseId === "pending_input" ||
+      !ownSubmission(block.ctx.createdBy)
+    )
+      continue;
+    const id =
+      block.settledInputId ?? block.inputStableId ?? (block.userAuthored && block.ctx.itemId);
+    if (id) ids.add(id);
+  }
+  return ids;
+}
+
+function reconcileQueueRows(
+  rows: QueuedMessage[],
+  owner: string,
+  session: Session,
+  ids: Set<string>,
+) {
+  for (const input of session.pendingInputs ?? []) {
+    if (input.itemId && !input.communication && ownSubmission(input.createdBy))
+      ids.add(input.itemId);
+  }
+  // An item can be persisted before the runner refuses it. Keep that refusal
+  // even when a later turn clears the session's last error.
+  return rows.flatMap((row) => {
+    if (row.conversationId !== session.id || !retainedSubmission(row, owner)) return [row];
+    if (snapshotRefusesSend(session, row.stableId)) return [{ ...row, awaitingReceipt: false }];
+    return ids.has(row.stableId) ? [] : [row];
+  });
+}
+
+function readQueueVerdict(id: string, signal: AbortSignal) {
+  return getSessionSlim(id, {
+    signal,
+    // Receipt reads never own host routing, even if a viewer signs back in.
+    routingGuard: { isCurrent: () => false, onApplied: () => {} },
+  });
+}
+
+async function reconcileRestoredQueue(rows: QueuedMessage[], owner: string, lifetime: AbortSignal) {
+  if (owner !== draftPersistenceScope() || serverOwnsMessageQueue()) return rows;
+  const held = rows.filter((row) => retainedSubmission(row, owner));
+  if (!held.length) return rows;
+  const signal = AbortSignal.any([
+    lifetime,
+    AbortSignal.timeout(ACTIVE_SESSION_STATUS_RECONCILE_TIMEOUT_MS),
+  ]);
+  const current = () => !signal.aborted && owner === draftPersistenceScope();
+  const ids = new Set(held.map((row) => row.conversationId)).values();
+  let remaining = rows;
+  // Two readers share one deadline. Older evidence outside the newest page stays unresolved.
+  async function readNext(): Promise<void> {
+    for (const id of ids) {
+      if (!current()) return;
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- Bound startup work across chats.
+        const page = await fetchSessionItemsPage(id, { limit: INITIAL_WINDOW_ITEMS, signal });
+        if (!current()) return;
+        // oxlint-disable-next-line no-await-in-loop -- Check refusal after reading history.
+        const session = await readQueueVerdict(id, signal);
+        if (session.id === id && current()) {
+          const receipts = submissionIds(itemsToBlocks(page.items.filter(isMessageItem)));
+          remaining = reconcileQueueRows(remaining, owner, session, receipts);
+        }
+      } catch {
+        // Offline or unauthorized reads cannot retire a stored attachment.
+        continue;
+      }
+    }
+  }
+  await Promise.all([readNext(), readNext()]);
+  return lifetime.aborted || owner !== draftPersistenceScope() ? rows : remaining;
+}
+
+/** Reuse the canonical window on reconnect. A versioned reset may lack session metadata. */
+async function reconcileHeldQueue(id: string, blocks: AnyBlock[], snapshot?: Session) {
+  const owner = draftPersistenceScope();
+  if (!owner) return;
+  const held = useChatStore
+    .getState()
+    .queuedMessages.filter((row) => row.conversationId === id && retainedSubmission(row, owner));
+  if (!held.length) return;
+  const ids = submissionIds(blocks);
+  let session = snapshot;
+  if (!session) {
+    if (!held.some((row) => row.stableId && ids.has(row.stableId))) return;
+    try {
+      session = await readQueueVerdict(
+        id,
+        AbortSignal.timeout(ACTIVE_SESSION_STATUS_RECONCILE_TIMEOUT_MS),
+      );
+    } catch {
+      return; // No verdict. Keep the retry for the next authoritative snapshot.
+    }
+  }
+  if (session.id !== id || owner !== draftPersistenceScope()) return;
+  const current = useChatStore.getState().queuedMessages;
+  const next = reconcileQueueRows(current, owner, session, ids);
+  if (next.length !== current.length || next.some((row, i) => row !== current[i]))
+    useChatStore.setState({ queuedMessages: next });
+}
+
 /** Drop a message that is in the chat now from this tab's shelf. Another tab may have sent it. */
-function takeOffShelf(conversationId: string, stableIds: unknown[]): void {
+function takeOffShelf(conversationId: string, stableIds: unknown[], ownReceipt = true): void {
+  const owner = draftPersistenceScope();
   useChatStore.setState((state) => {
     const queuedMessages = state.queuedMessages.filter(
       (row) =>
-        row.conversationId !== conversationId || !row.stableId || !stableIds.includes(row.stableId),
+        row.conversationId !== conversationId ||
+        (row.queueOwner !== undefined && (!ownReceipt || row.queueOwner !== owner)) ||
+        !row.stableId ||
+        !stableIds.includes(row.stableId),
     );
     return queuedMessages.length === state.queuedMessages.length ? {} : { queuedMessages };
   });
@@ -2426,6 +2562,7 @@ export function initChatStore(client: QueryClient): void {
     const persistence = persistMessageQueue({
       store: useChatStore,
       scope: draftPersistenceScope,
+      reconcile: reconcileRestoredQueue,
       reportError: () =>
         toast.error(
           "Queued messages could not be saved on this client. Keep it open until they are sent.",
@@ -5282,6 +5419,7 @@ function queuedSendOptions(
               ...message,
               stableId,
               requiresRetry: true,
+              awaitingReceipt: undefined,
               ...(reason ? { deliveryError: error } : {}),
               ...(reason === "target" ? { requiresTargetReview: true } : {}),
             },
@@ -6647,6 +6785,7 @@ async function bindStream(
     const effectiveEffort = canApplyEffort ? (session.reasoningEffort ?? null) : null;
 
     const snapshotBlocks = snapshotTranscriptBlocks(id, items, session);
+    void reconcileHeldQueue(id, snapshotBlocks, session);
     // Replay outstanding elicitation prompts from the snapshot.
     // The live SSE stream has no buffer, so a prompt that fired
     // before this chat was opened wouldn't render otherwise.
@@ -7683,6 +7822,7 @@ async function rehydrateWindowOnReconnect(
   const snapshotNativeMessageIds = nativeCompletedMessageIds(fresh.items);
   snapshotNativeMessageIds.forEach((messageId) => ignoredNativeMessageIds.add(messageId));
   const freshBlocks = snapshotTranscriptBlocks(id, fresh.items, session);
+  void reconcileHeldQueue(id, freshBlocks, session);
   const snapshotPending = pendingElicitationBlocksFromSnapshot(session);
   const freshItemIds = new Set([...fresh.items.map((it) => it.id), ...waitingInputIds(session)]);
   const gapUserTexts = committedUserTextsOf(
@@ -8234,6 +8374,7 @@ async function backfillOnReconnect(
   }
 
   const snapshotBlocks = snapshotTranscriptBlocks(id, items, session);
+  void reconcileHeldQueue(id, snapshotBlocks, session);
   const snapshotPending = pendingElicitationBlocksFromSnapshot(session);
   const snapshotItemIds = new Set([...items.map((it) => it.id), ...waitingInputIds(session)]);
   set((s) => {
@@ -10230,6 +10371,7 @@ export async function pumpStreamEvents(
             },
           });
           const committed = get();
+          void reconcileHeldQueue(id, committed.blocks);
           recordConvergence("accepted", {
             conversationId: id,
             ...replay.identity,
@@ -12447,7 +12589,12 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
         refreshStartupInputReceipts(sourceConversationId);
       }
       const receiptId = event.data.settled_input_id ?? event.data.input_stable_id;
-      if (sourceConversationId) takeOffShelf(sourceConversationId, [receiptId, event.itemId]);
+      if (sourceConversationId)
+        takeOffShelf(
+          sourceConversationId,
+          [receiptId ?? event.itemId],
+          ownSubmission(event.createdBy),
+        );
       const recovered = useChatStore
         .getState()
         .recoveredMessages.find(

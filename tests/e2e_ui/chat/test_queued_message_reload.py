@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Queued follow-ups and attachments survive a browser reload in FIFO order."""
 
 from __future__ import annotations
@@ -82,3 +83,80 @@ def test_queued_messages_survive_reload_with_attachment_and_delete(
         ]
         assert len(matching) == 1, items
     assert "queue-reload-removed" not in json.dumps(items)
+
+
+def test_reload_after_server_accepts_before_queue_acknowledgement(
+    page: Page, paused_mid_turn_session: tuple[str, str, str]
+) -> None:
+    """Keep the real POST and server receipt, but close the tab before fetch returns it."""
+    base, session_id, mock = paused_mid_turn_session
+    api = f"{base}/v1/sessions/{session_id}"
+    posts = _record_message_posts(page, session_id)
+    page.goto(f"{base}/c/{session_id}")
+    _send(page, "pause before sending the attachment")
+    _wait_for_gate(page, mock)
+    page.evaluate(
+        """events => {
+            const fetch = window.fetch;
+            window.fetch = async (input, init) => {
+                const response = await fetch(input, init);
+                if (response.url === events && init?.method === "POST") {
+                    window.heldQueueAck = response.status;
+                    await new Promise(() => {});
+                }
+                return response;
+            };
+        }""",
+        api + "/events",
+    )
+    text = "Keep this submission exactly once"
+    payload = b"file sent before reload"
+    page.locator('.chat-composer-form input[type="file"]').first.set_input_files(
+        {"name": "receipt.txt", "mimeType": "text/plain", "buffer": payload}
+    )
+    _send(page, text)
+    queue = page.get_by_test_id("composer-queued-strip")
+    expect(queue).to_contain_text(text)
+    with page.expect_request(api + "/events") as submitted:
+        _release_gate(mock)
+    _wait_for(page, lambda: page.evaluate("window.heldQueueAck") == 202)
+    request = submitted.value
+    stable_id = request.post_data_json["data"]["stable_id"]
+    session = httpx.get(api, timeout=10).raise_for_status().json()
+    assert session["queue_binding"]
+    assert request.headers["x-triune-expected-queue-binding"] == session["queue_binding"]
+    page.add_init_script(
+        """new MutationObserver(() => {
+            if (document.querySelector('[aria-label="Retry queued message"]'))
+                window.offeredRetry = true;
+        }).observe(document, {childList: true, subtree: true});"""
+    )
+    for _ in range(2):
+        page.reload()
+        bubble = page.locator('[data-role="user"]').filter(has_text=text)
+        expect(bubble).to_be_visible(timeout=30_000)
+        expect(bubble.get_by_role("button", name="receipt.txt", exact=True)).to_be_visible()
+        # Wait for the browser's persisted queue to converge before inspecting the shelf.
+        page.wait_for_function(
+            """stable => new Promise((resolve, reject) => {
+                const open = indexedDB.open('omnigent-message-queues');
+                open.onerror = () => reject(open.error);
+                open.onsuccess = () => {
+                    const db = open.result;
+                    const read = db.transaction('queues').objectStore('queues').getAll();
+                    db.close();
+                    read.onerror = () => reject(read.error);
+                    read.onsuccess = () => resolve(!read.result.some(row =>
+                        row.messages?.some(message => message.stableId === stable)));
+                };
+            })""",
+            arg=stable_id,
+        )
+        expect(queue).to_have_count(0)
+        assert not page.evaluate("window.offeredRetry")
+    assert posts == ["pause before sending the attachment", text]
+    items = httpx.get(api + "/items", timeout=10).raise_for_status().json()["data"]
+    [item] = [row for row in items if row.get("role") == "user" and row["id"] == stable_id]
+    [file_id] = [part["file_id"] for part in item["content"] if part["type"] == "input_file"]
+    content = httpx.get(f"{api}/resources/files/{file_id}/content", timeout=10)
+    assert content.raise_for_status().content == payload

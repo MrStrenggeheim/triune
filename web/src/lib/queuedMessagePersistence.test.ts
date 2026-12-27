@@ -85,6 +85,7 @@ it("keeps a removed bound input recoverable until acknowledgment, including file
     queueOwner: "owner",
     stableId: row.stableId,
     requiresRetry: true,
+    awaitingReceipt: true,
   });
   expect(await contents(held.files![0])).toBe("private");
   expect(next.queueId).toBe("next");
@@ -118,7 +119,9 @@ it("returns a pending upload to its author alone if identity changes before the 
   scope = "writer";
   persistence.refreshScope();
   await persistence.saved();
-  expect(current.getState().queuedMessages).toEqual([{ ...row, requiresRetry: true }]);
+  expect(current.getState().queuedMessages).toEqual([
+    { ...row, requiresRetry: true, awaitingReceipt: true },
+  ]);
   persistence.dispose();
 });
 

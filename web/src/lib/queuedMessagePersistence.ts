@@ -203,6 +203,7 @@ export async function readQueuedMessages(scope: string): Promise<QueuedMessage[]
       ...(files?.length ? { files } : {}),
       ...(message.command === "compact" ? { command: "compact" as const } : {}),
       ...(message.requiresRetry || !message.stableId ? { requiresRetry: true } : {}),
+      ...(message.awaitingReceipt === true ? { awaitingReceipt: true } : {}),
       ...(message.requiresTargetReview === true ? { requiresTargetReview: true } : {}),
       ...(message.waitingForHost ? { waitingForHost: true } : {}),
     };
@@ -234,11 +235,17 @@ export function persistMessageQueue({
   store,
   scope,
   reportError,
+  reconcile,
   restored,
 }: {
   store: QueueStore;
   scope: () => string | null;
   reportError: (error: unknown) => void;
+  reconcile?: (
+    rows: QueuedMessage[],
+    owner: string,
+    signal: AbortSignal,
+  ) => Promise<QueuedMessage[]>;
   restored?: () => void;
 }) {
   interface Owner {
@@ -258,6 +265,7 @@ export function persistMessageQueue({
   let stopped = false;
   let publishing: QueuedMessage[] | undefined;
   let generation = 0;
+  let reading: AbortController | undefined;
   let writes = Promise.resolve();
   const publish = (owner?: Owner) => {
     if (stopped) return;
@@ -293,6 +301,7 @@ export function persistMessageQueue({
     const next = scope();
     if (next === (active?.scope ?? null) || stopped) return;
     ++generation;
+    reading?.abort();
     if (!next) {
       active = undefined;
       initial = [];
@@ -324,12 +333,19 @@ export function persistMessageQueue({
     writes = writes
       .then(async () => {
         const saved = await readQueuedMessages(pending.scope);
+        // Check before exposing Retry, then merge edits made during the receipt read.
+        let remaining = saved;
+        if (reconcile && active === pending && !stopped) {
+          reading = new AbortController();
+          remaining = await reconcile(saved, pending.scope, reading.signal);
+          reading = undefined;
+        }
         const current = queueEntries(pending.messages);
         const previous = queueEntries(pending.persisted);
         const changed = queueEntries(
           pending.messages.filter((message) => previous.get(message.queueId) !== message),
         );
-        const merged = mergeEntries(queueEntries(saved), previous, current, changed);
+        const merged = mergeEntries(queueEntries(remaining), previous, current, changed);
         for (const id of pending.removed) merged.delete(id);
         pending.messages = orderMessages(merged, previous, current);
         pending.persisted = saved;
@@ -381,7 +397,7 @@ export function persistMessageQueue({
       const owner = active;
       if (!owner || owner.scope !== scope()) return;
       if (message.queueOwner !== undefined && owner.scope !== message.queueOwner) return;
-      const held = { ...message, requiresRetry: true };
+      const held = { ...message, requiresRetry: true, awaitingReceipt: true };
       owner.sending.set(message.queueId, held);
       return () => {
         if (stopped || owner.sending.get(message.queueId) !== held) return;
@@ -403,6 +419,7 @@ export function persistMessageQueue({
     },
     dispose: () => {
       stopped = true;
+      reading?.abort();
       unsubscribe();
     },
   };
