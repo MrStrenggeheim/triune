@@ -33,7 +33,7 @@ def test_resolution_locks_separate_imported_request_ids_between_workspaces():
 
 @pytest.mark.asyncio
 async def test_resolver_persists_before_native_wakeup_and_preserves_provider_schema(monkeypatch):
-    from omnigent.runtime import pending_elicitations
+    from omnigent.runtime import pending_elicitations, session_stream
     from omnigent.server.routes._codex_elicitation import parse_codex_elicitation_request
     from omnigent.server.routes._sessions import orchestration as routes
 
@@ -79,7 +79,8 @@ async def test_resolver_persists_before_native_wakeup_and_preserves_provider_sch
         published.append(event)
         pending_elicitations.record_publish(sid, event)
 
-    monkeypatch.setattr(routes.session_stream, "publish", publish)
+    # Patching the route proxy would leave its resolved publisher pinned after teardown.
+    monkeypatch.setattr(session_stream, "publish", publish)
     store = Mock()
 
     def append(_session_id, items):
