@@ -1,3 +1,5 @@
+# Modified for Triune.
+
 """Transcript delivery tests for Codex session."""
 
 from __future__ import annotations
@@ -395,6 +397,7 @@ def test_forwarder_posts_codex_user_and_agent_messages(tmp_path: Path) -> None:
                 "item_data": {
                     "role": "assistant",
                     "agent": "codex-native-ui",
+                    "phase": None,
                     "content": [{"type": "output_text", "text": "hello from codex"}],
                 },
                 "response_id": "codex_turn_123",
@@ -538,71 +541,46 @@ def test_forwarder_skips_user_recovery_when_user_seen_live(tmp_path: Path) -> No
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-307efbf8202555"
 )
 def test_forwarder_marks_codex_skill_user_message_as_meta(tmp_path: Path) -> None:
-    """
-    Codex ``<skill>`` user messages are hidden durable context.
-
-    Codex persists skill bodies as user messages wrapped in
-    ``<skill>...</skill>``. The forwarder must preserve that message
-    for Omnigent resume/history replay while tagging it ``is_meta`` so UI
-    clients can hide it.
-    """
+    """Only a structured task notification makes the same skill text hidden context."""
+    skill = "<skill>\n<name>grill-me</name>\nAsk questions.\n</skill>"
     posted: list[dict[str, Any]] = []
 
     async def run() -> None:
         """
-        Replay one normal and one Codex skill user-message item.
+        Replay plain text, literal markup and a native notification carrying that markup.
 
         :returns: None.
         """
         async with _recording_forwarder_client(posted) as client:
-            await codex_native_forwarder._handle_event(
-                client,
-                **_forwarder_context(client, tmp_path),
-                event={
-                    "method": "item/completed",
-                    "params": {
-                        "threadId": "thread_123",
-                        "turnId": "turn_normal",
-                        "item": {
-                            "type": "userMessage",
-                            "id": "item_user_normal",
-                            "content": [{"type": "text", "text": "hello"}],
+            for name, text, metadata in [
+                ("normal", "hello", {}),
+                ("skill", skill, {}),
+                ("notification", skill, {"origin": {"kind": "task-notification"}}),
+            ]:
+                await codex_native_forwarder._handle_event(
+                    client,
+                    **_forwarder_context(client, tmp_path),
+                    event={
+                        "method": "item/completed",
+                        "params": {
+                            "threadId": "thread_123",
+                            "turnId": f"turn_{name}",
+                            "item": {
+                                "type": "userMessage",
+                                "id": f"item_user_{name}",
+                                "content": [{"type": "text", "text": text}],
+                                **metadata,
+                            },
                         },
                     },
-                },
-            )
-            await codex_native_forwarder._handle_event(
-                client,
-                **_forwarder_context(client, tmp_path),
-                event={
-                    "method": "item/completed",
-                    "params": {
-                        "threadId": "thread_123",
-                        "turnId": "turn_skill",
-                        "item": {
-                            "type": "userMessage",
-                            "id": "item_user_skill",
-                            "content": [
-                                {
-                                    "type": "text",
-                                    "text": (
-                                        "<skill>\n<name>grill-me</name>\nAsk questions.\n</skill>"
-                                    ),
-                                }
-                            ],
-                        },
-                    },
-                },
-            )
+                )
 
     asyncio.run(run())
 
-    assert len(posted) == 2
-    normal_data = posted[0]["data"]["item_data"]
-    skill_data = posted[1]["data"]["item_data"]
-    assert "is_meta" not in normal_data
-    assert skill_data["is_meta"] is True
-    assert skill_data["content"][0]["text"].startswith("<skill>")
+    normal, literal, notification = [event["data"]["item_data"] for event in posted]
+    assert normal == {"role": "user", "content": [{"type": "input_text", "text": "hello"}]}
+    assert literal == {"role": "user", "content": [{"type": "input_text", "text": skill}]}
+    assert notification == {**literal, "is_meta": True}
 
 
 @pytest.mark.asyncio

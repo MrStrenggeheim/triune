@@ -2211,10 +2211,13 @@ def test_supervise_forwarder_subscribes_without_replaying_dead_letters(
         reason="http 503",
         http_status=503,
     )
+    original_dead_letter = (tmp_path / "dead_letter.jsonl").read_bytes()
     ap_requests: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         ap_requests.append(request)
+        if request.method == "GET" and request.url.path == "/v1/sessions/conv_123/child_sessions":
+            return httpx.Response(200, json={"data": []})
         return httpx.Response(200)
 
     async def run() -> None:
@@ -2236,12 +2239,19 @@ def test_supervise_forwarder_subscribes_without_replaying_dead_letters(
 
     asyncio.run(run())
 
-    assert fake_client.requests == [
-        ("thread/resume", {"threadId": "thread_123", "excludeTurns": True})
+    assert sorted(fake_client.requests) == [
+        ("account/read", {"refreshToken": False}),
+        ("thread/resume", {"threadId": "thread_123", "excludeTurns": True}),
     ]
     assert fake_client.closed
-    assert ap_requests == []
-    assert (tmp_path / "dead_letter.jsonl").exists()
+    assert sorted((request.method, request.url.path) for request in ap_requests) == [
+        ("GET", "/v1/sessions/conv_123/child_sessions"),
+        ("POST", "/v1/sessions/conv_123/events"),
+    ]
+    [notice] = [json.loads(request.content) for request in ap_requests if request.method == "POST"]
+    assert notice["type"] == "external_runtime_notice"
+    assert notice["data"]["kind"] == "account"
+    assert (tmp_path / "dead_letter.jsonl").read_bytes() == original_dead_letter
 
 
 def test_supervise_forwarder_resumes_when_it_opens_client(
@@ -3530,7 +3540,7 @@ def test_forwarder_persists_interrupted_codex_partial_agent_message(tmp_path: Pa
         },
         {
             "type": "external_session_status",
-            "data": _expected_status_data("idle", "turn_123"),
+            "data": {**_expected_status_data("idle", "turn_123"), "turn_outcome": "cancelled"},
         },
     ]
     assert forwarder_state.partial_text_by_turn == {}
@@ -6434,6 +6444,7 @@ def test_forwarder_posts_codex_user_and_agent_messages(tmp_path: Path) -> None:
                 "item_data": {
                     "role": "assistant",
                     "agent": "codex-native-ui",
+                    "phase": None,
                     "content": [{"type": "output_text", "text": "hello from codex"}],
                 },
                 "response_id": "codex_turn_123",
@@ -6757,11 +6768,14 @@ def test_forwarder_posts_completed_codex_plan_item() -> None:
     ]
 
 
-def _capture_handler(posted: list[dict[str, Any]]) -> Callable[[httpx.Request], httpx.Response]:
+def _capture_handler(
+    posted: list[dict[str, Any]], *, uploads: list[httpx.Request] | None = None
+) -> Callable[[httpx.Request], httpx.Response]:
     """
     Build a MockTransport handler that records forwarder event posts.
 
     :param posted: List to append each decoded request body to.
+    :param uploads: When provided, capture multipart uploads separately from JSON events.
     :returns: Handler that records the body and returns ``202``.
     """
 
@@ -6772,6 +6786,9 @@ def _capture_handler(posted: list[dict[str, Any]]) -> Callable[[httpx.Request], 
         :param request: HTTP request sent by the forwarder.
         :returns: Accepted response.
         """
+        if uploads is not None and request.url.path == "/v1/sessions/conv_123/attachments":
+            uploads.append(request)
+            return httpx.Response(200, json={"id": "stored"})
         posted.append(json.loads(request.content))
         return httpx.Response(202, json={"queued": False})
 
@@ -7241,28 +7258,33 @@ def test_forwarder_drops_codex_tool_item_missing_required_field(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-39debff6f56b3d"
 )
-def test_forwarder_posts_codex_image_view_tool_call() -> None:
+def test_forwarder_posts_codex_image_view_tool_call(tmp_path: Path) -> None:
     """
     A completed Codex ``imageView`` becomes a view_image tool card.
 
-    Codex emits an ``imageView`` item when the model opens a local image
-    to look at it. Before this was handled the item was silently dropped,
-    so the web transcript skipped a step the native TUI shows. The only
-    datum is the path, so it is both the argument and the output (the web
-    UI cannot fetch a runner-local path).
+    The tool card keeps the original path and the attachment carries the file bytes.
     """
+    source = tmp_path / "screenshot.png"
+    source.write_bytes(b"\x89PNG\r\n\x1a\nviewed image")
     posted: list[dict[str, Any]] = []
+    uploads: list[httpx.Request] = []
     asyncio.run(
         _replay_completed_item(
             {
                 "type": "imageView",
                 "id": "img_view_1",
-                "path": "/repo/screenshot.png",
+                "path": str(source),
             },
-            _capture_handler(posted),
+            _capture_handler(posted, uploads=uploads),
+            bridge_dir=tmp_path,
         )
     )
 
+    [upload] = uploads
+    assert source.read_bytes() in upload.content
+    assert upload.headers["Idempotency-Key"] == "thread_123:turn_123:img_view_1"
+    assert upload.headers["X-Triune-Response-Id"] == "codex_turn_123"
+    assert upload.headers["X-Triune-Source-Call-Id"] == "img_view_1"
     assert posted == [
         {
             "type": "external_conversation_item",
@@ -7271,7 +7293,7 @@ def test_forwarder_posts_codex_image_view_tool_call() -> None:
                 "item_data": {
                     "agent": "codex-native-ui",
                     "name": "view_image",
-                    "arguments": '{"path": "/repo/screenshot.png"}',
+                    "arguments": json.dumps({"path": str(source)}),
                     "call_id": "img_view_1",
                 },
                 "response_id": "codex_turn_123",
@@ -7284,7 +7306,7 @@ def test_forwarder_posts_codex_image_view_tool_call() -> None:
                 "item_type": "function_call_output",
                 "item_data": {
                     "call_id": "img_view_1",
-                    "output": "/repo/screenshot.png",
+                    "output": str(source),
                 },
                 "response_id": "codex_turn_123",
                 "source_id": "thread_123:turn_123:img_view_1:output",
@@ -7296,16 +7318,16 @@ def test_forwarder_posts_codex_image_view_tool_call() -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bc5b345f9500cf"
 )
-def test_forwarder_posts_codex_image_generation_tool_call() -> None:
+def test_forwarder_posts_codex_image_generation_tool_call(tmp_path: Path) -> None:
     """
     A completed Codex ``imageGeneration`` becomes a generate_image tool card.
 
-    The raw ``result`` (base64 image bytes) is deliberately NOT mirrored —
-    the web UI has no assistant-side image rendering and the base64 blob
-    would only bloat the transcript. The card carries the revised prompt as
-    the argument and the status plus on-disk save path as the output.
+    The attachment carries the decoded bytes.
+    Only the revised prompt, status and save path appear in the tool card.
     """
+    result = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB"
     posted: list[dict[str, Any]] = []
+    uploads: list[httpx.Request] = []
     asyncio.run(
         _replay_completed_item(
             {
@@ -7313,13 +7335,19 @@ def test_forwarder_posts_codex_image_generation_tool_call() -> None:
                 "id": "img_gen_1",
                 "status": "completed",
                 "revisedPrompt": "a red bicycle on a beach",
-                "result": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB",
+                "result": result,
                 "savedPath": "/repo/out.png",
             },
-            _capture_handler(posted),
+            _capture_handler(posted, uploads=uploads),
+            bridge_dir=tmp_path,
         )
     )
 
+    [upload] = uploads
+    assert base64.b64decode(result) in upload.content
+    assert upload.headers["Idempotency-Key"] == "thread_123:turn_123:img_gen_1"
+    assert upload.headers["X-Triune-Response-Id"] == "codex_turn_123"
+    assert upload.headers["X-Triune-Source-Call-Id"] == "img_gen_1"
     assert [p["data"]["item_type"] for p in posted] == [
         "function_call",
         "function_call_output",
@@ -7915,14 +7943,8 @@ def test_forwarder_logs_rejected_external_item(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e67e42a5511cf7"
 )
 def test_forwarder_marks_codex_skill_user_message_as_meta(tmp_path: Path) -> None:
-    """
-    Codex ``<skill>`` user messages are hidden durable context.
-
-    Codex persists skill bodies as user messages wrapped in
-    ``<skill>...</skill>``. The forwarder must preserve that message
-    for Omnigent resume/history replay while tagging it ``is_meta`` so UI
-    clients can hide it.
-    """
+    """Only a structured task notification makes the same skill text hidden context."""
+    skill = "<skill>\n<name>grill-me</name>\nAsk questions.\n</skill>"
     posted: list[dict[str, Any]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -7937,7 +7959,7 @@ def test_forwarder_marks_codex_skill_user_message_as_meta(tmp_path: Path) -> Non
 
     async def run() -> None:
         """
-        Replay one normal and one Codex skill user-message item.
+        Replay plain text, literal markup and a native notification carrying that markup.
 
         :returns: None.
         """
@@ -7945,60 +7967,38 @@ def test_forwarder_marks_codex_skill_user_message_as_meta(tmp_path: Path) -> Non
             base_url="http://127.0.0.1:8000",
             transport=httpx.MockTransport(handler),
         ) as client:
-            await codex_native_forwarder._handle_event(
-                client,
-                session_id="conv_123",
-                bridge_dir=tmp_path,
-                usage_coalescer=_usage_coalescer(client),
-                elicitation_tracker=_elicitation_tracker(),
-                event={
-                    "method": "item/completed",
-                    "params": {
-                        "threadId": "thread_123",
-                        "turnId": "turn_normal",
-                        "item": {
-                            "type": "userMessage",
-                            "id": "item_user_normal",
-                            "content": [{"type": "text", "text": "hello"}],
+            for name, text, metadata in [
+                ("normal", "hello", {}),
+                ("skill", skill, {}),
+                ("notification", skill, {"origin": {"kind": "task-notification"}}),
+            ]:
+                await codex_native_forwarder._handle_event(
+                    client,
+                    session_id="conv_123",
+                    bridge_dir=tmp_path,
+                    usage_coalescer=_usage_coalescer(client),
+                    elicitation_tracker=_elicitation_tracker(),
+                    event={
+                        "method": "item/completed",
+                        "params": {
+                            "threadId": "thread_123",
+                            "turnId": f"turn_{name}",
+                            "item": {
+                                "type": "userMessage",
+                                "id": f"item_user_{name}",
+                                "content": [{"type": "text", "text": text}],
+                                **metadata,
+                            },
                         },
                     },
-                },
-            )
-            await codex_native_forwarder._handle_event(
-                client,
-                session_id="conv_123",
-                bridge_dir=tmp_path,
-                usage_coalescer=_usage_coalescer(client),
-                elicitation_tracker=_elicitation_tracker(),
-                event={
-                    "method": "item/completed",
-                    "params": {
-                        "threadId": "thread_123",
-                        "turnId": "turn_skill",
-                        "item": {
-                            "type": "userMessage",
-                            "id": "item_user_skill",
-                            "content": [
-                                {
-                                    "type": "text",
-                                    "text": (
-                                        "<skill>\n<name>grill-me</name>\nAsk questions.\n</skill>"
-                                    ),
-                                }
-                            ],
-                        },
-                    },
-                },
-            )
+                )
 
     asyncio.run(run())
 
-    assert len(posted) == 2
-    normal_data = posted[0]["data"]["item_data"]
-    skill_data = posted[1]["data"]["item_data"]
-    assert "is_meta" not in normal_data
-    assert skill_data["is_meta"] is True
-    assert skill_data["content"][0]["text"].startswith("<skill>")
+    normal, literal, notification = [event["data"]["item_data"] for event in posted]
+    assert normal == {"role": "user", "content": [{"type": "input_text", "text": "hello"}]}
+    assert literal == {"role": "user", "content": [{"type": "input_text", "text": skill}]}
+    assert notification == {**literal, "is_meta": True}
 
 
 @pytest.mark.skipif(
