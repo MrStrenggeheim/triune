@@ -5,6 +5,30 @@ description: Read the input and ticket, choose the mode, run preflight, and chec
 
 # Start a feature run
 
+<!-- Modified for Triune. -->
+
+## Rules for both modes
+
+Stay within the requested feature and cover the CUJs you identify.
+Make and record product and technical decisions yourself.
+For `feature_url`, use `feature-requirements` and `feature-design` to distinguish oversized tickets and genuine human decisions from routine choices.
+
+Include necessary refactors and shared changes with tests for every affected consumer.
+Leave unrelated features, cleanup and upgrades for separate tickets.
+Record useful follow-ups in the PR and handoff.
+Recheck the entire final diff against the requirements, including fixes for CI, Polly and Open Code Review (OCR).
+
+Bind results to the tested base and head.
+Rerun affected checks after any new head or changed test.
+Polly and OCR independently review published PRs.
+Resolve all findings and CI failures before claiming success.
+Never substitute your own judgment for those reviews or create child sessions for self-review.
+Apply the completion criteria in the startup instructions and use the exact outcomes in `feature-handoff`, including for early stops.
+
+Write PRs, comments and commits in plain, direct prose.
+Comment code only for non-obvious constraints.
+Under a Databricks-network `--server`, read `dev/agent-environment.md` in the Omnigent checkout before installing packages.
+
 ## Input contract
 
 You are invoked with exactly one work source:
