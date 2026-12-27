@@ -14,6 +14,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from omnigent.entities.communication import MessageCommunication
 from omnigent.entities.conversation import Conversation
 from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.runtime import session_stream
@@ -230,6 +231,22 @@ async def resolve_claude_question(
                 "stable_id": stable_id,
             },
         )
+        receipt = build_question_receipt_payload(
+            session.id, elicitation_id, event["params"], answer
+        )
+        if result.action == "decline":
+            # The application wakes Claude with a control message, even though no answer was sent.
+            assert receipt is not None
+            receipt["source"]["framework_input_id"] = stable_id
+            message.data["communication"] = MessageCommunication(
+                kind="system",
+                message_id=stable_id,
+                source_agent_name="System",
+                source_title="Question request declined",
+                destination_conversation_id=session.id,
+                delivery_state="queued",
+                receipt="accepted",
+            ).model_dump()
         if not state["messages"] and not state["inflight"]:
             state["turn"] = turn or state.get("turn")
             state["ready"] = status == "idle" and not blocked
@@ -246,9 +263,7 @@ async def resolve_claude_question(
             }
         )
         entry["resolved"] = fingerprint
-        entry["receipt"] = build_question_receipt_payload(
-            session.id, elicitation_id, event["params"], answer
-        )
+        entry["receipt"] = receipt
         return entry["receipt"]
 
     async with question_resolution_lock(session.id, elicitation_id):

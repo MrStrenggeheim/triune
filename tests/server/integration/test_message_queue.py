@@ -284,8 +284,9 @@ async def test_fifo_survives_client_close_and_repeated_completion(queue_env: _En
         await runner.aclose()
 
 
+@pytest.mark.parametrize("decline", [False, True])
 async def test_claude_async_question_reappears_after_restart_and_answers_once(
-    queue_env: _Env, db_uri, monkeypatch
+    queue_env: _Env, db_uri, monkeypatch, decline: bool
 ):
     env = queue_env
     session_id = await session(env)
@@ -313,14 +314,22 @@ async def test_claude_async_question_reappears_after_restart_and_answers_once(
     assert pending_elicitations.lookup(elicitation_id, conversation_id=session_id)
 
     url = f"/v1/sessions/{session_id}/elicitations/{elicitation_id}/resolve"
-    answer = {"action": "accept", "content": {"question_0": "B"}}
+    answer = (
+        {"action": "decline"} if decline else {"action": "accept", "content": {"question_0": "B"}}
+    )
     for _ in range(2):
         result = await env.client.post(url, json=answer)
         assert result.status_code == 202, result.text
     assert not pending_claude_questions(env.conv_store, session_id)
     assert not pending_elicitations.lookup(elicitation_id, conversation_id=session_id)
     [message] = queue.store.read(session_id)["messages"]
-    assert json.loads(message["text"])["answers"] == [{"question": "Which design?", "answer": "B"}]
+    answers = [] if decline else [{"question": "Which design?", "answer": "B"}]
+    assert json.loads(message["text"]) == {
+        "event": "question_submission",
+        "request_id": elicitation_id,
+        "action": answer["action"],
+        "answers": answers,
+    }
 
     forwarded: list[dict[str, Any]] = []
     runner = _stub_runner(monkeypatch, forwarded)
@@ -329,7 +338,16 @@ async def test_claude_async_question_reappears_after_restart_and_answers_once(
         await poll_until_async(
             lambda: len([e for e in forwarded if e.get("type") == "message"]) == 1, timeout_s=5
         )
-        assert "Which design?" in json.dumps(forwarded)
+        [sent] = [event for event in forwarded if event.get("type") == "message"]
+        if decline:
+            origin = sent["communication"]
+            assert origin["kind"] == "system" and origin["message_id"] == message["stableId"]
+            assert origin["destination_conversation_id"] == session_id
+            [header, control] = sent["content"]
+            assert f"event_id={message['stableId']}" in header["text"]
+            assert control["text"] == message["text"]
+        else:
+            assert "Which design?" in json.dumps(forwarded)
     finally:
         await runner.aclose()
 

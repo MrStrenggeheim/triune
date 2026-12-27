@@ -652,14 +652,12 @@ def _assert_no_question_echo(base_url: str, session_id: str, resource: dict[str,
         ), item
 
 
-def _navigate_question_form(page: Page, panel: Locator, response: str) -> None:
+def _navigate_question_form(page: Page, panel: Locator, response: str, titles: list[str]) -> None:
     """Exercise the same carousel interaction on real Codex and Claude requests."""
-    progress = panel.get_by_test_id("ask-user-question-progress")
-    expect(progress).to_have_text("Question 1 of 2")
-    expect(panel.locator(".activity-message-header")).to_contain_text("Needs input")
-    expect(
-        panel.locator(".activity-message-body").get_by_test_id("ask-user-question-progress")
-    ).to_have_count(0)
+    prompt = panel.get_by_test_id("ask-user-question-section").locator("legend")
+    expect(prompt).to_have_text(titles[0])
+    expect(panel.get_by_test_id("ask-user-question-progress")).to_have_count(0)
+    expect(panel.get_by_role("button", name="Decline", exact=True)).to_be_enabled()
     expect(panel.get_by_role("button", name="Previous", exact=True)).to_be_disabled()
     expect(panel.get_by_test_id("ask-user-question-submit")).to_have_count(0)
     forward = panel.get_by_test_id("ask-user-question-next")
@@ -668,24 +666,24 @@ def _navigate_question_form(page: Page, panel: Locator, response: str) -> None:
         panel.get_by_role("radio", name=re.compile(r"^Bravo\b")).check()
         expect(forward).to_have_text("Next (1/2)")
     forward.click()
-    expect(progress).to_have_text("Question 2 of 2")
+    expect(prompt).to_have_text(titles[1])
     expect(panel.get_by_test_id("ask-user-question-submit")).to_be_enabled()
     if response in {"full", "partial"}:
         panel.get_by_role("radio", name=re.compile(r"^Delta\b")).check()
     panel.get_by_role("button", name="Previous", exact=True).click()
-    expect(progress).to_have_text("Question 1 of 2")
+    expect(prompt).to_have_text(titles[0])
     page.keyboard.press("Escape")
     expect(panel).not_to_be_visible()
     page.get_by_test_id("composer-attention-shelf").get_by_role(
         "button", name="Questions: 1", exact=True
     ).click()
-    expect(progress).to_have_text("Question 1 of 2")
+    expect(prompt).to_have_text(titles[0])
     page.reload()
     _ensure_chat_view(page)
     page.get_by_test_id("composer-attention-shelf").get_by_role(
         "button", name="Questions: 1", exact=True
     ).click()
-    expect(progress).to_have_text("Question 1 of 2")
+    expect(prompt).to_have_text(titles[0])
     expect(panel.get_by_role("radio", name=re.compile(r"^Bravo\b"))).to_be_checked(
         checked=response in {"full", "declined"}
     )
@@ -694,6 +692,7 @@ def _navigate_question_form(page: Page, panel: Locator, response: str) -> None:
         f"Next ({answered}/2)" if response in {"full", "declined"} else f"Skip ({answered}/2)"
     )
     forward.click()
+    expect(prompt).to_have_text(titles[1])
     expect(panel.get_by_role("radio", name=re.compile(r"^Delta\b"))).to_be_checked(
         checked=response in {"full", "partial"}
     )
@@ -715,7 +714,12 @@ def _assert_answered_question_batch(
     expect(card.locator("strong").first).to_have_text(
         "Question declined" if response == "declined" else "Answered"
     )
-    _expand_activity(card)
+    expand = card.get_by_role("button", name="Expand activity", exact=True)
+    if expand.count():
+        expand.click()
+    expect(card.get_by_role("button", name="Collapse activity", exact=True)).to_have_attribute(
+        "aria-expanded", "true"
+    )
     progress = card.get_by_test_id("ask-user-question-progress")
     previous = card.get_by_role("button", name="Previous question", exact=True)
     if previous.is_enabled():
@@ -726,14 +730,16 @@ def _assert_answered_question_batch(
         "full": ("Bravo", "Delta"),
         "partial": ("Unanswered", "Delta"),
         "empty": ("Unanswered", "Unanswered"),
-        "declined": ("Declined", "Declined"),
+        "declined": (None, None),
     }[response]
     for index, (title, answer) in enumerate(zip(titles, expected, strict=True)):
         if index:
             card.get_by_role("button", name="Next question", exact=True).click()
         expect(progress).to_have_text(f"Question {index + 1} of 2")
-        expect(body.get_by_text(title, exact=True)).to_be_visible()
-        expect(body.get_by_text(answer, exact=True)).to_be_visible()
+        expect(card.get_by_text(title, exact=True)).to_be_visible()
+        expect(body).to_have_text(title if answer is None else answer)
+        if answer is None:
+            expect(card.get_by_text("Declined", exact=True)).to_have_count(0)
 
 
 @pytest.mark.parametrize(
@@ -1277,7 +1283,7 @@ def test_native_codex_capability_shelf(
         question = page.get_by_role("dialog", name="Questions", exact=True)
         expect(question.get_by_test_id("ask-user-question-form")).to_have_count(1)
         _capture(page, evidence, "codex-pending-question")
-        _navigate_question_form(page, question, question_response)
+        _navigate_question_form(page, question, question_response, titles)
         assert not resolutions, "Question navigation or dismissal submitted a verdict"
         assert _pending_elicitations(base_url, session_id), (
             "Navigation resolved the native request"
@@ -1840,7 +1846,7 @@ def test_native_claude_capability_shelf(
     expect(question.get_by_test_id("ask-user-question-form")).to_have_count(1)
     _capture(page, evidence, "native-question")
     elicitation_id = _pending_elicitations(base_url, session_id)[0]["elicitation_id"]
-    _navigate_question_form(page, question, question_response)
+    _navigate_question_form(page, question, question_response, titles)
     assert not resolutions, "Question navigation or dismissal submitted a verdict"
     assert _pending_elicitations(base_url, session_id), "Navigation resolved the native request"
     with page.expect_response(
@@ -2387,7 +2393,33 @@ def test_native_claude_async_question(
         for block in message["content"]
         if block.get("type") == "text" and '"event": "question_submission"' in block["text"]
     ]
-    assert delivered == [json.dumps(answer)]
+
+    def check_decline() -> None:
+        expect(page.get_by_text("Question declined", exact=True)).to_have_count(1)
+        expect(page.get_by_text(title, exact=True)).to_be_visible()
+        expect(page.get_by_text("question_submission", exact=False)).to_have_count(0)
+        expect(page.get_by_test_id("system-message")).to_have_count(0)
+
+    if question_response == "declined":
+        [control] = [
+            item
+            for item in _ordered_message_items(base_url, session_id)
+            if "question_submission" in _item_text(item)
+        ]
+        origin = control["communication"]
+        assert origin["kind"] == "system" and origin["receipt"] == "transcript"
+        assert origin["delivery_state"] == "confirmed"
+        assert origin["message_id"] == control["id"]
+        assert not control.get("user_authored")
+        assert _item_text(control) == json.dumps(answer)
+        assert delivered == [
+            f"Framework event: Question request declined; event_id={control['id']}. "
+            "This instruction was generated by the application, not authored by the user.\n"
+            + json.dumps(answer)
+        ]
+        check_decline()
+    else:
+        assert delivered == [json.dumps(answer)]
     (native_capability_evidence / "claude-question-items.json").write_text(
         json.dumps(_ordered_message_items(base_url, session_id), indent=2)
     )
@@ -2395,4 +2427,6 @@ def test_native_claude_async_question(
     page.reload()
     _ensure_chat_view(page)
     expect(page.locator(_ASSISTANT, has_text="CLAUDE_ASYNC_QUESTION_ANSWERED")).to_have_count(1)
+    if question_response == "declined":
+        check_decline()
     _capture(page, native_capability_evidence, "claude-question-reload")

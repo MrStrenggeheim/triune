@@ -19,6 +19,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -81,6 +82,10 @@ async def test_create_session_threads_cursor_bridge_dir_without_dead_guard_env(
     none consume an active-session guard.
     """
     monkeypatch.setattr(cursor_native_bridge, "_BRIDGE_ROOT", tmp_path / "cursor-bridge")
+    terminal = AsyncMock()
+    monkeypatch.setattr(
+        "omnigent.runner.native.orchestration._auto_create_cursor_terminal", terminal
+    )
     spec = AgentSpec(
         spec_version=1,
         name="cursor-native-agent",
@@ -114,6 +119,8 @@ async def test_create_session_threads_cursor_bridge_dir_without_dead_guard_env(
     assert pm.get_client_calls
     conversation_id, harness, env = pm.get_client_calls[-1]
     assert conversation_id == "0229f28e408c700b084b2a2e265f9b3c"
+    terminal.assert_awaited_once()
+    assert terminal.await_args.args[0] == conversation_id
     assert harness == "cursor-native"
     assert env == {
         cursor_native_bridge.BRIDGE_DIR_ENV_VAR: str(
@@ -133,6 +140,10 @@ async def test_create_session_threads_kiro_bridge_dir(
 ) -> None:
     """Kiro-native session pre-spawn emits the Kiro bridge dir env."""
     monkeypatch.setattr(kiro_native_bridge, "_BRIDGE_ROOT", tmp_path / "kiro-bridge")
+    terminal = AsyncMock()
+    monkeypatch.setattr(
+        "omnigent.runner.native.orchestration._auto_create_kiro_terminal", terminal
+    )
     spec = AgentSpec(
         spec_version=1,
         name="kiro-native-agent",
@@ -166,6 +177,8 @@ async def test_create_session_threads_kiro_bridge_dir(
     assert pm.get_client_calls
     conversation_id, harness, env = pm.get_client_calls[-1]
     assert conversation_id == "823dbd1aab969b5a813fac59bb977a77"
+    terminal.assert_awaited_once()
+    assert terminal.await_args.args[0] == conversation_id
     assert harness == "kiro-native"
     assert env == {
         kiro_native_bridge.KIRO_NATIVE_BRIDGE_DIR_ENV_VAR: str(
