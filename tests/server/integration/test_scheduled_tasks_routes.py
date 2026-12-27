@@ -158,6 +158,109 @@ def _create_body(**overrides: object) -> dict[str, object]:
     return body
 
 
+def _approval(response: httpx.Response) -> dict[str, object]:
+    assert response.status_code == 409, response.text
+    error = response.json()["error"]
+    assert error["code"] == "permission_confirmation_required"
+    return {
+        "confirm_broader_permissions": True,
+        "permission_revision": error["review"]["revision"],
+    }
+
+
+async def _create_reviewed(client: httpx.AsyncClient, **overrides: object) -> httpx.Response:
+    payload = _create_body(**overrides)
+    tasks = "/v1/scheduled-tasks"
+    review = await client.post(tasks, json=payload, headers=_headers())
+    return await client.post(tasks, json={**payload, **_approval(review)}, headers=_headers())
+
+
+async def test_create_rejects_stale_inherited_permissions_and_account(
+    auth_client: httpx.AsyncClient, auth_app: FastAPI
+) -> None:
+    from omnigent.stores.harness_identity_store import Profile
+
+    tasks = "/v1/scheduled-tasks"
+    payload = _create_body()
+    profile = Profile(host_id=str(payload["host_id"]), account_id="b" * 32)
+    identity = auth_app.state.host_store.harness_identities.link(
+        "alice@example.com", 0, "claude-native", profile, identity_id=None, name="Work"
+    ).identities[0]
+
+    async def change_defaults(**defaults: str) -> None:
+        changed = await auth_client.put(
+            "/v1/execution-defaults",
+            json={
+                "agent_id": payload["agent_id"],
+                "defaults": defaults,
+                "confirm_broader_permissions": True,
+            },
+            headers=_headers(),
+        )
+        assert changed.status_code == 200, changed.text
+
+    async def submit(**approval: object) -> httpx.Response:
+        return await auth_client.post(tasks, json={**payload, **approval}, headers=_headers())
+
+    await change_defaults(approval="acceptEdits")
+    first = await submit()
+    # A second tab widens the agent while the first tab is reviewing edits.
+    await change_defaults(approval="bypassPermissions")
+    legacy = await submit(confirm_broader_permissions=True)
+    assert legacy.status_code == 409, legacy.text
+    assert first.json()["error"]["review"]["approval"] == "acceptEdits"
+    second = await submit(**_approval(first))
+    assert _approval(second) == _approval(legacy) != _approval(first)
+    assert second.json()["error"]["review"]["approval"] == "bypassPermissions"
+    await change_defaults(approval="bypassPermissions", account=identity.id)
+    third = await submit(**_approval(second))
+    assert _approval(third) != _approval(second)
+    assert third.json()["error"]["review"]["account"] == "Work"
+    for private in (payload["prompt"], identity.id, profile.account_id, "alice@example.com"):
+        assert str(private) not in third.text
+    unconfirmed = await submit(permission_revision=_approval(third)["permission_revision"])
+    assert _approval(unconfirmed) == _approval(third)
+    assert (await auth_client.get(tasks, headers=_headers())).json()["scheduled_tasks"] == []
+    saved = await submit(**_approval(third))
+    assert saved.status_code == 200, saved.text
+    assert "permission_revision" not in saved.json()
+
+
+async def test_shared_agent_review_binds_the_copy_only_after_acceptance(
+    auth_client: httpx.AsyncClient, db_uri: str
+) -> None:
+    from omnigent.server.auth import LEVEL_READ
+    from omnigent.server.execution_defaults import TaskSettings
+    from tests.server.helpers import create_test_agent
+
+    _make_user(db_uri, "bob@example.com")
+    shared = await create_test_agent(
+        auth_client,
+        user="bob@example.com",
+        executor={"type": "omnigent", "config": {"harness": "claude-native"}},
+        include_llm=False,
+    )
+    SqlAlchemyPermissionStore(db_uri).grant("alice@example.com", shared["_session_id"], LEVEL_READ)
+    created = await _create_reviewed(
+        auth_client, agent_id=shared["id"], execution_overrides={"approval": "acceptEdits"}
+    )
+    assert created.status_code == 200, created.text
+    body = created.json()
+    assert body["agent_id"] != shared["id"] == body["source_agent_id"]
+    copy = SqlAlchemyAgentStore(db_uri).get(body["agent_id"])
+    task = SqlAlchemyScheduledTaskStore(db_uri).get(body["id"])
+    assert task and task.execution_settings and copy
+    reviewed = TaskSettings.model_validate_json(task.execution_settings).reviewed
+    assert reviewed[0] == copy.id and reviewed[-2] == copy.bundle_location
+    assert copy.bundle_location not in created.text
+    unchanged = await auth_client.patch(
+        f"/v1/scheduled-tasks/{task.id}",
+        json={"execution_overrides": body["execution_overrides"]},
+        headers=_headers(),
+    )
+    assert unchanged.status_code == 200, unchanged.text
+
+
 async def test_personal_execution_defaults_and_task_inheritance(
     auth_client: httpx.AsyncClient, db_uri: str
 ) -> None:
@@ -185,7 +288,7 @@ async def test_personal_execution_defaults_and_task_inheritance(
     blocked = await auth_client.post(tasks, json=payload, headers=_headers())
     assert blocked.status_code == 409, blocked.text
     created = await auth_client.post(
-        tasks, json={**payload, "confirm_broader_permissions": True}, headers=_headers()
+        tasks, json={**payload, **_approval(blocked)}, headers=_headers()
     )
     assert created.status_code == 200, created.text
     path = f"{tasks}/{created.json()['id']}"
@@ -273,6 +376,9 @@ async def test_widening_an_agent_default_needs_consent_again_on_its_tasks(
     # Renaming launches nothing new. Moving the work does.
     renamed = await auth_client.patch(path, json={"name": "renamed"}, headers=_headers())
     assert renamed.status_code == 200, renamed.text
+    edited = await auth_client.patch(path, json={"prompt": "new prompt"}, headers=_headers())
+    assert edited.status_code == 409, edited.text
+    assert edited.json()["error"]["review"]["approval"] == "bypassPermissions"
     move = {"workspace": "/other"}
     denied = await auth_client.patch(path, json=move, headers=_headers())
     assert denied.status_code == 409, denied.text
@@ -285,7 +391,7 @@ async def test_widening_an_agent_default_needs_consent_again_on_its_tasks(
     denied = await auth_client.patch(path, json=inherit, headers=_headers())
     assert denied.json()["error"]["code"] == "permission_confirmation_required"
     confirmed = await auth_client.patch(
-        path, json={**inherit, "confirm_broader_permissions": True}, headers=_headers()
+        path, json={**inherit, **_approval(denied)}, headers=_headers()
     )
     assert confirmed.status_code == 200, confirmed.text
     assert confirmed.json()["execution_overrides"] == {}
@@ -299,7 +405,7 @@ async def test_widening_an_agent_default_needs_consent_again_on_its_tasks(
         "additional_workspace_roots"
     ] == []
     approved = await auth_client.patch(
-        path, json={**roots, "confirm_broader_permissions": True}, headers=_headers()
+        path, json={**roots, **_approval(blocked)}, headers=_headers()
     )
     assert approved.status_code == 200, approved.text
     unchanged = await auth_client.patch(path, json=inherit, headers=_headers())
@@ -310,10 +416,17 @@ async def test_widening_an_agent_default_needs_consent_again_on_its_tasks(
     assert moved.status_code == 409, moved.text
 
 
-async def test_confirming_alone_accepts_a_default_that_widened_later(
-    auth_client: httpx.AsyncClient, db_uri: str
+async def test_reapproval_requires_the_latest_saved_directories(
+    auth_client: httpx.AsyncClient, db_uri: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from omnigent.server.execution_defaults import TaskSettings
+    from omnigent.server.routes import _session_create_validation as validation
+
+    monkeypatch.setattr(
+        validation,
+        "validate_existing_host_workspace",
+        scheduled_tasks_routes.validate_existing_host_workspace,
+    )
 
     agent = builtin_agent_id(CLAUDE_NATIVE_AGENT_NAME)
     created = await auth_client.post(
@@ -338,10 +451,29 @@ async def test_confirming_alone_accepts_a_default_that_widened_later(
     )
     assert widened.status_code == 200, widened.text
     assert accepted_mode() is None
-    confirmed = await auth_client.patch(
-        f"/v1/scheduled-tasks/{task_id}",
-        json={"confirm_broader_permissions": True},
+    path = f"/v1/scheduled-tasks/{task_id}"
+    pending = await auth_client.patch(
+        path, json={"confirm_broader_permissions": True}, headers=_headers()
+    )
+    # A different editor pins a restricted mode and adds a directory.
+    changed = await auth_client.patch(
+        path,
+        json={
+            "execution_overrides": {"approval": "plan"},
+            "additional_workspace_roots": ["/shared"],
+        },
         headers=_headers(),
+    )
+    assert changed.status_code == 200, changed.text
+    inherit = {"execution_overrides": {}}
+    stale = await auth_client.patch(
+        path, json={**inherit, **_approval(pending)}, headers=_headers()
+    )
+    assert _approval(stale) != _approval(pending)
+    assert stale.json()["error"]["review"]["additional_workspace_roots"] == ["/shared"]
+    assert accepted_mode() == "plan"
+    confirmed = await auth_client.patch(
+        path, json={**inherit, **_approval(stale)}, headers=_headers()
     )
     assert confirmed.status_code == 200, confirmed.text
     assert confirmed.json()["execution_overrides"] == {}
@@ -761,11 +893,7 @@ async def test_create_persists_permission_mode(
 ) -> None:
     """A valid permission mode round-trips on create and read."""
     _make_user(db_uri)
-    resp = await auth_client.post(
-        "/v1/scheduled-tasks",
-        json=_create_body(permission_mode="acceptEdits", confirm_broader_permissions=True),
-        headers=_headers(),
-    )
+    resp = await _create_reviewed(auth_client, permission_mode="acceptEdits")
     assert resp.status_code == 200, resp.text
     created = resp.json()
     assert created["permission_mode"] == "acceptEdits"
@@ -1074,15 +1202,11 @@ async def test_update_agent_switch_clears_the_old_harnesss_settings(
 
     _make_user(db_uri)
     created = (
-        await auth_client.post(
-            "/v1/scheduled-tasks",
-            json=_create_body(
-                permission_mode="bypassPermissions",
-                confirm_broader_permissions=True,
-                model_override="databricks-claude-sonnet-4-6",
-                reasoning_effort="high",
-            ),
-            headers=_headers(),
+        await _create_reviewed(
+            auth_client,
+            permission_mode="bypassPermissions",
+            model_override="databricks-claude-sonnet-4-6",
+            reasoning_effort="high",
         )
     ).json()
     task_id = created["id"]
@@ -1159,13 +1283,15 @@ async def test_update_agent_switch_keeps_settings_resent_in_the_same_patch(
         )
     ).json()
 
+    path = f"/v1/scheduled-tasks/{created['id']}"
+    switch = {
+        "agent_id": builtin_agent_id(CLAUDE_NATIVE_AGENT_NAME),
+        "permission_mode": "acceptEdits",
+    }
+    challenge = await auth_client.patch(path, json=switch, headers=_headers())
     patched = await auth_client.patch(
-        f"/v1/scheduled-tasks/{created['id']}",
-        json={
-            "agent_id": builtin_agent_id(CLAUDE_NATIVE_AGENT_NAME),
-            "permission_mode": "acceptEdits",
-            "confirm_broader_permissions": True,
-        },
+        path,
+        json={**switch, **_approval(challenge)},
         headers=_headers(),
     )
     assert patched.status_code == 200, patched.text
@@ -1265,15 +1391,7 @@ async def test_update_clears_permission_mode_with_explicit_null(
     value via a read-back, not just the response.
     """
     _make_user(db_uri)
-    created = (
-        await auth_client.post(
-            "/v1/scheduled-tasks",
-            json=_create_body(
-                permission_mode="bypassPermissions", confirm_broader_permissions=True
-            ),
-            headers=_headers(),
-        )
-    ).json()
+    created = (await _create_reviewed(auth_client, permission_mode="bypassPermissions")).json()
     task_id = created["id"]
     assert created["permission_mode"] == "bypassPermissions"
 
@@ -1294,13 +1412,7 @@ async def test_update_omitting_permission_mode_leaves_it_unchanged(
 ) -> None:
     """A PATCH that omits ``permission_mode`` must not clear a set mode."""
     _make_user(db_uri)
-    created = (
-        await auth_client.post(
-            "/v1/scheduled-tasks",
-            json=_create_body(permission_mode="acceptEdits", confirm_broader_permissions=True),
-            headers=_headers(),
-        )
-    ).json()
+    created = (await _create_reviewed(auth_client, permission_mode="acceptEdits")).json()
     task_id = created["id"]
 
     patched = await auth_client.patch(

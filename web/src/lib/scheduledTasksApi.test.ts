@@ -96,13 +96,50 @@ it("round-trips sparse task overrides, including resets, without storing confirm
     agentId: TASK_WIRE.agent_id,
     executionOverrides: overrides,
     confirmBroaderPermissions: true,
+    permissionRevision: "a".repeat(64),
   });
   expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({
     execution_overrides: overrides,
     confirm_broader_permissions: true,
+    permission_revision: "a".repeat(64),
   });
   expect(task.executionOverrides).toEqual(overrides);
   expect(task).not.toHaveProperty("confirmBroaderPermissions");
+  expect(task).not.toHaveProperty("permissionRevision");
+});
+
+describe("unattended permission challenges", () => {
+  const review = {
+    revision: "a".repeat(64),
+    agent: "Reviewer",
+    agent_version: 2,
+    harness: "codex-native",
+    approval: "full-access",
+    account: "Studio",
+    execution_target: "connected_host",
+    host_id: "host_1",
+    workspace: "/repo",
+    additional_workspace_roots: ["/shared"],
+  };
+  it.each([
+    { kind: "missing", received: undefined, expected: undefined },
+    { kind: "incomplete", received: { revision: review.revision }, expected: undefined },
+    { kind: "complete", received: review, expected: review },
+  ])("handles a $kind challenge without retrying", async ({ received, expected }) => {
+    fetchMock.mockResolvedValueOnce(
+      mockResponse(
+        {
+          error: { code: "permission_confirmation_required", message: "Review", review: received },
+        },
+        { ok: false, status: 409 },
+      ),
+    );
+    await expect(updateScheduledTask("st_1", { executionOverrides: {} })).rejects.toMatchObject({
+      code: "permission_confirmation_required",
+      review: expected,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });
 
 it.each([{ account: null }, {}])("sends the reset choices %j as they are", async (reset) => {

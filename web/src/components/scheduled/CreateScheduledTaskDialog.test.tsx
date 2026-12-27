@@ -67,12 +67,12 @@ vi.mock("@/shell/WorkspacePicker", () => ({
   ),
 }));
 
-const saved = vi.hoisted(() => ({ agents: {} as Record<string, object>, refetch: vi.fn() }));
+const saved = vi.hoisted(() => ({ agents: {} as Record<string, object> }));
 vi.mock("@/hooks/useExecutionDefaults", async (orig) => ({
   ...(await orig<typeof ExecutionDefaultsModule>()),
   useExecutionDefaults: () => ({
     data: { new_chats: {}, agents: saved.agents },
-    refetch: saved.refetch,
+    refetch: vi.fn(),
   }),
 }));
 vi.mock("@/hooks/useHarnessIdentities", async (orig) => ({
@@ -93,10 +93,6 @@ const updateMutateAsync = vi.fn();
 
 beforeEach(() => {
   saved.agents = {};
-  saved.refetch.mockReset().mockImplementation(async () => ({
-    isSuccess: true,
-    data: { agents: saved.agents },
-  }));
   mutateAsync.mockReset().mockResolvedValue({ id: "st_new" });
   updateMutateAsync.mockReset().mockResolvedValue({ id: "st_1" });
   vi.mocked(agentsHook.useAvailableAgents).mockReturnValue({
@@ -983,29 +979,51 @@ describe("CreateScheduledTaskDialog execution settings", () => {
     { inheritedMode: "plan", asks: false },
   ])("asks before unattended runs use $inheritedMode: $asks", async ({ inheritedMode, asks }) => {
     saved.agents = { ag_1: { ...polly, approval: inheritedMode } };
+    if (asks) mutateAsync.mockRejectedValueOnce(needsConsent());
     renderDialog();
     fillRequired();
     pickTarget("ag_1");
     fireEvent.click(screen.getByTestId("create-scheduled-task-submit"));
     if (asks) {
       const confirm = await screen.findByRole("button", { name: "Allow and save" });
-      expect(mutateAsync).not.toHaveBeenCalled();
+      expect(mutateAsync).toHaveBeenCalledTimes(1);
+      expect(mutateAsync.mock.calls[0][0]).not.toHaveProperty("confirmBroaderPermissions");
       fireEvent.click(confirm);
     }
-    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
-    expect(mutateAsync.mock.calls[0][0].confirmBroaderPermissions).toBe(asks || undefined);
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(asks ? 2 : 1));
+    expect(mutateAsync.mock.calls.at(-1)?.[0].confirmBroaderPermissions).toBe(asks || undefined);
   });
 
-  const needsConsent = () =>
-    new ScheduledTaskApiError("Confirm it.", 409, "permission_confirmation_required");
+  const firstRevision = "a".repeat(64);
+  const needsConsent = (approval = "bypassPermissions", revision = firstRevision) =>
+    new ScheduledTaskApiError("Confirm it.", 409, "permission_confirmation_required", {
+      revision,
+      approval,
+      harness: "claude-native",
+      agent: "Polly",
+      agent_version: 3,
+      account: "Studio",
+      execution_target: "connected_host",
+      host_id: "host_1",
+      workspace: "/repo",
+      additional_workspace_roots: ["/shared"],
+    });
+
+  it("keeps the draft and never submits a bare flag for an incomplete challenge", async () => {
+    mutateAsync.mockRejectedValueOnce(
+      new ScheduledTaskApiError("Confirm it.", 409, "permission_confirmation_required"),
+    );
+    renderDialog();
+    fillRequired();
+    fireEvent.click(screen.getByTestId("create-scheduled-task-submit"));
+    expect(await screen.findByTestId("create-error")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Allow and save" })).toBeNull();
+    expect(mutateAsync).toHaveBeenCalledTimes(1);
+  });
 
   it("asks when only the server knows that the agent's permissions became broader", async () => {
     saved.agents = { ag_1: polly };
     mutateAsync.mockRejectedValueOnce(needsConsent());
-    saved.refetch.mockImplementationOnce(async () => {
-      saved.agents = { ag_1: { ...polly, approval: "bypassPermissions" } };
-      return { isSuccess: true, data: { agents: saved.agents } };
-    });
     renderDialog();
     fillRequired();
     pickTarget("ag_1");
@@ -1017,7 +1035,11 @@ describe("CreateScheduledTaskDialog execution settings", () => {
     await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(2));
     const [first, second] = mutateAsync.mock.calls.map(([input]) => input);
     expect(first).not.toHaveProperty("confirmBroaderPermissions");
-    expect(second).toEqual({ ...first, confirmBroaderPermissions: true });
+    expect(second).toEqual({
+      ...first,
+      confirmBroaderPermissions: true,
+      permissionRevision: firstRevision,
+    });
     expect(screen.queryByTestId("create-error")).toBeNull();
   });
 
@@ -1029,7 +1051,10 @@ describe("CreateScheduledTaskDialog execution settings", () => {
     onTestFinished(() => {
       vi.mocked(scheduledHooks.useScheduledTaskRuns).mockReset();
     });
-    updateMutateAsync.mockRejectedValueOnce(needsConsent());
+    const newRevision = "b".repeat(64);
+    updateMutateAsync
+      .mockRejectedValueOnce(needsConsent("acceptEdits"))
+      .mockRejectedValueOnce(needsConsent("bypassPermissions", newRevision));
     const onOpenChange = vi.fn();
     render(
       <CreateScheduledTaskDialog
@@ -1046,14 +1071,30 @@ describe("CreateScheduledTaskDialog execution settings", () => {
     fireEvent.click(screen.getByTestId("create-scheduled-task-submit"));
 
     const consent = await screen.findByRole("dialog", { name: "Allow broader permissions?" });
-    expect(consent).toHaveTextContent("“Bypass permissions”");
+    for (const detail of ["“Accept edits”", "Polly", "Studio", "laptop", "/repo", "/shared"]) {
+      expect(consent).toHaveTextContent(detail);
+    }
     expect(onOpenChange).not.toHaveBeenCalled();
     fireEvent.click(within(consent).getByRole("button", { name: "Allow and save" }));
+    const refreshed = await screen.findByRole("dialog", { name: "Allow broader permissions?" });
+    expect(refreshed).toHaveTextContent("“Bypass permissions”");
+    expect(within(refreshed).getByRole("alert")).toBeVisible();
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(updateMutateAsync).toHaveBeenCalledTimes(2);
+    fireEvent.click(within(refreshed).getByRole("button", { name: "Allow and save" }));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-    const [first, second] = updateMutateAsync.mock.calls.map(([call]) => call.input);
-    // Unchanged choices are sent again, because only they make the server ask.
+    const [first, second, third] = updateMutateAsync.mock.calls.map(([call]) => call.input);
     expect(first.executionOverrides).toEqual({ effort: "high" });
-    expect(second).toEqual({ ...first, confirmBroaderPermissions: true });
+    expect(second).toEqual({
+      ...first,
+      confirmBroaderPermissions: true,
+      permissionRevision: firstRevision,
+    });
+    expect(third).toEqual({
+      ...first,
+      confirmBroaderPermissions: true,
+      permissionRevision: newRevision,
+    });
   });
 });
 

@@ -411,6 +411,98 @@ def test_automation_inherits_and_overrides_agent_choices(
     assert "confirm_broader_permissions" not in saved[0]
 
 
+def _check_review_layout(review: Locator) -> None:
+    for density in ("compact", "comfortable"):
+        review.evaluate("(el,d) => document.documentElement.dataset.listDensity=d", density)
+        button = review.get_by_role("button", name="Allow and save")
+        button.scroll_into_view_if_needed()
+        button.focus()
+        expect(button).to_be_focused()
+        expect(button).to_be_in_viewport()
+        assert review.evaluate("el => el.scrollWidth <= el.clientWidth")
+
+
+def test_automation_refreshes_review_after_other_tab_changes_defaults(
+    page: Page,
+    chat_session_contract: ChatSessionContract,
+    preview_appearance: bool,
+    output_path: str,
+) -> None:
+    chat = chat_session_contract
+    contract = chat.contract
+    defaults, _ = _targets(page, chat)
+    defaults["agents"]["ag_claude"] = {"approval": "acceptEdits"}
+    contract.json("/v1/scheduled-tasks", {"scheduled_tasks": []})
+    sent: list[dict] = []
+
+    def challenge(request: Request) -> dict:
+        sent.append(request.post_data_json)
+        mode = defaults["agents"]["ag_claude"]["approval"]
+        return {
+            "error": {
+                "code": "permission_confirmation_required",
+                "message": "Review permissions.",
+                "review": {
+                    "revision": ("a" if mode == "acceptEdits" else "b") * 64,
+                    "agent": "Reviewer",
+                    "agent_version": 2,
+                    "harness": CLAUDE,
+                    "approval": mode,
+                    "account": "Personal",
+                    "execution_target": "connected_host",
+                    "host_id": chat.host_id,
+                    "workspace": "/repo",
+                    "additional_workspace_roots": ["/shared/" + "a" * 100],
+                },
+            }
+        }
+
+    contract.json("/v1/scheduled-tasks", challenge, method="POST", status=409)
+    page.goto(f"{chat.base_url}/tasks")
+    touch = preview_appearance
+    _activate(page.get_by_test_id("new-task-button").first, touch)
+    editor = page.get_by_test_id("create-scheduled-task-dialog")
+    editor.get_by_test_id("task-name-input").fill("Nightly review")
+    editor.get_by_test_id("task-prompt-input").fill("Keep this draft")
+    _activate(editor.get_by_test_id("create-scheduled-task-submit"), touch)
+    review = page.get_by_role("dialog", name="Allow broader permissions?")
+    expect(review).to_contain_text("Accept edits")
+    _check_review_layout(review)
+    _capture(page, output_path, "initial-review")
+    other = page.context.new_page()
+    other.goto(f"{chat.base_url}/tasks")
+    other.evaluate("""() => fetch('/v1/execution-defaults', {
+        method: 'PUT', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+            agent_id: 'ag_claude', defaults: {approval: 'bypassPermissions'},
+            confirm_broader_permissions: true
+        })
+    })""")
+    other.close()
+    page.bring_to_front()
+    _activate(review.get_by_role("button", name="Allow and save"), touch)
+    expect(review).to_contain_text("Bypass permissions")
+    expect(review.get_by_role("alert")).to_be_visible()
+    expect(review).to_contain_text("Personal")
+    expect(review).to_contain_text("Studio")
+    expect(review).to_contain_text("/shared/")
+    _check_review_layout(review)
+    _capture(page, output_path, "refreshed-review")
+    if touch:
+        page.set_viewport_size({"width": 320, "height": 568})
+        _check_review_layout(review)
+    assert len(sent) == 2
+    assert "confirm_broader_permissions" not in sent[0]
+    assert sent[1] == {
+        **sent[0],
+        "confirm_broader_permissions": True,
+        "permission_revision": "a" * 64,
+    }
+    page.keyboard.press("Escape")
+    expect(review).to_be_hidden()
+    expect(editor.get_by_test_id("task-prompt-input")).to_have_value("Keep this draft")
+
+
 def test_settings_save_defaults_for_new_chats_and_agents(
     page: Page,
     chat_session_contract: ChatSessionContract,
