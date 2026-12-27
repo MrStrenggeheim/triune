@@ -1078,8 +1078,10 @@ async def test_auto_create_codex_terminal_recovers_without_restarting_healthy_se
             spec: Any,
             resource_role: str | None = None,
             parent_os_env: Any = None,
+            prepare_launch: Any = None,
         ) -> SessionResourceView:
             """Return a terminal resource view for the codex TUI."""
+            assert prepare_launch is None
             del terminal_name, session_key, resource_role
             launched_specs.append(spec)
             if len(launched_specs) > 1:
@@ -1594,8 +1596,10 @@ async def test_auto_create_codex_terminal_retries_resume_until_rollout_is_found(
             spec: Any,
             resource_role: str | None = None,
             parent_os_env: Any = None,
+            prepare_launch: Any = None,
         ) -> SessionResourceView:
             """Record the launch argv and return a terminal resource view."""
+            assert prepare_launch is None
             del terminal_name, session_key, resource_role, parent_os_env
             launched_args.append(list(spec.args))
             return SessionResourceView(
@@ -1844,8 +1848,10 @@ async def test_auto_create_codex_terminal_unreadable_thread_starts_fresh(
             spec: Any,
             resource_role: str | None = None,
             parent_os_env: Any = None,
+            prepare_launch: Any = None,
         ) -> SessionResourceView:
             """Record the launch argv and return a terminal resource view."""
+            assert prepare_launch is None
             del terminal_name, session_key, resource_role, parent_os_env
             launched_args.append(list(spec.args))
             return SessionResourceView(
