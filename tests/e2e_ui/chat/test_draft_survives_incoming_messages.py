@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: an in-progress composer draft must survive newly arriving messages.
 
 The reported journey: the user is typing a response when additional
@@ -7,7 +8,7 @@ gets reset.
 Two user-observable claims, each with its own test:
 
 1. **Mid-typing keystroke loss when a pending prompt arrives.** A tool
-   call trips a permission gate and a pending ``ApprovalCard`` lands
+   call trips a permission gate and the approval shelf appears
    while the user is mid-sentence. On a buggy build the pending prompt
    disables the composer textarea (``hasPendingElicitation``), which
    ejects browser focus to ``<body>`` mid-word — every keystroke the
@@ -32,7 +33,6 @@ native-harness hooks call), parked until the UI resolves it, mirroring
 
 from __future__ import annotations
 
-import contextlib
 import re
 import threading
 
@@ -40,7 +40,6 @@ import httpx
 import pytest
 from playwright.sync_api import Page, expect
 
-_APPROVAL_CARD = '[data-testid="approval-card"]'
 _COMPOSER = 'textarea[aria-label="Message the agent"]'
 _PROMPT_APPEAR_TIMEOUT_MS = 15_000
 
@@ -103,15 +102,6 @@ def _start_parked_prompt(base_url: str, session_id: str) -> tuple[threading.Thre
     return thread, holder
 
 
-def _resolve_prompt_if_pending(page: Page) -> None:
-    """Best-effort: approve a still-pending card so the parked hook returns."""
-    with contextlib.suppress(Exception):
-        card = page.locator(f'{_APPROVAL_CARD}[data-state="pending"]').first
-        if card.is_visible():
-            card.get_by_role("button", name="Approve", exact=True).click()
-            page.wait_for_timeout(500)
-
-
 @pytest.mark.timeout(180)
 def test_mid_typing_answer_survives_arriving_prompt(
     page: Page,
@@ -121,7 +111,7 @@ def test_mid_typing_answer_survives_arriving_prompt(
 
     Journey: open a session and exchange one turn → start typing an
     in-progress answer → the agent's next action raises a permission
-    prompt, whose card lands near the composer → keep typing. Every
+    prompt on the shelf → keep typing. Every
     keystroke must land in the draft. On a buggy build the card's
     arrival disables the textarea, focus is ejected to ``<body>``, and
     the continuation silently vanishes — the reported "in-progress
@@ -146,11 +136,12 @@ def test_mid_typing_answer_survives_arriving_prompt(
 
     # A permission prompt arrives mid-sentence (real gate ingress; parks
     # server-side until answered).
+    approvals = page.get_by_role("button", name="Approvals: 1", exact=True)
     hook_thread, holder = _start_parked_prompt(base_url, session_id)
     try:
-        card = page.locator(f'{_APPROVAL_CARD}[data-state="pending"]').first
-        expect(card).to_be_visible(timeout=_PROMPT_APPEAR_TIMEOUT_MS)
+        expect(approvals).to_be_visible(timeout=_PROMPT_APPEAR_TIMEOUT_MS)
         assert _pending_elicitations(base_url, session_id), "server has no parked elicitation"
+        expect(composer).to_be_focused()
 
         # The user, eyes on the keyboard, keeps typing.
         page.keyboard.type(_ANSWER_TAIL)
@@ -166,9 +157,18 @@ def test_mid_typing_answer_survives_arriving_prompt(
         )
     finally:
         # Answer the prompt so the parked hook returns and teardown is clean.
-        _resolve_prompt_if_pending(page)
-        hook_thread.join(timeout=30)
+        try:
+            if approvals.is_visible():
+                approvals.click()
+                dialog = page.get_by_role("dialog", name="Approvals", exact=True)
+                card = dialog.locator('[data-testid="approval-card"][data-state="pending"]')
+                expect(card).to_be_visible()
+                card.get_by_role("button", name="Approve", exact=True).click()
+        finally:
+            hook_thread.join(timeout=30)
 
+    assert not hook_thread.is_alive(), "approval did not release the parked request"
+    expect(composer).to_have_value(_ANSWER_HEAD + _ANSWER_TAIL)
     if "error" in holder:
         raise AssertionError(f"hook thread failed: {holder['error']}") from holder["error"]
 
