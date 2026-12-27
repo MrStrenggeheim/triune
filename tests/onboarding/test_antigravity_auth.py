@@ -5,6 +5,7 @@ read/resolve/configured helpers — including the soft resolution that returns
 ``None`` on a dangling reference instead of raising.
 """
 
+# Modified for Triune.
 from __future__ import annotations
 
 import os
@@ -178,7 +179,9 @@ def test_antigravity_sdk_installed_false_when_namespace_absent(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a23a3b6ea90ebf"
 )
-def test_antigravity_install_command_prefers_uv(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_antigravity_install_command_prefers_uv(
+    monkeypatch: pytest.MonkeyPatch, extra_source: str
+) -> None:
     """With ``uv`` on PATH, the install runs ``uv pip install`` — no index URL."""
     monkeypatch.setattr(extra_install, "_is_uv_tool_install", lambda: False)
     monkeypatch.setattr(extra_install.shutil, "which", lambda name: "/usr/bin/uv")
@@ -190,15 +193,19 @@ def test_antigravity_install_command_prefers_uv(monkeypatch: pytest.MonkeyPatch)
         "install",
         "--python",
         "/opt/venv/bin/python",
-        "omnigent[antigravity]",
+        f"omnigent-client @ {extra_source}#subdirectory=sdks/python-client",
+        f"omnigent-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
+        f"triune[antigravity] @ {extra_source}",
     ]
-    assert not any("index" in part or "://" in part for part in cmd)
+    assert not any("index" in part for part in cmd)
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8a958d57c3ee31"
 )
-def test_antigravity_install_command_falls_back_to_pip(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_antigravity_install_command_falls_back_to_pip(
+    monkeypatch: pytest.MonkeyPatch, extra_source: str
+) -> None:
     """Without ``uv``, it falls back to this interpreter's pip — still no index."""
     monkeypatch.setattr(extra_install, "_is_uv_tool_install", lambda: False)
     monkeypatch.setattr(extra_install.shutil, "which", lambda name: None)
@@ -209,27 +216,32 @@ def test_antigravity_install_command_falls_back_to_pip(monkeypatch: pytest.Monke
         "-m",
         "pip",
         "install",
-        "omnigent[antigravity]",
+        f"omnigent-client @ {extra_source}#subdirectory=sdks/python-client",
+        f"omnigent-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
+        f"triune[antigravity] @ {extra_source}",
     ]
-    assert not any("index" in part or "://" in part for part in cmd)
+    assert not any("index" in part for part in cmd)
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2dba7fcf246110"
 )
-def test_antigravity_install_command_uv_tool(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_antigravity_install_command_uv_tool(
+    monkeypatch: pytest.MonkeyPatch, extra_source: str
+) -> None:
     """Inside a ``uv tool`` venv, the install uses ``uv tool install --with``."""
     monkeypatch.setattr(extra_install, "_is_uv_tool_install", lambda: True)
-    monkeypatch.setattr(extra_install, "_installed_vcs_url", lambda: None)
     cmd = antigravity_install_command()
     assert cmd == [
         "uv",
         "tool",
         "install",
-        "--with",
-        "omnigent[antigravity]",
-        "omnigent",
         "--force",
+        "--with",
+        f"omnigent-client @ {extra_source}#subdirectory=sdks/python-client",
+        "--with",
+        f"omnigent-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
+        f"triune[antigravity] @ {extra_source}",
     ]
 
 
@@ -238,6 +250,7 @@ def test_antigravity_install_command_uv_tool(monkeypatch: pytest.MonkeyPatch) ->
 )
 def test_install_antigravity_sdk_runs_command_then_rechecks(
     monkeypatch: pytest.MonkeyPatch,
+    extra_source: str,
 ) -> None:
     """Shells the install argv, then reports the post-install detection verdict.
 
@@ -261,7 +274,16 @@ def test_install_antigravity_sdk_runs_command_then_rechecks(
 
     assert install_antigravity_sdk() is True
     assert calls == [
-        [extra_install.sys.executable, "-P", "-m", "pip", "install", "omnigent[antigravity]"]
+        [
+            extra_install.sys.executable,
+            "-P",
+            "-m",
+            "pip",
+            "install",
+            f"omnigent-client @ {extra_source}#subdirectory=sdks/python-client",
+            f"omnigent-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
+            f"triune[antigravity] @ {extra_source}",
+        ]
     ]
 
 

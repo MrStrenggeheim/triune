@@ -9,6 +9,7 @@ keychain) and assert the read/resolve/configured helpers behave — including th
 raising, so a run / setup readout falls back rather than crashing.
 """
 
+# Modified for Triune.
 from __future__ import annotations
 
 import os
@@ -228,7 +229,9 @@ def test_cursor_sdk_installed_false_when_module_not_found(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-047649fba51fbd"
 )
-def test_cursor_install_command_prefers_uv(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cursor_install_command_prefers_uv(
+    monkeypatch: pytest.MonkeyPatch, extra_source: str
+) -> None:
     """With ``uv`` on PATH, the install runs ``uv pip install`` — no index URL."""
     monkeypatch.setattr(extra_install, "_is_uv_tool_install", lambda: False)
     monkeypatch.setattr(extra_install.shutil, "which", lambda name: "/usr/bin/uv")
@@ -240,15 +243,19 @@ def test_cursor_install_command_prefers_uv(monkeypatch: pytest.MonkeyPatch) -> N
         "install",
         "--python",
         "/opt/venv/bin/python",
-        "omnigent[cursor]",
+        f"omnigent-client @ {extra_source}#subdirectory=sdks/python-client",
+        f"omnigent-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
+        f"triune[cursor] @ {extra_source}",
     ]
-    assert not any("index" in part or "://" in part for part in cmd)
+    assert not any("index" in part for part in cmd)
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-afe9aded43ccfd"
 )
-def test_cursor_install_command_falls_back_to_pip(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cursor_install_command_falls_back_to_pip(
+    monkeypatch: pytest.MonkeyPatch, extra_source: str
+) -> None:
     """Without ``uv``, it falls back to this interpreter's pip — still no index."""
     monkeypatch.setattr(extra_install, "_is_uv_tool_install", lambda: False)
     monkeypatch.setattr(extra_install.shutil, "which", lambda name: None)
@@ -259,27 +266,32 @@ def test_cursor_install_command_falls_back_to_pip(monkeypatch: pytest.MonkeyPatc
         "-m",
         "pip",
         "install",
-        "omnigent[cursor]",
+        f"omnigent-client @ {extra_source}#subdirectory=sdks/python-client",
+        f"omnigent-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
+        f"triune[cursor] @ {extra_source}",
     ]
-    assert not any("index" in part or "://" in part for part in cmd)
+    assert not any("index" in part for part in cmd)
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-59276bfc6a13c3"
 )
-def test_cursor_install_command_uv_tool(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cursor_install_command_uv_tool(
+    monkeypatch: pytest.MonkeyPatch, extra_source: str
+) -> None:
     """Inside a ``uv tool`` venv, the install uses ``uv tool install --with``."""
     monkeypatch.setattr(extra_install, "_is_uv_tool_install", lambda: True)
-    monkeypatch.setattr(extra_install, "_installed_vcs_url", lambda: None)
     cmd = cursor_install_command()
     assert cmd == [
         "uv",
         "tool",
         "install",
-        "--with",
-        "omnigent[cursor]",
-        "omnigent",
         "--force",
+        "--with",
+        f"omnigent-client @ {extra_source}#subdirectory=sdks/python-client",
+        "--with",
+        f"omnigent-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
+        f"triune[cursor] @ {extra_source}",
     ]
 
 
@@ -288,6 +300,7 @@ def test_cursor_install_command_uv_tool(monkeypatch: pytest.MonkeyPatch) -> None
 )
 def test_install_cursor_sdk_runs_command_then_rechecks(
     monkeypatch: pytest.MonkeyPatch,
+    extra_source: str,
 ) -> None:
     """Shells the install argv, then reports the post-install detection verdict.
 
@@ -311,7 +324,16 @@ def test_install_cursor_sdk_runs_command_then_rechecks(
 
     assert install_cursor_sdk() is True
     assert calls == [
-        [extra_install.sys.executable, "-P", "-m", "pip", "install", "omnigent[cursor]"]
+        [
+            extra_install.sys.executable,
+            "-P",
+            "-m",
+            "pip",
+            "install",
+            f"omnigent-client @ {extra_source}#subdirectory=sdks/python-client",
+            f"omnigent-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
+            f"triune[cursor] @ {extra_source}",
+        ]
     ]
 
 

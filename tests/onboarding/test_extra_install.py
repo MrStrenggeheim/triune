@@ -1,8 +1,10 @@
+# Modified for Triune.
 """Tests for ``omnigent/onboarding/extra_install.py``."""
 
 from __future__ import annotations
 
 import os
+import shlex
 import tomllib
 from pathlib import Path
 from types import SimpleNamespace
@@ -83,19 +85,20 @@ def test_installed_vcs_url_none(monkeypatch: pytest.MonkeyPatch, info: object) -
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-82702e64dc1d4c"
 )
-def test_extra_install_command_uv_tool(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_extra_install_command_uv_tool(monkeypatch: pytest.MonkeyPatch, extra_source: str) -> None:
     """A registry uv tool venv produces the ``uv tool install --with`` argv."""
     monkeypatch.setattr(extra_install, "_is_uv_tool_install", lambda: True)
-    monkeypatch.setattr(extra_install, "_installed_vcs_url", lambda: None)
     cmd = extra_install_command("cursor")
     assert cmd == [
         "uv",
         "tool",
         "install",
-        "--with",
-        "omnigent[cursor]",
-        "omnigent",
         "--force",
+        "--with",
+        f"omnigent-client @ {extra_source}#subdirectory=sdks/python-client",
+        "--with",
+        f"omnigent-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
+        f"triune[cursor] @ {extra_source}",
     ]
 
 
@@ -104,17 +107,30 @@ def test_extra_install_command_uv_tool(monkeypatch: pytest.MonkeyPatch) -> None:
 )
 def test_extra_install_command_uv_tool_git_source(monkeypatch: pytest.MonkeyPatch) -> None:
     """A git-source uv tool install reinstalls from that source, not PyPI."""
-    url = "git+https://github.com/omnigent-ai/omnigent.git"
+    url = "git+https://github.com/MrStrenggeheim/triune.git"
+    monkeypatch.setattr("omnigent.update_check._find_repo_root", lambda: None)
     monkeypatch.setattr(extra_install, "_is_uv_tool_install", lambda: True)
     monkeypatch.setattr(extra_install, "_installed_vcs_url", lambda: url)
     cmd = extra_install_command("cursor")
-    assert cmd == ["uv", "tool", "install", "--force", f"omnigent[cursor] @ {url}"]
+    assert cmd == [
+        "uv",
+        "tool",
+        "install",
+        "--force",
+        "--with",
+        f"omnigent-client @ {url}#subdirectory=sdks/python-client",
+        "--with",
+        f"omnigent-ui-sdk @ {url}#subdirectory=sdks/ui",
+        f"triune[cursor] @ {url}",
+    ]
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-30c95e89667bca"
 )
-def test_extra_install_command_uv_on_path(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_extra_install_command_uv_on_path(
+    monkeypatch: pytest.MonkeyPatch, extra_source: str
+) -> None:
     """With uv on PATH (non-tool), produces ``uv pip install`` for this interpreter."""
     monkeypatch.setattr(extra_install, "_is_uv_tool_install", lambda: False)
     monkeypatch.setattr(extra_install.shutil, "which", lambda name: "/usr/bin/uv")
@@ -126,7 +142,9 @@ def test_extra_install_command_uv_on_path(monkeypatch: pytest.MonkeyPatch) -> No
         "install",
         "--python",
         "/opt/venv/bin/python",
-        "omnigent[antigravity]",
+        f"omnigent-client @ {extra_source}#subdirectory=sdks/python-client",
+        f"omnigent-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
+        f"triune[antigravity] @ {extra_source}",
     ]
 
 
@@ -135,6 +153,7 @@ def test_extra_install_command_uv_on_path(monkeypatch: pytest.MonkeyPatch) -> No
 )
 def test_extra_install_command_uv_on_path_targets_running_interpreter(
     monkeypatch: pytest.MonkeyPatch,
+    extra_source: str,
 ) -> None:
     """``uv pip install`` is pinned to the running interpreter, not the active venv.
 
@@ -150,13 +169,24 @@ def test_extra_install_command_uv_on_path_targets_running_interpreter(
     monkeypatch.setattr(extra_install.sys, "executable", brew_python)
     monkeypatch.delenv("VIRTUAL_ENV", raising=False)
     cmd = extra_install_command("copilot")
-    assert cmd == ["uv", "pip", "install", "--python", brew_python, "omnigent[copilot]"]
+    assert cmd == [
+        "uv",
+        "pip",
+        "install",
+        "--python",
+        brew_python,
+        f"omnigent-client @ {extra_source}#subdirectory=sdks/python-client",
+        f"omnigent-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
+        f"triune[copilot] @ {extra_source}",
+    ]
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e52b9bd81b48cf"
 )
-def test_extra_install_command_pip_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_extra_install_command_pip_fallback(
+    monkeypatch: pytest.MonkeyPatch, extra_source: str
+) -> None:
     """Without uv, falls back to this interpreter's pip."""
     monkeypatch.setattr(extra_install, "_is_uv_tool_install", lambda: False)
     monkeypatch.setattr(extra_install.shutil, "which", lambda name: None)
@@ -167,7 +197,9 @@ def test_extra_install_command_pip_fallback(monkeypatch: pytest.MonkeyPatch) -> 
         "-m",
         "pip",
         "install",
-        "omnigent[copilot]",
+        f"omnigent-client @ {extra_source}#subdirectory=sdks/python-client",
+        f"omnigent-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
+        f"triune[copilot] @ {extra_source}",
     ]
 
 
@@ -179,12 +211,14 @@ def test_extra_install_command_pip_fallback(monkeypatch: pytest.MonkeyPatch) -> 
 )
 def test_extra_install_display_matches_command(
     monkeypatch: pytest.MonkeyPatch,
+    extra_source: str,
 ) -> None:
     """The display string is a shell-safe rendering of the command argv."""
     monkeypatch.setattr(extra_install, "_is_uv_tool_install", lambda: False)
     monkeypatch.setattr(extra_install.shutil, "which", lambda name: "/usr/bin/uv")
     display = extra_install_display("cursor")
-    assert "omnigent[cursor]" in display
+    assert shlex.split(display) == extra_install_command("cursor")
+    assert f"triune[cursor] @ {extra_source}" in display
     assert display.startswith("uv")
 
 
