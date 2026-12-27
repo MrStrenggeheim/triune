@@ -69,6 +69,7 @@ import {
   MAX_ATTACHMENT_PREVIEW_BYTES,
 } from "./imageGallery";
 import { formatBytes } from "@/shell/fileStatusUtils";
+import { readPreviewBlob } from "@/lib/previewBytes";
 import { useSourceViewId } from "@/workbench/viewCommands";
 
 export const ChatAttachmentContext = createContext<{
@@ -415,10 +416,7 @@ export function useAttachmentResource(
         );
       } else throw new Error("This attachment has no accessible content.");
       if (!response.ok) throw await apiErrorFromResponse(response);
-      if (Number(response.headers.get("Content-Length")) > MAX_ATTACHMENT_PREVIEW_BYTES)
-        throw new Error("Preview exceeds 50 MB. Download from Files instead.");
-      const blob = await response.blob();
-      if (blob.size > MAX_ATTACHMENT_PREVIEW_BYTES) throw new Error("Preview exceeds 50 MB.");
+      const blob = await readPreviewBlob(response, MAX_ATTACHMENT_PREVIEW_BYTES);
       signal.throwIfAborted();
       if (image && url && gallery?.conversationId === sessionId)
         gallery.retainOriginal?.(url, blob);

@@ -36,6 +36,7 @@ import {
 } from "./imageGallery";
 import { parseSessionFileSource } from "@/lib/remoteImagePolicy";
 import { authenticatedFetch } from "@/lib/identity";
+import { readPreviewBlob } from "@/lib/previewBytes";
 import { downloadBlob } from "@/lib/explorerOperations";
 import { toast } from "@/lib/notifications";
 import {
@@ -889,8 +890,10 @@ function ZoomViewer({
           hidden={!display.src}
           alt={image.alt}
           draggable={false}
-          className="max-h-full max-w-[94vw] origin-center bg-background object-contain select-none"
+          className="max-h-full max-w-[94vw] origin-center bg-background object-contain transition-none select-none"
           style={{
+            // Fractional centering must not blend adjacent pixels at 1:1.
+            imageRendering: zoom === native ? "pixelated" : undefined,
             transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})`,
           }}
         />
@@ -980,12 +983,8 @@ async function loadGalleryVideo(
     if (!file || file.sessionId !== opening?.gallery?.conversationId)
       throw new Error("Video unavailable.");
     const response = await authenticatedFetch(file.path, { signal });
-    if (
-      !response.ok ||
-      Number(response.headers.get("Content-Length")) > MAX_ATTACHMENT_PREVIEW_BYTES
-    )
-      throw new Error("Video unavailable.");
-    blob = await response.blob();
+    if (!response.ok) throw new Error("Video unavailable.");
+    blob = await readPreviewBlob(response, MAX_ATTACHMENT_PREVIEW_BYTES);
   }
   signal.throwIfAborted();
   if (blob.size > MAX_ATTACHMENT_PREVIEW_BYTES) throw new Error("Video unavailable.");

@@ -2,7 +2,9 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import { getOmnigentHostConfig } from "@/lib/host";
 import { authenticatedFetch, subscribeIdentity } from "@/lib/identity";
+import { readPreviewBlob } from "@/lib/previewBytes";
 import { sessionMetadataAuthority } from "@/lib/sessionsApi";
+import { MAX_ATTACHMENT_PREVIEW_BYTES } from "./imageGallery";
 
 const MAX_IMAGES = 32;
 const MAX_BYTES = 48 * 1024 * 1024;
@@ -95,7 +97,7 @@ export function loadSessionImageSource(path: string): Promise<string> {
   const result = authenticatedFetch(path, { signal })
     .then((response) => {
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return response.blob();
+      return readPreviewBlob(response, MAX_ATTACHMENT_PREVIEW_BYTES);
     })
     .then((blob) => {
       syncMediaAuthority();

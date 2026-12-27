@@ -13,10 +13,15 @@ export interface PdfSource {
 }
 
 // Enforce the limit even when a proxy strips Content-Length or ignores Range.
-async function boundedBody(response: Response, limit: number, prefix: boolean) {
+async function boundedChunks(response: Response, limit: number, prefix: boolean) {
+  const tooLarge = "Preview exceeds the safe read limit. Download the original.";
+  if (!prefix && Number(response.headers.get("content-length")) > limit) {
+    await response.body?.cancel();
+    throw new Error(tooLarge);
+  }
   const reader = response.body?.getReader();
   if (!reader) throw new Error("Missing preview data");
-  const chunks: Uint8Array[] = [];
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
   let size = 0;
   try {
     while (size <= limit) {
@@ -29,8 +34,17 @@ async function boundedBody(response: Response, limit: number, prefix: boolean) {
   } finally {
     if (size > limit) await reader.cancel();
   }
-  if (size > limit && !prefix)
-    throw new Error("Preview exceeds the safe read limit. Download the original.");
+  if (size > limit && !prefix) throw new Error(tooLarge);
+  return { chunks, size };
+}
+
+export async function readPreviewBlob(response: Response, limit: number) {
+  const { chunks } = await boundedChunks(response, limit, false);
+  return new Blob(chunks, { type: response.headers.get("content-type") ?? "" });
+}
+
+async function boundedBody(response: Response, limit: number, prefix: boolean) {
+  const { chunks, size } = await boundedChunks(response, limit, prefix);
   const bytes = new Uint8Array(Math.min(limit, size));
   let offset = 0;
   for (const chunk of chunks) {

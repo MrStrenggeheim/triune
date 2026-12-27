@@ -81,7 +81,21 @@ async def test_reads_live_reference_without_storing_bytes(reference_capture, wor
         assert part.content == b"svg"
         assert part.headers["content-range"] == f"bytes 1-3/{len(original)}"
         assert part.headers["etag"]
+        continuation = {"Range": "bytes=4-6", "If-Match": part.headers["etag"]}
+        denied = await client.get(url, params={"path": name}, headers={**continuation, **BOB})
+        assert denied.status_code in {403, 404}
+        tail = await client.get(url, params={"path": name}, headers=continuation)
+        assert tail.status_code == 206
+        assert tail.content == original[4:7]
+        assert tail.headers["etag"] == part.headers["etag"]
+        outside = await client.get(
+            url, params={"path": name}, headers={"Range": f"bytes={len(original)}-"}
+        )
+        assert outside.status_code == 416
+        assert outside.headers["content-range"] == f"bytes */{len(original)}"
         source.write_bytes(b"edited")
+        stale = await client.get(url, params={"path": name}, headers=continuation)
+        assert stale.status_code == 412
         downloaded = await client.get(url, params={"path": name})
         assert downloaded.content == b"edited"
         assert downloaded.headers["Content-Type"] == "image/svg+xml"

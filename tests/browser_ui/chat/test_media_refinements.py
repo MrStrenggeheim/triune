@@ -5,12 +5,13 @@ from __future__ import annotations
 
 import io
 import re
+from itertools import pairwise
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import pytest
-from PIL import Image
-from playwright.sync_api import Page, expect
+from PIL import Image, ImageDraw
+from playwright.sync_api import Page, Route, expect
 
 from tests.browser_ui.chat.session_contract import ChatSessionContract, message_item
 from tests.browser_ui.files.test_video_rendering import recording as recording
@@ -60,6 +61,127 @@ def test_final_file_card_and_chip_share_one_read_only_tab(
     with page.expect_download() as downloaded:
         page.get_by_role("menuitem", name="Download file", exact=True).click()
     assert Path(downloaded.value.path()).read_bytes() == markdown
+
+
+def test_zoom_keeps_a_distant_raster_page(
+    page: Page, chat_session_contract: ChatSessionContract
+) -> None:
+    """Exercise real PDF.js layout, cancellation and range requests with a small scan."""
+    chat = chat_session_contract
+    page.set_viewport_size({"width": 1366, "height": 852})
+    page.emulate_media(reduced_motion="reduce")
+    page.add_init_script("localStorage.setItem('triune:file-opening','same')")
+    chat.contract.json(f"/v1/sessions/{chat.session_id}/comments", [])
+    sheet = Image.new("L", (768, 1024), 240)
+    target = Image.new("L", sheet.size, 32)
+    buffer = io.BytesIO()
+    sheet.save(buffer, "PDF", save_all=True, append_images=[sheet] * 37 + [target, sheet])
+    pdf = buffer.getvalue()
+    path = f"/v1/sessions/{chat.session_id}/resources/files/scan"
+    chat.contract.json(
+        path,
+        {"name": "scan.pdf", "metadata": {"bytes": len(pdf), "content_type": "application/pdf"}},
+    )
+    reads = []
+
+    def serve(route: Route) -> None:
+        headers = route.request.headers
+        match = re.fullmatch(r"bytes=(\d+)-(\d+)", headers["range"])
+        assert match
+        start, end = map(int, match.groups())
+        end = min(end, len(pdf) - 1)
+        if start:
+            assert headers["if-match"] == '"scan"'
+        reads.append(start)
+        route.fulfill(
+            status=206,
+            content_type="application/pdf",
+            headers={"ETag": '"scan"', "Content-Range": f"bytes {start}-{end}/{len(pdf)}"},
+            body=pdf[start : end + 1],
+        )
+
+    chat.contract.route(chat.contract._matcher(path + "/content"), serve)
+    item = message_item("scan", "assistant", "Review scan", response_id="scan")
+    item["content"].append({"type": "output_file", "file_id": "scan", "filename": "scan.pdf"})
+    chat.set_items([item])
+    page.goto(chat.url)
+    page.get_by_role("button", name="scan.pdf", exact=True).click(timeout=25_000)
+    viewer = page.get_by_label("PDF document")
+    expect(viewer.locator('[data-pdf-page="1"] canvas')).to_be_visible(timeout=15_000)
+    assert reads[0] == 0 and any(reads)
+    field = page.get_by_label("Page number")
+    field.fill("39")
+    field.press("Enter")
+    canvas = viewer.locator('[data-pdf-page="39"] canvas')
+    expect(canvas).to_be_visible()
+    for _ in range(8):
+        page.get_by_role("button", name="Zoom in", exact=True).click()
+    expect(canvas).to_be_in_viewport()
+    expect(canvas).to_be_visible()
+    expect(field).to_have_value("39")
+    assert canvas.evaluate("c => c.getContext('2d').getImageData(6,6,1,1).data[0]") < 60
+    canvases = viewer.locator("canvas")
+    assert canvases.count() <= 4
+    assert canvases.evaluate_all("cs => cs.reduce((n,c) => n + c.width*c.height, 0)") <= 24_000_000
+
+
+@pytest.mark.parametrize(
+    "width",
+    [
+        pytest.param(1366, id="desktop"),
+        pytest.param(
+            390,
+            marks=pytest.mark.browser_context_args(device_scale_factor=3, has_touch=True),
+            id="phone",
+        ),
+    ],
+)
+def test_native_image_pixel_contrast(
+    page: Page, chat_session_contract: ChatSessionContract, width: int
+) -> None:
+    """A half-pixel translation can blend alternating black and white columns into gray."""
+    page.set_viewport_size({"width": width, "height": 844})
+    page.emulate_media(reduced_motion="reduce")
+    chat = chat_session_contract
+    image = Image.new("L", (4097, 1025), 255)
+    draw = ImageDraw.Draw(image)
+    for column in range(0, image.width, 2):
+        draw.line((column, 0, column, image.height), fill=0)
+    buffer = io.BytesIO()
+    image.save(buffer, "PNG")
+    path = f"/v1/sessions/{chat.session_id}/resources/files/stripes"
+    chat.contract.json(
+        path,
+        {"name": "stripes.png", "metadata": {"bytes": buffer.tell(), "content_type": "image/png"}},
+    )
+    chat.contract.route(
+        chat.contract._matcher(path + "/content"),
+        lambda route: route.fulfill(body=buffer.getvalue(), content_type="image/png"),
+    )
+    item = message_item("scan", "user", "", response_id="scan")
+    item["content"].append(
+        {"type": "input_image", "file_id": "stripes", "filename": "stripes.png"}
+    )
+    chat.set_items([item])
+    page.goto(chat.url)
+    page.get_by_role("button", name="Zoom image: stripes.png", exact=True).click(timeout=25_000)
+    dialog = page.get_by_role("dialog")
+    native = dialog.get_by_role("button", name="Native pixels")
+    native.click()
+    expect(native).to_have_attribute("aria-pressed", "true")
+    displayed = dialog.get_by_test_id("lightbox-stage").locator("img")
+    page.wait_for_function(
+        "img => Math.abs(img.getBoundingClientRect().width * devicePixelRatio"
+        " - img.naturalWidth) < 1",
+        arg=displayed.element_handle(),
+    )
+    box = displayed.bounding_box()
+    assert box
+    assert box["width"] * page.evaluate("devicePixelRatio") == pytest.approx(image.width, abs=1)
+    pixels = Image.open(io.BytesIO(page.screenshot(animations="disabled"))).convert("L")
+    middle = pixels.width // 2
+    row = [pixels.getpixel((x, pixels.height // 2)) for x in range(middle - 32, middle + 32)]
+    assert min(abs(left - right) for left, right in pairwise(row)) >= 240
 
 
 def _open_user_image_batch(
@@ -274,7 +396,8 @@ def test_gallery_controls(
     dialog.get_by_role("button", name="Zoom in", exact=True).click()
     expect(reset).to_have_text("150%")
     reset.click()
-    expect(reset).to_have_text("100%")
+    expect(reset).to_have_text("Fit")
+    expect(dialog.get_by_role("button", name="Zoom out", exact=True)).to_be_disabled()
     artifacts = Path(output_path)
     artifacts.mkdir(parents=True, exist_ok=True)
     page.screenshot(path=str(artifacts / "gallery-controls.png"))
