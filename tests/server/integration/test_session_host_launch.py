@@ -3925,6 +3925,7 @@ async def test_relaunch_stops_the_superseded_runner(
     """
     from omnigent.runtime import set_runner_client
     from omnigent.server.routes import sessions as sessions_module
+    from omnigent.server.routes._sessions import helpers
 
     monkeypatch.setattr(sessions_module, "_HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0.0)
 
@@ -3933,6 +3934,7 @@ async def test_relaunch_stops_the_superseded_runner(
     session_id = session["id"]
     original_runner_id = session["runner_id"]
 
+    helpers._publish_compaction_in_progress(session_id)
     set_runner_client(None)
     post_task = asyncio.create_task(
         client.post(
@@ -3980,6 +3982,7 @@ async def test_relaunch_stops_the_superseded_runner(
             await post_task
 
     assert launch_frame is not None, "the relaunch itself must still fire"
+    assert session_id not in helpers._compaction_started_at
     assert stop_frame is not None, (
         "the relaunch must ask the host to stop the superseded runner; "
         "without it the old runner process leaks on the host (#5182)"

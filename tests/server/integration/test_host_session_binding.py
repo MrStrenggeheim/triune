@@ -2407,6 +2407,15 @@ async def test_runner_exited_after_connect_keeps_idle_session_idle(
         agent = await create_test_agent(client, name="runner-idle")
     conv = conv_store.create_conversation(agent_id=agent["id"], runner_id="runner_ran_idle")
     conv_store.set_session_live_status(conv.id, "idle")
+    from omnigent.server.routes._sessions import helpers
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        progress = await client.post(
+            f"/v1/sessions/{conv.id}/events",
+            json={"type": "external_compaction_status", "data": {"status": "in_progress"}},
+        )
+    assert progress.status_code == 202, progress.text
+    assert conv.id in helpers._compaction_started_at
     if connection_source == "replica":
         session_live_state.touch_runner_liveness(["runner_ran_idle"])
     else:
@@ -2426,6 +2435,7 @@ async def test_runner_exited_after_connect_keeps_idle_session_idle(
     attributes = getattr(decision, "attributes", {})
     assert attributes["decision"] == "idle_no_failure"
     assert attributes["fail_idle_top_level"] is False
+    assert conv.id not in helpers._compaction_started_at
     assert not _turn_failed_events(caplog, conv.id)
     refreshed = conv_store.get_conversation(conv.id)
     assert refreshed is not None

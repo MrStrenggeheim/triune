@@ -1377,6 +1377,9 @@ async def test_cancelled_old_relay_preserves_replacement_runner_stop() -> None:
         conversation_store=store,  # type: ignore[arg-type]
     )
     assert old_handle is not None
+    from omnigent.server.routes._sessions import helpers
+
+    helpers._publish_compaction_in_progress(session_id)
     new_handle = sessions_module._ensure_runner_relay(
         session_id,
         "runner-new",
@@ -1386,9 +1389,12 @@ async def test_cancelled_old_relay_preserves_replacement_runner_stop() -> None:
     assert new_handle is not None
     sessions_module._intentional_stop_sessions[session_id] = "runner-new"
     try:
+        assert session_id not in helpers._compaction_started_at
+        helpers._publish_compaction_in_progress(session_id)
         await asyncio.wait_for(
             asyncio.gather(old_handle.task, return_exceptions=True), timeout=_TASK_TIMEOUT_S
         )
+        assert session_id in helpers._compaction_started_at
         assert sessions_module._intentional_stop_sessions.get(session_id) == "runner-new"
         new_gate.set()
         await asyncio.wait_for(new_handle.task, timeout=_TASK_TIMEOUT_S)
@@ -1397,6 +1403,7 @@ async def test_cancelled_old_relay_preserves_replacement_runner_stop() -> None:
     finally:
         old_gate.set()
         new_gate.set()
+        helpers._compaction_started_at.pop(session_id, None)
         new_handle.task.cancel()
         await asyncio.gather(new_handle.task, return_exceptions=True)
         sessions_module._intentional_stop_sessions.pop(session_id, None)
@@ -2650,6 +2657,9 @@ async def test_relay_retries_transport_drop_within_grace(
     store = _RecordingLabelStore()
     session_id = "5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d"
 
+    from omnigent.server.routes._sessions import helpers
+
+    helpers._compaction_started_at[session_id] = 123
     try:
         with capture_debug_rows("server") as rows:
             handle = await sessions_module._ensure_runner_relay_ready(
@@ -2662,6 +2672,7 @@ async def test_relay_retries_transport_drop_within_grace(
             await asyncio.wait_for(handle.task, timeout=_TASK_TIMEOUT_S)
 
         assert fake_runner.calls == 2, "relay did not retry after the drop"
+        assert helpers._compaction_started_at[session_id] == 123
         # The blip resolved silently: no failed status reached the cache
         # and no runner_disconnected labels were persisted.
         assert sessions_module._session_status_cache.get(session_id) is None
@@ -2691,6 +2702,7 @@ async def test_relay_retries_transport_drop_within_grace(
         assert recovered["attributes"]["telemetry_schema"] == "runner_stream_recovery.v1"
         assert float(recovered["attributes"]["outage_s"]) >= 0
     finally:
+        helpers._compaction_started_at.pop(session_id, None)
         handle = sessions_module._runner_relay_tasks.get(session_id)
         if handle is not None and not handle.task.done():
             handle.task.cancel()
@@ -4039,10 +4051,15 @@ async def test_relay_leaves_a_turn_on_an_offline_host_to_the_disconnect_hold(
     caplog.set_level(logging.INFO)
     sessions_module._runner_relay_tasks.clear()
     gate = asyncio.Event()
-    frames = ['data: {"type": "session.status", "status": "running"}\n\n']
+    frames = [
+        'data: {"type": "session.status", "status": "running"}\n\n',
+        'data: {"type": "response.compaction.in_progress"}\n\n',
+    ]
     fake_runner = _ScriptedThenDropRunnerClient(frames, gate)
     store = _RecordingLabelStore()
     session_id = "2f3e4d5c6b7a8998a7b6c5d4e3f2a1b0"
+    from omnigent.server.routes._sessions import helpers
+
     try:
         handle = await sessions_module._ensure_runner_relay_ready(
             session_id,
@@ -4055,6 +4072,7 @@ async def test_relay_leaves_a_turn_on_an_offline_host_to_the_disconnect_hold(
         await asyncio.wait_for(handle.task, timeout=_TASK_TIMEOUT_S)
 
         assert probed == [("runner_host_offline", session_id)]
+        assert (session_id in helpers._compaction_started_at) == held
         record = next(
             r
             for r in caplog.records
@@ -4069,6 +4087,7 @@ async def test_relay_leaves_a_turn_on_an_offline_host_to_the_disconnect_hold(
             assert record.attributes["decision"] == "failed_mid_turn"
             assert sessions_module._session_status_cache.get(session_id) == "failed"
     finally:
+        helpers._compaction_started_at.pop(session_id, None)
         gate.set()
         handle = sessions_module._runner_relay_tasks.get(session_id)
         if handle is not None and not handle.task.done():
