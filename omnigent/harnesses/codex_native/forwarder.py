@@ -17,6 +17,7 @@ from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
+from uuid import uuid4
 
 import httpx
 
@@ -76,6 +77,7 @@ from omnigent.harnesses.codex_native.bridge import (
 from omnigent.harnesses.codex_native.child_completion import ChildCompletion, ChildCompletionOutbox
 from omnigent.harnesses.codex_native.command_processes import CodexCommandProcesses
 from omnigent.harnesses.codex_native.elicitation import (
+    CODEX_RPC_HOOK_PREFIX,
     codex_elicitation_id,
 )
 from omnigent.harnesses.codex_native.elicitation import (
@@ -1998,6 +2000,11 @@ class _SessionUsageCoalescer:
         await self.flush()
 
 
+def _rpc_owner(client: CodexAppServerClient | None) -> object:
+    """A reconnected client can reuse RPC numbers on its replacement socket."""
+    return getattr(client, "_ws", None) or client
+
+
 @dataclass(frozen=True)
 class _PendingCodexElicitation:
     """
@@ -2014,9 +2021,12 @@ class _PendingCodexElicitation:
         ``"elicit_codex_abc123"``.
     """
 
+    session_id: str
+    rpc_owner: object | None
     thread_id: str | None
     turn_id: str | None
     request_id: int | str
+    hook_id: int | str
     elicitation_id: str
     resolve_on_turn_end: bool = True
 
@@ -2074,32 +2084,39 @@ class _CodexElicitationTaskTracker:
             if identity in self._async_questions:
                 return
             self._async_questions.add(identity)
-        task = asyncio.create_task(
-            self._run_one(
-                client,
-                codex_client,
-                session_id=session_id,
-                event=event,
-            ),
-            name="codex-native-elicitation-hook",
-        )
-        self._pending[task] = _PendingCodexElicitation(
+        # RPC numbers belong to one socket. Allocate the hook's string id
+        # before transport retries. Async messages already have item ids.
+        owner = _rpc_owner(codex_client)
+        if not is_async_message and any(
+            pending.session_id == session_id
+            and pending.rpc_owner is owner
+            and pending.request_id == request_id
+            for pending in self._pending.values()
+        ):
+            return
+        hook_id = request_id if is_async_message else CODEX_RPC_HOOK_PREFIX + uuid4().hex
+        pending = _PendingCodexElicitation(
+            session_id=session_id,
+            rpc_owner=None if is_async_message else owner,
             thread_id=_thread_id_from_params(params),
             turn_id=_turn_id_from_payload(params.get("turn")) or _turn_id_from_payload(params),
             request_id=request_id,
-            elicitation_id=codex_elicitation_id(
-                session_id,
-                method,
-                request_id,
-            ),
+            hook_id=hook_id,
+            elicitation_id=codex_elicitation_id(session_id, method, hook_id),
             resolve_on_turn_end=not is_async_message and params.get("isBlocking") is not False,
         )
+        task = asyncio.create_task(
+            self._run_one(client, codex_client, pending=pending, event=event),
+            name="codex-native-elicitation-hook",
+        )
+        self._pending[task] = pending
         task.add_done_callback(self._discard_done)
 
     async def resolve_by_server_notification(
         self,
         client: httpx.AsyncClient,
         *,
+        codex_client: CodexAppServerClient | None,
         session_id: str,
         params: _JsonObject,
     ) -> None:
@@ -2113,8 +2130,13 @@ class _CodexElicitationTaskTracker:
         :returns: None.
         """
         request_id = params.get("requestId")
+        if not _is_codex_request_id(request_id) or codex_client is None:
+            return
         thread_id = _thread_id_from_params(params)
+        owner = _rpc_owner(codex_client)
         for _task, pending in list(self._pending.items()):
+            if pending.session_id != session_id or pending.rpc_owner is not owner:
+                continue
             if _pending_elicitation_matches_resolution(
                 pending,
                 request_id=request_id,
@@ -2127,6 +2149,7 @@ class _CodexElicitationTaskTracker:
         self,
         client: httpx.AsyncClient,
         *,
+        codex_client: CodexAppServerClient | None,
         session_id: str,
         params: _JsonObject,
     ) -> None:
@@ -2148,7 +2171,10 @@ class _CodexElicitationTaskTracker:
         """
         thread_id = _thread_id_from_params(params)
         turn_id = _turn_id_from_payload(params.get("turn")) or _turn_id_from_payload(params)
+        owner = _rpc_owner(codex_client)
         for _task, pending in list(self._pending.items()):
+            if pending.session_id != session_id or pending.rpc_owner is not owner:
+                continue
             if pending.resolve_on_turn_end and _pending_elicitation_matches_terminal_turn(
                 pending,
                 thread_id=thread_id,
@@ -2189,7 +2215,7 @@ class _CodexElicitationTaskTracker:
         client: httpx.AsyncClient,
         codex_client: CodexAppServerClient,
         *,
-        session_id: str,
+        pending: _PendingCodexElicitation,
         event: CodexMessage,
     ) -> None:
         """
@@ -2197,7 +2223,7 @@ class _CodexElicitationTaskTracker:
 
         :param client: HTTP client for Omnigent hook posts.
         :param codex_client: Connected Codex app-server client.
-        :param session_id: Omnigent conversation id, e.g. ``"conv_abc123"``.
+        :param pending: Original RPC owner and hook identity.
         :param event: Codex JSON-RPC request envelope.
         :returns: None.
         """
@@ -2205,7 +2231,8 @@ class _CodexElicitationTaskTracker:
             await _handle_codex_elicitation_request(
                 client,
                 codex_client,
-                session_id=session_id,
+                session_id=pending.session_id,
+                pending=pending,
                 event=event,
             )
         except asyncio.CancelledError:
@@ -3716,6 +3743,7 @@ async def _handle_event(
         # approval card never flips for the web user watching the child.
         await elicitation_tracker.resolve_by_server_notification(
             client,
+            codex_client=codex_client,
             session_id=route_session_id,
             params=params,
         )
@@ -4891,6 +4919,7 @@ async def _handle_terminal_turn_boundary_inner(
     if handled:
         await elicitation_tracker.resolve_by_terminal_turn_event(
             client,
+            codex_client=codex_client,
             session_id=session_id,
             params=params,
         )
@@ -5325,6 +5354,7 @@ async def _handle_codex_elicitation_request(
     *,
     session_id: str,
     event: CodexMessage,
+    pending: _PendingCodexElicitation | None = None,
 ) -> None:
     """
     Forward one Codex input request to Omnigent and reply to app-server.
@@ -5345,14 +5375,18 @@ async def _handle_codex_elicitation_request(
     """
     request_id = event.get("id")
     # JSON-RPC notifications have no response channel for an elicitation result.
-    if not isinstance(request_id, (int, str)):
+    if not _is_codex_request_id(request_id):
         return
+    hook_id = pending.hook_id if pending else request_id
+    owner = pending.rpc_owner if pending else _rpc_owner(codex_client)
+    if pending is None and _is_codex_elicitation_request(event):
+        hook_id = CODEX_RPC_HOOK_PREFIX + uuid4().hex
     result = await _codex_elicitation_hook_result(
         client,
         session_id,
-        event=event,
+        event={**event, "id": hook_id},
     )
-    if result is None:
+    if result is None or (owner is not None and owner is not _rpc_owner(codex_client)):
         return
     params = event.get("params")
     if event.get("method") == "item/completed" and isinstance(params, dict):
@@ -5489,7 +5523,7 @@ async def _post_codex_elicitation_request(
     idempotent event writes. Proxies sever long-polls and the server can
     restart mid-wait; a single failed POST used to abandon the prompt to
     the native-TUI path — invisible for a headless sub-agent session.
-    Codex elicitation ids are deterministic per (session, method, rpc id),
+    Codex elicitation ids are deterministic per (session, method, hook id),
     so a re-POST of the same envelope re-parks the SAME elicitation
     server-side (keeping the approval card alive) and can collect a
     verdict that landed between attempts via the server's pre-resolved

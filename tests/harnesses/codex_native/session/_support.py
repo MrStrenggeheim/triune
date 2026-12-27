@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Shared support for Codex session tests."""
 
 from __future__ import annotations
@@ -14,6 +15,14 @@ from omnigent.harnesses.codex_native.bridge import (
     CodexNativeBridgeState,
     write_bridge_state,
 )
+
+
+def assert_rpc_hook(hook: dict[str, Any], event: dict[str, Any]) -> str:
+    """Only the hook id differs from the original RPC envelope."""
+    hook_id = hook["id"]
+    assert isinstance(hook_id, str) and hook_id and hook_id != event["id"]
+    assert hook == {**event, "id": hook_id}
+    return hook_id
 
 
 class _FakeCodexAppServerClient:

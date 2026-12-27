@@ -56,11 +56,22 @@ from omnigent.entities.conversation import (
     parse_item_data,
 )
 from omnigent.entities.permission import SessionPermission
-from omnigent.errors import ElicitationDeclinedError, ErrorCode, OmnigentError
+from omnigent.errors import (
+    ElicitationDeclinedError,
+    ErrorCategory,
+    ErrorCode,
+    ErrorImpact,
+    ErrorPhase,
+    OmnigentError,
+)
 from omnigent.harness_availability import (
     HARNESS_BINARY_MISSING,
     HARNESS_NEEDS_AUTH,
     HARNESS_VERSION_TOO_LOW,
+)
+from omnigent.harnesses.codex_native.elicitation import (
+    CODEX_ELICITATION_PREFIX,
+    CODEX_RPC_HOOK_PREFIX,
 )
 from omnigent.host.frames import (
     HARNESS_NOT_CONFIGURED_ERROR_CODE as _HARNESS_NOT_CONFIGURED_ERROR_CODE,
@@ -585,6 +596,15 @@ async def _publish_and_wait_for_harness_elicitation(
             session_id, elicitation_id, request_fingerprint
         )
         if tombstone is not None:
+            # A scoped RPC can lose the hook reply more than once. Keep the
+            # exact verdict for its original TTL, without renewing it.
+            request_id = getattr(params, "codex_request_id", None)
+            if (
+                tombstone.result is not None
+                and isinstance(request_id, str)
+                and request_id.startswith(CODEX_RPC_HOOK_PREFIX)
+            ):
+                _harness_pre_resolved_elicitations[elicitation_id] = tombstone
             # Verdict from the un-parked gap; None = terminal answered (fail-ask).
             return tombstone.result
         event = ElicitationRequestEvent(
@@ -755,6 +775,12 @@ def _schedule_deferred_elicitation_clear(
                     _harness_parked_elicitations.pop(elicitation_id, None)
             if not owns_wait:
                 return
+        if elicitation_id.startswith(CODEX_ELICITATION_PREFIX):
+            from omnigent.server.routes._question_receipts import question_resolution_lock
+
+            async with question_resolution_lock(session_id, elicitation_id):
+                if pending_elicitations.lookup(elicitation_id, conversation_id=session_id) is None:
+                    return  # A gap verdict already cleared this card.
         if elicitation_id in _harness_elicitation_registry:
             # Re-parked — the new wait owns the eventual clear.
             return
@@ -2596,17 +2622,109 @@ async def _resolve_runner_elicitation(
     )
 
 
+class _ElicitationUnavailable(OmnigentError):
+    """A stale native card cannot authorize a new decision."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "This request is no longer waiting for an answer.",
+            code="elicitation_unavailable",
+            category=ErrorCategory.USER,
+            impact=ErrorImpact.BENIGN,
+            phase=ErrorPhase.REQUEST,
+        )
+
+    @property
+    def http_status(self) -> int:
+        return 409
+
+
+async def _codex_verdict_is_duplicate(
+    session_id: str,
+    elicitation_id: str,
+    data: dict[str, Any],
+    store: ConversationStore | None,
+) -> bool:
+    """Require a live hook, its reconnect grace, or proof of this exact answer."""
+    from omnigent.server.routes._question_receipts import matches_codex_question_receipt
+
+    future = _harness_elicitation_registry.get(elicitation_id)
+    owner = _harness_elicitation_owners.get(elicitation_id)
+    parked = _harness_parked_elicitations.get(elicitation_id)
+    if owner not in (None, session_id) or (parked and parked.session_id != session_id):
+        raise _ElicitationUnavailable()
+    try:
+        result = ElicitationResult.model_validate(data)
+    except ValidationError as exc:
+        raise OmnigentError("Invalid approval payload.", code=ErrorCode.INVALID_INPUT) from exc
+
+    _prune_pre_resolved_harness_elicitations()
+    previous = _harness_pre_resolved_elicitations.get(elicitation_id)
+    if previous is not None:
+        if (
+            previous.session_id != session_id
+            or not previous.request_fingerprint
+            or previous.result is None
+        ):
+            raise _ElicitationUnavailable()
+        # The server adds submission metadata after accepting a question.
+        original = previous.result.model_dump(exclude_none=True)
+        if "_meta" in original:
+            original["_meta"].pop("question_submission", None)
+            if not original["_meta"]:
+                original.pop("_meta")
+        if json.dumps(original, sort_keys=True) == json.dumps(
+            result.model_dump(exclude_none=True), sort_keys=True
+        ):
+            return True
+        raise _ElicitationUnavailable()
+
+    if future is not None:
+        if (
+            owner == session_id
+            and not future.done()
+            and parked
+            and not parked.resolved_elsewhere.is_set()
+        ):
+            return False
+    else:
+        entry = pending_elicitations.lookup(elicitation_id, conversation_id=session_id)
+        if (
+            entry is not None
+            and entry[1].get("delivery_owner") == "server"
+            and entry[1]["params"].get("target_session_id") in (None, session_id)
+        ):
+            return False
+    if store is not None and await asyncio.to_thread(
+        matches_codex_question_receipt,
+        store,
+        session_id,
+        elicitation_id,
+        result.model_dump(exclude_none=True),
+    ):
+        return True
+    raise _ElicitationUnavailable()
+
+
 async def _resolve_elicitation(
     session_id: str,
     data: dict[str, Any],
     runner_router: RunnerRouter | None,
     conversation_store: ConversationStore | None = None,
-) -> None:
+) -> Literal["duplicate"] | None:
     """Resolve one verdict, serializing receipt persistence with native wakeup."""
     from omnigent.server.routes._question_receipts import question_resolution_lock
 
-    async with question_resolution_lock(session_id, str(data.get("elicitation_id", ""))):
+    elicitation_id = str(data.get("elicitation_id", ""))
+    async with question_resolution_lock(session_id, elicitation_id):
+        if elicitation_id.startswith(
+            CODEX_ELICITATION_PREFIX
+        ) and await _codex_verdict_is_duplicate(
+            session_id, elicitation_id, data, conversation_store
+        ):
+            return "duplicate"
         await _resolve_elicitation_unlocked(session_id, data, runner_router, conversation_store)
+        return None
 
 
 async def _resolve_elicitation_unlocked(
@@ -2706,6 +2824,13 @@ async def _resolve_elicitation_unlocked(
                         }
                         event = OutputItemDoneEvent(type="response.output_item.done", item=receipt)
                         session_stream.publish(session_id, event.model_dump(exclude_none=True))
+    # A sever during receipt persistence moves this answer into the same
+    # reconnect gap. The question lock keeps re-registration behind it.
+    if (
+        elicitation_id.startswith(CODEX_ELICITATION_PREFIX)
+        and elicitation_id not in _harness_elicitation_registry
+    ):
+        harness_future = None
     if harness_future is not None and not harness_future.done():
         # Only the session that owns this elicitation
         # may resolve its server-side Future. A mismatch skips
@@ -2804,7 +2929,8 @@ async def _resolve_elicitation_unlocked(
             )
     # Runner-side elicitations (policy approvals, scaffold dispatch)
     # resolve when the canonical approval event reaches the runner.
-    await _forward_approval_to_runner(session_id, data, runner_router)
+    if not elicitation_id.startswith(CODEX_ELICITATION_PREFIX):
+        await _forward_approval_to_runner(session_id, data, runner_router)
 
 
 def _spawn_native_approval_popup_forward(

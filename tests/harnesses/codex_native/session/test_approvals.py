@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Approvals tests for Codex session."""
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from tests.harnesses.codex_native.session._support import (
     _FakeCodexAppServerClient,
     _forwarder_context,
     _usage_coalescer,
+    assert_rpc_hook,
 )
 
 
@@ -48,7 +50,7 @@ def test_forwarder_sends_codex_command_approval_response_to_app_server(
         :returns: Omnigent hook response.
         """
         assert request.url.path == "/v1/sessions/conv_123/hooks/codex-elicitation-request"
-        assert json.loads(request.content) == codex_event
+        assert_rpc_hook(json.loads(request.content), codex_event)
         return httpx.Response(200, json={"decision": "accept"})
 
     async def run() -> None:
@@ -103,7 +105,7 @@ def test_forwarder_declines_codex_command_when_approval_hook_rejects_request(
 
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/v1/sessions/conv_123/hooks/codex-elicitation-request"
-        assert json.loads(request.content) == codex_event
+        assert_rpc_hook(json.loads(request.content), codex_event)
         return httpx.Response(
             400,
             json={
@@ -220,12 +222,9 @@ def test_forwarder_routes_unregistered_child_command_approval_to_parent(
 
     asyncio.run(run())
 
-    assert posted == [
-        (
-            "/v1/sessions/conv_parent/hooks/codex-elicitation-request",
-            codex_event,
-        )
-    ]
+    [(path, hook)] = posted
+    assert path == "/v1/sessions/conv_parent/hooks/codex-elicitation-request"
+    assert_rpc_hook(hook, codex_event)
     assert fake_client.responses == [(15, {"decision": "accept"})]
 
 
@@ -416,7 +415,7 @@ def test_forwarder_sends_codex_permissions_response_to_app_server(
         :returns: Omnigent hook response.
         """
         assert request.url.path == "/v1/sessions/conv_123/hooks/codex-elicitation-request"
-        assert json.loads(request.content) == codex_event
+        assert_rpc_hook(json.loads(request.content), codex_event)
         return httpx.Response(
             200,
             json={"permissions": {"network": {"enabled": True}}, "scope": "turn"},

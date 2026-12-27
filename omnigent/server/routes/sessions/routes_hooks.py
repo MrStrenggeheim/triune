@@ -19,7 +19,7 @@ from fastapi.responses import Response
 from omnigent.debug_logging import add_audit_attrs
 from omnigent.entities import Conversation
 from omnigent.errors import ElicitationDeclinedError, ErrorCode, OmnigentError
-from omnigent.harnesses.codex_native.elicitation import codex_elicitation_id
+from omnigent.harnesses.codex_native.elicitation import CODEX_RPC_HOOK_PREFIX, codex_elicitation_id
 from omnigent.native.native_coding_agents import (
     native_coding_agent_for_harness,
     native_coding_agent_for_wrapper_label,
@@ -1204,26 +1204,47 @@ def register_hooks_routes(
         codex_request = parse_codex_elicitation_request(payload)
         from omnigent.server.routes import sessions as _sf
 
+        elicitation_id = codex_elicitation_id(
+            session_id, codex_request.method, codex_request.request_id
+        )
+        if codex_request.method in {"item/tool/requestUserInput", "item/completed"}:
+            from omnigent.server.routes._question_receipts import (
+                codex_question_already_answered,
+                question_resolution_lock,
+            )
+
+            # Wait out any in-flight answer. Only a live, fingerprinted hook
+            # verdict can be reattached. History never supplies a native reply.
+            async with question_resolution_lock(session_id, elicitation_id):
+                _sf._prune_pre_resolved_harness_elicitations()
+                if (
+                    elicitation_id not in _harness_pre_resolved_elicitations
+                    and await asyncio.to_thread(
+                        codex_question_already_answered,
+                        conversation_store,
+                        session_id,
+                        elicitation_id,
+                        codex_request.params.model_dump(),
+                    )
+                ):
+                    return Response(status_code=status.HTTP_200_OK)
         result = await _publish_and_wait_for_harness_elicitation(
             request,
             session_id=session_id,
             params=codex_request.params,
             timeout_s=_sf._CODEX_NATIVE_ELICITATION_HOOK_TIMEOUT_S,
             conversation_store=conversation_store,
-            elicitation_id=codex_elicitation_id(
-                session_id,
-                codex_request.method,
-                codex_request.request_id,
-            ),
+            elicitation_id=elicitation_id,
         )
         if result is None:
             return Response(status_code=status.HTTP_200_OK)
-        # The forwarder targets the original turn for requestUserInput and sends
-        # async declines as framework input. A session interrupt could hit a later turn.
-        if result.action == "decline" and codex_request.method not in {
-            "item/tool/requestUserInput",
-            "item/completed",
-        }:
+        # Scoped RPCs deliver the decision to the originating socket. A
+        # session-wide interrupt could hit its replacement or a later turn.
+        if (
+            result.action == "decline"
+            and codex_request.method not in {"item/tool/requestUserInput", "item/completed"}
+            and not str(codex_request.request_id).startswith(CODEX_RPC_HOOK_PREFIX)
+        ):
             await _forward_session_change_to_runner(
                 session_id,
                 get_server_runner_router(),

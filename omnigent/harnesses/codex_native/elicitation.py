@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Shared helpers for Codex-native elicitation correlation."""
 
 from __future__ import annotations
@@ -6,6 +7,8 @@ import hashlib
 import json
 from typing import TypeGuard
 
+CODEX_ELICITATION_PREFIX = "elicit_codex_"
+CODEX_RPC_HOOK_PREFIX = "triune-rpc-"
 _CODEX_ELICITATION_ID_DIGEST_LENGTH = 32
 
 
@@ -36,7 +39,7 @@ def codex_elicitation_id(
     :param session_id: Omnigent session id, e.g. ``"conv_abc123"``.
     :param method: Codex app-server method, e.g.
         ``"item/tool/requestUserInput"``.
-    :param request_id: Codex JSON-RPC request id, e.g. ``12``.
+    :param request_id: Hook request id, native async item id or legacy RPC id.
     :returns: Stable Omnigent elicitation id beginning with
         ``"elicit_codex_"``.
     """
@@ -50,4 +53,4 @@ def codex_elicitation_id(
         separators=(",", ":"),
     ).encode("utf-8")
     digest = hashlib.sha256(payload).hexdigest()[:_CODEX_ELICITATION_ID_DIGEST_LENGTH]
-    return f"elicit_codex_{digest}"
+    return f"{CODEX_ELICITATION_PREFIX}{digest}"
