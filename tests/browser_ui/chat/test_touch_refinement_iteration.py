@@ -184,6 +184,18 @@ def test_mobile_tab_tap_swipe_and_stationary_menu(
     assert browser_errors == []
 
 
+def _expect_split_chats(page: Page, *, stacked: bool) -> None:
+    expect(page.locator(".dock-pane:visible")).to_have_count(2)
+    first, second = _view(page, "Chat A"), _view(page, "Chat B")
+    expect(first).to_be_in_viewport()
+    expect(second).to_be_in_viewport()
+    a, b = box(first), box(second)
+    if stacked:
+        assert b["y"] >= a["y"] + a["height"] - TOLERANCE
+    else:
+        assert b["x"] >= a["x"] + a["width"] - TOLERANCE
+
+
 def test_sidebar_touch_drops_onto_the_visible_dock_beside_the_drawer(
     page: Page, workspace_journey: WorkspaceJourney
 ) -> None:
@@ -198,12 +210,62 @@ def test_sidebar_touch_drops_onto_the_visible_dock_beside_the_drawer(
         page.wait_for_timeout(350)
         contact.move(contact.point["x"] + 16, contact.point["y"])
         expect(page.locator("[data-sidebar-drag-overlay]")).to_have_count(1)
-        contact.move(pane["x"] + pane["width"] - 10, pane["y"] + pane["height"] / 2)
-        expect(page.locator(".dock-placement-preview")).to_have_attribute("data-edge", "right")
+        # The exposed strip beside the drawer can accept a tab, but not a second column.
+        x = pane["x"] + pane["width"] - 10
+        preview = page.locator(".dock-placement-preview")
+        contact.move(x, pane["y"] + pane["height"] / 2)
+        expect(preview).to_have_attribute("data-edge", "center")
+        expect(page.locator('[data-conversation-drop-pane][data-edge="right"]')).to_have_count(0)
+        contact.move(x, pane["y"] + pane["height"] - 10)
+        expect(preview).to_have_attribute("data-edge", "bottom")
     expect(page.locator("[data-sidebar-drag-overlay], .dock-placement-preview")).to_have_count(0)
     expect(page.get_by_role("tab", name="Chat B", exact=True)).to_have_attribute(
         "aria-selected", "true"
     )
+    _expect_split_chats(page, stacked=True)
+
+
+@pytest.mark.parametrize(
+    "phone",
+    [
+        True,
+        pytest.param(
+            False, marks=pytest.mark.browser_context_args(has_touch=False, is_mobile=False)
+        ),
+    ],
+    ids=["phone", "desktop"],
+)
+def test_sidebar_offers_only_a_usable_split(
+    page: Page, workspace_journey: WorkspaceJourney, phone: bool
+) -> None:
+    first, second = workspace_journey.chats
+    page.set_viewport_size(
+        {"width": 390, "height": 495} if phone else {"width": 1440, "height": 1000}
+    )
+    page.goto(first.url)
+    row = page.locator(f'aside [data-sidebar-session-id="{second.session_id}"]')
+    below = page.get_by_role("menuitem", name="Open below", exact=True)
+    side = page.get_by_role("menuitem", name="Open to side", exact=True)
+    if phone:
+        page.get_by_role("button", name="Open navigation", exact=True).tap()
+        actions = row.get_by_role("button", name="Conversation actions", exact=True)
+        actions.tap()
+        expect(page.get_by_role("menuitem", name="Rename", exact=True)).to_be_visible()
+        expect(below).to_have_count(0)
+        expect(side).to_have_count(0)
+        page.keyboard.press("Escape")
+        page.set_viewport_size({"width": 390, "height": 844})
+        actions.tap()
+        expect(below).to_be_enabled()
+        expect(side).to_have_count(0)
+        below.tap()
+    else:
+        row.click(button="right")
+        expect(side).to_be_enabled()
+        expect(below).to_have_count(0)
+        side.click()
+    _expect_split_chats(page, stacked=phone)
+    assert _saved_dock(page)["activeConversationId"] == first.session_id
 
 
 @pytest.mark.parametrize("hold_ms", [350, 550], ids=["hold-move", "menu-to-drag"])
