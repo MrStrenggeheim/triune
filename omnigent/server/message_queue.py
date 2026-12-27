@@ -550,9 +550,7 @@ class DurableMessageQueue:
                 await self.hold(session_id, inflight, _REVOKED)
                 return
             # Rejoining must not auto-send this author's later drafts either.
-            updated = await asyncio.to_thread(
-                self.store.suspend_author, session_id, state["messages"]
-            )
+            updated = await asyncio.to_thread(self.store.suspend_author, session_id, state)
             if updated is None:
                 return
             state = updated

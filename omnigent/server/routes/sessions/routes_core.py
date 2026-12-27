@@ -2017,6 +2017,33 @@ def register_core_routes(
             raise _session_not_found()
         return conv
 
+    async def suspend_revoked_for_switch(
+        request: Request, session_id: str, user_id: str | None
+    ) -> None:
+        """Check shelf permissions only. Delivery recovery can start a turn."""
+        from omnigent.server.host_transition import require_idle_host
+        from omnigent.server.message_queue import QueuedStartupInputs
+
+        startup = getattr(request.app.state, "startup_inputs", None)
+        if (
+            not isinstance(startup, QueuedStartupInputs)
+            or startup.conversations is not conversation_store
+        ):
+            return  # The store's strict empty check still applies.
+        queue = startup.message_queue
+        state = await asyncio.to_thread(queue.store.read, session_id)
+        while state and state["messages"]:
+            if state["inflight"] or state.get("followups") or state.get("control_turn"):
+                return
+            if await queue.author_access(session_id, state["messages"][0]) != "revoked":
+                return
+            # Never hold a database lock across ACL or idle checks.
+            fresh = await owned_account_session(session_id, user_id)
+            await require_idle_host(fresh, conversation_store)
+            if fresh.live_status in ("launching", "running", "waiting"):
+                raise OmnigentError("Finish pending chat activity first", code=ErrorCode.CONFLICT)
+            state = await asyncio.to_thread(queue.store.suspend_author, session_id, state)
+
     @router.get("/sessions/{session_id}/harness-account")
     async def get_session_harness_account(
         request: Request, response: Response, session_id: str
@@ -2103,7 +2130,6 @@ def register_core_routes(
                 queue = MessageQueueStore(conversation_store)
                 conv = await owned_account_session(session_id, user_id)
                 require_idle(conv)
-                await asyncio.to_thread(queue.require_empty_for_switch, session_id)
                 harness = await asyncio.to_thread(
                     _resolve_harness, conv, agent_store=agent_store, agent_cache=agent_cache
                 )
@@ -2117,6 +2143,7 @@ def register_core_routes(
                     account_id=body.harness_account_id,
                 )
                 if selected_harness_account(conv.labels) == body.harness_account_id:
+                    await asyncio.to_thread(queue.require_empty_for_switch, session_id)
                     return body
                 registry = request.app.state.host_registry
                 if body.harness_account_id is None:
@@ -2175,6 +2202,7 @@ def register_core_routes(
                             "Close chats sharing this runner before changing accounts",
                             code=ErrorCode.CONFLICT,
                         )
+                await suspend_revoked_for_switch(request, session_id, user_id)
                 await require_same_binding(conv)
 
                 def persist_selection() -> None:
@@ -5587,7 +5615,6 @@ def register_core_routes(
             await recover_native_switch(session_id, store=store, registry=registry, router=router)
             source = await owned_account_session(session_id, user_id)
             queue = MessageQueueStore(store)
-            await asyncio.to_thread(queue.require_empty_for_switch, session_id)
             await require_idle_host(source, store)
             if (
                 not source.host_id
@@ -5678,6 +5705,7 @@ def register_core_routes(
                 ):
                     raise HTTPException(409, "Chat or machine changed. Refresh and retry.")
 
+            await suspend_revoked_for_switch(request, session_id, user_id)
             await recheck()
             if source.runner_id:
                 await stop(source.runner_id)
