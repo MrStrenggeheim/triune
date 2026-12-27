@@ -12,7 +12,93 @@ from collections import Counter
 from pathlib import Path
 
 # SHA-256 of sorted repository-relative path, tab, audit marker, newline.
-INVENTORY = "553700169ae68c47b9f74787351ecd93395df0ead7d05a6e72be06d7a0922ad5"
+INVENTORY = "4193a810d2420eb592603fe8ef5ef418958dbddea65633d817840bfdc74bd2d6"
+
+# Already active at 60faf38a0. Keep the prefix separate so this file does not
+# register its own marker literals when scanning the checkout.
+DEFAULT_ENABLED = frozenset(
+    f"TRIUNE-{name}"
+    for name in (
+        # ImageLightbox.test.tsx
+        "FULL-AUDIT-d565627b877d96",
+        # imageGallery.test.ts
+        "FULL-AUDIT-29ca3b9960dbd3",
+        # agentPreferences.test.ts
+        "FULL-AUDIT-4aba49e4bcf551",
+        # SettingsPage.test.tsx
+        "FULL-AUDIT-61e8a4daca8c70",
+        "FULL-AUDIT-f51f6442d4bcdf",
+        # DefaultModelSettings.test.tsx
+        "FULL-AUDIT-0e40d15972792f",
+        "FULL-AUDIT-9b1007a71df0c9",
+        # SettingsHarnessesSection.test.tsx
+        "FULL-AUDIT-52bb3510ee1148",
+        "FULL-AUDIT-0732a388387f4a",
+        "FULL-AUDIT-d6693d212779ff",
+        "FULL-AUDIT-a148d8104ead97",
+        "FULL-AUDIT-aac54df22ef4e7",
+        "FULL-AUDIT-f5112ab13e4a37",
+        "FULL-AUDIT-6630a8daa9487b",
+        "FULL-AUDIT-3b0671e816a0fa",
+        "FULL-AUDIT-796799136d6bb0",
+        "FULL-AUDIT-c1acc11c124e35",
+        "FULL-AUDIT-e5778a19fcb21d",
+        "FULL-AUDIT-c44b96094ece24",
+        "AUDIT-20261203-168",
+        # ChatActivityPanel.test.tsx
+        "FULL-AUDIT-57e414c85ef8df",
+        # CodeViewer.test.tsx
+        "FULL-AUDIT-87434733c08a82",
+        # DiffComparisonControls.test.tsx
+        "FULL-AUDIT-4e96f52d4fa596",
+        "FULL-AUDIT-1bfd1b44244f3f",
+        "FULL-AUDIT-c8491fcb0ed077",
+        "FULL-AUDIT-3ac27c6ee472ba",
+        "FULL-AUDIT-a6c53e49c1aa68",
+        "FULL-AUDIT-52711ef99b139f",
+        # ExplorerActions.test.tsx
+        "FULL-AUDIT-bbc8d56c220008",
+        # FilesPanel.test.tsx
+        "FULL-AUDIT-a692ec504772ff",
+        # MarkdownRichTextViewer.integration.test.tsx
+        "FULL-AUDIT-f27a7c4d180e14",
+        "FULL-AUDIT-9bbb13177d8fcf",
+        # NewChatDialog.projectPrefill.test.tsx
+        "FULL-AUDIT-25ab188255c048",
+        "FULL-AUDIT-0455e6bb8625b9",
+        "FULL-AUDIT-f29dc3b1df8268",
+        "FULL-AUDIT-c5467eacda8bf8",
+        "FULL-AUDIT-742b1234e22ea8",
+        "FULL-AUDIT-b44b230757a7b4",
+        "FULL-AUDIT-242c18e1eebbe0",
+        "FULL-AUDIT-10d8b9f2bca211",
+        "FULL-AUDIT-679884179b9383",
+        "FULL-AUDIT-a6a64d66821478",
+        # NewChatDialog.test.tsx
+        "FULL-AUDIT-a4335bfd26c6f4",
+        # PdfViewer.test.tsx
+        "FULL-AUDIT-d2d14b88004d59",
+        "FULL-AUDIT-d9fcf279458445",
+        # SwitchHostDialog.test.tsx
+        "FULL-AUDIT-858f657642990c",
+        "FULL-AUDIT-e485250f0c2dde",
+        "FULL-AUDIT-2b3d63910d2227",
+        # settingsNav.test.tsx
+        "FULL-AUDIT-9b50dea5408b07",
+        "FULL-AUDIT-10f44aed9674f3",
+        "FULL-AUDIT-9afa26f7978cd3",
+        "FULL-AUDIT-42b032fa973698",
+        # paletteCommands.test.ts
+        "FULL-AUDIT-e1930d373897cd",
+        "FULL-AUDIT-67c89504da59b2",
+        # useDockLayout.drafts.test.tsx
+        "FULL-AUDIT-1651f6f029b5dd",
+        "FULL-AUDIT-30d824ba79e541",
+        "FULL-AUDIT-a9e97320ef09b8",
+        "FULL-AUDIT-84521a8353f4e2",
+        "FULL-AUDIT-98535f7768220b",
+    )
+)
 MARKER = r"TRIUNE-(?:AUDIT-20261203-\d{3}|FULL-AUDIT-[0-9a-f]{14})(?![\w-])"
 ID = rf"(?P<marker>{MARKER})"
 PYTHON_SKIP = re.compile(
@@ -78,6 +164,10 @@ def scan_file(path: Path, source: str, enable: bool | None):
         if marker in states:
             raise ValueError(f"{path}: duplicate {marker}")
         states[marker] = disabled
+        if marker in DEFAULT_ENABLED:
+            if disabled:
+                raise ValueError(f"{path}: default-enabled marker is skipped: {marker}")
+            continue
         if enable is not None and enable == disabled:
             edits.append((start, end, value))
     if Counter(re.findall(MARKER, source)) != Counter(states.keys()):
@@ -98,7 +188,7 @@ def main() -> None:
     paths = subprocess.check_output(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=root
     )
-    inventory = []
+    inventory: dict[str, Path] = {}
     patch = []
     files = 0
     disabled = 0
@@ -119,8 +209,14 @@ def main() -> None:
         source = raw.decode()
         if not re.search(MARKER, source):
             continue
-        states, result = scan_file(path, source, enable)
-        inventory.extend(f"{path.as_posix()}\t{marker}\n" for marker in states)
+        try:
+            states, result = scan_file(path, source, enable)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
+        for marker in states:
+            if marker in inventory:
+                raise SystemExit(f"Duplicate {marker} in {inventory[marker]} and {path}.")
+            inventory[marker] = path
         files += 1
         disabled += sum(states.values())
         if result != source:
@@ -133,16 +229,25 @@ def main() -> None:
                 patch.append(
                     line if line.endswith("\n") else line + "\n\\ No newline at end of file\n"
                 )
-    if hashlib.sha256("".join(sorted(inventory)).encode()).hexdigest() != INVENTORY:
+    rows = sorted(f"{path.as_posix()}\t{marker}\n" for marker, path in inventory.items())
+    if hashlib.sha256("".join(rows).encode()).hexdigest() != INVENTORY:
         raise SystemExit(f"Audit inventory mismatch: {len(inventory)} markers in {files} files.")
+    if missing := DEFAULT_ENABLED.difference(inventory):
+        raise SystemExit(f"Unknown default-enabled markers: {sorted(missing)}")
+    default_skips = len(inventory) - len(DEFAULT_ENABLED)
+    if disabled not in (0, default_skips):
+        raise SystemExit(
+            f"Unexpected audit state: {disabled:,} skips, expected 0 or {default_skips:,}."
+        )
     if patch:
         data = "".join(patch).encode()
         for options in (["--check"], []):
             subprocess.run(["git", "apply", *options, "-"], input=data, cwd=root, check=True)
-        disabled = 0 if enable else len(inventory)
+        disabled = 0 if enable else default_skips
     print(
         f"{disabled:,} audit skips installed; "
-        f"{len(inventory):,} marked declarations in {files:,} files."
+        f"{len(inventory):,} marked declarations in {files:,} files; "
+        f"{len(DEFAULT_ENABLED):,} enabled by default."
     )
     if disabled and os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1":
         print("Python audit skips are overridden in this environment.")
