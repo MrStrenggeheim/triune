@@ -1,15 +1,19 @@
+# Modified for Triune.
 """Dialect-specific DDL checks for split conversation databases."""
 
 from __future__ import annotations
 
 import os
 from collections.abc import Callable
+from contextlib import nullcontext
 from typing import cast
+from unittest.mock import patch
 
 import pytest
 from sqlalchemy import Engine, ExecutableDDLElement, create_mock_engine
 
 from omnigent.db.db_models import ConversationBase
+from omnigent.db.sidebar_order import SIDEBAR_ORDER_INDEX
 from omnigent.db.utils import _ensure_conversation_tables
 
 _TITLE_INDEX = "ix_conversations_title_trgm"
@@ -26,7 +30,9 @@ def _capture_ddl(
         statements.append(str(statement.compile(dialect=engine.dialect)))
 
     engine = create_mock_engine(database_url, record)
-    create_schema(cast(Engine, engine))
+    # SQLAlchemy's DDL recorder has no transaction context.
+    with patch.object(engine, "begin", create=True, return_value=nullcontext(engine)):
+        create_schema(cast(Engine, engine))
     return statements
 
 
@@ -63,7 +69,11 @@ def test_title_trigram_metadata_index_created_on_cockroachdb() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a2699e7d5b39cf"
 )
 def test_postgres_split_schema_does_not_require_pg_trgm() -> None:
-    statements = _capture_ddl("postgresql+psycopg://", _ensure_conversation_tables)
+    # Reflect the index that create_all emits for a fresh split database.
+    with patch("sqlalchemy.inspect") as inspect:
+        inspect.return_value.get_indexes.return_value = [{"name": SIDEBAR_ORDER_INDEX}]
+        statements = _capture_ddl("postgresql+psycopg://", _ensure_conversation_tables)
 
     assert any("CREATE TABLE conversations" in statement for statement in statements)
+    assert any(SIDEBAR_ORDER_INDEX in statement for statement in statements)
     assert not any("gin_trgm_ops" in statement for statement in statements)

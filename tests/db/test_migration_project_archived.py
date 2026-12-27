@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Project archive migration defaults and preservation on fresh and existing SQLite."""
 
 import os
@@ -8,7 +9,7 @@ import sqlalchemy as sa
 from alembic import command
 from sqlalchemy.exc import IntegrityError
 
-from omnigent.db.utils import _build_alembic_config
+from omnigent.db.utils import _build_alembic_config, _get_head_db_revision
 
 _PRE_ARCHIVE_REVISION = "b2e4f6a8c013"
 _ARCHIVE_REVISION = "9f71b6c2d480"
@@ -34,9 +35,13 @@ def test_project_archived_migration(tmp_path: Path, existing: bool) -> None:
             if existing:
                 command.upgrade(config, _PRE_ARCHIVE_REVISION)
                 connection.execute(insert_project, payload)
-            command.upgrade(config, "head")
+            command.upgrade(config, _ARCHIVE_REVISION)
             assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == (
                 _ARCHIVE_REVISION
+            )
+            command.upgrade(config, "head")
+            assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == (
+                _get_head_db_revision(uri)
             )
             if not existing:
                 connection.execute(insert_project, payload)
