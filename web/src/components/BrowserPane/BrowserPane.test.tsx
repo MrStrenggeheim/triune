@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BrowserPane } from "./BrowserPane";
@@ -529,7 +530,7 @@ describe("BrowserPane Chrome cookie import", () => {
     expect(within(dialog).getByText("Work")).toBeInTheDocument();
     expect(
       within(dialog).getByText(
-        `4 cookies for ${HOST} and its subdomains. Other sites' cookies stay out of Omnigent entirely.`,
+        `4 cookies for ${HOST} and its subdomains. Other sites' cookies stay out of Triune entirely.`,
       ),
     ).toBeInTheDocument();
     expect(bridge.browserChromeCookiePreview).toHaveBeenCalledWith("conv_cookie");

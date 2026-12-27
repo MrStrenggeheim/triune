@@ -43,7 +43,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import type { ChromeCookieImportResult, ChromeCookiePreviewResult } from "@/lib/nativeBridge";
+import type { BrowserCookieBridge, ChromeCookiePreviewResult } from "@/lib/nativeBridge";
 import { getDesktopFeatures, supportsBrowser } from "@/lib/nativeBridge";
 import { normalizeTypedUrl } from "@/lib/normalizeTypedUrl";
 import { cn } from "@/lib/utils";
@@ -66,15 +66,14 @@ interface NavResult {
   error?: string;
 }
 
-/** Subset of `window.omnigentDesktop` the pane calls. Typed locally so the
- *  component doesn't depend on the full nativeBridge type; every method is
- *  optional (an older shell may predate the browser feature). */
-interface BrowserPaneBridge {
+/** Older desktops may expose only some of the pane methods. */
+interface BrowserPaneBridge extends BrowserCookieBridge {
   browserSetActive?: (conversationId: string | null) => Promise<{ ok: boolean; error?: string }>;
   browserResize?: (
     conversationId: string,
     bounds: Bounds,
   ) => Promise<{ ok: boolean; error?: string }>;
+  /** Manual navigation accepts only the force flag, without agent provenance. */
   browserOpenOrNavigate?: (
     conversationId: string,
     url: string,
@@ -85,13 +84,6 @@ interface BrowserPaneBridge {
   browserGoForward?: (conversationId: string) => Promise<NavResult>;
   browserReload?: (conversationId: string) => Promise<{ ok: boolean; error?: string }>;
   openBrowserDevTools?: (conversationId: string) => Promise<{ ok: boolean; error?: string }>;
-  /** Local Chrome profiles holding cookies for the current site (metadata only). */
-  browserChromeCookiePreview?: (conversationId: string) => Promise<ChromeCookiePreviewResult>;
-  /** Copy the current site's Chrome cookies into this conversation's session. */
-  browserChromeCookieImport?: (
-    conversationId: string,
-    args: { profileId: string; expectedHost: string; scope?: string },
-  ) => Promise<ChromeCookieImportResult>;
   browserEnableDesignMode?: (conversationId: string) => Promise<{ ok: boolean; error?: string }>;
   browserDisableDesignMode?: (conversationId: string) => Promise<{ ok: boolean; error?: string }>;
   onBrowserViewCreated?: (callback: (payload: { conversationId: string }) => void) => () => void;
@@ -118,7 +110,7 @@ interface BrowserPaneBridge {
 
 function getBridge(): BrowserPaneBridge | null {
   if (!supportsBrowser()) return null;
-  const w = window as unknown as { omnigentDesktop?: BrowserPaneBridge };
+  const w: Window & { omnigentDesktop?: BrowserPaneBridge } = window;
   return w.omnigentDesktop ?? null;
 }
 

@@ -13,6 +13,7 @@ import { useEffect } from "react";
 import { buildBrowserActionScript } from "../../electron/src/browserActionScript.mjs";
 import { onBrowserActionRequest } from "@/lib/browserActionBus";
 import type { BrowserActionRequestEvent } from "@/lib/events";
+import type { BrowserNavigationBridge } from "@/lib/nativeBridge";
 import { supportsBrowser } from "@/lib/nativeBridge";
 import { authenticatedFetch } from "@/lib/identity";
 import { useQueryClient } from "@tanstack/react-query";
@@ -20,20 +21,8 @@ import { sessionRoutingHostId, setSessionHost, setSessionParent } from "@/lib/se
 import { getSessionSlim } from "@/lib/sessionsApi";
 import type { Session } from "@/lib/types";
 
-/** Subset of `window.omnigentDesktop` the relay calls (typed locally, not via
- *  nativeBridge). All optional — an older shell may predate the feature, so the
- *  relay feature-detects before calling. */
-interface BrowserDesktopBridge {
-  browserOpenOrNavigate?: (
-    conversationId: string,
-    url: string,
-    bounds?: unknown,
-    opts?: {
-      force?: boolean;
-      agent?: boolean;
-      sourceHostId?: string;
-    },
-  ) => Promise<{ ok: boolean; created?: boolean; error?: string }>;
+/** Older desktops may expose only some of the relay methods. */
+interface BrowserDesktopBridge extends BrowserNavigationBridge {
   browserScreenshot?: (
     conversationId: string,
   ) => Promise<{ ok: boolean; dataUrl?: string; error?: string }>;
@@ -51,7 +40,7 @@ interface BrowserDesktopBridge {
 
 function getBrowserDesktop(): BrowserDesktopBridge | null {
   if (!supportsBrowser()) return null;
-  const w = window as unknown as { omnigentDesktop?: BrowserDesktopBridge };
+  const w: Window & { omnigentDesktop?: BrowserDesktopBridge } = window;
   return w.omnigentDesktop ?? null;
 }
 

@@ -284,6 +284,12 @@ interface ElectronDesktopApi extends NativeShellApi {
   ) => Promise<ChromeCookieImportResult>;
 }
 
+export type BrowserNavigationBridge = Pick<ElectronDesktopApi, "browserOpenOrNavigate">;
+export type BrowserCookieBridge = Pick<
+  ElectronDesktopApi,
+  "browserChromeCookiePreview" | "browserChromeCookieImport"
+>;
+
 /** One importable site tree and how many cookies a profile holds for it. */
 export interface ChromeCookieScopeCount {
   /** The page's host or one of its parent domains. */
