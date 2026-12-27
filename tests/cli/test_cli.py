@@ -149,9 +149,9 @@ def test_global_profiling_writes_summary_and_timestamped_stats(tmp_path: Path) -
 
     assert result.returncode == 0, result.stderr
     assert "CLI profile:" in result.stderr
-    assert "Top Omnigent call paths" in result.stderr
-    assert "Top Omnigent functions by self time" in result.stderr
-    self_time_table = result.stderr.split("Top Omnigent functions by self time", 1)[1]
+    assert "Top Triune call paths" in result.stderr
+    assert "Top Triune functions by self time" in result.stderr
+    self_time_table = result.stderr.split("Top Triune functions by self time", 1)[1]
     assert "<built-in method" not in self_time_table
     assert "Full profile data:" in result.stderr
     [profile_path] = list((tmp_path / "data" / "profiles").glob("omnigent-cli-*.prof"))
@@ -1166,7 +1166,7 @@ def test_codex_cli_rejects_runner_owned_transport_args(
     result = CliRunner().invoke(cli, ["codex", *codex_args])
 
     assert result.exit_code == 2, result.output
-    assert f"'{reserved}' is reserved for Omnigent" in result.output
+    assert f"'{reserved}' is reserved for Triune" in result.output
 
 
 def test_pi_config_args_form_base_cli_args_append(
@@ -2802,7 +2802,7 @@ def test_server_with_explicit_port_does_not_check_canonical_server(
     assert result.exit_code == 0, result.output
     assert "already running" not in result.output
     assert captured["uvicorn_kwargs"]["port"] == 44770
-    assert "Starting omnigent server on 127.0.0.1:44770" in result.output
+    assert "Starting Triune server on 127.0.0.1:44770" in result.output
     assert bind_probes == [("127.0.0.1", 44770)]
 
 
@@ -2839,6 +2839,7 @@ def test_server_command_explicit_occupied_port_fails() -> None:
     assert f"Cannot start server on 127.0.0.1:{port}" in result.output
     assert "port is unavailable" in result.output
     assert "using" not in result.output
+    assert "Starting Triune server" not in result.output
     assert "Starting omnigent server" not in result.output
 
 
@@ -2911,7 +2912,7 @@ def test_server_command_keeps_explicit_port_bound_through_startup(
     else:
         assert captured["uvicorn_kwargs"]["port"] == port
         assert captured["listener"].fileno() == -1
-        assert f"Starting omnigent server on 127.0.0.1:{port}" in result.output
+        assert f"Starting Triune server on 127.0.0.1:{port}" in result.output
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as released:
         released.bind(("127.0.0.1", port))
     assert "port is unavailable" not in result.output
@@ -4617,7 +4618,7 @@ def test_global_profiling_coexists_with_run_databricks_profile(
 
     assert result.exit_code == 0, result.output
     assert seen["value"] == "my-sp"
-    assert "Top Omnigent call paths" in result.stderr
+    assert "Top Triune call paths" in result.stderr
     profiles = tmp_path / "data" / "profiles"
     assert len(list(profiles.glob("omnigent-cli-*.prof"))) == 1
 
@@ -6840,7 +6841,7 @@ def test_bare_omnigent_rejects_positional_server_url(
     assert exc_info.value.code == 2
     terminal = capsys.readouterr()
     assert "server URLs must be passed with --server" in terminal.err
-    assert "omnigent run --server http://localhost:8000" in terminal.err
+    assert "triune run --server http://localhost:8000" in terminal.err
 
 
 def test_unknown_command_reports_no_such_command(
