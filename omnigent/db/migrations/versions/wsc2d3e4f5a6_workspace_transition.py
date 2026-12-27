@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Persist recoverable agent workspace transitions.
 
 Revision ID: wsc2d3e4f5a6
@@ -21,4 +22,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_column("omnigent_conversation_metadata", "workspace_transition")
+    with op.batch_alter_table("omnigent_conversation_metadata") as batch_op:
+        batch_op.drop_column("workspace_transition")
