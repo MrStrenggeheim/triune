@@ -1240,25 +1240,24 @@ Content-Type: application/json
 {"queued": false}
 
 404 Not Found — no session with that id
+409 Conflict — a Codex request is no longer available for this decision
 422 Unprocessable Entity — body fails Pydantic validation (e.g. a bad
     `action` value)
 ```
 
-Delivers a human approval verdict for an outstanding elicitation (one
-published as a `response.elicitation_request` SSE event) to a dedicated,
-owner-gated URL. The `elicitation_id` rides in the URL path; the body is
-the MCP `ElicitationResult` — `action` plus optional form `content`.
-Requires LEVEL_EDIT on the session.
+Submit a decision for an outstanding `response.elicitation_request` using its session and opaque `elicitation_id`.
+The session requires `LEVEL_EDIT` access.
+The body contains the MCP `ElicitationResult`, including `action` and optional form `content`.
+Only `accept` can grant permission.
 
-This is the URL-based counterpart to posting an `approval` event to
-`POST .../events`: both converge on the same server-side resolver (set
-the parked Future, publish `response.elicitation_resolved` to clear the
-pending-elicitation badge, and forward the verdict to the bound runner).
-Routing the verdict through this resource-scoped URL keeps human
-approval on a dedicated path rather than an in-band session event —
-which is what policy ASK gates rely on, so the verdict cannot be
-conflated with a generic session event. Any value other than
-`action: "accept"` denies.
+The dedicated resource and the session's `approval` event use the same resolver.
+The resolver checks which request owns the decision before signaling its waiter or forwarding it to a runner.
+Use the ID advertised on the card, even when a replacement runner uses the same native request number.
+
+For Codex, HTTP 409 with `error.code` equal to `elicitation_unavailable` means the server cannot apply the decision to that request.
+Disable the stale controls and reconcile with the next snapshot or receipt.
+A transport failure alone cannot establish approval, refusal or expiration.
+An exact recorded answer can acknowledge a matching retry without delivering it again.
 
 ### Switch a session to another host
 

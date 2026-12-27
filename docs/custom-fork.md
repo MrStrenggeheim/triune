@@ -481,7 +481,12 @@ Tree guides and drop outlines stay with their sidebar rows throughout the drag.
 Sidebar placement preserves runtime lineage, and Undo restores the previous placement.
 Appearance uses compact density controls and schematic file destinations.
 Media batches wrap to message width, cap each row's preview height at 256px and keep each footer on a single row.
-Native Codex command lifecycle events populate Shells, and structured asynchronous questions remain answerable after the turn ends or the page reloads without blocking a new message.
+Native Codex command lifecycle events populate Shells.
+An asynchronous question can stay open after the turn ends or the page reloads, and you can keep chatting.
+Restarting both server and runner can end the underlying request.
+If Triune loses the request without a confirmed answer, the card says **No longer available**.
+Ask the agent to repeat any decision that is still needed.
+If the same request returns, its controls become available again.
 New managed Codex homes enable the native plan tool unless the user already configured it explicitly; actual plan updates populate the shelf.
 Real Codex and Claude CLI journeys verify questions, approvals, task updates and delegation with an isolated scripted provider; this is transport/browser evidence, not a live-model claim.
 Native child composers and steering are gated by current parent-runtime capabilities; readable history alone never enables input.

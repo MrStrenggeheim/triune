@@ -15,6 +15,8 @@ Those previously Apache-licensed features retain their original permissions.
 ## Triune 0.1.10
 
 - Switch an idle conversation between native Codex and Claude with its draft, workspace and transcript intact.
+- Re-enable the picker and composer after the switch settles, including when the browser reconnects during startup.
+- Mark missing Codex requests as unavailable and reject decisions from a previous runner's approval card.
 - Keep the selected login and permission limits when starting a fresh context with `/clear`.
 - Manage each machine’s harnesses separately and share usage for verified linked accounts.
 - Set personal defaults for new chats in General and override them for agents and scheduled tasks.

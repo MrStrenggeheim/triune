@@ -38,6 +38,9 @@ implements them separately, so a fix for one harness does not reach the others.
 - `composer-capabilities`: native shell lifecycle, structured questions, approvals,
   supported plan updates and delegation populate the shared composer shelf.
   Nonblocking questions remain answerable after the turn ends without disabling Send.
+  When a reconnect snapshot omits a pending Codex question without a verdict, the previous card becomes unavailable.
+  Confirm that reoffering the original request restores its controls and that a late error cannot erase a recorded answer.
+  A full server and runner restart can end the request without a decision.
   Claude’s `request_user_input_async` stores the card through restarts and delivers the submission as one queued input.
 - `resume`: resume a previous conversation from the CLI (`--resume`, or a bare
   `--resume` picker that lists only this host's sessions) or by reopening it.

@@ -59,6 +59,8 @@ See the [owner-approved interaction](../.holz/records/harness-account-selection.
 - Switch back immediately and after sending a turn.
   Each switch rebuilds a fresh native recording from committed context in the same Triune chat.
   Start in Codex Read Only, switch to Claude Plan and return as soon as the switch completes.
+  Verify that the picker and composer become available without a reload even if the browser reconnected while the new runner started.
+  A later workspace change must keep its own controls disabled until that operation settles.
   Verify that Codex returns to Read Only and the next request contains one copy of each earlier turn.
   The saved transcript stays intact even when the target's context window limits replay.
   Verify that unsent text survives and the returned model list belongs to the selected account.
