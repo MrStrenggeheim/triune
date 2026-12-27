@@ -11,6 +11,8 @@ PTY-activity watcher emit — so they exercise the genuine edge-processing
 path, not internal helpers.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import asyncio
@@ -336,7 +338,10 @@ async def test_reaped_dispatch_wakes_parent_not_just_inbox() -> None:
         subagent_work.unregister_subagent_work(child_id)
         subagent_work._session_inboxes_ref.pop(parent_id, None)
 
-    notice = wake_bodies[0]["data"]["content"][0]["text"]
+    [wake] = wake_bodies
+    assert wake["type"] == "framework_input"
+    assert wake["data"]["child_id"] == child_id
+    notice = wake["data"]["message"]
     assert "finished (failed)" in notice, (
         f"the reap's wake notice must tell the parent the dispatch failed, got {notice!r}"
     )

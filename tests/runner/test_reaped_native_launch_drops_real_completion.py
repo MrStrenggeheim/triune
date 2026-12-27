@@ -8,6 +8,8 @@ replaces the guess even after the parent has already read it, reaches the
 inbox, wakes the parent, and only then finalizes the dispatch's cleanup.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import asyncio
@@ -43,12 +45,9 @@ class _WakeRecordingServerClient(NullServerClient):
 
     async def post(self, url: str, **kwargs: Any) -> Any:
         if url.rstrip("/").endswith(self._parent_events_path):
-            body = kwargs.get("json") or {}
-            try:
-                text = body["data"]["content"][0]["text"]
-            except (KeyError, IndexError, TypeError):
-                text = ""
-            self.notices.append(text)
+            body = kwargs["json"]
+            if body["type"] == "framework_input":
+                self.notices.append(body["data"]["message"])
         if url.rstrip("/").endswith("/policies/evaluate"):
             return self._AllowVerdict()
         return await super().post(url, **kwargs)
@@ -448,6 +447,7 @@ async def test_bare_native_idle_does_not_respend_the_reapers_guess(
                 lambda: len(server_client.wakes()) > wakes_before,
                 "the parent was never woken for the completion",
             )
+            assert "finished (completed)" in server_client.wakes()[-1]
             report = await execute_tool(
                 tool_name="sys_read_inbox",
                 arguments="{}",

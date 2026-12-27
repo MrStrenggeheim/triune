@@ -1,5 +1,7 @@
 """Tool metadata remains available after the process working directory is removed."""
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import asyncio
@@ -13,6 +15,7 @@ import pytest
 from omnigent.inner.datamodel import OSEnvSpec, TerminalEnvSpec
 from omnigent.runner import create_runner_app, tool_dispatch
 from omnigent.runner.app import ResolvedSpec
+from omnigent.runtime.claude_questions import CLAUDE_QUESTION_TOOL
 from omnigent.spec.types import AgentSpec, LocalToolInfo, ToolRuntime
 from omnigent.tools import ToolManager
 from tests.runner.conftest import _FakeProcessManager, _runner_client, _ScriptedHarnessClient, _sse
@@ -73,7 +76,10 @@ def test_metadata_survives_deleted_cwd(
         for harness in ("claude-sdk", "claude-native", "codex-native", "pi-native"):
             native = harness.endswith("-native")
             granted = tool_dispatch._granted_tool_names(spec, harness)
-            assert granted == registered | (tool_dispatch._OS_ENV_TOOLS if native else set())
+            expected = registered | (tool_dispatch._OS_ENV_TOOLS if native else set())
+            if harness == "claude-native":
+                expected |= {CLAUDE_QUESTION_TOOL}
+            assert granted == expected
             for tool_name in ("sys_call_async", "sys_timer_set", "sys_session_create"):
                 assert (tool_name in granted) is enabled
             for tool_name in tool_dispatch._OS_ENV_TOOLS:

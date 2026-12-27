@@ -6,11 +6,14 @@ approvals are still live — and that completion / cancel / failure release
 the pin so a short idle timeout can shut down.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import asyncio
 import os
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from fastapi import FastAPI
@@ -364,6 +367,15 @@ async def _native_app_with_session(conv_id: str, harness: str = "pi-native") -> 
     )
 
 
+async def _create_native_session(client: Any, conv_id: str) -> None:
+    """Initialize the runner session without starting a real Pi terminal."""
+    with patch("omnigent.runner.app._launch_native_terminal", return_value=True) as launch:
+        created = await client.post("/v1/sessions", json={"session_id": conv_id, "agent_id": "ag"})
+    assert created.status_code == 201, created.text
+    launch.assert_awaited_once()
+    assert launch.await_args.args[0] == "pi-native"
+
+
 async def _post_status(client: Any, conv_id: str, status: str) -> None:
     """POST one forwarder-style ``external_session_status`` edge.
 
@@ -395,8 +407,7 @@ async def test_native_in_flight_status_blocks_idle_shutdown_until_idle(status: s
     conv_id = "conv_native_in_flight"
     app = await _native_app_with_session(conv_id)
     async with _runner_client(app) as client:
-        created = await client.post("/v1/sessions", json={"session_id": conv_id, "agent_id": "ag"})
-        assert created.status_code == 201, created.text
+        await _create_native_session(client, conv_id)
         await _post_status(client, conv_id, status)
         assert conv_id not in app.state.active_turns
         assert app.state.has_active_work() is True
@@ -418,8 +429,7 @@ async def test_native_failed_status_releases_idle_pin() -> None:
     conv_id = "conv_native_failed"
     app = await _native_app_with_session(conv_id)
     async with _runner_client(app) as client:
-        created = await client.post("/v1/sessions", json={"session_id": conv_id, "agent_id": "ag"})
-        assert created.status_code == 201, created.text
+        await _create_native_session(client, conv_id)
         await _post_status(client, conv_id, "running")
         assert app.state.has_active_work() is True
         await _post_status(client, conv_id, "failed")
@@ -439,8 +449,7 @@ async def test_native_pane_idle_after_mid_turn_follow_up_releases_pin() -> None:
     app = await _native_app_with_session(conv_id)
     publish_pane_status = app.state.session_resource_registry._session_status_publisher
     async with _runner_client(app) as client:
-        created = await client.post("/v1/sessions", json={"session_id": conv_id, "agent_id": "ag"})
-        assert created.status_code == 201, created.text
+        await _create_native_session(client, conv_id)
         publish_pane_status(conv_id, "running", None)
         assert app.state.has_active_work() is True
         app.state.begin_turn_slot(conv_id)
@@ -459,8 +468,7 @@ async def test_required_native_terminal_exit_releases_idle_pin() -> None:
     app = await _native_app_with_session(conv_id)
     registry = app.state.session_resource_registry
     async with _runner_client(app) as client:
-        created = await client.post("/v1/sessions", json={"session_id": conv_id, "agent_id": "ag"})
-        assert created.status_code == 201, created.text
+        await _create_native_session(client, conv_id)
         await _post_status(client, conv_id, "running")
         assert app.state.has_active_work() is True
         registry._terminal_exit_publisher(
@@ -484,8 +492,7 @@ async def test_deleted_native_session_late_status_does_not_pin() -> None:
     conv_id = "conv_native_deleted"
     app = await _native_app_with_session(conv_id)
     async with _runner_client(app) as client:
-        created = await client.post("/v1/sessions", json={"session_id": conv_id, "agent_id": "ag"})
-        assert created.status_code == 201, created.text
+        await _create_native_session(client, conv_id)
         await _post_status(client, conv_id, "running")
         deleted = await client.delete(f"/v1/sessions/{conv_id}")
         assert deleted.status_code == 200, deleted.text

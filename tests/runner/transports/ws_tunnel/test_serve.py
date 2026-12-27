@@ -1,5 +1,7 @@
 """Unit tests for runner-side WebSocket tunnel serving helpers."""
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import asyncio
@@ -879,6 +881,7 @@ async def test_serve_tunnel_fails_loud_on_auth_redirect(
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
+    monkeypatch.delenv("OMNIGENT_WRAPPER_COMMAND", raising=False)
     login_url = (
         "https://example.databricks.com/oidc/oauth2/v2.0/authorize"
         "?client_id=abc&response_type=code"
@@ -956,7 +959,7 @@ async def test_serve_tunnel_fails_loud_on_auth_redirect(
     # what the server is asking for.
     assert login_url in message
     # User-actionable next step.
-    assert "omnigent setup" in message
+    assert "run `triune setup` to configure credentials" in message
 
 
 @pytest.mark.asyncio

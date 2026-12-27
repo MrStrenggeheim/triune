@@ -99,6 +99,7 @@ from omnigent.runtime.harnesses._executor_adapter import (
 from omnigent.runtime.harnesses._scaffold import ToolResultEvent as _ToolResultEvent
 from omnigent.runtime.harnesses.process_manager import HarnessProcessManager
 from omnigent.runtime.prompt import EMBEDDED_BROWSER_PRIORITY_INSTRUCTION
+from omnigent.runtime.ui_contract import native_ui_contract
 from omnigent.server.schemas import CreateResponseRequest as _CreateResponseRequest
 from omnigent.spec.types import AgentSpec, ExecutorSpec, SharePolicy, ToolsConfig
 from omnigent.util.session_lifecycle import CLOSED_LABEL_KEY, CLOSED_LABEL_VALUE
@@ -6127,6 +6128,8 @@ async def test_sys_cancel_task_stops_subagent_and_dedupes_late_completion(
                 agent_spec=SimpleNamespace(sub_agents=[SimpleNamespace(name="runner")]),
                 session_inbox=session_inbox,
             )
+            entry = subagent_work.get_subagent_work("conv_child_cancel")
+            assert entry is not None
             cancel_output = json.loads(
                 await execute_tool(
                     tool_name="sys_cancel_task",
@@ -6144,6 +6147,7 @@ async def test_sys_cancel_task_stops_subagent_and_dedupes_late_completion(
             inbox_output = await execute_tool(
                 tool_name="sys_read_inbox",
                 arguments="{}",
+                conversation_id="conv_parent_cancel",
                 session_inbox=session_inbox,
             )
         finally:
@@ -6158,9 +6162,15 @@ async def test_sys_cancel_task_stops_subagent_and_dedupes_late_completion(
         "task_id": "conv_child_cancel",
         "status": "cancelled",
     }
-    assert inbox_output == (
-        "[System: sub-agent task conv_child_cancel cancelled — runner:phase-c]"
-    ), "Cancelled sub-agent work must produce exactly one cancelled inbox item."
+    message, receipt = inbox_output.splitlines()
+    assert message == "[System: sub-agent task conv_child_cancel cancelled — runner:phase-c]"
+    assert json.loads(receipt) == {
+        "receipt": "inbox_drained",
+        "delivery_state": "unknown",
+        "source_conversation_id": "conv_child_cancel",
+        "destination_conversation_id": "conv_parent_cancel",
+        "task_id": entry.work_id,
+    }
 
 
 @pytest.mark.asyncio
@@ -12592,7 +12602,9 @@ _CONTRACT_CALLER_INSTRUCTIONS = "Caller-supplied instructions."
 
 def _contract_composed_instructions(*parts: str) -> str:
     """Compose expected author/request text with framework guidance."""
-    return "\n\n".join((*parts, EMBEDDED_BROWSER_PRIORITY_INSTRUCTION))
+    return "\n\n".join(
+        (*parts, native_ui_contract("hermes"), EMBEDDED_BROWSER_PRIORITY_INSTRUCTION)
+    )
 
 
 async def _contract_run_no_harness(
