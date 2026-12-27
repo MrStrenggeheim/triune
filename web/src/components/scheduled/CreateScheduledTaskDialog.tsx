@@ -31,7 +31,6 @@ import { ExecutionDefaultsFields } from "@/components/ExecutionDefaultsFields";
 import { ExecutionPermissionDialog } from "@/components/ExecutionPermissionDialog";
 import {
   isPermissionConfirmationRequired,
-  needsPermissionConfirmation,
   PERMISSION_CONFIRMATION_REQUIRED,
   useExecutionDefaults,
   type ExecutionPreferences,
@@ -66,6 +65,7 @@ import {
   ScheduledTaskApiError,
   type ScheduledTask,
   type ScheduledTaskExecutionTarget,
+  type TaskPermissionReview,
 } from "@/lib/scheduledTasksApi";
 import { localTimezone } from "@/lib/timezones";
 
@@ -185,7 +185,10 @@ export function CreateScheduledTaskDialog({
   const [pickedAgentId, setPickedAgentId] = useState<string | null>(null);
   const defaults = useExecutionDefaults(open);
   const [overrides, setOverrides] = useState<ExecutionPreferences | null>(null);
-  const [reviewScope, setReviewScope] = useState<string | null>(null);
+  const [review, setReview] = useState<{ scope: TaskPermissionReview; changed: boolean } | null>(
+    null,
+  );
+  const submission = useRef(0);
   // When on, each fire runs in a FRESH managed sandbox (execution_target =
   // "managed_sandbox") instead of a connected host; hides the host/workspace
   // pickers. Only offered when the server advertises managed sandboxes.
@@ -222,7 +225,6 @@ export function CreateScheduledTaskDialog({
     if (wanted.speed) cleared.speed = null;
   }
   const choices = { ...picked, ...cleared };
-  const resolved = { ...inherited, ...choices };
 
   function handleAgentChange(agentId: string, next: ExecutionPreferences) {
     const chosen = Object.keys(next).length > 0;
@@ -298,7 +300,8 @@ export function CreateScheduledTaskDialog({
       setCatchUpSeconds(editingTask?.catchUpSeconds ?? null);
       setAccounts(editingTask?.mcpAccounts ?? {});
       setOverrides(null);
-      setReviewScope(null);
+      submission.current++;
+      setReview(null);
       if (editingTask) {
         const parsedSchedule = parseRRuleToScheduleModel(editingTask.rrule);
         setName(editingTask.name);
@@ -388,7 +391,8 @@ export function CreateScheduledTaskDialog({
     setPrompt("");
     setPickedAgentId(null);
     setOverrides(null);
-    setReviewScope(null);
+    submission.current++;
+    setReview(null);
     setSchedule(DEFAULT_SCHEDULE_MODEL);
     setHostId("");
     setWorkspace("");
@@ -409,36 +413,15 @@ export function CreateScheduledTaskDialog({
     hostId !== "" &&
     workspace.trim() !== "" &&
     workspace.trim() !== editingTask?.workspace;
-  const targetChanged = sandboxMode !== (editingTask?.executionTarget === "managed_sandbox");
-  const scopeChanged = agentChanged || hostChanged || workspaceChanged || targetChanged;
-  const scope = JSON.stringify([effectiveAgentId, sandboxMode, hostId, workspace, resolved]);
+  const scope = review?.scope;
+  const machine = scope?.host_id
+    ? (hostOptions.find((host) => host.host_id === scope.host_id)?.name ?? scope.host_id)
+    : "Most recently active connected machine";
 
-  async function reviewPermissions() {
-    // The server can require consent because another tab changed the agent.
-    // Never label that request with the cached permission mode.
-    const refreshed = await defaults.refetch();
-    if (!refreshed.isSuccess) return;
-    const current = {
-      harness: source?.harness ?? null,
-      ...(sourceId ? refreshed.data.agents[sourceId] : {}),
-      ...choices,
-    };
-    setReviewScope(JSON.stringify([effectiveAgentId, sandboxMode, hostId, workspace, current]));
-  }
-
-  async function handleSubmit(confirmed = false) {
+  async function handleSubmit(permissionRevision?: string) {
     if (!canSubmit) return;
-    if (
-      !confirmed &&
-      needsPermissionConfirmation(
-        editingTask && !scopeChanged ? { ...inherited, ...original } : {},
-        resolved,
-      )
-    ) {
-      await reviewPermissions();
-      return;
-    }
-    setReviewScope(null);
+    const attempt = ++submission.current;
+    setReview(null);
     setError(null);
     try {
       // A sandbox task runs hostless (fresh sandbox per fire), so host/workspace
@@ -472,7 +455,7 @@ export function CreateScheduledTaskDialog({
         ...(overrides !== null || agentChanged || Object.keys(cleared).length > 0 || awaitsConsent
           ? { executionOverrides: choices }
           : {}),
-        ...(confirmed ? { confirmBroaderPermissions: true } : {}),
+        ...(permissionRevision ? { confirmBroaderPermissions: true, permissionRevision } : {}),
       };
       if (editingTask) {
         await updateMutation.mutateAsync({
@@ -491,10 +474,14 @@ export function CreateScheduledTaskDialog({
           agentId: effectiveAgentId,
         });
       }
-      handleOpenChange(false);
+      if (submission.current === attempt) handleOpenChange(false);
     } catch (err) {
-      if (!confirmed && isPermissionConfirmationRequired(err)) {
-        await reviewPermissions();
+      if (submission.current !== attempt) return;
+      if (err instanceof ScheduledTaskApiError && isPermissionConfirmationRequired(err)) {
+        // The server resolves the complete scope, including changes in another tab.
+        // Every conflict requires a new decision, even if the mode looks unchanged.
+        if (err.review) setReview({ scope: err.review, changed: !!permissionRevision });
+        else setError("Couldn’t verify unattended access. Refresh before trying again.");
         return;
       }
       setError(
@@ -850,13 +837,53 @@ export function CreateScheduledTaskDialog({
             {isEdit ? "Save changes" : "Create automation"}
           </Button>
         </DialogFooter>
-        {reviewScope === scope && canSubmit && (
+        {scope && canSubmit && (
           <ExecutionPermissionDialog
             target={`Future unattended runs of ${name.trim()}`}
-            settings={resolved}
-            onCancel={() => setReviewScope(null)}
-            onConfirm={() => void handleSubmit(true)}
-          />
+            settings={scope}
+            onCancel={() => setReview(null)}
+            onConfirm={() => void handleSubmit(scope.revision)}
+          >
+            {review?.changed && (
+              <p role="alert" className="text-sm text-destructive">
+                Access changed during review. Nothing was saved. Check the updated details.
+              </p>
+            )}
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-ui [&>dt]:text-muted-foreground">
+              <dt>Agent</dt>
+              <dd>
+                <bdi>{scope.agent}</bdi>
+                {scope.agent_version !== null && ` · version ${scope.agent_version}`}
+              </dd>
+              <dt>Account</dt>
+              <dd>{scope.account ?? "Harness default"}</dd>
+              <dt>Machine</dt>
+              <dd>
+                {scope.execution_target === "managed_sandbox" ? "New sandbox each run" : machine}
+              </dd>
+              <dt>Workspace</dt>
+              <dd className="whitespace-pre-wrap">
+                {scope.workspace ??
+                  (scope.execution_target === "managed_sandbox"
+                    ? "Sandbox default"
+                    : "Home directory")}
+              </dd>
+              {scope.additional_workspace_roots.length > 0 && (
+                <>
+                  <dt>Also allowed</dt>
+                  <dd>
+                    <ul className="whitespace-pre-wrap">
+                      {scope.additional_workspace_roots.map((root) => (
+                        <li key={root}>
+                          <bdi>{root}</bdi>
+                        </li>
+                      ))}
+                    </ul>
+                  </dd>
+                </>
+              )}
+            </dl>
+          </ExecutionPermissionDialog>
         )}
       </DialogContent>
     </Dialog>

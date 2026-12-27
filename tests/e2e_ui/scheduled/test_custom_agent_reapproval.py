@@ -55,7 +55,15 @@ def test_paused_custom_automation_requires_fresh_consent(
             "confirm_broader_permissions": True,
         },
     ).raise_for_status()
-    approve = {"execution_overrides": {}, "confirm_broader_permissions": True}
+    initial = client.patch(path, json={"execution_overrides": {}})
+    assert initial.status_code == 409
+    current = initial.json()["error"]["review"]
+    assert current["approval"] == "full-access"
+    approve = {
+        "execution_overrides": {},
+        "confirm_broader_permissions": True,
+        "permission_revision": current["revision"],
+    }
     client.patch(path, json=approve).raise_for_status()
     client.patch(
         f"/v1/agents/{launch['agent_id']}", json={"description": "Revised reviewer"}
@@ -76,6 +84,11 @@ def test_paused_custom_automation_requires_fresh_consent(
     dialog.get_by_test_id("create-scheduled-task-submit").click()
     review = page.get_by_role("dialog", name="Allow broader permissions?")
     expect(review).to_contain_text("Full Access")
+    client.patch(
+        f"/v1/agents/{launch['agent_id']}", json={"description": "Revised again during review"}
+    ).raise_for_status()
+    review.get_by_role("button", name="Allow and save").click()
+    expect(review.get_by_role("alert")).to_contain_text("changed")
     review.get_by_role("button", name="Cancel").click()
     expect(dialog).to_be_visible()
     denied = client.patch(path, json={"execution_overrides": {}})

@@ -15,7 +15,7 @@ import tempfile
 import time
 from contextlib import ExitStack
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.error import HTTPError, URLError
 
 import manage
@@ -109,23 +109,95 @@ def require_admission(expected):
         raise ValueError("The managed runtime did not confirm published-release admission.")
 
 
-class _SettledQuestion(BaseModel):
-    # A resolved question still needs recovery until its receipt has been removed.
+class _QueueRecord(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
+
+class _SettledQuestion(_QueueRecord):
+    # A resolved question still needs recovery until its receipt has been removed.
     event: dict
     resolved: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
-class _IdleQueue(BaseModel):
-    """Only allow empty queues and known history that requires no recovery."""
+class _DraftScope(_QueueRecord):
+    host_id: str | None
+    agent_id: str | None
+    workspace: str | None
+    workspace_revision: str | None
+    reasoning_effort: str | None
+    model_override: str | None
+    harness_override: str | None
+    harness_account_id: str | None = None
+    codex_service_tier: str | None = None
 
-    model_config = ConfigDict(strict=True, extra="forbid")
+
+class _DraftText(_QueueRecord):
+    type: Literal["input_text"]
+    text: str
+
+
+class _DraftFile(_QueueRecord):
+    type: Literal["input_file", "input_image"]
+    file_id: str = Field(min_length=1)
+    filename: str | None = None
+
+
+class _DraftData(_QueueRecord):
+    role: Literal["user"]
+    stable_id: str
+    content: list[_DraftText | _DraftFile] = Field(min_length=1)
+
+
+class _DraftEvent(_QueueRecord):
+    type: Literal["message"]
+    data: _DraftData
+    model_override: str | None = None
+    tools: None = None
+    created_by: None = None
+
+
+class _SuspendedDraft(_QueueRecord):
+    """Only the unsent form parked by MessageQueueStore.suspend_author."""
+
+    author: str = Field(pattern=r"\S")
+    error: Literal["Send permission was revoked. Review this saved draft."]
+    queueId: str = Field(min_length=1, max_length=128)
+    stableId: str = Field(pattern=r"^[0-9a-f]{32}$")
+    scope: _DraftScope
+    headers: dict[Literal["x-omnigent-background-session-titles"], str]
+    text: str = Field(max_length=1_000_000)
+    event: _DraftEvent
+    command: Literal["compact"] | None = None
+    replyDraft: dict | None = None
+    fileMetadata: list[dict] | None = None
+    hostId: str | None = None
+    workspaceRoot: str | None = None
+    workspaceRevision: str | None = None
+    agentId: str | None = None
+
+    def matches_input(self) -> bool:
+        data = self.event.data
+        texts = [block.text for block in data.content if isinstance(block, _DraftText)]
+        return (
+            not self.queueId.startswith("interrupted_")
+            and self.stableId == data.stable_id
+            and self.text == "\n".join(texts)
+            and (
+                self.command is None
+                or (self.text.strip() == "/compact" and len(texts) == len(data.content))
+            )
+        )
+
+
+class _IdleQueue(_QueueRecord):
+    """Allow only private drafts and settled history outside the empty delivery queue."""
 
     messages: list = Field(max_length=0)
     inflight: None
+    suspended: list[_SuspendedDraft] = Field(default_factory=list)
     followups: dict = Field(default_factory=dict, max_length=0)
     turn: str | None = None
+    selected_turn: None = None
     ended: bool = True
     ready: bool = False
     recalls: dict[str, Annotated[list[str | None], Field(min_length=2, max_length=2)]] = Field(
@@ -146,8 +218,8 @@ def _queue_is_idle(payload) -> bool:
     if not isinstance(payload, str):
         return False
     try:
-        queue = json.loads(payload, object_pairs_hook=_queue_object)
-        return _IdleQueue.model_validate(queue).ended
+        queue = _IdleQueue.model_validate(json.loads(payload, object_pairs_hook=_queue_object))
+        return queue.ended and all(draft.matches_input() for draft in queue.suspended)
     except (ValueError, RecursionError):
         # Never include the rejected payload in a status response or deployment log.
         return False

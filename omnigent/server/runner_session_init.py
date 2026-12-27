@@ -8,8 +8,9 @@ import logging
 import time
 from contextlib import nullcontext
 from contextvars import ContextVar
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 from uuid import NAMESPACE_URL, uuid4, uuid5
+from weakref import WeakValueDictionary
 
 import httpx
 
@@ -192,6 +193,16 @@ def _recovery_outcome(response: httpx.Response, recovery_id: str) -> str:
 class RunnerSessionInitializer:
     """Share initialization readiness within one runner tunnel generation."""
 
+    # Background queue sweeps receive the server's store, without its app state.
+    _by_store: ClassVar[WeakValueDictionary[ConversationStore, RunnerSessionInitializer]] = (
+        WeakValueDictionary()
+    )
+
+    @classmethod
+    def for_store(cls, store: ConversationStore) -> RunnerSessionInitializer | None:
+        """Find the server's readiness checks without extending its lifetime."""
+        return cls._by_store.get(store)
+
     def __init__(
         self,
         registry: TunnelRegistry,
@@ -210,6 +221,8 @@ class RunnerSessionInitializer:
             "server_commit_sha": build_info[1] if build_info and build_info[1] else "unknown",
         }
         self._conversation_store = conversation_store
+        if conversation_store is not None:
+            self._by_store[conversation_store] = self
         self._file_store = file_store
         self._agent_store = agent_store
         self._agent_cache = agent_cache
@@ -341,13 +354,13 @@ class RunnerSessionInitializer:
             ),
         )
 
-    def generation_for(self, runner_id: str, runner_client: httpx.AsyncClient) -> int:
+    def generation_for(self, runner_id: str | None, runner_client: httpx.AsyncClient) -> int:
         """Identify the current tunnel, or the client for embedded transports."""
-        connection = self._registry.get(runner_id)
+        connection = self._registry.get(runner_id) if runner_id is not None else None
         return connection.generation if connection is not None else id(runner_client)
 
     def require_generation(
-        self, runner_id: str, runner_client: httpx.AsyncClient, generation: int
+        self, runner_id: str | None, runner_client: httpx.AsyncClient, generation: int
     ) -> None:
         """Prevent delayed recovery work from following a replacement tunnel."""
         if self.generation_for(runner_id, runner_client) != generation:
@@ -575,8 +588,29 @@ class RunnerSessionInitializer:
                 # Another generation may have accepted the turn. Only attach here.
                 return response if response is not None else await post(None)
 
+            async def initialize_and_reconcile() -> httpx.Response:
+                response = await post_session_init()
+                self.require_generation(runner_id, runner_client, generation)
+                if (
+                    self._conversation_store is not None
+                    and response.is_success
+                    and runner_inference_verified(conversation, response)
+                ):
+                    from omnigent.server import message_delivery
+
+                    async def connected() -> httpx.AsyncClient | None:
+                        if self.generation_for(runner_id, runner_client) == generation:
+                            return runner_client
+                        return None
+
+                    # Settle lost inputs once, before releasing callers waiting to send.
+                    await message_delivery.reconcile(
+                        self._conversation_store, conversation.id, connected, generation=generation
+                    )
+                return response
+
             task = asyncio.create_task(
-                post_session_init(),
+                initialize_and_reconcile(),
                 name=f"runner-session-init-{init_attempt_id}",
             )
             self._tasks[key] = task
@@ -710,17 +744,6 @@ class RunnerSessionInitializer:
                 )
                 raise
             if 200 <= response.status_code < 300:
-                if self._conversation_store is not None:
-                    from omnigent.server import message_delivery
-
-                    # A restarted runner lost what it had not delivered yet. Settle that
-                    # before the session's next message reaches the agent.
-                    async def connected() -> httpx.AsyncClient:
-                        return runner_client
-
-                    await message_delivery.reconcile(
-                        self._conversation_store, session_id, connected
-                    )
                 _logger.info(
                     "Runner session initialization finished",
                     extra=debug_event(

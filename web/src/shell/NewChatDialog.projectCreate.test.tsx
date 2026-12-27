@@ -46,6 +46,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 
+import { writeLastAgentId } from "@/lib/agentPreferences";
 import { authenticatedFetch } from "@/lib/identity";
 import { composerContextToLabels } from "@/lib/composerContextAdapters";
 import { createBundledSession, launchRunner } from "@/lib/sessionsApi";
@@ -90,8 +91,8 @@ vi.mock("@/store/chatStore", () => ({
 vi.mock("@/lib/identity", () => ({
   subscribeIdentity: () => () => {},
   authenticatedFetch: vi.fn(),
-  getCurrentUserId: vi.fn(() => null),
-  resolveIdentity: vi.fn(async () => null),
+  getCurrentUserId: vi.fn(() => "viewer@example.test"),
+  resolveIdentity: vi.fn(async () => "viewer@example.test"),
 }));
 vi.mock("@/components/ui/toast", async (importOriginal) => ({
   ...(await importOriginal<typeof ToastModule>()),
@@ -366,7 +367,7 @@ describe("NewChatLandingScreen project-aware create (first-class project_id)", (
   // TRIUNE-FULL-AUDIT-da2d65a571b2b5
   it.skip("keeps a non-project visit explicit and adds only the create token label", async () => {
     searchParams = new URLSearchParams("");
-    localStorage.setItem("omnigent:last-agent-id", "ag_hello");
+    writeLastAgentId("ag_hello");
     renderLanding();
     await waitFor(() =>
       expect(screen.getByTestId("new-chat-landing-workspace-chip").textContent).toContain("foo"),

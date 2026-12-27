@@ -73,7 +73,7 @@ import {
   sanitizeInitialPrompt,
   type EmbeddedNewChat,
 } from "./NewChatDialog";
-import { writeLastAgentId } from "@/lib/agentPreferences";
+import { readLastAgentId, writeLastAgentId } from "@/lib/agentPreferences";
 import { writeDefaultBaseBranch } from "@/lib/baseBranchPreferences";
 import { writeDefaultAgentId } from "@/lib/defaultAgentPreferences";
 import { CapabilitiesProvider } from "@/lib/CapabilitiesContext";
@@ -524,6 +524,7 @@ describe("saved execution defaults", () => {
         reviewer,
         agent({ id: "ag_acp", name: "example", display_name: "Example", harness: "acp:example" }),
       ]);
+      vi.mocked(getCurrentUserId).mockReturnValue("viewer@example.test");
       writeDefaultAgentId("ag_review");
       writeLastAgentId("ag_claude");
       defaults.new_chats = harness ? { harness } : {};
@@ -3352,19 +3353,20 @@ describe("NewChatLandingScreen create flow", () => {
   });
 
   it("remembers the launched agent and preselects it on the next visit", async () => {
+    vi.mocked(getCurrentUserId).mockReturnValue("viewer@example.test");
     setAgents([agent(), agent({ id: "ag_two", name: "second_agent", display_name: "Second" })]);
 
     renderLanding();
     await waitForWorkspaceSeed();
     selectAgent("ag_two");
-    expect(localStorage.getItem("omnigent:last-agent-id")).toBeNull();
+    expect(readLastAgentId()).toBeNull();
     vi.mocked(authenticatedFetch).mockResolvedValueOnce({
       ok: true,
       json: async () => ({ id: "conv_first" }),
     } as unknown as Response);
     typeMessage("first");
     fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
-    await waitFor(() => expect(localStorage.getItem("omnigent:last-agent-id")).toBe("ag_two"));
+    await waitFor(() => expect(readLastAgentId()).toBe("ag_two"));
 
     // A fresh mount (the "next visit") must start on the remembered agent:
     // submitting without touching the picker posts ag_two, not the
@@ -3387,10 +3389,11 @@ describe("NewChatLandingScreen create flow", () => {
   });
 
   it("falls back to the default agent when the remembered id is no longer listed", async () => {
+    vi.mocked(getCurrentUserId).mockReturnValue("viewer@example.test");
     // A persisted pick can outlive its agent (unregistered between visits).
     // The stale id must lose to the catalog default — not yield an unusable
     // composer or post a dangling agent_id.
-    localStorage.setItem("omnigent:last-agent-id", "ag_gone");
+    writeLastAgentId("ag_gone");
     vi.mocked(authenticatedFetch).mockResolvedValueOnce({
       ok: true,
       json: async () => ({ id: "conv_new" }),

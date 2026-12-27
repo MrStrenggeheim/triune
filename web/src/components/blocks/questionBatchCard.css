@@ -9,6 +9,38 @@
   }
 }
 
+/* The 44px touch targets already separate the title, pager and disclosure. */
+@media (max-width: 767.98px), (any-pointer: coarse) {
+  @container (max-width: 24rem) {
+    .activity-message-header:has(.question-page-prefix) {
+      padding-inline-end: 0;
+      column-gap: 0;
+
+      & > .resource-actions > span {
+        gap: 0;
+      }
+      & > .activity-message-text {
+        block-size: auto;
+      }
+      /* Two 15px status lines and the 14px preview fit the 44px touch row. */
+      & > .activity-message-text > :first-child > strong {
+        max-inline-size: 100%;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        line-height: max(15px, 1.15em);
+      }
+      & .question-answer-preview.question-preview {
+        line-height: max(var(--activity-preview-line-height), 1.1em);
+      }
+      @container (width > 18rem) {
+        & > .resource-icon {
+          margin-inline-end: var(--activity-message-icon-gap);
+        }
+      }
+    }
+  }
+}
+
 /* Markdown in the question preview must fit its single line; the form uses full markup. */
 .question-preview,
 .question-preview :is(span, div, p) {

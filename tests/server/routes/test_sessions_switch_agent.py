@@ -58,6 +58,7 @@ from omnigent.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
 from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
 from omnigent.stores.artifact_store.local import LocalArtifactStore
 from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from omnigent.stores.harness_identity_store import Profile
 from omnigent.stores.host_store import HostStore
 from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
@@ -288,6 +289,7 @@ async def lab(
         create_sessions_router(
             conversation_store=store,
             agent_store=agents,
+            runner_router=router,
             permission_store=permissions,
             agent_cache=cache,
             artifact_store=artifacts,
@@ -312,6 +314,268 @@ async def lab(
 
         machine.startup = healthy_start
         yield result
+
+
+@pytest.mark.parametrize("adapter", ["codex", "claude", "claude-hook"])
+@pytest.mark.parametrize("named", [True, False])
+async def test_native_clear_keeps_the_running_login(
+    lab: _Lab, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, adapter: str, named: bool
+) -> None:
+    """Run the native adapters against real create, bind, transfer and detach routes."""
+    from omnigent.harnesses.claude_native import bridge, forwarder
+    from omnigent.harnesses.codex_native.forwarder import _create_thread_replacement_session
+
+    provider = adapter.split("-")[0]
+    if provider == "claude":
+        switched = await lab.switch(_CLAUDE, account=_ACCOUNT_ID if named else None)
+        assert switched.status_code == 200, switched.text
+    elif named:
+        lab.store.set_labels(lab.session_id, {HARNESS_ACCOUNT_LABEL: _ACCOUNT_ID})
+    if named:
+        # Alternate spellings and tool restrictions must survive a cold restart.
+        lab.store.update_conversation(
+            lab.session_id,
+            terminal_launch_args=(
+                ["--sandbox=read-only", "-a", "on-request"]
+                if provider == "codex"
+                else ["--permission-mode=plan", "--disallowedTools", "Write"]
+            ),
+        )
+    old = lab.chat()
+    owner = _OWNER["X-Forwarded-Email"]
+    identities = lab.app.state.host_store.harness_identities
+    original = identities.link(
+        owner,
+        identities.read(owner).revision,
+        f"{provider}-native",
+        Profile(host_id=lab.host_id, account_id=_ACCOUNT_ID if named else None),
+        identity_id=None,
+        name="Original login",
+    )
+    identities.update(owner, original.identities[0].id, None, True)
+    changed = identities.link(
+        owner,
+        identities.read(owner).revision,
+        f"{provider}-native",
+        Profile(host_id=lab.host_id, account_id="b" * 32),
+        identity_id=None,
+        name="Another login",
+    )
+    preferred = changed.identities[-1].id
+    identities.update(owner, preferred, None, True)
+    identities.save_defaults(
+        owner,
+        old.agent_id if named else None,
+        {
+            "account": preferred,
+            "model": "another-model",
+            "approval": "bypass" if provider == "codex" else "bypassPermissions",
+        },
+        expected_revision=identities.read(owner).revision,
+    )
+    token = lab.machine.tokens.get(old.runner_id, "original-token")
+    lab.client.headers.update({**_OWNER, RUNNER_TUNNEL_TOKEN_HEADER: token})
+    ordinary = await lab.client.post(
+        "/v1/sessions",
+        json={
+            "agent_id": old.agent_id,
+            "labels": {f"omnigent.{provider}_native.bridge_id": old.id},
+        },
+    )
+    assert ordinary.status_code == 400
+    assert "A personal account requires a selected machine" in ordinary.text
+    lab.router.runner_is_online = lambda rid: rid in lab.machine.running
+    lab.router.runner_owner = lambda rid: owner
+    lab.app.state.runner_session_initializer = Mock()
+    init = AsyncMock(return_value=httpx.Response(200, json={}))
+    lab.router.client_for_session_resources = lambda *a, **kw: SimpleNamespace(
+        client=SimpleNamespace(post=init)
+    )
+    terminal = f"terminal_{provider}_main"
+    transfer = AsyncMock(return_value=httpx.Response(200, json={"id": terminal}))
+    monkeypatch.setattr(
+        "omnigent.server.routes.sessions.routes_resources._get_runner_client_for_resource_access",
+        AsyncMock(return_value=SimpleNamespace(post=transfer)),
+    )
+    before = [item.id for item in lab.store.list_items(old.id).data]
+    if provider == "codex":
+        new_id = await _create_thread_replacement_session(
+            client=lab.client,
+            old_session_id=old.id,
+            bridge_dir=tmp_path,
+            app_server_url="ws://fixture",
+            new_thread_id="replacement",
+        )
+    else:
+        monkeypatch.setattr(bridge, "_BRIDGE_ROOT", tmp_path / "root")
+        folder = bridge.prepare_bridge_dir(
+            old.id, bridge_id=old.labels[bridge.BRIDGE_ID_LABEL_KEY], workspace=tmp_path
+        )
+        if adapter == "claude-hook":
+            from fastapi.testclient import TestClient
+
+            from omnigent.harnesses.claude_native import hook
+
+            with TestClient(lab.app, headers=dict(lab.client.headers)) as client:
+                new_id = hook._create_clear_replacement_session(
+                    client, "http://testserver", old.id, folder
+                )
+        else:
+            new_id = await forwarder._create_clear_replacement_session(
+                client=lab.client, old_session_id=old.id, bridge_dir=folder
+            )
+    transfer.assert_awaited_once_with(
+        f"{lab.path}/resources/terminals/{terminal}/transfer",
+        json={"target_session_id": new_id},
+        timeout=10.0,
+    )
+    new = lab.store.get_conversation(new_id)
+    init.assert_awaited_once()
+    assert init.await_args.kwargs["json"]["session_id"] == new_id
+    assert new and new.id != old.id
+    assert (new.agent_id, new.runner_id, new.host_id, new.workspace) == (
+        old.agent_id,
+        old.runner_id,
+        old.host_id,
+        old.workspace,
+    )
+    assert new.labels.get(HARNESS_ACCOUNT_LABEL) == (_ACCOUNT_ID if named else None)
+    assert new.harness_override == old.harness_override
+    assert (
+        new.model_override == old.model_override and new.reasoning_effort == old.reasoning_effort
+    )
+    assert new.terminal_launch_args == old.terminal_launch_args
+    assert all(item.type == "resource_event" for item in lab.store.list_items(new_id).data)
+    assert (
+        lab.chat().runner_id is None and lab.chat().external_session_id == old.external_session_id
+    )
+    bridge_key = f"omnigent.{provider}_native.bridge_id"
+    assert new.labels[bridge_key] == old.labels[bridge_key]
+    assert lab.chat().labels[bridge_key] != new.labels[bridge_key]
+    assert lab.chat().labels.get(HARNESS_ACCOUNT_LABEL) == new.labels.get(HARNESS_ACCOUNT_LABEL)
+    assert [
+        item.id for item in lab.store.list_items(old.id).data if item.type == "message"
+    ] == before
+    assert lab.machine.running == {old.runner_id}
+    assert (await lab.client.get(f"/v1/sessions/{new_id}", headers=_EDITOR)).status_code in (
+        403,
+        404,
+    )
+    from omnigent.runner.session_init_protocol import build_runner_session_init_payload
+    from omnigent.server.routes._sessions.helpers import _launch_runner_on_host_impl
+
+    lab.machine.running.remove(old.runner_id)
+    stopped = lab.store.clear_runner_id(new_id)
+    launch = await _launch_runner_on_host_impl(
+        stopped, lab.store, lab.app.state.host_registry, lab.machine.conn
+    )
+    assert launch.acknowledged
+    frame = lab.machine.launches[-1]
+    assert (frame.harness, frame.harness_account_id) == (
+        f"{provider}-native",
+        _ACCOUNT_ID if named else None,
+    )
+    resumed = lab.store.get_conversation(new_id)
+    assert resumed and resumed.runner_id != old.runner_id
+    envelope = build_runner_session_init_payload(resumed, server_version="fixture")
+    assert envelope["session_init"]["snapshot"]["terminal_launch_args"] == old.terminal_launch_args
+
+
+async def test_native_clear_requires_the_original_owner_runner_and_executor(lab: _Lab) -> None:
+    from omnigent.native._native_supersession import NATIVE_ROTATION_SOURCE_HEADER
+
+    lab.store.set_labels(lab.session_id, {HARNESS_ACCOUNT_LABEL: _ACCOUNT_ID})
+    old = lab.chat()
+    before = lab.store.list_items(old.id).data
+    proof = {NATIVE_ROTATION_SOURCE_HEADER: old.id, RUNNER_TUNNEL_TOKEN_HEADER: "original-token"}
+    labels = {"omnigent.codex_native.bridge_id": "original-bridge"}
+    body = {"agent_id": old.agent_id, "labels": labels}
+    lab.router.runner_is_online = lambda rid: rid in lab.machine.running
+    lab.router.runner_owner = lambda rid: _OWNER["X-Forwarded-Email"]
+    for headers, updates, status in (
+        (_OWNER | {NATIVE_ROTATION_SOURCE_HEADER: old.id}, {}, 403),
+        (_EDITOR | proof, {}, 403),
+        (_STRANGER | proof, {}, 403),
+        (_OWNER | proof | {RUNNER_TUNNEL_TOKEN_HEADER: "retired"}, {}, 403),
+        (_OWNER | proof, {"agent_id": _CLAUDE}, 409),
+        (_OWNER | proof, {"labels": {"omnigent.codex_native.bridge_id": "other"}}, 400),
+        (_OWNER | proof, {"terminal_launch_args": ["--approve-for-me"]}, 400),
+        (_OWNER | proof, {"harness_account_id": "b" * 32}, 400),
+        (_OWNER | proof, {"harness_override": "claude-native"}, 400),
+        (_OWNER | proof, {"host_id": uuid4().hex, "workspace": "/other"}, 400),
+    ):
+        response = await lab.client.post("/v1/sessions", headers=headers, json=body | updates)
+        assert response.status_code == status, response.text
+    for headers, status in (
+        (_OWNER, 409),
+        (_OWNER | proof | {RUNNER_TUNNEL_TOKEN_HEADER: "retired"}, 403),
+    ):
+        detach = await lab.client.patch(lab.path, headers=headers, json={"runner_id": ""})
+        assert detach.status_code == status, detach.text
+    assert lab.chat() == old
+    assert lab.store.list_items(old.id).data == before
+    assert lab.machine.running == {old.runner_id}
+    assert len(lab.store.list_conversations_by_runner_id(old.runner_id)) == 1
+
+
+async def test_native_clear_cannot_detach_a_replacement_runner(
+    lab: _Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from omnigent.native._native_supersession import NATIVE_ROTATION_SOURCE_HEADER
+
+    lab.store.set_labels(lab.session_id, {HARNESS_ACCOUNT_LABEL: _ACCOUNT_ID})
+    replace = lab.store.replace_runner_id
+    new_runner = token_bound_runner_id("new-runner")
+
+    def race(session_id, runner_id, **kwargs):
+        replace(session_id, new_runner)
+        return replace(session_id, runner_id, **kwargs)
+
+    monkeypatch.setattr(lab.store, "replace_runner_id", race)
+    response = await lab.client.patch(
+        lab.path,
+        headers={
+            **_OWNER,
+            NATIVE_ROTATION_SOURCE_HEADER: lab.session_id,
+            RUNNER_TUNNEL_TOKEN_HEADER: "original-token",
+        },
+        json={"runner_id": "", "labels": {"omnigent.codex_native.bridge_id": "stale"}},
+    )
+    assert response.status_code == 409, response.text
+    assert lab.chat().runner_id == new_runner
+    assert lab.chat().labels["omnigent.codex_native.bridge_id"] == "original-bridge"
+
+
+async def test_native_clear_refuses_a_profile_switch_during_creation(
+    lab: _Lab, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from omnigent.harnesses.codex_native.forwarder import _create_thread_replacement_session
+    from omnigent.server import execution_defaults
+
+    lab.client.headers.update({**_OWNER, RUNNER_TUNNEL_TOKEN_HEADER: "original-token"})
+    lab.router.runner_is_online = lambda rid: rid in lab.machine.running
+    lab.router.runner_owner = lambda rid: _OWNER["X-Forwarded-Email"]
+    old = lab.chat()
+    apply = execution_defaults.apply_chat_defaults
+
+    async def change_account(*args, **kwargs):
+        body = await apply(*args, **kwargs)
+        lab.store.set_labels(old.id, {HARNESS_ACCOUNT_LABEL: _ACCOUNT_ID})
+        return body
+
+    monkeypatch.setattr(execution_defaults, "apply_chat_defaults", change_account)
+    with pytest.raises(httpx.HTTPStatusError) as failure:
+        await _create_thread_replacement_session(
+            client=lab.client,
+            old_session_id=old.id,
+            bridge_dir=tmp_path,
+            app_server_url="ws://fixture",
+            new_thread_id="replacement",
+        )
+    assert failure.value.response.status_code == 409
+    assert lab.chat().runner_id == old.runner_id
+    assert lab.chat().labels[HARNESS_ACCOUNT_LABEL] == _ACCOUNT_ID
+    assert len(lab.store.list_conversations_by_runner_id(old.runner_id)) == 1
 
 
 def _assert_original(lab: _Lab) -> None:
@@ -582,6 +846,99 @@ async def test_another_clients_pending_message_keeps_its_target(lab: _Lab, waiti
         assert result.status_code == 409 and "before switching" in result.text
     assert queue.read(lab.session_id) == before
     assert lab.machine.running == {runner_id} and lab.machine.launches == []
+
+
+@pytest.mark.parametrize("target", ["account", "harness"])
+@pytest.mark.parametrize("immediate", [False, True])
+async def test_suspended_editor_draft_survives_owner_switch(
+    lab: _Lab, target: str, immediate: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from omnigent.server.message_queue import QueuedStartupInputs, execution_scope
+    from omnigent.server.routes.message_queue import create_message_queue_router
+    from tests.server.integration.test_message_queue import message
+
+    permissions = SqlAlchemyPermissionStore(lab.db_uri)
+    startup = QueuedStartupInputs(lab.store, lab.app.state.host_registry)
+    lab.app.state.startup_inputs = startup
+    queue = startup.message_queue
+    lab.app.include_router(
+        create_message_queue_router(
+            queue,
+            auth_provider=UnifiedAuthProvider(source="header", local_single_user=False),
+            permission_store=permissions,
+            file_store=None,
+        ),
+        prefix="/v1",
+    )
+    path = f"{lab.path}/queued-messages"
+    draft = message("private editor draft")
+    draft["requiresRetry"] = True
+    original = "b" * 32
+    lab.store.set_labels(lab.session_id, {HARNESS_ACCOUNT_LABEL: original})
+    scope = execution_scope(lab.chat())
+
+    async def switch(headers: dict[str, str] = _OWNER) -> httpx.Response:
+        if target == "account":
+            return await lab.client.put(
+                f"{lab.path}/harness-account",
+                headers=headers,
+                json={"harness_account_id": _ACCOUNT_ID},
+            )
+        return await lab.switch(headers=headers)
+
+    try:
+        assert (await lab.client.post(path, headers=_EDITOR, json=draft)).status_code == 201
+        if immediate:
+            active = queue.store.read(lab.session_id)
+            assert (await switch(_EDITOR)).status_code == 403
+            assert (await switch()).status_code == 409
+            assert queue.store.read(lab.session_id) == active
+        permissions.revoke(_EDITOR["X-Forwarded-Email"], lab.session_id)
+        if not immediate:
+            await queue.recover(lab.app, lab.session_id)
+        with monkeypatch.context() as checks:
+            recovery = AsyncMock(side_effect=AssertionError("Switch must not recover deliveries"))
+            checks.setattr(queue, "recover", recovery)
+            before = queue.store.read(lab.session_id)
+            if immediate:
+
+                async def start_turn(*_: Any) -> None:
+                    lab.store.set_session_live_status(lab.session_id, "running")
+                    raise HTTPException(403)
+
+                denied = await switch(_STRANGER)
+                assert denied.status_code == 404 and original not in denied.text
+                lab.store.set_session_live_status(lab.session_id, "running")
+                assert (await switch()).status_code == 409
+                lab.store.set_session_live_status(lab.session_id, "idle")
+                with monkeypatch.context() as fault:
+                    fault.setattr(queue, "authorize", AsyncMock(side_effect=HTTPException(503)))
+                    unavailable = await switch()
+                    assert unavailable.status_code == 409 and original not in unavailable.text
+                    fault.setattr(queue, "authorize", start_turn)
+                    assert (await switch()).status_code == 409
+                    assert lab.chat().live_status == "running"
+                    lab.store.set_session_live_status(lab.session_id, "idle")
+                assert queue.store.read(lab.session_id) == before
+                assert lab.chat().labels[HARNESS_ACCOUNT_LABEL] == original
+                assert lab.machine.running == {lab.chat().runner_id}
+            result = await switch()
+            assert result.status_code == 200, result.text
+            assert original not in result.text and draft["text"] not in result.text
+            recovery.assert_not_awaited()
+            assert not lab.store.list_pending_inputs(lab.session_id)
+        permissions.grant(_EDITOR["X-Forwarded-Email"], lab.session_id, LEVEL_EDIT)
+        assert lab.session_id not in startup._host_work_ids(lab.host_id)
+        await startup._recover_session(lab.app, lab.session_id, lab.machine.conn)
+        assert not lab.store.list_pending_inputs(lab.session_id)
+        assert execution_scope(lab.chat()) != scope
+        [saved] = queue.store.read(lab.session_id)["suspended"]
+        assert saved["scope"] == scope and saved["text"] == draft["text"]
+        assert (await lab.client.get(path, headers=_OWNER)).json()["data"] == []
+        reviewed = await lab.client.get(path, headers=_EDITOR)
+        assert original not in reviewed.text and reviewed.json()["data"][0]["requiresRetry"]
+    finally:
+        await startup.shutdown()
 
 
 async def test_busy_chats_are_rejected_before_their_runner_stops(lab: _Lab) -> None:

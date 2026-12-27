@@ -362,6 +362,10 @@ def test_uncertain_or_pending_work_blocks_install(downstream, sql):
         {"followups": {"message": {"state": "waiting"}}},
         {"followups": {"message": {"state": "interrupted"}}},
         {"messages": [{"stableId": "queued"}]},
+        {"suspended": None},
+        {"suspended": {}},
+        {"suspended": [{}]},
+        {"requests": []},
         {"inflight": "message"},
         {"inflight": False},
         {"pending_receipt_change": {"id": "message"}},
@@ -382,6 +386,7 @@ def test_uncertain_or_pending_work_blocks_install(downstream, sql):
         '{"messages":[]}',
         '{"inflight":null}',
         '{"messages":[1],"messages":[],"inflight":null}',
+        '{"messages":[],"inflight":null,"suspended":[{}],"suspended":[]}',
         "null",
         "[]",
         "{",
@@ -394,13 +399,138 @@ def test_unsettled_or_unknown_queue_blocks_install(published_updater, payload):
     assert not published_updater._queue_is_idle(payload)
 
 
+@pytest.fixture
+def suspended_draft():
+    from omnigent.entities.conversation import Conversation
+    from omnigent.server.message_queue import execution_scope
+    from omnigent.server.routes.message_queue import QueuedInput
+
+    stable = "a" * 32
+    draft = QueuedInput.model_validate(
+        {
+            "queueId": f"q_{stable}",
+            "stableId": stable,
+            "text": "private",
+            "event": {
+                "type": "message",
+                "data": {
+                    "role": "user",
+                    "stable_id": stable,
+                    "content": [
+                        {"type": "input_file", "file_id": "file1", "filename": "notes"},
+                        {"type": "input_text", "text": "private"},
+                    ],
+                },
+            },
+        }
+    )
+    return {
+        **draft.model_dump(exclude={"requiresRetry"}),
+        "author": "editor",
+        "scope": execution_scope(
+            Conversation(id="b" * 32, created_at=1, updated_at=1, root_conversation_id="b" * 32)
+        ),
+        "headers": {"x-omnigent-background-session-titles": "off"},
+        "error": "Send permission was revoked. Review this saved draft.",
+    }
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"author": None},
+        {"author": "  "},
+        {"queueId": ""},
+        {"queueId": "interrupted_" + "a" * 32},
+        {"stableId": "b" * 32},
+        {"text": "changed"},
+        {"command": "compact"},
+        {"scope": {}},
+        {"headers": {"unexpected": "on"}},
+        {"error": None},
+        {"error": "Authorization unavailable"},
+        {"error": "Send permission was revoked. Review this message."},
+        {"error": "Delivery failed. Review and retry this message."},
+        {"selected": True},
+        {"request": {}},
+        {"receipt": {}},
+        {"dispatching": False},
+        {"unknown": None},
+    ],
+)
+def test_suspension_requires_an_unsent_private_draft(published_updater, suspended_draft, change):
+    row = {**suspended_draft, **change}
+    payload = {"messages": [], "inflight": None, "suspended": [row]}
+    assert not published_updater._queue_is_idle(json.dumps(payload))
+
+
+@pytest.mark.parametrize(
+    "active",
+    [
+        {"messages": [{"author": "disabled", "error": "Review this message."}]},
+        {"inflight": "a" * 32},
+        {"followups": {"a" * 32: {"state": "unknown", "request": {"content": []}}}},
+        {"pending_receipt_change": {"id": "a" * 32}},
+        {"claude_questions": {"question": {"event": {}, "resolved": "a" * 64, "receipt": {}}}},
+        {"request": {}},
+        {"selected_turn": "turn"},
+        {"control_turn": "compact:turn"},
+        {"unknown": False},
+    ],
+)
+def test_suspension_never_masks_work(published_updater, suspended_draft, active):
+    row = {"messages": [], "inflight": None, "suspended": [suspended_draft], **active}
+    assert not published_updater._queue_is_idle(json.dumps(row))
+
+
+@pytest.mark.asyncio
+async def test_durable_suspended_draft_survives_idle_checks_and_recovery(
+    downstream, suspended_draft, monkeypatch, tmp_path
+):
+    from omnigent.server.message_queue import QueuedStartupInputs
+    from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+
+    updater, _ = downstream
+    state = tmp_path / "durable"
+    state.mkdir()
+    monkeypatch.setattr(updater, "STATE", state)
+    conversations = SqlAlchemyConversationStore(f"sqlite:///{state}/chat.db")
+    sid = conversations.create_conversation().id
+    conversations.set_session_live_status(sid, "idle")
+    conversations.set_pending_elicitation_count(sid, 0)
+    startup = QueuedStartupInputs(conversations, None)
+    queue = startup.message_queue
+    try:
+        queue.store.mutate(
+            sid, "seed_draft", lambda row, _: row.update(suspended=[suspended_draft])
+        )
+        await queue.status(None, sid, "running", "turn")
+        assert not updater.idle()
+        await queue.status(None, sid, "idle", "turn")
+        before = queue.store.read(sid)
+        assert updater.check()["can_install"]
+        await queue.recover_all(None)
+        assert queue.store.read(sid) == before
+        assert before["suspended"] == [suspended_draft]
+        assert not conversations.list_pending_inputs(sid)
+        await queue.status(None, sid, "running", "next")
+        await queue.status(None, sid, "failed", "next")
+        assert updater.idle()
+        queue.store.mutate(sid, "delete_draft", lambda row, _: row["suspended"].clear())
+        assert updater.idle()
+    finally:
+        await startup.shutdown()
+
+
 def test_queue_rechecked_after_review_before_staging(downstream, admission_fd, monkeypatch):
     updater, _ = downstream
     settled = {
         "messages": [],
+        "suspended": [],
         "inflight": None,
         "followups": {},
         "turn": "previous",
+        "selected_turn": None,
         "ready": True,
         "ended": True,
         "recalls": {"message": [None, "receipt"]},

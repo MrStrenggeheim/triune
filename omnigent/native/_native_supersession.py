@@ -5,14 +5,54 @@ the terminal onto a fresh Omnigent session. The old session never sees another
 turn, so its viewers need an explicit notice and redirect.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import logging
 import urllib.parse
+from collections.abc import Mapping
+from typing import Any
 
 import httpx
 
 _logger = logging.getLogger(__name__)
+
+NATIVE_ROTATION_SOURCE_HEADER = "X-Triune-Native-Rotation-Source"
+
+
+def replacement_request(
+    old: Mapping[str, Any], session_id: str, bridge_key: str, bridge_id: str
+) -> dict[str, Any]:
+    """Keep the live bridge without replaying permission, account or provenance labels."""
+    agent_id = old.get("agent_id")
+    if not isinstance(agent_id, str) or not agent_id:
+        raise RuntimeError(f"session {session_id!r} has no agent_id")
+    labels = old.get("labels")
+    if isinstance(labels, dict) and labels.get(bridge_key):
+        bridge_id = labels[bridge_key]
+    presentation = {
+        key: labels[key]
+        for key in ("omnigent.ui", "omnigent.wrapper")
+        if isinstance(labels, dict) and key in labels
+    }
+    body = {"agent_id": agent_id, "labels": {**presentation, bridge_key: bridge_id}}
+    if old.get("host_id"):
+        # The server verifies the client's existing tunnel proof against this source.
+        return {"headers": {NATIVE_ROTATION_SOURCE_HEADER: session_id}, "json": body}
+    # Standalone CLIs have no host login or tunnel proof. Use ordinary explicit
+    # choices, including nulls, so new-chat defaults cannot select a machine.
+    return {
+        "json": {
+            **body,
+            "harness_account_id": None,
+            "harness_override": None,
+            "model_override": old.get("model_override"),
+            "reasoning_effort": old.get("reasoning_effort"),
+            "codex_service_tier": old.get("codex_service_tier"),
+            "terminal_launch_args": old.get("terminal_launch_args") or [],
+        }
+    }
 
 
 async def post_clear_supersession(

@@ -96,6 +96,8 @@ class MessageQueueStore:
             if "pending_receipt_change" in state:
                 self._finish_split_change(session_id, state)
             result = callback(state, session)
+            if state.get("suspended") == []:
+                del state["suspended"]
             payload = json.dumps(state)
             if raw is None:
                 session.execute(
@@ -126,10 +128,64 @@ class MessageQueueStore:
             return finished
         return state
 
+    @staticmethod
+    def _lock_transcript(session: Session, session_id: str) -> None:
+        # Pending-input writers serialize on the transcript conversation row.
+        session.scalar(
+            select(SqlConversation.id)
+            .where(
+                SqlConversation.workspace_id == current_workspace_id(),
+                SqlConversation.id == session_id,
+            )
+            .with_for_update()
+        )
+
+    def has_saved_input(self, session: Session, session_id: str, ids: list[str]) -> bool:
+        """Check for a competing transcript receipt while holding the queue lock."""
+        if self.split_database:
+            return any(self.conversations.get_item(session_id, key) is not None for key in ids)
+        self._lock_transcript(session, session_id)
+        existing = session.scalar(
+            select(SqlConversationItem.id)
+            .where(
+                SqlConversationItem.workspace_id == current_workspace_id(),
+                SqlConversationItem.conversation_id == session_id,
+                SqlConversationItem.id.in_(ids),
+            )
+            .limit(1)
+        )
+        return existing is not None
+
+    def suspend_author(self, session_id: str, snapshot: dict[str, Any]) -> dict[str, Any] | None:
+        """Park only unsent drafts from the denied head's author under the queue lock."""
+        author = snapshot["messages"][0]["author"]
+
+        def suspend(state: dict[str, Any], session: Session) -> dict[str, Any] | None:
+            if state["inflight"] or state != snapshot:
+                return None
+            drafts = [m for m in state["messages"] if m["author"] == author]
+            ids = [m["stableId"] for m in drafts]
+            if any(key in state.get("followups", {}) for key in ids) or self.has_saved_input(
+                session, session_id, ids
+            ):
+                return None
+            state["messages"] = [m for m in state["messages"] if m["author"] != author]
+            if any(m.get("selected") for m in drafts) and not any(
+                m.get("selected") for m in state["messages"]
+            ):
+                state.pop("selected_turn", None)
+            for draft in drafts:
+                draft.pop("selected", None)
+                draft["error"] = "Send permission was revoked. Review this saved draft."
+            state.setdefault("suspended", []).extend(drafts)
+            return state
+
+        return self.mutate(session_id, "suspend_author", suspend, create=False)
+
     def require_empty_for_switch(self, session_id: str) -> None:
         """Check all senders, including messages waiting inside a chat after a restart."""
         state = self.read(session_id)
-        if state.get("messages") or state.get("inflight") or state.get("followups"):
+        if any(state.get(key) for key in ("messages", "inflight", "followups", "control_turn")):
             raise OmnigentError(
                 "Wait for pending messages to be read and send or remove any shelf messages "
                 "before switching.",
@@ -137,7 +193,7 @@ class MessageQueueStore:
             )
 
     def change_message(
-        self, session_id: str, action: str, change: Callable[[dict[str, Any]], str | None]
+        self, session_id: str, action: str, change: Callable[[dict[str, Any], Session], str | None]
     ) -> None:
         """Validate and apply a queue edit, including its failed pending receipt."""
         token = uuid4().hex
@@ -145,7 +201,7 @@ class MessageQueueStore:
         def write(state: dict[str, Any], session: Session) -> str | None:
             # Separate databases need a durable intent before removing the remote receipt.
             after = deepcopy(state) if self.split_database and state.get("inflight") else state
-            receipt_id = change(after)
+            receipt_id = change(after, session)
             if receipt_id is None:
                 if after is not state:
                     state.update(after)
@@ -167,15 +223,7 @@ class MessageQueueStore:
                     "token": token,
                 }
             else:
-                # Pending-input writers serialize on the transcript conversation row.
-                session.scalar(
-                    select(SqlConversation.id)
-                    .where(
-                        SqlConversation.workspace_id == current_workspace_id(),
-                        SqlConversation.id == session_id,
-                    )
-                    .with_for_update()
-                )
+                self._lock_transcript(session, session_id)
                 row = session.scalar(
                     select(SqlConversationItem).where(
                         SqlConversationItem.workspace_id == current_workspace_id(),
@@ -243,9 +291,9 @@ class MessageQueueStore:
                             SqlConversationMetadata.host_id == host_id,
                             SqlConversationMetadata.runner_id.in_(runners),
                         ),
-                        # Every queued message carries this key; drained queues keep their row.
+                        # Suspended drafts and drained queues need no host sweep.
                         or_(
-                            queue_table.c.payload.contains('"stableId"'),
+                            queue_table.c.payload.contains('"messages": [{'),
                             queue_table.c.payload.contains('"followups": {"'),
                         ),
                     )

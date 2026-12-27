@@ -1,3 +1,4 @@
+# Modified for Triune.
 """UI journey: the Scheduled Tasks page (``/tasks``).
 
 Covers the Scheduled Tasks page row behavior: a task row renders the
@@ -100,13 +101,19 @@ def _create_task(
     if reasoning_effort is not None:
         body["reasoning_effort"] = reasoning_effort
     if permission_mode is not None:
-        body["confirm_broader_permissions"] = True
         body["permission_mode"] = permission_mode
     resp = httpx.post(
         f"{base_url}/v1/scheduled-tasks",
         json=body,
         timeout=10.0,
     )
+    if permission_mode and resp.status_code == 409:
+        error = resp.json()["error"]
+        assert error["code"] == "permission_confirmation_required"
+        assert error["review"]["approval"] == permission_mode
+        body["confirm_broader_permissions"] = True
+        body["permission_revision"] = error["review"]["revision"]
+        resp = httpx.post(f"{base_url}/v1/scheduled-tasks", json=body, timeout=10.0)
     resp.raise_for_status()
     return resp.json()["id"]
 

@@ -10,6 +10,7 @@
 // omit both and the server resolves the owner's connected host + its home dir
 // at fire time; supply them only as a validated pair.
 
+import { z } from "zod";
 import { authenticatedFetch } from "./identity";
 import type { ExecutionPreferences } from "@/hooks/useExecutionDefaults";
 import { randomUUID } from "./randomUUID";
@@ -43,7 +44,23 @@ interface ExecutionOptions {
 interface ExecutionChanges extends ExecutionOptions {
   executionOverrides?: ExecutionPreferences;
   confirmBroaderPermissions?: boolean;
+  permissionRevision?: string;
 }
+
+// Never offer confirmation for a missing or incomplete review from an older server.
+const taskPermissionReview = z.object({
+  revision: z.string().regex(/^[a-f0-9]{64}$/),
+  agent: z.string().min(1),
+  agent_version: z.number().int().nullable(),
+  harness: z.string().nullable(),
+  approval: z.string().nullable(),
+  account: z.string().nullable(),
+  execution_target: z.enum(["managed_sandbox", "connected_host"]),
+  host_id: z.string().nullable(),
+  workspace: z.string().nullable(),
+  additional_workspace_roots: z.array(z.string()),
+});
+export type TaskPermissionReview = z.infer<typeof taskPermissionReview>;
 
 export interface ScheduledTask extends ExecutionOptions {
   executionOverrides?: ExecutionPreferences;
@@ -211,11 +228,13 @@ interface ScheduledTaskRunWire {
 export class ScheduledTaskApiError extends Error {
   readonly status: number;
   readonly code: string | null;
-  constructor(message: string, status: number, code: string | null) {
+  readonly review?: TaskPermissionReview;
+  constructor(message: string, status: number, code: string | null, review?: TaskPermissionReview) {
     super(message);
     this.name = "ScheduledTaskApiError";
     this.status = status;
     this.code = code;
+    this.review = review;
   }
 }
 
@@ -227,14 +246,18 @@ export class ScheduledTaskApiError extends Error {
 async function errorFromResponse(res: Response): Promise<ScheduledTaskApiError> {
   let message = `${res.status} ${res.statusText}`;
   let code: string | null = null;
+  let review: TaskPermissionReview | undefined;
   try {
-    const body = (await res.json()) as { error?: { code?: string; message?: string } };
+    const body = (await res.json()) as {
+      error?: { code?: string; message?: string; review?: unknown };
+    };
     if (body.error?.message) message = body.error.message;
     if (body.error?.code) code = body.error.code;
+    if (res.status === 409) review = taskPermissionReview.safeParse(body.error?.review).data;
   } catch {
     // Non-JSON / empty body — keep the status-line fallback.
   }
-  return new ScheduledTaskApiError(message, res.status, code);
+  return new ScheduledTaskApiError(message, res.status, code, review);
 }
 
 async function readJsonOrThrow<T>(res: Response): Promise<T> {
@@ -248,6 +271,7 @@ function executionOptions(input: ExecutionChanges) {
       ? { execution_overrides: input.executionOverrides }
       : {}),
     ...(input.confirmBroaderPermissions ? { confirm_broader_permissions: true } : {}),
+    ...(input.permissionRevision ? { permission_revision: input.permissionRevision } : {}),
     ...(input.mcpAccounts !== undefined ? { mcp_accounts: input.mcpAccounts } : {}),
     ...(input.projectId !== undefined ? { project_id: input.projectId } : {}),
     ...(input.catchUpSeconds !== undefined ? { catch_up_seconds: input.catchUpSeconds } : {}),

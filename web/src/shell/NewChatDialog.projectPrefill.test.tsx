@@ -85,8 +85,8 @@ vi.mock("@/store/chatStore", () => ({
 vi.mock("@/lib/identity", () => ({
   subscribeIdentity: () => () => {},
   authenticatedFetch: vi.fn(),
-  getCurrentUserId: vi.fn(() => null),
-  resolveIdentity: vi.fn(async () => null),
+  getCurrentUserId: vi.fn(() => "viewer@example.test"),
+  resolveIdentity: vi.fn(async () => "viewer@example.test"),
 }));
 vi.mock("@/hooks/useHosts", () => ({
   useHosts: vi.fn(),
@@ -459,7 +459,7 @@ describe("NewChatLandingScreen project prefill", () => {
   // TRIUNE-FULL-AUDIT-25ab188255c048
   it("uses the global agent ahead of the remembered agent on a plain visit", async () => {
     searchParams = new URLSearchParams("");
-    localStorage.setItem("omnigent:last-agent-id", "ag_hello");
+    writeLastAgentId("ag_hello");
     writeDefaultAgentId("ag_other");
     renderLanding();
     const body = await submitAndReadBody();
@@ -486,7 +486,7 @@ describe("NewChatLandingScreen project prefill", () => {
 
   // TRIUNE-FULL-AUDIT-f29dc3b1df8268
   it("uses the global agent when the project leaves its agent unset", async () => {
-    localStorage.setItem("omnigent:last-agent-id", "ag_hello");
+    writeLastAgentId("ag_hello");
     writeDefaultAgentId("ag_other");
     renderLanding();
     const body = await submitAndReadBody();
@@ -638,7 +638,7 @@ describe("NewChatLandingScreen project prefill", () => {
     // The configured agent is only resolvable through discovery's pinning
     // (a session-derived row, absent from the plain catalog); a stored
     // last-agent-id must not displace it.
-    localStorage.setItem("omnigent:last-agent-id", "ag_hello");
+    writeLastAgentId("ag_hello");
     vi.mocked(useAvailableAgents).mockReturnValue({
       data: [
         agent(),
@@ -676,7 +676,7 @@ describe("NewChatLandingScreen project prefill", () => {
     // The configured agent resolves nowhere (catalog, scan, and pinned lookup
     // all missed it). The composer must say so and block submit — not fall
     // back to last-agent-id or the picker's first row.
-    localStorage.setItem("omnigent:last-agent-id", "ag_hello");
+    writeLastAgentId("ag_hello");
     setProjectConfig({ host_id: "host_1", workspace: REPO, agent_id: "ag_gone" });
     renderLanding();
 

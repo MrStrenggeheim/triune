@@ -22,6 +22,9 @@ local; automatic client sync and shared/machine scope controls remain deferred.
   A fixed account in General takes precedence over the star.
 - `default-agent` — General identifies any legacy browser preference still in use.
   Changing a harness model preserves a legacy browser agent preference.
+  The default and last-used agent belong to the signed-in user and server path.
+  A confirmed single-user installation can import the previous browser choices.
+  On a shared installation, switching users must never select the other user’s private agent.
 - `last-used-agent`: With Last used selected, the app remembers the agent after a successful session create. A picker change or rejected create leaves the remembered agent as it was.
 - `auto-title`: General → Sessions controls automatic session titles.
 - `startup-destination`: Appearance → On startup defaults to Continue last session, using the saved layout owner on cold home launch; explicit links/New chat win and inaccessible owners fall back without state loss.
@@ -59,37 +62,11 @@ local; automatic client sync and shared/machine scope controls remain deferred.
 - `configuration-onboarding`: offer save/import once per interactive login
   context; declining is remembered and headless startup never prompts.
 
-## Settings navigation
-
-Start with an unsent chat draft and open **Settings** from the sidebar.
-Check the [Settings navigation decision](../.holz/records/external-settings-back.json) at both widths.
-
-| Entry | Expected result |
-| --- | --- |
-| Phone, `/settings` | Only the section list appears. Scroll down and choose a section. |
-| Phone, section | One header and the selected page replace the list. Use **Back to Settings** to return to the same list position. |
-| Phone, direct link | Open `/settings/accounts?host=one#profiles` and verify the redirect to `/settings/harnesses?host=one#profiles` retains the query and fragment and offers **Back to Settings**. |
-| Phone, browser history | From the list open **Appearance**. Browser Back restores the list and Forward reopens Appearance. |
-| Desktop | The directory stays beside **General** on entry and beside **Appearance** after selection. |
-
-Leave Settings using the [workspace Back control](./unified-workspace.md) and check that the draft survives.
-
-## Server access
-
-On desktop or mobile, open **Settings → General → Server access** as an administrator.
-Check the sign-in mode and first administrator setup status.
-The section is read-only and hidden from other users.
-
-| Server mode | First administrator | Links |
-| --- | --- | --- |
-| Built-in accounts | First-run setup opens before Settings when pending | Manage members, My account |
-| Single sign-on (OIDC) | No built-in setup | View members, My account |
-| External header authentication | No built-in setup | None |
-| Single user | No built-in setup | None |
-
-Open the member link to check that only built-in accounts offer member changes.
-Open **My account** to see your sign-in details.
-If the server information request fails, the section reports that information is unavailable.
+- `settings-navigation` returns to the previous settings section or workspace without losing a draft.
+- `server-access` shows the sign-in mode and initial setup state to administrators.
+- `customize` groups host, harness, connector, skill, plugin, vault and custom agent settings.
+- `vault` stores private items and requests approval for individual uses.
+- `connectors` distinguishes managed accounts from personal server addresses.
 
 ## How to get to it (user POV)
 
@@ -115,7 +92,7 @@ Use **Filters** to narrow either list.
 The former `?tab=skills`, `?tab=plugins` and `?tab=mcps` links should preserve the machine and harness when redirecting.
 Confirm that viewing inventory leaves existing permissions unchanged.
 On a phone, open each page from a direct link and check the requested controls appear above the fold.
-Use **Settings sections** to return to the directory.
+Use **Back to Settings** to return to the directory.
 Choose defaults for new chats in Settings → General → New chats.
 In Harnesses, open a harness’s **General** settings to change **Default model** where supported. Both apply to every machine.
 The [account star](./harness-accounts.md) on a profile row changes only the preferred account for that harness.
@@ -140,7 +117,7 @@ Continuation checks the saved layout owner's access before restoring it; direct 
 This browser preference participates in settings export/import; Reset appearance restores Continue last session without erasing saved layouts or drafts.
 
 Open **Settings → Usage** for the full report.
-The Wallet entry follows Appearance in the General group, and the primary sidebar has no Usage item.
+The **Usage** entry follows Appearance in the General group, and the primary sidebar has no Usage item.
 Legacy `/usage` links replace the current history entry with `/settings/usage`, preserving the deployment base path, query and fragment.
 
 The chat header Usage button shows the window and percentage above one meter, or stacks two meters with the shorter window first.
@@ -189,9 +166,10 @@ environment and use a local mock model where needed. They need no browser or
 shared repro instance. For the linked browser/native recipes, follow their
 `verify-env` and harness prerequisites.
 
-- Iteration6 candidate startup choice, explicit destinations, retained layout/draft, export and appearance reset: `tests/browser_ui/chat/test_iteration6.py::test_startup_restores_owner_and_respects_explicit_destinations`.
+- Startup choice, explicit destinations, retained layout and draft, export and appearance reset: `tests/browser_ui/chat/test_iteration6.py::test_startup_restores_owner_and_respects_explicit_destinations`.
 - Missing-owner fallback: `tests/browser_ui/chat/test_iteration6.py::test_startup_missing_owner_falls_back_without_erasing_layout`; hook and settings import semantics: `web/src/workbench/useStartupConversation.test.tsx` and `web/src/lib/settingsPortability.test.ts`.
-- After parent freeze/build, save an owner layout, reopen plain home and expect that owner; choose New chat or an explicit link and expect that destination instead.
+- With a matching build, save an owner layout and reopen plain home to check that owner returns.
+  Choose New chat or an explicit link and expect that destination instead.
 - In Theme settings, change Accent, Tint and Background separately and inspect the active controls, passive chrome and canvas in a chat. Repeat in Light and Dark, reload to check the saved colors, and choose a stock preset to check its original palette.
 - Move Contrast from 50 to both ends of its range and check that text remains readable while surface separation, borders and existing shadows change with fixed geometry.
 - Run the [Custom theme browser scenario](../.holz/records/render-appearance-custom-theme-roles.json) against the freshly built SPA.
@@ -340,6 +318,121 @@ observed results, any mocked services, and remaining entry-point gaps.
 
 - Global agent setting and project precedence: `tests/e2e_ui/sessions/test_global_agent_default.py::test_global_agent_default_yields_to_project`; explicit choices and unavailable defaults are covered by `web/src/shell/NewChatDialog.projectPrefill.test.tsx`.
 
+### Settings navigation
+
+Start with an unsent chat draft and open **Settings** from the sidebar.
+Check the [Settings navigation decision](../.holz/records/external-settings-back.json) at both widths.
+Use `tests/browser_ui/chat/test_unified_workspace.py::test_settings_back_preserves_focused_view_and_draft` for the return path and `tests/browser_ui/chat/test_harness_settings_journeys.py::test_phone_settings_deep_link_opens_detail` for phone links.
+
+| Entry | Expected result |
+| --- | --- |
+| Phone, `/settings` | Only the section list appears. Scroll down and choose a section. |
+| Phone, section | One header and the selected page replace the list. Use **Back to Settings** to return to the same list position. |
+| Phone, direct link | Open `/settings/accounts?host=one#profiles` and verify the redirect to `/settings/harnesses?host=one#profiles` retains the query and fragment and offers **Back to Settings**. |
+| Phone, browser history | From the list open **Appearance**. Browser Back restores the list and Forward reopens Appearance. |
+| Desktop | The directory stays beside **General** on entry and beside **Appearance** after selection. |
+
+Leave Settings using the [workspace Back control](./unified-workspace.md) and check that the draft survives.
+
+### Server access
+
+On desktop or mobile, open **Settings → General → Server access** as an administrator.
+Check the sign-in mode and first administrator setup status.
+The section is read-only and hidden from other users.
+
+| Server mode | First administrator | Links |
+| --- | --- | --- |
+| Built-in accounts | First-run setup opens before Settings when pending | Manage members, My account |
+| Single sign-on (OIDC) | No built-in setup | View members, My account |
+| External header authentication | No built-in setup | None |
+| Single user | No built-in setup | None |
+
+Open the member link to check that only built-in accounts offer member changes.
+Open **My account** to see your sign-in details.
+If the server information request fails, the section reports that information is unavailable.
+
+### Customize
+
+Open Settings on a phone and desktop.
+Verify Customize lists Hosts, Harnesses, Connectors, Skills, Plugins, Vault and Custom agents in that order.
+Check the selected machine, harness and access restrictions in `tests/browser_ui/chat/test_harness_settings_journeys.py::test_customize_inventory_preserves_machine_harness_and_access`.
+Fresh servers enable harness setup and custom agents by default.
+Installing a harness still requires confirmation and account access still requires authorization.
+With `OMNIGENT_FEATURES=-harness_install,-custom_agents_settings_ui`, verify the installer and Custom agents are unavailable while the other pages remain accessible.
+
+### Vault
+
+Open Settings → Customize → Vault on desktop and phone using an isolated test account.
+Use synthetic passwords and API keys only.
+Create a password of at least 15 characters and add a login and an API key.
+Confirm search finds names and usernames without matching secret values or notes.
+Check that saved values stay masked until revealed.
+Switch between Vault and a private chat without a second password prompt.
+Check that a reload, transport reconnect, sign-out or manual lock requires another unlock.
+Use Vault options to change the password and download an encrypted backup.
+Restore the backup with the password used to create it on an account without a vault.
+For an existing vault, verify that restore requires both passwords, explicitly replaces private items and keeps the current password.
+Confirm that the private backup excludes connector accounts.
+Delete an item and confirm its removal after unlocking again.
+Keep screenshots, analytics, traces and logs free of credentials.
+
+#### Use a login in chat
+
+Save a test login with its HTTPS address and open a private chat.
+Ask the agent to read the authenticated field from the saved site.
+Check that the approval appears above the composer without a reload, including after switching tabs and returning.
+Verify the destination, action and returned fields before approving.
+For a JSON authentication check, confirm that **Visible in chat** lists both HTTP status and `authenticated`.
+HTTP status alone cannot confirm the value of a response field.
+Deny the first request and check that the destination receives nothing.
+Approve a new request and verify that the agent receives only the selected result.
+Confirm the request cannot run twice and a login for another origin cannot be used.
+Repeat on a phone and after a reload.
+Credentials stay out of chat messages, shell arguments and activity logs.
+
+#### Website sign-in
+
+Save a disposable login with the full HTTPS sign-in page, including its path on port 443.
+Open the login, choose Sign in and verify the account and destination before approving.
+Cancel once and verify that no credentials are sent.
+Check that a saved API key or a login without a valid website never offers sign-in.
+Only approve sending the login to the isolated VPS browser for the displayed account and page.
+Check the result in the private browser.
+Use manual sign-in for sites that require JavaScript, a one-time code field or another password form.
+A submission cannot establish whether a website accepted the login.
+Click Close browser to end the session.
+When the server cannot provide an isolated browser, confirm that manual copy stays available and no credentials leave Vault.
+Inspect Recent activity for the encrypted sign-in request and destination.
+Website sign-in grants no chat, agent or scheduled task access.
+
+### Connectors
+
+Open Settings → Connectors on desktop or mobile, even on a server without managed services.
+On servers with encrypted account storage, verify a custom HTTPS token is bound to the confirmed destination.
+Check that only approved chats and tools can use it and that revocation stops future calls.
+Open Add and search for an official provider or choose a custom HTTPS MCP server.
+Check that each official provider has its icon beside its name on light and dark backgrounds.
+An unrecognized custom address shows a plug.
+Check that the same managed service has the same icon in Settings and the new chat picker.
+Check the provider's authentication instructions before saving.
+Reopen Settings and confirm the saved entry survives a reload.
+Change a custom endpoint and remove the entry when finished.
+Check that a URL containing credentials or a query cannot be saved.
+
+On a server with managed services, test tool discovery separately.
+Choose an available service under MCPs in a new chat.
+Verify the tools in the launched session before relying on them.
+
+In an editable session, open Agent info → Manage MCP servers and choose a saved connector under custom servers.
+Review its endpoint, supply any required headers, save and restart the session.
+Editing or deleting a saved entry leaves existing session copies unchanged.
+Native sessions can also select saved public HTTPS endpoints from MCPs or Manage MCP servers.
+Verify that a personal entry shows the correct host and stays off in the next new chat.
+Choose only trusted endpoints, since all their discoverable tools are available to the chat.
+Personal selections send no account credentials and stop working after the address changes or the entry is deleted.
+For providers requiring sign-in, use a managed service.
+In Codex, request an operation by name and confirm the selected tool is found even when its schema is deferred.
+
 ## Gotchas
 
 - The older per-setting operations API needs receipt retention/compaction and bounded
@@ -382,84 +475,3 @@ observed results, any mocked services, and remaining entry-point gaps.
 - On Unix, the pinned FileLock leaves an empty `config.yaml.import.lock` after
   release. Its presence does not mean an import is still running. Leave it in
   place so concurrent import processes coordinate on the same lock file.
-
-## Customize
-
-Open Settings on a phone and desktop.
-Verify Customize lists Hosts, Harnesses, Connectors, Vault and Custom agents in that order.
-Fresh servers enable harness setup and custom agents by default.
-Installing a harness still requires confirmation and account access still requires authorization.
-With `OMNIGENT_FEATURES=-harness_install,-custom_agents_settings_ui`, verify the installer and Custom agents are unavailable while the other pages remain accessible.
-
-## Vault
-
-Open Settings → Customize → Vault on desktop and phone using an isolated test account.
-Use synthetic passwords and API keys only.
-Create a password of at least 15 characters and add a login and an API key.
-Confirm search finds names and usernames without matching secret values or notes.
-Check that saved values stay masked until revealed.
-Switch between Vault and a private chat without a second password prompt.
-Check that a reload, transport reconnect, sign-out or manual lock requires another unlock.
-Use Vault options to change the password and download an encrypted backup.
-Restore the backup with the password used to create it on an account without a vault.
-For an existing vault, verify that restore requires both passwords, explicitly replaces private items and keeps the current password.
-Confirm that the private backup excludes connector accounts.
-Delete an item and confirm its removal after unlocking again.
-Keep screenshots, analytics, traces and logs free of credentials.
-
-### Use a login in chat
-
-Save a test login with its HTTPS address and open a private chat.
-Ask the agent to read the authenticated field from the saved site.
-Check that the approval appears above the composer without a reload, including after switching tabs and returning.
-Verify the destination, action and returned fields before approving.
-For a JSON authentication check, confirm that **Visible in chat** lists both HTTP status and `authenticated`.
-HTTP status alone cannot confirm the value of a response field.
-Deny the first request and check that the destination receives nothing.
-Approve a new request and verify that the agent receives only the selected result.
-Confirm the request cannot run twice and a login for another origin cannot be used.
-Repeat on a phone and after a reload.
-Credentials stay out of chat messages, shell arguments and activity logs.
-
-### Website sign-in
-
-Save a disposable login with the full HTTPS sign-in page, including its path on port 443.
-Open the login, choose Sign in and verify the account and destination before approving.
-Cancel once and verify that no credentials are sent.
-Check that a saved API key or a login without a valid website never offers sign-in.
-Only approve sending the login to the isolated VPS browser for the displayed account and page.
-Check the result in the private browser.
-Use manual sign-in for sites that require JavaScript, a one-time code field or another password form.
-A submission cannot establish whether a website accepted the login.
-Click Close browser to end the session.
-When the server cannot provide an isolated browser, confirm that manual copy stays available and no credentials leave Vault.
-Inspect Recent activity for the encrypted sign-in request and destination.
-Website sign-in grants no chat, agent or scheduled task access.
-
-## Connectors
-
-Open Settings → Connectors on desktop or mobile, even on a server without managed services.
-On servers with encrypted account storage, verify a custom HTTPS token is bound to the confirmed destination.
-Check that only approved chats and tools can use it and that revocation stops future calls.
-Open Add and search for an official provider or choose a custom HTTPS MCP server.
-Check that each official provider has its icon beside its name on light and dark backgrounds.
-An unrecognized custom address shows a plug.
-Check that the same managed service has the same icon in Settings and the new chat picker.
-Check the provider's authentication instructions before saving.
-Reopen Settings and confirm the saved entry survives a reload.
-Change a custom endpoint and remove the entry when finished.
-Check that a URL containing credentials or a query cannot be saved.
-
-On a server with managed services, test tool discovery separately.
-Choose an available service under MCPs in a new chat.
-Verify the tools in the launched session before relying on them.
-
-In an editable session, open Agent info → Manage MCP servers and choose a saved connector under custom servers.
-Review its endpoint, supply any required headers, save and restart the session.
-Editing or deleting a saved entry leaves existing session copies unchanged.
-Native sessions can also select saved public HTTPS endpoints from MCPs or Manage MCP servers.
-Verify that a personal entry shows the correct host and stays off in the next new chat.
-Choose only trusted endpoints, since all their discoverable tools are available to the chat.
-Personal selections send no account credentials and stop working after the address changes or the entry is deleted.
-For providers requiring sign-in, use a managed service.
-In Codex, request an operation by name and confirm the selected tool is found even when its schema is deferred.

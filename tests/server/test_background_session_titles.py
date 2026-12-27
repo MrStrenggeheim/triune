@@ -1,3 +1,4 @@
+# Modified for Triune.
 from __future__ import annotations
 
 import asyncio
@@ -522,8 +523,10 @@ async def test_timeout_preserves_deterministic_title(db_uri: str) -> None:
 async def test_generator_failure_preserves_deterministic_title(db_uri: str) -> None:
     store = SqlAlchemyConversationStore(db_uri)
     session_id = _seed_session(store, "Investigate authentication timeout")
+    started = asyncio.Event()
 
     async def generator(_request: BackgroundTitleRequest) -> str:
+        started.set()
         raise RuntimeError("fake generator failed")
 
     coordinator = BackgroundSessionTitleCoordinator(store, generator)
@@ -532,6 +535,8 @@ async def test_generator_failure_preserves_deterministic_title(db_uri: str) -> N
         prompt="please investigate the authentication timeout",
         expected_seed_title="Investigate authentication timeout",
     )
+    # The job has finished but its removal callback is still queued.
+    await started.wait()
     await coordinator.wait_for_idle()
 
     assert store.get_conversation(session_id).title == "Investigate authentication timeout"

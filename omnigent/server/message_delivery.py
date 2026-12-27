@@ -280,6 +280,8 @@ async def reconcile(
     store: ConversationStore,
     session_id: str,
     connect: Callable[[], Awaitable[httpx.AsyncClient | None]],
+    *,
+    generation: int | None = None,
 ) -> None:
     """Ask the session's machine what became of the messages that still wait.
 
@@ -296,6 +298,23 @@ async def reconcile(
     ]
     if not waiting or (client := await connect()) is None:
         return
+    # Host sweeps and Stop can overlap initialization. A configured chat must
+    # wait for proof that its runner accepted the saved provider settings.
+    from omnigent.server.runner_session_init import RunnerSessionInitializer
+
+    initializer = RunnerSessionInitializer.for_store(store)
+    if generation is None and initializer is not None:
+        conversation = await asyncio.to_thread(store.get_conversation, session_id)
+        if conversation is None:
+            return
+        generation = initializer.generation_for(conversation.runner_id, client)
+        if conversation.inference_snapshot is not None and not initializer.is_initialized(
+            conversation, client
+        ):
+            return
+    # A cached runner client follows reconnects. Keep both the evidence and any
+    # resulting replay on the tunnel that accepted initialization.
+    extensions = {"runner_tunnel_generation": generation} if generation is not None else None
     try:
         response = await client.post(
             f"/v1/sessions/{session_id}/inputs/unread",
@@ -304,7 +323,13 @@ async def reconcile(
                 "conversation_input_ids": [s for s in waiting if rows[s].get("request")],
             },
             timeout=10.0,
+            extensions=extensions,
         )
+        if generation is not None and initializer is not None:
+            current = await asyncio.to_thread(store.get_runner_liveness, session_id)
+            if current is None:
+                return
+            initializer.require_generation(current[0], client, generation)
         answer = response.json() if response.status_code == 200 else None
         if not isinstance(answer, dict):
             return
@@ -332,6 +357,7 @@ async def reconcile(
                 f"/v1/sessions/{session_id}/events",
                 json={**row["request"], "content": row["content"], "resent_input_ids": again},
                 timeout=30.0,
+                extensions=extensions,
             )
             if resent.status_code >= 400:
                 _logger.warning(

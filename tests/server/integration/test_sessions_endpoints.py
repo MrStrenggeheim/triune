@@ -5080,7 +5080,7 @@ async def test_post_external_function_call_output_caps_oversized_output(
     assert snap.status_code == 200
     persisted = snap.json()["items"][0]
     assert persisted["type"] == "function_call_output"
-    assert "[output truncated by omnigent:" in persisted["data"]["output"]
+    assert "[output truncated by triune:" in persisted["data"]["output"]
     assert len(persisted["data"]["output"].encode("utf-8")) <= MAX_TOOL_OUTPUT_BYTES + 200
     assert len(persisted["data"]["output"].encode("utf-8")) < len(big_output)
 
@@ -5095,7 +5095,7 @@ async def test_post_external_function_call_output_caps_oversized_output(
     assert len(fco_events) == 1, (
         f"expected one broadcast function_call_output; got {len(fco_events)}"
     )
-    assert "[output truncated by omnigent:" in fco_events[0]
+    assert fco_events[0] == persisted["data"]["output"]
     assert len(fco_events[0].encode("utf-8")) < len(big_output)
 
 
@@ -5965,7 +5965,7 @@ _CODEX_MODEL_CARD = {
     "cause": _CODEX_MODEL_DETAIL,
     "remediation": (
         "Choose a model supported by your ChatGPT account using the model picker or /model. "
-        "To use another provider, configure it for Codex with `omnigent setup` "
+        "To use another provider, configure it for Codex with `triune setup` "
         "on the host, then start a new session."
     ),
 }
@@ -8390,9 +8390,53 @@ async def _evaluate_tool(client: httpx.AsyncClient, sid: str) -> dict[str, Any]:
     return resp.json()
 
 
+async def _deliver_relay_verdict(
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    store: SqlAlchemyConversationStore,
+    sid: str,
+    eid: str,
+    action: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Deliver the verdict to the runner that owns this pending tool call."""
+    from omnigent.runner import create_runner_app, pending_approvals
+    from tests.runner.helpers import NullServerClient
+
+    runner_id = "synthetic-approval-runner"
+    store.replace_runner_id(sid, runner_id)
+    receiver = create_runner_app(
+        process_manager=None, server_client=NullServerClient(), runner_id=runner_id
+    )
+    router = app.state.runner_router
+    registry_get = router._registry.get
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=receiver), base_url="http://runner"
+    ) as runner:
+        with monkeypatch.context() as patch_runner:
+            patch_runner.setattr(
+                router._registry,
+                "get",
+                lambda rid: object() if rid == runner_id else registry_get(rid),
+            )
+            patch_runner.setitem(router._clients, runner_id, runner)
+            future = pending_approvals.register(eid, conversation_id=sid)
+            try:
+                response = await client.post(
+                    f"/v1/sessions/{sid}/events",
+                    json={"type": "approval", "data": {"elicitation_id": eid, "action": action}},
+                )
+                assert response.status_code == 202, response.text
+                assert (await asyncio.wait_for(future, 5)).approved is (action == "accept")
+            finally:
+                pending_approvals.cleanup(eid)
+
+
 async def test_relay_tool_call_ask_approval_persists_checkpoint(
     client: httpx.AsyncClient,
     db_uri: str,
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Approving a relay tool-call ASK records the checkpoint so it stops re-asking.
 
@@ -8426,11 +8470,7 @@ async def test_relay_tool_call_ask_approval_persists_checkpoint(
     assert (store.get_conversation(sid).session_state or {}).get(_ASK_APPROVED_KEY) is None
 
     # Approve → the deciding policy's checkpoint must persist server-side.
-    resp = await client.post(
-        f"/v1/sessions/{sid}/events",
-        json={"type": "approval", "data": {"elicitation_id": eid, "action": "accept"}},
-    )
-    assert resp.status_code == 202, resp.text
+    await _deliver_relay_verdict(app, client, store, sid, eid, "accept", monkeypatch)
     # 0.05 = the crossed checkpoint recorded on approve. None/0.0 here is the
     # bug: the relay approval dropped the state_updates, so it re-asks forever.
     recorded = (store.get_conversation(sid).session_state or {}).get(_ASK_APPROVED_KEY)
@@ -8443,6 +8483,8 @@ async def test_relay_tool_call_ask_approval_persists_checkpoint(
 async def test_relay_tool_call_ask_decline_does_not_record_checkpoint(
     client: httpx.AsyncClient,
     db_uri: str,
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A declined relay tool-call ASK leaves the checkpoint unrecorded.
 
@@ -8467,11 +8509,7 @@ async def test_relay_tool_call_ask_decline_does_not_record_checkpoint(
     assert verdict["verdict"] == "pending", verdict
     eid = verdict["elicitation_id"]
 
-    resp = await client.post(
-        f"/v1/sessions/{sid}/events",
-        json={"type": "approval", "data": {"elicitation_id": eid, "action": "decline"}},
-    )
-    assert resp.status_code == 202, resp.text
+    await _deliver_relay_verdict(app, client, store, sid, eid, "decline", monkeypatch)
     # Declined → checkpoint NOT recorded; the next tool call re-asks.
     assert (store.get_conversation(sid).session_state or {}).get(_ASK_APPROVED_KEY) is None
     assert (await _evaluate_tool(client, sid)).get("verdict") == "pending"

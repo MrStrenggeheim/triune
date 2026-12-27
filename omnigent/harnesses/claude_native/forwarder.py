@@ -72,6 +72,9 @@ from omnigent.native._native_post_delivery import (
 from omnigent.native._native_supersession import (
     post_clear_supersession as _post_clear_supersession,
 )
+from omnigent.native._native_supersession import (
+    replacement_request,
+)
 from omnigent.native.failure_telemetry import (
     FailureContext,
     failure_log_attributes,
@@ -3388,29 +3391,20 @@ async def _create_clear_replacement_session(
     :raises RuntimeError: If the old session snapshot is malformed.
     """
     old = await _fetch_session_snapshot(client, old_session_id)
-    agent_id = old.get("agent_id")
-    if not isinstance(agent_id, str) or not agent_id:
-        raise RuntimeError(f"session {old_session_id!r} has no agent_id")
     runner_id = old.get("runner_id")
-    raw_labels = old.get("labels")
-    labels = (
-        {str(key): str(value) for key, value in raw_labels.items()}
-        if isinstance(raw_labels, dict)
-        else {}
-    )
-    labels.setdefault(BRIDGE_ID_LABEL_KEY, read_bridge_id(bridge_dir) or old_session_id)
 
-    create_resp = await client.post(
-        "/v1/sessions",
-        json={
-            "agent_id": agent_id,
-            "labels": labels,
-        },
+    replacement = replacement_request(
+        old, old_session_id, BRIDGE_ID_LABEL_KEY, read_bridge_id(bridge_dir) or old_session_id
     )
+    create_resp = await client.post("/v1/sessions", **replacement)
     create_resp.raise_for_status()
     created = _parse_json_response(create_resp, context="clear-replacement session create")
     new_session_id = created.get("id")
-    if not isinstance(new_session_id, str) or not new_session_id:
+    if (
+        not isinstance(new_session_id, str)
+        or not new_session_id
+        or new_session_id == old_session_id
+    ):
         raise RuntimeError("clear replacement session response did not include id")
 
     if isinstance(runner_id, str) and runner_id:
@@ -3427,12 +3421,14 @@ async def _create_clear_replacement_session(
             f"/resources/terminals/{url_component(terminal_id)}/transfer"
         ),
         json={"target_session_id": new_session_id},
+        headers=replacement.get("headers"),
     )
     transfer_resp.raise_for_status()
 
     write_active_session_id(bridge_dir, new_session_id)
     clear_resp = await client.patch(
         f"/v1/sessions/{url_component(old_session_id)}",
+        headers=replacement.get("headers"),
         json={
             "runner_id": "",
             # Re-key the superseded session onto a DISTINCT "-cleared" bridge id.

@@ -16,8 +16,10 @@ from uuid import uuid4
 import httpx
 import pytest
 import pytest_asyncio
+from fastapi import HTTPException
 
 from omnigent.entities import MessageData, NewConversationItem
+from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.runtime import pending_elicitations, pending_inputs, session_stream
 from omnigent.runtime.claude_questions import CLAUDE_QUESTION_EVENT
 from omnigent.server.claude_questions import pending_claude_questions
@@ -665,18 +667,61 @@ async def test_revoked_access_and_failed_turn_require_explicit_review(queue_env:
     assert (await env.client.post(path, json=body)).status_code == 201
     queue = env.app.state.startup_inputs.message_queue
 
-    async def revoked(*args):
-        from fastapi import HTTPException
-
-        raise HTTPException(403, "Revoked")
-
-    queue.authorize = revoked
+    queue.authorize = AsyncMock(side_effect=HTTPException(403, "Revoked"))
     await queue.status(env.app, session_id, "idle", "completed-turn")
-    row = queue.store.read(session_id)["messages"][0]
+    row = queue.store.read(session_id)["suspended"][0]
     assert "permission" in row["error"]
     assert not env.conv_store.list_pending_inputs(session_id)
+    queue.authorize = AsyncMock()
+    later = message("after rejoining")
+    assert (await env.client.post(path, json=later)).status_code == 201
     await queue.status(env.app, session_id, "failed", "completed-turn")
-    assert "Previous turn failed" in queue.store.read(session_id)["messages"][0]["error"]
+    state = queue.store.read(session_id)
+    assert "Previous turn failed" in state["messages"][0]["error"]
+    assert state["suspended"] == [row]
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        HTTPException(503),
+        OmnigentError("Unavailable", code=ErrorCode.INTERNAL_ERROR),
+        OmnigentError("Upstream", code=ErrorCode.UPSTREAM_PERMISSION_DENIED),
+        ValueError(),
+    ],
+)
+async def test_permission_lookup_failure_retains_fifo(queue_env, monkeypatch, failure):
+    env = queue_env
+    sid = await session(env)
+    startup = env.app.state.startup_inputs
+    queue = startup.message_queue
+    path = f"/v1/sessions/{sid}/queued-messages"
+    first, second = message("first"), message("second")
+    for body in (first, second):
+        assert (await env.client.post(path, json=body)).status_code == 201
+    monkeypatch.setattr(startup, "schedule_delivery", lambda *args: None)
+    authorize = queue.authorize
+    queue.authorize = AsyncMock(side_effect=failure)
+    await queue.status(env.app, sid, "idle", "prior-turn")
+    assert not env.conv_store.list_pending_inputs(sid)
+    with pytest.raises(OmnigentError, match="before switching"):
+        queue.store.require_empty_for_switch(sid)
+    queue.authorize = authorize
+    await queue.recover(env.app, sid)
+    assert [row.id for row in env.conv_store.list_pending_inputs(sid)] == [first["stableId"]]
+    [receipt] = env.conv_store.list_pending_inputs(sid)
+    queue.authorize = AsyncMock(side_effect=failure)
+    await startup._deliver(env.app, sid, receipt)
+    assert env.conv_store.get_item(sid, receipt.id).status == "in_progress"
+    queue.authorize = AsyncMock(side_effect=HTTPException(403))
+    await queue.recover(env.app, sid)
+    await startup._deliver(env.app, sid, receipt)
+    assert env.conv_store.get_item(sid, receipt.id).status == "failed"
+    state = queue.store.read(sid)
+    assert state["inflight"] == first["stableId"]
+    assert [row["text"] for row in state["messages"]] == ["first", "second"]
+    with pytest.raises(OmnigentError, match="before switching"):
+        queue.store.require_empty_for_switch(sid)
 
 
 async def test_offline_queue_recovers_on_competing_replicas_with_one_input_claim(
@@ -735,6 +780,7 @@ async def test_two_users_keep_queued_drafts_private_and_cannot_mutate_each_other
     auth_app,
     auth_client,
     startup_permissions,
+    monkeypatch,
 ):
     from omnigent.server.auth import LEVEL_EDIT, LEVEL_READ
 
@@ -776,14 +822,128 @@ async def test_two_users_keep_queued_drafts_private_and_cannot_mutate_each_other
         headers={"X-Forwarded-Email": "bob"},
     )
     assert denied.status_code == 409, denied.text
-    queue = auth_app.state.startup_inputs.message_queue
+    startup = auth_app.state.startup_inputs
+    queue = startup.message_queue
+    monkeypatch.setattr(startup, "schedule_delivery", lambda *args: None)
+    later = message("bob later")
+    assert (
+        await auth_client.post(path, headers={"X-Forwarded-Email": "bob"}, json=later)
+    ).status_code == 201
     startup_permissions.revoke("alice", session_id)
     await queue.status(auth_app, session_id, "idle", "finished-turn")
-    saved = queue.store.read(session_id)["messages"]
-    assert [row["author"] for row in saved] == ["alice", "bob"]
-    assert "permission" in saved[0]["error"]
-    assert not auth_app.state.startup_inputs.conversations.list_pending_inputs(session_id)
-    await auth_app.state.startup_inputs.shutdown()
+    saved = queue.store.read(session_id)
+    assert saved["inflight"] == bob["stableId"]
+    assert [row["stableId"] for row in saved["messages"]] == [bob["stableId"], later["stableId"]]
+    assert "permission" in saved["suspended"][0]["error"]
+    assert [row.id for row in startup.conversations.list_pending_inputs(session_id)] == [
+        bob["stableId"]
+    ]
+    await startup.shutdown()
+
+
+@pytest.mark.parametrize("changed_scope", [False, True])
+async def test_suspended_drafts_require_author_review_after_restart(
+    auth_app, auth_client, startup_permissions, monkeypatch, changed_scope
+):
+    from omnigent.server.auth import LEVEL_EDIT, LEVEL_READ
+    from omnigent.server.session_harness_accounts import account_switches
+
+    auth_client.headers["X-Forwarded-Email"] = "owner"
+    editor = {"X-Forwarded-Email": "editor"}
+    agent = await create_test_agent(auth_client)
+    created = await auth_client.post("/v1/sessions", json={"agent_id": agent["id"]})
+    sid = created.json()["id"]
+    path = f"/v1/sessions/{sid}/queued-messages"
+    startup = auth_app.state.startup_inputs
+    queue = startup.message_queue
+    _session_status_cache[sid] = "running"
+    startup_permissions.grant("editor", sid, LEVEL_EDIT)
+    first, second = message("private one"), message("private two")
+    first["requiresRetry"] = True
+    for body in (first, second):
+        assert (await auth_client.post(path, headers=editor, json=body)).status_code == 201
+    startup_permissions.grant("editor", sid, LEVEL_READ)
+    await queue.status(auth_app, sid, "idle", "done")
+    queue.store.require_empty_for_switch(sid)
+    assert (await auth_client.get(path)).json() == {"data": [], "recovered": []}
+    url = f"{path}/{first['queueId']}"
+    for method, suffix, payload in [
+        ("DELETE", "", None),
+        ("PATCH", "", first),
+        ("POST", "/send", None),
+        ("POST", "/move", {}),
+    ]:
+        hidden = await auth_client.request(method, url + suffix, json=payload)
+        absent = await auth_client.request(method, path + "/absent" + suffix, json=payload)
+        assert (hidden.status_code, hidden.json()) == (absent.status_code, absent.json())
+    assert (await auth_client.post(url + "/send", headers=editor)).status_code == 403
+    startup_permissions.grant("editor", sid, LEVEL_EDIT)
+    if changed_scope:
+        startup.conversations.set_labels(sid, {"omnigent.harness_account_id": uuid4().hex})
+    replica = QueuedStartupInputs(startup.conversations, startup.hosts)
+    replica.message_queue.authorize = queue.authorize
+    try:
+        await replica.message_queue.recover_all(auth_app)
+    finally:
+        await replica.shutdown()
+    rows = (await auth_client.get(path, headers=editor)).json()["data"]
+    assert [row["text"] for row in rows] == ["private one", "private two"]
+    assert all(row["requiresRetry"] and not row["dispatching"] for row in rows)
+    if not changed_scope:
+        from starlette.datastructures import Headers
+
+        from omnigent.server.schemas import SessionEventInput
+
+        repeated = await auth_client.post(path, headers=editor, json=second)
+        assert repeated.json()["data"] == rows
+        # A guessed ID must neither expose a draft nor let it take over another input.
+        owner = message("owner input", stable_id=first["stableId"])
+        accepted = await auth_client.post(path, json=owner)
+        assert accepted.status_code == 201 and "private one" not in accepted.text
+        assert (await auth_client.post(url + "/send", headers=editor)).status_code == 409
+        assert (await auth_client.delete(url)).status_code == 200
+        receipt = await startup.enqueue(
+            sid,
+            SessionEventInput.model_validate(owner["event"]),
+            user_id="owner",
+            headers=Headers(),
+            first=False,
+        )
+        assert (await auth_client.patch(url, headers=editor, json=first)).status_code == 409
+        assert (await auth_client.post(url + "/send", headers=editor)).status_code == 409
+        assert startup.conversations.get_item(sid, receipt.id).created_by == "owner"
+        assert startup.conversations.transition_pending_input(
+            sid, receipt.id, expected="in_progress", status=None
+        )
+    assert (await auth_client.post(url + "/move", headers=editor, json={})).status_code == 409
+    assert not startup.conversations.list_pending_inputs(sid)
+    queue.store.require_empty_for_switch(sid)
+    monkeypatch.setattr(startup, "schedule_delivery", lambda *args: None)
+    monkeypatch.setitem(account_switches, sid, True)
+    assert (await auth_client.post(url + "/send", headers=editor)).status_code == 409
+    assert (await auth_client.patch(url, headers=editor, json=first)).status_code == 409
+    account_switches.pop(sid)
+    queue.store.require_empty_for_switch(sid)
+    sent = await auth_client.post(url + "/send", headers=editor)
+    if changed_scope:
+        assert sent.status_code == 409 and "scope" in sent.text
+        queue.store.require_empty_for_switch(sid)
+        assert not startup.conversations.list_pending_inputs(sid)
+        assert (await auth_client.delete(f"{path}/{second['queueId']}", headers=editor)).is_success
+        revised = message("reviewed", stable_id=first["stableId"])
+        assert (await auth_client.patch(url, headers=editor, json=revised)).status_code == 200
+        sent = await auth_client.post(url + "/send", headers=editor)
+    assert sent.status_code == 200, sent.text
+    assert [row.id for row in startup.conversations.list_pending_inputs(sid)] == [
+        first["stableId"]
+    ]
+    if not changed_scope:
+        assert [row["text"] for row in queue.store.read(sid)["suspended"]] == ["private two"]
+        assert (await auth_client.delete(f"{path}/{second['queueId']}", headers=editor)).is_success
+    assert "suspended" not in queue.store.read(sid)
+    with pytest.raises(OmnigentError, match="before switching"):
+        queue.store.require_empty_for_switch(sid)
+    await startup.shutdown()
 
 
 async def test_followup_snapshot_and_recall_are_private(

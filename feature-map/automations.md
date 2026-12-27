@@ -44,6 +44,23 @@ Use a task seeded paused for manual runs.
    Check for one new session and a paused schedule.
    A competing run should report a conflict while the first is active.
 
+### Change access during review
+
+Use the isolated desktop and phone fixtures in `tests/browser_ui/chat/test_unified_targets.py`.
+
+1. Save a draft that inherits Accept edits.
+   Check the agent, permission mode, account, machine, workspace and additional directories in the review.
+2. Leave the review open and change the agent’s default to Bypass permissions in another tab.
+3. Choose Allow and save in the original tab.
+   The review should warn that access changed and show the new mode without saving.
+4. Cancel to return to the intact draft, or review the updated access and confirm again.
+   Repeat when editing a task or changing the inherited account, directories or custom agent files.
+
+On create or edit, a `409 permission_confirmation_required` response includes the resolved scope in `error.review`.
+After explicit approval, resend the request with `confirm_broader_permissions: true` and the reviewed `error.review.revision` as `permission_revision`.
+A flag alone cannot authorize a broader scope.
+A stale revision returns a fresh review and requires a new decision.
+
 ### Review a paused automation
 
 Use `tests/e2e_ui/scheduled/test_custom_agent_reapproval.py::test_paused_custom_automation_requires_fresh_consent` with a matching built SPA, Chromium, Codex and tmux.
@@ -53,7 +70,8 @@ This test owns its server, host and provider and never arms a timer.
 2. Choose Run now and inspect the task’s run history at `GET /v1/scheduled-tasks/<id>/runs`.
    Expect `permission_confirmation_required` without a session or prompt delivery.
 3. Edit the automation and save without changing its overrides.
-   Cancel the permission review and verify the task still needs consent.
+   Change the agent again during review, then choose Allow and save.
+   Verify that the new agent version appears, cancel and check that the task still needs consent.
 4. Save again, review the current mode and choose Allow and save.
    Run now should get one reply and leave the task paused.
 

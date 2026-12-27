@@ -41,6 +41,8 @@ implements them separately, so a fix for one harness does not reach the others.
   Claude’s `request_user_input_async` stores the card through restarts and delivers the submission as one queued input.
 - `resume`: resume a previous conversation from the CLI (`--resume`, or a bare
   `--resume` picker that lists only this host's sessions) or by reopening it.
+- `native-clear`: Codex and Claude start a new conversation in the running terminal.
+  The previous conversation keeps its history and can resume independently.
 - `pi-rebuilt-tool-names`: Pi forks and cold resumes keep matching tool names
   when rebuilding tool results, as required by Gemini. Unmatched outputs become
   labeled recovery text so missing calls do not block continuation.
@@ -150,6 +152,11 @@ Existing live native processes keep their previously loaded startup text; warm r
 **Web:** start a new session, choose the harness in the harness picker, open its
 configuration for model and effort, and send. Approval cards and the Terminal
 view appear in the session.
+
+**Clear a native chat:** send `/clear` from Chat or type it in the agent terminal.
+Codex also starts a fresh thread with `/new`.
+On a personal machine, change the preferred login and new-chat defaults while the first chat is open.
+Check that the fresh chat keeps the running login, executor, machine, workspace and restrictions after a restart.
 
 **Agent instructions (Pi native):** launch an agent whose spec contains inline
 instructions or references a bundled instruction file. Reopen its terminal and
@@ -275,7 +282,13 @@ Children started through `sys_session_send` are ordinary sessions and report the
 | Devin | The completion notice | A child appears only after it has finished |
 | Cursor, Goose, Hermes, Kimi, Kiro, OpenCode, Pi, Qwen | — | Their own child agents are not registered |
 
-## Verify history restoration
+## Driving it with the repro environment
+
+Preconditions: build the matching web UI and start an isolated instance with `verify-env start`, then run `verify-env doctor`.
+The instance configures the mock model for Claude and Codex.
+For another harness, follow its linked development skill or install its CLI, sign in with a test account and run its tests separately with `uv run pytest`.
+
+### Verify history restoration
 
 | Native harness | Evidence for reuse | Fallback |
 | --- | --- | --- |
@@ -319,15 +332,6 @@ Protect current input separately from the replay copy.
 See [session continuity](../docs/session-continuity.md) for cross-client rules and shared checks.
 
 Run `tests/harnesses/test_resume_checkpoint.py`, `tests/harnesses/test_replay_budget.py` and `tests/e2e/test_codex_cold_resume_compaction_tool_e2e.py` for the shared checks and native Codex loopback.
-
-## Driving it with the repro environment
-
-Preconditions: a running instance (`verify-env start`, then `verify-env
-doctor`) and the built web UI. Only Claude and Codex are configured with the
-mock model there. For any other harness, install its CLI, sign in with a test
-account, and run its tests with plain `uv run pytest` instead, or follow its dev
-skill when one is linked above.
-
 
 ### Product rendering contract
 
@@ -579,15 +583,16 @@ Cross-harness journeys:
   `web/src/pages/SettingsPage.test.tsx`, plus
   `web/src/shell/settingsNav.test.tsx` and
   `tests/e2e_ui/onboarding/test_import_review_modal.py::test_import_modal_opens_once_and_links_to_harnesses`.
-  Start the isolated instance without release flags. Check the Harnesses sidebar
-  link and direct links to the gallery and a harness detail page. Stop it, then
-  use `OMNIGENT_FEATURES=import_review verify-env start`; without that feature the
-  import review modal never opens. Connect a new host, then click See more
-  beside Confirm. Check that the modal closes and Harnesses opens. Open Import
-  sessions and check that only session imports remain. The Harnesses sidebar
-  and direct links remain available without the import-review flag. The server
-  response contract is covered by
-  `tests/server/integration/test_utility_endpoints.py::test_info_returns_expected_fields`.
+  Import review is enabled by default.
+  Connect a new test host with importable assets, then click See more beside Confirm.
+  Check that the modal closes and Harnesses opens on that machine.
+  Reload and verify the review stays dismissed.
+  Open Import sessions and check that only session imports remain.
+  For a host without assets, use `tests/e2e_ui/onboarding/test_import_review_modal.py::test_import_modal_stays_closed_without_assets`.
+  Both browser cases simulate an enabled server and host inventory.
+  To check the disabled state separately, stop the isolated instance and restart with `OMNIGENT_FEATURES=-import_review verify-env start`.
+  Check that no review opens automatically and the Harnesses sidebar, gallery link and detail links still work.
+  Verify the server response with `tests/server/integration/test_utility_endpoints.py::test_info_returns_expected_fields`.
 
 - **`needs-auth`:**
   Use `web/src/pages/settings/SettingsHarnessesSection.test.tsx` to check the credential warning and setup action when setup is enabled.
@@ -858,6 +863,13 @@ Cross-harness journeys:
   retain their endpoint; history, model, effort and permissions survive.
   `tests/harnesses/codex_native/session/test_terminal_prepare.py::test_prepare_codex_terminal_resumes_with_launch_provider`
   covers the CLI resume call site with configured and unpinned launches.
+- **`native-clear`, Codex and Claude on personal machines:**
+  `tests/server/routes/test_sessions_switch_agent.py::test_native_clear_keeps_the_running_login`
+  drives the Codex forwarder, Claude hook and Claude fallback through the real session routes with a scripted machine.
+  It checks the login and restart arguments after changing preferences.
+  `tests/runner/test_app_sessions_native_terminals_autocreate.py::test_named_codex_rotation_uses_the_running_bridge_only_on_this_runner`
+  checks terminal reuse and failed transfer recovery.
+  These tests start at the native rotation event and do not exercise command entry or live sign-in.
 - **`resume`, Codex `/new` followed by Stop session and a new message:**
   `tests/e2e/test_codex_rotated_bridge_relaunch_e2e.py::test_rotated_codex_session_relaunches_into_its_bridge_directory`
   (own environment, real server, host, runner, Codex and tmux; local model replies)

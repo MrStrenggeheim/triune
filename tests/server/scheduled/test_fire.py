@@ -65,6 +65,7 @@ class _FakeAgent:
     session_id: str | None = None
     name: str = "assistant"
     created_by: str | None = None
+    version: int = 1
 
     @property
     def operator_authored(self) -> bool:
@@ -679,6 +680,60 @@ async def _no_launch(conv: Any, task: Any) -> None:
     return None
 
 
+async def _reviewed_execution(**launch: Any):
+    from omnigent.server.scheduled.execution import TaskReviewRequired, resolve_task
+
+    try:
+        return await resolve_task(**launch)
+    except TaskReviewRequired as exc:
+        return await resolve_task(
+            **launch, confirmed=True, permission_revision=exc.review.revision
+        )
+
+
+@pytest.mark.asyncio
+async def test_custom_agent_changes_while_confirmation_is_open() -> None:
+    from omnigent.server.execution_defaults import Choices
+    from omnigent.server.scheduled.execution import TaskReviewRequired, resolve_task
+
+    deps = _personal_deps(FakeScheduledTaskStore(), FakeConversationStore(), {})
+    agent = deps.agent_store.get("ag_1")
+    assert agent is not None
+    agent.created_by = "local"
+    launch = {
+        "owner": "local",
+        "host_store": deps.host_store,
+        "agent": agent,
+        "cache": deps.agent_cache,
+        "choices": Choices(approval="bypassPermissions"),
+        "source_agent": agent.id,
+        "host_id": "host_1",
+        "target": "connected_host",
+        "workspace": "/repo",
+        "task": None,
+    }
+    with pytest.raises(TaskReviewRequired) as first:
+        await resolve_task(**launch)
+    assert "ag_1/hash" not in first.value.review.model_dump_json()
+    agent.bundle_location = "ag_1/revised"
+    with pytest.raises(TaskReviewRequired) as stale:
+        await resolve_task(
+            **launch, confirmed=True, permission_revision=first.value.review.revision
+        )
+    assert first.value.review.revision != stale.value.review.revision
+    assert "ag_1/revised" not in stale.value.review.model_dump_json()
+    # Even a valid interactive approval cannot be used by a timer.
+    with pytest.raises(OmnigentError) as denied:
+        await resolve_task(
+            **launch, firing=True, confirmed=True, permission_revision=stale.value.review.revision
+        )
+    assert denied.value.code == "permission_confirmation_required"
+    approved = await resolve_task(
+        **launch, confirmed=True, permission_revision=stale.value.review.revision
+    )
+    assert approved.settings.reviewed[-2] == agent.bundle_location
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("custom", "mode", "changed", "legacy", "blocked"),
@@ -695,7 +750,6 @@ async def test_elevated_task_consent_tracks_the_custom_agent_bundle(
     custom: bool, mode: str, changed: bool, legacy: bool, blocked: bool
 ) -> None:
     from omnigent.server.execution_defaults import Choices
-    from omnigent.server.scheduled.execution import resolve_task
 
     conversations = FakeConversationStore()
     store = FakeScheduledTaskStore()
@@ -706,7 +760,7 @@ async def test_elevated_task_consent_tracks_the_custom_agent_bundle(
         agent.created_by = "local"
 
     async def review(task: ScheduledTask | None) -> ScheduledTask:
-        saved = await resolve_task(
+        saved = await _reviewed_execution(
             owner="local",
             host_store=deps.host_store,
             agent=agent,
@@ -717,7 +771,6 @@ async def test_elevated_task_consent_tracks_the_custom_agent_bundle(
             target="connected_host",
             workspace="/repo",
             task=task,
-            confirmed=True,
         )
         return _task(**saved.storage())
 
@@ -796,13 +849,12 @@ async def test_newly_inherited_broad_mode_blocks_an_unconfirmed_task(trigger: st
 @pytest.mark.asyncio
 async def test_confirmed_task_without_a_machine_keeps_running_on_the_resolved_one() -> None:
     from omnigent.server.execution_defaults import Choices
-    from omnigent.server.scheduled.execution import resolve_task
 
     conversations = FakeConversationStore()
     store = FakeScheduledTaskStore()
     hosts = {"host_9": _FakeHost("host_9", "alice@example.com")}
     deps = _personal_deps(store, conversations, {"approval": "acceptEdits"}, hosts=hosts)
-    saved = await resolve_task(
+    saved = await _reviewed_execution(
         owner="alice@example.com",
         host_store=deps.host_store,
         agent=deps.agent_store.get("ag_1"),
@@ -813,7 +865,6 @@ async def test_confirmed_task_without_a_machine_keeps_running_on_the_resolved_on
         target="connected_host",
         workspace="/repo",
         task=None,
-        confirmed=True,
     )
     store._rows["task_1"] = _task(user_id="alice@example.com", host_id=None, **saved.storage())
     await build_on_fire(deps, launch_dispatch=_no_launch)(0, "task_1")
