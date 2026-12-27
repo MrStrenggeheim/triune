@@ -472,7 +472,10 @@ def _queue_offline_attachment(page: Page, chat: ChatSessionContract, *, legacy: 
         page.context.set_offline(False)
 
 
-@pytest.mark.parametrize("change", ["account", "host", "harness", "legacy", "conflict", "same"])
+@pytest.mark.parametrize(
+    "change",
+    ["account", "host", "harness", "legacy", "conflict", "conflict-immediate", "same", "retry"],
+)
 def test_offline_queue_target_admission(
     page: Page, chat_session_contract: ChatSessionContract, change: str
 ) -> None:
@@ -486,11 +489,14 @@ def test_offline_queue_target_admission(
         chat.harness = "claude-native"
         chat.update_session(labels={"omnigent.wrapper": "claude-code-native-ui"})
     # The account itself is private. Only the opaque binding changes on the wire.
-    target = "binding-a" if change == "same" else "binding-b"
-    chat.update_session(queue_binding="binding-a" if change == "conflict" else target)
+    conflict = change in {"conflict", "conflict-immediate"}
+    unchanged = change in {"same", "retry"}
+    target = "binding-a" if unchanged else "binding-b"
+    chat.update_session(queue_binding="binding-a" if conflict else target)
     chat.emit_idle()
     events = chat.base_url + f"/v1/sessions/{chat.session_id}/events"
     attempts: list[str | None] = []
+    refused: list[dict] = []
 
     def admit(route: Route) -> None:
         binding = route.request.headers.get("x-triune-expected-queue-binding")
@@ -507,27 +513,53 @@ def test_offline_queue_target_admission(
                 },
             )
             return
+        if change == "retry" and len(attempts) == 1:
+            refused.append(route.request.post_data_json)
+            route.fulfill(
+                status=503,
+                json={"error": {"code": "runner_unavailable", "message": "Runner unavailable."}},
+            )
+            return
         route.fallback()
 
     page.route(events, admit)
-    if change in {"same", "conflict"}:
+    if unchanged or conflict:
         with page.expect_response(events) as admission:
             page.goto(chat.url)
         assert attempts == ["binding-a"]
-        assert admission.value.status == (409 if change == "conflict" else 200)
+        assert admission.value.status == (409 if conflict else 503 if change == "retry" else 200)
     else:
         page.goto(chat.url)
     chat.wait_for_stream()
     shelf = page.get_by_test_id("composer-queued-strip")
     composer = page.get_by_label("Message the agent")
-    if change != "same":
-        expect(shelf).to_contain_text(re.compile("review", re.I))
+    retry = shelf.get_by_role("button", name=re.compile(r"^Retry\b", re.I))
+
+    def expect_review() -> None:
+        label = shelf.get_by_role("status").filter(has_text=re.compile("review", re.I))
+        expect(label).to_be_visible()
         expect(shelf).to_contain_text("Private follow-up")
         expect(shelf.get_by_test_id("queued-message-attachments")).to_contain_text("notes.txt")
         expect(shelf.get_by_role("button", name="Send queued message now")).to_have_count(0)
+        expect(retry).to_have_count(0)
         assert not chat.event_posts
-        assert attempts == (["binding-a"] if change == "conflict" else [])
-        assert len(chat.upload_requests) == (1 if change == "conflict" else 0)
+        assert attempts == (["binding-a"] if conflict else [])
+        assert len(chat.upload_requests) == (1 if conflict else 0)
+        if change != "conflict-immediate":
+            for density in ("comfortable", "compact"):
+                page.locator("html").evaluate("(el, val) => el.dataset.listDensity = val", density)
+                assert label.evaluate(
+                    "el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight"
+                ), density
+
+    if change == "retry":
+        expect(retry).to_be_enabled()
+        assert attempts == ["binding-a"] and not chat.event_posts
+        with page.expect_response(events) as accepted:
+            retry.click()
+        assert accepted.value.status == 200
+    elif not unchanged:
+        expect_review()
         if change == "account":
             chat.contract.json(f"/v1/sessions/{chat.session_id}/owner", {"owner": "local"})
             chat.contract.json("/v1/me", {"user_id": "other", "is_admin": False})
@@ -538,15 +570,18 @@ def test_offline_queue_target_admission(
             expect(composer).to_have_value("")
             expect(page.get_by_text("notes.txt", exact=True)).to_have_count(0)
             chat.contract.json("/v1/me", {"user_id": "local", "is_admin": True})
-        page.reload()
-        chat.wait_for_stream()
-        expect(shelf).to_contain_text(re.compile("review", re.I))
-        assert not chat.event_posts
+        # A reload must not be required to learn the target that won the admission race.
+        if change != "conflict-immediate":
+            page.reload()
+            chat.wait_for_stream()
+            expect_review()
         shelf.get_by_role("button", name=re.compile("Review|Edit queued message")).click()
         expect(composer).to_have_value("Private follow-up")
         expect(page.get_by_role("button", name="Remove notes.txt", exact=True)).to_be_visible()
         assert not chat.event_posts
-        page.get_by_role("button", name="Send", exact=True).click()
+        with page.expect_response(events) as accepted:
+            page.get_by_role("button", name="Send", exact=True).click()
+        assert accepted.value.status == 200
 
     # Idle sends carry their own waiting mark. Mid-turn follow-ups share one.
     waiting = page.locator('[data-testid="awaiting-agent-messages"], [data-role="user"]').filter(
@@ -560,9 +595,11 @@ def test_offline_queue_target_admission(
     chat.wait_for_stream()
     expect(composer).to_be_visible()
     expect(shelf).to_have_count(0)
-    assert attempts == (["binding-a", target] if change == "conflict" else [target])
+    assert attempts == (["binding-a", target] if conflict or change == "retry" else [target])
     [post] = chat.event_posts
-    assert len(chat.upload_requests) in ((1, 2) if change == "conflict" else (1,))
+    if change == "retry":
+        assert refused == [post["body"]]
+    assert len(chat.upload_requests) in ((1, 2) if conflict else (1,))
     for upload in chat.upload_requests:
         assert parse_qs(urlsplit(upload["url"]).query)["private_queue"] == ["true"]
         assert b"Notes" in upload["body_bytes"]
