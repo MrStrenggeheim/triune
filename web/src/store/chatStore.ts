@@ -4661,10 +4661,10 @@ const createChatState = (get: () => ChatState): ChatState => ({
         status: action === "accept" ? "success" : action === "decline" ? "failure" : "cancelled",
       });
     if (!codex) recordDecision();
-    const finish = (card: ElicitationBlock) =>
+    const finish = (card: ElicitationBlock, mirror?: ElicitationBlock) =>
       write((s) => ({
         blocks: s.blocks.map((b) =>
-          b.type === "elicitation" && b.response === responseValue ? card : b,
+          b === mirror || (b.type === "elicitation" && b.response === responseValue) ? card : b,
         ),
       }));
     try {
@@ -4682,7 +4682,10 @@ const createChatState = (get: () => ChatState): ChatState => ({
       return;
     }
     if (codex) {
-      finish({ ...originalBlock, status: "responded", response: responseValue });
+      finish(
+        { ...originalBlock, status: "responded", response: responseValue },
+        acceptedQuestionMirrors.get(responseValue),
+      );
       recordDecision();
     }
   },
@@ -6034,6 +6037,13 @@ async function ensureBoundSession(
 // A resolution can arrive before we ever see the request, leaving no card
 // to protect against a late snapshot. Only a live re-park reopens that id.
 const resolvedElicitations = new WeakMap<ConversationEntry, Set<string>>();
+
+// A parent receives only the action. Its own successful POST can fill in the
+// answer while this exact mirror still exists. A receipt supersedes it.
+const acceptedQuestionMirrors = new WeakMap<
+  NonNullable<ElicitationBlock["response"]>,
+  ElicitationBlock
+>();
 
 /**
  * Parse a session snapshot's `pending_elicitations` payloads into
@@ -8459,7 +8469,9 @@ async function backfillOnReconnect(
     return {
       ...patch,
       ...reconcileExactPendingInputs(
-        itemsOnly ? nextBlocks : withWaitingInputs(nextBlocks, session, preGapIds),
+        itemsOnly
+          ? reconcileRecoveredQuestions(nextBlocks, id)
+          : withWaitingInputs(nextBlocks, session, preGapIds),
         s,
         itemsOnly
           ? s.pendingUserMessages
@@ -10358,7 +10370,10 @@ export async function pumpStreamEvents(
               ignoreLivePreview(block, ignoredMessages);
           }
           set((state) => {
-            const reconciled = reconcileExactPendingInputs(rebuilt, state);
+            const reconciled = reconcileExactPendingInputs(
+              reconcileRecoveredQuestions(rebuilt, id),
+              state,
+            );
             const { blocks } = reconciled;
             stampConvergenceBlocks(
               blocks.filter((block) => !previous.has(block)),
@@ -11262,11 +11277,15 @@ function withWaitingInputs(
     else if (block.awaitingAgent && requestedWith.has(itemId))
       next = withInputRead(next, itemId, true);
   }
-  // A receipt recovered during a gap supersedes the retained live card,
-  // even when a missing waiter or a late POST made it unavailable.
-  return next.some((block) => block.type === "elicitation" && block.phase === "question_receipt")
-    ? reconcileQuestionBatches(next, session.id)
-    : next;
+  return reconcileRecoveredQuestions(next, session.id);
+}
+
+// Replay keeps itemless cards alongside saved items. Pair them after merging
+// so the receipt wins even if a missing waiter made the old card unavailable.
+function reconcileRecoveredQuestions(blocks: AnyBlock[], sessionId: string): AnyBlock[] {
+  return blocks.some((block) => block.type === "elicitation" && block.phase === "question_receipt")
+    ? reconcileQuestionBatches(blocks, sessionId)
+    : blocks;
 }
 
 /** Reconcile committed user items using only exact submission identities. */
@@ -13211,6 +13230,15 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
             ...(event.reason ? { reason: event.reason } : {}),
           },
         };
+        if (
+          event.action === "accept" &&
+          target.response?.action === "accept" &&
+          target.targetSessionId &&
+          target.targetSessionId !== sourceConversationId &&
+          target.askUserQuestion &&
+          isCodexElicitation(target)
+        )
+          acceptedQuestionMirrors.set(target.response, updated);
         return {
           blocks: [...s.blocks.slice(0, matchIdx), updated, ...s.blocks.slice(matchIdx + 1)],
         };

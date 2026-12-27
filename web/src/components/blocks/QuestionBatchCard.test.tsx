@@ -86,6 +86,25 @@ it("omits single-question pagination and missing categories, and distinguishes e
   );
   expect(screen.getByText("Unanswered")).toBeVisible();
 });
+it("keeps an action-only answer neutral until the receipt supplies details", () => {
+  const props = { questions, index: 0, onIndexChange: vi.fn(), status: "responded" as const };
+  const { container, rerender } = render(
+    <QuestionBatchCard {...props} response={{ action: "accept" }} />,
+  );
+  expect(screen.getByText("Answered")).toBeVisible();
+  expect(screen.getByText("Original question?")).toBeVisible();
+  expect(container.innerHTML).not.toContain("Unanswered");
+  fireEvent.click(screen.getByRole("button", { name: "Expand activity" }));
+  expect(screen.getByText("Original question?")).toBeVisible();
+  expect(container.innerHTML).not.toContain("Unanswered");
+  rerender(
+    <QuestionBatchCard
+      {...props}
+      response={{ action: "accept", _meta: { redacted_questions: ["q0"] } }}
+    />,
+  );
+  expect(screen.getByText("Answer hidden")).toBeVisible();
+});
 it("never displays a secret value in the answered card or its title attributes", () => {
   const { container } = render(
     <QuestionBatchCard

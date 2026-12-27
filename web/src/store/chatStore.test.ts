@@ -32,6 +32,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { toast } from "@/lib/notifications";
 import type { Conversation, ConversationsPage } from "@/hooks/useConversations";
+import { hasPendingOwnElicitation } from "@/lib/blocks";
 import type {
   AnyBlock,
   ElicitationBlock,
@@ -11627,6 +11628,42 @@ function elicitationBlock(id: string): ElicitationBlock {
   };
 }
 
+function codexQuestion(targetSessionId?: string): ElicitationBlock {
+  return {
+    ...elicitationBlock("batch"),
+    phase: "codex_request_user_input",
+    targetSessionId,
+    askUserQuestion: { questions: [{ id: "q", question: "Pick?", options: [] }] },
+  };
+}
+
+function questionReceipt(sessionId: string, redacted = false) {
+  return {
+    id: "receipt",
+    response_id: "received",
+    position: 1,
+    status: "completed",
+    type: "resource_event",
+    resource_type: "question_batch",
+    event_type: "session.question.answered",
+    resource: {
+      version: 1,
+      session_id: sessionId,
+      elicitation_id: "batch",
+      submission_id: "received",
+      action: "accept",
+      questions: [
+        {
+          id: "q",
+          question: "Pick?",
+          answered: true,
+          ...(redacted ? { redacted } : { answer: "Blue" }),
+        },
+      ],
+    },
+  };
+}
+
 describe("chatStore — submitApproval", () => {
   const unavailable = () =>
     mockResponse(
@@ -11695,6 +11732,56 @@ describe("chatStore — submitApproval", () => {
         );
       await useChatStore.getState().submitApproval("elic_cmd", "decline");
       expect(useChatStore.getState().blocks).toEqual([card]);
+    },
+  );
+
+  it.each(["success", "conflict", "transport", "receipt", "redacted"])(
+    "shows a mirrored answer only with evidence after an action-only event (%s)",
+    async (outcome) => {
+      const parent = bindConversationForTest("conv_parent", {
+        blocks: [codexQuestion("conv_child")],
+      });
+      let finish!: (response: Response) => void;
+      let fail!: (error: Error) => void;
+      fetchMock.mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve, reject) => {
+            finish = resolve;
+            fail = reject;
+          }),
+      );
+      const posting = useChatStore.getState().submitApproval("batch", "accept", { q: "Green" });
+      handleSessionEvent(
+        { type: "elicitation_resolved", elicitationId: "batch", action: "accept" },
+        "conv_parent",
+      );
+      const answer = () => (parent.get().blocks[0] as ElicitationBlock).response;
+      expect(answer()).toEqual({ action: "accept" });
+      if (outcome === "receipt" || outcome === "redacted") {
+        const event = sse("response.output_item.done", {
+          item: questionReceipt("conv_child", outcome === "redacted"),
+        });
+        await pumpStreamEvents(
+          "conv_parent",
+          new Response(event).body!,
+          new AbortController(),
+          parent.set,
+          parent.get,
+        );
+      }
+      if (outcome === "transport") fail(new Error("lost reply"));
+      else
+        finish(
+          outcome === "conflict" ? unavailable() : mockResponse({ queued: false }, { status: 202 }),
+        );
+      await posting;
+      expect(parent.get().blocks).toMatchObject([{ status: "responded" }]);
+      if (outcome === "success") expect(answer()?.content).toEqual({ q: "Green" });
+      else if (outcome === "receipt") expect(answer()?.content).toEqual({ q: "Blue" });
+      else if (outcome === "redacted") {
+        expect(answer()?.content).toEqual({});
+        expect(answer()?._meta?.redacted_questions).toEqual(["q"]);
+      } else expect(answer()).toEqual({ action: "accept" });
     },
   );
 
@@ -16800,6 +16887,63 @@ describe("chatStore — startStreamPump reconnect loop", () => {
     await loop;
   });
 
+  it("settles a blocking Codex question from a shared transcript reset", async () => {
+    const id = "reset-question";
+    const first = { ...assistantMessage("resp_1", "Choose a color"), position: 0 };
+    const receipt = questionReceipt(id);
+    seedSession(id);
+    seedPendingElicitations(id, []);
+    const controller = new AbortController();
+    const bound = bindConversationForTest(id, {
+      abortController: controller,
+      blocks: [...itemsToBlocks([first]), codexQuestion()],
+    });
+    expect(hasPendingOwnElicitation(bound.get().blocks, id)).toBe(true);
+    const sink = pushableStream();
+    const open = vi
+      .spyOn(sessionUpdatesSocket, "openTranscript")
+      .mockResolvedValue(structuredResponse(new Response(sink.stream)));
+    const loop = startStreamPump(
+      id,
+      controller,
+      bound.set,
+      bound.get,
+      new Set(),
+      true,
+      controller,
+      undefined,
+      true,
+    );
+    try {
+      await drainAsync();
+      const boundary = {
+        reset: true,
+        stream_epoch: "feed2:reset",
+        item_revision: 2,
+        reset_revision: 0,
+        item_count: 2,
+        last_position: 1,
+        last_item_id: receipt.id,
+      };
+      sink.push(sse("session.sync", { ...boundary, phase: "start" }));
+      sink.push(sse("response.output_item.done", { item: first }));
+      sink.push(sse("response.output_item.done", { item: receipt }));
+      sink.push(sse("session.sync", { ...boundary, phase: "complete" }));
+      await drainAsync();
+      expect(bound.get().transcriptCheckpoint?.cursor.stream_epoch).toBe("feed2:reset");
+      expect(bound.get().blocks.filter((b) => b.type === "elicitation")).toMatchObject([
+        { phase: "question_receipt", status: "responded", response: { content: { q: "Blue" } } },
+      ]);
+      expect(hasPendingOwnElicitation(bound.get().blocks, id)).toBe(false);
+    } finally {
+      controller.abort();
+      sink.close();
+      await drainAsync(2);
+      await loop;
+      open.mockRestore();
+    }
+  });
+
   it.each([false, true])(
     "settles a missed Codex completion after shared replay (late idle %s)",
     async (lateIdle) => {
@@ -20477,24 +20621,7 @@ describe("chatStore — elicitations across stream drops and re-publishes", () =
         }),
     );
     const posting = useChatStore.getState().submitApproval("batch", "decline");
-    seedSessionItems(id, [
-      {
-        id: "receipt",
-        response_id: "turn",
-        position: 1,
-        type: "resource_event",
-        resource_type: "question_batch",
-        event_type: "session.question.answered",
-        resource: {
-          version: 1,
-          session_id: id,
-          elicitation_id: "batch",
-          submission_id: "received",
-          action: "accept",
-          questions: [{ id: "q", question: "Pick?", answered: true, answer: "Blue" }],
-        },
-      } as unknown as ConversationItem,
-    ]);
+    seedSessionItems(id, [questionReceipt(id)]);
     sinks[0]!.error();
     await drainAsync();
     finish(

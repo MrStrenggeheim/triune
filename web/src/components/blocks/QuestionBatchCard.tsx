@@ -38,7 +38,6 @@ export function QuestionBatchCard({
   const action = response?.action;
   const declined = !pending && action === "decline";
   const unavailable = !pending && action === "auto_resolved" && response?.reason === "unavailable";
-  const showQuestionInBody = declined || unavailable;
   // A decline notice can outlive its questions; every other state needs one.
   if (!current && !declined) return null;
   const label = pending
@@ -69,6 +68,9 @@ export function QuestionBatchCard({
     ((current.isSecret && value !== undefined) ||
       (Array.isArray(response?.["_meta"]?.redacted_questions) &&
         response["_meta"].redacted_questions.includes(current.id || current.question)));
+  // An action-only resolution says nothing about which questions were skipped.
+  const showQuestionInBody =
+    declined || unavailable || (!pending && action === "accept" && !response?.content && !redacted);
   const answer =
     action === "accept"
       ? redacted
