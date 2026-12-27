@@ -140,6 +140,9 @@ export function settingsNavGroups(
   if (usageEnabled) {
     general.splice(2, 0, { id: "usage", label: "Usage", icon: WalletIcon });
   }
+  if (hasAuthSession) {
+    general.push({ id: "account", label: "Triune account", icon: UserCogIcon });
+  }
   const groups: SettingsNavGroup[] = [
     { title: "General", items: general },
     { title: "Customize", items: customize },
@@ -155,8 +158,6 @@ export function settingsNavGroups(
     });
   }
   const adminItems: SettingsNavItem[] = [];
-  if (hasAuthSession)
-    adminItems.push({ id: "account", label: "Triune account", icon: UserCogIcon });
   if (isAdmin) {
     // Members (manage other accounts) and Sharing (grant sessions to other
     // users) have no meaning in single-user mode — there are no other users —
@@ -294,13 +295,6 @@ export function SettingsDirectory({
   const section = mobile ? undefined : route.section;
   const groups = useSettingsNavGroups();
   const serverPicker = supportsNativeServerPicker();
-  if (serverPicker && !groups.some((group) => group.title === "Admin")) {
-    groups.splice(
-      groups.findIndex((group) => group.title === "Archived"),
-      0,
-      { title: "Admin", items: [] },
-    );
-  }
   return (
     <nav
       ref={directoryRef}
@@ -342,7 +336,7 @@ export function SettingsDirectory({
                 </Link>
               </SidebarNavAction>
             ))}
-            {group.title === "Admin" && serverPicker && <SidebarServerPicker />}
+            {group.title === "General" && serverPicker && <SidebarServerPicker />}
           </div>
         </section>
       ))}

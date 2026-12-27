@@ -51,12 +51,12 @@ vi.mock("@/hooks/useIsAdmin", () => ({
 
 import { SettingsDirectory, settingsNavGroups, useSettingsRoute } from "./settingsNav";
 
-function renderBody(opts: { onNavClick?: () => void; path?: string } = {}) {
+function renderBody(opts: { onNavClick?: () => void; path?: string; mobile?: boolean } = {}) {
   const onNavClick = opts.onNavClick ?? vi.fn();
   render(
     <TooltipProvider>
       <MemoryRouter initialEntries={[opts.path ?? "/settings/appearance"]}>
-        <SettingsDirectory onNavClick={onNavClick} />
+        <SettingsDirectory onNavClick={onNavClick} mobile={opts.mobile} />
       </MemoryRouter>
     </TooltipProvider>,
   );
@@ -103,7 +103,7 @@ describe("settingsNavGroups", () => {
   });
 
   // TRIUNE-FULL-AUDIT-9b50dea5408b07
-  it.skip("includes personal Account in Admin whenever a login session exists (accounts OR OIDC)", () => {
+  it("includes Triune account in General only for login sessions", () => {
     // First arg is hasAuthSession (login_url != null), not accounts-specific.
     // Header single-user (no session) → no Account section.
     expect(
@@ -111,17 +111,11 @@ describe("settingsNavGroups", () => {
         .flatMap((g) => g.items)
         .map((i) => i.id),
     ).not.toContain("account");
-    // Any login session → Account appears and leads its group.
-    const withAccount = settingsNavGroups(true, false)
-      .flatMap((g) => g.items)
-      .map((i) => i.id);
-    expect(withAccount).toContain("account");
-    expect(withAccount[0]).toBe("general");
-    expect(
-      settingsNavGroups(true, false)
-        .find((group) => group.title === "Admin")
-        ?.items.map((item) => item.id),
-    ).toEqual(["account"]);
+    const groups = settingsNavGroups(true, false);
+    const general = groups.find((group) => group.title === "General");
+    expect(general?.items[0].id).toBe("general");
+    expect(general?.items.map((item) => item.id)).toContain("account");
+    expect(groups.some((group) => group.title === "Admin")).toBe(false);
   });
 
   // TRIUNE-FULL-AUDIT-cba05b93eec081
@@ -147,26 +141,14 @@ describe("settingsNavGroups", () => {
   });
 
   // TRIUNE-FULL-AUDIT-10f44aed9674f3
-  it.skip("includes the Admin group (Members / Policies / Sharing) for any admin, in accounts OR OIDC mode", () => {
-    const ids = (accountsEnabled: boolean, isAdmin: boolean) =>
-      settingsNavGroups(accountsEnabled, false, isAdmin)
-        .flatMap((g) => g.items)
-        .map((i) => i.id);
-    // Non-admin → no admin items, regardless of auth mode.
-    expect(ids(true, false)).not.toContain("members");
-    expect(ids(false, false)).not.toContain("members");
-    // Admin on an accounts deploy → all appear, grouped under "Admin".
-    const accountsAdmin = settingsNavGroups(true, false, true).find((g) => g.title === "Admin");
-    expect(accountsAdmin?.items.map((i) => i.id)).toEqual([
-      "account",
-      "members",
-      "policies",
-      "sharing",
-    ]);
-    // Admin under OIDC (accountsEnabled false) → still appears. This is the
-    // #1489 fix: OIDC previously had no admin chrome at all.
-    const oidcAdmin = settingsNavGroups(false, false, true).find((g) => g.title === "Admin");
-    expect(oidcAdmin?.items.map((i) => i.id)).toEqual(["members", "policies", "sharing"]);
+  it.each([false, true])("gates multi-user administration with login=%s", (login) => {
+    const member = settingsNavGroups(login, false);
+    expect(member.some((group) => group.title === "Admin")).toBe(false);
+    const ids = member.flatMap((group) => group.items.map((item) => item.id));
+    const controls = ["members", "policies", "sharing"];
+    for (const id of controls) expect(ids).not.toContain(id);
+    const admin = settingsNavGroups(login, false, true).find((group) => group.title === "Admin");
+    expect(admin?.items.map((item) => item.id)).toEqual(controls);
   });
 
   // TRIUNE-FULL-AUDIT-36dadf1b4bcb6e
@@ -214,7 +196,8 @@ describe("SettingsDirectory", () => {
   );
 
   // TRIUNE-FULL-AUDIT-42b032fa973698
-  it.skip("offers the native server switcher under Admin to a non-admin user", async () => {
+  it.each([false, true])("keeps the native switcher in General on mobile=%s", async (mobile) => {
+    mocks.singleUser = true;
     vi.stubGlobal("omnigentNative", {
       kind: "ios",
       getServerPicker: async () => ({ currentOrigin: "https://local.example", recentServers: [] }),
@@ -222,12 +205,42 @@ describe("SettingsDirectory", () => {
       openServerSetup: vi.fn(),
     });
     try {
-      renderBody();
-      const admin = screen.getByRole("region", { name: "Admin" });
-      expect(admin).toContainElement(await screen.findByText("Switch server"));
+      renderBody({ mobile });
+      const general = screen.getByRole("region", { name: "General" });
+      expect(general).toContainElement(await screen.findByText("Switch server"));
+      expect(screen.queryByRole("region", { name: "Admin" })).toBeNull();
+      expect(screen.queryByTestId("settings-nav-account")).toBeNull();
       expect(screen.queryByTestId("settings-nav-members")).toBeNull();
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([
+    { mobile: true, login: "/login", admin: false },
+    { mobile: false, login: "/auth/login", admin: false },
+    { mobile: true, login: "/auth/login", admin: true },
+    { mobile: false, login: "/login", admin: true },
+  ])("separates personal and admin links for %o", ({ mobile, login, admin }) => {
+    mocks.accountsEnabled = login === "/login";
+    mocks.loginUrl = login;
+    mocks.isAdmin = admin;
+    renderBody({ mobile, path: "/settings/account" });
+    const general = screen.getByRole("region", { name: "General" });
+    const account = screen.getByRole("link", { name: "Triune account" });
+    expect(general).toContainElement(account);
+    expect(account).toHaveAttribute("href", "/settings/account");
+    expect(screen.queryByText("Switch server")).toBeNull();
+    const section = screen.queryByRole("region", { name: "Admin" });
+    if (!admin) expect(section).toBeNull();
+    for (const id of ["members", "policies", "sharing"]) {
+      const link = screen.queryByTestId(`settings-nav-${id}`);
+      if (admin) {
+        expect(section).toContainElement(link);
+        expect(link).toHaveAttribute("href", `/settings/${id}`);
+      } else {
+        expect(link).toBeNull();
+      }
     }
   });
 
