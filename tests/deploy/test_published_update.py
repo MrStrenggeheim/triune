@@ -16,6 +16,8 @@ from zipfile import ZipFile
 
 import pytest
 
+from omnigent.server.feature_flags import resolve_feature_flags
+
 VERSION = "0.20.0"
 COMMIT = "b" * 40
 RELEASE = VERSION + "-" + COMMIT[:12]
@@ -55,18 +57,31 @@ def wheel(package):
                 "omnigent/static/api/version",
                 json.dumps({"version": VERSION, "release_admission": "draining"}),
             )
-            archive.writestr("omnigent/static/index.html", '<link href="/style.css">')
-            archive.writestr("omnigent/static/style.css", ":root{--chat-prose-width:100%}")
+            archive.writestr(
+                "omnigent/static/v1/info",
+                json.dumps(
+                    {"agent_install": True, "features": resolve_feature_flags({}).frontend_dict()}
+                ),
+            )
+            archive.writestr("omnigent/static/index.html", '<link href="/assets/style.css">')
+            archive.writestr("omnigent/static/assets/style.css", ":root{--chat-prose-width:100%}")
     return data.getvalue()
 
 
 @pytest.fixture
-def downstream(tmp_path, monkeypatch):
+def published_updater(monkeypatch):
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "deploy/local"))
-    import manage
     import published_update as updater
+
+    return updater
+
+
+@pytest.fixture
+def downstream(tmp_path, monkeypatch, published_updater):
     import release_origin as origin
 
+    updater = published_updater
+    manage = updater.manage
     app = tmp_path / "install"
     releases = app / "releases"
     current = releases / (VERSION + "-" + "a" * 12)
@@ -341,6 +356,81 @@ def test_uncertain_or_pending_work_blocks_install(downstream, sql):
     assert not updater.check()["can_install"]
 
 
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"followups": {"message": {"state": "waiting"}}},
+        {"followups": {"message": {"state": "interrupted"}}},
+        {"messages": [{"stableId": "queued"}]},
+        {"inflight": "message"},
+        {"inflight": False},
+        {"pending_receipt_change": {"id": "message"}},
+        {"pending_receipt_change": None},
+        {"control_turn": "compact:message"},
+        {"selected_turn": "turn"},
+        {"turn": "running", "ended": False},
+        {"claude_questions": {"question": {"event": {}}}},
+        {"claude_questions": {"question": {"event": {}, "resolved": "a" * 64, "receipt": {}}}},
+        {"claude_questions": {"question": {"event": {}, "resolved": True}}},
+        {"claude_questions": []},
+        {"followups": []},
+        {"messages": {}},
+        {"recalls": {"message": []}},
+        {"completed_receipt_change": "invalid"},
+        {"ready": "yes"},
+        {"unknown": []},
+        '{"messages":[]}',
+        '{"inflight":null}',
+        '{"messages":[1],"messages":[],"inflight":null}',
+        "null",
+        "[]",
+        "{",
+        None,
+    ],
+)
+def test_unsettled_or_unknown_queue_blocks_install(published_updater, payload):
+    if isinstance(payload, dict):
+        payload = json.dumps({"messages": [], "inflight": None, **payload})
+    assert not published_updater._queue_is_idle(payload)
+
+
+def test_queue_rechecked_after_review_before_staging(downstream, admission_fd, monkeypatch):
+    updater, _ = downstream
+    settled = {
+        "messages": [],
+        "inflight": None,
+        "followups": {},
+        "turn": "previous",
+        "ready": True,
+        "ended": True,
+        "recalls": {"message": [None, "receipt"]},
+        "completed_receipt_change": "b" * 32,
+        "claude_questions": {"question": {"event": {}, "resolved": "a" * 64}},
+    }
+    with sqlite3.connect(updater.STATE / "chat.db") as db:
+        db.execute("INSERT INTO omnigent_message_queues VALUES (?)", (json.dumps(settled),))
+        db.execute(
+            """INSERT INTO omnigent_message_queues VALUES ('{"messages":[],"inflight":null}')"""
+        )
+    reviewed = updater.check()
+    assert reviewed["can_install"]
+    updater.write(
+        updater.REQUEST,
+        {"release": RELEASE, "fingerprint": reviewed["fingerprint"], "automatic": False},
+    )
+    with sqlite3.connect(updater.STATE / "chat.db") as db:
+        db.execute(
+            "INSERT INTO omnigent_message_queues VALUES (?)",
+            (json.dumps({**settled, "followups": {"late": {"state": "waiting"}}}),),
+        )
+    assert not updater.check()["can_install"]
+    monkeypatch.setattr(updater, "build_environment", lambda *_: pytest.fail("staging began"))
+    with updater.manage.LOCK.open("rb") as lock, pytest.raises(ValueError, match="Active"):
+        updater.apply(lock, admission_fd)
+    assert not (updater.manage.INSTALL / "pending").exists()
+    assert not (updater.manage.RELEASES / RELEASE).exists()
+
+
 @pytest.mark.asyncio
 async def test_request_handoff_excludes_work_until_unit_exits(downstream, monkeypatch):
     import asyncio
@@ -359,6 +449,8 @@ async def test_request_handoff_excludes_work_until_unit_exits(downstream, monkey
     async def work(scope, receive, send):
         entered.set()
         await finish.wait()
+        if send:
+            await send({"type": "http.response.start", "status": 200})
 
     middleware = release_admission.ReleaseAdmissionMiddleware(work)
     scope = {"type": "http", "method": "POST", "path": "/v1/sessions/chat/events"}
@@ -399,8 +491,21 @@ async def test_request_handoff_excludes_work_until_unit_exits(downstream, monkey
         async def send(frame):
             replies.append(frame)
 
-        await middleware(scope, None, send)
-        assert replies[0]["status"] == 503
+        for method, path, status in (
+            ("GET", "/v1/info", 200),
+            ("POST", "/v1/info", 503),
+            ("HEAD", "/v1/info", 503),
+            ("GET", "/v1/info/", 503),
+            ("GET", "/v1/info/extra", 503),
+            ("GET", "/v1/me", 503),
+            ("GET", "/api/release-notice", 503),
+            ("POST", "/v1/sessions/chat/events", 503),
+        ):
+            replies.clear()
+            await middleware({"type": "http", "method": method, "path": path}, None, send)
+            assert replies[0]["status"] == status, (method, path)
+        await middleware({"type": "websocket", "path": "/v1/info"}, None, send)
+        assert replies[-1] == {"type": "websocket.close", "code": 1013}
         await middleware({"type": "websocket", "path": "/v1/runners/runner/tunnel"}, None, send)
         assert replies[-1] == {"type": "websocket.close", "code": 1013}
         # These real background entry points would access their stores if admitted.
