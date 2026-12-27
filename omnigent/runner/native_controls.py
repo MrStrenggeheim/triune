@@ -17,8 +17,9 @@ import time
 import urllib.parse
 import weakref
 from collections.abc import Callable, Collection, Coroutine, Mapping
+from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 if TYPE_CHECKING:
     from omnigent.harnesses.claude_native.main import ClaudeNativeUcodeConfig
@@ -219,6 +220,37 @@ _CODEX_SETTINGS_CLOSE_TIMEOUT_S = 1.0
 # Older servers read any reply as a confirmed result, so outlast their
 # 20-second forward instead of reporting an unconfirmed timeout.
 _LEGACY_SERVER_UPDATE_TIMEOUT_S = 30.0
+
+
+def _native_control_failure(harness: str, action: str, exc: Exception) -> JSONResponse:
+    """Keep the bridge exception in the runner log and the control code on the wire."""
+    operation = f"{action} change" if action in ("model", "effort") else action
+    return JSONResponse(
+        status_code=503,
+        content={
+            "error": f"{harness}_native_{action}_failed",
+            "detail": _client_safe_error_detail(exc, context=f"{harness}-native {operation}"),
+        },
+    )
+
+
+class _InjectModelCommand(Protocol):
+    def __call__(self, bridge_dir: Path, *, model: str, timeout_s: float) -> None: ...
+
+
+async def _inject_native_model(
+    harness: str,
+    inject: _InjectModelCommand,
+    bridge_dir: Path,
+    model: str,
+    *,
+    setting: Literal["model", "effort"] = "model",
+) -> Response:
+    try:
+        await asyncio.to_thread(inject, bridge_dir, model=model, timeout_s=1.0)
+    except (RuntimeError, ValueError) as exc:
+        return _native_control_failure(harness, setting, exc)
+    return Response(status_code=204)
 
 
 class _CodexNativeBridgeStateForSessionFn(Protocol):
@@ -1132,13 +1164,7 @@ def build_native_controls(
                 exc_info=True,
                 extra={"session_id": conv_id},
             )
-            return JSONResponse(
-                status_code=503,
-                content={
-                    "error": "pi_native_effort_failed",
-                    "detail": _client_safe_error_detail(exc, context="pi-native effort change"),
-                },
-            )
+            return _native_control_failure("pi", "effort", exc)
         return Response(status_code=204)
 
     async def _handle_pi_native_model_change(
@@ -1165,13 +1191,7 @@ def build_native_controls(
                 exc_info=True,
                 extra={"session_id": conv_id},
             )
-            return JSONResponse(
-                status_code=503,
-                content={
-                    "error": "pi_native_model_failed",
-                    "detail": _client_safe_error_detail(exc, context="pi-native model change"),
-                },
-            )
+            return _native_control_failure("pi", "model", exc)
         return Response(status_code=204)
 
     async def _teardown_session_terminals(conv_id: str) -> None:
@@ -1749,23 +1769,12 @@ def build_native_controls(
         bridge_dir = bridge_dir_for_session_id(conv_id)
         selected_model = model.strip()
         expected_display_name = _session_cursor_model_names.get(conv_id, {}).get(selected_model)
-        try:
-            await asyncio.to_thread(
-                inject_model_command,
-                bridge_dir,
-                model=selected_model,
-                expected_display_name=expected_display_name,
-                timeout_s=1.0,
-            )
-        except (RuntimeError, ValueError) as exc:
-            return JSONResponse(
-                status_code=503,
-                content={
-                    "error": "cursor_native_model_failed",
-                    "detail": _client_safe_error_detail(exc, context="cursor-native model change"),
-                },
-            )
-        return Response(status_code=204)
+        return await _inject_native_model(
+            "cursor",
+            partial(inject_model_command, expected_display_name=expected_display_name),
+            bridge_dir,
+            selected_model,
+        )
 
     async def _handle_kiro_native_model_change(
         conv_id: str,
@@ -1779,22 +1788,7 @@ def build_native_controls(
         if model is None or not model.strip():
             return Response(status_code=204)
         bridge_dir = bridge_dir_for_session_id(conv_id)
-        try:
-            await asyncio.to_thread(
-                inject_model_command,
-                bridge_dir,
-                model=model.strip(),
-                timeout_s=1.0,
-            )
-        except (RuntimeError, ValueError) as exc:
-            return JSONResponse(
-                status_code=503,
-                content={
-                    "error": "kiro_native_model_failed",
-                    "detail": _client_safe_error_detail(exc, context="kiro-native model change"),
-                },
-            )
-        return Response(status_code=204)
+        return await _inject_native_model("kiro", inject_model_command, bridge_dir, model.strip())
 
     async def _handle_devin_native_model_change(
         conv_id: str,
@@ -1820,22 +1814,7 @@ def build_native_controls(
         if not composed:
             return Response(status_code=204)
         bridge_dir = bridge_dir_for_session_id(conv_id)
-        try:
-            await asyncio.to_thread(
-                inject_model_command,
-                bridge_dir,
-                model=composed,
-                timeout_s=1.0,
-            )
-        except (RuntimeError, ValueError) as exc:
-            return JSONResponse(
-                status_code=503,
-                content={
-                    "error": "devin_native_model_failed",
-                    "detail": _client_safe_error_detail(exc, context="devin-native model change"),
-                },
-            )
-        return Response(status_code=204)
+        return await _inject_native_model("devin", inject_model_command, bridge_dir, composed)
 
     async def _handle_devin_native_permission_mode_change(
         conv_id: str,
@@ -1889,22 +1868,9 @@ def build_native_controls(
         if not composed:
             return Response(status_code=204)
         bridge_dir = bridge_dir_for_session_id(conv_id)
-        try:
-            await asyncio.to_thread(
-                inject_model_command,
-                bridge_dir,
-                model=composed,
-                timeout_s=1.0,
-            )
-        except (RuntimeError, ValueError) as exc:
-            return JSONResponse(
-                status_code=503,
-                content={
-                    "error": "devin_native_effort_failed",
-                    "detail": _client_safe_error_detail(exc, context="devin-native effort change"),
-                },
-            )
-        return Response(status_code=204)
+        return await _inject_native_model(
+            "devin", inject_model_command, bridge_dir, composed, setting="effort"
+        )
 
     async def _handle_devin_native_compact(conv_id: str) -> Response:
         from omnigent.harnesses.devin_native.bridge import (
@@ -1921,13 +1887,7 @@ def build_native_controls(
                 timeout_s=1.0,
             )
         except (RuntimeError, ValueError) as exc:
-            return JSONResponse(
-                status_code=503,
-                content={
-                    "error": "devin_native_compact_failed",
-                    "detail": _client_safe_error_detail(exc, context="devin-native compact"),
-                },
-            )
+            return _native_control_failure("devin", "compact", exc)
         return Response(status_code=200)
 
     async def _inject_claude_native_slash(conv_id: str, *, command: str, action: str) -> Response:
@@ -1953,13 +1913,7 @@ def build_native_controls(
                 ready_timeout_s=min(_CLAUDE_CONTROL_PROMPT_WAIT_S, deadline.remaining_s()),
             )
         except (RuntimeError, ValueError, OSError) as exc:
-            return JSONResponse(
-                status_code=503,
-                content={
-                    "error": f"claude_native_{action}_failed",
-                    "detail": _client_safe_error_detail(exc, context=f"claude-native {action}"),
-                },
-            )
+            return _native_control_failure("claude", action, exc)
         return Response(status_code=200)
 
     async def _handle_claude_native_compact(conv_id: str) -> Response:
@@ -1986,13 +1940,7 @@ def build_native_controls(
         try:
             await asyncio.to_thread(_inject_codex_slash_command, socket_path, target, command)
         except (RuntimeError, ValueError) as exc:
-            return JSONResponse(
-                status_code=503,
-                content={
-                    "error": f"codex_native_{action}_failed",
-                    "detail": _client_safe_error_detail(exc, context=f"codex-native {action}"),
-                },
-            )
+            return _native_control_failure("codex", action, exc)
         return Response(status_code=200)
 
     async def _handle_codex_native_compact(conv_id: str) -> Response:
@@ -2037,13 +1985,7 @@ def build_native_controls(
                 state.opencode_session_id, provider_id=provider_id, model_id=model_id
             )
         except (httpx.HTTPError, OpenCodeClientError, RuntimeError, ValueError) as exc:
-            return JSONResponse(
-                status_code=503,
-                content={
-                    "error": "opencode_native_compact_failed",
-                    "detail": _client_safe_error_detail(exc, context="opencode-native compact"),
-                },
-            )
+            return _native_control_failure("opencode", "compact", exc)
         finally:
             await client.aclose()
         return Response(status_code=200)
@@ -2134,13 +2076,23 @@ def build_native_controls(
                     ensure_comment_relay=_ensure_comment_relay_started,
                 )
         except Exception as exc:  # noqa: BLE001 - report relaunch failure to caller.
-            return JSONResponse(
-                status_code=503,
-                content={
-                    "error": "opencode_native_clear_failed",
-                    "detail": _client_safe_error_detail(exc, context="opencode-native clear"),
-                },
-            )
+            return _native_control_failure("opencode", "clear", exc)
+        return Response(status_code=200)
+
+    async def _submit_compaction_with_progress(
+        conv_id: str,
+        harness: str,
+        submit: Callable[[], None],
+        *,
+        errors: tuple[type[Exception], ...],
+    ) -> Response:
+        # The forwarder reports completion once the terminal produces a summary.
+        _publish_event(conv_id, {"type": "response.compaction.in_progress", "task_id": conv_id})
+        try:
+            await asyncio.to_thread(submit)
+        except errors as exc:
+            _publish_event(conv_id, {"type": "response.compaction.failed", "task_id": conv_id})
+            return _native_control_failure(harness, "compact", exc)
         return Response(status_code=200)
 
     async def _handle_cursor_native_compact(conv_id: str) -> Response:
@@ -2150,24 +2102,12 @@ def build_native_controls(
         )
 
         bridge_dir = bridge_dir_for_session_id(conv_id)
-        _publish_event(conv_id, {"type": "response.compaction.in_progress", "task_id": conv_id})
-        try:
-            await asyncio.to_thread(
-                inject_user_message,
-                bridge_dir,
-                content="/summarize",
-                timeout_s=1.0,
-            )
-        except (RuntimeError, ValueError, OSError) as exc:
-            _publish_event(conv_id, {"type": "response.compaction.failed", "task_id": conv_id})
-            return JSONResponse(
-                status_code=503,
-                content={
-                    "error": "cursor_native_compact_failed",
-                    "detail": _client_safe_error_detail(exc, context="cursor-native compact"),
-                },
-            )
-        return Response(status_code=200)
+        return await _submit_compaction_with_progress(
+            conv_id,
+            "cursor",
+            partial(inject_user_message, bridge_dir, content="/summarize", timeout_s=1.0),
+            errors=(RuntimeError, ValueError, OSError),
+        )
 
     async def _handle_pi_native_compact(conv_id: str) -> Response:
         from omnigent.harnesses.pi_native.bridge import bridge_dir_for_session_id, enqueue_compact
@@ -2184,13 +2124,7 @@ def build_native_controls(
                 exc_info=True,
                 extra={"session_id": conv_id},
             )
-            return JSONResponse(
-                status_code=503,
-                content={
-                    "error": "pi_native_compact_failed",
-                    "detail": _client_safe_error_detail(exc, context="pi-native compact"),
-                },
-            )
+            return _native_control_failure("pi", "compact", exc)
         return Response(status_code=200)
 
     def _inject_codex_slash_command(socket_path: str, target: str, command: str) -> None:
@@ -2214,13 +2148,7 @@ def build_native_controls(
         try:
             await asyncio.to_thread(inject_compress_command, bridge_dir, timeout_s=1.0)
         except (RuntimeError, ValueError) as exc:
-            return JSONResponse(
-                status_code=503,
-                content={
-                    "error": "hermes_native_compact_failed",
-                    "detail": _client_safe_error_detail(exc, context="hermes-native compact"),
-                },
-            )
+            return _native_control_failure("hermes", "compact", exc)
         return Response(status_code=200)
 
     async def _handle_qwen_native_compact(conv_id: str) -> Response:
@@ -2230,19 +2158,12 @@ def build_native_controls(
         )
 
         bridge_dir = bridge_dir_for_session_id(conv_id)
-        _publish_event(conv_id, {"type": "response.compaction.in_progress", "task_id": conv_id})
-        try:
-            await asyncio.to_thread(submit_user_message, bridge_dir, content="/compress")
-        except (RuntimeError, OSError) as exc:
-            _publish_event(conv_id, {"type": "response.compaction.failed", "task_id": conv_id})
-            return JSONResponse(
-                status_code=503,
-                content={
-                    "error": "qwen_native_compact_failed",
-                    "detail": _client_safe_error_detail(exc, context="qwen-native compact"),
-                },
-            )
-        return Response(status_code=200)
+        return await _submit_compaction_with_progress(
+            conv_id,
+            "qwen",
+            partial(submit_user_message, bridge_dir, content="/compress"),
+            errors=(RuntimeError, OSError),
+        )
 
     def _is_sdk_compact_body(body: dict[str, Any]) -> bool:
         """Return whether a buffered body is the synthesized claude-sdk ``/compact``.

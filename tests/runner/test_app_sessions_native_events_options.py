@@ -46,7 +46,7 @@ def _isolate_control_event_terminals(monkeypatch: pytest.MonkeyPatch) -> None:
     async def _skip_terminal_creation(*_args: Any, **_kwargs: Any) -> None:
         pass
 
-    for terminal in ("claude", "codex", "cursor", "kiro", "pi", "qwen"):
+    for terminal in ("claude", "codex", "cursor", "devin", "hermes", "kiro", "pi", "qwen"):
         monkeypatch.setattr(
             f"omnigent.runner.native.orchestration._auto_create_{terminal}_terminal",
             _skip_terminal_creation,
@@ -1095,6 +1095,7 @@ async def test_events_compact_on_cursor_native_pastes_summarize_and_raises_spinn
     [
         # Pane not attached: _wait_for_tmux_info / _run_tmux raise RuntimeError.
         (RuntimeError("tmux target is not advertised"), "runtime"),
+        (ValueError("invalid paste"), "value"),
         # Filesystem fault writing the paste tempfile into bridge_dir (disk
         # full, perms, dir removed). cursor's inject_user_message has this
         # surface; the claude-native analog does not. A narrow
@@ -1115,9 +1116,7 @@ async def test_events_compact_on_cursor_native_503_dismisses_spinner_on_inject_f
     The handler publishes ``response.compaction.in_progress`` before injecting,
     so every failure path must publish ``response.compaction.failed`` to
     dismiss the "Compacting…" spinner — otherwise it is stranded forever — and
-    must NOT publish ``completed`` (the history was never compacted). Covers
-    both the tmux ``RuntimeError`` and the tempfile ``OSError`` surfaces; the
-    latter is unique to cursor's bracketed-paste path.
+    must NOT publish ``completed`` (the history was never compacted).
     """
     from omnigent.runner.app import _session_event_queues_ref
 
@@ -1158,6 +1157,7 @@ async def test_events_compact_on_cursor_native_503_dismisses_spinner_on_inject_f
     assert body.get("error") == "cursor_native_compact_failed", (
         f"503 body must carry the cursor bridge-failure error code; got {body!r}"
     )
+    assert str(inject_exc) not in body["detail"]
 
     compaction_types = [
         e.get("type")
@@ -1170,6 +1170,41 @@ async def test_events_compact_on_cursor_native_503_dismisses_spinner_on_inject_f
         "response.compaction.in_progress",
         "response.compaction.failed",
     ], f"Expected in_progress then failed (no completed); got {compaction_types!r}."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("harness", "command", "options"),
+    [
+        ("devin", "inject_slash_command", {"command": "/compact", "timeout_s": 1.0}),
+        ("hermes", "inject_compress_command", {"timeout_s": 1.0}),
+    ],
+)
+async def test_events_compact_on_native_pane_failure(
+    monkeypatch: pytest.MonkeyPatch, harness: str, command: str, options: dict[str, object]
+) -> None:
+    """Direct pane commands fail without starting a compaction progress indicator."""
+    from unittest.mock import ANY, Mock
+
+    from omnigent.runner.app import _session_event_queues_ref
+
+    inject = Mock(side_effect=RuntimeError("private pane detail"))
+    monkeypatch.setattr(f"omnigent.harnesses.{harness}_native.bridge.{command}", inject)
+    app, _ = await _build_app_for_spec(_harness_spec(f"{harness}-native"))
+    conv_id = uuid.uuid4().hex
+    async with _runner_client(app) as client:
+        created = await client.post(
+            "/v1/sessions", json={"session_id": conv_id, "agent_id": uuid.uuid4().hex}
+        )
+        assert created.status_code == 201
+        queue = _session_event_queues_ref.get(conv_id)
+        _drain_session_event_queue(queue)
+        resp = await client.post(f"/v1/sessions/{conv_id}/events", json={"type": "compact"})
+        assert _drain_session_event_queue(queue) == []
+    assert resp.status_code == 503
+    assert resp.json()["error"] == f"{harness}_native_compact_failed"
+    assert "private pane detail" not in resp.json()["detail"]
+    inject.assert_called_once_with(ANY, **options)
 
 
 @pytest.mark.asyncio
@@ -1276,7 +1311,7 @@ async def test_events_compact_on_pi_native_returns_503_when_inbox_unwritable(
         """Simulate an unwritable inbox."""
         raise OSError("inbox is read-only")
 
-    monkeypatch.setattr(pi_native_bridge, "enqueue_compact", _boom)
+    monkeypatch.setattr(pi_native_bridge, "_enqueue_payload", _boom)
 
     pi_native_spec = _harness_spec("pi-native")
 
@@ -1289,19 +1324,16 @@ async def test_events_compact_on_pi_native_returns_503_when_inbox_unwritable(
         )
         assert create_resp.status_code == 201, create_resp.text
 
-        resp = await client.post(
-            f"/v1/sessions/{conv_id}/events",
-            json={"type": "compact"},
-        )
-
-    assert resp.status_code == 503, (
-        f"pi-native compact with unwritable inbox must return 503; "
-        f"got {resp.status_code}: {resp.text}"
-    )
-    body = resp.json()
-    assert body.get("error") == "pi_native_compact_failed", (
-        f"503 body must carry the pi bridge-failure error code; got {body!r}"
-    )
+        # All three writes share the same inbox, but each reports its own failure.
+        for event, error in (
+            ({"type": "compact"}, "pi_native_compact_failed"),
+            ({"type": "model_change", "model": "chosen"}, "pi_native_model_failed"),
+            ({"type": "effort_change", "effort": "high"}, "pi_native_effort_failed"),
+        ):
+            resp = await client.post(f"/v1/sessions/{conv_id}/events", json=event)
+            assert resp.status_code == 503, resp.text
+            assert resp.json()["error"] == error
+            assert "inbox is read-only" not in resp.json()["detail"]
 
 
 @pytest.mark.asyncio
@@ -1376,15 +1408,17 @@ async def test_events_compact_on_qwen_native_submits_compress_and_raises_spinner
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("error_type", [RuntimeError, OSError])
 async def test_events_compact_on_qwen_native_503_dismisses_spinner_on_submit_failure(
     monkeypatch: pytest.MonkeyPatch,
+    error_type: type[Exception],
 ) -> None:
     """A submit failure surfaces as 503 AND dismisses the spinner (in_progress->failed)."""
     from omnigent.runner.app import _session_event_queues_ref
 
     def _fake_submit(bridge_dir: Any, *, content: str) -> None:
         del bridge_dir, content
-        raise RuntimeError("input file unwritable")
+        raise error_type("input file unwritable")
 
     monkeypatch.setattr(qwen_native_bridge, "submit_user_message", _fake_submit)
 
@@ -1410,15 +1444,15 @@ async def test_events_compact_on_qwen_native_503_dismisses_spinner_on_submit_fai
 
     assert resp.status_code == 503, f"got {resp.status_code}: {resp.text}"
     assert resp.json().get("error") == "qwen_native_compact_failed"
-    compaction_types = [
-        e.get("type")
+    assert "input file unwritable" not in resp.json()["detail"]
+    assert [
+        (e.get("type"), e.get("task_id"))
         for e in queued_events
         if str(e.get("type", "")).startswith("response.compaction")
+    ] == [
+        ("response.compaction.in_progress", conv_id),
+        ("response.compaction.failed", conv_id),
     ]
-    assert compaction_types == [
-        "response.compaction.in_progress",
-        "response.compaction.failed",
-    ], f"Expected in_progress then failed (no completed); got {compaction_types!r}."
 
 
 class _FakeOpenCodeCompactClient:
@@ -1806,6 +1840,7 @@ async def test_events_compact_on_opencode_native_503_when_model_unresolvable(
     assert client.summarize_calls == [], (
         f"summarize must NOT run when no model resolves; got {client.summarize_calls!r}."
     )
+    assert client.closed
 
 
 @pytest.mark.asyncio
@@ -1845,6 +1880,7 @@ async def test_events_compact_on_opencode_native_503_when_summarize_raises(
         f"got {resp.status_code}: {resp.text}"
     )
     assert resp.json().get("error") == "opencode_native_compact_failed"
+    assert "summarize failed: 500" not in resp.json()["detail"]
     assert client.closed, "the handler must close the client even on failure."
 
 
@@ -3585,6 +3621,50 @@ async def test_events_model_change_on_kiro_session_types_slash_command(
     _bridge_dir, model, timeout_s = captured[0]
     assert model == "claude-haiku-4.5"
     assert timeout_s == 1.0
+
+
+@pytest.mark.asyncio
+async def test_events_devin_native_model_and_effort_share_the_composed_command(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed /model command reports the setting that prompted it."""
+    from omnigent.harnesses.devin_native import bridge, main
+
+    conv_id = uuid.uuid4().hex
+    injected: list[tuple[Path, str, float]] = []
+
+    def inject(bridge_dir: Path, *, model: str, timeout_s: float) -> None:
+        injected.append((bridge_dir, model, timeout_s))
+        raise ValueError("private pane detail")
+
+    async def pinned_model(*args: object, **kwargs: object) -> httpx.Response:
+        return httpx.Response(200, json={"model_override": "pinned"})
+
+    monkeypatch.setattr(
+        main, "resolve_devin_launch_model", lambda model, effort: f"{model}-{effort}"
+    )
+    monkeypatch.setattr(bridge, "inject_model_command", inject)
+    app, _ = await _build_app_for_spec(_harness_spec("devin-native"))
+    async with _runner_client(app) as client:
+        created = await client.post(
+            "/v1/sessions", json={"session_id": conv_id, "agent_id": uuid.uuid4().hex}
+        )
+        assert created.status_code == 201
+        url = f"/v1/sessions/{conv_id}/events"
+        # Without a pin, remember the effort for the next model selection.
+        effort = await client.post(url, json={"type": "effort_change", "effort": "high"})
+        assert effort.status_code == 204
+        assert not injected
+        model = await client.post(url, json={"type": "model_change", "model": "chosen"})
+        monkeypatch.setattr(NullServerClient, "get", pinned_model)
+        effort = await client.post(url, json={"type": "effort_change", "effort": "low"})
+
+    directory = bridge.bridge_dir_for_session_id(conv_id)
+    assert injected == [(directory, "chosen-high", 1.0), (directory, "pinned-low", 1.0)]
+    for response, setting in ((model, "model"), (effort, "effort")):
+        assert response.status_code == 503
+        assert response.json()["error"] == f"devin_native_{setting}_failed"
+        assert "private pane detail" not in response.json()["detail"]
 
 
 @pytest.mark.asyncio
