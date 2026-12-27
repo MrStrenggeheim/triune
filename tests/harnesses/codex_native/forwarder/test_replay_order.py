@@ -13,6 +13,8 @@ from omnigent.harnesses.codex_native import forwarder as fwd
 from omnigent.harnesses.codex_native.bridge import (
     CodexNativeBridgeState,
     read_bridge_state,
+    record_accepted_input,
+    update_active_turn_id,
     write_bridge_state,
 )
 from tests.harnesses.codex_native.forwarder._support import (
@@ -300,6 +302,63 @@ async def test_terminal_boundary_waits_for_replay_before_clearing_active_turn(
         await tracker.close()
 
     assert read_bridge_state(tmp_path).active_turn_id is None  # type: ignore[union-attr]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("history", "unread"),
+    [
+        ({}, True),
+        ({"id": "successor"}, False),
+        ({"status": "inProgress"}, False),
+        ({"status": "completed"}, False),
+        ({"itemsView": "summary"}, False),
+        ({"items": None}, False),
+        ({"items": [{"type": "userMessage"}]}, False),
+        ({"items": [{"type": "userMessage", "clientId": "omnigent-input:" + "a" * 32}]}, False),
+        ({"items": [{"type": "agentMessage"}]}, False),
+    ],
+)
+async def test_stop_before_opening_user_message(
+    tmp_path: Path, history: dict, unread: bool
+) -> None:
+    """The terminal notification has no items even when Codex recorded the prompt."""
+    bridge = CodexNativeBridgeState("conv_x", "socket", "thread", "home")
+    write_bridge_state(tmp_path, bridge)
+    stable = "a" * 32
+    update_active_turn_id(tmp_path, "target")
+    record_accepted_input(tmp_path, bridge, "target", stable)
+    update_active_turn_id(tmp_path, "target")
+    # A late reply for another turn cannot replace the accepted prompt.
+    record_accepted_input(tmp_path, bridge, "old", "b" * 32)
+    turn = {"id": "target", "status": "interrupted", "items": []}
+    native = AsyncMock()
+    native.request.return_value = {"result": {"data": [{**turn, "itemsView": "full", **history}]}}
+    client = _RecordingClient()
+    await fwd._handle_event(
+        client,  # type: ignore[arg-type]
+        session_id="conv_x",
+        bridge_dir=tmp_path,
+        event={"method": "turn/completed", "params": {"threadId": "thread", "turn": turn}},
+        usage_coalescer=fwd._SessionUsageCoalescer(client, "conv_x"),  # type: ignore[arg-type]
+        elicitation_tracker=fwd._CodexElicitationTaskTracker(),
+        expected_thread_id="thread",
+        codex_client=native,
+        forwarder_state=fwd._CodexForwarderState(),
+    )
+    native.request.assert_awaited_once_with(
+        "thread/turns/list", {"threadId": "thread", "limit": 1, "itemsView": "full"}
+    )
+    assert not any(body["type"] == "external_conversation_item" for _, body in client.posts)
+    [event] = [body for _, body in client.posts if body["type"] == "external_session_status"]
+    assert event["data"] == {
+        "status": "idle",
+        "response_id": "codex_target",
+        "turn_outcome": "cancelled",
+        "accepted_steer_ids": [stable],
+        "unconsumed_steer_ids": [stable] if unread else [],
+    }
+    assert read_bridge_state(tmp_path) == bridge
 
 
 @pytest.mark.asyncio

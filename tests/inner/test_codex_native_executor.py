@@ -866,6 +866,12 @@ def test_codex_delivery_records_input_and_accepted_native_turn(
     assert attrs["stage"] == ("turn_steer" if active_turn_id else "turn_start")
     state = read_bridge_state(tmp_path)
     assert state is not None
+    assert state.accepted_start_id == (
+        identity["input_stable_id"] if rpc_reply is None and not active_turn_id else None
+    )
+    assert state.accepted_steer_ids == (
+        (identity["input_stable_id"],) if rpc_reply is None and active_turn_id else ()
+    )
     if rpc_reply is None:
         assert attrs["native_turn_id"] == ("turn_steered" if active_turn_id else "turn_1")
         assert attrs["outcome"] == "rpc_accepted"

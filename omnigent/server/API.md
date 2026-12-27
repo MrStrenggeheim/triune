@@ -1192,7 +1192,9 @@ that still matches the active turn on the same runner.
 An interrupt alone cannot establish whether an agent read a waiting message, so it keeps waiting on every harness.
 `stop_session` ends the agent and can end its runner, so the server first asks that runner for up to five seconds what was never read.
 The bound runner reports `accepted_steer_ids` and `unconsumed_steer_ids` on the terminal `external_session_status` for the actual response.
-For Codex, a cancelled turn with the same stable ID in both lists returns a tracked follow-up to the shelf.
+For Codex, a cancelled turn with the same stable ID in both lists returns a tracked input to the shelf.
+These lists also cover the opening prompt when its `turn/start` receipt names that turn and `thread/turns/list` confirms an interrupted turn with `itemsView: "full"` and no items.
+An empty `turn/completed` notification alone cannot prove this.
 On other native harnesses a message returns once its runner confirms that neither it nor the running agent process has it.
 An exact user-message mirror supersedes recovery even when it arrives late.
 A message that is part of the conversation, as on headless harnesses, cannot return, so the server sends a missing one to the runner again under the same stable ID.

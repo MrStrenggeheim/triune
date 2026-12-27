@@ -197,6 +197,7 @@ class CodexNativeBridgeState:
     cwd: str | None = None
     thread_service_tier: str | None = None
     accepted_steer_ids: tuple[str, ...] = ()
+    accepted_start_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1061,6 +1062,7 @@ def _write_bridge_state_unlocked(bridge_dir: Path, state: CodexNativeBridgeState
                     "codex_home": state.codex_home,
                     "active_turn_id": state.active_turn_id,
                     "accepted_steer_ids": state.accepted_steer_ids,
+                    "accepted_start_id": state.accepted_start_id,
                     "cwd": state.cwd,
                     "thread_service_tier": state.thread_service_tier,
                 },
@@ -1576,6 +1578,7 @@ def read_bridge_state_result(bridge_dir: Path) -> CodexNativeBridgeStateRead:
     codex_home = raw.get("codex_home")
     active_turn_id = raw.get("active_turn_id")
     accepted = raw.get("accepted_steer_ids")
+    start = raw.get("accepted_start_id")
     cwd = raw.get("cwd")
     tier = raw.get("thread_service_tier")
     if (
@@ -1599,6 +1602,7 @@ def read_bridge_state_result(bridge_dir: Path) -> CodexNativeBridgeStateRead:
             thread_id=thread_id,
             codex_home=codex_home,
             active_turn_id=parsed_active_turn_id,
+            accepted_start_id=start if parsed_active_turn_id and isinstance(start, str) else None,
             accepted_steer_ids=tuple(value for value in accepted if isinstance(value, str))
             if parsed_active_turn_id and isinstance(accepted, list)
             else (),
@@ -1646,6 +1650,9 @@ def update_active_turn_id(bridge_dir: Path, active_turn_id: str | None) -> None:
             replace(
                 state,
                 active_turn_id=active_turn_id,
+                accepted_start_id=state.accepted_start_id
+                if active_turn_id == state.active_turn_id
+                else None,
                 accepted_steer_ids=state.accepted_steer_ids
                 if active_turn_id == state.active_turn_id
                 else (),
@@ -1653,24 +1660,36 @@ def update_active_turn_id(bridge_dir: Path, active_turn_id: str | None) -> None:
         )
 
 
-def record_accepted_steer(
+def record_accepted_input(
     bridge_dir: Path, expected: CodexNativeBridgeState, turn_id: str, stable_id: str | None
 ) -> None:
-    """Keep the ACK on its own turn without reviving a stopped or superseded turn."""
+    """Bind the submitted input to the native turn named by its RPC reply."""
     with _bridge_state_lock(bridge_dir):
         state = read_bridge_state(bridge_dir)
+        starting = expected.active_turn_id is None
         if (
             state is None
             or state.session_id != expected.session_id
             or state.thread_id != expected.thread_id
-            or state.active_turn_id != expected.active_turn_id
+            or state.socket_path != expected.socket_path
+        ):
+            return
+        # A matching turn/started can precede the turn/start reply.
+        if state.active_turn_id != expected.active_turn_id and not (
+            starting and state.active_turn_id == turn_id
         ):
             return
         accepted = state.accepted_steer_ids if turn_id == state.active_turn_id else ()
-        if stable_id and stable_id not in accepted:
+        start = state.accepted_start_id if turn_id == state.active_turn_id else None
+        if starting:
+            start = stable_id
+        elif stable_id and stable_id not in accepted:
             accepted = (*accepted, stable_id)
         _write_bridge_state_unlocked(
-            bridge_dir, replace(state, active_turn_id=turn_id, accepted_steer_ids=accepted)
+            bridge_dir,
+            replace(
+                state, active_turn_id=turn_id, accepted_steer_ids=accepted, accepted_start_id=start
+            ),
         )
 
 
@@ -1778,7 +1797,7 @@ def clear_active_turn_id_if_matches(
             return False
         _write_bridge_state_unlocked(
             bridge_dir,
-            replace(state, active_turn_id=None, accepted_steer_ids=()),
+            replace(state, active_turn_id=None, accepted_steer_ids=(), accepted_start_id=None),
         )
         _run_on_cleared()
         return True

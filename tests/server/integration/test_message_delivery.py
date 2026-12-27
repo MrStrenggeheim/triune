@@ -312,6 +312,51 @@ async def test_identical_messages_are_read_one_by_one(machine: _Machine, between
     assert machine.given == [first["stableId"], second["stableId"]]
 
 
+@pytest.mark.parametrize("machine", ["codex-native"], indirect=True)
+async def test_stop_before_codex_records_the_opening_prompt(machine: _Machine):
+    first, second = message("Same words"), message("Same words")
+    stable = first["stableId"]
+    await machine.turn("idle")
+    await machine.send(first)
+    await machine.turn("running")
+    stopped = await machine.env.client.post(
+        f"{machine.url}/events",
+        json={"type": "interrupt", "data": {"response_id": machine.turn_id}},
+        headers={"Idempotency-Key": uuid4().hex},
+    )
+    assert stopped.json()["interrupt_outcome"] == "interrupted"
+    await machine.turn("idle")
+    assert await machine.places(first) == [WAITING]
+    # A terminal user's identical words cannot stand in for the missing client ID.
+    assert pending_inputs.resolve_matching_text(machine.sid, first["text"]).matched is None
+    assert pending_inputs.resolve_oldest(machine.sid) is None
+
+    terminal = await machine.env.client.post(
+        f"{machine.url}/events",
+        headers=machine.headers,
+        json={
+            "type": "external_session_status",
+            "data": {
+                "status": "idle",
+                "response_id": machine.turn_id,
+                "turn_outcome": "cancelled",
+                "accepted_steer_ids": [stable],
+                "unconsumed_steer_ids": [stable],
+            },
+        },
+    )
+    assert terminal.status_code == 202, terminal.text
+    assert await machine.places(first) == [NOT_READ]
+    machine.turn_id = "codex_successor"
+    await machine.send(second)
+    await machine.turn("running")
+    await machine.read(second["stableId"])
+    await machine.turn("idle")
+    await machine.reconcile()
+    assert await machine.places(first, second) == [NOT_READ, READ]
+    assert machine.given == [stable, second["stableId"]]
+
+
 async def test_message_sent_while_the_agent_compacts_is_kept(machine: _Machine):
     before, during, after = message("Before"), message("During"), message("After")
     await machine.turn("running")
