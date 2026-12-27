@@ -7705,7 +7705,25 @@ async def test_session_peek_maps_access_errors(status: int, expected_error: str)
 
 
 @pytest.mark.asyncio
-async def test_session_close_patches_tombstoned_title() -> None:
+@pytest.mark.parametrize(
+    ("snapshot", "agent", "title"),
+    [
+        ({"title": "researcher:auth"}, "researcher", "auth"),
+        (
+            {
+                "kind": "sub_agent",
+                "title": "Verify runner",
+                "agent_name": "reviewer",
+                "status": "idle",
+            },
+            "reviewer",
+            "Verify runner",
+        ),
+    ],
+)
+async def test_session_close_patches_tombstoned_title(
+    snapshot: dict[str, str], agent: str, title: str
+) -> None:
     """
     ``sys_session_close`` PATCHes a closed label and internal tombstone.
 
@@ -7733,7 +7751,7 @@ async def test_session_close_patches_tombstoned_title() -> None:
                 200,
                 json={
                     "id": "conv_target",
-                    "title": "researcher:auth",
+                    **snapshot,
                     "root_conversation_id": "conv_root",
                     "parent_session_id": "conv_caller",
                 },
@@ -7760,14 +7778,37 @@ async def test_session_close_patches_tombstoned_title() -> None:
     # Tombstone embeds the conv id so repeated closes stay unique, and
     # the explicit label makes the closed state observable without
     # exposing the suffix as UI text.
-    assert patched["title"] == "researcher:auth:closed:conv_target"
+    assert patched["title"] == f"{snapshot['title']}:closed:conv_target"
+    assert patched["archived"] is True
     assert patched["labels"] == {CLOSED_LABEL_KEY: CLOSED_LABEL_VALUE}
     assert out == {
         "closed": True,
         "conversation_id": "conv_target",
-        "agent": "researcher",
-        "title": "auth",
+        "agent": agent,
+        "title": title,
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "target",
+    [
+        {"kind": "default", "title": "agent:looks-like-a-child"},
+        {"title": "No kind"},
+        {"kind": "sub_agent", "title": "Missing parent", "parent_session_id": None},
+    ],
+)
+async def test_session_close_requires_child_metadata(target: dict[str, str | None]) -> None:
+    from omnigent.runner.tool_dispatch import _session_close_via_rest
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        row = {"root_conversation_id": "root", "parent_session_id": "caller", **target}
+        return httpx.Response(200, json=row)
+
+    async with _session_query_client(handler) as client:
+        result = await _session_close_via_rest({"conversation_id": "target"}, "caller", client)
+    assert json.loads(result)["error"] == "session_not_a_sub_agent"
 
 
 @pytest.mark.asyncio

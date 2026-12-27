@@ -9,6 +9,10 @@ without restarting the server. Ordinary native/child subagents are unchanged.
 
 ## Independent child completion
 
+A parent can close a child by ID after receiving its result, including a child with a plain title from `sys_session_create`.
+The close tool checks the parent link and shared root before marking the child closed.
+Verify that a root or a different tree cannot be closed in `tests/runner/test_runner_dispatch.py` and `tests/tools/builtins/test_sys_session.py`.
+
 A parent using `sys_session_send` can end its turn while its child continues.
 The released parent publishes its ordinary idle status on runner-owned turns; the child session retains its own activity.
 A new user message can run immediately, and child completion delivers a System input through the existing durable input queue.
