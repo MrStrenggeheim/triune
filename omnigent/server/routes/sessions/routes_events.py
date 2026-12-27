@@ -7,6 +7,7 @@ import asyncio
 import contextlib
 import itertools
 import secrets
+import threading
 import time
 import weakref
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
@@ -258,6 +259,7 @@ from omnigent.server.routes._sessions.helpers import (
     _stop_session_via_runner,
     _stop_turn_retry,
     _wait_for_runner_client,
+    _web_send_stable_id,
     reconcile_orphaned_running_status,
     require_filesystem_attachment_runtime,
 )
@@ -316,6 +318,7 @@ from omnigent.server.session_command_receipts import DispatchRefused
 from omnigent.server.session_live_state import last_liveness_stamp
 from omnigent.server.session_metadata_logging import log_session_metadata
 from omnigent.server.session_orchestration import (
+    PEER_STOP_LABEL,
     admit_codex_child_turn,
     can_stream_peer_delivery_change,
     require_orchestration_source,
@@ -362,6 +365,29 @@ from omnigent.util.session_lifecycle import (
 )
 
 _QUEUE_BINDING_HEADER = "X-Triune-Expected-Queue-Binding"
+
+
+class _PeerStop:
+    """Order overlapping label writes without holding a lock across runner I/O."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.generation = 0
+
+    def stop(self, store: ConversationStore, session_id: str) -> None:
+        with self.lock:
+            self.generation += 1
+            store.set_labels(session_id, {PEER_STOP_LABEL: "1"})
+
+    def resume(self, store: ConversationStore, session_id: str, generation: int) -> None:
+        with self.lock:
+            if self.generation == generation:
+                store.delete_label(session_id, PEER_STOP_LABEL)
+
+
+_peer_stops: WorkspaceScopedCache[str, _PeerStop] = WorkspaceScopedCache(
+    weakref.WeakValueDictionary
+)
 
 # custom-lint: disable-next=workspace-scoped-cache -- lock; collision only serializes
 _retry_recovery_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = (
@@ -1568,6 +1594,15 @@ def register_events_routes(
                 session_id, parent.runner_id, body, conversation_store
             )
             return {"queued": False}
+        peer_stop = None
+        if (
+            isinstance(request, Request)
+            and body.type == "message"
+            and body.data.get("role", "user") == "user"
+            and body.data.get("communication") is None
+        ):
+            peer_stop = _peer_stops.setdefault(session_id, _PeerStop())
+        stop_generation = peer_stop.generation if peer_stop is not None else 0
         user_id, conv = await _authorized_conversation(
             request,
             session_id,
@@ -1844,10 +1879,6 @@ def register_events_routes(
                     conversation_store,
                     permission_store,
                 )
-        elif body.type == "message" and isinstance(request, Request):
-            from omnigent.server.session_orchestration import PEER_STOP_LABEL
-
-            await asyncio.to_thread(conversation_store.delete_label, session_id, PEER_STOP_LABEL)
         if body.type == "message" and _is_native_terminal_session(conv):
             _logger.info(
                 "Native input received before runner initialization",
@@ -2139,6 +2170,15 @@ def register_events_routes(
 
             await validate_saved_selection(cast("Request", request), conv, conv.model_override)
 
+        if peer_stop is not None and conv.labels.get(PEER_STOP_LABEL) != "1":
+            peer_stop = None
+
+        async def resume_peers() -> None:
+            if peer_stop is not None:
+                await asyncio.to_thread(
+                    peer_stop.resume, conversation_store, session_id, stop_generation
+                )
+
         startup = getattr(request.app.state, "startup_inputs", None)
         if (
             not isinstance(request, (StartupInputContext, _RunnerEventContext))
@@ -2163,6 +2203,8 @@ def register_events_routes(
             saved = await startup.enqueue(
                 session_id, body, user_id=user_id, headers=request.headers, first=False
             )
+            if not saved.deduplicated:
+                await resume_peers()
             if conv.host_id is not None:
                 startup.host_changed(request.app, conv.host_id)
             return {
@@ -2334,6 +2376,20 @@ def register_events_routes(
             # persist or relay to the harness (which rejects
             # ``function_call`` as an unknown inbound event type).
             return {"verdict": "allow"}
+
+        if peer_stop is not None and (stable_id := _web_send_stable_id(body)):
+            from omnigent.server.session_command_receipts import SessionCommandReceipts
+
+            # The SDK persists even refused sends. Only an accepted receipt proves a replay.
+            def already_accepted() -> bool:
+                receipts = SessionCommandReceipts(conversation_store.storage_location)
+                with receipts.session("check_peer_resume") as db:
+                    return receipts._accepted_input(db, session_id, created_by, body) is not None
+
+            if pending_inputs.pending_id_for_stable_id(
+                session_id, stable_id
+            ) or await asyncio.to_thread(already_accepted):
+                peer_stop = None
 
         async def launch_event_runner(
             launch_conv: Conversation, registry: HostRegistry, conn: HostConnection
@@ -2518,6 +2574,7 @@ def register_events_routes(
                 )
                 child_response: dict[str, bool | str] = {"queued": body.type == "message"}
                 if dispatch.pending_id is not None:
+                    await resume_peers()
                     child_response["pending_id"] = dispatch.pending_id
                 if dispatch.item_id is not None:
                     child_response["item_id"] = dispatch.item_id
@@ -2552,12 +2609,12 @@ def register_events_routes(
                     code=ErrorCode.CONFLICT,
                 )
 
-        async def cancel_saved_inputs() -> None:
-            from omnigent.server.session_orchestration import PEER_STOP_LABEL
+        async def stop_peers() -> None:
+            stop = _peer_stops.setdefault(session_id, _PeerStop())
+            await asyncio.to_thread(stop.stop, conversation_store, session_id)
 
-            await asyncio.to_thread(
-                conversation_store.set_labels, session_id, {PEER_STOP_LABEL: "1"}
-            )
+        async def cancel_saved_inputs() -> None:
+            await stop_peers()
             startup = getattr(request.app.state, "startup_inputs", None)
             if startup is not None:
                 await startup.cancel(
@@ -2728,11 +2785,7 @@ def register_events_routes(
                 if response_id or current_id == active_id:
                     _publish_interrupted(session_id, response_id=response_id)
                 if requested_id and same_turn:
-                    from omnigent.server.session_orchestration import PEER_STOP_LABEL
-
-                    await asyncio.to_thread(
-                        conversation_store.set_labels, session_id, {PEER_STOP_LABEL: "1"}
-                    )
+                    await stop_peers()
             if codex_child:
                 _stop_turn_retry(session_id, response_id)
             if stop_codex_side_chat:
@@ -4567,6 +4620,11 @@ def register_events_routes(
             host_registry=getattr(request.app.state, "host_registry", None),
             startup_input=request if isinstance(request, StartupInputContext) else None,
         )
+        # A native boot failure returns a persisted error turn instead of a handover.
+        if peer_stop is not None and (
+            not _is_native_terminal_session(conv) or dispatch.item_id is None
+        ):
+            await resume_peers()
         if pending_background_title is not None:
             pending_background_title.schedule(expected_seed_title=conv.title)
         response: dict[str, Any] = {"queued": True}

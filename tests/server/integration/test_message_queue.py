@@ -26,6 +26,7 @@ from omnigent.server.claude_questions import pending_claude_questions
 from omnigent.server.message_queue import QueuedStartupInputs
 from omnigent.server.routes._sessions.common import _session_status_cache
 from omnigent.server.routes.message_queue import create_message_queue_router
+from omnigent.server.session_orchestration import PEER_STOP_LABEL
 from omnigent.stores.conversation_store import STARTUP_LABEL
 from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
 from tests._helpers.polling import poll_until_async
@@ -1064,7 +1065,7 @@ async def test_browser_queue_file_stays_private_until_accepted(
     event["data"]["content"].insert(
         0, {"type": "input_file", "file_id": file_id, "filename": "draft.txt"}
     )
-    store.set_labels(sid, {HARNESS_ACCOUNT_LABEL: "a" * 32})
+    store.set_labels(sid, {HARNESS_ACCOUNT_LABEL: "a" * 32, PEER_STOP_LABEL: "1"})
     current = (await auth_client.get(path)).json()["queue_binding"]
     other = (await auth_client.get(path, headers=bob)).json()["queue_binding"]
     assert original != current and current != other
@@ -1082,10 +1083,12 @@ async def test_browser_queue_file_stays_private_until_accepted(
             refused = await auth_client.post(path + "/events", json=event, headers=headers)
             assert refused.status_code == 409, refused.text
             assert "Chat target changed. Review before sending." in refused.text
+            assert store.get_conversation(sid).labels.get(PEER_STOP_LABEL) == "1"
         denied = await auth_client.post(
             path + "/events", json=event, headers={header: other, **bob}
         )
         assert denied.status_code == 404, denied.text
+        assert store.get_conversation(sid).labels.get(PEER_STOP_LABEL) == "1"
         assert not calls and not store.list_items(sid).data
         headers = {header: current, "Idempotency-Key": draft["stableId"]}
 
@@ -1099,11 +1102,13 @@ async def test_browser_queue_file_stays_private_until_accepted(
             )
             stale = await auth_client.post(path + "/events", json=event, headers=headers)
             assert stale.status_code == 409, stale.text
+            assert store.get_conversation(sid).labels.get(PEER_STOP_LABEL) == "1"
         assert not calls and not store.list_items(sid).data
         assert (await auth_client.get(download, headers=bob)).status_code == 404
         store.set_labels(sid, {HARNESS_ACCOUNT_LABEL: "a" * 32})
         refused = await auth_client.post(path + "/events", json=event, headers=headers)
         assert refused.status_code == 503, refused.text
+        assert store.get_conversation(sid).labels.get(PEER_STOP_LABEL) == "1"
         assert files.get(file_id, sid).source_metadata[QUEUE_AUTHOR] == "alice"
         assert (await auth_client.get(download, headers=bob)).status_code == 404
     finally:
@@ -1112,10 +1117,87 @@ async def test_browser_queue_file_stays_private_until_accepted(
     try:
         sent = await auth_client.post(path + "/events", json=event, headers=headers)
         assert sent.status_code == 202, sent.text
+        assert PEER_STOP_LABEL not in store.get_conversation(sid).labels
         assert store.get_item(sid, draft["stableId"]).created_by == "alice"
         assert (await auth_client.get(download, headers=bob)).content == b"private draft contents"
     finally:
         await runner.aclose()
+
+
+async def test_only_accepted_user_input_resumes_peers(queue_env: _Env, monkeypatch):
+    env = queue_env
+    sid = await session(env)
+    path = f"/v1/sessions/{sid}/events"
+    env.conv_store.set_labels(sid, {PEER_STOP_LABEL: "1"})
+    event = message("ordinary message")["event"]
+    del event["data"]["role"]
+    async with _stub_runner(monkeypatch):
+        invalid = await env.client.post(path, json=event)
+        assert invalid.status_code == 400, invalid.text
+        assert env.conv_store.get_conversation(sid).labels[PEER_STOP_LABEL] == "1"
+        assistant = {"role": "assistant", "agent": "helper", "content": []}
+        reply = await env.client.post(path, json={"type": "message", "data": assistant})
+        assert reply.status_code == 202, reply.text
+        assert env.conv_store.get_conversation(sid).labels[PEER_STOP_LABEL] == "1"
+        event["data"]["role"] = "user"
+        accepted = await env.client.post(path, json=event)
+        assert accepted.status_code == 202, accepted.text
+        assert PEER_STOP_LABEL not in env.conv_store.get_conversation(sid).labels
+
+
+async def test_late_ack_and_replays_cannot_undo_a_newer_stop(queue_env: _Env, monkeypatch):
+    from tests.server.integration.test_sessions_endpoints import _route_to_runner
+
+    env = queue_env
+    sid = await session(env)
+    path = f"/v1/sessions/{sid}/events"
+    env.conv_store.set_labels(sid, {PEER_STOP_LABEL: "1"})
+    draft = message("before Stop")
+    headers = {"Idempotency-Key": draft["stableId"]}
+    forwarded = []
+
+    async def handle(request):
+        body = json.loads(request.content or b"{}")
+        if body.get("type") == "message":
+            forwarded.append(body)
+            # The runner has the message, but its acknowledgement hasn't arrived.
+            stopped = await env.client.post(path, json={"type": "stop_session"})
+            assert stopped.status_code == 202, stopped.text
+            assert env.conv_store.get_conversation(sid).labels[PEER_STOP_LABEL] == "1"
+        return httpx.Response(202, json={"queued": True})
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handle), base_url="http://runner"
+    ) as runner:
+        _route_to_runner(monkeypatch, runner)
+        for attempt in (headers, headers, {}):
+            sent = await env.client.post(path, json=draft["event"], headers=attempt)
+            assert sent.status_code == 202, sent.text
+            assert sent.json()["item_id"] == draft["stableId"]
+            assert env.conv_store.get_conversation(sid).labels.get(PEER_STOP_LABEL) == "1"
+            assert len(forwarded) == 1
+
+
+async def test_only_new_startup_submission_resumes_peers(queue_env: _Env, monkeypatch):
+    env = queue_env
+    sid = await session(env)
+    path = f"/v1/sessions/{sid}/events"
+    env.conv_store.set_labels(sid, {STARTUP_LABEL: "pending", PEER_STOP_LABEL: "1"})
+    event = message("wait for startup")["event"]
+    sent = await env.client.post(path, json=[event])
+    assert sent.status_code == 202, sent.text
+    assert sent.json()[0]["queued"]
+    assert PEER_STOP_LABEL not in env.conv_store.get_conversation(sid).labels
+    env.conv_store.set_labels(sid, {PEER_STOP_LABEL: "1"})
+    repeated = await env.client.post(path, json=event)
+    assert repeated.status_code == 202, repeated.text
+    assert env.conv_store.get_conversation(sid).labels[PEER_STOP_LABEL] == "1"
+    [entry] = env.conv_store.list_pending_inputs(sid)
+    forwarded = []
+    async with _stub_runner(monkeypatch, forwarded):
+        await env.app.state.startup_inputs._deliver(env.app, sid, entry)
+    assert [item["type"] for item in forwarded] == ["message"]
+    assert env.conv_store.get_conversation(sid).labels[PEER_STOP_LABEL] == "1"
 
 
 async def test_private_queued_files_stay_hidden_until_original_author_dispatches(
