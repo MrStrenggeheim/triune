@@ -305,6 +305,7 @@ async def test_terminal_boundary_waits_for_replay_before_clearing_active_turn(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("late_reply", [False, True], ids=["before-stop", "after-clear"])
 @pytest.mark.parametrize(
     ("history", "unread"),
     [
@@ -320,20 +321,27 @@ async def test_terminal_boundary_waits_for_replay_before_clearing_active_turn(
     ],
 )
 async def test_stop_before_opening_user_message(
-    tmp_path: Path, history: dict, unread: bool
+    tmp_path: Path, history: dict, unread: bool, late_reply: bool
 ) -> None:
     """The terminal notification has no items even when Codex recorded the prompt."""
     bridge = CodexNativeBridgeState("conv_x", "socket", "thread", "home")
     write_bridge_state(tmp_path, bridge)
     stable = "a" * 32
     update_active_turn_id(tmp_path, "target")
-    record_accepted_input(tmp_path, bridge, "target", stable)
+    if not late_reply:
+        record_accepted_input(tmp_path, bridge, "target", stable)
     update_active_turn_id(tmp_path, "target")
     # A late reply for another turn cannot replace the accepted prompt.
     record_accepted_input(tmp_path, bridge, "old", "b" * 32)
     turn = {"id": "target", "status": "interrupted", "items": []}
     native = AsyncMock()
-    native.request.return_value = {"result": {"data": [{**turn, "itemsView": "full", **history}]}}
+
+    def full_history(*_args):
+        if late_reply:
+            record_accepted_input(tmp_path, bridge, "target", stable)
+        return {"result": {"data": [{**turn, "itemsView": "full", **history}]}}
+
+    native.request.side_effect = full_history
     client = _RecordingClient()
     await fwd._handle_event(
         client,  # type: ignore[arg-type]
@@ -351,14 +359,24 @@ async def test_stop_before_opening_user_message(
     )
     assert not any(body["type"] == "external_conversation_item" for _, body in client.posts)
     [event] = [body for _, body in client.posts if body["type"] == "external_session_status"]
-    assert event["data"] == {
+    data = event["data"]
+    assert data.get("unconsumed_steer_ids", []) == ([stable] if unread else [])
+    assert data.get("accepted_steer_ids", []) == ([stable] if unread or not late_reply else [])
+    assert {key: data[key] for key in ("status", "response_id", "turn_outcome")} == {
         "status": "idle",
         "response_id": "codex_target",
         "turn_outcome": "cancelled",
-        "accepted_steer_ids": [stable],
-        "unconsumed_steer_ids": [stable] if unread else [],
     }
-    assert read_bridge_state(tmp_path) == bridge
+    ended = read_bridge_state(tmp_path)
+    assert ended and ended.active_turn_id is None and ended.accepted_start_id is None
+    assert (ended.ended_turn_id, ended.ended_start_id) == ("target", stable)
+    # Even returning to idle a second time must not revive the first turn.
+    update_active_turn_id(tmp_path, "next")
+    update_active_turn_id(tmp_path, None)
+    record_accepted_input(tmp_path, bridge, "target", stable)
+    after = read_bridge_state(tmp_path)
+    assert after and after.active_turn_id is None and after.ended_turn_id == "next"
+    assert after.accepted_start_id is None and after.ended_start_id is None
 
 
 @pytest.mark.asyncio
