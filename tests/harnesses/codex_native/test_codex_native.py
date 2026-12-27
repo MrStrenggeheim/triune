@@ -37,6 +37,7 @@ from omnigent.harnesses.codex_native.bridge import (
 from omnigent.harnesses.codex_native.elicitation import codex_elicitation_id
 from omnigent.inner.native_attachments import attachment_cache_dir
 from omnigent.spec import load
+from tests.harnesses.codex_native.session._support import assert_rpc_hook
 
 # The default-stance auto-review override normalize_codex_permission_launch_args
 # adds when no explicit approval/sandbox/reviewer/profile choice is present.
@@ -4473,7 +4474,7 @@ def test_forwarder_sends_codex_mcp_elicitation_response_to_app_server(
     assert [request.url.path for request in requests] == [
         "/v1/sessions/conv_123/hooks/codex-elicitation-request"
     ]
-    assert json.loads(requests[0].content) == codex_event
+    assert_rpc_hook(json.loads(requests[0].content), codex_event)
     assert fake_client.responses == [
         (
             3,
@@ -4501,6 +4502,7 @@ def test_forwarder_keeps_streaming_when_native_tui_answers_codex_elicitation(
     fake_client = _FakeCodexAppServerClient()
     hook_started = asyncio.Event()
     hook_cancelled = asyncio.Event()
+    hook_ids = []
     posted_events: list[dict[str, Any]] = []
     codex_event = {
         "id": 3,
@@ -4523,6 +4525,7 @@ def test_forwarder_keeps_streaming_when_native_tui_answers_codex_elicitation(
         :returns: Omnigent event response for non-hook posts.
         """
         if request.url.path.endswith("/hooks/codex-elicitation-request"):
+            hook_ids.append(assert_rpc_hook(json.loads(request.content), codex_event))
             hook_started.set()
             try:
                 await asyncio.Future()
@@ -4594,7 +4597,7 @@ def test_forwarder_keeps_streaming_when_native_tui_answers_codex_elicitation(
                 "elicitation_id": codex_elicitation_id(
                     "conv_123",
                     "mcpServer/elicitation/request",
-                    3,
+                    hook_ids[0],
                 ),
             },
         },
@@ -4724,6 +4727,7 @@ def test_forwarder_falls_back_to_terminal_turn_for_missed_resolution(
     fake_client = _FakeCodexAppServerClient()
     hook_started = asyncio.Event()
     hook_cancelled = asyncio.Event()
+    hook_ids = []
     posted_events: list[dict[str, Any]] = []
     codex_event = {
         "id": 3,
@@ -4756,6 +4760,7 @@ def test_forwarder_falls_back_to_terminal_turn_for_missed_resolution(
         :returns: Omnigent event response for non-hook posts.
         """
         if request.url.path.endswith("/hooks/codex-elicitation-request"):
+            hook_ids.append(assert_rpc_hook(json.loads(request.content), codex_event))
             hook_started.set()
             try:
                 await asyncio.Future()
@@ -4819,7 +4824,7 @@ def test_forwarder_falls_back_to_terminal_turn_for_missed_resolution(
     assert posted_events[1]["data"]["elicitation_id"] == codex_elicitation_id(
         "conv_123",
         "mcpServer/elicitation/request",
-        3,
+        hook_ids[0],
     )
 
 
@@ -4949,7 +4954,7 @@ def test_forwarder_sends_codex_request_user_input_response_to_app_server(
         :returns: Omnigent hook response.
         """
         assert request.url.path == "/v1/sessions/conv_123/hooks/codex-elicitation-request"
-        assert json.loads(request.content) == codex_event
+        assert_rpc_hook(json.loads(request.content), codex_event)
         return httpx.Response(
             200,
             json={"answers": {"framework": {"answers": ["React"]}}},
@@ -5099,7 +5104,7 @@ def test_forwarder_flushes_plan_text_before_codex_request_user_input(
             item_type="plan",
         ),
     }
-    assert request_bodies[1] == codex_event
+    assert_rpc_hook(request_bodies[1], codex_event)
     assert fake_client.responses == [
         (
             "plan_prompt",
@@ -5615,7 +5620,7 @@ def test_forwarder_sends_codex_command_approval_response_to_app_server(
         :returns: Omnigent hook response.
         """
         assert request.url.path == "/v1/sessions/conv_123/hooks/codex-elicitation-request"
-        assert json.loads(request.content) == codex_event
+        assert_rpc_hook(json.loads(request.content), codex_event)
         return httpx.Response(200, json={"decision": "accept"})
 
     async def run() -> None:
@@ -5670,7 +5675,7 @@ def test_forwarder_declines_codex_command_when_approval_hook_rejects_request(
 
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/v1/sessions/conv_123/hooks/codex-elicitation-request"
-        assert json.loads(request.content) == codex_event
+        assert_rpc_hook(json.loads(request.content), codex_event)
         return httpx.Response(
             400,
             json={
@@ -5787,12 +5792,9 @@ def test_forwarder_routes_unregistered_child_command_approval_to_parent(
 
     asyncio.run(run())
 
-    assert posted == [
-        (
-            "/v1/sessions/conv_parent/hooks/codex-elicitation-request",
-            codex_event,
-        )
-    ]
+    [(path, hook)] = posted
+    assert path == "/v1/sessions/conv_parent/hooks/codex-elicitation-request"
+    assert_rpc_hook(hook, codex_event)
     assert fake_client.responses == [(15, {"decision": "accept"})]
 
 
@@ -6131,7 +6133,7 @@ def test_forwarder_sends_codex_permissions_response_to_app_server(
         :returns: Omnigent hook response.
         """
         assert request.url.path == "/v1/sessions/conv_123/hooks/codex-elicitation-request"
-        assert json.loads(request.content) == codex_event
+        assert_rpc_hook(json.loads(request.content), codex_event)
         return httpx.Response(
             200,
             json={"permissions": {"network": {"enabled": True}}, "scope": "turn"},

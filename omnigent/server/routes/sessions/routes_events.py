@@ -2959,7 +2959,13 @@ def register_events_routes(
                 user_id,
             ):
                 return {"queued": False}
-            await _resolve_elicitation(session_id, body.data, runner_router, conversation_store)
+            if (
+                await _resolve_elicitation(
+                    session_id, body.data, runner_router, conversation_store
+                )
+                == "duplicate"
+            ):
+                return {"queued": False}
             # Apply any policy writes deferred by the relay tool-call ASK gate
             # (e.g. a cost-budget checkpoint) now that the verdict is in.
             await _apply_pending_policy_ask_writes(

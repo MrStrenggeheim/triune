@@ -1,3 +1,4 @@
+# Modified for Triune.
 """A resolve that lands on a live parked Future must also tombstone the verdict.
 
 A proxy can sever a harness long-poll client-side while holding the backend
@@ -24,6 +25,7 @@ import time
 
 import pytest
 
+from omnigent.errors import OmnigentError
 from omnigent.server.routes import sessions as S
 from omnigent.server.schemas import ElicitationRequestParams, ElicitationResult
 
@@ -222,9 +224,12 @@ async def test_resolve_from_wrong_session_tombstones_nothing():
     S._harness_elicitation_owners[eid] = sid
     S._harness_pre_resolved_elicitations.pop(eid, None)
     try:
-        await S._resolve_elicitation(
-            "conv_intruder", {"elicitation_id": eid, "action": "accept"}, None
-        )
+        with pytest.raises(OmnigentError) as error:
+            await S._resolve_elicitation(
+                "conv_intruder", {"elicitation_id": eid, "action": "accept"}, None
+            )
+        assert error.value.http_status == 409
+        assert error.value.code == "elicitation_unavailable"
         assert not future.done()
         assert S._harness_pre_resolved_elicitations.get(eid) is None
     finally:
@@ -244,9 +249,11 @@ async def test_resolve_with_invalid_payload_tombstones_nothing():
     S._harness_elicitation_owners[eid] = sid
     S._harness_pre_resolved_elicitations.pop(eid, None)
     try:
-        await S._resolve_elicitation(
-            sid, {"elicitation_id": eid, "action": "not-a-real-action"}, None
-        )
+        with pytest.raises(OmnigentError) as error:
+            await S._resolve_elicitation(
+                sid, {"elicitation_id": eid, "action": "not-a-real-action"}, None
+            )
+        assert error.value.http_status == 400
         assert not future.done()
         assert S._harness_pre_resolved_elicitations.get(eid) is None
     finally:

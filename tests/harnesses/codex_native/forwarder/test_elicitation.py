@@ -1,8 +1,10 @@
+# Modified for Triune.
 """Elicitation tests for Codex forwarder."""
 
 from __future__ import annotations
 
 import asyncio
+import json
 from copy import deepcopy
 
 import httpx
@@ -11,6 +13,7 @@ import pytest
 from omnigent.harnesses.codex_native import forwarder as fwd
 from omnigent.server.routes._codex_elicitation import parse_codex_elicitation_request
 from omnigent.server.schemas import ElicitationResult
+from tests.harnesses.codex_native.session._support import _FakeCodexAppServerClient
 
 
 class _FlakyElicitationClient:
@@ -78,6 +81,57 @@ _ELICITATION_EVENT: dict = {
     "method": "mcpServer/elicitation/request",
     "params": {"mode": "form", "message": "Pick a date"},
 }
+
+
+@pytest.mark.asyncio
+async def test_rpc_resolution_is_scoped_to_socket_and_session():
+    """Late resolution and delayed web replies cannot target a replacement socket."""
+    owners = [_FakeCodexAppServerClient(), _FakeCodexAppServerClient()]
+    first, second = owners
+    first._ws = object()
+    tracker = fwd._CodexElicitationTaskTracker()
+    hooks = asyncio.Queue()
+    resolutions = []
+    release = asyncio.Event()
+
+    async def handle(request):
+        body = json.loads(request.content)
+        if request.url.path.endswith("/hooks/codex-elicitation-request"):
+            hooks.put_nowait(body["id"])
+            await release.wait()
+            return httpx.Response(200, json={"action": "accept"})
+        resolutions.append((request.url.path, body["data"]["elicitation_id"]))
+        return httpx.Response(202, json={"queued": False})
+
+    async with httpx.AsyncClient(
+        base_url="http://test", transport=httpx.MockTransport(handle)
+    ) as client:
+        try:
+
+            async def register(owner, sid):
+                tracker.start(client, owner, session_id=sid, event=_ELICITATION_EVENT)
+                hook_id = await asyncio.wait_for(hooks.get(), 2)
+                return fwd.codex_elicitation_id(sid, _ELICITATION_EVENT["method"], hook_id)
+
+            old = await register(first, "one")
+            other = await register(second, "one")
+            sibling = await register(second, "two")
+            first._ws = object()
+            current = await register(first, "one")
+            assert len({old, other, sibling, current}) == 4
+            for owner, sid in ((second, "two"), (first, "one"), (first, "one")):
+                await tracker.resolve_by_server_notification(
+                    client, session_id=sid, codex_client=owner, params={"requestId": 7}
+                )
+            assert resolutions == [
+                ("/v1/sessions/two/events", sibling),
+                ("/v1/sessions/one/events", current),
+            ]
+            release.set()
+            await asyncio.wait_for(tracker.drain(), 2)
+            assert first.responses == [(7, {"action": "accept"})]
+        finally:
+            await tracker.close()
 
 
 @pytest.mark.asyncio
