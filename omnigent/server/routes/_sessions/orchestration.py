@@ -278,6 +278,7 @@ from omnigent.server.routes._sessions.helpers import (
     _codex_subagent_labels_from_body,
     _coerce_cumulative_field,
     _collect_descendant_conversation_ids,
+    _compaction_started_at,
     _consume_pre_resolved_harness_elicitation,
     _create_and_publish_antigravity_child,
     _create_and_publish_codex_child,
@@ -888,6 +889,30 @@ _ARCHIVE_STOP_LOOKUP_RETRY_S = 0.2
 _RUNNER_STOP_STATUS_BATCH_SIZE = 200
 
 
+async def _end_departed_runner_compaction(
+    session_id: str, runner_id: str | None, conversation_store: ConversationStore
+) -> None:
+    """Check ownership even for native progress without a turn or local relay."""
+    started_at = _compaction_started_at.get(session_id)
+    if started_at is None or runner_id is None:
+        return
+    try:
+        binding = await asyncio.to_thread(conversation_store.get_runner_liveness, session_id)
+    except Exception:  # noqa: BLE001
+        _logger.warning(
+            "Cannot confirm compaction runner for session=%s", session_id, exc_info=True
+        )
+        return
+    handle = _runner_relay_tasks.get(session_id)
+    if (
+        binding is not None
+        and binding[0] == runner_id
+        and (handle is None or handle.runner_id == runner_id)
+        and _compaction_started_at.get(session_id) == started_at
+    ):
+        _end_unreported_compaction(session_id)
+
+
 async def _stop_host_runner_intentionally(
     session_id: str,
     host_id: str,
@@ -986,6 +1011,8 @@ async def _stop_host_runner_intentionally(
         if acknowledged:
             # Native forwarders can publish activity after the relay closes.
             # The host acknowledgement confirms those publishers have exited.
+            for related_id in statuses:
+                await _end_departed_runner_compaction(related_id, runner_id, conversation_store)
             for related_id in stop_targets:
                 if (
                     _session_status_cache.get(related_id, statuses[related_id])
@@ -4928,6 +4955,7 @@ async def _mark_runner_sessions_offline_once(
     """Reconcile each session once and return the ones blocked by metadata errors."""
     retry: list[Conversation] = []
     for conv in convs:
+        await _end_departed_runner_compaction(conv.id, conv.runner_id, conversation_store)
         handle = _runner_relay_tasks.get(conv.id)
         stopped_runner_id = _intentional_stop_sessions.get(conv.id)
         if handle is not None and handle.runner_id != conv.runner_id:
@@ -10200,7 +10228,8 @@ async def _relay_runner_stream(
                     **shutdown_state.disconnect_attributes(outage_runner_id),
                 ),
             )
-            _end_unreported_compaction(session_id)
+            if decision != "held_host_offline":
+                _end_unreported_compaction(session_id)
             if decision == "intentional_stop":
                 # An expected drop must not erase a real failure reported during
                 # teardown: preserve its labels when the sticky status stays failed.
@@ -11339,6 +11368,8 @@ def _ensure_runner_relay(
             existing.task.done(),
             extra={"session_id": session_id},
         )
+        if existing.runner_id != runner_id:
+            _end_unreported_compaction(session_id)
         if not existing.task.done():
             existing.task.cancel()  # stale binding; replace
     else:

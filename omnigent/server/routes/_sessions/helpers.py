@@ -6534,6 +6534,8 @@ async def _launch_runner_on_host_locked(
             conv.id,
             new_runner_id,
         )
+        if superseded_runner_id:
+            _end_unreported_compaction(conv.id)
     if bound_conv.runner_last_seen is not None:
         # The new token has not reached the host, so this stamp can only
         # belong to the previous runner. Clear it before launching.

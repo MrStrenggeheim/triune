@@ -82,6 +82,7 @@ async def test_host_stop_ack_settles_late_native_activity(
             store.replace_runner_id(child_id, "runner-replacement")
         elif handoff == "failed":
             helpers._publish_status(child_id, "failed")
+        helpers._publish_compaction_in_progress(child_id)
         return True
 
     monkeypatch.setattr(sessions, "_stop_session_host_runner", teardown)
@@ -91,6 +92,7 @@ async def test_host_stop_ack_settles_late_native_activity(
         )
         await asyncio.wrap_future(session_live_state.submit("drain_test_writes", lambda: None))
         expected = {"stopped": "idle", "rebound": "running", "failed": "failed"}[handoff]
+        assert (child_id in helpers._compaction_started_at) == (handoff == "rebound")
         assert sessions._session_status_cache[child_id] == expected
         assert store.get_conversation(child_id).live_status == expected
         if handoff == "stopped":
@@ -104,6 +106,7 @@ async def test_host_stop_ack_settles_late_native_activity(
                 store.get_conversation(child_id).labels
             )
     finally:
+        helpers._compaction_started_at.pop(child_id, None)
         await asyncio.wrap_future(session_live_state.submit("drain_test_writes", lambda: None))
         session_live_state.configure(None)
 
@@ -623,7 +626,9 @@ async def test_old_runner_sweep_preserves_rebound_session(
         )
     error = ErrorDetail(code="runner_disconnected", message="Runner disconnected unexpectedly.")
     try:
+        helpers._publish_compaction_in_progress(child_id)
         await sessions._mark_runner_sessions_offline([old_row], error, store)
+        assert child_id in helpers._compaction_started_at
         assert sessions._session_status_cache[child_id] == "running"
         after = store.get_conversation(child_id)
         assert after.runner_id == "runner-replacement"
@@ -639,6 +644,7 @@ async def test_old_runner_sweep_preserves_rebound_session(
         elif stopped_runner is not None:
             assert sessions._intentional_stop_sessions.get(child_id) == "runner-replacement"
     finally:
+        helpers._compaction_started_at.pop(child_id, None)
         gate.set()
         await task
 

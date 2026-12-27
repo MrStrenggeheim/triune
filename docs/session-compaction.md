@@ -54,6 +54,16 @@ Devin names no compaction, so its row is live only.
 When a page reconnects to the same server during compaction, the stream restores the original start time even if the harness reports it only once.
 If the compaction ends during transcript replay, the page skips the stale progress event.
 
+### Runner loss during compaction
+
+The server ends unfinished progress on a host exit report, an acknowledged stop or replacement of the bound runner.
+This also applies when a native harness compacts outside a running turn.
+An exit report for a previous runner cannot end progress on the replacement.
+
+A dropped stream alone leaves the original timer running while the relay retries for 90 seconds.
+If the server holds the turn for an offline host, progress survives that hold too.
+When recovery expires, the server ends the live line without adding a completed row.
+
 ## Rebuilding a chat after a compaction
 
 A stored marker replaces earlier messages only when it holds the complete context left by a real compaction of that chat.
