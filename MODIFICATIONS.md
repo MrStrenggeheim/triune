@@ -15,14 +15,19 @@ Those previously Apache-licensed features retain their original permissions.
 ## Triune 0.1.10
 
 - Switch an idle conversation between native Codex and Claude with its draft, workspace and transcript intact.
+- Keep the selected login and permission limits when starting a fresh context with `/clear`.
+- Manage each machine’s harnesses separately and share usage for verified linked accounts.
+- Set personal defaults for new chats in General and override them for agents and scheduled tasks.
 - Keep personal account and execution choices private when launching shared agents.
 - Require a fresh review when an automation’s effective access changes before confirmation.
 - Distinguish queued messages from unread inputs and check runner readiness before recovery.
+- Preserve a former editor’s unsent drafts privately while other participants continue the chat.
 - Track resumed background agents and compaction progress through reconnects.
 - Restore the mobile selection toolbar above the active composer and its shelves.
 - Offer stacked panes on phones with enough space and keep Compact controls at their visible size.
 - Load PDF pages on demand, preserve the current page through zoom and support native-pixel image inspection.
 - Notify ordinary installations of newer stable releases independently of server update privileges.
+- Route CLI requests to the same replica as the web client and direct setup help to `triune setup`.
 
 ## Session continuity — 2026-12-22
 
