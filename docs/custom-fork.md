@@ -487,6 +487,9 @@ Restarting both server and runner can end the underlying request.
 If Triune loses the request without a confirmed answer, the card says **No longer available**.
 Ask the agent to repeat any decision that is still needed.
 If the same request returns, its controls become available again.
+After upgrading, reload older tabs and reconnect hosts running older Triune versions.
+An older forwarder may reuse native request numbers after a restart.
+When in doubt, verify the current request in the chat before acting on an old approval link.
 New managed Codex homes enable the native plan tool unless the user already configured it explicitly; actual plan updates populate the shelf.
 Real Codex and Claude CLI journeys verify questions, approvals, task updates and delegation with an isolated scripted provider; this is transport/browser evidence, not a live-model claim.
 Native child composers and steering are gated by current parent-runtime capabilities; readable history alone never enables input.

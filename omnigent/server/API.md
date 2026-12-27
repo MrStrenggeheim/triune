@@ -1253,6 +1253,8 @@ Only `accept` can grant permission.
 The dedicated resource and the session's `approval` event use the same resolver.
 The resolver checks which request owns the decision before signaling its waiter or forwarding it to a runner.
 Use the ID advertised on the card, even when a replacement runner uses the same native request number.
+Current Codex forwarders keep a distinct hook identity for each RPC across transport retries.
+Older forwarders that expose only native request numbers cannot provide that distinction after a process replacement.
 
 For Codex, HTTP 409 with `error.code` equal to `elicitation_unavailable` means the server cannot apply the decision to that request.
 Disable the stale controls and reconcile with the next snapshot or receipt.
