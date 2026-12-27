@@ -2583,8 +2583,8 @@ describe("chatStore — switchTo", () => {
   });
 
   // An SDK session (claude-sdk / codex) has no wrapper label; its effort control
-  // is gated on the harness catalog's declared family. The catalog must only
-  // gate display — never hold up hydration or erase the server's saved value.
+  // is gated on the harness catalog's declared family. Discovery can delay a
+  // pick, but must never hold up hydration or erase the server's saved value.
   function sdkSessionFetch(id: string, reasoningEffort: string | null) {
     return (input: RequestInfo | URL, init?: RequestInit): Response | Promise<Response> => {
       const url = typeof input === "string" ? input : input.toString();
@@ -2605,7 +2605,7 @@ describe("chatStore — switchTo", () => {
   }
 
   // TRIUNE-FULL-AUDIT-4f9e3add46b35b
-  it.skip.each(["anthropic", "none", "unavailable"])(
+  it.each(["anthropic", "none", "unavailable"])(
     "hydrates an SDK session's saved effort without a catalog, but waits for %s before PATCHing",
     async (family) => {
       seedSession("conv_sdk_eff", []);
@@ -2632,8 +2632,8 @@ describe("chatStore — switchTo", () => {
       expect(catalogRequests).toBe(1);
       fetchMock.mockClear();
 
-      const picked = vi.fn();
-      const pick = useChatStore.getState().setEffort("max").then(picked);
+      const settled = vi.fn();
+      const pick = useChatStore.getState().setEffort("max").finally(settled);
       const patches = () =>
         fetchMock.mock.calls
           .filter(
@@ -2642,19 +2642,24 @@ describe("chatStore — switchTo", () => {
           .map(([, init]) => JSON.parse(String(init?.body)) as Record<string, unknown>);
       await tick();
       expect(patches()).toEqual([]);
-      expect(picked).not.toHaveBeenCalled();
+      expect(settled).not.toHaveBeenCalled();
+      expect(useChatStore.getState().sessionReasoningEffort).toBe("max");
 
       resolveCatalog(
         family === "unavailable"
           ? mockResponse({ error: "catalog down" }, { ok: false, status: 503 })
           : mockResponse({ data: [{ id: "claude-sdk", capabilities: { effort: family } }] }),
       );
-      await pick;
+      if (family === "anthropic") {
+        await pick;
+        expect(patches()).toEqual([{ reasoning_effort: "max" }]);
+        expect(useChatStore.getState().sessionReasoningEffort).toBe("max");
+      } else {
+        await expect(pick).rejects.toThrow("no reasoning effort control");
+        expect(patches()).toEqual([]);
+        expect(useChatStore.getState().sessionReasoningEffort).toBe("high");
+      }
       expect(catalogRequests).toBe(1);
-      expect(patches()).toEqual(family === "anthropic" ? [{ reasoning_effort: "max" }] : []);
-      expect(useChatStore.getState().sessionReasoningEffort).toBe(
-        family === "anthropic" ? "max" : null,
-      );
     },
   );
 
@@ -12982,13 +12987,15 @@ describe("chatStore — session configuration scope", () => {
   });
 
   // TRIUNE-FULL-AUDIT-fcd86bb16e5bce
-  it.skip("does NOT PATCH effort on an active custom session", async () => {
+  it("does NOT PATCH effort on an active custom session", async () => {
     seedSession("conv_custom", []);
     withSnapshot("conv_custom", { labels: {} });
     await useChatStore.getState().switchTo("conv_custom");
     fetchMock.mockClear();
 
-    await useChatStore.getState().setEffort("high");
+    await expect(useChatStore.getState().setEffort("high")).rejects.toThrow(
+      "no reasoning effort control",
+    );
 
     expect(patchCallsFor("conv_custom")).toEqual([]);
     expect(useChatStore.getState().sessionReasoningEffort).toBeNull();
@@ -16407,6 +16414,41 @@ describe("chatStore — startStreamPump reconnect loop", () => {
     await drainAsync(2);
     await loop;
   });
+
+  it.each(["tempId", "pendingId", "stableId", "itemId"] as const)(
+    "honors only the settled input's %s across repeated reconnects",
+    async (identity) => {
+      const id = "reconnect-settlement";
+      const before = userMessage("before", "before the gap");
+      const content = [{ type: "input_text" as const, text: "same" }];
+      const first = { tempId: "first", stableId: "first-stable", content };
+      const second = {
+        tempId: "second",
+        pendingId: "second-pending",
+        stableId: "second-stable",
+        itemId: "second-item",
+        content,
+      };
+      const third = { tempId: "third", stableId: "third-stable", content };
+      const receipt = {
+        ...userMessage("turn", "same"),
+        id: first.stableId,
+        input_stable_id: third.stableId,
+        settled_input_id: second[identity],
+      };
+      const stream = await reply4Start(id, [before, receipt], [before], "turn");
+      try {
+        stream.bound.set({ pendingUserMessages: [first, second, third] });
+        await stream.reconnect();
+        expect(stream.bound.get().pendingUserMessages).toEqual([first, third]);
+        await stream.reconnect();
+        expect(stream.bound.get().pendingUserMessages).toEqual([first, third]);
+        expect(stream.counts.writes).toBe(0);
+      } finally {
+        await stream.stop();
+      }
+    },
+  );
 
   it("matches reconnect receipts without consuming unrelated drafts or repeated new input", async () => {
     const before = userMessage("matching_pre", "old record");
@@ -27736,6 +27778,7 @@ describe("exact native input reconciliation", () => {
       id: "native-queue-receipt",
       position: 4,
       user_authored: false,
+      input_stable_id: pending[0]!.stableId,
       settled_input_id: pending[1]!.stableId,
     };
     const done = sse("response.output_item.done", { item });

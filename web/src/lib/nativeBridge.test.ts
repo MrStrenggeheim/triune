@@ -242,13 +242,13 @@ describe("applyMacElectronShellAttribute", () => {
 
 describe("supportsBrowser", () => {
   // TRIUNE-FULL-AUDIT-8bd61a609ee783
-  it.skip("is false in a plain browser (no preload bridge)", () => {
+  it("is false in a plain browser (no preload bridge)", () => {
     setElectron(false);
     expect(supportsBrowser()).toBe(false);
   });
 
   // TRIUNE-FULL-AUDIT-1f91b14cda5d1c
-  it.skip("is false on an Electron shell too old for the browser bridge", () => {
+  it("is false on an Electron shell too old for the browser bridge", () => {
     // Electron shell present, but no `browserOpenOrNavigate` method — mirrors an
     // installed desktop build that predates the embedded browser feature.
     setElectron(true, true, false);
@@ -257,13 +257,13 @@ describe("supportsBrowser", () => {
   });
 
   // TRIUNE-FULL-AUDIT-aa2e3e5e04d09c
-  it.skip("is true when the shell exposes the browser bridge", () => {
+  it("is true when the shell exposes the browser bridge", () => {
     setElectron(true, true, true);
     expect(supportsBrowser()).toBe(true);
   });
 
   // TRIUNE-FULL-AUDIT-7f91c6d1f55846
-  it.skip("is false under a non-Electron native shell (iOS)", () => {
+  it("is false under a non-Electron native shell (iOS)", () => {
     setIOS(true);
     expect(supportsBrowser()).toBe(false);
   });

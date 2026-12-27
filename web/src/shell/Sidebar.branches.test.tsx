@@ -21,7 +21,10 @@ import { authenticatedFetch } from "@/lib/identity";
 import { writeShowSubchatCounts } from "@/lib/subchatCountPreference";
 import { useConversations } from "@/hooks/useConversations";
 import { Sidebar } from "./Sidebar";
-import { SIDEBAR_CONVERSATION_DRAG_MIME } from "./sidebarConversationDrag";
+import {
+  SidebarDockDragContext,
+  type SidebarDockDragBridge,
+} from "@/workbench/sidebarDockDragBridge";
 import { clearSessionDrafts, setSessionDraft } from "@/lib/sessionDrafts";
 import { markConversationUnread, resetReadStateForTests } from "@/hooks/useUnseenConversations";
 import { readEffectiveBindings, writeKeybindingOverrides } from "@/lib/keybindingPreferences";
@@ -125,7 +128,12 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
 });
-function renderTree(initial = "root", owner?: string | null, onOpenSearch?: () => void) {
+function renderTree(
+  initial = "root",
+  owner?: string | null,
+  onOpenSearch?: () => void,
+  dock: { current: SidebarDockDragBridge } | null = null,
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   let focusConversation: (id: string) => void;
   let navigateTo: (path: string) => void;
@@ -159,7 +167,9 @@ function renderTree(initial = "root", owner?: string | null, onOpenSearch?: () =
         <SidebarDataProvider>
           <TooltipProvider>
             <MemoryRouter initialEntries={[`/sessions/${initial}`]}>
-              <Harness />
+              <SidebarDockDragContext.Provider value={dock}>
+                <Harness />
+              </SidebarDockDragContext.Provider>
             </MemoryRouter>
           </TooltipProvider>
         </SidebarDataProvider>
@@ -211,17 +221,15 @@ it.skip("preserves the running spinner on a chat open elsewhere", async () => {
 });
 
 // TRIUNE-FULL-AUDIT-b90346c76c2b47
-it.skip("uses trailing parent-only disclosure without reserving a leading root gutter", async () => {
+it("uses trailing parent-only disclosure without reserving a leading root gutter", async () => {
   renderTree();
   const expand = await screen.findByRole("button", { name: "Expand subchats of root" });
   const root = screen.getByRole("link", { name: "root" }).closest("li")!;
   expect(expand).toHaveTextContent("");
   expect(expand).toHaveAttribute("data-menu-feedback", "off");
   expect(expand).toHaveClass("size-6");
-  expect(
-    expand.compareDocumentPosition(within(root).getByTestId("conversation-actions")) &
-      Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
+  const menu = within(root).getByTestId("conversation-actions");
+  expect(menu.compareDocumentPosition(expand) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(root.style.getPropertyValue("--sidebar-row-inset")).toBe("0px");
   expect(screen.queryByText("Conversations")).toBeNull();
   expect(document.querySelector(".sidebar-header-row")).toBeNull();
@@ -388,6 +396,7 @@ it("shows the unloaded branch's recursive count and highest-priority badge witho
   ).toBe(false);
   fireEvent.click(expander);
   const hiddenCount = await screen.findByRole("button", { name: "Collapse subchats of root" });
+  expect(await screen.findByRole("link", { name: "one" })).toBeInTheDocument();
   expect(hiddenCount).toHaveTextContent("");
   act(() => writeShowSubchatCounts(true));
   const expanded = await screen.findByRole("button", {
@@ -467,61 +476,80 @@ it.skip.each(["menu", "context"])(
   },
 );
 
-function nativeTransfer() {
-  const data = new Map<string, string>();
-  return {
-    types: [SIDEBAR_CONVERSATION_DRAG_MIME],
-    clearData: () => data.clear(),
-    setData: (type: string, value: string) => data.set(type, value),
-    getData: (type: string) => data.get(type) ?? "",
-    effectAllowed: "uninitialized",
-    dropEffect: "none",
-  };
+// Finish the mouse sensor even when an assertion fails. dnd-kit keeps its
+// document capture listener through the click following mouseup.
+function withRowDrag(source: HTMLElement, check: () => void) {
+  const geometry = mockPlacementGeometry();
+  vi.useFakeTimers();
+  try {
+    const { top } = source.closest("li")!.getBoundingClientRect();
+    fireEvent.mouseDown(source, { button: 0, clientX: 40, clientY: top + 15 });
+    fireEvent.mouseMove(document, { clientX: 52, clientY: top + 15 });
+    expect(document.querySelector("[data-sidebar-drag-overlay]")).toBeVisible();
+    check();
+  } finally {
+    fireEvent.mouseUp(document);
+    act(() => vi.advanceTimersByTime(50)); // dnd-kit defers document listener removal by 50 ms.
+    vi.useRealTimers();
+    geometry.mockRestore();
+  }
 }
 
 // TRIUNE-FULL-AUDIT-0f4916130481a4
-it.skip("exports the native docking payload and suppresses the drag's trailing click", async () => {
-  renderTree();
+it("exports the docking payload through the bridge and suppresses the drag's trailing click", async () => {
+  const dock = { preview: vi.fn(() => true), drop: vi.fn(() => true), clear: vi.fn() };
+  renderTree("root", undefined, undefined, { current: dock });
   const link = await screen.findByRole("link", { name: "root" });
-  const transfer = nativeTransfer();
-  fireEvent.mouseDown(link, { button: 0, clientX: 10, clientY: 10 });
-  fireEvent.mouseMove(document, { clientX: 30, clientY: 40 });
-  expect(document.body.querySelector('[class*="max-w-[16rem]"]')).toBeNull();
-  expect(fireEvent.dragStart(link, { dataTransfer: transfer })).toBe(true);
-  expect(JSON.parse(transfer.getData(SIDEBAR_CONVERSATION_DRAG_MIME))).toEqual({
-    id: "root",
-    title: "root",
+  expect(link).toHaveAttribute("draggable", "false");
+  expect(fireEvent.dragStart(link)).toBe(false);
+  withRowDrag(link, () => {
+    expect(document.body.querySelector('[class*="max-w-[16rem]"]')).toBeNull();
+    fireEvent.mouseMove(document, { clientX: 300, clientY: 80 });
+    const point = { x: 300, y: 80 };
+    const source = { id: "root", title: "root" };
+    expect(dock.preview).toHaveBeenCalledWith(expect.objectContaining(source), point);
+    fireEvent.mouseUp(document);
+    expect(dock.drop).toHaveBeenCalledExactlyOnceWith(source, point);
+    expect(dock.clear).toHaveBeenCalled();
+    expect(actions.move).not.toHaveBeenCalled();
+    expect(actions.reorder).not.toHaveBeenCalled();
+    expect(fireEvent.click(link, { detail: 1 })).toBe(false);
+    expect(actions.open).not.toHaveBeenCalled();
   });
-  expect(transfer.effectAllowed).toBe("copyMove");
-  fireEvent.dragEnd(link, { dataTransfer: transfer });
-  fireEvent.click(link);
-  expect(actions.open).not.toHaveBeenCalled();
   fireEvent.pointerDown(link);
   fireEvent.click(link);
   expect(actions.open).toHaveBeenCalledExactlyOnceWith("root", undefined);
 });
 
 // TRIUNE-FULL-AUDIT-615884620c81f6
-it.skip("keeps native project drops on the existing move path and clears canceled drags", async () => {
+it("keeps project drops on the existing move path and clears canceled drags", async () => {
   actions.projects = [{ id: "alpha", name: "Alpha" }];
   renderTree();
   const link = await screen.findByRole("link", { name: "root" });
-  const transfer = nativeTransfer();
   const folder = screen.getByRole("button", { name: "Alpha" });
-  fireEvent.dragStart(link, { dataTransfer: transfer });
-  expect(fireEvent.dragOver(folder, { dataTransfer: transfer })).toBe(false);
-  fireEvent.drop(folder, { dataTransfer: transfer });
-  expect(actions.move).toHaveBeenCalledExactlyOnceWith({ id: "root", project: "Alpha" });
-  expect(actions.open).not.toHaveBeenCalled();
+  const overFolder = () => {
+    const { top } = folder.closest("[data-sidebar-drop]")!.getBoundingClientRect();
+    fireEvent.mouseMove(document, { clientX: 40, clientY: top + 15 });
+    expect(document.querySelector('[data-sidebar-outline-for="Alpha"]')).toBeVisible();
+  };
+  withRowDrag(link, () => {
+    overFolder();
+    fireEvent.mouseUp(document);
+    expect(actions.move).toHaveBeenCalledExactlyOnceWith({ id: "root", project: "Alpha" });
+    expect(actions.open).not.toHaveBeenCalled();
+  });
   actions.move.mockClear();
-  fireEvent.dragStart(link, { dataTransfer: transfer });
-  fireEvent.dragEnd(link, { dataTransfer: transfer });
-  fireEvent.drop(folder, { dataTransfer: transfer });
-  expect(actions.move).not.toHaveBeenCalled();
+  withRowDrag(link, () => {
+    overFolder();
+    fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
+    fireEvent.mouseUp(document);
+    expect(document.querySelector('[data-sidebar-outline-for="Alpha"]')).toBeNull();
+    expect(actions.move).not.toHaveBeenCalled();
+  });
 });
 
 // TRIUNE-FULL-AUDIT-c14ecba25bb02c
-it.skip("keeps native pinned-row reordering on the existing pin mutation path", async () => {
+it("keeps pinned-row reordering on the existing pin mutation path", async () => {
   actions.pinned = [
     conversation("pin-a", { labels: { "omnigent.pinned": "1000" } }),
     conversation("pin-b", { labels: { "omnigent.pinned": "2000" } }),
@@ -529,13 +557,14 @@ it.skip("keeps native pinned-row reordering on the existing pin mutation path", 
   renderTree();
   const source = await screen.findByRole("link", { name: "pin-a" });
   const target = await screen.findByRole("link", { name: "pin-b" });
-  const transfer = nativeTransfer();
-  fireEvent.dragStart(source, { dataTransfer: transfer });
-  fireEvent.dragOver(target, { dataTransfer: transfer });
-  expect(screen.getByTestId("pin-order-insertion")).toBeInTheDocument();
-  fireEvent.drop(target, { dataTransfer: transfer });
-  expect(actions.reorder).toHaveBeenCalledOnce();
-  expect(actions.open).not.toHaveBeenCalled();
+  withRowDrag(source, () => {
+    const { top } = target.closest("li")!.getBoundingClientRect();
+    fireEvent.mouseMove(document, { clientX: 40, clientY: top + 15 });
+    expect(screen.getByTestId("pin-order-insertion")).toBeInTheDocument();
+    fireEvent.mouseUp(document);
+    expect(actions.reorder).toHaveBeenCalledOnce();
+    expect(actions.open).not.toHaveBeenCalled();
+  });
 });
 
 async function renderPlacementTree(topLevel = false) {
@@ -627,6 +656,9 @@ it("promotes a nested session through the existing Sessions header and rejects i
 
 function mockPlacementGeometry() {
   const positions = new Map([
+    ["pin-a", 90],
+    ["pin-b", 130],
+    ["Alpha", 90],
     ["root", 50],
     ["one", 90],
     ["destination", 130],
@@ -639,7 +671,7 @@ function mockPlacementGeometry() {
     const top =
       this.dataset.sidebarDrop === "sessions-header"
         ? 10
-        : positions.get(this.dataset.sidebarSessionId ?? "");
+        : positions.get(this.dataset.sidebarSessionId ?? this.dataset.sidebarDropName ?? "");
     return top === undefined ? new DOMRect() : new DOMRect(10, top, 180, 32);
   });
 }
@@ -751,6 +783,40 @@ it("loads hierarchy on demand, expands four levels, and retains navigation, menu
   );
   expect(screen.getByRole("button", { name: "Collapse subchats of one" })).toHaveClass("size-6");
 });
+
+it("keeps loaded siblings in sidebar order and stops disclosure at a cycle or hidden project", async () => {
+  actions.projects = [{ id: "hidden", name: "Hidden", archived: true }];
+  const loaded = [
+    branch("root"),
+    { ...branch("parent", "loop"), updated_at: 40 },
+    { ...branch("older", "parent"), updated_at: 10 },
+    { ...branch("loop", "parent"), updated_at: 20 },
+    { ...branch("hidden-child", "parent"), project_id: "hidden" },
+    { ...branch("newer"), labels: { [SIDEBAR_PARENT_LABEL]: "parent" }, updated_at: 30 },
+    { ...branch("archived", "parent"), archived: true },
+  ];
+  vi.mocked(useConversations).mockReturnValue(conversationPage(loaded));
+  mockBranchRoutes([]);
+  const { container } = renderTree();
+  const visibleIds = () =>
+    Array.from(
+      container.querySelectorAll<HTMLElement>("[data-sidebar-session-id]"),
+      (row) => row.dataset.sidebarSessionId,
+    );
+  fireEvent.click(await screen.findByRole("button", { name: "Expand subchats of parent" }));
+  const children = within(await screen.findByRole("list", { name: "Subchats of parent" }));
+  expect(visibleIds()).toEqual(["parent", "newer", "loop", "older", "root"]);
+  expect(children.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+    "/c/newer",
+    "/c/loop",
+    "/c/older",
+  ]);
+  expect(children.queryByRole("button", { name: /Expand subchats of loop/ })).toBeNull();
+  expect(screen.queryByRole("link", { name: "hidden-child" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Collapse subchats of parent" }));
+  expect(visibleIds()).toEqual(["parent", "root"]);
+});
+
 it("never renders inaccessible ancestor titles and keeps an authorized orphan usable", async () => {
   const orphan = branch("authorized-orphan", "private-ancestor");
   vi.mocked(useConversations).mockReturnValue(conversationPage([orphan]));
@@ -938,7 +1004,7 @@ it.skip("opens middle-clicked sessions as tabs while normal selection opens the 
 });
 
 // TRIUNE-FULL-AUDIT-7699c221dce350
-it.skip("places Search immediately after Inbox and reuses the provided global search callback", async () => {
+it("places Search immediately after Inbox and reuses the provided global search callback", async () => {
   const openSearch = vi.fn();
   renderTree("root", undefined, openSearch);
   const search = await screen.findByRole("button", { name: "Search" });
@@ -947,9 +1013,8 @@ it.skip("places Search immediately after Inbox and reuses the provided global se
   fireEvent.click(search);
   expect(openSearch).toHaveBeenCalledTimes(1);
   expect(search).toHaveClass("font-normal");
-  expect(screen.getByRole("link", { name: "root" }).querySelector("span.relative")).toHaveClass(
-    "font-normal",
-  );
+  const root = screen.getByRole("link", { name: "root" });
+  expect(within(root).getByText("root").closest(".truncate")).toHaveClass("font-normal");
 });
 
 // TRIUNE-FULL-AUDIT-231ada6d4f73a8

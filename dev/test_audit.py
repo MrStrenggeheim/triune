@@ -14,11 +14,28 @@ from pathlib import Path
 # SHA-256 of sorted repository-relative path, tab, audit marker, newline.
 INVENTORY = "4193a810d2420eb592603fe8ef5ef418958dbddea65633d817840bfdc74bd2d6"
 
-# Already active at 60faf38a0. Keep the prefix separate so this file does not
-# register its own marker literals when scanning the checkout.
+# Keep the prefix separate so the scanner ignores this list of marker IDs.
 DEFAULT_ENABLED = frozenset(
     f"TRIUNE-{name}"
     for name in (
+        # test_openapi_drift.py
+        "FULL-AUDIT-b42cb0a6dfacd8",
+        "FULL-AUDIT-9ce27379b73e9e",
+        "FULL-AUDIT-76ca95bda630ac",
+        # nativeBridge.test.ts
+        "FULL-AUDIT-8bd61a609ee783",
+        "FULL-AUDIT-1f91b14cda5d1c",
+        "FULL-AUDIT-aa2e3e5e04d09c",
+        "FULL-AUDIT-7f91c6d1f55846",
+        # Sidebar.branches.test.tsx
+        "FULL-AUDIT-b90346c76c2b47",
+        "FULL-AUDIT-0f4916130481a4",
+        "FULL-AUDIT-615884620c81f6",
+        "FULL-AUDIT-c14ecba25bb02c",
+        "FULL-AUDIT-7699c221dce350",
+        # chatStore.test.ts
+        "FULL-AUDIT-4f9e3add46b35b",
+        "FULL-AUDIT-fcd86bb16e5bce",
         # ImageLightbox.test.tsx
         "FULL-AUDIT-d565627b877d96",
         # imageGallery.test.ts
