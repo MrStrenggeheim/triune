@@ -7403,7 +7403,7 @@ async def _forward_native_terminal_message(
             and refusal.get("detail") == "native_child_wake_deferred_before_rpc"
         ):
             raise NativeChildWakeDeferred
-    if resp.status_code >= 400:
+    if not 200 <= resp.status_code < 300:
         _logger.warning(
             "%s terminal message forward rejected for session=%s status=%s body=%s",
             display_name,
@@ -8620,7 +8620,8 @@ async def _forward_event_to_runner(
                 code=ErrorCode.RUNNER_UNAVAILABLE,
             )
         sent = True
-        if startup_input is None and 200 <= status < 300:
+        # A saved startup message can still carry an author's private browser upload.
+        if 200 <= status < 300:
             await asyncio.to_thread(
                 publish_queue_attachments,
                 file_store,
@@ -8642,16 +8643,13 @@ async def _forward_event_to_runner(
             awaiting_agent=waiting,
         )
 
-    if startup_input is not None:
-        await _require_current_dispatch_owner(conversation_store, conv)
-        if not await startup_input.claim(conversation_store, session_id):
-            return startup_input.input_id
-        # A claimed startup input is already server-owned. Browser drafts wait for acceptance.
-        await asyncio.to_thread(
-            publish_queue_attachments, file_store, session_id, body.data.get("content"), created_by
-        )
     try:
         async with message_delivery.sending(tracked):
+            if startup_input is not None:
+                # Waiting for the send lock and validating the binding are still interruptible.
+                await _require_current_dispatch_owner(conversation_store, conv)
+                if not await startup_input.claim(conversation_store, session_id):
+                    return startup_input.input_id
             if startup_input is not None or item.stable_id is None:
                 await submit()
             else:
@@ -9534,12 +9532,10 @@ async def _dispatch_session_event_to_runner_impl(
                 expected_queue_binding=expected_queue_binding,
                 created_by=created_by,
             )
-            if startup_input is not None:
-                if not await startup_input.claim(conversation_store, session_id):
-                    return {}
-                await asyncio.to_thread(
-                    publish_queue_attachments, file_store, session_id, content, created_by
-                )
+            if startup_input is not None and not await startup_input.claim(
+                conversation_store, session_id
+            ):
+                return {}
             mid_turn = _session_status_cache.get(session_id, conv.live_status) == "running"
             exact = (
                 tracked
@@ -9649,10 +9645,9 @@ async def _dispatch_session_event_to_runner_impl(
             finally:
                 if not forwarded and pending_id is not None:
                     pending_inputs.resolve(session_id, pending_id)
-            if startup_input is None:
-                await asyncio.to_thread(
-                    publish_queue_attachments, file_store, session_id, content, created_by
-                )
+            await asyncio.to_thread(
+                publish_queue_attachments, file_store, session_id, content, created_by
+            )
             return {"queued": True, **({"pending_id": pending_id} if pending_id else {})}
 
         async with message_delivery.sending(web_stable_id):
