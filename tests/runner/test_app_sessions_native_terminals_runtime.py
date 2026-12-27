@@ -1424,6 +1424,7 @@ async def test_auto_create_codex_terminal_fork_builds_rollout_from_items_and_res
 
     patched_external_ids: list[str] = []
     patched_headers: list[dict[str, str] | None] = []
+    history_requests: list[dict[str, Any]] = []
 
     class _ItemsForkSnapshotClient:
         """Server client: clone snapshot (carry-history, no source thread)
@@ -1471,6 +1472,9 @@ async def test_auto_create_codex_terminal_fork_builds_rollout_from_items_and_res
                 )
             assert url == f"/v1/sessions/{session_id}/items"
             assert params is not None and params.get("order") == "asc"
+            history_requests.append(params.copy())
+            if switched and not recovery_error and len(history_requests) == 1:
+                raise httpx.ConnectTimeout("history connection timed out")
             return httpx.Response(
                 200,
                 json={
@@ -1667,6 +1671,8 @@ async def test_auto_create_codex_terminal_fork_builds_rollout_from_items_and_res
         runner_app_mod._AUTO_CODEX_APP_SERVERS.pop(session_id, None)
 
     # A thread id was minted, pre-set on AP, and used for resume.
+    if switched:
+        assert history_requests == [{"order": "asc", "limit": 1000, "history_revision": -1}] * 2
     assert len(patched_external_ids) == 1
     minted = patched_external_ids[0]
     assert patched_headers == [{"X-Triune-Switch-Bridge": bridge_id} if switched else None]
