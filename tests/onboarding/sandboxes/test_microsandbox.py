@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for :mod:`omnigent.onboarding.sandboxes.microsandbox`."""
 
 from __future__ import annotations
@@ -1207,7 +1208,9 @@ def test_attach_missing_sandbox_fails_with_create_hint(
     fake_microsandbox: _FakeMicrosandboxState,
 ) -> None:
     """Attach to a removed sandbox names the create command."""
-    with pytest.raises(click.ClickException, match="omnigent sandbox create"):
+    with pytest.raises(
+        click.ClickException, match="triune sandbox create --provider microsandbox"
+    ):
         MicrosandboxSandboxLauncher().attach("ms-gone")
 
 
