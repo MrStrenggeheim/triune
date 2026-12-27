@@ -1185,6 +1185,20 @@ describe("runner binding", () => {
 });
 
 describe("getSession", () => {
+  it.each([
+    [undefined, undefined],
+    [null, null],
+    [" ", null],
+    ["token\r\nheader", null],
+    ["opaque-v1", "opaque-v1"],
+  ])(
+    "distinguishes an omitted queue binding from an unverifiable target (%j)",
+    async (value, expected) => {
+      fetchMock.mockResolvedValueOnce(mockJsonResponse({ id: "conv_queue", queue_binding: value }));
+      expect((await getSession("conv_queue")).queueBinding).toBe(expected);
+    },
+  );
+
   it("GETs the sessions endpoint and parses the response", async () => {
     fetchMock.mockResolvedValueOnce(
       mockJsonResponse({
@@ -1723,6 +1737,19 @@ describe("fetchSessionItemsPage", () => {
 });
 
 describe("postEvent", () => {
+  it("pins a captured input without changing the user event or legacy requests", async () => {
+    fetchMock.mockResolvedValue(mockJsonResponse({ queued: true }));
+    const event = { type: "message", data: { role: "user", stable_id: "stable" } };
+    await postEvent("queue", event, { expectedQueueBinding: "original" });
+    await postEvent("queue", event);
+    expect(
+      fetchMock.mock.calls.map(([, options]) =>
+        new Headers(options.headers).get("X-Triune-Expected-Queue-Binding"),
+      ),
+    ).toEqual(["original", null]);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toEqual(event);
+  });
+
   it("guards standalone sends without treating a parent's route as a child binding", async () => {
     setSessionHost("host_parent", "machine-a");
     setSessionParent("host_child", "host_parent");

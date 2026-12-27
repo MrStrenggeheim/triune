@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Sends this tab hasn't seen answered, per session, in sessionStorage. The server can
 // hold a message POST for minutes (a sandbox launch or wake) without persisting it,
 // so a reload in that window would otherwise lose the text.
@@ -6,6 +7,8 @@ import { readComposerDraft, type StoredReplyDraft } from "./replyDraft";
 export interface UnsentSend {
   stableId: string;
   hostId?: string;
+  queueBinding?: string | null;
+  queueOwner?: string;
   text: string;
   replyDraft?: StoredReplyDraft;
   /** The sender (`getCurrentUserId`), so another account in this tab can't recover it. */
@@ -38,13 +41,24 @@ function read(): Record<string, UnsentSend> {
       if (!draft?.text || typeof entry !== "object" || entry === null) continue;
       const { stableId, authorId } = entry as { stableId?: unknown; authorId?: unknown };
       // A record with no sender can't be matched to the viewer.
-      if (typeof stableId !== "string" || typeof authorId !== "string") continue;
+      if (
+        typeof stableId !== "string" ||
+        !stableId.trim() ||
+        typeof authorId !== "string" ||
+        !authorId.trim()
+      )
+        continue;
       const hostId = "hostId" in entry ? entry.hostId : undefined;
+      const { queueBinding, queueOwner } = entry as Partial<UnsentSend>;
       sends[conversationId] = {
         ...draft,
         stableId,
         authorId,
         ...(typeof hostId === "string" && hostId ? { hostId } : {}),
+        ...(queueBinding !== undefined
+          ? { queueBinding: typeof queueBinding === "string" ? queueBinding : null }
+          : {}),
+        ...(typeof queueOwner === "string" ? { queueOwner } : {}),
       };
     }
     return sends;

@@ -88,6 +88,7 @@ import {
   bindOnlyOnlineRunner,
   createSession,
   getSessionSlim,
+  readQueueBinding,
   sessionMetadataAuthority,
   applySessionMetadataRouting,
   getSessionUsage,
@@ -220,6 +221,7 @@ import { toast } from "@/lib/notifications";
 export interface SendOptions {
   /** Host captured when this message first entered the queue. */
   expectedHostId?: string;
+  queuedInput?: QueuedMessage;
   nativeChildAction?: "steer";
   nativeChildTurnId?: string;
   /** Compact is a control event, not a user-message turn. */
@@ -684,7 +686,7 @@ export interface PendingUserMessage {
 }
 
 /** A follow-up waiting for after-turn admission; IndexedDB retains unsynced payloads. */
-export interface QueuedMessage {
+export interface QueuedMessage extends QueueTarget {
   interrupted?: boolean;
   recallId?: string;
   pendingId?: string;
@@ -976,6 +978,8 @@ export interface ConversationState {
   failedSendDraft: {
     conversationId: string;
     hostId?: string;
+    queueBinding?: string | null;
+    queueOwner?: string;
     /** The editable draft was released at local admission. */
     locallyAdmitted?: boolean;
     text: string;
@@ -1012,6 +1016,8 @@ export interface ConversationState {
   restoredSendDraft: {
     conversationId: string;
     hostId?: string;
+    queueBinding?: string | null;
+    queueOwner?: string;
     stableId: string;
     text: string;
     files: File[];
@@ -2037,7 +2043,8 @@ async function uploadFileBlock(
   file: File,
   privateQueue = false,
 ): Promise<ContentBlock> {
-  const cached = uploadedFileBlockCache.get(file)?.get(sessionId);
+  const key = JSON.stringify([sessionMetadataAuthority(), sessionId, privateQueue]);
+  const cached = uploadedFileBlockCache.get(file)?.get(key);
   if (cached !== undefined) return cached;
   const uploaded = await uploadFile(sessionId, file, { privateQueue });
   const block: ContentBlock = file.type.startsWith("image/")
@@ -2048,7 +2055,7 @@ async function uploadFileBlock(
     bySession = new Map<string, ContentBlock>();
     uploadedFileBlockCache.set(file, bySession);
   }
-  bySession.set(sessionId, block);
+  bySession.set(key, block);
   return block;
 }
 
@@ -2056,10 +2063,12 @@ async function uploadFileBlocks(
   sessionId: string,
   files: readonly File[],
   privateQueue = false,
+  beforeUpload?: () => void,
 ): Promise<ContentBlock[]> {
   const blocks: ContentBlock[] = [];
   // Stop at the first failure so later uploads cannot outlive a requeued send.
   for (const file of files) {
+    beforeUpload?.();
     // oxlint-disable-next-line no-await-in-loop
     blocks.push(await uploadFileBlock(sessionId, file, privateQueue));
   }
@@ -2132,7 +2141,7 @@ export function bindConversationForTest(
 function draftPersistenceScope(): string | null {
   const user = getCurrentUserId();
   const server = getOmnigentServerIdentity();
-  return user && server ? JSON.stringify([server, getBasePath(), user]) : null;
+  return user?.trim() && server?.trim() ? JSON.stringify([server, getBasePath(), user]) : null;
 }
 
 export function serverOwnsMessageQueue(): boolean {
@@ -2143,6 +2152,7 @@ export function serverOwnsMessageQueue(): boolean {
 }
 
 let waitForQueueSnapshot: () => Promise<void> = () => Promise.resolve();
+let retainUntilSettled: ReturnType<typeof persistMessageQueue>["retainUntilSettled"] | undefined;
 const queueOperations = new Map<string, Promise<void>>();
 const queueRefreshes = new Map<string, Promise<void>>();
 const pendingQueueRefreshes = new Set<string>();
@@ -2396,6 +2406,7 @@ export function initChatStore(client: QueryClient): void {
   stopQueuedMessagePersistence?.();
   stopQueuedMessagePersistence = null;
   waitForQueueSnapshot = () => Promise.resolve();
+  retainUntilSettled = undefined;
   if (typeof indexedDB !== "undefined") {
     let previousOwner: string | null = null;
     const refreshComposerScope = () => {
@@ -2412,11 +2423,7 @@ export function initChatStore(client: QueryClient): void {
     refreshComposerScope();
     const persistence = persistMessageQueue({
       store: useChatStore,
-      scope: () => {
-        const user = getCurrentUserId();
-        const server = getOmnigentServerIdentity();
-        return user && server ? JSON.stringify([server, getBasePath(), user]) : null;
-      },
+      scope: draftPersistenceScope,
       reportError: () =>
         toast.error(
           "Queued messages could not be saved on this client. Keep it open until they are sent.",
@@ -2437,6 +2444,7 @@ export function initChatStore(client: QueryClient): void {
       },
     });
     waitForQueueSnapshot = persistence.saved;
+    retainUntilSettled = persistence.retainUntilSettled;
     const unsubscribeIdentity = subscribeIdentity(() => {
       refreshComposerScope();
       persistence.refreshScope();
@@ -2760,6 +2768,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
         {
           queueId,
           ...context,
+          ...(retry?.stableId === stableId ? recordedTarget(retry) : {}),
           ...(retry?.stableId === stableId && retry.hostId ? { hostId: retry.hostId } : {}),
           text,
           ...(isCompactControl(sessionHarness, text, files) ? { command: "compact" as const } : {}),
@@ -3006,7 +3015,9 @@ const createChatState = (get: () => ChatState): ChatState => ({
     const targetState = setterForState(target.conversationId);
     if (targetState !== null && (holdsInitialDraft(targetState) || targetState.workspaceSwitching))
       return;
+    if (!reviewQueueTarget(target)) return;
     const options = queuedSendOptions(target);
+    const release = retainUntilSettled?.(target);
     if (target.command !== "compact") {
       let sends = selectedQueueSends.get(target.conversationId);
       if (!sends) selectedQueueSends.set(target.conversationId, (sends = new Map()));
@@ -3018,7 +3029,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
     }
     // Reserve before removal: synchronous subscribers may attempt another flush.
     setActive({ queuedMessages: s.queuedMessages.filter((m) => m.queueId !== queueId) });
-    void s.send(target.text, agentId, target.files, options);
+    void s.send(target.text, agentId, target.files, options)?.finally(release);
   },
 
   steerAllQueuedMessages: (conversationId) => {
@@ -3048,15 +3059,19 @@ const createChatState = (get: () => ChatState): ChatState => ({
     }
     const batch = compactIndex < 0 ? own : own.slice(0, compactIndex);
     if (batch.some((m) => (m.agentId ?? s.boundAgentId) === null)) return;
+    if (!batch.every((message) => reviewQueueTarget(message))) return;
     const batchOrder = new Map(batch.map((m, index) => [m.queueId, index]));
+    const releases = batch.map((message) => retainUntilSettled?.(message));
     // Remove BEFORE the POSTs so a concurrent flush can't also send one.
     setActive({
       queuedMessages: s.queuedMessages.filter((m) => !batchOrder.has(m.queueId)),
     });
-    for (const m of batch) {
+    for (const [index, m] of batch.entries()) {
       const agentId = m.agentId ?? s.boundAgentId;
       if (agentId === null) continue;
-      void s.send(m.text, agentId, m.files, queuedSendOptions(m, batchOrder));
+      void s
+        .send(m.text, agentId, m.files, queuedSendOptions(m, batchOrder))
+        ?.finally(releases[index]);
     }
   },
 
@@ -3167,13 +3182,13 @@ const createChatState = (get: () => ChatState): ChatState => ({
     // head-only guard would let it block this conversation's messages forever.
     const head = s.queuedMessages.find((m) => m.conversationId === s.conversationId);
     if (head === undefined || head.serverState || head.requiresRetry || head.waitingForHost) return;
-    if (queueContextChanged(head, snapshot)) {
-      holdQueueForWorkspace(head);
-      return;
-    }
+    if (!reviewQueueTarget(head, snapshot)) return;
     // Remove it BEFORE the POST so a re-entrant flush can't double-send.
+    const release = retainUntilSettled?.(head);
     target.write({ queuedMessages: s.queuedMessages.filter((m) => m.queueId !== head.queueId) });
-    void s.send(head.text, head.agentId ?? s.boundAgentId, head.files, queuedSendOptions(head));
+    void s
+      .send(head.text, head.agentId ?? s.boundAgentId, head.files, queuedSendOptions(head))
+      ?.finally(release);
   },
 
   flushBackgroundQueues: () => {
@@ -3200,10 +3215,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
     // scrolled past the loaded pages has no row here → treated as not-idle and
     // left for the foreground flush when the user navigates back to it.
     const statusById = new Map<string, string | undefined>();
-    const contextById = new Map<
-      string,
-      Pick<Session, "hostId" | "workspace" | "workspaceRevision">
-    >();
+    const contextById = new Map<string, QueueContext>();
     for (const [, data] of queryClient.getQueriesData<ConversationsInfiniteData>({
       queryKey: ["conversations"],
     })) {
@@ -3218,6 +3230,9 @@ const createChatState = (get: () => ChatState): ChatState => ({
               hostId: row.host_id,
               workspace: row.workspace,
               workspaceRevision: row.workspace_revision,
+              queueBinding: readQueueBinding(
+                "queue_binding" in row ? row.queue_binding : undefined,
+              ),
             });
           }
         }
@@ -3255,23 +3270,22 @@ const createChatState = (get: () => ChatState): ChatState => ({
       const head = get().queuedMessages.find((m) => m.conversationId === conversationId);
       if (head === undefined || head.serverState || head.requiresRetry || head.waitingForHost)
         continue;
-      if (queueContextChanged(head, contextById.get(conversationId))) {
-        holdQueueForWorkspace(head);
-        continue;
-      }
+      if (!reviewQueueTarget(head, contextById.get(conversationId))) continue;
       const compactAgentId = head.agentId ?? local?.boundAgentId;
       if (head.command === "compact" && !compactAgentId) continue;
 
       // Remove BEFORE the work starts so a re-entrant trigger can't double-send.
       backgroundFlushInFlight.add(conversationId);
+      const release = retainUntilSettled?.(head);
       setActive((st) => ({
         queuedMessages: st.queuedMessages.filter((m) => m.queueId !== head.queueId),
       }));
       if (head.command === "compact") {
         conversationRegistry.acquire(conversationId);
-        void s
-          .send(head.text, compactAgentId!, head.files, queuedSendOptions(head))
-          .finally(() => backgroundFlushInFlight.delete(conversationId));
+        void s.send(head.text, compactAgentId!, head.files, queuedSendOptions(head)).finally(() => {
+          release?.();
+          backgroundFlushInFlight.delete(conversationId);
+        });
         continue;
       }
       // Join the SAME send chain the foreground path uses for this
@@ -3283,6 +3297,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
       // release in finally) serializes every POST to this conversation across
       // both paths through one ordering primitive.
       const { waitForPrior, releaseSend } = enterSendChain(conversationId);
+      const authority = sessionMetadataAuthority();
       // Upload any attachments, then post the message referencing their
       // server-assigned file_ids — the same two-phase sequence send() runs
       // (no combined endpoint exists: /resources/files stores the blob and
@@ -3296,20 +3311,56 @@ const createChatState = (get: () => ChatState): ChatState => ({
       // the next trigger backs off instead of hammering a failing runner.
       void (async () => {
         await waitForPrior();
+        if (retainUntilSettled) await waitForQueueSnapshot();
+        const context = contextById.get(conversationId);
+        const verified = await verifyLegacyQueue(head, authority, context);
+        const check = () => requireQueueTarget(head, authority, verified);
+        check();
         // Reuse prior successful uploads so cooldown-paced retries do not
         // orphan blobs that already landed.
-        const fileBlocks = await uploadFileBlocks(conversationId, head.files ?? []);
+        const fileBlocks = await uploadFileBlocks(
+          conversationId,
+          head.files ?? [],
+          !!head.queueBinding,
+          check,
+        );
+        check();
         const content: ContentBlock[] = [
           ...fileBlocks,
           ...(head.text.trim() ? [{ type: "input_text" as const, text: head.text }] : []),
         ];
-        await postEvent(
+        const result = await postEvent(
           conversationId,
           { type: "message", data: { role: "user", content, stable_id: head.stableId } },
-          { expectedHostId: head.hostId },
+          { expectedHostId: head.hostId, expectedQueueBinding: head.queueBinding ?? undefined },
         );
+        if (result.denied) throw new ApiError("Message denied. Review before sending.", 403, null);
+        if (!result.queued) throw new Error("The server did not acknowledge this message.");
       })()
-        .catch(() => {
+        .catch(async (error) => {
+          if (authority !== sessionMetadataAuthority()) return;
+          const refused = error instanceof ApiError && [401, 403, 404, 409].includes(error.status);
+          if (
+            head.queueBinding &&
+            !refused &&
+            head.stableId &&
+            (await waitsForAgent(conversationId, head.stableId))
+          )
+            return;
+          if (authority !== sessionMetadataAuthority()) return;
+          const retry =
+            refused ||
+            head.queueBinding ||
+            (error instanceof Error && error.message === REVIEW_TARGET)
+              ? {
+                  ...head,
+                  requiresRetry: true,
+                  deliveryError:
+                    error instanceof Error && error.message === REVIEW_TARGET
+                      ? REVIEW_TARGET
+                      : "Review before retrying.",
+                }
+              : head;
           backgroundFlushCooldownUntil.set(
             conversationId,
             Date.now() + BACKGROUND_FLUSH_COOLDOWN_MS,
@@ -3320,13 +3371,14 @@ const createChatState = (get: () => ChatState): ChatState => ({
             return {
               queuedMessages: [
                 ...st.queuedMessages.slice(0, at),
-                head,
+                retry,
                 ...st.queuedMessages.slice(at),
               ],
             };
           });
         })
         .finally(() => {
+          release?.();
           backgroundFlushInFlight.delete(conversationId);
           // Hand the chain to the next POST (foreground or background) so it
           // can start its own network work in submission order.
@@ -3422,7 +3474,14 @@ const createChatState = (get: () => ChatState): ChatState => ({
       opts?.expectedHostId ??
       (restoredDraft?.stableId === stableId ? restoredDraft.hostId : undefined) ??
       (submitConversationId ? queuedWorkspaceContext(submitConversationId).hostId : undefined);
-    const binding = expectedHostId ? { hostId: expectedHostId } : {};
+    const authority = sessionMetadataAuthority();
+    const previous =
+      opts?.queuedInput ?? (restoredDraft?.stableId === stableId ? restoredDraft : undefined);
+    const captured = previous
+      ? recordedTarget(previous)
+      : captureQueueTarget(queryClient?.getQueryData<Session>(["session", submitConversationId]));
+    const binding = { ...captured, ...(expectedHostId ? { hostId: expectedHostId } : {}) };
+    const expectedQueueBinding = captured.queueBinding ?? undefined;
     rememberQuoteAnchors(pinnedId ?? get().conversationId, stableId, text, opts?.replyDraft);
     // Sending while a response is already streaming is allowed — the
     // session API queues item-typed events and the server delivers them
@@ -3611,18 +3670,36 @@ const createChatState = (get: () => ChatState): ChatState => ({
     inFlightSends.set(stableId, false);
     try {
       await waitForPrior();
+      if (opts?.queuedInput && retainUntilSettled) await waitForQueueSnapshot();
+      if ((previous || expectedQueueBinding) && authority !== sessionMetadataAuthority())
+        throw new Error(REVIEW_TARGET);
       if (initialDraft && !initialSendPending()) return;
       // `rekey` runs INSIDE the call, the moment `createSession` returns and
       // before the new id is published — a send issued during the bind would
       // otherwise resolve that id, find an empty chain, and overtake this POST.
       const sessionId = await ensureBoundSession(agentId, get, opts, submitConversationId, rekey);
       postedSessionId = sessionId;
+      const snapshot = () => queryClient?.getQueryData<Session>(["session", sessionId]);
+      const verified = previous
+        ? await verifyLegacyQueue(previous, authority, snapshot())
+        : undefined;
+      const check = () => {
+        if (previous || expectedQueueBinding)
+          requireQueueTarget(captured, authority, snapshot() ?? verified);
+      };
+      check();
       // Until this send settles, the server may hold the message without persisting
       // it, so keep its text where a reload can find it (see `unsentSendToRestore`).
       // Only once identity names the sender: unlike `getCurrentAuthorId`, this id
       // tells the single-user `local` viewer apart from one not yet resolved.
       const senderId = getCurrentUserId();
-      if (!compacts && sentOnScreen && senderId !== null && text.trim()) {
+      if (
+        !compacts &&
+        sentOnScreen &&
+        senderId?.trim() &&
+        text.trim() &&
+        !(opts?.queuedInput && draftPersistenceScope() && retainUntilSettled)
+      ) {
         rememberUnsentSend(sessionId, {
           stableId,
           ...binding,
@@ -3637,7 +3714,11 @@ const createChatState = (get: () => ChatState): ChatState => ({
         // A cold bind's idle snapshot can clear the latch: compact has no pending
         // user bubble. Re-arm at dispatch and retain the active response's owner.
         setterFor(sessionId)({ status: "streaming", sendLatchedAt: Date.now() });
-        await postEvent(sessionId, { type: "compact", data: {} });
+        await postEvent(
+          sessionId,
+          { type: "compact", data: {} },
+          { expectedHostId, expectedQueueBinding },
+        );
         opts?.onAccepted?.();
         queryClient?.invalidateQueries({ queryKey: ["conversations"] });
         return;
@@ -3648,7 +3729,13 @@ const createChatState = (get: () => ChatState): ChatState => ({
       // otherwise). Plain text (if any) appended last. uploadFileBlock reuses
       // a prior successful upload of the same File so a retry after a
       // post-phase failure doesn't re-upload — and orphan — blobs that landed.
-      const fileBlocks = await uploadFileBlocks(sessionId, files ?? []);
+      const fileBlocks = await uploadFileBlocks(
+        sessionId,
+        files ?? [],
+        !!expectedQueueBinding,
+        check,
+      );
+      check();
       const serverContent: ContentBlock[] = [
         ...fileBlocks,
         ...(text.trim() ? [{ type: "input_text" as const, text }] : []),
@@ -3697,14 +3784,23 @@ const createChatState = (get: () => ChatState): ChatState => ({
               : {}),
           },
         },
-        { holdWhenHostOffline: opts?.nativeChildAction !== "steer", expectedHostId },
+        {
+          holdWhenHostOffline: opts?.nativeChildAction !== "steer",
+          expectedHostId,
+          expectedQueueBinding,
+        },
       ).catch(async (error): Promise<PostEventResponse> => {
         const answered =
           error instanceof ApiError &&
           error.code !== null &&
           error.code !== "command_outcome_unknown";
         // Only the answer was lost when the server already keeps the message for the agent.
-        if (!answered && (await waitsForAgent(sessionId, stableId))) return { queued: true };
+        if (
+          !answered &&
+          authority === sessionMetadataAuthority() &&
+          (await waitsForAgent(sessionId, stableId))
+        )
+          return { queued: true };
         throw error;
       });
       if (!postResult.denied && postResult.queued !== true) {
@@ -3717,6 +3813,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
       // depending on the live stream being connected.
       if (postResult.denied) {
         releaseSelectedQueueSend(sessionId, stableId);
+        if (opts?.queuedInput) opts.onError?.("Message denied. Review before sending.");
         if (opts?.onAdmitted && !skipPendingBubble) {
           recordFailedSendDraft({
             conversationId: sessionId,
@@ -3793,6 +3890,10 @@ const createChatState = (get: () => ChatState): ChatState => ({
       queryClient?.invalidateQueries({ queryKey: ["conversations"] });
     } catch (err) {
       if (initialDraft && !initialDispatched && !initialSendPending()) return;
+      if (authority !== sessionMetadataAuthority() && (previous || expectedQueueBinding)) {
+        releaseSelectedQueueSend(submitConversationId, stableId);
+        return;
+      }
       const { message, code } = describeSendFailure(err);
       // A codex `/side` that armed the side-chat latch (line ~2103) but then
       // failed — e.g. the host is too old and the server refused — must disarm
@@ -4964,27 +5065,75 @@ export function rejectBusyCompact(conversationId: string | null): boolean {
   return true;
 }
 
-/**
- * Queue a send the server refused because the session's host is offline. It
- * waits ahead of the conversation's other queued messages until
- * `releaseHostHeldMessages` runs, then flushes like any queued message.
- */
+interface QueueTarget {
+  queueBinding?: string | null;
+  queueOwner?: string;
+}
+
+type QueueContext = Pick<Session, "hostId" | "workspace" | "workspaceRevision" | "queueBinding">;
+const REVIEW_TARGET = "Chat target changed. Review before sending.";
+
+function recordedTarget({ queueBinding, queueOwner }: QueueTarget): QueueTarget {
+  // An unchanged retry must never inherit a target learned after the first submit.
+  return { queueBinding, queueOwner };
+}
+
+function captureQueueTarget(session?: Session): QueueTarget {
+  if (serverOwnsMessageQueue() || session?.queueBinding === undefined) return {};
+  const queueOwner = draftPersistenceScope();
+  return {
+    queueBinding: queueOwner ? readQueueBinding(session.queueBinding) : null,
+    ...(queueOwner ? { queueOwner } : {}),
+  };
+}
+
+function targetMatches(target: QueueTarget, context?: QueueContext) {
+  const binding = readQueueBinding(target.queueBinding);
+  if (target.queueOwner !== undefined && target.queueOwner !== draftPersistenceScope())
+    return false;
+  if (binding === undefined) return context?.queueBinding === undefined;
+  return !!binding && !!target.queueOwner && (!context || binding === context.queueBinding);
+}
+
+function requireQueueTarget(target: QueueTarget, authority: string, context?: QueueContext) {
+  if (authority !== sessionMetadataAuthority() || !targetMatches(target, context))
+    throw new Error(REVIEW_TARGET);
+}
+
+/** An evicted detail or a partial sidebar row cannot establish legacy compatibility. */
+async function verifyLegacyQueue(
+  message: QueueTarget & { conversationId: string },
+  authority: string,
+  context?: QueueContext,
+) {
+  requireQueueTarget(message, authority, context);
+  if (message.queueBinding !== undefined) return context;
+  const session = await getSessionSlim(message.conversationId);
+  if (session.id !== message.conversationId || session.queueBinding !== undefined)
+    throw new Error(REVIEW_TARGET);
+  return session;
+}
+
 function queuedWorkspaceContext(sessionId: string) {
   const session = queryClient?.getQueryData<Session>(["session", sessionId]);
   const hostId =
     session?.hostId ?? setterForState(sessionId)?.sessionHostId ?? getDirectSessionHost(sessionId);
   return {
+    ...captureQueueTarget(session),
     ...(hostId ? { hostId } : {}),
     ...(session?.workspace ? { workspaceRoot: session.workspace } : {}),
     ...(session?.workspaceRevision ? { workspaceRevision: session.workspaceRevision } : {}),
   };
 }
 
-function queueContextChanged(
+function reviewQueueTarget(
   message: QueuedMessage,
-  context: Pick<Session, "hostId" | "workspace" | "workspaceRevision"> | undefined,
+  context: QueueContext | undefined = queryClient?.getQueryData<Session>([
+    "session",
+    message.conversationId,
+  ]),
 ) {
-  return (
+  const workspaceChanged =
     !!context &&
     ((message.hostId !== undefined &&
       context.hostId !== undefined &&
@@ -4992,19 +5141,23 @@ function queueContextChanged(
       (message.workspaceRoot !== undefined &&
         context.workspace !== undefined &&
         message.workspaceRoot !== context.workspace) ||
-      (!!context.workspaceRevision && message.workspaceRevision !== context.workspaceRevision))
-  );
-}
-
-function holdQueueForWorkspace(message: QueuedMessage) {
+      (!!context.workspaceRevision && message.workspaceRevision !== context.workspaceRevision));
+  if (!workspaceChanged && targetMatches(message, context)) return true;
+  const reason = workspaceChanged
+    ? "Workspace changed. Review queued messages before retrying."
+    : REVIEW_TARGET;
   setActive((state) => ({
     queuedMessages: state.queuedMessages.map((item) =>
-      item.conversationId === message.conversationId ? { ...item, requiresRetry: true } : item,
+      item.conversationId === message.conversationId
+        ? { ...item, requiresRetry: true, deliveryError: reason }
+        : item,
     ),
   }));
-  toast.info("Workspace changed. Review queued messages before retrying.");
+  toast.info(reason);
+  return false;
 }
 
+/** Hold a refused offline send until releaseHostHeldMessages runs. */
 function holdSendForHost(
   conversationId: string,
   notice: string,
@@ -5045,6 +5198,7 @@ function queuedSendOptions(
     command: message.command,
     replyDraft: message.replyDraft,
     expectedHostId: message.hostId,
+    queuedInput: message,
     stableId,
     pinnedConversationId: message.conversationId,
     onError: (error) => {
@@ -5061,7 +5215,12 @@ function queuedSendOptions(
         return {
           queuedMessages: [
             ...s.queuedMessages.slice(0, at),
-            { ...message, stableId, requiresRetry: true },
+            {
+              ...message,
+              stableId,
+              requiresRetry: true,
+              ...(error === REVIEW_TARGET ? { deliveryError: error } : {}),
+            },
             ...s.queuedMessages.slice(at),
           ],
         };
@@ -10507,6 +10666,7 @@ export function takeFailedSendDraft(
     // payload with its deduplication id, without automatically starting a turn.
     const queued: QueuedMessage = {
       ...queuedWorkspaceContext(conversationId),
+      ...recordedTarget(failed),
       ...(failed.hostId ? { hostId: failed.hostId } : {}),
       conversationId,
       text: failed.text,
@@ -10530,6 +10690,7 @@ export function takeFailedSendDraft(
   if (restore && failed.stableId)
     patch.restoredSendDraft = {
       conversationId,
+      ...recordedTarget(failed),
       ...(failed.hostId ? { hostId: failed.hostId } : {}),
       stableId: failed.stableId,
       text: failed.text,
@@ -10683,7 +10844,11 @@ function unsentSendToRestore(
   }
   forgetUnsentSend(conversationId, unsent.stableId);
   // Another account has signed in to this tab since.
-  if (unsent.authorId !== viewerId) return null;
+  if (
+    unsent.authorId !== viewerId ||
+    (unsent.queueOwner && unsent.queueOwner !== draftPersistenceScope())
+  )
+    return null;
   if (
     waiting.some((input) => input.itemId === unsent.stableId) ||
     items.some(
@@ -10698,6 +10863,7 @@ function unsentSendToRestore(
     text: unsent.text,
     files: [],
     stableId: unsent.stableId,
+    ...recordedTarget(unsent),
     ...(unsent.hostId ? { hostId: unsent.hostId } : {}),
     ...(unsent.replyDraft ? { replyDraft: unsent.replyDraft } : {}),
     serverRefused: false,

@@ -61,6 +61,67 @@ it("restores a pending recall separately across reload and grants one take to du
   expect(await readQueuedMessages(scope)).toEqual([]);
 });
 
+it("keeps a removed bound input recoverable until acknowledgment, including file bytes", async () => {
+  const original = store();
+  const persistence = persistMessageQueue({
+    store: original,
+    scope: () => "owner",
+    reportError: vi.fn(),
+  });
+  await persistence.settled();
+  const row = {
+    ...message("sending"),
+    queueBinding: "captured",
+    queueOwner: "owner",
+    files: [new File(["private"], "private.txt")],
+  };
+  original.setState({ queuedMessages: [row, message("next")] });
+  const release = persistence.retainUntilSettled(row);
+  original.setState({ queuedMessages: [message("next")] });
+  await persistence.saved();
+  const [held, next] = await readQueuedMessages("owner");
+  expect(held).toMatchObject({
+    queueBinding: "captured",
+    queueOwner: "owner",
+    stableId: row.stableId,
+    requiresRetry: true,
+  });
+  expect(await contents(held.files![0])).toBe("private");
+  expect(next.queueId).toBe("next");
+  expect(original.getState().queuedMessages).toEqual([message("next")]);
+  release!();
+  await persistence.saved();
+  expect(await readQueuedMessages("owner")).toEqual([message("next")]);
+  persistence.dispose();
+});
+
+it("returns a pending upload to its author alone if identity changes before the answer", async () => {
+  const current = store();
+  let scope = "writer";
+  const persistence = persistMessageQueue({
+    store: current,
+    scope: () => scope,
+    reportError: vi.fn(),
+  });
+  await persistence.settled();
+  const row = { ...message("private"), queueBinding: "before", queueOwner: scope };
+  current.setState({ queuedMessages: [row] });
+  const release = persistence.retainUntilSettled(row);
+  current.setState({ queuedMessages: [] });
+  await persistence.saved();
+  scope = "different";
+  persistence.refreshScope();
+  release!();
+  await persistence.saved();
+  expect(current.getState().queuedMessages).toEqual([]);
+  expect(await readQueuedMessages(scope)).toEqual([]);
+  scope = "writer";
+  persistence.refreshScope();
+  await persistence.saved();
+  expect(current.getState().queuedMessages).toEqual([{ ...row, requiresRetry: true }]);
+  persistence.dispose();
+});
+
 it("restores FIFO, files, reply context and retry flags after a fresh client boot", async () => {
   const errors = vi.fn();
   const original = store();

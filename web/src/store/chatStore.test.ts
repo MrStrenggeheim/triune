@@ -24083,6 +24083,251 @@ it.each(["restore", "newer", "foreign", "delivered", "no-id", "refused", "unsett
   },
 );
 
+describe("browser queue binding", () => {
+  const id = "target-guard";
+  const key = ["session", id];
+  const header = "X-Triune-Expected-Queue-Binding";
+  const posts = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/events"));
+  const setTarget = (queueBinding: string | null | undefined) =>
+    client.setQueryData(key, { hostId: "same", workspace: "/same", queueBinding });
+  beforeEach(async () => {
+    vi.mocked(getCurrentUserId).mockReturnValue("writer");
+    seedSession(id);
+    await useChatStore.getState().switchTo(id);
+    setTarget("original");
+    useChatStore.setState({ sessionStatus: "running" });
+  });
+  afterEach(() => {
+    vi.mocked(getCurrentUserId).mockReturnValue(null);
+    clearUnsentSends();
+  });
+
+  it.each(["automatic", "selected", "batch", "background"])(
+    "holds a stale %s row before upload",
+    async (mode) => {
+      const chat = useChatStore.getState();
+      const file = new File(["private"], "note.txt");
+      chat.enqueueMessage("private text", [file]);
+      const [row] = useChatStore.getState().queuedMessages;
+      expect(row.queueBinding).toBe("original");
+      useChatStore.setState({ sessionStatus: "idle" });
+      if (mode === "background") {
+        await chat.switchTo("other");
+        const changed = { ...conv(id, "idle"), queue_binding: "different" };
+        seedConversationsCache([changed]);
+        chat.flushBackgroundQueues();
+      } else {
+        setTarget("different");
+        if (mode === "selected") chat.steerMessage(row.queueId);
+        else if (mode === "batch") chat.steerAllQueuedMessages(id);
+        else chat.maybeFlushQueuedHead();
+      }
+      await tick();
+      expect(posts()).toHaveLength(0);
+      expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/resources/files"))).toBe(
+        false,
+      );
+      expect(useChatStore.getState().queuedMessages).toEqual([
+        expect.objectContaining({
+          ...row,
+          requiresRetry: true,
+          deliveryError: expect.stringContaining("Review"),
+        }),
+      ]);
+    },
+  );
+
+  it.each([undefined, null, " "])(
+    "does not adopt today's target for an unknown row (%j)",
+    (missing) => {
+      setTarget(missing);
+      const chat = useChatStore.getState();
+      chat.enqueueMessage("old");
+      setTarget("original");
+      useChatStore.setState({ sessionStatus: "idle" });
+      chat.maybeFlushQueuedHead();
+      const [held] = useChatStore.getState().queuedMessages;
+      expect(held.requiresRetry).toBe(true);
+      chat.steerMessage(held.queueId);
+      expect(useChatStore.getState().queuedMessages[0].stableId).toBe(held.stableId);
+      expect(posts()).toHaveLength(0);
+    },
+  );
+
+  it("checks a partial sidebar row against the session before dispatching a legacy draft", async () => {
+    const chat = useChatStore.getState();
+    setTarget(undefined);
+    chat.enqueueMessage("old");
+    const [row] = useChatStore.getState().queuedMessages;
+    await chat.switchTo("other");
+    seedConversationsCache([conv(id, "idle")]);
+    fetchMock.mockImplementation((input, init) =>
+      String(input).startsWith("/v1/sessions/" + id + "?")
+        ? mockResponse({ id, status: "idle", queue_binding: "current" })
+        : defaultFetchHandler(input, init),
+    );
+    chat.flushBackgroundQueues();
+    await vi.waitFor(() =>
+      expect(useChatStore.getState().queuedMessages[0]).toMatchObject({
+        stableId: row.stableId,
+        requiresRetry: true,
+      }),
+    );
+    expect(posts()).toHaveLength(0);
+  });
+
+  it("keeps the original binding through reload and an unchanged retry", async () => {
+    const chat = useChatStore.getState();
+    let finish!: () => void;
+    fetchMock.mockImplementation((input, init) => {
+      if (String(input).endsWith("/events"))
+        return new Promise<Response>((resolve) => {
+          finish = () => resolve(mockResponse({ queued: true }));
+        });
+      return defaultFetchHandler(input, init);
+    });
+    const sending = chat.send("before reload", "agent_xyz");
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    const saved = peekUnsentSend(id)!;
+    expect(saved).toMatchObject({ queueBinding: "original", authorId: "writer" });
+    finish();
+    await sending;
+    await chat.switchTo("other");
+    conversationRegistry.clear();
+    rememberUnsentSend(id, saved);
+    await chat.switchTo(id);
+    expect(takeFailedSendDraft(id, false)).toMatchObject({
+      queueBinding: "original",
+      stableId: saved.stableId,
+    });
+    setTarget("different");
+    await chat.send(saved.text, "agent_xyz");
+    expect(posts()).toHaveLength(1);
+    expect(useChatStore.getState().failedSendDraft).toMatchObject({
+      stableId: saved.stableId,
+      queueBinding: "original",
+    });
+  });
+
+  it("stops a selected send when identity changes between attachment upload and admission", async () => {
+    const chat = useChatStore.getState();
+    chat.enqueueMessage("secret", [
+      new File(["first"], "one.txt"),
+      new File(["second"], "two.txt"),
+    ]);
+    const [row] = useChatStore.getState().queuedMessages;
+    let uploads = 0;
+    fetchMock.mockImplementation((input, init) => {
+      if (String(input).includes("/resources/files")) {
+        uploads++;
+        vi.mocked(getCurrentUserId).mockReturnValue("another");
+        return mockResponse({ id: "stored", name: "one.txt" });
+      }
+      return defaultFetchHandler(input, init);
+    });
+    chat.steerMessage(row.queueId);
+    await tick();
+    expect(uploads).toBe(1);
+    expect(posts()).toHaveLength(0);
+    expect(useChatStore.getState().queuedMessages).toEqual([]);
+    expect(useChatStore.getState().failedSendDraft).toBeNull();
+  });
+
+  it("pins uploads and retries with the original id, files and binding", async () => {
+    const chat = useChatStore.getState();
+    const file = new File(["private"], "note.txt");
+    chat.enqueueMessage("first", [file]);
+    chat.enqueueMessage("second");
+    const [first, second] = useChatStore.getState().queuedMessages;
+    let reject = true;
+    fetchMock.mockImplementation((input, init) => {
+      if (String(input).endsWith("/resources/files?presentation=true&private_queue=true"))
+        return mockResponse({ id: "private-id", name: file.name });
+      if (String(input).endsWith("/events") && reject)
+        return mockResponse(
+          { error: { code: "conflict", message: "Chat target changed. Review before sending." } },
+          { ok: false, status: 409 },
+        );
+      return defaultFetchHandler(input, init);
+    });
+    useChatStore.setState({ sessionStatus: "idle" });
+    chat.maybeFlushQueuedHead();
+    await vi.waitFor(() =>
+      expect(useChatStore.getState().queuedMessages[0]).toMatchObject({
+        ...first,
+        requiresRetry: true,
+        deliveryError: expect.stringContaining("Review"),
+      }),
+    );
+    chat.maybeFlushQueuedHead();
+    expect(posts()).toHaveLength(1);
+    reject = false;
+    chat.steerAllQueuedMessages(id);
+    await vi.waitFor(() => expect(posts()).toHaveLength(3));
+    expect(posts().map(([, init]) => new Headers(init?.headers).get(header))).toEqual([
+      "original",
+      "original",
+      "original",
+    ]);
+    const data = posts().map(([, init]) => JSON.parse(String(init?.body)).data);
+    expect(data.map((body) => body.stable_id)).toEqual([
+      first.stableId,
+      first.stableId,
+      second.stableId,
+    ]);
+    expect(data[0].content[0].file_id).toBe("private-id");
+    expect(data[1]).toEqual(data[0]);
+    expect(useChatStore.getState().queuedMessages).toEqual([]);
+  });
+
+  it.each([403, 409, 503])("keeps background failures for manual retry (%i)", async (status) => {
+    const chat = useChatStore.getState();
+    chat.enqueueMessage("private");
+    const [row] = useChatStore.getState().queuedMessages;
+    await chat.switchTo("other");
+    const listed = { ...conv(id, "idle"), queue_binding: "original" };
+    seedConversationsCache([listed]);
+    fetchMock.mockImplementation((input, init) =>
+      String(input).endsWith("/events")
+        ? mockResponse({}, { ok: false, status })
+        : defaultFetchHandler(input, init),
+    );
+    chat.flushBackgroundQueues();
+    await vi.waitFor(() =>
+      expect(useChatStore.getState().queuedMessages[0]).toMatchObject({
+        ...row,
+        requiresRetry: true,
+      }),
+    );
+    expect(new Headers(posts()[0][1]?.headers).get(header)).toBe("original");
+    expect(posts()).toHaveLength(1);
+  });
+
+  it("guards a host-held send on reconnect and retains its original identity", async () => {
+    const chat = useChatStore.getState();
+    fetchMock.mockImplementation((input, init) =>
+      String(input).endsWith("/events")
+        ? mockResponse(
+            { error: { code: "host_offline", message: "Offline" } },
+            { ok: false, status: 503 },
+          )
+        : defaultFetchHandler(input, init),
+    );
+    await chat.send("offline", "agent_xyz");
+    const [held] = useChatStore.getState().queuedMessages;
+    expect(held).toMatchObject({ queueBinding: "original", waitingForHost: true });
+    setTarget("different");
+    chat.releaseHostHeldMessages(id);
+    useChatStore.setState({ status: "idle", sessionStatus: "idle" });
+    chat.maybeFlushQueuedHead();
+    expect(useChatStore.getState().queuedMessages[0]).toMatchObject({
+      stableId: held.stableId,
+      requiresRetry: true,
+    });
+    expect(posts()).toHaveLength(1);
+  });
+});
+
 it("pauses queued dispatch during a workspace switch and requires review afterward", async () => {
   const id = "workspace-queue";
   seedSession(id);

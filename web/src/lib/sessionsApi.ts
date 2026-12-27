@@ -179,6 +179,7 @@ interface SessionResponseWire {
   workspace?: string | null;
   workspace_switching?: boolean;
   workspace_revision?: string | null;
+  queue_binding?: string | null;
   /**
    * Native-terminal CLI args the session launched with, e.g.
    * ``["--permission-mode", "plan"]``. Records only the LAUNCH flags —
@@ -346,6 +347,12 @@ function usageByModelFromWire(
   return out;
 }
 
+/** Only an absent field is a legacy server. Never send empty or malformed tokens. */
+export function readQueueBinding(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined;
+  return typeof value === "string" && /^[!-~]+$/.test(value) ? value : null;
+}
+
 function sessionFromWire(wire: SessionResponseWire, recordRouting = true): Session {
   // Record the session's host so slice-key routing (turn dispatch, terminal
   // attach) can pin to the replica holding that host's runner tunnel; a
@@ -377,6 +384,7 @@ function sessionFromWire(wire: SessionResponseWire, recordRouting = true): Sessi
     workspace: wire.workspace ?? null,
     workspaceSwitching: wire.workspace_switching ?? false,
     workspaceRevision: wire.workspace_revision ?? null,
+    queueBinding: readQueueBinding(wire.queue_binding),
     terminalLaunchArgs: wire.terminal_launch_args ?? null,
     gitBranch: wire.git_branch ?? null,
     items: wire.items ?? [],
@@ -1616,6 +1624,7 @@ export async function postEvent(
     holdWhenHostOffline?: boolean;
     requestId?: string;
     expectedHostId?: string;
+    expectedQueueBinding?: string;
     signal?: AbortSignal;
   },
 ): Promise<PostEventResponse> {
@@ -1639,6 +1648,9 @@ export async function postEvent(
       ...backgroundSessionTitlesRequestHeaders(),
       ...(requestId ? { "Idempotency-Key": requestId } : {}),
       ...(expectedHostId ? { "X-Triune-Expected-Host-Id": expectedHostId } : {}),
+      ...(opts?.expectedQueueBinding
+        ? { "X-Triune-Expected-Queue-Binding": opts.expectedQueueBinding }
+        : {}),
       ...(opts?.holdWhenHostOffline ? { [HOST_OFFLINE_HOLD_HEADER]: "on" } : {}),
     },
     body: JSON.stringify(event),
