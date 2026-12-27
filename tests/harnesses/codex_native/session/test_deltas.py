@@ -1,3 +1,5 @@
+# Modified for Triune.
+
 """Deltas tests for Codex session."""
 
 from __future__ import annotations
@@ -144,7 +146,7 @@ def test_forwarder_persists_interrupted_codex_partial_agent_message(tmp_path: Pa
         },
         {
             "type": "external_session_status",
-            "data": _expected_status_data("idle", "turn_123"),
+            "data": {**_expected_status_data("idle", "turn_123"), "turn_outcome": "cancelled"},
         },
     ]
     assert forwarder_state.partial_text_by_turn == {}
