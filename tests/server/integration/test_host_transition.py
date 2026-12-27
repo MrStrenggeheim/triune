@@ -8,7 +8,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from omnigent.cli_auth import OMNIGENT_SLICE_KEY_HEADER
+from omnigent.cli_auth import OMNIGENT_SLICE_KEY_HEADER, databricks_request_headers
 from omnigent.host.frames import HostLaunchRunnerFrame, decode_host_frame
 from omnigent.runner.identity import token_bound_runner_id
 from omnigent.runner.routing import RoutedRunner
@@ -34,6 +34,7 @@ from tests.server.integration.test_host_runner_launch_worktree import (
     register_host as register_host,
 )
 from tests.server.integration.test_message_queue import message
+from tests.server.integration.test_sessions_harness_override import _stub_late_runner_bind
 
 pytestmark = pytest.mark.asyncio
 
@@ -245,18 +246,44 @@ async def test_conditional_host_switch(
         )
         assert current.git_branch is None and current.model_override is None
         assert WORKTREE_ROOT_LABEL_KEY not in current.labels
+        legacy_header = "X-Databricks-Triune-Slice-Key"
+        monkeypatch.setenv("OMNIGENT_HOST_SLICE_KEY_ENABLED", "1")
+        current_headers = databricks_request_headers(
+            "http://127.0.0.1", host_id=origin, org_id="123"
+        )
+        assert current_headers["X-Databricks-Omnigent-Slice-Key"] == origin
+        assert legacy_header not in current_headers
+        captured = _stub_late_runner_bind(monkeypatch)
         for headers in [
-            {OMNIGENT_SLICE_KEY_HEADER: origin},
+            current_headers,
+            {legacy_header: origin},
+            {OMNIGENT_SLICE_KEY_HEADER: _HOST_ID, legacy_header: origin},
+            {OMNIGENT_SLICE_KEY_HEADER: origin, legacy_header: _HOST_ID},
+            {"X-Triune-Expected-Host-Id": origin, legacy_header: _HOST_ID},
             {"X-Triune-Expected-Host-Id": origin},
             {"X-Triune-Expected-Host-Id": origin, "Idempotency-Key": "move-test"},
         ]:
             stale = await client.post(
                 f"/v1/sessions/{session_id}/events",
                 headers=headers,
-                json={"type": "message", "data": {"role": "user", "content": "delayed"}},
+                json=message("delayed")["event"],
             )
             assert stale.status_code == 409 and "binding changed" in stale.text
         assert not store.list_items(session_id).data
+        assert not captured
+        for headers in [
+            {},
+            {legacy_header: _HOST_ID},
+            {OMNIGENT_SLICE_KEY_HEADER: _HOST_ID},
+            {"X-Triune-Expected-Host-Id": _HOST_ID, legacy_header: origin},
+        ]:
+            accepted = await client.post(
+                f"/v1/sessions/{session_id}/events",
+                headers=headers,
+                json=message("after move")["event"],
+            )
+            assert accepted.status_code == 202, accepted.text
+        assert len(captured["posts"]) == 4
     else:
         await poll_until_async(lambda: stop.called)
         stop.assert_called_once_with(session_id, _HOST_ID, runner_id, registry)
