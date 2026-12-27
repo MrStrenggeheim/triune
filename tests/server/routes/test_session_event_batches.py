@@ -1,3 +1,5 @@
+# Modified for Triune.
+
 """Tests for the batch path in POST /v1/sessions/{id}/events.
 
 When a batch contains consecutive batchable external_conversation_item entries
@@ -206,9 +208,9 @@ def test_native_event_publishes_and_stores_inline_attachment(db_uri, tmp_path, m
     monkeypatch.setattr(_globals, "_file_store", files)
     monkeypatch.setattr(_globals, "_artifact_store", artifacts)
     published = []
+    # Patching the orchestration proxy would leave a local publish attribute after teardown.
     monkeypatch.setattr(
-        orchestration_mod.session_stream,
-        "publish",
+        "omnigent.server.routes.sessions.session_stream.publish",
         lambda _session_id, event: published.append(event),
     )
     block_type = "input_image" if role == "user" else "output_image"

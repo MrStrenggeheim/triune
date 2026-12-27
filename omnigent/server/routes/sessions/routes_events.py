@@ -172,6 +172,7 @@ from omnigent.server.routes._sessions.common import (
     _EXTERNAL_TURN_RETRY_TYPE,
     _HOST_RELAUNCH_RUNNER_CONNECT_TIMEOUT_S,
     _INTERRUPT_TYPE,
+    _ITEM_EVENT_TYPES,
     _MCP_ELICITATION_TYPE,
     _RETRY_PEER_RECEIPT_TYPE,
     _RETRY_SESSION_TYPE,
@@ -2020,53 +2021,8 @@ def register_events_routes(
                     conv, agent_store=agent_store, agent_cache=agent_cache
                 ),
             )
-        # For item types, validate the data payload shape against
-        # the item-type's discriminator class. The control types
-        # (interrupt, approval) bypass the item-persist path and have
-        # their own payload schemas — they skip this check (interrupt
-        # has no payload; approval's MCP-shape payload is validated
-        # inside ``_dispatch_approval``).
-        if body.type not in (
-            _INTERRUPT_TYPE,
-            _APPROVAL_TYPE,
-            _MCP_ELICITATION_TYPE,
-            _COMPACT_TYPE,
-            _CLEAR_TYPE,
-            _SLASH_COMMAND_TYPE,
-            _STOP_SESSION_TYPE,
-            _RETRY_PEER_RECEIPT_TYPE,
-            _RETRY_SESSION_TYPE,
-            _EXTERNAL_ASSISTANT_MESSAGE_TYPE,
-            _EXTERNAL_CONVERSATION_ITEM_TYPE,
-            _EXTERNAL_OUTPUT_TEXT_DELTA_TYPE,
-            _EXTERNAL_TOOL_OUTPUT_DELTA_TYPE,
-            _EXTERNAL_OUTPUT_REASONING_DELTA_TYPE,
-            _EXTERNAL_TURN_RETRY_TYPE,
-            _EXTERNAL_SESSION_INTERRUPTED_TYPE,
-            _EXTERNAL_SESSION_SUPERSEDED_TYPE,
-            _EXTERNAL_BTW_SIDECHAT_TYPE,
-            _EXTERNAL_BTW_DISMISS_TYPE,
-            _EXTERNAL_ELICITATION_RESOLVED_TYPE,
-            _EXTERNAL_SESSION_STATUS_TYPE,
-            _EXTERNAL_SESSION_BACKGROUND_TASKS_TYPE,
-            _SUBAGENT_STATUS_TYPE,
-            _EXTERNAL_SESSION_USAGE_TYPE,
-            _EXTERNAL_COMPACTION_STATUS_TYPE,
-            _EXTERNAL_MCP_STARTUP_TYPE,
-            _EXTERNAL_MODEL_CHANGE_TYPE,
-            _EXTERNAL_MODEL_OPTIONS_TYPE,
-            _EXTERNAL_PERMISSION_MODE_CHANGE_TYPE,
-            _EXTERNAL_REASONING_EFFORT_CHANGE_TYPE,
-            _EXTERNAL_SESSION_TITLE_TYPE,
-            _EXTERNAL_SESSION_TODOS_TYPE,
-            _EXTERNAL_SUBAGENT_START_TYPE,
-            _EXTERNAL_ACP_SUBAGENT_START_TYPE,
-            _EXTERNAL_CODEX_SUBAGENT_START_TYPE,
-            _EXTERNAL_ANTIGRAVITY_SUBAGENT_START_TYPE,
-            _EXTERNAL_DEVIN_SUBAGENT_START_TYPE,
-            _EXTERNAL_CODEX_COLLABORATION_MODE_CHANGE_TYPE,
-            _EXTERNAL_CODEX_APPROVAL_MODE_CHANGE_TYPE,
-        ):
+        # Slash command requests omit fields required on stored transcript items.
+        if body.type in _ITEM_EVENT_TYPES and body.type != _SLASH_COMMAND_TYPE:
             try:
                 parse_item_data(body.type, {"type": body.type, **body.data})
             except (ValueError, TypeError) as exc:

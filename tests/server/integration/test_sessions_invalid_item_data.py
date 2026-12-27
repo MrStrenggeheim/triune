@@ -1,3 +1,5 @@
+# Modified for Triune.
+
 """Integration tests for malformed item ``data`` on the session routes.
 
 The route boundary validates an item's *type* against
@@ -18,9 +20,31 @@ import pytest
 from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.server.routes.sessions import _build_new_item
 from omnigent.server.schemas import SessionEventInput
-from tests.server.helpers import create_test_agent
+from tests.server.helpers import create_test_agent, create_test_session
 
-pytestmark = pytest.mark.asyncio
+
+@pytest.mark.parametrize(
+    "event_type,expected_error",
+    [
+        ("message", "Invalid data payload for event type 'message':"),
+        ("slash_command", "slash_command requires non-empty data.name"),
+        ("external_output_text_delta", "external_output_text_delta requires string data.delta"),
+        ("external_unknown", "Unknown event type: 'external_unknown'. Allowed types:"),
+    ],
+)
+async def test_post_event_rejects_empty_data_by_event_type(
+    client: httpx.AsyncClient, event_type: str, expected_error: str
+) -> None:
+    session = await create_test_session(client)
+    resp = await client.post(
+        f"/v1/sessions/{session['id']}/events",
+        json={"type": event_type, "data": {}},
+    )
+
+    assert resp.status_code == 400, resp.text
+    error = resp.json()["error"]
+    assert error["code"] == ErrorCode.INVALID_INPUT
+    assert error["message"].startswith(expected_error)
 
 
 # ── Route helper: bad data is a client error, not a crash ────────────────────
