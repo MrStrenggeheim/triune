@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Unit tests for ``sys_session_get_history`` and ``sys_session_close``.
 
@@ -1212,6 +1213,27 @@ def test_close_marks_closed_and_tombstones_internal_title(session_fixture: _Fixt
     refreshed = session_fixture.conv_store.get_conversation(session_fixture.child_conv_id)
     assert refreshed is not None
     assert refreshed.labels[CLOSED_LABEL_KEY] == CLOSED_LABEL_VALUE
+
+
+def test_close_preserves_a_created_childs_plain_title(session_fixture: _Fixture) -> None:
+    store = session_fixture.conv_store
+    child = store.create_conversation(
+        kind="sub_agent",
+        title="Verify runner",
+        parent_conversation_id=session_fixture.parent_conv_id,
+    )
+    arguments = json.dumps({"conversation_id": child.id})
+    for _ in range(2):
+        result = json.loads(SysSessionCloseTool().invoke(arguments, session_fixture.ctx))
+        assert result == {
+            "closed": True,
+            "conversation_id": child.id,
+            "agent": "agent",
+            "title": "Verify runner",
+        }
+    saved = store.get_conversation(child.id)
+    assert saved is not None and saved.title == f"Verify runner:closed:{child.id}"
+    assert saved.labels[CLOSED_LABEL_KEY] == CLOSED_LABEL_VALUE
 
 
 def test_close_then_peek_by_id_still_resolves_tombstoned_row(

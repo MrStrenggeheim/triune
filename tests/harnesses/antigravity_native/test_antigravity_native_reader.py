@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the RPC read driver (:mod:`omnigent.harnesses.antigravity_native.reader`).
 
 The reader replaces the transcript-tail forwarder's read loop: it polls agy's
@@ -4717,6 +4718,36 @@ async def test_mirror_posts_the_child_cascade_into_the_child_session(
     assert sink.statuses() == ["running", "idle"], (
         f"Expected the child's turn to open then close; got {sink.statuses()}"
     )
+
+
+async def test_fresh_invocation_follows_only_new_steps_of_a_resumed_child(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    steps = _child_transcript()
+    monkeypatch.setattr(reader, "get_trajectory_steps", lambda _p, _c: steps)
+    sink = _PostSink()
+    monkeypatch.setattr(reader, "post_session_event_with_retry", sink)
+    client, captured = _subagent_client()
+    state = reader._ReaderState(seen=set(), interacted=set(), port=4242)
+
+    async def invoke(index: int) -> None:
+        step = _invoke_subagent_step(results=[{"conversationId": "child-aaa"}])
+        step["metadata"]["sourceTrajectoryStepInfo"]["stepIndex"] = index
+        await reader._maybe_mirror_subagents(
+            step, client=client, session_id=_SESSION_ID, cascade_id=_CASCADE_ID, state=state
+        )
+        await asyncio.wait_for(state.subagent_mirrors["child-aaa"], _MIRROR_HANG_GUARD_S)
+
+    async with client:
+        await invoke(36)
+        prompt = _load("user_input")
+        prompt["metadata"]["sourceTrajectoryStepInfo"]["stepIndex"] = 10
+        steps.extend([prompt, _done_planner("Resumed.", step_index=11)])
+        await invoke(37)
+        await invoke(36)
+    assert len(_registrations(captured)) == 1
+    assert sink.statuses() == ["running", "idle", "running", "idle"]
+    assert set(sink.urls) == {"/v1/sessions/conv_child_a/events"}
 
 
 async def test_mirror_keeps_polling_while_the_child_is_still_working(

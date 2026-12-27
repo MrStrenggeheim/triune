@@ -30,6 +30,7 @@ from omnigent.util.session_lifecycle import (
     CLOSED_LABEL_VALUE,
     CLOSED_TITLE_INFIX,
     is_session_closed,
+    title_without_closed_marker,
 )
 
 # Maximum number of recent conversation items to include in
@@ -1239,24 +1240,14 @@ def _agent_title_from_conversation(child: Conversation) -> _AgentTitle:
     ``"<agent>:<title>:closed:<conv_id>"`` when closed). Both forms
     split on the first ``":"`` to recover the LLM-facing components.
 
-    :param child: The child :class:`Conversation`. Must have a
-        non-empty title containing at least one ``":"``.
+    :param child: The verified child, possibly carrying a verbatim title.
     :returns: An :class:`_AgentTitle` with the closed marker stripped
         from the title side when present.
-    :raises RuntimeError: If the title is missing or doesn't contain
-        a ``":"`` separator — both indicate a framework invariant
-        broken upstream (sub-agent conversations are always created
-        with ``"<agent>:<title>"``). Failing loud here surfaces the
-        bug at its source instead of letting empty fields propagate
-        into JSON results and rebuilt tombstone titles.
     """
-    if not child.title or ":" not in child.title:
-        raise RuntimeError(
-            f"sub-agent conversation {child.id!r} has malformed title "
-            f"{child.title!r} — expected '<agent>:<title>' format"
-        )
-    sa_agent, _, remainder = child.title.partition(":")
-    sa_title, _, _closed_marker = remainder.partition(_CLOSED_TITLE_INFIX)
+    title = title_without_closed_marker(child.title) or ""
+    if ":" not in title:
+        return _AgentTitle(agent=child.sub_agent_name or "agent", title=title)
+    sa_agent, _, sa_title = title.partition(":")
     return _AgentTitle(agent=sa_agent, title=sa_title)
 
 
@@ -1354,12 +1345,7 @@ def _resolve_session_call(
                 ),
             }
         )
-    if target.parent_conversation_id is None:
-        # Top-level conversations don't carry the
-        # ``<agent>:<title>`` invariant on ``title`` that
-        # downstream :func:`_agent_title_from_conversation`
-        # depends on. Refuse here with a typed error rather
-        # than letting the title parse blow up.
+    if not target.parent_conversation_id or target.kind != "sub_agent":
         return json.dumps(
             {
                 "error": "session_not_a_sub_agent",
@@ -1847,10 +1833,8 @@ class SysSessionCloseTool(Tool):
         if busy_error is not None:
             return busy_error
         labelled = _agent_title_from_conversation(resolution.child)
-        # Re-build the tombstoned title from the parsed components so
-        # the marker lands in the canonical position even if the
-        # original title used uncommon characters around the colon.
-        new_title = f"{labelled.agent}:{labelled.title}{_CLOSED_TITLE_INFIX}{resolution.child.id}"
+        title = title_without_closed_marker(resolution.child.title) or ""
+        new_title = f"{title}{_CLOSED_TITLE_INFIX}{resolution.child.id}"
         resolution.conv_store.update_conversation(resolution.child.id, title=new_title)
         resolution.conv_store.set_labels(
             resolution.child.id,

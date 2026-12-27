@@ -232,6 +232,30 @@ def test_claude_activity_uses_native_task_id_without_equating_equal_commands(
     assert rows[0].name == rows[1].name
     assert len({row.id for row in rows}) == 2
 
+    from omnigent.server.schemas import BackgroundTaskInfo
+    from omnigent.server.session_activity import project_running_commands
+
+    page = activity_page(rows, available=True)
+    retained = page["data"]
+    task = BackgroundTaskInfo(
+        session_id="chat", source="claude_native", resource_id="background-two", status="running"
+    )
+    for mismatch in (
+        {"session_id": "other"},
+        {"source": "codex_native"},
+        {"turn_id": "old"},
+        {"exit_code": 0},
+        {"status": "failed"},
+    ):
+        project_running_commands(page, "chat", [task.model_copy(update=mismatch)])
+        assert page["data"] == retained
+    project_running_commands(page, "chat", [task])
+    assert [row["state"] for row in page["data"]] == [
+        "unknown",
+        "running" if metadata else "unknown",
+    ]
+    assert all(row["state"] == "unknown" for row in retained)
+
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cea7032c908f4c"

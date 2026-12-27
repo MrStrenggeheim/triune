@@ -103,6 +103,7 @@ async def test_resumed_agent_replaces_the_earlier_result(agent: _Agent, first: s
     assert await agent.state() == (False, first)
 
     await agent.works("run-2")
+    await agent.ends("run-1", first, reason=_LIMIT)
     assert await agent.state() == (True, "in_progress")
 
     second = "completed" if first == "failed" else "failed"
@@ -112,6 +113,32 @@ async def test_resumed_agent_replaces_the_earlier_result(agent: _Agent, first: s
     assert (child["last_task_error"] or {}).get("message") == (
         "Overloaded" if second == "failed" else None
     )
+
+
+@pytest.mark.parametrize("native", [False, True])
+async def test_late_turn_end_cannot_stop_a_resumed_child(agent: _Agent, native: bool) -> None:
+    labels = {"omnigent.wrapper": "codex-native-ui"}
+    if native:
+        labels.update(
+            {
+                "omnigent.wrapper": "codex-native-ui-subagent",
+                "omnigent.codex_native.subagent_thread_id": "thread",
+            }
+        )
+    agent.route.store.set_labels(agent.route.child_id, labels)
+
+    async def report(turn: str, status: str) -> None:
+        data = {"status": status, "response_id": f"codex_{turn}"}
+        if status == "failed":
+            data["output"] = "Earlier failure"
+        await agent.post({"type": "external_session_status", "data": data})
+
+    await report("first", "running")
+    await report("second", "running")
+    await report("first", "failed")
+    assert await agent.state() == (True, "in_progress")
+    await report("second", "idle")
+    assert await agent.state() == (False, "completed")
 
 
 async def test_usage_limit_is_the_reason_of_the_failure(agent: _Agent) -> None:

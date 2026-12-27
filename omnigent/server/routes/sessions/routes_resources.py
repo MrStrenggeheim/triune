@@ -91,6 +91,7 @@ from omnigent.server.routes._host_launch import resolve_host_owner
 from omnigent.server.routes._origin import require_trusted_origin
 from omnigent.server.routes._sessions.common import (
     _logger,
+    _session_background_tasks_cache,
     get_server_runner_router,
     host_interactive_shells_for_request,
     set_server_runner_router,
@@ -126,7 +127,11 @@ from omnigent.server.schemas import (
     SessionResourceObject,
     SessionResourcePaginatedList,
 )
-from omnigent.server.session_activity import SessionActivityService, merge_activity_pages
+from omnigent.server.session_activity import (
+    SessionActivityService,
+    merge_activity_pages,
+    project_running_commands,
+)
 from omnigent.server.shell_resources import SessionShellResources
 from omnigent.stores import AgentStore, ConversationStore
 from omnigent.stores.artifact_store import ArtifactStore
@@ -459,6 +464,10 @@ def register_resources_routes(
             conversation_store=conversation_store,
             include_commands=include_commands,
         )
+        if include_commands and conv.kind == "sub_agent":
+            project_running_commands(
+                page, conv.id, _session_background_tasks_cache.get(conv.id, [])
+            )
         if (
             runner_client is not None
             and unreachable_runners is not None

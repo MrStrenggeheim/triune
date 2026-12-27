@@ -1960,23 +1960,26 @@ class SqlAlchemyConversationStore(ConversationStore):
             )
             .exists()
         )
+        # A fixed key per arm lets SQLite merge three ordered index ranges.
+        # An OR over the keys scans the workspace and sorts before applying the limit.
+        edges_by_label = select(
+            SqlConversationLabel.value, SqlConversationLabel.conversation_id
+        ).where(
+            SqlConversationLabel.workspace_id == current_workspace_id(),
+            SqlConversationLabel.value.in_(parents),
+        )
         branches = (
-            select(SqlConversationLabel.value, SqlConversationLabel.conversation_id)
-            .where(
-                SqlConversationLabel.workspace_id == current_workspace_id(),
-                or_(
-                    SqlConversationLabel.key == SIDEBAR_PARENT_LABEL,
-                    and_(
-                        SqlConversationLabel.key == SUBCHAT_PARENT_LABEL, ~has_explicit_placement
-                    ),
-                    and_(
-                        SqlConversationLabel.key == f"{BRANCH_LABEL_PREFIX}source_conversation_id",
-                        ~has_placement,
-                    ),
+            union_all(
+                edges_by_label.where(SqlConversationLabel.key == SIDEBAR_PARENT_LABEL),
+                edges_by_label.where(
+                    SqlConversationLabel.key == SUBCHAT_PARENT_LABEL, ~has_explicit_placement
                 ),
-                SqlConversationLabel.value.in_(parents),
+                edges_by_label.where(
+                    SqlConversationLabel.key == f"{BRANCH_LABEL_PREFIX}source_conversation_id",
+                    ~has_placement,
+                ),
             )
-            .order_by(SqlConversationLabel.value, SqlConversationLabel.conversation_id)
+            .order_by("value", "conversation_id")
             .limit(limit + 1)
         )
         with self._conv_session("list_activity_child_ids") as session:

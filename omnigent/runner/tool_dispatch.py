@@ -3274,17 +3274,7 @@ async def _send_to_existing_session(
             }
         )
     display_title = title_without_closed_marker(_optional_string(snap_data.get("title")))
-    parsed = _parse_session_title(display_title)
-    # A sys_session_create child keeps its verbatim title and has no
-    # sub_agent_name, so when the title does not parse as "<agent>:<title>"
-    # the identity comes from the snapshot's agent fields instead.
-    agent_label = (
-        parsed.agent
-        or _optional_string(snap_data.get("sub_agent_name"))
-        or _optional_string(snap_data.get("agent_name"))
-        or "agent"
-    )
-    instance_title = parsed.title if parsed.title is not None else (display_title or "")
+    agent_label, instance_title = _child_identity(snap_data, display_title)
     existing_work = _subagent_work.get_subagent_work(target_session_id)
     if existing_work is not None and existing_work.status == "launching":
         # No active turn to inject into yet; a send now could race a parallel
@@ -4988,6 +4978,18 @@ def _parse_session_title(raw_title: str | None) -> _ParsedTitle:
     return _ParsedTitle(agent=head, title=tail)
 
 
+def _child_identity(snapshot: _JsonObject, title: str | None) -> tuple[str, str]:
+    """Resolve a verified child, including verbatim titles from sys_session_create."""
+    parsed = _parse_session_title(title)
+    agent = (
+        parsed.agent
+        or _optional_string(snapshot.get("sub_agent_name"))
+        or _optional_string(snapshot.get("agent_name"))
+        or "agent"
+    )
+    return agent, parsed.title if parsed.title is not None else (title or "")
+
+
 def _truncate_activity(
     text: str | None,
     *,
@@ -6639,9 +6641,9 @@ async def _close_tree_scope_error(
         )
     caller_root = caller_snap.json().get("root_conversation_id")
     target_root = target_snap.get("root_conversation_id")
-    if caller_root is None or target_root != caller_root:
+    if not isinstance(caller_root, str) or not caller_root or target_root != caller_root:
         return json.dumps({"error": "session_out_of_tree", "conversation_id": target_id})
-    if target_snap.get("parent_session_id") is None:
+    if not _optional_string(target_snap.get("parent_session_id")):
         return json.dumps({"error": "session_not_a_sub_agent", "conversation_id": target_id})
     return None
 
@@ -6694,10 +6696,13 @@ async def _session_close_via_rest(
     )
     if scope_error is not None:
         return scope_error
-    parsed = _parse_session_title(_optional_string(target_snap.get("title")))
-    if parsed.agent is None or parsed.title is None:
+    # Older snapshots lack kind and must still prove the legacy title convention.
+    title = title_without_closed_marker(_optional_string(target_snap.get("title"))) or ""
+    legacy_child = "kind" not in target_snap and ":" in title
+    if target_snap.get("kind") != "sub_agent" and not legacy_child:
         return json.dumps({"error": "session_not_a_sub_agent", "conversation_id": target_id})
-    new_title = f"{parsed.agent}:{parsed.title}{_CLOSED_TITLE_INFIX}{target_id}"
+    agent, instance_title = _child_identity(target_snap, title)
+    new_title = f"{title}{_CLOSED_TITLE_INFIX}{target_id}"
     try:
         patch = await server_client.patch(
             f"{_session_url(target_id)}",
@@ -6719,8 +6724,8 @@ async def _session_close_via_rest(
         {
             "closed": True,
             "conversation_id": target_id,
-            "agent": parsed.agent,
-            "title": parsed.title,
+            "agent": agent,
+            "title": instance_title,
         }
     )
 
