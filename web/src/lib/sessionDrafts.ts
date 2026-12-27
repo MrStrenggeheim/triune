@@ -295,6 +295,21 @@ export async function waitForSessionDraftSave(): Promise<void> {
     throw active.error instanceof Error ? active.error : new Error(String(active.error));
 }
 
+/** A new edit or viewer change during another composer's save invalidates the reload. */
+export function sessionDraftCheckpoint() {
+  const revision = generation;
+  const version = active.version;
+  return {
+    saved: waitForSessionDraftSave(),
+    confirmed: () =>
+      generation === revision &&
+      active.version === version &&
+      active.error === undefined &&
+      !active.loading &&
+      (active.hydrated || !active.drafts.size),
+  };
+}
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);

@@ -1,3 +1,4 @@
+import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isChunkLoadError, reloadAfterChunkError } from "./chunkLoadRecovery";
 
@@ -46,59 +47,97 @@ describe("isChunkLoadError", () => {
 });
 
 describe("reloadAfterChunkError", () => {
-  it("records the guard before refreshing the current URL", () => {
+  it("records the guard before refreshing the current URL", async () => {
     reload.mockImplementation(() => {
       expect(sessionStorage.getItem("omnigent:chunk-reload-at")).toBe("1000000");
     });
 
-    expect(reloadAfterChunkError()).toBe(true);
+    expect(await reloadAfterChunkError()).toBe(true);
     expect(reload).toHaveBeenCalledExactlyOnceWith();
   });
 
-  it("does not reload twice for concurrent failures", () => {
-    expect(reloadAfterChunkError()).toBe(true);
-    expect(reloadAfterChunkError()).toBe(false);
+  it("does not reload twice for concurrent failures", async () => {
+    const attempts = await Promise.all([reloadAfterChunkError(), reloadAfterChunkError()]);
+    expect(attempts).toEqual([true, false]);
     expect(reload).toHaveBeenCalledOnce();
   });
 
   it("retains the cooldown after a new document loads", async () => {
-    reloadAfterChunkError();
+    await reloadAfterChunkError();
     vi.resetModules();
     const freshPage = await import("./chunkLoadRecovery");
 
-    expect(freshPage.reloadAfterChunkError()).toBe(false);
+    expect(await freshPage.reloadAfterChunkError()).toBe(false);
     expect(reload).toHaveBeenCalledOnce();
   });
 
-  it("allows recovery from a later deployment after the cooldown", () => {
-    reloadAfterChunkError();
+  it.each(["saved", "failed", "offline", "cooldown", "edited", "viewer"] as const)(
+    "rechecks an existing chat's draft before reload (%s)",
+    async (outcome) => {
+      vi.stubGlobal("indexedDB", new IDBFactory());
+      vi.resetModules();
+      const session = await import("./sessionDrafts");
+      const recovery = await import("./chunkLoadRecovery");
+      session.initializeSessionDraftPersistence("owner");
+      await session.waitForSessionDraftSave();
+      let finish!: () => void;
+      const bytes = new Promise<ArrayBuffer>((resolve, reject) => {
+        finish = () =>
+          outcome === "failed" ? reject(new Error("quota")) : resolve(new ArrayBuffer(1));
+      });
+      const file = Object.assign(new File(["x"], "x.txt"), { arrayBuffer: () => bytes });
+      session.setSessionDraft("chat", { text: "save me", files: [file] });
+      const result = recovery.reloadAfterChunkError();
+      expect(reload).not.toHaveBeenCalled();
+      expect(sessionStorage.getItem("omnigent:chunk-reload-at")).toBeNull();
+      if (outcome === "offline") vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+      if (outcome === "cooldown") sessionStorage.setItem("omnigent:chunk-reload-at", "999999");
+      if (outcome === "edited")
+        session.setSessionDraft("chat", { text: "new text", files: [file] });
+      if (outcome === "viewer") session.initializeSessionDraftPersistence("other");
+      finish();
+      expect(await result).toBe(outcome === "saved");
+      if (outcome === "viewer") await session.waitForSessionDraftSave();
+      expect(reload).toHaveBeenCalledTimes(outcome === "saved" ? 1 : 0);
+      if (outcome !== "saved")
+        expect(sessionStorage.getItem("omnigent:chunk-reload-at")).toBe(
+          outcome === "cooldown" ? "999999" : null,
+        );
+    },
+  );
+
+  it("allows recovery from a later deployment after the cooldown", async () => {
+    await reloadAfterChunkError();
     vi.mocked(Date.now).mockReturnValue(1_059_999);
-    expect(reloadAfterChunkError()).toBe(false);
+    expect(await reloadAfterChunkError()).toBe(false);
     vi.mocked(Date.now).mockReturnValue(1_060_000);
-    expect(reloadAfterChunkError()).toBe(true);
+    expect(await reloadAfterChunkError()).toBe(true);
     expect(reload).toHaveBeenCalledTimes(2);
   });
 
-  it("does not spend the automatic retry while offline", () => {
+  it("does not spend the automatic retry while offline", async () => {
     vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-    expect(reloadAfterChunkError()).toBe(false);
+    expect(await reloadAfterChunkError()).toBe(false);
     expect(reload).not.toHaveBeenCalled();
     expect(sessionStorage.getItem("omnigent:chunk-reload-at")).toBeNull();
   });
 
-  it.each(["getItem", "setItem"] as const)("does not reload if storage.%s throws", (method) => {
-    vi.spyOn(Storage.prototype, method).mockImplementation(() => {
-      throw new Error("Storage unavailable");
-    });
-    expect(reloadAfterChunkError()).toBe(false);
-    expect(reload).not.toHaveBeenCalled();
-  });
+  it.each(["getItem", "setItem"] as const)(
+    "does not reload if storage.%s throws",
+    async (method) => {
+      vi.spyOn(Storage.prototype, method).mockImplementation(() => {
+        throw new Error("Storage unavailable");
+      });
+      expect(await reloadAfterChunkError()).toBe(false);
+      expect(reload).not.toHaveBeenCalled();
+    },
+  );
 
-  it("does not reload if sessionStorage itself is blocked", () => {
+  it("does not reload if sessionStorage itself is blocked", async () => {
     vi.spyOn(globalThis, "sessionStorage", "get").mockImplementation(() => {
       throw new DOMException("Storage blocked", "SecurityError");
     });
-    expect(reloadAfterChunkError()).toBe(false);
+    expect(await reloadAfterChunkError()).toBe(false);
     expect(reload).not.toHaveBeenCalled();
   });
 });

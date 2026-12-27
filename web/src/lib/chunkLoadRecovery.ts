@@ -1,3 +1,6 @@
+import { landingDraftCheckpoint } from "@/shell/landingDrafts";
+import { sessionDraftCheckpoint } from "./sessionDrafts";
+
 const RELOAD_KEY = "omnigent:chunk-reload-at";
 const RELOAD_COOLDOWN_MS = 60_000;
 
@@ -12,16 +15,23 @@ export function isChunkLoadError(error: unknown): boolean {
   );
 }
 
-/** Keep the URL intact and retain the cooldown across reloads, not just renders. */
-export function reloadAfterChunkError(): boolean {
+function canReload(): boolean {
   if (!navigator.onLine) return false;
+  const lastReload = Number(sessionStorage.getItem(RELOAD_KEY));
+  return !lastReload || Date.now() - lastReload >= RELOAD_COOLDOWN_MS;
+}
+
+/** Leave manual refresh available if a draft cannot be confirmed durable. */
+export async function reloadAfterChunkError(): Promise<boolean> {
   try {
-    const lastReload = Number(sessionStorage.getItem(RELOAD_KEY));
-    const now = Date.now();
-    if (lastReload && now - lastReload < RELOAD_COOLDOWN_MS) return false;
-    sessionStorage.setItem(RELOAD_KEY, String(now));
+    if (!canReload()) return false;
+    const landing = landingDraftCheckpoint();
+    const session = sessionDraftCheckpoint();
+    await Promise.all([landing.saved, session.saved]);
+    if (!landing.confirmed() || !session.confirmed() || !canReload()) return false;
+    sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
   } catch {
-    // Without a persistent guard, automatic recovery could loop indefinitely.
+    // Storage errors must not discard a draft or spend the automatic retry.
     return false;
   }
   location.reload();
