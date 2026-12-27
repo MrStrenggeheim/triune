@@ -1,3 +1,5 @@
+# Modified for Triune.
+
 """Tests for the daemon-routed remote-claude launch helpers.
 
 Covers the client side of HOST_BY_DEFAULT: acquiring a daemon-spawned
@@ -521,7 +523,7 @@ def test_run_with_remote_server_unreachable_server_raises_clean_error(
     tmp_path: Path,
 ) -> None:
     """
-    An unreachable Omnigent server fails with an actionable message, not a
+    An unreachable Triune server fails with an actionable message, not a
     raw httpx traceback.
 
     The daemon flow's first server contact is the session create; if the
@@ -565,6 +567,6 @@ def test_run_with_remote_server_unreachable_server_raises_clean_error(
             claude_args=(),
         )
 
-    assert "Could not reach the omnigent server at https://unreachable.example" in str(
-        exc_info.value
-    )
+    message = str(exc_info.value)
+    assert "Could not reach the Triune server at https://unreachable.example" in message
+    assert "curl https://unreachable.example/health" in message
