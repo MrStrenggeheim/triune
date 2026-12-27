@@ -13,6 +13,7 @@ import { useSession } from "@/hooks/useSession";
 import { useHostFilesystem } from "@/hooks/useHostFilesystem";
 import { authenticatedFetch } from "@/lib/identity";
 import { terminalsQueryKey, type TerminalInfo } from "@/lib/terminals";
+import { useChatStore } from "@/store/chatStore";
 
 // Heavy children have their own suites; stub them so this one stays on the
 // dialog's conditional move and its recovery from a failed launch.
@@ -176,6 +177,26 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe("SwitchHostDialog", () => {
+  it("rechecks the open confirmation when another message joins the shelf", async () => {
+    renderDialog();
+    const submit = () => screen.getByTestId("switch-host-button");
+    await waitFor(() => expect(submit()).toBeEnabled());
+    try {
+      act(() =>
+        useChatStore.setState({
+          queuedMessages: [{ conversationId: "conv_1", queueId: "late", text: "Later" }],
+        }),
+      );
+      expect(submit()).toBeDisabled();
+      expect(screen.getByRole("status")).toHaveTextContent(/shelf messages/);
+      fireEvent.click(submit());
+      expect(switchRequest).not.toHaveBeenCalled();
+    } finally {
+      act(() => useChatStore.setState({ queuedMessages: [] }));
+    }
+    await waitFor(() => expect(submit()).toBeEnabled());
+  });
+
   it("shows a loading status before exposing a supported host-switch form", async () => {
     vi.mocked(useSession).mockReturnValue({ session: null, isLoading: true, error: null });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

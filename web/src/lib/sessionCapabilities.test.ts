@@ -1,13 +1,77 @@
 // Modified for Triune.
 import { describe, expect, it } from "vitest";
+import type { ElicitationBlock } from "./blocks";
 
 import {
   effortLevelsForFamily,
+  hostSwitchActivityReason,
   SANDBOX_FORK_UNSUPPORTED,
   SANDBOX_SWITCH_HOST_UNSUPPORTED,
   sessionActionRestrictions,
   supportsEffortControl,
 } from "./sessionCapabilities";
+
+describe("host move activity", () => {
+  const idle = {
+    conversationId: "chat",
+    loadingConversation: false,
+    pendingUserMessages: [],
+    queuedMessages: [],
+    blocks: [],
+  };
+  const request: ElicitationBlock = {
+    type: "elicitation",
+    elicitationId: "request",
+    message: "Choose coverage",
+    phase: "tool_call",
+    policyName: "native",
+    contentPreview: "",
+    requestedSchema: {},
+    status: "pending",
+    response: null,
+    ctx: { agent: null, depth: 0, turn: 0, timestamp: 0, responseId: "turn", itemId: "request" },
+  };
+
+  it("blocks approvals and unanswered questions, including nonblocking questions", () => {
+    for (const askUserQuestion of [undefined, { isBlocking: false, questions: [] }]) {
+      const state = { ...idle, blocks: [{ ...request, askUserQuestion }] };
+      expect(hostSwitchActivityReason("chat", state, null)).toMatch(/approvals and questions/);
+    }
+    expect(
+      hostSwitchActivityReason(
+        "chat",
+        {
+          ...idle,
+          blocks: [
+            { ...request, targetSessionId: "other" },
+            { ...request, status: "responded" },
+          ],
+        },
+        null,
+      ),
+    ).toBeUndefined();
+  });
+
+  it("ignores failed peer receipts but waits for unread deliveries", () => {
+    const pending = { tempId: "message", content: [], sentMidTurn: true, inConversation: true };
+    expect(
+      hostSwitchActivityReason("chat", { ...idle, pendingUserMessages: [pending] }, null),
+    ).toMatch(/read pending messages/);
+    const communication = {
+      kind: "peer",
+      message_id: "peer",
+      destination_conversation_id: "chat",
+      delivery_state: "failed",
+    } as const;
+    expect(
+      hostSwitchActivityReason(
+        "chat",
+        { ...idle, pendingUserMessages: [{ ...pending, communication }] },
+        null,
+      ),
+    ).toBeUndefined();
+  });
+});
 
 describe("session action restrictions", () => {
   it("recognizes the managed snapshot without access to its host record", () => {

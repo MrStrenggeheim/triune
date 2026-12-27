@@ -131,6 +131,22 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe("HostBadge", () => {
+  it("prevents a composer host move while an approval is pending", () => {
+    useSessionMock.mockReturnValue({
+      session: {
+        hostId: "host_a1b2",
+        pendingElicitations: [{ elicitation_id: "permission", params: { message: "Allow?" } }],
+      },
+    });
+    render(<HostBadge sessionId="conv_1" appearance="composer" />);
+    fireEvent.pointerDown(screen.getByTestId("composer-host-select"), { button: 0 });
+    const item = screen.getByRole("menuitem", { name: "Switch host…" });
+    expect(item).toHaveAttribute("aria-disabled", "true");
+    expect(item).toHaveAccessibleDescription(/approvals and questions/);
+    fireEvent.click(item);
+    expect(screen.queryByTestId("switch-host-dialog")).toBeNull();
+  });
+
   // TRIUNE-FULL-AUDIT-6a8a86b5750b7d
   it.skip.each([
     ["managed snapshot", null],

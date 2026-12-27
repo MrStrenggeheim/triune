@@ -401,6 +401,26 @@ it.skip("hands a different host and selected path to the existing move confirmat
   expect(screen.getByDisplayValue("/other/path")).toBeVisible();
 });
 
+it("keeps the original host's folders usable when a delivery blocks moving hosts", async () => {
+  state.hostReason = "Wait for the agent to read pending messages.";
+  mount();
+  fireEvent.click(screen.getByTestId("composer-workspace-dir"));
+  expect(await screen.findByText(state.hostReason)).toBeVisible();
+  expect(screen.queryByTestId("workspace-selection-host-other")).toBeNull();
+  fireEvent.change(await screen.findByDisplayValue("/work/a"), { target: { value: "/work/b" } });
+  fireEvent.click(screen.getByRole("button", { name: "Use workspace" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(
+    state.fetch.mock.calls.some(
+      ([url, options]) =>
+        url === "/v1/sessions/chat-a/workspace" &&
+        options?.method === "POST" &&
+        JSON.parse(options.body).workspace === "/work/b" &&
+        !JSON.parse(options.body).validate_only,
+    ),
+  ).toBe(true);
+});
+
 // TRIUNE-FULL-AUDIT-5316def480d3e8
 it.skip("keeps session capability restrictions on host switching", async () => {
   state.hostReason = "This agent cannot move between hosts";
