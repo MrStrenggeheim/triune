@@ -39,7 +39,7 @@ SH = shutil.which("sh") or "/bin/sh"
 def test_fork_entry_point_reuses_installer_and_cleans_download(
     tmp_path: Path, download_fails: bool
 ) -> None:
-    """The pipe entry point forwards the fork ref and never runs a failed download."""
+    """The pipe entry point opts out of Databricks and never runs a failed download."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     downloads = tmp_path / "download space"
@@ -49,7 +49,8 @@ def test_fork_entry_point_reuses_installer_and_cleans_download(
     upstream.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$TEST_ARGS"\n')
     curl = bin_dir / "curl"
     curl.write_text(
-        '#!/bin/sh\n[ "$TEST_DOWNLOAD_FAILS" = 1 ] && exit 22\ncp "$TEST_UPSTREAM" "$4"\n'
+        '#!/bin/sh\nprintf "%s\\n" "$2" > "$TEST_URL"\n'
+        '[ "$TEST_DOWNLOAD_FAILS" = 1 ] && exit 22\ncp "$TEST_UPSTREAM" "$4"\n'
     )
     curl.chmod(0o755)
     env = {
@@ -57,6 +58,7 @@ def test_fork_entry_point_reuses_installer_and_cleans_download(
         "PATH": str(bin_dir) + os.pathsep + os.environ["PATH"],
         "TMPDIR": str(downloads),
         "TEST_UPSTREAM": str(upstream),
+        "TEST_URL": str(tmp_path / "url"),
         "TEST_ARGS": str(args_file),
         "TEST_DOWNLOAD_FAILS": "1" if download_fails else "0",
     }
@@ -68,13 +70,14 @@ def test_fork_entry_point_reuses_installer_and_cleans_download(
         timeout=10,
     )
     assert result.returncode == (22 if download_fails else 0), result.stderr
+    assert (tmp_path / "url").read_text().strip() == (
+        "https://raw.githubusercontent.com/MrStrenggeheim/triune/main/scripts/install_oss.sh"
+    )
     assert list(downloads.iterdir()) == []
     if download_fails:
         assert not args_file.exists()
     else:
         assert args_file.read_text().splitlines() == [
-            "--repo",
-            "https://github.com/MrStrenggeheim/triune.git@main",
             "--no-databricks",
             "--non-interactive",
         ]
@@ -165,20 +168,26 @@ def test_parse_args_rejects_bad_input(lib: Path, args: str) -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d0ad205b6e4c22"
 )
-def test_normalize_repo_url_empty_means_pypi(lib: Path) -> None:
-    """No ``--repo`` leaves ``INSTALL_URL`` empty — the default PyPI wheel path."""
-    r = run(lib, 'REPO_URL=; normalize_repo_url; echo "[$INSTALL_URL]"')
-    assert r.returncode == 0, r.stderr
-    assert r.stdout.strip() == "[]", (
-        f"Empty REPO_URL must yield an empty INSTALL_URL, got {r.stdout.strip()!r}."
+def test_missing_pinned_release_does_not_fall_back(lib: Path, tmp_path: Path) -> None:
+    r = run(
+        lib,
+        """
+        curl() { return 22; }
+        git() { return 1; }
+        parse_args --version 1.2.3
+        resolve_install_source
+        """,
+        env={"TMPDIR": str(tmp_path)},
     )
+    assert r.returncode == 1
+    assert "Triune release 1.2.3 was not found" in r.stderr
+    assert "building from source" not in r.stderr
 
 
 @pytest.mark.parametrize(
     ("repo_url", "expected"),
     [
-        # bare https/http -> prefixed with git+ so uv treats it as a VCS source
-        ("https://github.com/o/r", "git+https://github.com/o/r"),
+        ("https://example.com/o/r", "git+https://example.com/o/r"),
         ("http://example.com/o/r", "git+http://example.com/o/r"),
         # already a pip VCS URL -> passed through untouched
         ("git+https://github.com/o/r", "git+https://github.com/o/r"),
@@ -218,12 +227,21 @@ def test_normalize_repo_url_unsupported_fails(lib: Path) -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8d3e9b731172f7"
 )
-def test_normalize_repo_url_version_repo_conflict_fails(lib: Path) -> None:
-    """``--version`` (a PyPI pin) combined with ``--repo`` (a source build) is rejected."""
-    r = run(lib, "REPO_URL=https://x/y; VERSION=1.2.3; normalize_repo_url")
-    assert r.returncode != 0, "--version + --repo is contradictory and must fail."
-    assert "--version" in r.stderr and "--repo" in r.stderr, (
-        f"The error should explain the version/repo conflict, got {r.stderr!r}."
+@pytest.mark.parametrize("source", ["--repo https://x/y", "--source"])
+def test_version_conflicts_with_source(lib: Path, source: str) -> None:
+    r = run(
+        lib,
+        f"""
+        curl() {{ return 22; }}
+        git() {{ return 1; }}
+        parse_args --version 1.2.3 {source}
+        resolve_install_source
+        """,
+    )
+    assert r.returncode == 1
+    assert (
+        "--version selects a published release and cannot be combined with --source or --repo"
+        in r.stderr
     )
 
 
@@ -432,12 +450,61 @@ def test_check_bubblewrap_missing_no_pkg_manager_warns_generically(
     )
 
 
+_WHEELS = [
+    f"{name}-0.1.10-py3-none-any.whl" for name in ("triune", "omnigent_client", "omnigent_ui_sdk")
+]
+_RELEASES = "https://github.com/MrStrenggeheim/triune/releases"
+_RELEASE_COMMANDS = """
+git() { return 1; }
+curl() {
+    case "$2" in
+        /dev/null)
+            printf '%s\\n' "$5" >> "$TEST_REQUESTS"
+            echo "https://github.com/MrStrenggeheim/triune/releases/tag/triune-v0.1.10"
+            ;;
+        https://github.com/databricks/*) databricks_curl "$@" ;;
+        *)
+            printf '%s\\n' "$2" >> "$TEST_REQUESTS"
+            cp "$TEST_ASSETS/${2##*/}" "$4"
+            ;;
+    esac
+}
+"""
+
+
+@pytest.fixture
+def release_env(tmp_path: Path) -> dict[str, str]:
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    with (assets / "SHA256SUMS").open("w") as manifest:
+        for name in _WHEELS:
+            data = name.encode()
+            (assets / name).write_bytes(data)
+            print(hashlib.sha256(data).hexdigest(), name, file=manifest)
+    return {
+        "TEST_ASSETS": str(assets),
+        "TEST_REQUESTS": str(tmp_path / "requests"),
+        "TMPDIR": str(tmp_path),
+    }
+
+
+_UV_ARGS = [
+    "tool",
+    "install",
+    "--force",
+    "-q",
+    "--python",
+    "3.12",
+    "--no-binary-package",
+    "claude-agent-sdk",
+]
+
+
 @pytest.mark.parametrize(
     ("args", "target"),
     [
         ("", "triune[databricks]"),
-        ("--version 1.2.3", "triune[databricks]==1.2.3"),
-        ("--repo https://github.com/o/r", "triune[databricks] @ git+https://github.com/o/r"),
+        ("--version 0.1.10", "triune[databricks]"),
         ("--extra databricks", "triune[databricks]"),
         ("--extra foo,databricks", "triune[foo,databricks]"),
         ("--extra foo,bar --extra baz", "triune[databricks,foo,bar,baz]"),
@@ -450,37 +517,55 @@ def test_check_bubblewrap_missing_no_pkg_manager_warns_generically(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-74c63ee0c6e702"
 )
-def test_install_target_selects_extras(lib: Path, args: str, target: str) -> None:
+def test_install_target_selects_extras(
+    lib: Path, release_env: dict[str, str], args: str, target: str
+) -> None:
     r = run(
         lib,
-        f"""
+        _RELEASE_COMMANDS
+        + f"""
         uv() {{ printf 'arg=%s\\n' "$@"; }}
-        REPO_URL=
         parse_args {args}
-        normalize_repo_url
+        resolve_install_source
+        echo "dir=$RELEASE_DIR"
         install_omnigent
         """,
+        env=release_env,
     )
     assert r.returncode == 0, r.stderr
-    expected = [
-        "tool",
-        "install",
-        "--force",
-        "-q",
-        "--python",
-        "3.12",
+    requests = Path(release_env["TEST_REQUESTS"]).read_text().splitlines()
+    latest = [] if "--version" in args else [f"{_RELEASES}/latest"]
+    assert requests == [
+        *latest,
+        *(f"{_RELEASES}/download/triune-v0.1.10/{name}" for name in ["SHA256SUMS", *_WHEELS]),
     ]
-    if "--repo" in args:
-        expected += [
-            "--with",
-            "omnigent-client @ git+https://github.com/o/r#subdirectory=sdks/python-client",
-            "--with",
-            "omnigent-ui-sdk @ git+https://github.com/o/r#subdirectory=sdks/ui",
-        ]
+    [directory] = [line[4:] for line in r.stdout.splitlines() if line.startswith("dir=")]
+    backend, client, ui = [f"file://{directory}/{name}" for name in _WHEELS]
     assert [line[4:] for line in r.stdout.splitlines() if line.startswith("arg=")] == [
-        *expected,
-        target,
+        *_UV_ARGS,
+        "--with",
+        f"omnigent-client @ {client}",
+        "--with",
+        f"omnigent-ui-sdk @ {ui}",
+        f"{target} @ {backend}",
     ]
+
+
+def test_corrupt_release_stops_before_uv(lib: Path, release_env: dict[str, str]) -> None:
+    (Path(release_env["TEST_ASSETS"]) / _WHEELS[1]).write_bytes(b"corrupt")
+    r = run(
+        lib,
+        _RELEASE_COMMANDS
+        + """
+        uv() { echo unexpected-uv; }
+        resolve_install_source
+        install_omnigent
+        """,
+        env=release_env,
+    )
+    assert r.returncode == 1
+    assert "Checksum mismatch in release triune-v0.1.10" in r.stderr
+    assert "unexpected-uv" not in r.stdout
 
 
 _CLI_COMMANDS = """
@@ -490,7 +575,8 @@ DATABRICKS_CLI_SHA256_LINUX_AMD64="$TEST_ARCHIVE_SHA256"
 DATABRICKS_CLI_SHA256_LINUX_ARM64="$TEST_ARCHIVE_SHA256"
 DATABRICKS_CLI_SHA256_DARWIN_AMD64="$TEST_ARCHIVE_SHA256"
 DATABRICKS_CLI_SHA256_DARWIN_ARM64="$TEST_ARCHIVE_SHA256"
-curl() {
+curl() { databricks_curl "$@"; }
+databricks_curl() {
     printf '%s\\n' "$@" > "$TEST_CURL_LOG"
     cp "$TEST_ARCHIVE" "$4"
 }
@@ -529,19 +615,51 @@ def databricks_env(tmp_path: Path) -> dict[str, str]:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bc40fd537ff8bb"
 )
-def test_default_source_is_triune_main(lib: Path) -> None:
-    """A direct installer run must use Triune and pair both SDKs with its ref."""
+@pytest.mark.parametrize(
+    ("args", "repo", "ref", "target"),
+    [
+        ("--source --no-databricks", "MrStrenggeheim/triune", "main", "triune"),
+        ("--repo https://github.com/o/r", "o/r", "main", "triune[databricks]"),
+        ("--repo https://github.com/o/r.git@dev", "o/r", "dev", "triune[databricks]"),
+    ],
+)
+def test_explicit_source_pairs_sdks(
+    lib: Path, tmp_path: Path, args: str, repo: str, ref: str, target: str
+) -> None:
+    commit = "a" * 40
     result = run(
         lib,
-        'uv() { printf "arg=%s\\n" "$@"; }; parse_args --no-databricks; '
-        "normalize_repo_url; install_omnigent",
+        f"""
+        curl() {{ touch "$TEST_REQUESTS"; return 22; }}
+        git() {{
+            printf '%s\\n' "$@" >> "$TEST_GIT"
+            echo "{commit} refs/heads/{ref}"
+        }}
+        uv() {{ echo "commit=$OMNIGENT_BUILD_COMMIT"; printf 'arg=%s\\n' "$@"; }}
+        parse_args {args}
+        resolve_install_source
+        install_omnigent
+        """,
+        env={"TEST_REQUESTS": str(tmp_path / "requests"), "TEST_GIT": str(tmp_path / "git")},
     )
     assert result.returncode == 0, result.stderr
-    arguments = [line[4:] for line in result.stdout.splitlines() if line.startswith("arg=")]
-    source = "git+https://github.com/MrStrenggeheim/triune.git@main"
-    assert arguments[-1] == source
-    assert f"omnigent-client @ {source}#subdirectory=sdks/python-client" in arguments
-    assert f"omnigent-ui-sdk @ {source}#subdirectory=sdks/ui" in arguments
+    assert not (tmp_path / "requests").exists()
+    assert (tmp_path / "git").read_text().splitlines() == [
+        "ls-remote",
+        f"https://github.com/{repo}",
+        ref,
+        f"{ref}^{{}}",
+    ]
+    assert f"commit={commit}" in result.stdout.splitlines()
+    source = f"https://github.com/{repo}/archive/{commit}.tar.gz"
+    assert [line[4:] for line in result.stdout.splitlines() if line.startswith("arg=")] == [
+        *_UV_ARGS,
+        "--with",
+        f"omnigent-client @ {source}#subdirectory=sdks/python-client",
+        "--with",
+        f"omnigent-ui-sdk @ {source}#subdirectory=sdks/ui",
+        f"{target} @ {source}",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -644,7 +762,11 @@ def test_databricks_install_failure_does_not_publish_binary(
     [("", False), ("", True), ("--no-databricks --extra antigravity", False)],
 )
 def test_main_requires_selected_dependencies_before_reporting_success(
-    lib: Path, databricks_env: dict[str, str], args: str, download_fails: bool
+    lib: Path,
+    databricks_env: dict[str, str],
+    release_env: dict[str, str],
+    args: str,
+    download_fails: bool,
 ) -> None:
     bindir = Path(databricks_env["TEST_BIN_DIR"])
     omnigent = bindir / "triune"
@@ -657,10 +779,14 @@ def test_main_requires_selected_dependencies_before_reporting_success(
     omnigent.chmod(0o755)
     (bindir / "omni").symlink_to(omnigent)
     (bindir / "omnigent").symlink_to(omnigent)
-    fault = "curl() { return 22; }" if download_fails else ""
+    checksum = shutil.which("sha256sum") or shutil.which("shasum")
+    assert checksum is not None
+    (Path(databricks_env["PATH"]) / Path(checksum).name).symlink_to(checksum)
+    fault = "databricks_curl() { return 22; }" if download_fails else ""
     r = run(
         lib,
         _CLI_COMMANDS
+        + _RELEASE_COMMANDS
         + f"""
         uv() {{
             case "$1 $2" in
@@ -678,11 +804,13 @@ def test_main_requires_selected_dependencies_before_reporting_success(
         {fault}
         main --non-interactive {args}
         """,
-        env=databricks_env,
+        env={**release_env, **databricks_env},
     )
+    assert list(Path(databricks_env["TMPDIR"]).iterdir()) == []
     ledger = Path(databricks_env["TEST_LEDGER"])
     if download_fails:
         assert r.returncode != 0
+        assert "Databricks CLI installation failed" in r.stderr
         assert "installed successfully" not in r.stdout
         assert not ledger.exists()
     else:
