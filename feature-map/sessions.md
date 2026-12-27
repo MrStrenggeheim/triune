@@ -357,6 +357,9 @@ fixture creates one). Run each test through the instance:
 
 - Project archive/restore, independent filtering, reload persistence and unchanged member sessions/settings on desktop and phone: `tests/e2e_ui/sessions/test_sidebar_project_context_menu.py::test_project_archive_filter_restore_preserves_members`.
 - Open a root with subchats on desktop or phone. The collapsed row shows a disclosure hint. Expanding loads the first 20 direct children, and **Load more subchats** continues that parent’s list.
+- In an unusually short window, scroll the primary actions to reach Search and check that a session row and Settings can still be reached separately.
+- If saved parent links form a cycle, expand the first listed member and check that each chat appears once.
+  The sidebar does not rewrite the saved links.
 - The row spinner covers the session, its delegated agents and its authorized sidebar descendants whether expanded or collapsed. A native command or other task with an explicit running status keeps it visible after the agent turn ends.
   Closed delegates contribute no work, including persisted runtime status and cached task or shell signals.
 - Open a subchat directly. The sidebar can load up to 64 authorized lineage rows without reading transcript items or opening the ancestors.

@@ -5,6 +5,7 @@ import {
   branchParent,
   branchDescendantCounts,
   branchDescendants,
+  createBranchIndex,
   branchSectionAssignments,
   branchSource,
   SIDEBAR_PARENT_LABEL,
@@ -25,6 +26,119 @@ function branch(id: string, parent?: string): BranchConversation {
       : null,
   };
 }
+
+it("reuses parent lookups across a wide expanded tree and collapsed status queries", () => {
+  const root = branch("root");
+  let parentReads = 0;
+  const siblings = Array.from({ length: 256 }, (_, i) => ({
+    ...branch(`child-${i}`),
+    get labels() {
+      parentReads++;
+      return { [SIDEBAR_PARENT_LABEL]: root.id };
+    },
+  }));
+  const leaves = siblings.map((row) => branch(`leaf-${row.id}`, row.id));
+  const index = createBranchIndex([root, ...siblings, ...leaves]);
+  const readsAfterIndexing = parentReads;
+  const expanded = new Set([root.id, ...siblings.map((row) => row.id)]);
+  const visible = index.visibleRows([root], expanded);
+  const descendants = index.descendants(root.id);
+  for (const [i, sibling] of siblings.entries()) {
+    expect(visible[2 * i + 1]).toBe(sibling);
+    expect(visible[2 * i + 2]).toBe(leaves[i]);
+    expect(descendants[i]).toBe(sibling);
+    expect(descendants[siblings.length + i]).toBe(leaves[i]);
+    expect(index.children(sibling)[0]).toBe(leaves[i]);
+    expect(index.descendants(sibling.id)[0]).toBe(leaves[i]);
+  }
+  expect(parentReads).toBe(readsAfterIndexing);
+});
+
+it("keeps archive filtering local to disclosure and bounds same-section cycles and duplicates", () => {
+  const root = branch("root", "grandchild");
+  const child = branch("child", root.id);
+  const archived = { ...branch("archived", root.id), archived: true };
+  const grandchild = branch("grandchild", child.id);
+  const hidden = branch("hidden", root.id);
+  const index = createBranchIndex(
+    [grandchild, hidden, child, archived, root, { ...child }, branch("nested", hidden.id)],
+    new Map([
+      ["hidden", "hidden-project"],
+      ["nested", "hidden-project"],
+    ]),
+  );
+  expect(index.children(root)).toEqual([child, child]);
+  expect(index.children({ ...root, archived: true })).toEqual([archived]);
+  expect(index.descendants(root.id, 2)).toEqual([child, archived]);
+  expect(index.descendants(root.id, Infinity)).toEqual([child, archived, grandchild]);
+  expect(index.visibleRows([root], new Set([root.id, child.id, grandchild.id]))).toEqual([
+    root,
+    child,
+    grandchild,
+  ]);
+});
+
+it("roots each cycle at its first sorted member even when a descendant comes first", () => {
+  const rows = [
+    branch("detail", "b"),
+    branch("orphan", "private"),
+    branch("a", "c"),
+    branch("x", "y"),
+    branch("b", "a"),
+    branch("c", "b"),
+    branch("y", "x"),
+    branch("filed", "b"),
+    branch("self", "self"),
+  ];
+  const before = structuredClone(rows);
+  const sections = new Map([["filed", "project"]]);
+  const index = createBranchIndex(rows, sections);
+  const visible = (...expanded: string[]) =>
+    index.visibleRows(rows, new Set(expanded)).map((row) => row.id);
+  const roots = ["orphan", "a", "x", "filed", "self"];
+  expect(branchRoots(rows, sections).map((row) => row.id)).toEqual(roots);
+  expect(branchRoots([...rows].reverse(), sections).map((row) => row.id)).toEqual([
+    "self",
+    "filed",
+    "y",
+    "c",
+    "orphan",
+  ]);
+  expect(visible("b", "c")).toEqual(roots);
+  expect(visible("a", "b", "c", "x", "y")).toEqual([
+    "orphan",
+    "a",
+    "b",
+    "detail",
+    "c",
+    "x",
+    "y",
+    "filed",
+    "self",
+  ]);
+  expect(rows).toEqual(before);
+});
+
+it("walks a deep expanded branch iteratively with linear parent lookups", () => {
+  const size = 20_000;
+  let reads = 0;
+  const rows = Array.from({ length: size }, (_, i) => ({
+    ...branch(String(i)),
+    get labels() {
+      if (++reads > 4 * size) throw new Error("Repeated ancestor scans");
+      return { [SIDEBAR_PARENT_LABEL]: i ? String(i - 1) : "" };
+    },
+  }));
+  const ids = rows.map((row) => row.id);
+  const reversed = [...rows].reverse();
+  const index = createBranchIndex(reversed);
+  expect(index.visibleRows(reversed, new Set(ids)).map((row) => row.id)).toEqual(ids);
+
+  // Close the chain halfway down, leaving the first 10,000 sorted rows outside the cycle.
+  const middle = rows[size / 2 - 1];
+  const cyclic = [...reversed.slice(0, -1), branch("0", middle.id)];
+  expect(branchRoots(cyclic)).toEqual([middle]);
+});
 
 it("keeps an expanded sidebar branch in its parent's archive scope", () => {
   const parent = branch("parent");

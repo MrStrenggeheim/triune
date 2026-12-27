@@ -11,12 +11,10 @@ import { TouchContextSensor } from "@/lib/touchContextGesture";
 import {
   SIDEBAR_PARENT_LABEL,
   branchRoots,
-  branchChildren,
-  branchDescendants,
+  createBranchIndex,
   sidebarDescendantsForScope,
   branchParent,
   branchSectionAssignments,
-  visibleBranchRows,
 } from "@/lib/conversationBranches";
 import {
   SidebarBranchContext,
@@ -408,7 +406,8 @@ const ShowSubchatCountsContext = createContext(false);
 // `useViewerId` (an identity-resolve effect) per instance.
 const IsMobileContext = createContext<boolean>(false);
 const ViewerIdContext = createContext<string | null>(null);
-const SidebarBranchSectionsContext = createContext<ReadonlyMap<string, string>>(new Map());
+type SidebarBranchIndex = ReturnType<typeof createBranchIndex>;
+const SidebarBranchIndexContext = createContext<SidebarBranchIndex | null>(null);
 const ServerInfoContext = createContext<ReturnType<typeof useServerInfo>>("loading");
 const RowNavigationContext = createContext<{
   activate: (id: string, event: MouseEvent<HTMLAnchorElement>) => void;
@@ -444,7 +443,7 @@ const RowEditHoldContext = createContext<(id: string, editing: boolean) => void>
 
 function SidebarRowDataProvider({
   branches,
-  branchSections,
+  branchIndex,
   projectNamesById,
   projectIconsById,
   hostsById,
@@ -456,7 +455,7 @@ function SidebarRowDataProvider({
   children,
 }: {
   branches: SidebarBranchState | null;
-  branchSections: ReadonlyMap<string, string>;
+  branchIndex: SidebarBranchIndex | null;
   projectNamesById: Map<string, string>;
   projectIconsById: Map<string, string>;
   hostsById: ReadonlyMap<string, Host>;
@@ -486,11 +485,11 @@ function SidebarRowDataProvider({
                 <ServerInfoContext.Provider value={serverInfo}>
                   <RowNavigationContext.Provider value={rowNavigation}>
                     <SidebarBranchContext.Provider value={branches}>
-                      <SidebarBranchSectionsContext.Provider value={branchSections}>
+                      <SidebarBranchIndexContext.Provider value={branchIndex}>
                         <ShowSubchatCountsContext.Provider value={showSubchatCounts}>
                           {children}
                         </ShowSubchatCountsContext.Provider>
-                      </SidebarBranchSectionsContext.Provider>
+                      </SidebarBranchIndexContext.Provider>
                     </SidebarBranchContext.Provider>
                   </RowNavigationContext.Provider>
                 </ServerInfoContext.Provider>
@@ -1288,7 +1287,7 @@ function SidebarImpl({
           className={cn("min-h-0 flex-1 flex-col", contextSearch?.open ? "hidden" : "flex")}
           aria-hidden={contextSearch?.open || undefined}
         >
-          <SidebarActionGroup testId="sidebar-primary-nav">
+          <SidebarActionGroup testId="sidebar-primary-nav" className="shrink overflow-y-auto">
             {/* "New session" routes to the home composer ("/"), which now owns
             session creation end-to-end (host/workspace/worktree chips +
             send). Rendered as a Link so cmd/middle-click opens it in a new
@@ -1412,8 +1411,8 @@ function SidebarImpl({
             />
           </SidebarActionGroup>
 
-          {/* Keep the list scrollable above the persistent footer. */}
-          <div className="relative flex min-h-0 flex-1 flex-col">
+          {/* Reserve one row and its surrounding gaps between the list dividers. */}
+          <div className="relative flex min-h-[calc(var(--list-row-min-height)+2*var(--list-gap))] flex-1 flex-col">
             <div
               aria-hidden="true"
               data-testid="sidebar-scroll-divider"
@@ -2901,6 +2900,15 @@ function ConversationList({
     [],
   );
 
+  const branchIndex = useMemo(
+    () => (workbench ? createBranchIndex(branches.rows, sections.branchSections) : null),
+    [workbench, branches.rows, sections.branchSections],
+  );
+  const visibleRows = useCallback(
+    (rows: readonly Conversation[]) => branchIndex?.visibleRows(rows, branches.expanded) ?? rows,
+    [branchIndex, branches.expanded],
+  );
+
   // The projects-scope selection pool: the folders' own rendered rows (the
   // authoritative, possibly-out-of-window set) unioned with the global-derived
   // membership as a fallback for folders that haven't reported yet. Deduped by
@@ -2914,18 +2922,8 @@ function ConversationList({
     for (const rows of folderConversations.values()) {
       for (const c of rows) byId.set(c.id, c);
     }
-    const pool = [...byId.values()];
-    return workbench
-      ? visibleBranchRows(pool, branches.rows, branches.expanded, sections.branchSections)
-      : pool;
-  }, [
-    sections.projectGroups,
-    folderConversations,
-    workbench,
-    branches.rows,
-    branches.expanded,
-    sections.branchSections,
-  ]);
+    return visibleRows([...byId.values()]);
+  }, [sections.projectGroups, folderConversations, visibleRows]);
 
   // The bulk-action bar lives under the header of the section it targets, so it
   // unmounts when that section empties (e.g. every selected session
@@ -2981,21 +2979,13 @@ function ConversationList({
   // session hotkey. Titles must match the <ConversationSection> props below.
   const orderedConversationIds = useMemo(() => {
     const visible = (title: string, list: readonly Conversation[]) =>
-      effectiveCollapsedSections.includes(title)
-        ? []
-        : workbench
-          ? visibleBranchRows(list, branches.rows, branches.expanded, sections.branchSections)
-          : list;
+      effectiveCollapsedSections.includes(title) ? [] : visibleRows(list);
     // A project's chats are navigable only when the "Projects" group is
     // expanded AND that individual project folder is expanded (folders are
     // collapsed unless explicitly opened — inverse of the fixed sections).
     const projectsCollapsed = effectiveCollapsedSections.includes("Projects");
     const projectVisible = (name: string, list: readonly Conversation[]) =>
-      !projectsCollapsed && expandedProjects.includes(name)
-        ? workbench
-          ? visibleBranchRows(list, branches.rows, branches.expanded, sections.branchSections)
-          : list
-        : [];
+      !projectsCollapsed && expandedProjects.includes(name) ? visibleRows(list) : [];
     // `sections` is already scoped to the active tab, so the same Pinned /
     // Projects / Sessions walk covers both tabs (Projects is empty on shared).
     return [
@@ -3006,15 +2996,7 @@ function ConversationList({
         ? sessionGroups.flatMap((g) => visible(g.title, g.conversations))
         : visible("Chats", sections.sessions)),
     ].map((c) => c.id);
-  }, [
-    sections,
-    sessionGroups,
-    effectiveCollapsedSections,
-    expandedProjects,
-    workbench,
-    branches.rows,
-    branches.expanded,
-  ]);
+  }, [sections, sessionGroups, effectiveCollapsedSections, expandedProjects, visibleRows]);
   // Getter for the shift-select range, built on demand (at click time). Scopes
   // to whichever section is selectable: the flat Sessions list, or the sessions
   // across expanded project folders (in render order). For projects scope the
@@ -3027,21 +3009,12 @@ function ConversationList({
       return sections.projectGroups.flatMap((g) => {
         if (!expandedProjects.includes(g.name)) return [];
         const rows = folderConversations.get(g.name) ?? g.conversations;
-        return (
-          workbench
-            ? visibleBranchRows(rows, branches.rows, branches.expanded, sections.branchSections)
-            : rows
-        ).map((c) => c.id);
+        return visibleRows(rows).map((c) => c.id);
       });
     };
     if (selectionScope === "projects") return projectIds();
     const visibleIds = (title: string, list: readonly Conversation[]) =>
-      effectiveCollapsedSections.includes(title)
-        ? []
-        : (workbench
-            ? visibleBranchRows(list, branches.rows, branches.expanded, sections.branchSections)
-            : list
-          ).map((c) => c.id);
+      effectiveCollapsedSections.includes(title) ? [] : visibleRows(list).map((c) => c.id);
     return [
       ...(unifiedSelection ? projectIds() : []),
       ...(scopedSelection ? [] : visibleIds("Shared", sections.shared)),
@@ -3134,16 +3107,7 @@ function ConversationList({
     sessionsSelecting && !unifiedSelection ? (
       <BulkActionBar
         selectedIds={selectedIds}
-        allConversations={
-          workbench
-            ? visibleBranchRows(
-                selectableRows,
-                branches.rows,
-                branches.expanded,
-                sections.branchSections,
-              )
-            : selectableRows
-        }
+        allConversations={visibleRows(selectableRows)}
         onDeselectAll={onDeselectAll}
         onExit={onExitSelectionMode}
         onProjectAssigned={expandProject}
@@ -3152,12 +3116,10 @@ function ConversationList({
   const sessionKeys = sessionGroups?.map((group) => group.title) ?? ["Chats"];
   const openSessionKeys = sessionKeys.filter((key) => !effectiveCollapsedSections.includes(key));
   const collapseSessions = () => {
-    const expandedRows = visibleBranchRows(
-      sections.sessions,
-      branches.rows,
-      branches.expanded,
-      sections.branchSections,
-    ).filter((row) => branches.expanded.has(row.id));
+    const index = branchIndex ?? createBranchIndex(branches.rows, sections.branchSections);
+    const expandedRows = index
+      .visibleRows(sections.sessions, branches.expanded)
+      .filter((row) => branches.expanded.has(row.id));
     for (const row of expandedRows) branches.toggle(row.id);
     if (sessionGroups || !expandedRows.length) {
       for (const key of openSessionKeys) effectiveToggleSectionCollapsed(key);
@@ -3257,7 +3219,7 @@ function ConversationList({
   return (
     <SidebarRowDataProvider
       branches={workbench ? branches : null}
-      branchSections={sections.branchSections}
+      branchIndex={branchIndex}
       projectNamesById={projectNamesById}
       projectIconsById={projectIconsById}
       hostsById={hostsById}
@@ -4617,8 +4579,8 @@ function ConversationSection({
 }) {
   const groupingEmptyState = isFeatureEnabled(useContext(ServerInfoContext), "sidebar_grouping_ui");
   const branches = useContext(SidebarBranchContext);
-  const branchSections = useContext(SidebarBranchSectionsContext);
-  const roots = branches ? branchRoots(conversations, branchSections) : conversations;
+  const branchIndex = useContext(SidebarBranchIndexContext);
+  const roots = branches ? branchRoots(conversations, branchIndex?.sections) : conversations;
   const openConversation = useWorkbenchActions()?.openConversation;
   // An untitled section is always open — there's no header to collapse it.
   const isCollapsed = title != null && collapsed;
@@ -5357,13 +5319,13 @@ function ConversationBranchRow({
   activeConversationId: string | null;
 }) {
   const branches = useContext(SidebarBranchContext);
-  const branchSections = useContext(SidebarBranchSectionsContext);
+  const branchIndex = useContext(SidebarBranchIndexContext);
   const showSubchatCounts = useContext(ShowSubchatCountsContext);
   const viewerId = useContext(ViewerIdContext);
   const groupId = useId();
   const filter = sidebarChildVisibility(
     props.conversation,
-    branchSections?.get(props.conversation.id),
+    branchIndex?.sections?.get(props.conversation.id),
     branches?.filter ?? "all",
   );
   const projected = useMemo(() => {
@@ -5377,10 +5339,8 @@ function ConversationBranchRow({
   const path = [...ancestors, id];
   const expanded = branches?.expanded.has(id) ?? false;
   const children =
-    branches && path.length < 64
-      ? branchChildren(branches.rows, props.conversation, branchSections).filter(
-          (row) => !path.includes(row.id),
-        )
+    branchIndex && path.length < 64 && (expanded || projected === undefined)
+      ? branchIndex.children(props.conversation).filter((row) => !path.includes(row.id))
       : [];
   const hasChildren =
     path.length < 64 &&
@@ -5388,15 +5348,14 @@ function ConversationBranchRow({
       ? children.length > 0 || props.conversation.has_sidebar_children === true
       : projected.length > 0);
   const label = props.conversation.title ?? id;
-  const branchRows = branches?.rows;
   const childrenExpanded = expanded && hasChildren;
   const revealableDescendants = useShallowStable(
     useMemo(
       () =>
-        !childrenExpanded && projected === undefined && branchRows
-          ? branchDescendants(branchRows, id, branchSections, 64 - ancestors.length)
+        !childrenExpanded && projected === undefined && branchIndex
+          ? branchIndex.descendants(id, 64 - ancestors.length)
           : NO_REVEALABLE_DESCENDANTS,
-      [childrenExpanded, projected, branchRows, id, branchSections, ancestors.length],
+      [childrenExpanded, projected, branchIndex, id, ancestors.length],
     ),
   );
   const activeBranchId = branches?.activeId;
@@ -7309,7 +7268,7 @@ function BulkActionBar({
   onProjectAssigned,
 }: {
   selectedIds: Set<string>;
-  allConversations: Conversation[];
+  allConversations: readonly Conversation[];
   onDeselectAll: () => void;
   onExit: () => void;
   onProjectAssigned?: (projectName: string) => void;

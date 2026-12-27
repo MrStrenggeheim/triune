@@ -235,6 +235,9 @@ def test_pointer_promotion_and_keyboard_nesting(
     browser_contract.json(f"/v1/sessions/{child_id}/items", list_payload([]))
     browser_contract.json(f"/v1/sessions/{child_id}", lambda _: child())
     browser_contract.route(f"{browser_contract.base_url}/v1/sessions/{child_id}/placement", place)
+    if gesture == "mouse" and layout == "flat":
+        # At the short viewport below, compact density still fits all primary actions.
+        page.add_init_script("localStorage.setItem('omnigent:list-density', 'comfortable')")
     page.set_viewport_size({"width": 390 if touch else 1440, "height": 900})
     page.goto(original.url, wait_until="domcontentloaded")
 
@@ -341,6 +344,8 @@ def test_pointer_promotion_and_keyboard_nesting(
         if layout == "flat":
             page.set_viewport_size({"width": 1440, "height": 260})
             child_link.scroll_into_view_if_needed()
+            expect(child_link).to_be_in_viewport(ratio=1)
+            expect(sidebar.get_by_test_id("settings-button")).to_be_in_viewport(ratio=1)
             _start_mouse_drag(page, child_link)
             nav = sidebar.locator("nav")
             assert (

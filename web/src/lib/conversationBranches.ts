@@ -103,49 +103,104 @@ export function branchRoots(
   rows: readonly Conversation[],
   sections?: ReadonlyMap<string, string>,
 ): Conversation[] {
-  const byId = new Map(rows.map((row) => [row.id, row]));
-  return rows.filter((row) => {
-    const source = sectionBranchSource(row, sections);
-    if (!source || !byId.has(source)) return true;
-    const seen = new Set([row.id]);
-    let ancestor: Conversation | undefined = byId.get(source);
-    while (ancestor) {
-      if (seen.has(ancestor.id)) return true;
-      seen.add(ancestor.id);
-      ancestor = byId.get(sectionBranchSource(ancestor, sections) ?? "");
-    }
-    return false;
+  const positions = new Map<string, number>();
+  rows.forEach((row, index) => {
+    if (!positions.has(row.id)) positions.set(row.id, index);
   });
+  // A root or orphan ends its own walk, just like a one-member cycle.
+  const parents = rows.map((row, index) => {
+    const parent = sectionBranchSource(row, sections);
+    return parent ? (positions.get(parent) ?? index) : index;
+  });
+  const visitedFrom: number[] = [];
+  const roots = new Set<number>();
+  for (const start of positions.values()) {
+    let current = start;
+    while (visitedFrom[current] === undefined) {
+      visitedFrom[current] = start;
+      current = parents[current];
+    }
+    if (visitedFrom[current] !== start) continue;
+
+    // Only the cycle can supply a root, even if a descendant sorts before it.
+    let first = current;
+    for (let member = parents[current]; member !== current; member = parents[member]) {
+      first = Math.min(first, member);
+    }
+    roots.add(first);
+  }
+  return rows.filter((_, index) => roots.has(index));
 }
+
 export function branchChildren(
   rows: readonly Conversation[],
   parent: Conversation,
   sections?: ReadonlyMap<string, string>,
 ): Conversation[] {
-  // The merged tree also contains lineage rows and optimistic archive updates.
-  return rows.filter(
-    (row) =>
-      sectionBranchSource(row, sections) === parent.id &&
-      Boolean(row.archived) === Boolean(parent.archived),
-  );
+  return createBranchIndex(rows, sections).children(parent);
 }
 
-/** The same revealable tree as disclosure, independent of intermediate expansion. */
 export function branchDescendants(
   rows: readonly Conversation[],
   parentId: string,
   sections?: ReadonlyMap<string, string>,
   maxDepth = 64,
 ): Conversation[] {
-  const children = new Map<string, Conversation[]>();
+  return createBranchIndex(rows, sections).descendants(parentId, maxDepth);
+}
+
+/** Index a sorted snapshot once, preserving sibling order and the original row objects. */
+export function createBranchIndex(
+  rows: readonly Conversation[],
+  sections?: ReadonlyMap<string, string>,
+) {
+  const byParent = new Map<string, Conversation[]>();
   for (const row of rows) {
     const parent = sectionBranchSource(row, sections);
-    if (parent) {
-      const siblings = children.get(parent) ?? [];
-      siblings.push(row);
-      children.set(parent, siblings);
-    }
+    if (!parent) continue;
+    const siblings = byParent.get(parent);
+    if (siblings) siblings.push(row);
+    else byParent.set(parent, [row]);
   }
+
+  // Only disclosure and visible navigation match the parent's archive state.
+  // Status rollup follows all same-section edges, including during optimistic updates.
+  function children(parent: Conversation): Conversation[] {
+    const siblings = byParent.get(parent.id);
+    return siblings?.filter((row) => Boolean(row.archived) === Boolean(parent.archived)) ?? [];
+  }
+
+  function visibleRows(roots: readonly Conversation[], expanded: ReadonlySet<string>) {
+    const result: Conversation[] = [];
+    const visited = new Set<string>();
+    const pending = branchRoots(roots, sections).reverse();
+    while (pending.length) {
+      const row = pending.pop()!;
+      if (visited.has(row.id)) continue;
+      visited.add(row.id);
+      result.push(row);
+      if (!expanded.has(row.id)) continue;
+      const siblings = children(row);
+      for (let i = siblings.length - 1; i >= 0; i--) pending.push(siblings[i]);
+    }
+    return result;
+  }
+
+  return {
+    sections,
+    children,
+    visibleRows,
+    descendants: (parentId: string, maxDepth = 64) =>
+      collectDescendants(byParent, parentId, maxDepth),
+  };
+}
+
+function collectDescendants(
+  children: ReadonlyMap<string, readonly Conversation[]>,
+  parentId: string,
+  maxDepth: number,
+): Conversation[] {
+  if (!children.has(parentId)) return [];
   const seen = new Set([parentId]);
   const result: Conversation[] = [];
   let frontier = [parentId];
@@ -227,14 +282,5 @@ export function visibleBranchRows(
   expanded: ReadonlySet<string>,
   sections?: ReadonlyMap<string, string>,
 ): Conversation[] {
-  const result: Conversation[] = [];
-  const visited = new Set<string>();
-  function visit(row: Conversation) {
-    if (visited.has(row.id)) return;
-    visited.add(row.id);
-    result.push(row);
-    if (expanded.has(row.id)) for (const child of branchChildren(rows, row, sections)) visit(child);
-  }
-  for (const row of branchRoots(roots, sections)) visit(row);
-  return result;
+  return createBranchIndex(rows, sections).visibleRows(roots, expanded);
 }
