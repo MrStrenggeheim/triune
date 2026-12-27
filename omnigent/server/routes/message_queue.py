@@ -23,6 +23,7 @@ from omnigent.server.routes._auth_helpers import (
     require_user,
 )
 from omnigent.server.schemas import SessionEventInput
+from omnigent.server.session_harness_accounts import require_harness_account_idle_transition
 
 
 class QueuedInput(BaseModel):
@@ -81,7 +82,7 @@ def create_message_queue_router(
                     "dispatching": left_shelf(state, item),
                     "pendingId": pending_inputs.make_pending_id(session_id, item["stableId"]),
                 }
-                for item in state["messages"]
+                for item in [*state.get("suspended", []), *state["messages"]]
                 if item["author"] == user
             ],
         }
@@ -191,8 +192,13 @@ def create_message_queue_router(
         recall_id: str | None = None,
     ) -> dict[str, Any]:
         user = await actor(request, session_id)
+        current = (
+            await asyncio.to_thread(conversations.get_conversation, session_id)
+            if action == "send"
+            else None
+        )
 
-        def change(state: dict[str, Any]) -> str | None:
+        def change(state: dict[str, Any], session: Any) -> str | None:
             if queue_id.startswith("interrupted_"):
                 stable = queue_id.removeprefix("interrupted_")
                 row = state.get("followups", {}).get(stable)
@@ -211,7 +217,39 @@ def create_message_queue_router(
                 state.setdefault("recalls", {})[stable] = receipt
                 del state["followups"][stable]
                 return None
-            item = next((m for m in state["messages"] if m["queueId"] == queue_id), None)
+            suspended = state.get("suspended", [])
+            item = next(
+                (m for m in suspended if m["author"] == user and m["queueId"] == queue_id),
+                None,
+            )
+            if item is not None:
+                if action == "delete":
+                    suspended.remove(item)
+                    return None
+                if action not in ("send", "edit"):
+                    raise HTTPException(409, "Review this saved draft before reordering it")
+                require_harness_account_idle_transition(session_id)
+                if action == "send" and (
+                    current is None or item["scope"] != execution_scope(current)
+                ):
+                    raise HTTPException(
+                        409, "Execution scope changed. Edit and review this saved draft."
+                    )
+                if len(state["messages"]) >= 100:
+                    raise HTTPException(409, "Queue has reached its 100-message limit")
+                stable = item["stableId"]
+                if (
+                    stable == state.get("inflight")
+                    or stable in state.get("followups", {})
+                    or stable in state.get("recalls", {})
+                    or any(m["stableId"] == stable for m in state["messages"])
+                    or queue.store.has_saved_input(session, session_id, [stable])
+                ):
+                    raise HTTPException(409, "This input has already been submitted")
+                suspended.remove(item)
+                state["messages"].append(item)
+            else:
+                item = next((m for m in state["messages"] if m["queueId"] == queue_id), None)
             if item is None:
                 if action == "delete":
                     return None
@@ -279,6 +317,8 @@ def create_message_queue_router(
             await asyncio.to_thread(queue.store.change_message, session_id, action, change)
         if action == "send":
             await queue.recover(request.app, session_id)
+        elif action == "edit":
+            queue.watch(request.app, session_id)
         elif action == "delete":
             await queue.retire_if_empty(request.app, session_id)
         # The author's other clients show the same shelf.

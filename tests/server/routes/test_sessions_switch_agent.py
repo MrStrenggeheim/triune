@@ -848,6 +848,53 @@ async def test_another_clients_pending_message_keeps_its_target(lab: _Lab, waiti
     assert lab.machine.running == {runner_id} and lab.machine.launches == []
 
 
+@pytest.mark.parametrize("target", ["account", "harness"])
+async def test_suspended_editor_draft_survives_owner_switch(lab: _Lab, target: str) -> None:
+    from omnigent.server.message_queue import QueuedStartupInputs, execution_scope
+    from omnigent.server.routes.message_queue import create_message_queue_router
+    from tests.server.integration.test_message_queue import message
+
+    permissions = SqlAlchemyPermissionStore(lab.db_uri)
+    startup = QueuedStartupInputs(lab.store, lab.app.state.host_registry)
+    queue = startup.message_queue
+    lab.app.include_router(
+        create_message_queue_router(
+            queue,
+            auth_provider=UnifiedAuthProvider(source="header", local_single_user=False),
+            permission_store=permissions,
+            file_store=None,
+        ),
+        prefix="/v1",
+    )
+    path = f"{lab.path}/queued-messages"
+    draft = message("private editor draft")
+    draft["requiresRetry"] = True
+    scope = execution_scope(lab.chat())
+    try:
+        assert (await lab.client.post(path, headers=_EDITOR, json=draft)).status_code == 201
+        permissions.revoke(_EDITOR["X-Forwarded-Email"], lab.session_id)
+        await queue.recover(lab.app, lab.session_id)
+        permissions.grant(_EDITOR["X-Forwarded-Email"], lab.session_id, LEVEL_EDIT)
+        assert lab.session_id not in startup._host_work_ids(lab.host_id)
+        await startup._recover_session(lab.app, lab.session_id, lab.machine.conn)
+        assert not lab.store.list_pending_inputs(lab.session_id)
+        if target == "account":
+            result = await lab.client.put(
+                f"{lab.path}/harness-account",
+                headers=_OWNER,
+                json={"harness_account_id": _ACCOUNT_ID},
+            )
+        else:
+            result = await lab.switch()
+        assert result.status_code == 200, result.text
+        assert execution_scope(lab.chat()) != scope
+        [saved] = queue.store.read(lab.session_id)["suspended"]
+        assert saved["scope"] == scope and saved["text"] == draft["text"]
+        assert (await lab.client.get(path, headers=_OWNER)).json()["data"] == []
+    finally:
+        await startup.shutdown()
+
+
 async def test_busy_chats_are_rejected_before_their_runner_stops(lab: _Lab) -> None:
     runner_id = lab.chat().runner_id
     with _mark_dispatch_in_flight(lab.session_id):

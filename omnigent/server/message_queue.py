@@ -19,7 +19,7 @@ from starlette.datastructures import Headers
 
 from omnigent.db.db_models import current_workspace_id, workspace_scope
 from omnigent.entities.conversation import Conversation, ConversationItem, MessageData
-from omnigent.errors import OmnigentError
+from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.release_admission import defer_during_update
 from omnigent.runtime import pending_elicitations, session_stream
 from omnigent.server.executors import run_background
@@ -37,6 +37,7 @@ from omnigent.stores.conversation_store import (
 )
 
 _logger = logging.getLogger(__name__)
+_REVOKED = "Send permission was revoked. Review this message."
 
 
 def execution_scope(conv: Conversation) -> dict[str, Any]:
@@ -108,8 +109,14 @@ class DurableMessageQueue:
                 "stableId"
             ] in state.get("recalls", {}):
                 raise ValueError("This input has already been submitted")
+            suspended = [m for m in state.get("suspended", []) if m["author"] == message["author"]]
             existing = next(
-                (m for m in state["messages"] if m["stableId"] == message["stableId"]), None
+                (
+                    m
+                    for m in [*suspended, *state["messages"]]
+                    if m["stableId"] == message["stableId"]
+                ),
+                None,
             )
             if existing:
                 if any(existing.get(k) != message.get(k) for k in ("event", "author", "scope")):
@@ -449,7 +456,28 @@ class DurableMessageQueue:
         if state["messages"] or state.get("control_turn"):
             self.watch(app, session_id)
 
-    async def preflight(self, session_id: str, message: dict[str, Any]) -> str | None:
+    async def author_access(
+        self, session_id: str, message: dict[str, Any]
+    ) -> Literal["allowed", "revoked", "unavailable"]:
+        if self.authorize is None:
+            return "unavailable"
+        try:
+            await self.authorize(message["author"], session_id)
+        except (OmnigentError, HTTPException) as exc:
+            # The session ACL hides a missing grant behind 404 and reports a downgrade as 403.
+            if (
+                isinstance(exc, OmnigentError)
+                and exc.code in (ErrorCode.FORBIDDEN, ErrorCode.NOT_FOUND)
+            ) or (isinstance(exc, HTTPException) and exc.status_code in (403, 404)):
+                return "revoked"
+            _logger.warning("Queue authorization unavailable for %s", session_id, exc_info=True)
+            return "unavailable"
+        except Exception:
+            _logger.exception("Could not check queue authorization for %s", session_id)
+            return "unavailable"
+        return "allowed"
+
+    async def scope_error(self, session_id: str, message: dict[str, Any]) -> str | None:
         conv = await asyncio.to_thread(self.startup.conversations.get_conversation, session_id)
         if conv is None or execution_scope(conv) != message["scope"]:
             return "Execution scope changed. Edit and review this queued message."
@@ -457,12 +485,6 @@ class DurableMessageQueue:
             return "Workspace change is pending. Review this queued message."
         if self.has_blocking_elicitation(conv):
             return "An unanswered question or approval is pending. Retry after resolving it."
-        try:
-            if self.authorize is None:
-                raise ValueError("Queue authorization is unavailable")
-            await self.authorize(message["author"], session_id)
-        except (OmnigentError, HTTPException, ValueError):
-            return "Queue author no longer has permission to send. Review this message."
         return None
 
     async def hold(self, session_id: str, stable_id: str, error: str) -> None:
@@ -512,16 +534,34 @@ class DurableMessageQueue:
                         session_id, inflight, "Delivery failed. Review and retry this message."
                     )
                 return
-        if not state["messages"]:
+        while state["messages"]:
+            message = next(
+                (m for m in state["messages"] if not inflight or m["stableId"] == inflight), None
+            )
+            if message is None:
+                return
+            access = await self.author_access(session_id, message)
+            if access == "allowed":
+                break
+            if access == "unavailable":
+                return
+            if inflight:
+                # The input may already have reached the agent. Keep its receipt in order.
+                await self.hold(session_id, inflight, _REVOKED)
+                return
+            # Rejoining must not auto-send this author's later drafts either.
+            updated = await asyncio.to_thread(
+                self.store.suspend_author, session_id, state["messages"]
+            )
+            if updated is None:
+                return
+            state = updated
+        else:
             await self.retire_if_empty(app, session_id)
             return
-        message = next(
-            (m for m in state["messages"] if m["stableId"] == state.get("inflight")),
-            state["messages"][0],
-        )
         if message.get("error"):
             return
-        error = await self.preflight(session_id, message)
+        error = await self.scope_error(session_id, message)
         if error:
             await self.hold(session_id, message["stableId"], error)
             return
@@ -535,7 +575,7 @@ class DurableMessageQueue:
             head = next(iter(state["messages"]), None)
             if (
                 head is None
-                or head["stableId"] != message["stableId"]
+                or head != message
                 or head.get("error")
                 or not (state.get("ready") or head.get("selected"))
             ):
@@ -672,16 +712,17 @@ class QueuedStartupInputs(ManagedStartupInputs):
         state = await asyncio.to_thread(self.message_queue.store.read, session_id)
         queued = next((m for m in state["messages"] if m["stableId"] == item.id), None)
         if queued:
-            error = await self.message_queue.preflight(session_id, queued)
-            if error or queued.get("error"):
-                await self.message_queue.hold(session_id, item.id, error or queued["error"])
-                await asyncio.to_thread(
-                    self.conversations.transition_pending_input,
-                    session_id,
-                    item.id,
-                    expected="in_progress",
-                    status="failed",
-                )
+            access = await self.message_queue.author_access(session_id, queued)
+            error = _REVOKED if access == "revoked" else queued.get("error")
+            if access == "allowed" and not error:
+                error = await self.message_queue.scope_error(session_id, queued)
+            if error or access == "unavailable":
+                key = (current_workspace_id(), session_id)
+                if self._deliveries.get(key) is asyncio.current_task():
+                    self._deliveries.pop(key, None)
+                if error:
+                    await self.message_queue.hold(session_id, item.id, error)
+                    await self._fail_input(session_id, item)
                 return None
         if queued and queued.get("command") == "compact":
             return await self._deliver_compact(app, session_id, item, queued)
