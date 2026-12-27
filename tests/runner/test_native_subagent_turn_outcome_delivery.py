@@ -19,12 +19,15 @@ The status tests drive the runner's real HTTP event route -- the same
 exercise the genuine edge-processing path, not internal helpers.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import asyncio
 import uuid
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -65,6 +68,7 @@ class _Rig:
         from omnigent.runner import app as runner_app
 
         self.runner_app = runner_app
+        self.harness = harness
         self.parent_id = uuid.uuid4().hex
         self.child_id = uuid.uuid4().hex
         self.inbox: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
@@ -90,11 +94,15 @@ class _Rig:
         return items
 
     async def create_child_session(self, client: Any) -> None:
-        resp = await client.post(
-            "/v1/sessions",
-            json={"session_id": self.child_id, "agent_id": uuid.uuid4().hex},
-        )
+        # The test supplies the forwarder's status edges without a vendor CLI.
+        with patch.object(self.runner_app, "_launch_native_terminal", return_value=True) as launch:
+            resp = await client.post(
+                "/v1/sessions",
+                json={"session_id": self.child_id, "agent_id": uuid.uuid4().hex},
+            )
         assert resp.status_code == 201, resp.text
+        launch.assert_awaited_once()
+        assert launch.await_args.args[0] == self.harness
 
     async def post_status(self, client: Any, data: dict[str, Any]) -> Any:
         return await client.post(
@@ -167,7 +175,6 @@ async def test_quiescence_idle_for_legacy_native_harness_still_completes() -> No
 
 def _accept_claude_interrupt(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Make the claude-native Escape inject succeed without a real pane."""
-    del tmp_path
     import omnigent.harnesses.claude_native.bridge as claude_bridge
     from omnigent.runner.native import interrupt as interrupt_mod
 
@@ -176,7 +183,7 @@ def _accept_claude_interrupt(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
         return session_id
 
     monkeypatch.setattr(interrupt_mod, "_claude_native_bridge_id_for_session", _fake_bridge_id)
-    monkeypatch.setattr(claude_bridge, "bridge_dir_for_bridge_id", lambda bid: f"dir/{bid}")
+    monkeypatch.setattr(claude_bridge, "bridge_dir_for_bridge_id", lambda bid: tmp_path / bid)
     monkeypatch.setattr(claude_bridge, "inject_interrupt", lambda bridge_dir, *, timeout_s: None)
 
 
@@ -245,7 +252,7 @@ async def test_interrupt_then_quiescence_idle_delivers_cancelled_with_output(
 
 @pytest.mark.asyncio
 async def test_settled_outcome_is_redelivered_on_retried_quiescence_idle(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A retried idle edge re-attempts delivery of an already-settled outcome.
 
@@ -254,16 +261,7 @@ async def test_settled_outcome_is_redelivered_on_retried_quiescence_idle(
     but it must still push the recorded outcome once the inbox exists, or the
     503-retry contract silently dies for outcome-confirming harnesses.
     """
-    import omnigent.harnesses.claude_native.bridge as claude_bridge
-    from omnigent.runner.native import interrupt as interrupt_mod
-
-    async def _fake_bridge_id(*, server_client: Any, session_id: str) -> str:
-        del server_client
-        return session_id
-
-    monkeypatch.setattr(interrupt_mod, "_claude_native_bridge_id_for_session", _fake_bridge_id)
-    monkeypatch.setattr(claude_bridge, "bridge_dir_for_bridge_id", lambda bid: f"dir/{bid}")
-    monkeypatch.setattr(claude_bridge, "inject_interrupt", lambda bridge_dir, *, timeout_s: None)
+    _accept_claude_interrupt(monkeypatch, tmp_path)
 
     rig = _Rig("claude-native")
     try:
