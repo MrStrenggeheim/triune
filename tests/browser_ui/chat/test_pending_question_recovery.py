@@ -255,7 +255,7 @@ def test_codex_question_unavailable(
         assert recovered.value.json()["pending_elicitations"] == []
         expect(questions).to_have_count(0)
         expect(card(first).or_(card(second)).locator("strong")).to_have_text(
-            ["No longer available", "No longer available"]
+            ["Expired · unanswered", "Expired · unanswered"]
         )
         lost = [first, second]
         usable = first
@@ -270,7 +270,7 @@ def test_codex_question_unavailable(
 
     for request in lost:
         target = card(request)
-        expect(target.locator("strong")).to_have_text("No longer available")
+        expect(target.locator("strong")).to_have_text("Expired · unanswered")
         prompt = request["params"]["ask_user_question"]["questions"][0]["question"]
         expect(target).to_contain_text(prompt)
         expect(target.get_by_test_id("ask-user-question-form")).to_have_count(0)

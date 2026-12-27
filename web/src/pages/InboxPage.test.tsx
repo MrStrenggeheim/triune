@@ -343,7 +343,7 @@ describe("InboxPage approval items", () => {
     expect(submit).toBeDisabled();
     expect(screen.queryByText("Answered")).toBeNull();
     await act(async () => reject(new sessionsApi.ApiError("Gone", 409, "elicitation_unavailable")));
-    expect(screen.getByText("No longer available")).toBeVisible();
+    expect(screen.getByText("Expired · unanswered")).toBeVisible();
     expect(screen.queryByRole("button", { name: /Submit|Decline/ })).toBeNull();
     expect(sessionsApi.approve).toHaveBeenLastCalledWith("sess_1", "eli_1", {
       action: "accept",

@@ -6038,6 +6038,19 @@ async function ensureBoundSession(
 // to protect against a late snapshot. Only a live re-park reopens that id.
 const resolvedElicitations = new WeakMap<ConversationEntry, Set<string>>();
 
+// An explicit verdict can arrive after expiry, including in the same frame.
+function canSettleQuestion(
+  block: ElicitationBlock,
+  event: Extract<StreamEvent, { type: "elicitation_resolved" }>,
+): boolean {
+  return (
+    event.action !== undefined &&
+    block.response?.reason === "unanswered" &&
+    Boolean(block.askUserQuestion) &&
+    isCodexElicitation(block)
+  );
+}
+
 // A parent receives only the action. Its own successful POST can fill in the
 // answer while this exact mirror still exists. A receipt supersedes it.
 const acceptedQuestionMirrors = new WeakMap<
@@ -10277,7 +10290,7 @@ export async function pumpStreamEvents(
           (block) =>
             block.type === "elicitation" &&
             block.elicitationId === event.elicitationId &&
-            block.status === "pending",
+            (block.status === "pending" || canSettleQuestion(block, event)),
         );
         if (at === -1) return;
         const target = buffer[at] as ElicitationBlock;
@@ -13210,6 +13223,7 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
             !b.nativeDeliveryResolved &&
             (b.status === "pending" ||
               b.response?.reason === "unavailable" ||
+              canSettleQuestion(b, event) ||
               Boolean(b.nativeDelivery)),
         );
         if (matchIdx === -1) return {};

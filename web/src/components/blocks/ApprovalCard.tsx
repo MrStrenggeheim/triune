@@ -30,7 +30,7 @@
 // The chat store or the owning page reconciles submissions with server receipts.
 
 import { ApprovalDeliveryReview } from "./ApprovalDeliveryReview";
-import type { ElicitationBlock } from "@/lib/blocks";
+import { isCodexElicitation, type ElicitationBlock } from "@/lib/blocks";
 import type { RunnerApprovalDelivery } from "@/lib/runnerApprovalDelivery";
 import type { NativePermissionDelivery } from "@/lib/nativePermissionDelivery";
 import { useContext, useRef, useState } from "react";
@@ -70,8 +70,8 @@ import {
 } from "@/components/chat/conversationScope";
 import { AskUserQuestionForm, type AskUserQuestionAnswers } from "./AskUserQuestionForm";
 import { ElicitationMessage } from "./ElicitationMessage";
-import { QuestionBatchCard } from "./QuestionBatchCard";
-import { readResourceViewState } from "@/lib/resourceViewStorage";
+import { EXPIRED_QUESTION_LABEL, QuestionBatchCard } from "./QuestionBatchCard";
+import { readResourceViewState, writeResourceViewState } from "@/lib/resourceViewStorage";
 import {
   type ElicitationAnswers,
   ElicitationSchemaForm,
@@ -276,6 +276,13 @@ export function ApprovalCard({
   const ownerConversationId = useScopedConversationId();
   const askPayload: AskUserQuestionPayload | null =
     castAskUserQuestionPayload(askUserQuestion) ?? parseAskUserQuestionPreview(contentPreview);
+  const codex = isCodexElicitation({
+    elicitationId,
+    phase,
+    policyName,
+    nativeDelivery,
+    runnerDelivery,
+  });
   const questionDraftKey =
     ownerConversationId && !askPayload?.questions.some((question) => question.isSecret)
       ? `question-draft:${JSON.stringify([ownerConversationId, elicitationId, askPayload])}`
@@ -339,6 +346,8 @@ export function ApprovalCard({
     submit(elicitationId, "accept", content);
   };
   const submitAnswers = (answers: AskUserQuestionAnswers) => {
+    // Keep retries in the mounted form. A re-offer must not restore a submitted draft.
+    if (questionDraftKey && codex) writeResourceViewState(questionDraftKey, undefined);
     // ``content`` is MCP's ``ElicitResult.content``: a flat
     // ``{[field]: scalar | string[]}`` map, where each AskUserQuestion
     // question text is one "field". Wrapping in a nested ``answers``
@@ -824,7 +833,18 @@ export function ApprovalCard({
 
     let icon = <XIcon className="size-4 text-destructive" />;
     let label = isExitPlanMode ? "Plan rejected" : "Rejected";
-    if (promptExpired) {
+    const inlineQuestion =
+      !isCodexCommandApproval &&
+      !isExitPlanMode &&
+      !isExternalUrl &&
+      (isMultiChoice || isSchemaForm);
+    if (
+      inlineQuestion &&
+      (promptExpired || (codex && autoResolved && response.reason === "unavailable"))
+    ) {
+      icon = <ClockIcon className="size-4 text-muted-foreground" />;
+      label = EXPIRED_QUESTION_LABEL;
+    } else if (promptExpired) {
       // The server cleared the prompt because the hook stopped waiting
       // before anyone answered (a severed poll never re-parked, the ask
       // timed out). Nothing was decided, so say so and tell the user how
