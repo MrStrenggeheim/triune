@@ -1,3 +1,4 @@
+# Modified for Triune; inherited notices remain applicable.
 """Tests for PiExecutor."""
 
 import asyncio
@@ -3221,12 +3222,15 @@ async def test_pi_native_tool_results_survive_adapter_and_persistence(is_error: 
                 persisted.append(item)
 
     assert [item["status"] for item in live[:2]] == ["in_progress", "in_progress"]
-    assert [(item.type, item.data.call_id) for item in persisted] == [
+    assert [(item.type, item.data.call_id) for item in persisted[:-1]] == [
         ("function_call", "read_b"),
         ("function_call_output", "read_b"),
         ("function_call", "read_a"),
         ("function_call_output", "read_a"),
     ]
+    assert persisted[-1].type == "message"
+    assert persisted[-1].data.phase == "final_answer"
+    assert persisted[-1].data.content == [{"type": "output_text", "text": ""}]
     assert all(item.response_id == "turn_pi" for item in persisted)
     for item in persisted:
         if item.type == "function_call_output":
@@ -3337,12 +3341,16 @@ async def test_pi_bridge_correlates_out_of_order_tcp_and_stdout(callback_first: 
         if (item := _extract_persistent_item_from_sse(wire, response_id=ctx.response_id))
         is not None
     ]
-    assert [(item.type, item.data.call_id) for item in persisted] == [
+    assert [(item.type, item.data.call_id) for item in persisted[:-1]] == [
         ("function_call", "shell_b"),
         ("function_call_output", "shell_b"),
         ("function_call", "shell_a"),
         ("function_call_output", "shell_a"),
     ]
+    assert persisted[-1].type == "message"
+    assert persisted[-1].data.phase == "final_answer"
+    assert persisted[-1].data.content == [{"type": "output_text", "text": ""}]
+    assert all(item.response_id == ctx.response_id for item in persisted)
     assert not adapter._pending_mcp_call_ids
     assert not adapter._observed_tool_calls
     if callback_first:

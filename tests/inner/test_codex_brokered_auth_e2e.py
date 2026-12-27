@@ -1,3 +1,4 @@
+# Modified for Triune; inherited notices remain applicable.
 """Real Codex + macOS Seatbelt brokered-auth acceptance test."""
 
 from __future__ import annotations
@@ -175,6 +176,10 @@ for line in sys.stdin:
                     "text": "BROKERED_E2E_OK",
                 },
             },
+        }), flush=True)
+        print(json.dumps({
+            "method": "turn/completed",
+            "params": {"turn": {"id": "turn-bwrap", "status": "completed"}},
         }), flush=True)
 """,
         encoding="utf-8",

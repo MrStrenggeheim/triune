@@ -1,3 +1,4 @@
+# Modified for Triune; inherited notices remain applicable.
 """Reader loss must fail promptly without replaying unobserved native work."""
 
 import asyncio
@@ -18,7 +19,7 @@ from omnigent.inner.codex_executor import (
     _CodexSessionState,
     _tool_signature,
 )
-from omnigent.inner.executor import TurnComplete
+from omnigent.inner.executor import ExecutorError, TextChunk, TurnCancelled, TurnComplete
 from omnigent.models.model_fallbacks import CODEX_DEFAULT_MODEL
 from omnigent.runtime.harnesses import _executor_adapter
 from tests.inner.test_codex_executor import _FakeAppSession, _FakeProcess
@@ -41,19 +42,20 @@ async def _collect_turn(
     *,
     content: str = "check the workspace",
     reasoning_effort: str | None = None,
+    received: list[object] | None = None,
 ) -> list[object]:
-    return [
-        event
-        async for event in session.run_turn(
-            messages=[{"role": "user", "content": content}],
-            tools=[],
-            system_prompt="",
-            model="test-model",
-            cwd="/tmp",
-            sandbox="workspace-write",
-            reasoning_effort=reasoning_effort,
-        )
-    ]
+    events = received if received is not None else []
+    async for event in session.run_turn(
+        messages=[{"role": "user", "content": content}],
+        tools=[],
+        system_prompt="",
+        model="test-model",
+        cwd="/tmp",
+        sandbox="workspace-write",
+        reasoning_effort=reasoning_effort,
+    ):
+        events.append(event)
+    return events
 
 
 async def _collect_executor_turn(
@@ -303,13 +305,17 @@ async def test_second_turn_setup_activity_before_start_ack_disallows_replay() ->
     assert caught.value.replay_safe is False
 
 
-@pytest.mark.parametrize("terminal_order", ["final", "delta-completed", "completed-final"])
+@pytest.mark.parametrize(
+    "terminal_order",
+    ["final", "delta-completed", "completed-final", "final-completed", "failed", "interrupted"],
+)
 async def test_buffered_final_answer_wins_over_immediately_following_eof(
     terminal_order: str,
 ) -> None:
     session, stream = _session()
     reader = asyncio.create_task(session._reader_loop())
-    turn = asyncio.create_task(_collect_turn(session))
+    events: list[object] = []
+    turn = asyncio.create_task(_collect_turn(session, received=events))
     request_id = await _pending_start(session)
     final = {
         "method": "item/completed",
@@ -323,18 +329,22 @@ async def test_buffered_final_answer_wins_over_immediately_following_eof(
             },
         },
     }
-    completed = {
+    status = terminal_order if terminal_order in {"failed", "interrupted"} else "completed"
+    terminal = {
         "method": "turn/completed",
-        "params": {"turn": {"id": "turn-1", "status": "completed"}},
+        "params": {"turn": {"id": "turn-1", "status": status}},
     }
     delta = {
         "method": "item/agentMessage/delta",
         "params": {"turnId": "turn-1", "itemId": "answer-1", "delta": "Done"},
     }
-    notifications = {
-        "final": [final],
-        "delta-completed": [delta, completed],
-        "completed-final": [completed, final],
+    notifications, expected_outcome = {
+        "final": ([final], None),
+        "final-completed": ([final, terminal], TurnComplete),
+        "delta-completed": ([delta, terminal], TurnComplete),
+        "completed-final": ([terminal, final], TurnComplete),
+        "failed": ([final, terminal], ExecutorError),
+        "interrupted": ([final, terminal], TurnCancelled),
     }[terminal_order]
     stream.feed_data(
         b"".join(
@@ -346,11 +356,26 @@ async def test_buffered_final_answer_wins_over_immediately_following_eof(
     )
     stream.feed_eof()
     async with asyncio.timeout(1):
-        events = await turn
+        # A final item can still be followed by a failed or interrupted turn.
+        if expected_outcome is None:
+            with pytest.raises(HarnessTransportClosedError) as caught:
+                await turn
+            assert caught.value.replay_safe is False
+            assert [event.text for event in events if isinstance(event, TextChunk)] == ["Done"]
+        else:
+            await turn
         await reader
-    completions = [event for event in events if isinstance(event, TurnComplete)]
-    assert len(completions) == 1
-    assert completions[0].response == "Done"
+    outcomes = [
+        event
+        for event in events
+        if isinstance(event, (TurnComplete, ExecutorError, TurnCancelled))
+    ]
+    if expected_outcome is None:
+        assert not outcomes
+    else:
+        assert len(outcomes) == 1 and isinstance(outcomes[0], expected_outcome)
+        if isinstance(outcomes[0], TurnComplete):
+            assert outcomes[0].response == "Done"
     with pytest.raises(HarnessTransportClosedError):
         await session._request("turn/start", {"threadId": "thread-1", "input": []})
 
@@ -421,6 +446,12 @@ async def test_success_then_eof_recreates_the_native_session_for_the_next_user_t
                                 "text": "Done",
                             },
                         },
+                    }
+                ),
+                _frame(
+                    {
+                        "method": "turn/completed",
+                        "params": {"turn": {"id": "turn-1", "status": "completed"}},
                     }
                 ),
             ]

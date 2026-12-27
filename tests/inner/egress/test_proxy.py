@@ -1,3 +1,4 @@
+# Modified for Triune; inherited notices remain applicable.
 """Tests for omnigent.inner.egress.proxy — MITM proxy with rule enforcement."""
 
 from __future__ import annotations
@@ -687,11 +688,9 @@ async def test_s2_dns_rebinding_fail_then_loopback_is_blocked_e2e(
 
 def _basic_auth_header_bytes(token: str) -> bytes:
     """Construct the header bytes a well-behaved HTTP client emits
-    when the proxy URL is ``http://omnigent:<token>@host:port``.
+    when the proxy URL is ``http://triune:<token>@host:port``.
     """
-    import base64
-
-    return b"Basic " + base64.b64encode(f"omnigent:{token}".encode())
+    return b"Basic " + base64.b64encode(f"triune:{token}".encode())
 
 
 @pytest.mark.asyncio
@@ -860,22 +859,17 @@ def test_s4_strip_proxy_auth_removes_only_that_header() -> None:
     assert b"User-Agent: ua/1.0" in stripped
 
 
-def test_s4_check_proxy_auth_is_case_insensitive_on_header_name() -> None:
+def test_s4_check_proxy_auth_is_case_insensitive_on_header_name(
+    ca_paths: tuple[Path, Path, Path],
+) -> None:
     """HTTP header field names are case-insensitive (RFC 9110 §5.1).
     Standards-compliant clients (notably ``urllib`` on some Python
     builds) emit ``proxy-authorization:`` rather than the
     title-cased form. The check MUST accept both.
     """
-    # Bypass the constructor's CA-cache path machinery — we're not
-    # exercising any TLS, just the static auth-header parser. The
-    # cache lazily reads the paths only on cert mint.
-    proxy = EgressProxy.__new__(EgressProxy)
-    proxy._auth_token = "tok"
-    import base64
-
-    proxy._expected_auth_value = b"Basic " + base64.b64encode(b"omnigent:tok")
-
-    expected = b"Basic " + base64.b64encode(b"omnigent:tok")
+    cert_path, key_path, _ = ca_paths
+    proxy = EgressProxy([], cert_path, key_path, auth_token="tok")
+    expected = _basic_auth_header_bytes("tok")
     lower = b"proxy-authorization: " + expected + b"\r\n\r\n"
     mixed = b"Proxy-Authorization: " + expected + b"\r\n\r\n"
     upper = b"PROXY-AUTHORIZATION: " + expected + b"\r\n\r\n"
