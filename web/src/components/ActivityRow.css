@@ -3,7 +3,12 @@
  */
 .activity-row--message,
 .activity-row--resource {
+  --activity-preview-line-height: 14px;
   container-type: inline-size;
+}
+
+.activity-row--message {
+  --activity-message-icon-gap: 6px;
 }
 
 /* Center the two-pixel accent in the shared 14px tool-icon column. */
@@ -50,14 +55,17 @@
 }
 
 @media (max-width: 767.98px), (any-pointer: coarse) {
+  .activity-message-header:where(:not(.activity-entry-header)) {
+    gap: var(--activity-message-icon-gap);
+  }
   .activity-message-body {
-    padding-inline-start: calc(4px + 32px + 6px);
+    padding-inline-start: calc(4px + 32px + var(--activity-message-icon-gap));
   }
 }
 
 @container (max-width: 480px) {
   .activity-message-header:where(:not(.activity-entry-header)) {
-    gap: 6px;
+    gap: var(--activity-message-icon-gap);
   }
   .activity-message-header:where(:not(.activity-entry-header)) .resource-status-text {
     display: none;
@@ -154,8 +162,8 @@
 
 .activity-entry-header .resource-description {
   display: block;
-  height: 14px;
-  line-height: 14px;
+  height: var(--activity-preview-line-height);
+  line-height: var(--activity-preview-line-height);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

@@ -22,7 +22,7 @@
       & > .activity-message-text {
         block-size: auto;
       }
-      /* Leave room for a second line of status above the question preview. */
+      /* Two 15px status lines and the 14px preview fit the 44px touch row. */
       & > .activity-message-text > :first-child > strong {
         max-inline-size: 100%;
         white-space: normal;
@@ -30,11 +30,11 @@
         line-height: max(15px, 1.15em);
       }
       & .question-answer-preview.question-preview {
-        line-height: max(14px, 1.1em);
+        line-height: max(var(--activity-preview-line-height), 1.1em);
       }
       @container (width > 18rem) {
         & > .resource-icon {
-          margin-inline-end: 6px;
+          margin-inline-end: var(--activity-message-icon-gap);
         }
       }
     }
