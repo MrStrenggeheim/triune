@@ -10,6 +10,7 @@ from playwright.sync_api import Locator, Page, Route, expect
 
 from tests.browser_ui.chat._geometry_helpers import box
 from tests.browser_ui.chat.session_contract import ChatSessionContract, list_payload, message_item
+from tests.browser_ui.chat.test_touch_refinement_iteration import _contact
 from tests.browser_ui.chat.test_unified_workspace import (
     WorkspaceJourney,
     _capture,
@@ -232,35 +233,118 @@ def test_session_layout_presets(
         expect(tab).to_be_visible()
 
 
+@pytest.mark.parametrize(
+    "width",
+    [
+        pytest.param(1600, id="desktop-side"),
+        pytest.param(1440, id="desktop-below"),
+        pytest.param(
+            390,
+            id="phone-below",
+            marks=[
+                pytest.mark.only_browser("chromium"),
+                pytest.mark.browser_context_args(has_touch=True, is_mobile=True),
+            ],
+        ),
+    ],
+)
 def test_sidebar_drop_and_open_to_side_keep_chat_layout_ownership(
-    page: Page, workspace_journey: WorkspaceJourney, output_path: str, browser_errors: list[str]
+    page: Page,
+    workspace_journey: WorkspaceJourney,
+    output_path: str,
+    browser_errors: list[str],
+    width: int,
 ) -> None:
     first, second = workspace_journey.chats
-    page.set_viewport_size({"width": 1440, "height": 1000})
+    phone = width == 390
+    beside = width == 1600
+    page.set_viewport_size({"width": width, "height": 844 if phone else 1000})
     page.goto(first.url)
     _open(page, "Finder")
-    _view(page, "Chat A").get_by_label("Message the agent").fill("Retained A draft")
-    row = page.locator(f'aside [data-sidebar-session-id="{second.session_id}"]')
-    row.click(button="right")
-    page.get_by_role("menuitem", name="Open to side", exact=True).click()
+    finder = page.get_by_role("tab", name="Finder", exact=True)
     expect(_view(page, "Finder")).to_be_visible()
-    expect(_view(page, "Chat B")).to_be_visible()
-    assert _saved_dock(page)["activeConversationId"] == first.session_id
+    if phone:
+        page.get_by_role("tab", name="Chat A", exact=True).tap()
+    draft = _view(page, "Chat A").get_by_label("Message the agent")
+    draft.fill("Retained A draft")
+    navigation = page.get_by_role("button", name="Open navigation", exact=True)
+    row = page.locator(f'aside [data-sidebar-session-id="{second.session_id}"]')
+    if phone:
+        navigation.tap()
+        row.get_by_role("button", name="Conversation actions", exact=True).tap()
+    else:
+        row.click(button="right")
+    # Finder leaves a 560px chat pane at 1440px, too narrow for two 300px columns.
+    side = page.get_by_role("menuitem", name="Open to side", exact=True)
+    below = page.get_by_role("menuitem", name="Open below", exact=True)
+    expect(below if beside else side).to_have_count(0)
+    if phone:
+        below.tap()
+    else:
+        (side if beside else below).click()
+
+    def check_first_layout() -> None:
+        expect(page.locator(".dock-pane:visible")).to_have_count(2 if phone else 3)
+        expect(finder).to_be_visible()
+        if not phone:
+            expect(_view(page, "Finder")).to_be_visible()
+        expect(draft).to_have_value("Retained A draft")
+        expect(_view(page, "Chat B")).to_be_in_viewport()
+        original = box(_view(page, "Chat A"))
+        opened = box(_view(page, "Chat B"))
+        if beside:
+            assert opened["x"] >= original["x"] + original["width"] - 1
+        else:
+            assert opened["y"] >= original["y"] + original["height"] - 1
+        assert _saved_dock(page)["activeConversationId"] == first.session_id
+
+    check_first_layout()
+    first_layout = _tab_order(page)
     _navigate_chat(page, second)
-    expect(_view(page, "Finder")).to_be_hidden()
+    expect(finder).to_have_count(0)
     expect(page.get_by_role("tab", name="Chat A", exact=True)).to_have_count(0)
     _navigate_chat(page, first)
-    expect(_view(page, "Finder")).to_be_visible()
-    expect(_view(page, "Chat B")).to_be_visible()
-    expect(_view(page, "Chat A").get_by_label("Message the agent")).to_have_value(
-        "Retained A draft"
-    )
-    _capture(page, output_path, "chat-owned-layout-side-open")
+    check_first_layout()
+    assert _tab_order(page) == first_layout
+    page.reload()
+    check_first_layout()
+    assert _tab_order(page) == first_layout
+    _capture(page, output_path, "chat-owned-layout-after-reload")
     _navigate_chat(page, second)
+    if phone:
+        navigation.tap()
     source = page.locator(f'aside [data-sidebar-session-id="{first.session_id}"]').get_by_role(
         "link", name="Chat A", exact=True
     )
     expect(source).to_have_attribute("draggable", "false")
+    if phone:
+        source.tap(trial=True)
+        pane = box(page.locator(".dock-pane:visible"))
+        with _contact(page, source) as contact:
+            page.wait_for_timeout(350)
+            contact.move(contact.point["x"] + 16, contact.point["y"])
+            expect(page.locator("[data-sidebar-drag-overlay]")).to_be_visible()
+            contact.move(pane["x"] + pane["width"] - 10, pane["y"] + pane["height"] / 2)
+            expect(page.locator(".dock-placement-preview")).to_have_attribute(
+                "data-edge", "center"
+            )
+    else:
+        _drag_sidebar_chat_to_tabs(page, source)
+    expect(page.locator("[data-sidebar-drag-overlay], .dock-placement-preview")).to_have_count(0)
+    tab = page.get_by_role("tab", name="Chat A", exact=True)
+    expect(tab).to_be_visible()
+    assert _saved_dock(page)["activeConversationId"] == second.session_id
+    assert len(_saved_dock(page)["chats"]) == 2
+    second_layout = _tab_order(page)
+    page.reload()
+    expect(tab).to_be_visible()
+    assert _tab_order(page) == second_layout
+    assert len(_saved_dock(page)["chats"]) == 2
+    _capture(page, output_path, "sidebar-chat-drop-retained-after-reload")
+    assert browser_errors == []
+
+
+def _drag_sidebar_chat_to_tabs(page: Page, source: Locator) -> None:
     source.evaluate("""source => {
         window.sidebarPickupTrace = [];
         for (const kind of ['pointerdown', 'pointermove']) {
@@ -293,14 +377,6 @@ def test_sidebar_drop_and_open_to_side_keep_chat_layout_ownership(
     page.locator(".dock-pane:not([hidden]) .dock-tabs").hover()
     page.mouse.up()
     expect(face).to_have_count(0)
-    expect(page.get_by_role("tab", name="Chat A", exact=True)).to_be_visible()
-    assert _saved_dock(page)["activeConversationId"] == second.session_id
-    assert len(_saved_dock(page)["chats"]) == 2
-    page.reload()
-    expect(page.get_by_role("tab", name="Chat A", exact=True)).to_be_visible()
-    assert _saved_dock(page)["activeConversationId"] == second.session_id
-    _capture(page, output_path, "sidebar-chat-drop-retained-after-reload")
-    assert browser_errors == []
 
 
 def _tab_order(page: Page) -> dict[str, Any]:
