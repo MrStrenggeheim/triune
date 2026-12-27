@@ -336,6 +336,47 @@ async def test_connected_host_cannot_launch_after_reset_until_it_reconnects(setu
         await disconnect(reconnected)
 
 
+async def _post_budget_approval(client, conversations, session_id, body, monkeypatch):
+    """Deliver the relay approval to its exact pending runner request before the budget write."""
+    import httpx
+
+    from omnigent.runner import create_runner_app, pending_approvals
+    from tests.runner.helpers import NullServerClient
+
+    runner_id = "budget-approval-runner"
+    conversations.replace_runner_id(session_id, runner_id)
+    receiver = create_runner_app(
+        process_manager=None, server_client=NullServerClient(), runner_id=runner_id
+    )
+    router = client.app.state.runner_router
+    registry_get = router._registry.get
+    async with (
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=receiver), base_url="http://runner"
+        ) as runner,
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=client.app),
+            base_url="http://testserver",
+            cookies=client.cookies,
+        ) as sender,
+    ):
+        with monkeypatch.context() as patch_runner:
+            patch_runner.setattr(
+                router._registry,
+                "get",
+                lambda rid: object() if rid == runner_id else registry_get(rid),
+            )
+            patch_runner.setitem(router._clients, runner_id, runner)
+            eid = body["data"]["elicitation_id"]
+            future = pending_approvals.register(eid, conversation_id=session_id)
+            try:
+                response = await sender.post(f"/v1/sessions/{session_id}/events", json=body)
+                assert future.result().approved
+                return response
+            finally:
+                pending_approvals.cleanup(eid, future=future)
+
+
 @pytest.mark.parametrize("operation", ["cost", "approval"])
 @pytest.mark.parametrize("actor", ["owner", "admin"])
 @pytest.mark.parametrize("revocation", ["none", "delete", "replace"])
@@ -417,7 +458,20 @@ def test_daily_budget_write_obeys_account_lifecycle(
 
     monkeypatch.setattr(conversations, writer_name, paused_write)
     with ThreadPoolExecutor(max_workers=1) as pool:
-        pending = pool.submit(request_client.post, f"/v1/sessions/{session_id}/events", json=body)
+        if operation == "approval":
+            pending = pool.submit(
+                admin.portal.call,
+                _post_budget_approval,
+                request_client,
+                conversations,
+                session_id,
+                body,
+                monkeypatch,
+            )
+        else:
+            pending = pool.submit(
+                request_client.post, f"/v1/sessions/{session_id}/events", json=body
+            )
         try:
             assert reached.wait(15), "request did not reach the budget write"
             if revocation != "none":
