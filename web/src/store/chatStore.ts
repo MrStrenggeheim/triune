@@ -19,6 +19,7 @@ import {
 } from "./conversationSynchronization";
 import { recordConvergence, stampConvergenceBlocks } from "@/lib/convergenceDiagnostics";
 import { insertRecoveredBlocks } from "./recoveryPlacement";
+import { indexPendingInputs, pendingInputIds, receiptInputIds } from "./pendingInputReceipts";
 import { upsertCanonicalItem } from "./transcriptReplay";
 import { pendingPeerReceiptPlacement, projectPeerReceipts } from "@/lib/peerMessagePlacement";
 import { markInputLifecycle } from "@/lib/inputDiagnostics";
@@ -8035,30 +8036,18 @@ function reconcilePendingMessages(
       });
     }
   }
-  const receipts = committed.filter(
-    (block): block is UserMessageBlock => block.type === "user_message",
-  );
-  const pendingItemIds = new Set(
-    candidates
-      .flatMap((message) => [message.itemId, message.stableId, message.pendingId, message.tempId])
-      .filter((id): id is string => id !== undefined),
-  );
+  if (!candidates.length) return candidates;
+  const pendingById = indexPendingInputs(candidates);
+  const receipts = committed
+    .filter((block): block is UserMessageBlock => block.type === "user_message")
+    .map((receipt) => ({ receipt, ids: receiptInputIds(receipt) }));
   return candidates.filter((message) => {
     if (message.initialDraft) return true;
-    const match = receipts.findIndex((receipt) => {
-      const receiptIds = receipt.settledInputId
-        ? [receipt.settledInputId]
-        : [receipt.inputStableId, receipt.ctx.itemId, ...(receipt.ctx.aliases ?? [])];
-      if (
-        receiptIds.some(
-          (id) =>
-            id &&
-            [message.itemId, message.stableId, message.pendingId, message.tempId].includes(id),
-        )
-      )
-        return true;
+    const messageIds = pendingInputIds(message);
+    const match = receipts.findIndex(({ receipt, ids }) => {
+      if (ids.some((id) => messageIds.includes(id))) return true;
       // Equal text or peer metadata must not steal another input's receipt.
-      if (receiptIds.some((id) => id && pendingItemIds.has(id))) return false;
+      if (ids.some((id) => pendingById.has(id))) return false;
       if (message.communication || receipt.communication) {
         return (
           message.communication !== undefined &&
@@ -11307,12 +11296,9 @@ function reconcileExactPendingInputs(
   state: ChatState,
   pendingUserMessages = state.pendingUserMessages,
 ): Pick<ConversationState, "blocks" | "pendingUserMessages"> & Partial<ConversationState> {
-  const pendingById = new Map<string, PendingUserMessage>();
-  for (const pending of pendingUserMessages) {
-    if (pending.initialDraft) continue;
-    for (const id of [pending.itemId, pending.stableId, pending.pendingId, pending.tempId])
-      if (id) pendingById.set(id, pending);
-  }
+  const pendingById = indexPendingInputs(
+    pendingUserMessages.filter((pending) => !pending.initialDraft),
+  );
   const consumed = new Set<string>();
   const settledInputIds = new Set<string>();
   const reconciled = blocks.map((block) => {
@@ -11323,16 +11309,14 @@ function reconcileExactPendingInputs(
     if (block.settledInputId) {
       settledInputIds.add(block.settledInputId);
       if (inFlightSends.has(block.settledInputId)) inFlightSends.set(block.settledInputId, true);
-      const pending = pendingById.get(block.settledInputId);
-      if (!pending || consumed.has(pending.tempId)) return block;
-      consumed.add(pending.tempId);
-      return { ...block, stableKey: block.stableKey ?? pending.tempId };
     }
-    const pending = [block.inputStableId, block.ctx.itemId, ...(block.ctx.aliases ?? [])]
-      .map((id) => (id ? pendingById.get(id) : undefined))
+    if (!pendingById.size) return block;
+    const pending = receiptInputIds(block)
+      .map((id) => pendingById.get(id))
       .find((candidate) => candidate && !consumed.has(candidate.tempId));
     if (!pending) return block;
     consumed.add(pending.tempId);
+    if (block.settledInputId) return { ...block, stableKey: block.stableKey ?? pending.tempId };
     const communication = block.communication ?? pending.communication;
     return {
       ...block,
@@ -12873,10 +12857,8 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
                 entry.contentKey === contentKeyOf(eventContent)),
           );
         const matchedIndex = s.pendingUserMessages.findIndex((pending) =>
-          [pending.tempId, pending.pendingId, pending.stableId, pending.itemId].some(
-            (id) =>
-              id !== undefined &&
-              (id === named || id === event.itemId || id === event.data.input_stable_id),
+          pendingInputIds(pending).some(
+            (id) => id === named || id === event.itemId || id === event.data.input_stable_id,
           ),
         );
         if (hasCommittedItem(s.blocks, event.itemId)) {
