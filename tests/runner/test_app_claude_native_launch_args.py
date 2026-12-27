@@ -10,6 +10,8 @@ are what make a host-spawned launch match what the CLI would have
 passed. See designs/NATIVE_RUNNER_SERVER_LAUNCH.md.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import asyncio
@@ -34,6 +36,7 @@ from omnigent.runner.native.orchestration import (
     _routed_spawn_launch_args,
 )
 from omnigent.runner.subagent_routing import AUTO_HARNESS_LABEL_KEY
+from tests.runner.helpers import NullServerClient
 
 
 @pytest.mark.parametrize(
@@ -631,13 +634,9 @@ def test_auto_harness_launch_names_the_routed_spawn_tool_and_preapproves_it(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6fd18abb730adc"
 )
 def test_pinned_harness_launch_argv_is_unchanged(bridge_dir: Path) -> None:
-    """A pinned session's argv must stay byte-identical to the pre-change one.
-
-    The routed-spawn note and the tool allowlist are additions for auto-harness
-    sessions only; leaking either into a pinned launch would change every
-    non-routed native session's command line.
-    """
+    """Pinned launches get the static contract without routed-spawn instructions or tools."""
     from omnigent.harnesses.claude_native.bridge import augment_claude_args
+    from omnigent.runtime.ui_contract import native_ui_contract
 
     baseline = augment_claude_args(
         ("--model", "databricks-claude-sonnet-5"),
@@ -646,7 +645,10 @@ def test_pinned_harness_launch_argv_is_unchanged(bridge_dir: Path) -> None:
     )
 
     assert _augmented(bridge_dir, auto_harness=False) == baseline
-    assert "--append-system-prompt" not in baseline
+    assert baseline.count("--append-system-prompt") == 1
+    assert baseline[baseline.index("--append-system-prompt") + 1] == native_ui_contract(
+        "claude-native"
+    )
     assert "--allowedTools" not in baseline
 
 
@@ -933,7 +935,7 @@ async def test_runner_launch_error_is_logged_before_cancellable_diagnostic_drain
             session_id,
             registry,
             Mock(),
-            server_client=AsyncMock(spec=httpx.AsyncClient),
+            server_client=NullServerClient(),  # type: ignore[arg-type]
             session_init=session_init,
             auth_token_factory=lambda: None,
             resolve_launch_config=AsyncMock(return_value=None),
@@ -1324,8 +1326,6 @@ async def _auto_create_claude_terminal_for_test(
     """
     from unittest.mock import AsyncMock, Mock
 
-    import httpx
-
     from omnigent.harnesses.claude_native import diagnostics
     from omnigent.runner.native import orchestration
 
@@ -1337,7 +1337,7 @@ async def _auto_create_claude_terminal_for_test(
         session_id,
         registry,
         Mock(),
-        server_client=AsyncMock(spec=httpx.AsyncClient),
+        server_client=NullServerClient(),  # type: ignore[arg-type]
         session_init=_claude_auto_create_session_init(session_id, workspace),
         auth_token_factory=lambda: None,
         resolve_launch_config=AsyncMock(return_value=None),

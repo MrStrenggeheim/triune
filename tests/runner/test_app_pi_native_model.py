@@ -10,6 +10,8 @@ runner-owned Pi process routes through the Databricks Unity Gateway, whose
 ``models.json`` selects the model by its gateway id.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import json
@@ -82,6 +84,29 @@ def test_pi_native_model_from_resolved_spec_wrapper() -> None:
     assert _pi_native_model_from_spec(wrapped) == "databricks-claude-opus-4-7"
 
 
+class _SnapshotClient:
+    """Serve the Pi launch snapshot and its separate, empty committed history."""
+
+    def __init__(
+        self, session_id: str, workspace: Path, *, model_override: str | None = None
+    ) -> None:
+        self.session_url = f"/v1/sessions/{session_id}"
+        self.snapshot = {
+            "workspace": str(workspace),
+            "terminal_launch_args": None,
+            "external_session_id": None,
+            "model_override": model_override,
+        }
+
+    async def get(
+        self, url: str, *, timeout: float | None = None, params: dict[str, Any] | None = None
+    ) -> httpx.Response:
+        if url == f"{self.session_url}/items":
+            return httpx.Response(200, json={"data": [], "has_more": False})
+        assert url == self.session_url
+        return httpx.Response(200, json=self.snapshot, request=httpx.Request("GET", url))
+
+
 def _key_provider_config() -> dict[str, Any]:
     """A key-kind anthropic provider config (Pi's native surface)."""
     return {
@@ -150,23 +175,6 @@ async def test_auto_create_pi_terminal_threads_spec_model_into_models_json(
 
     monkeypatch.setattr(creds, "resolve_pi_native_provider", _resolve_with_test_config)
 
-    class _SnapshotClient:
-        """Fresh pi-native session snapshot (no launch args / external id)."""
-
-        async def get(
-            self, url: str, *, timeout: float, params: dict[str, str] | None = None
-        ) -> httpx.Response:
-            del url, timeout
-            return httpx.Response(
-                200,
-                json={
-                    "workspace": str(workspace),
-                    "terminal_launch_args": None,
-                    "external_session_id": None,
-                },
-                request=httpx.Request("GET", f"/v1/sessions/{session_id}"),
-            )
-
     launched: dict[str, Any] = {}
 
     class _FakeResourceRegistry:
@@ -208,7 +216,7 @@ async def test_auto_create_pi_terminal_threads_spec_model_into_models_json(
         session_id,
         _FakeResourceRegistry(),  # type: ignore[arg-type]
         lambda _sid, _event: None,
-        server_client=_SnapshotClient(),  # type: ignore[arg-type]
+        server_client=_SnapshotClient(session_id, workspace),  # type: ignore[arg-type]
         agent_spec=spec,
     )
 
@@ -270,21 +278,6 @@ async def test_auto_create_pi_terminal_no_spec_model_uses_provider_default(
 
     monkeypatch.setattr(creds, "resolve_pi_native_provider", _resolve_with_test_config)
 
-    class _SnapshotClient:
-        async def get(
-            self, url: str, *, timeout: float, params: dict[str, str] | None = None
-        ) -> httpx.Response:
-            del url, timeout
-            return httpx.Response(
-                200,
-                json={
-                    "workspace": str(workspace),
-                    "terminal_launch_args": None,
-                    "external_session_id": None,
-                },
-                request=httpx.Request("GET", f"/v1/sessions/{session_id}"),
-            )
-
     launched: dict[str, Any] = {}
 
     class _FakeResourceRegistry:
@@ -320,7 +313,7 @@ async def test_auto_create_pi_terminal_no_spec_model_uses_provider_default(
         session_id,
         _FakeResourceRegistry(),  # type: ignore[arg-type]
         lambda _sid, _event: None,
-        server_client=_SnapshotClient(),  # type: ignore[arg-type]
+        server_client=_SnapshotClient(session_id, workspace),  # type: ignore[arg-type]
         agent_spec=spec,
     )
 
@@ -371,21 +364,6 @@ async def test_auto_create_pi_terminal_bakes_tunnel_token_into_config(
 
     monkeypatch.setattr(creds, "resolve_pi_native_provider", _resolve_with_test_config)
 
-    class _SnapshotClient:
-        async def get(
-            self, url: str, *, timeout: float, params: dict[str, str] | None = None
-        ) -> httpx.Response:
-            del url, timeout
-            return httpx.Response(
-                200,
-                json={
-                    "workspace": str(workspace),
-                    "terminal_launch_args": None,
-                    "external_session_id": None,
-                },
-                request=httpx.Request("GET", f"/v1/sessions/{session_id}"),
-            )
-
     class _FakeResourceRegistry:
         terminal_registry = None
 
@@ -417,7 +395,7 @@ async def test_auto_create_pi_terminal_bakes_tunnel_token_into_config(
         session_id,
         _FakeResourceRegistry(),  # type: ignore[arg-type]
         lambda _sid, _event: None,
-        server_client=_SnapshotClient(),  # type: ignore[arg-type]
+        server_client=_SnapshotClient(session_id, workspace),  # type: ignore[arg-type]
         agent_spec=spec,
     )
 
@@ -479,22 +457,6 @@ async def test_auto_create_pi_terminal_cold_resume_keeps_persisted_pi_login_pick
 
     monkeypatch.setattr(creds, "resolve_pi_native_provider", _resolve_with_test_config)
 
-    class _ColdResumeSnapshotClient:
-        async def get(
-            self, url: str, *, timeout: float, params: dict[str, str] | None = None
-        ) -> httpx.Response:
-            del url, timeout, params
-            return httpx.Response(
-                200,
-                json={
-                    "workspace": str(workspace),
-                    "terminal_launch_args": None,
-                    "external_session_id": None,
-                    "model_override": "openai-codex/gpt-5.6-sol",
-                },
-                request=httpx.Request("GET", f"/v1/sessions/{session_id}"),
-            )
-
     launched: dict[str, Any] = {}
 
     class _FakeResourceRegistry:
@@ -530,7 +492,9 @@ async def test_auto_create_pi_terminal_cold_resume_keeps_persisted_pi_login_pick
         session_id,
         _FakeResourceRegistry(),  # type: ignore[arg-type]
         lambda _sid, _event: None,
-        server_client=_ColdResumeSnapshotClient(),  # type: ignore[arg-type]
+        server_client=_SnapshotClient(  # type: ignore[arg-type]
+            session_id, workspace, model_override="openai-codex/gpt-5.6-sol"
+        ),
         agent_spec=spec,
     )
 

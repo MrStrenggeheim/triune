@@ -11,6 +11,8 @@ composed string is assembled per conversation for the turn about to run, so
 carrying one turn's composition would address every later turn with it.
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import os
@@ -93,6 +95,7 @@ async def test_final_native_launch_receives_real_ui_contract(
 
     from omnigent.runner.native import orchestration
     from omnigent.runtime.ui_contract import UI_CONTRACT_VERSION
+    from tests.runner.helpers import NullServerClient
     from tests.runner.native_helpers import _harness_spec
 
     home = tmp_path / "home"
@@ -139,7 +142,11 @@ async def test_final_native_launch_receives_real_ui_contract(
     launch = getattr(orchestration, f"_auto_create_{harness}_terminal")
     with pytest.raises(Captured):
         await launch(
-            "chat-contract", Registry(), lambda *_args: None, server_client=None, agent_spec=spec
+            "chat-contract",
+            Registry(),
+            lambda *_args: None,
+            server_client=NullServerClient(),
+            agent_spec=spec,
         )
     terminal = captured["spec"]
     if harness == "goose":
