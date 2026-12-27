@@ -292,6 +292,7 @@ from omnigent.server.routes._sessions.orchestration import (
     _persist_native_terminal_failure,
     _record_compaction,
     _recover_side_chat_runner_via_source,
+    _require_queue_binding,
     _resolve_elicitation,
     _runner_live_on_another_replica_from_conversations,
     _side_chat_source_id,
@@ -359,6 +360,8 @@ from omnigent.util.session_lifecycle import (
     CLOSED_LABEL_VALUE,
     is_session_closed,
 )
+
+_QUEUE_BINDING_HEADER = "X-Triune-Expected-Queue-Binding"
 
 # custom-lint: disable-next=workspace-scoped-cache -- lock; collision only serializes
 _retry_recovery_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = (
@@ -1040,6 +1043,9 @@ def register_events_routes(
             LEVEL_OWNER if external_transcript else LEVEL_EDIT,
             permission_store,
             conversation_store,
+            use_cache=not (
+                isinstance(request, Request) and _QUEUE_BINDING_HEADER in request.headers
+            ),
         )
         conv = access.conversation or conv
         if conv is None:
@@ -1116,7 +1122,23 @@ def register_events_routes(
             from omnigent.server.host_transition import require_host_ready
 
             events = body if isinstance(body, list) else [body]
-            if any(event.type in dispatch_event_types for event in events):
+            guarded = _QUEUE_BINDING_HEADER in request.headers
+            if guarded and (
+                len(request.headers.getlist(_QUEUE_BINDING_HEADER)) != 1
+                or len(request.headers.getlist("X-Triune-Expected-Host-Id")) > 1
+                or any(
+                    event.type not in {"message", _SLASH_COMMAND_TYPE, _COMPACT_TYPE}
+                    or event.created_by is not None
+                    or event.data.get("role", "user") != "user"
+                    or event.data.keys()
+                    & {"agent_id", "harness", "harness_override", "harness_account_id"}
+                    for event in events
+                )
+            ):
+                raise DispatchRefused(
+                    "Chat target changed. Review before sending.", code=ErrorCode.CONFLICT
+                )
+            if guarded or any(event.type in dispatch_event_types for event in events):
                 # Claim before authorization or receipt reservation can yield to a move.
                 require_host_ready(session_id)
                 in_flight.enter_context(_mark_dispatch_in_flight(session_id))
@@ -1150,7 +1172,7 @@ def register_events_routes(
                                     session_id,
                                     event,
                                     in_flight=in_flight
-                                    if event.type in dispatch_event_types
+                                    if guarded or event.type in dispatch_event_types
                                     else None,
                                 )
                             )
@@ -1181,7 +1203,7 @@ def register_events_routes(
                     request,
                     session_id,
                     submitted,
-                    in_flight=in_flight if body.type in dispatch_event_types else None,
+                    in_flight=in_flight if guarded or body.type in dispatch_event_types else None,
                 )
                 return await ack_with_position(session_id, submitted.type, ack)
 
@@ -1565,15 +1587,19 @@ def register_events_routes(
                 "subagent_failure_receipt",
             ),
         )
+        expected_queue_binding = (
+            request.headers.get(_QUEUE_BINDING_HEADER) if isinstance(request, Request) else None
+        )
         if in_flight is not None:
             from omnigent.server.workspace_transition import require_workspace_ready
 
             source_host = conv.host_id
-            if conv.host_id is not None:
+            if conv.host_id is not None or expected_queue_binding is not None:
                 # Authorization may have read the row before an account switch committed.
                 conv = await asyncio.to_thread(conversation_store.get_conversation, conv.id)
                 if conv is None:
                     raise _session_not_found()
+                _require_queue_binding(conv, user_id, expected_queue_binding)
                 if conv.host_id != source_host:
                     raise DispatchRefused(
                         "Chat binding changed. Refresh before sending.",
@@ -4354,6 +4380,7 @@ def register_events_routes(
         refreshed_conv = await asyncio.to_thread(conversation_store.get_conversation, session_id)
         if refreshed_conv is None:
             raise _session_not_found()
+        _require_queue_binding(refreshed_conv, user_id, expected_queue_binding)
         conv = refreshed_conv
         # Recheck the bound runtime: forks and host restarts can change it
         # after upload, while retained history still needs these files.
@@ -4520,6 +4547,7 @@ def register_events_routes(
             body,
             conversation_store,
             runner_client,
+            expected_queue_binding=expected_queue_binding,
             agent_name=_agent.name if _agent else None,
             file_store=file_store,
             artifact_store=artifact_store,

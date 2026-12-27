@@ -993,6 +993,131 @@ async def test_followup_snapshot_and_recall_are_private(
     assert (await auth_client.delete(url, headers=reader)).status_code == 409
 
 
+@pytest.mark.parametrize("command", ["compact", "slash_command"])
+async def test_browser_queue_command_checks_the_same_target(client, monkeypatch, command):
+    from tests.server.integration.test_sessions_endpoints import _route_to_runner
+
+    agent = await create_test_agent(client)
+    created = await client.post("/v1/sessions", json={"agent_id": agent["id"]})
+    path = "/v1/sessions/" + created.json()["id"]
+    binding = (await client.get(path)).json()["queue_binding"]
+    data = (
+        {"kind": "skill", "name": "review", "arguments": "draft", "stable_id": uuid4().hex}
+        if command == "slash_command"
+        else {}
+    )
+    event = {"type": command, "data": data}
+    forwarded = []
+
+    def handle(request):
+        if request.url.path.endswith("/skills/resolve"):
+            return httpx.Response(200, json={"meta_text": "<skill>review draft</skill>"})
+        forwarded.append(json.loads(request.content))
+        return httpx.Response(200, json={})
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handle), base_url="http://runner"
+    ) as runner:
+        _route_to_runner(monkeypatch, runner)
+        for expected, status in (("0" * 64, 409), (binding, 202)):
+            response = await client.post(
+                path + "/events",
+                headers={"X-Triune-Expected-Queue-Binding": expected},
+                json=event,
+            )
+            assert response.status_code == status, response.text
+            if status == 409:
+                assert not forwarded
+    [sent] = forwarded
+    assert sent["type"] == ("compact" if command == "compact" else "message")
+
+
+async def test_browser_queue_file_stays_private_until_accepted(
+    auth_app, auth_client, startup_permissions, db_uri, monkeypatch
+):
+    from omnigent.server.auth import LEVEL_EDIT
+    from omnigent.server.queue_attachments import QUEUE_AUTHOR
+    from omnigent.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
+
+    auth_client.headers["X-Forwarded-Email"] = "alice"
+    agent = await create_test_agent(auth_client)
+    created = await auth_client.post("/v1/sessions", json={"agent_id": agent["id"]})
+    assert created.status_code == 201, created.text
+    sid = created.json()["id"]
+    path = f"/v1/sessions/{sid}"
+    store = auth_app.state.startup_inputs.conversations
+    startup_permissions.grant("bob", sid, LEVEL_EDIT)
+    bob = {"X-Forwarded-Email": "bob"}
+    header = "X-Triune-Expected-Queue-Binding"
+    original = (await auth_client.get(path)).json()["queue_binding"]
+    assert created.json()["queue_binding"] == original
+    upload = await auth_client.post(
+        f"{path}/resources/files?presentation=true&private_queue=true",
+        files={"file": ("draft.txt", b"private draft contents", "text/plain")},
+    )
+    assert upload.status_code == 201, upload.text
+    file_id = upload.json()["id"]
+    download = f"{path}/resources/files/{file_id}/content"
+    files = SqlAlchemyFileStore(db_uri)
+    draft = message("private follow-up")
+    event = draft["event"]
+    event["data"]["content"].insert(
+        0, {"type": "input_file", "file_id": file_id, "filename": "draft.txt"}
+    )
+    store.set_labels(sid, {HARNESS_ACCOUNT_LABEL: "a" * 32})
+    current = (await auth_client.get(path)).json()["queue_binding"]
+    other = (await auth_client.get(path, headers=bob)).json()["queue_binding"]
+    assert original != current and current != other
+    calls = []
+    runner = _stub_runner(monkeypatch, calls, status=501)
+    monkeypatch.setattr("omnigent.server.routes.sessions._ensure_runner_relay_ready", AsyncMock())
+    try:
+        for headers in (
+            {header: original},
+            {header: ""},
+            {header: "not-a-binding"},
+            [(header, current), (header, original)],
+            {header: current, **bob},
+        ):
+            refused = await auth_client.post(path + "/events", json=event, headers=headers)
+            assert refused.status_code == 409, refused.text
+            assert "Chat target changed. Review before sending." in refused.text
+        denied = await auth_client.post(
+            path + "/events", json=event, headers={header: other, **bob}
+        )
+        assert denied.status_code == 404, denied.text
+        assert not calls and not store.list_items(sid).data
+        headers = {header: current, "Idempotency-Key": draft["stableId"]}
+
+        # Another replica commits a login change while the runner connects.
+        async def change_account(*args, **kwargs):
+            store.set_labels(sid, {HARNESS_ACCOUNT_LABEL: "b" * 32})
+
+        with monkeypatch.context() as race:
+            race.setattr(
+                "omnigent.server.routes.sessions._ensure_runner_relay_ready", change_account
+            )
+            stale = await auth_client.post(path + "/events", json=event, headers=headers)
+            assert stale.status_code == 409, stale.text
+        assert not calls and not store.list_items(sid).data
+        assert (await auth_client.get(download, headers=bob)).status_code == 404
+        store.set_labels(sid, {HARNESS_ACCOUNT_LABEL: "a" * 32})
+        refused = await auth_client.post(path + "/events", json=event, headers=headers)
+        assert refused.status_code == 503, refused.text
+        assert files.get(file_id, sid).source_metadata[QUEUE_AUTHOR] == "alice"
+        assert (await auth_client.get(download, headers=bob)).status_code == 404
+    finally:
+        await runner.aclose()
+    runner = _stub_runner(monkeypatch)
+    try:
+        sent = await auth_client.post(path + "/events", json=event, headers=headers)
+        assert sent.status_code == 202, sent.text
+        assert store.get_item(sid, draft["stableId"]).created_by == "alice"
+        assert (await auth_client.get(download, headers=bob)).content == b"private draft contents"
+    finally:
+        await runner.aclose()
+
+
 async def test_private_queued_files_stay_hidden_until_original_author_dispatches(
     auth_app,
     auth_client,
