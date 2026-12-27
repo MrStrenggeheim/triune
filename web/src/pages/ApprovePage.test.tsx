@@ -139,7 +139,9 @@ describe("ApprovePage states", () => {
     renderPage("sess_1", id);
     expect(await screen.findByText("No longer pending")).toBeVisible();
     expect(
-      screen.queryByText(/Approved|Rejected|Elicitation resolved|No longer available/),
+      screen.queryByText(
+        /Approved|Rejected|Elicitation resolved|No longer available|Expired|unanswered/,
+      ),
     ).toBeNull();
     expect(screen.queryByRole("button")).toBeNull();
   });

@@ -163,6 +163,9 @@ async def test_expired_hook_refuses_both_routes_while_replacement_waits(hook, mo
     eid = (await stream.next_event())["elicitation_id"]
     assert eid == codex_elicitation_id(sid, _COMMAND["method"], 0)
     assert (await stream.next_event())["reason"] == "unanswered"
+    assert (await client.get(f"/v1/sessions/{sid}/elicitations/{eid}")).json() == {
+        "status": "resolved"
+    }
     native = _FakeCodexAppServerClient()
     tracker.start(client, native, session_id=sid, event=_COMMAND)
     current = (await stream.next_event())["elicitation_id"]
@@ -180,6 +183,27 @@ async def test_expired_hook_refuses_both_routes_while_replacement_waits(hook, mo
     assert (await _submit(client, sid, current, {"action": "accept"}, url=True)).status_code == 202
     await asyncio.wait_for(tracker.drain(), 5)
     assert native.responses == [(0, {"decision": "accept"})]
+
+
+async def test_standalone_link_loses_question_expiry_evidence_on_restart(hook, monkeypatch):
+    client, sid, stream, _, _, _ = hook
+    monkeypatch.setattr(sessions, "_CODEX_NATIVE_ELICITATION_HOOK_TIMEOUT_S", 0)
+    expired = await client.post(
+        f"/v1/sessions/{sid}/hooks/codex-elicitation-request",
+        json={
+            "id": 7,
+            "method": "item/tool/requestUserInput",
+            "params": {"questions": [{"id": "q", "question": "Pick"}]},
+        },
+    )
+    assert expired.status_code == 200 and not expired.content
+    eid = (await stream.next_event())["elicitation_id"]
+    assert (await stream.next_event())["reason"] == "unanswered"
+    _elicitation_registry.reset_for_tests()
+    pending_elicitations.reset_for_tests()
+    assert (await client.get(f"/v1/sessions/{sid}/elicitations/{eid}")).json() == {
+        "status": "resolved"
+    }
 
 
 async def test_disconnect_during_answer_persistence_rejoins_same_hook(hook, monkeypatch):
@@ -244,6 +268,10 @@ async def test_nonblocking_question_retries_require_exact_answer_after_restart(h
     assert native.responses == [(0, {"answers": {"q": {"answers": ["blue"]}}})]
     _elicitation_registry.reset_for_tests()
     pending_elicitations.reset_for_tests()
+    # A bare link cannot verify the receipt that a retry with the exact answer can.
+    assert (await client.get(f"/v1/sessions/{sid}/elicitations/{eid}")).json() == {
+        "status": "resolved"
+    }
     retry = await _submit(client, sid, eid, reply)
     if secret:
         _unavailable(retry)
