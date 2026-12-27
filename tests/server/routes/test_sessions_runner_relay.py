@@ -333,7 +333,14 @@ async def test_subagent_activity_waits_for_final_idle_after_buffered_turns(
     )
     initial = store.list_items(parent.id).data
     assert [item.type for item in initial] == ["message", "resource_event"]
-    assert initial[1].data.resource == {"title": "Auth audit"}
+    assert initial[1].data.resource == {
+        "title": "Auth audit",
+        "agent_name": "researcher",
+        "agent_name_source": "role",
+        "agent_role": "researcher",
+        "capture_version": 1,
+        "dispatch_id": child.id,
+    }
 
     child_events = [
         {"type": "response.in_progress", "response": {"id": "first", "model": "test"}},
@@ -355,6 +362,8 @@ async def test_subagent_activity_waits_for_final_idle_after_buffered_turns(
         "session.subagent.returned",
     ]
     assert items[-1].data.resource["status"] == outcome
+    assert items[-1].data.resource["dispatch_id"] == child.id
+    assert items[-1].data.resource["turn_id"] == "second"
 
 
 @pytest.mark.parametrize(
@@ -779,13 +788,24 @@ async def test_relay_publishes_failed_status_on_tunnel_close(
             "session.subagent.delegated",
             "session.subagent.returned",
         ]
-        assert items[-1].data.resource == {"title": "Audit", "status": "failed"}
+        expected_turn = child.id if failure_path == "sweep_after_restart" else "child-turn"
+        assert items[-1].data.resource == {
+            "title": "Audit",
+            "status": "failed",
+            "agent_name": "researcher",
+            "agent_name_source": "role",
+            "agent_role": "researcher",
+            "capture_version": 1,
+            "dispatch_id": child.id,
+            "turn_id": expected_turn,
+            "result_finality": "unknown",
+        }
         await record_subagent_activity(
             session_id,
             "returned",
             store,
             status="failed",
-            turn_id=child.id if failure_path == "sweep_after_restart" else "child-turn",
+            turn_id=expected_turn,
         )
         assert len(store.list_items(parent.id).data) == 2
         if failure_path == "relay":
@@ -1493,7 +1513,10 @@ async def test_relay_terminal_observation_tracks_stop_attempt(
     dispatched = asyncio.Event()
     acknowledgement = asyncio.Event()
 
-    async def stop_host(*_args: object, attempt: _HostRunnerStopAttempt) -> bool:
+    async def stop_host(
+        *_args: object, attempt: _HostRunnerStopAttempt, expected_connection: object
+    ) -> bool:
+        assert expected_connection is None
         attempt.dispatched = True
         dispatched.set()
         if outcome == "rejected_while_running":
