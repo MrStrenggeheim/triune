@@ -16,6 +16,7 @@ Those previously Apache-licensed features retain their original permissions.
 
 - Switch an idle conversation between native Codex and Claude with its draft, workspace and transcript intact.
 - Re-enable the picker and composer after the switch settles, including when the browser reconnects during startup.
+- Retry a transient connection failure while reading committed history for Codex without resending the message.
 - Mark missing Codex requests as unavailable and reject decisions from a previous runner's approval card.
 - Keep the selected login and permission limits when starting a fresh context with `/clear`.
 - Manage each machine’s harnesses separately and share usage for verified linked accounts.
@@ -24,6 +25,8 @@ Those previously Apache-licensed features retain their original permissions.
 - Require a fresh review when an automation’s effective access changes before confirmation.
 - Distinguish queued messages from unread inputs and check runner readiness before recovery.
 - Hold queued follow-ups for review if another client changes the machine, harness or account.
+- Restore a stopped opening message to the shelf when the matching interrupted Codex turn confirms it was unread.
+- Keep file replacements bound to the current draft and wait for saved attachments before automatically reloading the web app.
 - Preserve a former editor’s unsent drafts privately while other participants continue the chat.
 - Track resumed background agents and compaction progress through reconnects.
 - Show the task beside long agent names and close the shelf popup when navigating to Orchestration.

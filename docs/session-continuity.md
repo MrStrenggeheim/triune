@@ -47,6 +47,11 @@ Automatic dispatch requires a running client, and another device does not show t
 The client removes a sending draft from the visible shelf to avoid double submissions.
 Browser storage retains the pending text and files while the send is in progress when storage is available.
 
+Automatic recovery from missing web assets waits for draft writes to complete.
+If a draft changes during the wait or saving fails, the page stays open.
+Replacing an attachment creates a new revision even when the name, size and message text are unchanged.
+Wait for saves before forcing a manual reload.
+
 The session detail and list responses include an opaque `queue_binding` for the author and current chat destination.
 The client captures it with the queued draft and sends it in `X-Triune-Expected-Queue-Binding`.
 The server checks it against the current destination at admission.
@@ -59,6 +64,12 @@ It cannot detect a revocation and restoration that happened entirely offline wit
 
 A server queue row with `dispatching: true` has left the shelf.
 Show it in the chat as waiting for the agent, under its `pendingId`, until it is read or returns in `recovered`.
+
+An immediate Stop may interrupt Codex before it records the opening prompt.
+The runner pairs the input with the exact native turn and checks its complete record.
+Only a confirmed interruption with no recorded input can return that opening message to the recovery shelf.
+Missing or partial history leaves the input waiting for evidence.
+Recovery never resends that draft on its own.
 
 The [follow-up decision](../.holz/records/composer-queued-follow-up.json) keeps automatic dispatch in FIFO order within each chat.
 Always steer cannot skip an existing queue.
