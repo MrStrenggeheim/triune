@@ -8,9 +8,9 @@ from typing import Any
 import pytest
 from playwright.sync_api import Locator, Page, Route, expect
 
-from tests.browser_ui.chat._geometry_helpers import box
+from tests.browser_ui.chat._geometry_helpers import assert_same_vertical_center, box
 from tests.browser_ui.chat.session_contract import ChatSessionContract, list_payload, message_item
-from tests.browser_ui.chat.test_touch_refinement_iteration import _contact
+from tests.browser_ui.chat.test_touch_refinement_iteration import _center, _contact
 from tests.browser_ui.chat.test_unified_workspace import (
     WorkspaceJourney,
     _capture,
@@ -29,18 +29,20 @@ from tests.browser_ui.chat.test_unified_workspace import (
 from tests.browser_ui.conftest import BrowserContract
 
 
+@pytest.mark.parametrize("density", ["compact", "comfortable"])
 @pytest.mark.parametrize(
     "width",
     [1440, pytest.param(390, marks=pytest.mark.browser_context_args(has_touch=True))],
     ids=["desktop", "mobile"],
 )
 def test_chat_header_controls(
-    page: Page, workspace_journey: WorkspaceJourney, output_path: str, width: int
+    page: Page, workspace_journey: WorkspaceJourney, output_path: str, width: int, density: str
 ) -> None:
     chat = workspace_journey.chats[0]
     title = "Chat A with a long title that truncates in a narrow pane"
     chat.update_session(title=title, labels={"omnigent.ui": "terminal"})
     page.set_viewport_size({"width": width, "height": 900})
+    page.add_init_script(f"localStorage.setItem('omnigent:list-density', '{density}')")
     page.goto(chat.url)
     panel = _view(page, title)
     draft = panel.get_by_label("Message the agent")
@@ -69,23 +71,51 @@ def test_chat_header_controls(
     expect(actions).to_be_focused()
     expect(draft).to_have_value("Keep my draft")
     page.mouse.move(0, 0)
-    _capture(page, output_path, f"chat-header-{width}")
-    for button in (usage, actions):
-        expect(button).to_be_in_viewport()
-        surface = button.locator("[data-header-action-surface]")
-        assert box(surface)["height"] == box(terminal)["height"]
-        assert box(surface)["width"] == box(terminal)["width"]
-
+    _capture(page, output_path, f"chat-header-{width}-{density}")
     row = panel.locator(".workspace-control-header")
     height = box(row)["height"]
+    touch = width == 390
+    assert height == (48 if density == "comfortable" else 44 if touch else 36)
+    # Usage paints its own face. Conversation actions has a separate inner surface.
+    expect(usage).to_be_in_viewport(ratio=1)
+    expect(actions).to_be_in_viewport(ratio=1)
+    for face in (usage, actions.locator("[data-header-action-surface]"), terminal):
+        bounds = box(face)
+        assert (bounds["width"], bounds["height"]) == (28, 28)
+        assert_same_vertical_center(bounds, box(row))
+
+    x, y = _center(usage)
+    if touch:
+        # Tap above the visible gauge, inside its centered 44px target.
+        page.touchscreen.tap(x, y - 20)
+    else:
+        assert usage.evaluate(
+            "(el, [x, y]) => !el.contains(document.elementFromPoint(x, y))", [x, y - 15]
+        )
+        usage.click()
+    expect(dialog).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    expect(draft).to_have_value("Keep my draft")
     chat_icon = modes.get_by_role("button", name="Chat view").locator("svg")
     ink = chat_icon.evaluate("icon => getComputedStyle(icon).color")
     _open(page, "Finder")
-    finder_row = _view(page, "Finder").locator("[data-explorer-search-header]")
+    finder = _view(page, "Finder")
+    finder_row = finder.locator(".workspace-control-header").first
     expect(finder_row).to_be_visible()
     assert box(finder_row)["height"] == height
-    finder_action = finder_row.get_by_role("button", name="Show hidden files")
+    search_row = finder.locator("[data-explorer-search-header]")
+    finder_action = search_row.get_by_role("button", name="Show hidden files")
     expect(finder_action.locator("svg")).to_have_css("color", ink)
+    search = search_row.get_by_role("searchbox", name="Search all files")
+    expect(search).to_be_in_viewport(ratio=1)
+    if touch:
+        # Narrow Finder moves its search field below the actions.
+        action = box(finder_action)
+        assert box(search)["y"] >= action["y"] + action["height"]
+    else:
+        assert box(search_row)["height"] == height
+        assert_same_vertical_center(box(search), box(finder_action))
 
 
 @pytest.mark.parametrize(
