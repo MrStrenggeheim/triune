@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the claude-native comment-tool relay wiring in the runner.
 
 These exercise the public runner HTTP surface — ``POST
@@ -989,7 +990,7 @@ async def test_relay_policy_evaluate_truncates_long_upstream_error(
         body = resp.text
         # The actionable prefix + leading cause survive; the tail is elided.
         assert body.startswith(
-            "omnigent policy-eval proxy could not reach the Omnigent server: RequestError: "
+            "omnigent policy-eval proxy could not reach the Triune server: RequestError: "
         )
         assert body.endswith("...")
         # Bounded well under the raw 5000-char reason.

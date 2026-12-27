@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Hook-to-runner exit telemetry preserves attribution without changing outcomes."""
 
 from __future__ import annotations
@@ -324,7 +325,8 @@ async def test_runner_request_is_recorded_before_native_control_dispatch(
 ) -> None:
     caplog.set_level(logging.INFO)
 
-    async def dispatch(_self, _harness, session_id):
+    async def dispatch(_self, _harness, session_id, *, expected_response_id=None):
+        assert expected_response_id is None
         assert session_id == _SESSION
         assert (
             launch.instance.lifecycle_trace.snapshot()["terminal_control_request_action"] == action
