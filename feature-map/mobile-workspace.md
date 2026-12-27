@@ -1,10 +1,13 @@
 # Mobile workspace navigation
 
 Default mobile chat routes use the application Open menu and [docked views](unified-workspace.md).
-The compatibility layout has a separate Workspace button.
+The legacy component harness has a separate Workspace button.
 Its drawers and full-screen file viewer share horizontally scrolling tabs and remember the last available page in the current session.
 
 ## Sub-features
+
+Ordinary chat routes use the dock.
+References to drawer pages and the Workspace button below describe the legacy harness.
 
 - `panel-menu`: the compact + menu lists tool panels and creates a manual shell when the selected workspace supports terminals.
 - `fixed-control-rows`: compatibility drawer headers stay 48px; the docked application bar follows 48px Comfortable/36px Compact density, with horizontal tabs and independently scrolling bodies.
@@ -36,9 +39,16 @@ Open Send to and focus Find chat to check placement as the keyboard opens.
 Check both densities and confirm the system still offers its selection actions.
 
 In the docked application bar, tap the plus labeled **Open view** for the shared view menu.
+Choose **Finder** to browse the workspace, switch to **Changes**, or select **Search content**.
+Tap a file to open a viewer tab.
+Use **Orchestration** to see agents and shells, **Pull Requests** to review a pull request, and **Terminal** to create the first manual shell.
+Use **Conversation actions** for chat management such as Rename.
+Open and dismiss navigation to check the selected view, then switch tabs and reload.
 Use Appearance to switch between Comfortable and Compact density.
 
 ### Compatibility drawers
+
+Use the [legacy shell harness](../web/src/test/LegacyAppShellHarness.tsx) for these interactions.
 
 - Tap **Open workspace** after Notifications to restore the previous page.
   Open **Conversation actions** for Rename or Archive.
@@ -56,6 +66,16 @@ Follow the [map's baseline and driving conventions](README.md#baseline-precondit
 
 ### Docked workspace
 
+The [mobile workflow suite](../tests/e2e_ui/mobile/test_mobile_workflow.py) uses ordinary chat URLs, an isolated server and mock model, and a temporary host workspace for files and terminals.
+
+- `tests/e2e_ui/mobile/test_mobile_workflow.py::test_mobile_chat_uses_docked_workspace` checks the single chat pane, tab strip, composer and separate Open and conversation controls.
+- `tests/e2e_ui/mobile/test_mobile_workflow.py::test_mobile_workspace_keeps_chat_actions_separate` exercises 320px, 390px dark and 700px layouts.
+  Check Rename, dismiss navigation over Finder, inspect Changes and Search content, reload Orchestration and return from Pull Requests to Finder.
+- `tests/e2e_ui/mobile/test_mobile_workflow.py::test_mobile_finder_opens_seeded_file` checks the file name and body, opens Orchestration and returns to Finder.
+- `tests/e2e_ui/mobile/test_mobile_workflow.py::test_mobile_orchestration_lists_child_agent` checks that the current chat’s seeded child appears in Orchestration.
+- `tests/e2e_ui/mobile/test_mobile_workflow.py::test_mobile_first_terminal` starts with an empty inventory and creates a manual terminal on the isolated host.
+- `tests/e2e_ui/mobile/test_mobile_workflow.py::test_mobile_chat_send_and_response` sends a message and checks the streamed mock reply.
+
 The [touch selection scenario](../.holz/records/render-mobile-selection.json) checks the toolbar and destination picker with isolated chat fixtures.
 Check native selection handles and keyboard behavior separately on physical devices.
 
@@ -71,9 +91,10 @@ Check native selection handles and keyboard behavior separately on physical devi
 
 ### Drawer compatibility checks
 
-The legacy shell has a component test harness.
-The following mobile E2E cases navigate to ordinary chat URLs, which open the docked workspace in this build.
-Their drawer assertions need a matching legacy surface and cannot establish current docked behavior.
+The [AppShell component suite](../web/src/shell/AppShell.test.tsx) mounts the legacy harness directly.
+Its mobile session menu tests cover the first shell entry, Agents drawer, Finder and restoration of Changes.
+Ordinary chat and Canvas URLs mount the Workbench.
+The remaining drawer checks are compatibility scenarios, not steps for the current chat route.
 
 Use a ready session with filesystem access for Finder and Pull Requests, a shell-capable session for the empty-shell case, and suitable session capabilities for Side chats.
 Activity requires a resolved root session.
@@ -81,20 +102,13 @@ Logs requires debug mode.
 Seed a readable text file for the viewer journey.
 An empty Changes page in a non-Git workspace does not establish that Finder is empty.
 
-- `tests/e2e_ui/mobile/test_mobile_workflow.py::test_mobile_workspace_keeps_chat_actions_separate` specifies the header and drawer checks at 320px, 390px dark and 700px.
-  Check that Rename appears in the chat menu and workspace panels stay in the separate plus menu.
-  In Finder, open Changes and Search content, then switch to Activity.
-  Reopen Workspace on Activity, visit Pull Requests and return to Finder.
-- `tests/e2e_ui/mobile/test_mobile_workflow.py::test_mobile_files_drawer_opens_seeded_file` checks the seeded file’s name and content, then switches to Activity and back to Finder.
-- Shells drawer before shell creation: `tests/e2e_ui/mobile/test_mobile_workflow.py::test_mobile_shells_drawer_exposes_new_shell_before_shells_exist` checks that Shells and New shell are reachable with zero user shells.
-- Header availability and chat-action separation: `web/src/shell/ChatHeader.test.tsx` covers owner and nonowner menus, workspace access without chat actions, unavailable controls and pending sessions.
-- Shared tab selection, focus, capability changes, session changes and deferred navigation confirmation: `web/src/shell/MobileWorkspace.test.tsx`.
-- Existing drawer routing, page availability and shell entry behavior: `web/src/shell/AppShell.test.tsx`.
+The audit-disabled cases in `web/src/shell/ChatHeader.test.tsx` and `web/src/shell/MobileWorkspace.test.tsx` document additional compatibility checks for header actions, focus and selection.
+Keep those cases separate from executed coverage.
 
 For full-screen viewer tab navigation, open the seeded file, confirm the same workspace tabs remain visible, and return to Finder for Changes or Search content.
 Reopen the file, edit without saving, and select another workspace tab.
 Confirm that cancelling the unsaved-edit prompt keeps the file and tab selected, then repeat and confirm leaving to reach the requested page.
-This checks the viewer's existing unsaved-file guard; the seeded-file E2E alone does not prove unsaved-edit protection.
+The docked seeded-file journey does not exercise the drawer’s unsaved-edit confirmation.
 
 For Side chats and Logs, enable their prerequisites, open each through the tab strip and confirm that its existing content appears and closing/reopening returns to it.
 For Finder search actions, open search from the toolbar and a folder action, verify the search scope, then switch to another workspace tab.
@@ -110,10 +124,9 @@ Keep these manual results separate from the automated journeys above and record 
 - Drawer selection belongs to the current session.
   See [Independent workspaces](./workbench-workspaces.md) for independently targeted files and terminals.
 - Desktop navigation remains unchanged; phone-width browser checks do not establish desktop behavior.
-- The last-page memory applies to closing and reopening within the current session, not durable restoration across reloads or a history of selections across sessions.
+- Legacy drawer memory applies to closing and reopening within the current session, not durable restoration across reloads or a history of selections across sessions.
 - Page availability follows existing capabilities and permissions; Search can be disabled, Side chats depends on harness support and Logs appears only in debug mode.
 - The agent's own terminal and user shells retain their existing distinction and lifecycle; the Shells tab does not create a host-owned terminal service.
 - Shared navigation reuses existing panel contents and lifecycles; it does not redefine loading, errors, permissions or persistence for each tool.
 - Switching away from an unsaved file must pass the existing dirty-file guard; tab navigation must not silently discard edits.
-- Some older test names or docstrings still mention kebab workspace entries; follow the current separate Open workspace button and shared tabs.
 - Responsive browser coverage at 320px, 390px dark and 700px is not physical native-device verification; no physical iOS or Android device verification is recorded yet.
