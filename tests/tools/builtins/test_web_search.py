@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the unified ``web_search`` built-in tool."""
 
 from __future__ import annotations
@@ -818,7 +819,7 @@ def test_keenable_sends_x_keenable_title_header(tool_ctx: ToolContext) -> None:
         tool.invoke(json.dumps({"query": "test"}), tool_ctx)
 
     headers = mock_post.call_args.kwargs["headers"]
-    assert headers["X-Keenable-Title"] == "Omnigent"
+    assert headers["X-Keenable-Title"] == "Triune"
 
 
 @pytest.mark.skipif(

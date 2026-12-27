@@ -1456,7 +1456,7 @@ def test_translate_input_to_messages_carries_tool_history() -> None:
     }
     capped = messages[5]["content"]
     assert len(capped.encode()) < _REPLAYED_TOOL_OUTPUT_MAX_BYTES + 200
-    assert "[output truncated by omnigent:" in capped
+    assert "[output truncated by triune:" in capped
     assert "QUJD" not in messages[6]["content"]
 
 

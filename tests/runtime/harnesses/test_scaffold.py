@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Tests for :class:`omnigent.runtime.harnesses._scaffold.HarnessApp`.
 
@@ -56,7 +57,7 @@ _TEST_HARNESS_MODULE = "tests.runtime.harnesses._test_scaffold_harnesses"
 # Unit tests for cap_tool_output itself live in tests/runtime/test_tool_output.py
 # (mirroring its source module). The integration test below proves the cap is
 # wired into the scaffold's dispatch_tool emit path.
-_TRUNCATION_MARKER = "[output truncated by omnigent:"
+_TRUNCATION_MARKER = "[output truncated by triune:"
 
 
 @pytest.mark.skipif(
