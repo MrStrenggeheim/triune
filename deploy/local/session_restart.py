@@ -238,15 +238,24 @@ def _resume(entry: dict[str, Any]) -> str | None:
     continuation = entry.get("running") is True and entry.get("pending") is False
     prior = entry.get("continuation")
     reconcile = continuation and prior in {"unknown", "scheduled", "none", "blocked"}
-    if reconcile and not entry.get("expected_last_item_id"):
+    checkpoint = entry.get("expected_last_item_id")
+    if reconcile and not checkpoint:
         return "Continuation unconfirmed. Check the session before continuing manually."
-    data: dict[str, Any] = {"resume_interrupted_turn": continuation}
-    if continuation and "expected_last_item_id" in entry:
-        data["expected_last_item_id"] = entry["expected_last_item_id"]
     deadline = time.monotonic() + 60
     while True:
         if reconcile:
-            data.update(resume_interrupted_turn=False, reconcile_only=True)
+            data: dict[str, Any] = {
+                "resume_interrupted_turn": False,
+                "expected_last_item_id": checkpoint,
+                "reconcile_only": True,
+            }
+        elif continuation:
+            data = {"resume_interrupted_turn": True}
+            if "expected_last_item_id" in entry:
+                data["expected_last_item_id"] = checkpoint
+        else:
+            # Idle and waiting sessions must leave failed startup inputs untouched.
+            data = {"resume_interrupted_turn": False, "restore_only": True}
         try:
             result = request(
                 "POST",
@@ -258,6 +267,17 @@ def _resume(entry: dict[str, Any]) -> str | None:
             )
             outcome = result.get("recovery_turn")
             if continuation and not reconcile and outcome == "refused":
+                # The server may be healthy before the host registers its tunnel.
+                if (
+                    checkpoint
+                    and result.get("recovery") == "no_runner"
+                    and result.get("queued") is False
+                    and result.get("recovered") is False
+                    and time.monotonic() + 2 < deadline
+                ):
+                    time.sleep(2)
+                    if time.monotonic() < deadline:
+                        continue
                 entry["continuation"] = "refused"
                 return "Runner refused continuation before delivery. Retry recovery."
             if reconcile:
@@ -272,11 +292,7 @@ def _resume(entry: dict[str, Any]) -> str | None:
                     entry["continuation"] = (
                         outcome if outcome in ("blocked", "none", "scheduled") else "unknown"
                     )
-                    if (
-                        outcome == "scheduled"
-                        and entry.get("expected_last_item_id")
-                        and time.monotonic() < deadline
-                    ):
+                    if outcome == "scheduled" and checkpoint and time.monotonic() < deadline:
                         reconcile = True
                         time.sleep(2)
                         continue
@@ -286,7 +302,7 @@ def _resume(entry: dict[str, Any]) -> str | None:
         except (RuntimeError, OSError) as error:
             if continuation:
                 entry["continuation"] = "unknown"
-                if reconcile or not entry.get("expected_last_item_id"):
+                if reconcile or not checkpoint:
                     return str(error)
                 reconcile = True
             if time.monotonic() >= deadline:

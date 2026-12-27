@@ -29,6 +29,23 @@ Keep internal references in working context only.
 Preserve the committed transcript and unsent input.
 Surface an error only for a real blocker.
 
+## Recovery after a service restart
+
+The local updater records the last committed item before stopping an active session.
+The server can return healthy before the host connects its runner.
+A checkpointed request to resume an interrupted turn can receive `recovery: "no_runner"` when the server identifies an offline user-run host before attempting a launch.
+The updater may retry that same checkpoint within its startup deadline only when the server also confirms that it refused the request and queued and recovered nothing.
+Each attempt checks the owner, current session and pending requests again.
+
+Idle and waiting sessions use `restore_only` to reconnect without requesting a turn.
+Neither that operation nor a checkpointed restart retries previously failed user inputs.
+Ordinary manual Retry keeps its existing behavior.
+
+A lost reply or a generic failure leaves delivery uncertain.
+The updater asks for a receipt without requesting execution.
+When no recovery was claimed, a later completed exchange with the user can supersede the interrupted turn.
+An unresolved claim still needs evidence of the original outcome.
+
 ## Queued follow-ups
 
 The web client uses the server queue only when `GET /v1/info` explicitly returns `durable_message_queue: true`.

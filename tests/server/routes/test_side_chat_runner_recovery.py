@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Side chats recover their shared runner through their source session."""
 
 import asyncio
@@ -9,15 +10,17 @@ from unittest.mock import AsyncMock, Mock
 
 import httpx
 import pytest
-from fastapi import Request
+from fastapi import FastAPI, Request
 
 from omnigent.db.utils import generate_agent_id
 from omnigent.entities import Conversation, MessageData, NewConversationItem
 from omnigent.errors import ErrorCode, OmnigentError
+from omnigent.host.frames import HOST_CAPABILITIES, HostHelloFrame
 from omnigent.runner.transports.ws_tunnel.registry import TunnelRegistry
 from omnigent.server.auth import LEVEL_EDIT, LEVEL_OWNER, LEVEL_READ
+from omnigent.server.host_registry import HostConnection
 from omnigent.server.routes import sessions
-from omnigent.server.routes._sessions import orchestration
+from omnigent.server.routes._sessions import helpers, orchestration
 from omnigent.server.routes.sessions import routes_events
 from omnigent.server.runner_session_init import RunnerSessionInitializer
 from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
@@ -27,6 +30,7 @@ from omnigent.stores.conversation_store import (
     SIDE_CHAT_SOURCE_LABEL_KEY,
 )
 from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from omnigent.stores.host_store import HostStore
 from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 from tests.budgets import budget
 from tests.server.helpers import create_test_agent
@@ -468,11 +472,19 @@ async def test_resume_single_flight_is_shared_only_within_one_caller(
     [
         (_OWNER, {"resume_interrupted_turn": True}, 202),
         (_OTHER, {"resume_interrupted_turn": True}, 403),
+        (_OTHER, {"resume_interrupted_turn": True, "expected_last_item_id": "tail"}, 403),
         (_OTHER, {}, 202),
         (_OTHER, {"resume_interrupted_turn": False}, 202),
         (_OWNER, {"resume_interrupted_turn": "true"}, 400),
         (_OWNER, {"resume_interrupted_turn": 1}, 400),
         (_OWNER, {"resume_interrupted_turn": None}, 400),
+        (_OWNER, {"restore_only": 1}, 400),
+        (_OWNER, {"restore_only": True, "resume_interrupted_turn": True}, 400),
+        (
+            _OWNER,
+            {"restore_only": True, "reconcile_only": True, "expected_last_item_id": "x"},
+            400,
+        ),
         (_OWNER, {"reconcile_only": True}, 400),
         (_OTHER, {"reconcile_only": True, "expected_last_item_id": "a" * 32}, 403),
         (_OWNER, {"reconcile_only": True, "expected_last_item_id": "a" * 32}, 202),
@@ -517,6 +529,221 @@ async def test_retry_continuation_flag_requires_owner_and_boolean(
     else:
         recover.assert_not_awaited()
     assert store.list_items(conv.id).data == []
+
+
+@pytest.mark.parametrize(
+    "after_registration", ["running", "waiting", "stale", "ambiguous", "refused", "crashed"]
+)
+async def test_restart_waits_for_host_before_requesting_one_continuation(
+    auth_app: FastAPI,
+    auth_client: httpx.AsyncClient,
+    db_uri: str,
+    monkeypatch: pytest.MonkeyPatch,
+    after_registration: str,
+) -> None:
+    from deploy.local import session_restart
+    from omnigent import cli
+
+    store = SqlAlchemyConversationStore(db_uri)
+    source, _ = _source_and_side_chat(store, db_uri)
+    permissions = SqlAlchemyPermissionStore(db_uri)
+    permissions.ensure_user(_OWNER)
+    permissions.grant(_OWNER, source.id, LEVEL_OWNER)
+    store.set_session_live_status(source.id, "running")
+    message = NewConversationItem(
+        type="message",
+        response_id="task",
+        data=MessageData(role="user", content=[{"type": "input_text", "text": "Run"}]),
+    )
+    store.append(source.id, [message])
+    tail = store.item_checkpoint(source.id)["last_item_id"]
+    entry = {"id": source.id, "running": True, "pending": False, "expected_last_item_id": tail}
+    startup = AsyncMock(return_value=False)
+    monkeypatch.setattr(auth_app.state.startup_inputs, "retry", startup)
+    hosts = HostStore(db_uri)
+    hosts.upsert_on_connect(_HOST_ID, "test", _OWNER)
+    hosts.set_offline(_HOST_ID)
+    monkeypatch.setattr(auth_app.state, "host_store", hosts)
+    registry = auth_app.state.host_registry
+    launches: list[str] = []
+
+    def launch(conn: HostConnection, frame: str) -> None:
+        launches.append(json.loads(frame)["session_id"])
+        _, reply = conn.pending_launches.popitem()
+        if after_registration == "refused":
+            reply.set_result({"status": "failed", "error": "spawn failed"})
+        else:
+            reply.set_result({"status": "launched"})
+        if after_registration == "crashed":
+            registry.deregister(_HOST_ID)
+            hosts.set_offline(_HOST_ID)
+
+    failed_launch = after_registration in ("refused", "crashed")
+    monkeypatch.setattr(registry, "send_text", launch)
+    monkeypatch.setattr(helpers, "_spawn_superseded_runner_stop", Mock())
+    monkeypatch.setattr(sessions, "_get_runner_client", AsyncMock(return_value=None))
+    monkeypatch.setattr(sessions, "_HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0)
+    monkeypatch.setattr(orchestration, "_wait_for_runner_client", AsyncMock(return_value=None))
+    monkeypatch.setattr(
+        orchestration,
+        "_wait_for_host_bound_runner_client",
+        AsyncMock(return_value=None if failed_launch else Mock()),
+    )
+    monkeypatch.setattr(routes_events, "_ensure_runner_relay_ready", AsyncMock())
+    initialize = AsyncMock(return_value=False)
+    if after_registration == "ambiguous":
+        initialize.side_effect = OmnigentError("lost reply", code=ErrorCode.RUNNER_UNAVAILABLE)
+    monkeypatch.setattr(routes_events, "_ensure_runner_session_initialized", initialize)
+    monkeypatch.setattr(
+        auth_app.state.runner_session_initializer,
+        "recovery_outcome",
+        Mock(return_value="continuation"),
+    )
+    headers = {"X-Forwarded-Email": _OWNER}
+    route = f"/v1/sessions/{source.id}/events"
+    for data in ({}, {"resume_interrupted_turn": True}):
+        response = await auth_client.post(
+            route, json={"type": "retry_session", "data": data}, headers=headers
+        )
+        assert response.status_code == 503, response.text
+
+    loop = asyncio.get_running_loop()
+    requests: list[dict[str, Any]] = []
+
+    def send(*, method: str, path: str, json_body: dict[str, Any], **kwargs: Any):
+        assert len(requests) < 3
+        requests.append(json_body["data"].copy())
+        post = auth_client.request(method, path, json=json_body, headers=headers)
+        response = asyncio.run_coroutine_threadsafe(post, loop).result(timeout=budget(5))
+        return cli._HostHttpResult(response.status_code, response.json())
+
+    def wait(seconds: float) -> None:
+        assert seconds == 2
+        if len(requests) == 1:
+            startup.assert_not_awaited()
+            initialize.assert_not_awaited()
+            assert not launches
+            hosts.upsert_on_connect(_HOST_ID, "test", _OWNER)
+            registry.register(
+                _HOST_ID,
+                Mock(),
+                HostHelloFrame(
+                    version="0.15.0",
+                    frame_protocol_version=1,
+                    name="test",
+                    capabilities=HOST_CAPABILITIES,
+                ),
+                owner=_OWNER,
+            )
+            if after_registration == "waiting":
+                store.set_session_live_status(source.id, "waiting")
+            elif after_registration == "stale":
+                store.append(source.id, [message])
+
+    monkeypatch.setattr(cli, "_host_http_json", send)
+    monkeypatch.setattr(session_restart, "time", SimpleNamespace(monotonic=lambda: 0, sleep=wait))
+    error = await asyncio.to_thread(session_restart._resume, entry)
+    assert (error is None) is (after_registration == "running")
+    expected = {"resume_interrupted_turn": True, "expected_last_item_id": tail}
+    assert requests[:2] == [expected, expected]
+    startup.assert_not_awaited()
+    assert launches == [source.id]
+    if failed_launch or after_registration == "ambiguous":
+        assert requests[2:] == [
+            {**expected, "resume_interrupted_turn": False, "reconcile_only": True}
+        ]
+        assert entry["continuation"] == "unknown"
+    if failed_launch:
+        initialize.assert_not_awaited()
+        return
+    initialize.assert_awaited_once()
+    assert initialize.await_args is not None
+    blocked = after_registration in ("waiting", "stale")
+    assert initialize.await_args.kwargs["resume_interrupted_turn"] is not blocked
+    if after_registration != "ambiguous":
+        assert len(requests) == 2
+        assert entry["continuation"] == ("blocked" if blocked else "continuation")
+
+
+@pytest.mark.parametrize(
+    ("status", "data", "requeue"),
+    [
+        ("running", {"resume_interrupted_turn": True, "expected_last_item_id": "tail"}, False),
+        ("waiting", {"resume_interrupted_turn": True, "expected_last_item_id": "tail"}, False),
+        ("running", {"resume_interrupted_turn": True, "expected_last_item_id": "stale"}, False),
+        ("idle", {"resume_interrupted_turn": True, "expected_last_item_id": "tail"}, False),
+        ("waiting", {"resume_interrupted_turn": False, "restore_only": True}, False),
+        ("idle", {"resume_interrupted_turn": False, "restore_only": True}, False),
+        ("running", {}, True),
+        ("running", {"resume_interrupted_turn": False}, True),
+        ("running", {"resume_interrupted_turn": True}, True),
+    ],
+)
+async def test_only_ordinary_retry_requeues_failed_startup_input(
+    auth_app: FastAPI,
+    auth_client: httpx.AsyncClient,
+    db_uri: str,
+    monkeypatch: pytest.MonkeyPatch,
+    status: str,
+    data: dict[str, Any],
+    requeue: bool,
+) -> None:
+    store = SqlAlchemyConversationStore(db_uri)
+    source, _ = _source_and_side_chat(store, db_uri)
+    permissions = SqlAlchemyPermissionStore(db_uri)
+    permissions.ensure_user(_OWNER)
+    permissions.grant(_OWNER, source.id, LEVEL_OWNER)
+    store.set_session_live_status(source.id, status)
+    store.append(
+        source.id,
+        [
+            NewConversationItem(
+                type="message",
+                response_id="task",
+                data=MessageData(role="user", content=[{"type": "input_text", "text": "Run"}]),
+            ),
+            NewConversationItem(
+                type="message",
+                response_id=PENDING_INPUT_RESPONSE_ID,
+                status="failed",
+                data=MessageData(role="user", content=[{"type": "input_text", "text": "Unsent"}]),
+            ),
+        ],
+    )
+    (failed,) = store.list_pending_inputs(source.id)
+    if data.get("expected_last_item_id") == "tail":
+        data = {**data, "expected_last_item_id": store.item_checkpoint(source.id)["last_item_id"]}
+    startup = auth_app.state.startup_inputs
+    retry = AsyncMock(wraps=startup.retry)
+    changed = Mock()
+    monkeypatch.setattr(startup, "retry", retry)
+    monkeypatch.setattr(startup, "host_changed", changed)
+    monkeypatch.setattr(routes_events, "_get_runner_client", AsyncMock(return_value=Mock()))
+    initialize = AsyncMock(return_value=False)
+    monkeypatch.setattr(routes_events, "_ensure_runner_session_initialized", initialize)
+
+    response = await auth_client.post(
+        f"/v1/sessions/{source.id}/events",
+        json={"type": "retry_session", "data": data},
+        headers={"X-Forwarded-Email": _OWNER},
+    )
+    assert response.status_code == 202, response.text
+    assert response.json()["queued"] is requeue
+    if data.get("resume_interrupted_turn"):
+        assert response.json()["recovery_turn"] == "blocked"
+    initialize.assert_awaited_once()
+    assert initialize.await_args is not None
+    assert initialize.await_args.kwargs["suppress_recovery_turn"]
+    assert not initialize.await_args.kwargs["resume_interrupted_turn"]
+    (saved,) = store.list_pending_inputs(source.id)
+    assert saved.id == failed.id
+    assert saved.status == ("in_progress" if requeue else "failed")
+    if requeue:
+        retry.assert_awaited_once_with(source.id)
+        changed.assert_called_once_with(auth_app, _HOST_ID)
+    else:
+        retry.assert_not_awaited()
+        changed.assert_not_called()
 
 
 @pytest.mark.parametrize("native", [False, True], ids=["managed", "native"])

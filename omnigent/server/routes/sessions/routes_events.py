@@ -664,6 +664,14 @@ def _host_offline_hold_message() -> str:
     return "The host for this session is offline. Your message will be sent when it reconnects."
 
 
+@dataclass(frozen=True)
+class _RetrySessionIntent:
+    resume_interrupted_turn: bool
+    reconcile_only: bool
+    restore_only: bool
+    expected_last_item_id: str | None
+
+
 async def _recover_retry_session(
     *,
     request: Request,
@@ -684,6 +692,7 @@ async def _recover_retry_session(
 
     restorable = resume_interrupted_turn and _restorable(conv)
     interrupted = restorable and _interrupted(conv)
+    checkpointed_restart = interrupted and expected_last_item_id is not None
     if restorable and expected_last_item_id is None:
         checkpoint = await asyncio.to_thread(conversation_store.item_checkpoint, session_id)
         expected_last_item_id = checkpoint["last_item_id"]
@@ -699,6 +708,19 @@ async def _recover_retry_session(
     terminal_ready_from_init = False
     if runner_client is None:
         await _raise_if_runner_on_another_replica(conv, request.app.state, conversation_store)
+        # A missing client after ensure_runner_connected can mean a launch timed out.
+        # Only a known offline host before any launch permits automatic retry.
+        if (
+            checkpointed_restart
+            and not had_pending_request
+            and await _session_host_offline(conv, request.app.state)
+        ):
+            return {
+                "queued": False,
+                "recovered": False,
+                "recovery_turn": "refused",
+                "recovery": "no_runner",
+            }
         runner_client, conv = await ensure_runner_connected(
             session_id=session_id,
             conv=conv,
@@ -1480,6 +1502,46 @@ def register_events_routes(
     if register_runner_ingest is not None:
         register_runner_ingest(ingest_runner_batch)
 
+    async def _validate_retry_session(
+        data: Mapping[str, Any], user_id: str | None, session_id: str
+    ) -> _RetrySessionIntent:
+        resume_interrupted_turn = data.get("resume_interrupted_turn", False)
+        if not isinstance(resume_interrupted_turn, bool):
+            raise OmnigentError(
+                "retry_session data.resume_interrupted_turn must be a boolean",
+                code=ErrorCode.INVALID_INPUT,
+            )
+        reconcile_only = data.get("reconcile_only", False)
+        if not isinstance(reconcile_only, bool) or (
+            reconcile_only and (resume_interrupted_turn or "expected_last_item_id" not in data)
+        ):
+            raise OmnigentError("Invalid receipt query", code=ErrorCode.INVALID_INPUT)
+        restore_only = data.get("restore_only", False)
+        if not isinstance(restore_only, bool) or (
+            restore_only and (resume_interrupted_turn or reconcile_only)
+        ):
+            raise OmnigentError("Invalid runtime restore request", code=ErrorCode.INVALID_INPUT)
+
+        # Check ownership before validating a supplied checkpoint, including explicit null.
+        if resume_interrupted_turn or reconcile_only:
+            await _require_access(
+                user_id, session_id, LEVEL_OWNER, permission_store, conversation_store
+            )
+        expected_last_item_id = data.get("expected_last_item_id")
+        if "expected_last_item_id" in data and (
+            not (resume_interrupted_turn or reconcile_only)
+            or not isinstance(expected_last_item_id, str)
+            or not 1 <= len(expected_last_item_id) <= 128
+        ):
+            raise OmnigentError("Invalid retry session precondition", code=ErrorCode.INVALID_INPUT)
+
+        return _RetrySessionIntent(
+            resume_interrupted_turn=resume_interrupted_turn,
+            reconcile_only=reconcile_only,
+            restore_only=restore_only,
+            expected_last_item_id=expected_last_item_id,
+        )
+
     async def _post_event_impl(
         request: Request | _RunnerEventContext | StartupInputContext,
         session_id: str,
@@ -1549,10 +1611,17 @@ def register_events_routes(
           it writes no persistent marker, so the next message
           auto-relaunches the session on its (still-online) host via
           the normal message-dispatch relaunch path.
-        - ``"retry_session"`` reconnects or relaunches the existing runner
-          and retries failed ordinary startup inputs.
+        - ``"retry_session"`` reconnects or relaunches the existing runner.
+          Ordinary retries without a checkpoint also requeue failed startup inputs.
+          Deployment restores for idle or waiting sessions use ``data.restore_only=true``
+          to leave those inputs untouched.
           Owner-only ``data.resume_interrupted_turn=true`` also requests
           continuation after relaunch when no input or human prompt is pending.
+          Supplying ``data.expected_last_item_id`` limits continuation to that
+          checkpoint and never retries failed inputs, even if continuation is blocked.
+          Only an offline user-run host detected before launch yields ``no_runner``.
+          Owner-only ``data.reconcile_only=true`` checks the checkpoint receipt
+          without launching or submitting work.
         - ``"retry_peer_receipt"`` requeues one failed peer input by ``data.item_id``.
         - ``"message"`` on an ``omnigent claude`` terminal session
           is forwarded to the bound runner for tmux injection only;
@@ -1931,35 +2000,9 @@ def register_events_routes(
                 f"Allowed types: {sorted(_ALLOWED_EVENT_TYPES)}",
                 code=ErrorCode.INVALID_INPUT,
             )
-        resume_interrupted_turn = False
-        expected_last_item_id = None
+        retry_intent = None
         if body.type == _RETRY_SESSION_TYPE:
-            resume_interrupted_turn = body.data.get("resume_interrupted_turn", False)
-            if not isinstance(resume_interrupted_turn, bool):
-                raise OmnigentError(
-                    "retry_session data.resume_interrupted_turn must be a boolean",
-                    code=ErrorCode.INVALID_INPUT,
-                )
-            reconcile_only = body.data.get("reconcile_only", False)
-            if not isinstance(reconcile_only, bool) or (
-                reconcile_only
-                and (resume_interrupted_turn or "expected_last_item_id" not in body.data)
-            ):
-                raise OmnigentError("Invalid receipt query", code=ErrorCode.INVALID_INPUT)
-            if resume_interrupted_turn or reconcile_only:
-                await _require_access(
-                    user_id, session_id, LEVEL_OWNER, permission_store, conversation_store
-                )
-            if "expected_last_item_id" in body.data:
-                expected_last_item_id = body.data["expected_last_item_id"]
-                if (
-                    not (resume_interrupted_turn or reconcile_only)
-                    or not isinstance(expected_last_item_id, str)
-                    or not 1 <= len(expected_last_item_id) <= 128
-                ):
-                    raise OmnigentError(
-                        "Invalid retry session precondition", code=ErrorCode.INVALID_INPUT
-                    )
+            retry_intent = await _validate_retry_session(body.data, user_id, session_id)
         # Tag the audit envelope end-event with the event kind so a message,
         # interrupt, approval, stop, … are distinguishable in the audit table.
         # Transient per-chunk echoes suppress the row entirely (they are the
@@ -2135,17 +2178,16 @@ def register_events_routes(
             return await retry_peer_receipt(
                 request, conv, body.data, user_id, conversation_store, permission_store
             )
-        if body.type == _RETRY_SESSION_TYPE:
-            if body.data.get("reconcile_only"):
+        if retry_intent is not None:
+            if retry_intent.reconcile_only:
                 initializer = getattr(request.app.state, "runner_session_initializer", None)
                 outcome = "unknown"
-                if initializer is not None and expected_last_item_id is not None:
+                if initializer is not None and retry_intent.expected_last_item_id is not None:
                     client = await _get_runner_client(session_id, runner_router)
                     outcome = await initializer.reconcile_continuation(
-                        conv, client, expected_last_item_id
+                        conv, client, retry_intent.expected_last_item_id
                     )
                 return {"queued": False, "recovery": "receipt", "recovery_turn": outcome}
-            startup = getattr(request.app.state, "startup_inputs", None)
             result = await _retry_session_single_flight(
                 request=cast("Request", request),
                 session_id=session_id,
@@ -2154,9 +2196,12 @@ def register_events_routes(
                 runner_router=runner_router,
                 user_id=user_id,
                 permission_store=permission_store,
-                resume_interrupted_turn=resume_interrupted_turn,
-                expected_last_item_id=expected_last_item_id,
+                resume_interrupted_turn=retry_intent.resume_interrupted_turn,
+                expected_last_item_id=retry_intent.expected_last_item_id,
             )
+            if retry_intent.restore_only or retry_intent.expected_last_item_id is not None:
+                return result
+            startup = getattr(request.app.state, "startup_inputs", None)
             if startup is not None and await startup.retry(session_id):
                 if conv.host_id is not None:
                     startup.host_changed(request.app, conv.host_id)

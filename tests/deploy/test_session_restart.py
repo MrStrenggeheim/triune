@@ -7,6 +7,7 @@ import json
 import os
 import stat
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -181,6 +182,7 @@ def test_resume_uses_control_events_without_replaying_inputs_or_approving(
     entries = [
         {"id": "active/path", "running": True, "pending": False, "restored": False},
         {"id": "approval", "running": True, "pending": True, "restored": False},
+        {"id": "idle", "running": False, "pending": False, "restored": False},
         {"id": "done", "running": True, "pending": False, "restored": True},
     ]
     restart.save(path, {"version": 1, "sessions": entries})
@@ -200,12 +202,16 @@ def test_resume_uses_control_events_without_replaying_inputs_or_approving(
         },
         "/v1/sessions/approval/events": {
             "type": "retry_session",
-            "data": {"resume_interrupted_turn": False},
+            "data": {"resume_interrupted_turn": False, "restore_only": True},
+        },
+        "/v1/sessions/idle/events": {
+            "type": "retry_session",
+            "data": {"resume_interrupted_turn": False, "restore_only": True},
         },
     }
     assert all(entry["restored"] for entry in json.loads(path.read_text())["sessions"])
     assert restart.resume(path)
-    assert len(calls) == 2
+    assert len(calls) == 3
 
 
 @pytest.mark.parametrize("outcome", [None, "blocked", "none", "unknown", "superseded"])
@@ -228,7 +234,7 @@ def test_ready_runtime_does_not_prove_continuation(restart, tmp_path, monkeypatc
     assert len(calls) == 1
 
 
-@pytest.mark.parametrize("first", ["scheduled", "blocked", "unknown", "lost", "refused"])
+@pytest.mark.parametrize("first", ["scheduled", "blocked", "unknown", "lost", "refused", "none"])
 def test_restart_reconciles_without_resending(restart, tmp_path, monkeypatch, first):
     path = tmp_path / "restart.json"
     entry = {
@@ -256,7 +262,7 @@ def test_restart_reconciles_without_resending(restart, tmp_path, monkeypatch, fi
 
     monkeypatch.setattr(restart, "request", request)
     monkeypatch.setattr(restart.time, "sleep", lambda _: None)
-    if first in ("blocked", "unknown", "refused"):
+    if first in ("blocked", "unknown", "refused", "none"):
         assert not restart.resume(path)
     assert restart.resume(path)
     assert len(calls) == 2
@@ -264,6 +270,34 @@ def test_restart_reconciles_without_resending(restart, tmp_path, monkeypatch, fi
     assert calls[1]["resume_interrupted_turn"] is (first == "refused")
     assert bool(calls[1].get("reconcile_only")) is (first != "refused")
     assert json.loads(path.read_text())["sessions"][0]["restored"]
+
+
+@pytest.mark.parametrize("checkpoint", [None, "tail"])
+def test_no_runner_retry_requires_checkpoint_and_time_remaining(restart, monkeypatch, checkpoint):
+    entry = {"id": "job", "running": True, "pending": False}
+    if checkpoint:
+        entry["expected_last_item_id"] = checkpoint
+    clock = Mock()
+    clock.monotonic.return_value = 0
+    clock.sleep.side_effect = lambda _: setattr(clock.monotonic, "return_value", 60)
+    monkeypatch.setattr(restart, "time", clock)
+    request = Mock(
+        return_value={
+            "queued": False,
+            "recovered": False,
+            "recovery_turn": "refused",
+            "recovery": "no_runner",
+        }
+    )
+    monkeypatch.setattr(restart, "request", request)
+
+    assert restart._resume(entry)
+    assert entry["continuation"] == "refused"
+    request.assert_called_once()
+    if checkpoint:
+        clock.sleep.assert_called_once_with(2)
+    else:
+        clock.sleep.assert_not_called()
 
 
 @pytest.mark.skipif(
