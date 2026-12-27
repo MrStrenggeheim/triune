@@ -1,3 +1,4 @@
+# Modified for Triune: cover turn output across all three chat modes.
 """Unit tests for :class:`omnigent_client._sessions_chat.SessionsChat`.
 
 These exercise the chat helper end-to-end through a fake
@@ -29,7 +30,7 @@ import asyncio
 import pathlib
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from omnigent_client._query import QueryResult, QueryStream
@@ -989,12 +990,13 @@ async def test_query_uses_terminal_response_text_when_deltas_and_items_absent() 
     ``response.output``.
     """
     session = _make_session()
-    ns = _FakeNamespace(
-        stream_scripts=[
-            _StreamScript(events=[_completed_event(output=[dict(_ASSISTANT_MESSAGE_ITEM)])]),
-        ],
-        session_obj=session,
-    )
+    message = dict(_ASSISTANT_MESSAGE_ITEM)
+    message["content"] = [{"type": "output_text", "text": "first"}, {"type": "text", "text": "!"}]
+    events: list[ServerStreamEvent] = [
+        _completed_event(output=[message]),
+        OutputTextDeltaEvent(type="response.output_text.delta", delta="next turn"),
+    ]
+    ns = _FakeNamespace([_StreamScript(events) for _ in range(3)], session)
     chat = SessionsChat(
         namespace=ns,
         files_uploader=None,
@@ -1002,9 +1004,89 @@ async def test_query_uses_terminal_response_text_when_deltas_and_items_absent() 
         session=session,
     )
 
-    result = await chat.query("hi")
+    assert (await chat.await_turn(timeout=None)).text == "first!"
+    assert not ns.post_event_calls
+    assert (await chat.query("hi")).text == "first!"
+    stream = await chat.query("hi", stream=True)
+    assert [chunk async for chunk in stream] == ["first", "!"]
 
-    assert result.text == "final-only text"
+
+@pytest.mark.asyncio
+async def test_turn_preserves_item_then_delta_and_interleaved_files() -> None:
+    session = _make_session()
+    getter = _FakeGetter()
+    message = OutputItemDoneEvent(
+        type="response.output_item.done", item=dict(_ASSISTANT_MESSAGE_ITEM)
+    )
+    events: list[ServerStreamEvent] = [
+        OutputTextDeltaEvent(type="response.output_text.delta", delta=""),
+        message,
+        OutputFileDoneEvent(type="response.output_file.done", file_id="first"),
+        message,
+        OutputTextDeltaEvent(type="response.output_text.delta", delta=" later"),
+        OutputFileDoneEvent(type="response.output_file.done", file_id="second"),
+        _completed_event(output=[dict(_ASSISTANT_MESSAGE_ITEM)]),
+    ]
+    ns = _FakeNamespace([_StreamScript(events) for _ in range(3)], session)
+    chat = SessionsChat(namespace=ns, files_uploader=None, files_getter=getter, session=session)
+
+    collected = await chat.query("hi")
+    assert collected.text == "final-only text later"
+    assert [file.id for file in collected.files] == ["first", "second"]
+    assert await chat.await_turn() == collected
+
+    stream = await chat.query("hi", stream=True)
+    chunks = aiter(stream)
+    assert await anext(chunks) == "final-only text"
+    assert stream.files == []
+    assert await anext(chunks) == " later"
+    assert [file.id for file in stream.files] == ["first"]
+    with pytest.raises(StopAsyncIteration):
+        await anext(chunks)
+    assert stream.files == collected.files
+    assert [call.file_id for call in getter.calls] == ["first", "second"] * 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["waiting", "idle"])
+async def test_await_turn_stops_at_terminal_session_status(
+    status: Literal["waiting", "idle"],
+) -> None:
+    session = _make_session()
+    events: list[ServerStreamEvent] = [
+        OutputTextDeltaEvent(type="response.output_text.delta", delta="current"),
+        SessionStatusEvent(type="session.status", conversation_id=session.id, status=status),
+        OutputTextDeltaEvent(type="response.output_text.delta", delta="next turn"),
+    ]
+    ns = _FakeNamespace([_StreamScript(events)], session)
+    chat = SessionsChat(namespace=ns, files_uploader=None, files_getter=None, session=session)
+
+    assert (await chat.await_turn()).text == "current"
+
+
+@pytest.mark.asyncio
+async def test_await_turn_timeout_keeps_partial_text_and_resolved_files() -> None:
+    session = _make_session()
+    getter = _FakeGetter()
+
+    async def get_file(file_id: str) -> File:
+        if file_id == "pending":
+            # A zero deadline fires at the first suspension in this scripted turn.
+            await asyncio.sleep(0)
+        return await getter(file_id)
+
+    events: list[ServerStreamEvent] = [
+        OutputTextDeltaEvent(type="response.output_text.delta", delta="partial"),
+        OutputFileDoneEvent(type="response.output_file.done", file_id="ready"),
+        OutputFileDoneEvent(type="response.output_file.done", file_id="pending"),
+        _completed_event(),
+    ]
+    ns = _FakeNamespace([_StreamScript(events)], session)
+    chat = SessionsChat(namespace=ns, files_uploader=None, files_getter=get_file, session=session)
+
+    result = await chat.await_turn(timeout=0)
+    assert result.text == "partial"
+    assert [file.id for file in result.files] == ["ready"]
 
 
 @pytest.mark.asyncio
@@ -1098,7 +1180,8 @@ async def test_query_file_event_without_getter_raises() -> None:
                     ),
                     _completed_event(),
                 ],
-            ),
+            )
+            for _ in range(3)
         ],
         session_obj=session,
     )
@@ -1113,6 +1196,11 @@ async def test_query_file_event_without_getter_raises() -> None:
     # the caller would never know their artifact was lost.
     with pytest.raises(RuntimeError, match="files_getter"):
         await chat.query("make me a pdf")
+    with pytest.raises(RuntimeError, match="files_getter"):
+        await chat.await_turn()
+    stream = await chat.query("make me a pdf", stream=True)
+    with pytest.raises(RuntimeError, match="files_getter"):
+        await anext(aiter(stream))
 
 
 @pytest.mark.asyncio

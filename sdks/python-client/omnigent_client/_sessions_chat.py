@@ -1,3 +1,4 @@
+# Modified for Triune: share turn output handling across chat modes.
 """Sessions-API-native chat helper.
 
 A higher-level wrapper over :class:`omnigent_client._sessions.SessionsNamespace`
@@ -35,7 +36,7 @@ import inspect
 import json
 import mimetypes
 import pathlib
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, overload
 
@@ -1223,33 +1224,19 @@ class SessionsChat:
         text_parts: list[str] = []
         produced: list[File] = []
 
-        async def _collect() -> None:
-            async for event in self.stream():
-                if isinstance(event, OutputTextDeltaEvent):
-                    if event.delta:
-                        text_parts.append(event.delta)
-                elif isinstance(event, OutputItemDoneEvent) and not text_parts:
-                    text_parts.extend(_assistant_text_from_output_item(event.item))
-                elif isinstance(event, OutputFileDoneEvent):
-                    produced.append(await self._fetch_file(event))
-                elif isinstance(event, CompletedEvent):
-                    if not text_parts:
-                        text_parts.extend(_assistant_text_from_response(event.response.output))
-                    break
-                elif isinstance(event, SessionStatusEvent) and event.status in (
-                    "waiting",
-                    "idle",
-                ):
-                    # Break on terminal status events so the async generator
-                    # closes cleanly (avoids "aclose(): already running" when
-                    # asyncio.timeout fires mid-stream).
-                    break
-                elif isinstance(event, _TURN_TERMINAL_EVENT_TYPES):
-                    break
-
         try:
             async with asyncio.timeout(timeout):
-                await _collect()
+                async for event in self.stream():
+                    parts = await self._consume_output(event, produced, has_text=bool(text_parts))
+                    text_parts.extend(parts)
+                    if isinstance(event, _TURN_TERMINAL_EVENT_TYPES):
+                        break
+                    # The live subscription can park without a terminal response.
+                    if isinstance(event, SessionStatusEvent) and event.status in (
+                        "waiting",
+                        "idle",
+                    ):
+                        break
         except TimeoutError:
             # Timeout is expected when the session completes before the deadline
             # or the race window is missed; return whatever text was collected so
@@ -1282,15 +1269,8 @@ class SessionsChat:
         text_parts: list[str] = []
         produced: list[File] = []
         async for event in self.send(input, files=files):
-            if isinstance(event, OutputTextDeltaEvent):
-                if event.delta:
-                    text_parts.append(event.delta)
-            elif isinstance(event, OutputItemDoneEvent) and not text_parts:
-                text_parts.extend(_assistant_text_from_output_item(event.item))
-            elif isinstance(event, CompletedEvent) and not text_parts:
-                text_parts.extend(_assistant_text_from_response(event.response.output))
-            elif isinstance(event, OutputFileDoneEvent):
-                produced.append(await self._fetch_file(event))
+            parts = await self._consume_output(event, produced, has_text=bool(text_parts))
+            text_parts.extend(parts)
         return QueryResult(text="".join(text_parts), files=produced)
 
     def _stream_query(
@@ -1333,20 +1313,24 @@ class SessionsChat:
         """
         emitted_text = False
         async for event in self.send(input, files=files):
-            if isinstance(event, OutputTextDeltaEvent):
-                if event.delta:
-                    emitted_text = True
-                    yield event.delta
-            elif isinstance(event, OutputItemDoneEvent) and not emitted_text:
-                for text in _assistant_text_from_output_item(event.item):
-                    emitted_text = True
-                    yield text
-            elif isinstance(event, CompletedEvent) and not emitted_text:
-                for text in _assistant_text_from_response(event.response.output):
-                    emitted_text = True
-                    yield text
-            elif isinstance(event, OutputFileDoneEvent):
-                produced.append(await self._fetch_file(event))
+            parts = await self._consume_output(event, produced, has_text=emitted_text)
+            for text in parts:
+                emitted_text = True
+                yield text
+
+    async def _consume_output(
+        self, event: ServerStreamEvent, produced: list[File], *, has_text: bool
+    ) -> Sequence[str]:
+        """Resolve files in order and use snapshots only until the first text arrives."""
+        if isinstance(event, OutputTextDeltaEvent):
+            return (event.delta,) if event.delta else ()
+        if isinstance(event, OutputFileDoneEvent):
+            produced.append(await self._fetch_file(event))
+        elif not has_text and isinstance(event, OutputItemDoneEvent):
+            return _assistant_text_from_output_item(event.item)
+        elif not has_text and isinstance(event, CompletedEvent):
+            return _assistant_text_from_response(event.response.output)
+        return ()
 
     async def _fetch_file(self, event: OutputFileDoneEvent) -> File:
         """
