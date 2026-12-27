@@ -240,7 +240,9 @@ async def test_sdk_direct_retry_cannot_bypass_startup_claim(startup_env: _Env) -
     assert not env.conv_store.list_items(sid, type="message").data
 
 
-@pytest.mark.parametrize("outcome", ["refused", "gateway_error", "timeout", "accepted"])
+@pytest.mark.parametrize(
+    "outcome", ["refused", "gateway_error", "timeout", "redirect", "accepted"]
+)
 async def test_sdk_startup_admission_preserves_queue_identity(
     startup_env: _Env, monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
@@ -269,6 +271,8 @@ async def test_sdk_startup_admission_preserves_queue_identity(
                     return httpx.Response(501, json={"detail": "no process manager"})
                 if outcome == "gateway_error":
                     return httpx.Response(502, json={"detail": "no process manager"})
+                if outcome == "redirect":
+                    return httpx.Response(302, headers={"Location": "/login"})
                 if outcome == "timeout":
                     raise httpx.ReadTimeout("lost acknowledgement")
         return httpx.Response(202)
@@ -299,9 +303,9 @@ async def test_sdk_startup_admission_preserves_queue_identity(
         assert [call.kwargs["cleared_pending_id"] for call in consumed.call_args_list] == [
             pending_inputs.make_pending_id(sid, row.id) for row in (first, second)
         ]
-        # Without an answer the first message is in the chat and still waits for the agent.
+        # Neither a timeout nor a redirect confirms that the runner took the message.
         assert [call.kwargs["awaiting_agent"] for call in consumed.call_args_list] == [
-            outcome == "timeout",
+            outcome in ("timeout", "redirect"),
             False,
         ]
         assert env.conv_store.list_pending_inputs(sid) == []
