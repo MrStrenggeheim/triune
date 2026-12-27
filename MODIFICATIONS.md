@@ -12,6 +12,18 @@ This record and the retained Git history identify inherited material and our cha
 The baseline includes the custom dockable workspace, independent resource views, Explorer, search, attachments, terminals, notifications and workspace controls.
 Those previously Apache-licensed features retain their original permissions.
 
+## Unreleased maintenance
+
+- Retry at the saved checkpoint when the server confirms the host was offline before any launch.
+- Keep uncertain acknowledgements on the receipt-only path.
+- Share viewer-specific session fields, event validation and browser receipt matching across callers.
+- Read only the columns needed for transcript items and reuse sidebar parent lookups.
+- Display each cycle through one root and keep session rows clear of Settings in short windows.
+- Centralize child status updates and common native control responses while preserving individual harness commands.
+- Reuse authenticated CLI clients and sanitize bounded startup log excerpts before display.
+- Share Python SDK text and attachment handling across streaming, collected and automatic turns.
+- Keep optional desktop browser method signatures aligned and run API drift and browser availability checks by default.
+
 ## Triune 0.1.10
 
 - Switch an idle conversation between native Codex and Claude with its draft, workspace and transcript intact.
