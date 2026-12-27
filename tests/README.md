@@ -38,9 +38,19 @@ examples, including ownership and configuration limits.
 ## Temporary test audit
 
 Run `python3 dev/test_audit.py status` from the repository root to check the December 2026 audit inventory.
-Use `enable` to run the marked declarations by default or `disable` to restore their audit skips.
-The tool checks all 19,345 markers before editing, preserves the markers for reversal, and leaves the changes unstaged.
-For a single Python run, set `TRIUNE_RUN_REVIEWED_TESTS=1`.
+At `60faf38a0`, 19,148 marked declarations span 1,718 files.
+Of these, 59 already run by default and remain active in both modes.
+For a single Python run, set `TRIUNE_RUN_REVIEWED_TESTS=1` without editing any tests.
+
+Use `python3 dev/test_audit.py enable` to activate the other 19,089 declarations.
+Use `python3 dev/test_audit.py disable` to restore the checked-in defaults.
+Changes stay unstaged.
+The tool checks the digest of all path and marker pairs before writing and rejects duplicate IDs, skipped defaults and partial switches.
+If a check fails, review the affected declarations and their history before updating the inventory or the `DEFAULT_ENABLED` list.
+
+The reconciliation from `9ca352a46` accounts for 197 removed markers across 24 commits.
+Deleted files accounted for 90 markers, and 107 came from surviving files with retired, moved, rewritten or enabled tests.
+The reconciliation commit lists counts and reasons by source change.
 
 ## Moving or splitting existing tests
 
