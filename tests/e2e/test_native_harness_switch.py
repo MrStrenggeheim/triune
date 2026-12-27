@@ -80,9 +80,39 @@ def test_idle_native_switch_replays_intervening_turns(
         assert created.is_success, created.text
         session = created.json()["id"]
         path = f"/v1/sessions/{session}"
+
+        def signed_out_profile(harness: str) -> str:
+            profile = client.post(
+                f"/v1/hosts/{host.host_id}/harnesses/{harness}/accounts",
+                json={"name": "Unsigned"},
+            )
+            assert profile.status_code == 201, profile.text
+            return profile.json()["id"]
+
+        unsigned = {
+            codex: signed_out_profile("codex-native"),
+            claude: signed_out_profile("claude-native"),
+        }
         history: list[str] = []
         for agent in (codex, claude, codex):
             if history:
+                # Both the current account and the target must be checked before retiring a runner.
+                current = claude if agent == codex else codex
+                before = _get(client, path)
+                for refused in (
+                    client.put(
+                        f"{path}/harness-account", json={"harness_account_id": unsigned[current]}
+                    ),
+                    client.post(
+                        f"{path}/switch-agent",
+                        json={"agent_id": agent, "harness_account_id": unsigned[agent]},
+                    ),
+                ):
+                    assert refused.status_code == 409 and "Sign in" in refused.text, refused.text
+                after = _get(client, path)
+                assert after["agent_id"] == current
+                assert after["runner_id"] == before["runner_id"] and after["runner_id"]
+                assert _get(client, f"{path}/harness-account")["harness_account_id"] is None
                 switched = client.post(
                     f"{path}/switch-agent",
                     json={
@@ -107,3 +137,5 @@ def test_idle_native_switch_replays_intervening_turns(
                 for body in requests
             ), "A real CLI omitted or duplicated earlier turns"
             history.extend((prompt, reply))
+            transcript = json.dumps(_get(client, f"{path}/items")["data"])
+            assert all(transcript.count(marker) == 1 for marker in history)

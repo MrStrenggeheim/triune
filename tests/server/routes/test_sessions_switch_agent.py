@@ -649,7 +649,15 @@ async def test_terminal_startup_notice_does_not_undo_the_switch(lab: _Lab) -> No
 
 
 @pytest.mark.parametrize("fault", ["refused", "crashed", "no_recording", "unproven", "late_item"])
-async def test_failed_target_restores_the_original_harness(lab: _Lab, fault: str) -> None:
+@pytest.mark.parametrize("named", [False, True], ids=["machine", "named"])
+async def test_failed_target_restores_the_original_harness(
+    lab: _Lab, fault: str, named: bool
+) -> None:
+    original = "c" * 32 if named else None
+    target = _ACCOUNT_ID if named else None
+    if original:
+        lab.store.set_labels(lab.session_id, {HARNESS_ACCOUNT_LABEL: original})
+
     async def start(runner_id: str) -> None:
         if fault == "crashed":
             # The host reaps an exited runner and no longer knows it.
@@ -664,11 +672,13 @@ async def test_failed_target_restores_the_original_harness(lab: _Lab, fault: str
 
     lab.machine.startup = start
     lab.machine.refuse = fault == "refused"
-    response = await lab.switch()
+    response = await lab.switch(account=target)
 
     expected = {"refused": 503, "crashed": 504}.get(fault, 409)
     assert response.status_code == expected, response.text
     _assert_original(lab)
+    assert lab.chat().labels.get(HARNESS_ACCOUNT_LABEL) == original
+    assert lab.machine.launches[-1].harness_account_id == target
     assert lab.machine.running == set()
     # The restored chat accepts another attempt.
     lab.machine.refuse = False
@@ -677,7 +687,8 @@ async def test_failed_target_restores_the_original_harness(lab: _Lab, fault: str
         assert (await lab.runner_records()).status_code == 200
 
     lab.machine.startup = healthy
-    assert (await lab.switch()).status_code == 200
+    assert (await lab.switch(account=target)).status_code == 200
+    assert lab.chat().labels.get(HARNESS_ACCOUNT_LABEL) == target
 
 
 async def test_chat_without_model_history_needs_no_rebuilt_recording(lab: _Lab) -> None:
