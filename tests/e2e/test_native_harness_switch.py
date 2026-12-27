@@ -94,25 +94,27 @@ def test_idle_native_switch_replays_intervening_turns(
             claude: signed_out_profile("claude-native"),
         }
         history: list[str] = []
-        for agent in (codex, claude, codex):
-            if history:
+        agent = codex
+        # Return immediately after readiness, then repeat with a turn in Claude.
+        for targets in ((), (claude, codex), (claude,), (codex,)):
+            if len(targets) == 1:
                 # Both the current account and the target must be checked before retiring a runner.
-                current = claude if agent == codex else codex
                 before = _get(client, path)
                 for refused in (
                     client.put(
-                        f"{path}/harness-account", json={"harness_account_id": unsigned[current]}
+                        f"{path}/harness-account", json={"harness_account_id": unsigned[agent]}
                     ),
                     client.post(
                         f"{path}/switch-agent",
-                        json={"agent_id": agent, "harness_account_id": unsigned[agent]},
+                        json={"agent_id": targets[0], "harness_account_id": unsigned[targets[0]]},
                     ),
                 ):
                     assert refused.status_code == 409 and "Sign in" in refused.text, refused.text
                 after = _get(client, path)
-                assert after["agent_id"] == current
+                assert after["agent_id"] == agent
                 assert after["runner_id"] == before["runner_id"] and after["runner_id"]
                 assert _get(client, f"{path}/harness-account")["harness_account_id"] is None
+            for agent in targets:
                 switched = client.post(
                     f"{path}/switch-agent",
                     json={
@@ -123,6 +125,7 @@ def test_idle_native_switch_replays_intervening_turns(
                 )
                 assert switched.is_success, switched.text
                 assert switched.json()["session_id"] == session
+                assert switched.json()["agent_id"] == agent
 
             prompt, reply = f"remember_{uuid4().hex}", f"answer_{uuid4().hex}"
             configure_mock_llm(mock, [{"text": reply}], key=prompt, match=prompt)

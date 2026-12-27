@@ -381,6 +381,25 @@ def _switch_conflict() -> OmnigentError:
     return OmnigentError("Chat changed during harness switch", code=ErrorCode.CONFLICT)
 
 
+_CLAUDE_PERMISSION_LABEL = "omnigent.claude_native.permission_mode"
+
+
+def native_switch_labels_match(previous: Conversation, current: Conversation) -> bool:
+    """Allow only Claude's first confirmation of the exact mode selected by a switch."""
+    if current.labels == previous.labels:
+        return True
+    key = _CLAUDE_PERMISSION_LABEL
+    mode = current.labels.get(key)
+    return (
+        previous.harness_override == current.harness_override == "claude-native"
+        and key not in previous.labels
+        and mode in ("plan", "default")
+        and previous.terminal_launch_args == current.terminal_launch_args
+        and current.terminal_launch_args == ["--permission-mode", mode]
+        and current.labels == {**previous.labels, key: mode}
+    )
+
+
 def _binding_labels(labels: dict[str, str]) -> dict[str, str]:
     """Labels that belong to the current harness and must not outlive it."""
     from omnigent.mcp_selection import MCP_SELECTION_PREFIX
@@ -7052,6 +7071,10 @@ class SqlAlchemyConversationStore(ConversationStore):
                 raise _switch_conflict()
             state = json.loads(meta.workspace_transition or "{}")
             if phase == "confirm":
+                if harness == "claude-native" and launch_args:
+                    reported = ["--permission-mode", labels.get(_CLAUDE_PERMISSION_LABEL)]
+                    if current.terminal_launch_args != launch_args or launch_args != reported:
+                        raise _switch_conflict()
                 if (
                     state.get("id") != operation_id
                     or state.get("kind") != "native_switch"
@@ -7084,7 +7107,7 @@ class SqlAlchemyConversationStore(ConversationStore):
                 or current.model_override != previous.model_override
                 or current.reasoning_effort != previous.reasoning_effort
                 or current.terminal_launch_args != previous.terminal_launch_args
-                or old_labels != _binding_labels(previous.labels)
+                or not native_switch_labels_match(previous, current)
             ):
                 raise _switch_conflict()
             if previous.runner_id and session.scalar(
