@@ -1,4 +1,5 @@
-"""Tests for the persistent background local Omnigent server helpers.
+# Modified for Triune.
+"""Tests for the persistent background local Triune server helpers.
 
 Covers ``omnigent.host.local_server``: reuse-vs-respawn detection
 (:func:`local_server_url_if_healthy`) and the spawn wiring
@@ -341,7 +342,7 @@ def test_ensure_local_omnigent_server_respawn_injects_persisted_base_path(
     assert env["OMNIGENT_WEB_BASE_PATH"] == "/proxy/6767"
 
 
-@pytest.mark.parametrize("features", ["usage_page", "-claude_osc_status"])
+@pytest.mark.parametrize("features", ["automations_v2", "-usage_page", "-claude_osc_status"])
 def test_server_config_signature_changes_with_features(
     monkeypatch: pytest.MonkeyPatch,
     features: str,
@@ -389,22 +390,18 @@ def test_server_config_signature_changes_with_version(
 ) -> None:
     """A package-version bump changes the signature (auth held constant).
 
-    This is what makes ``omni upgrade`` (and a manual ``uv tool upgrade``)
-    cycle a running local server: the recorded signature no longer matches
-    the upgraded CLI's, so ``ensure_local_omnigent_server`` respawns it on
-    the new code through the existing config-drift path.
+    After an upgrade, ``ensure_local_omnigent_server`` detects the new version
+    through the signature and respawns the local server.
     """
-    import importlib.metadata
-
     from omnigent.server import auth as auth_mod
 
     # Pin auth so only the version varies between the two signatures.
     monkeypatch.setattr(auth_mod, "resolve_auth_source", lambda: "noauth")
 
-    monkeypatch.setattr(importlib.metadata, "version", lambda _name: "1.0.0")
+    monkeypatch.setattr("omnigent.version.installed_version", lambda: "1.0.0")
     sig_old = local_server.server_config_signature()
 
-    monkeypatch.setattr(importlib.metadata, "version", lambda _name: "1.0.1")
+    monkeypatch.setattr("omnigent.version.installed_version", lambda: "1.0.1")
     sig_new = local_server.server_config_signature()
 
     assert sig_old != sig_new

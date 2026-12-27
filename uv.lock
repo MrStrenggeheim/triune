@@ -5928,6 +5928,7 @@ web-push = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "asgiref" },
     { name = "boto3" },
     { name = "build" },
     { name = "filelock" },
@@ -5957,6 +5958,7 @@ lint = [
     { name = "ruff" },
 ]
 test = [
+    { name = "asgiref" },
     { name = "boto3" },
     { name = "build" },
     { name = "filelock" },
@@ -6078,6 +6080,7 @@ provides-extras = ["claude-sdk", "openai-agents", "cockroachdb", "all", "bedrock
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "asgiref", specifier = ">=3.0,<4" },
     { name = "boto3", specifier = ">=1.30,<2" },
     { name = "build", specifier = ">=1.2" },
     { name = "filelock", specifier = ">=3.0" },
@@ -6107,6 +6110,7 @@ lint = [
     { name = "ruff", specifier = ">=0.6" },
 ]
 test = [
+    { name = "asgiref", specifier = ">=3.0,<4" },
     { name = "boto3", specifier = ">=1.30,<2" },
     { name = "build", specifier = ">=1.2" },
     { name = "filelock", specifier = ">=3.0" },
