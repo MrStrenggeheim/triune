@@ -529,6 +529,7 @@ def test_offline_queue_target_admission(
         assert attempts == (["binding-a"] if change == "conflict" else [])
         assert len(chat.upload_requests) == (1 if change == "conflict" else 0)
         if change == "account":
+            chat.contract.json(f"/v1/sessions/{chat.session_id}/owner", {"owner": "local"})
             chat.contract.json("/v1/me", {"user_id": "other", "is_admin": False})
             page.reload()
             chat.wait_for_stream()
@@ -547,7 +548,12 @@ def test_offline_queue_target_admission(
         assert not chat.event_posts
         page.get_by_role("button", name="Send", exact=True).click()
 
-    expect(page.get_by_test_id("awaiting-agent-messages")).to_contain_text("Private follow-up")
+    # Idle sends carry their own waiting mark. Mid-turn follow-ups share one.
+    waiting = page.locator('[data-testid="awaiting-agent-messages"], [data-role="user"]').filter(
+        has=page.get_by_test_id("message-awaiting-agent")
+    )
+    expect(waiting.get_by_text("Private follow-up", exact=True)).to_be_visible()
+    expect(waiting.get_by_role("button", name="notes.txt", exact=True)).to_be_visible()
     expect(shelf).to_have_count(0)
     chat.emit_idle()
     page.reload()
