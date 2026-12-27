@@ -1,3 +1,5 @@
+# Modified for Triune.
+
 """Project-aware session creation defaults and consistency boundaries."""
 
 from __future__ import annotations
@@ -339,12 +341,29 @@ async def test_null_project_id_with_valid_agent_matches_key_absent_create(
     )
     assert absent_response.status_code == 201, absent_response.text
     assert null_response.status_code == 201, null_response.text
-    body = null_response.json()
-    assert "warnings" not in body
-    assert body["project_id"] is None
-    volatile = {"id", "created_at", "updated_at", "root_conversation_id"}
-    assert {key: value for key, value in body.items() if key not in volatile} == {
-        key: value for key, value in absent_response.json().items() if key not in volatile
+    absent, explicit_null = absent_response.json(), null_response.json()
+    assert absent["id"] != explicit_null["id"]
+    assert absent["queue_binding"] != explicit_null["queue_binding"]
+    for body in (absent, explicit_null):
+        assert "warnings" not in body
+        assert body["project_id"] is None
+        assert body["root_conversation_id"] == body["id"]
+        assert body["sidebar_updated_at"] == body["created_at"]
+        assert isinstance(body["queue_binding"], str) and body["queue_binding"]
+        detail = await project_create_client.get(f"/v1/sessions/{body['id']}", headers=_headers())
+        assert detail.status_code == 200, detail.text
+        assert detail.json()["queue_binding"] == body["queue_binding"]
+
+    volatile = {
+        "id",
+        "root_conversation_id",
+        "queue_binding",
+        "created_at",
+        "updated_at",
+        "sidebar_updated_at",
+    }
+    assert {k: v for k, v in explicit_null.items() if k not in volatile} == {
+        k: v for k, v in absent.items() if k not in volatile
     }
 
 
