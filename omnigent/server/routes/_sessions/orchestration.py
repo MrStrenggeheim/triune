@@ -12779,10 +12779,26 @@ async def _create_session_from_existing_agent(
         conversation_store=conversation_store,
     )
 
+    from omnigent.native._native_supersession import NATIVE_ROTATION_SOURCE_HEADER
     from omnigent.runner.identity import ORCHESTRATION_SOURCE_HEADER
     from omnigent.server.auth import RESERVED_USER_LOCAL as local_owner
-    from omnigent.server.execution_defaults import apply_chat_defaults
+    from omnigent.server.execution_defaults import apply_chat_defaults, native_rotation_source
 
+    rotation = None
+    read_rotation = None
+    if NATIVE_ROTATION_SOURCE_HEADER in request.headers:
+        read_rotation = partial(
+            native_rotation_source,
+            request,
+            body,
+            user_id,
+            conversation_store,
+            permission_store,
+            runner_router,
+            agent,
+            agent_cache,
+        )
+        rotation = await asyncio.to_thread(read_rotation)
     body = await apply_chat_defaults(
         body,
         supplied,
@@ -12791,6 +12807,7 @@ async def _create_session_from_existing_agent(
         agent_cache,
         getattr(request.app.state, "host_store", None),
         started_by_agent=ORCHESTRATION_SOURCE_HEADER in request.headers,
+        rotation=rotation,
     )
 
     # Top-level Smart Routing: "auto" on a native wrapper agent means the client
@@ -13098,7 +13115,7 @@ async def _create_session_from_existing_agent(
 
     # Inherit runner affinity from the parent session so the child
     # is assigned to the same runner (sub-agent co-location).
-    inherited_runner_id: str | None = None
+    inherited_runner_id: str | None = rotation.runner_id if rotation else None
     if body.parent_session_id is not None:
         parent_conv = _parent_for_routing
         if parent_conv is not None:
@@ -13394,7 +13411,27 @@ async def _create_session_from_existing_agent(
     # agent stays on it: collaborators act in the owner's session. A failed create
     # below keeps the copy: it is listed to its owner from the start, so another of
     # their requests may already be using it.
-    if _parent_for_routing is None or _parent_for_routing.agent_id != agent.id:
+    if read_rotation is not None and rotation is not None:
+        from omnigent.server.session_harness_accounts import (
+            HARNESS_ACCOUNT_LABEL,
+            selected_harness_account,
+        )
+
+        # Host, login or policy may have changed during asynchronous validation.
+        current = await asyncio.to_thread(read_rotation)
+        account = selected_harness_account(rotation.labels)
+        if (
+            current.host_id != rotation.host_id
+            or current.workspace != rotation.workspace
+            or current.harness_override != rotation.harness_override
+            or current.terminal_launch_args != rotation.terminal_launch_args
+            or selected_harness_account(current.labels) != account
+        ):
+            raise OmnigentError("Native session changed.", code=ErrorCode.CONFLICT)
+        if account is not None:
+            initial_labels[HARNESS_ACCOUNT_LABEL] = account
+        harness_override = rotation.harness_override
+    elif _parent_for_routing is None or _parent_for_routing.agent_id != agent.id:
         agent = await asyncio.to_thread(
             agent_for_user, agent_store, artifact_store, agent, user_id
         )
@@ -13419,9 +13456,9 @@ async def _create_session_from_existing_agent(
                 runner_id=inherited_runner_id,
                 kind="sub_agent" if body.parent_session_id else "default",
                 sub_agent_name=body.sub_agent_name,
-                host_id=body.host_id,
-                workspace=canonical_workspace,
-                git_branch=git_branch,
+                host_id=rotation.host_id if rotation else body.host_id,
+                workspace=rotation.workspace if rotation else canonical_workspace,
+                git_branch=rotation.git_branch if rotation else git_branch,
                 terminal_launch_args=validated_launch_args,
                 project_id=project_resolution.project_id,
                 labels=initial_labels or None,

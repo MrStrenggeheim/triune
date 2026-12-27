@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Session rotation tests for Codex session."""
 
 from __future__ import annotations
@@ -115,14 +116,17 @@ def test_forwarder_rotates_session_on_new_codex_thread_and_posts_to_new_session(
                 json={
                     "id": "conv_old",
                     "agent_id": "ag_codex",
+                    "host_id": "host_one",
                     "runner_id": "runner_123",
                     "labels": {
                         "omnigent.wrapper": "codex-native-ui",
+                        "omnigent.codex_native.bypass_sandbox": "1",
                         "omnigent.codex_native.bridge_id": "bridge_shared",
                     },
                 },
             )
         if request.method == "POST" and request.url.path == "/v1/sessions":
+            assert request.headers["X-Triune-Native-Rotation-Source"] == "conv_old"
             return httpx.Response(200, json={"id": "conv_new"})
         if request.method == "PATCH" and request.url.path in {
             "/v1/sessions/conv_new",

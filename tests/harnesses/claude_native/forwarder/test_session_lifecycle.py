@@ -71,6 +71,7 @@ async def test_clear_hook_rotates_active_session_without_reprocessing(
                 json={
                     "id": "conv_old",
                     "agent_id": "ag_claude",
+                    "host_id": "host_one",
                     "runner_id": "runner_one",
                     "labels": {
                         "omnigent.ui": "terminal",
@@ -79,6 +80,7 @@ async def test_clear_hook_rotates_active_session_without_reprocessing(
                 },
             )
         if request.method == "POST" and request.url.path == "/v1/sessions":
+            assert request.headers["X-Triune-Native-Rotation-Source"] == "conv_old"
             assert body == {
                 "agent_id": "ag_claude",
                 "labels": {

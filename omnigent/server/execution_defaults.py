@@ -5,10 +5,11 @@ from __future__ import annotations
 
 import asyncio
 import re
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
+from omnigent.entities import Agent, Conversation
 from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.harness_aliases import canonicalize_harness
 from omnigent.native.native_coding_agents import native_coding_agent_for_agent_name
@@ -19,6 +20,15 @@ from omnigent.server.routes._session_create_validation import (
 from omnigent.spec._omnigent_compat import OMNIGENT_HARNESSES
 from omnigent.stores.conversation_store import CODEX_NATIVE_BYPASS_SANDBOX_LABEL_KEY
 from omnigent.stores.harness_identity_store import IdentityList
+
+if TYPE_CHECKING:
+    from fastapi import Request
+
+    from omnigent.runner.routing import RunnerRouter
+    from omnigent.runtime.agent_cache import AgentCache
+    from omnigent.server.schemas import SessionCreateInput
+    from omnigent.stores.conversation_store import ConversationStore
+    from omnigent.stores.permission_store import PermissionStore
 
 
 class LastUsed(BaseModel):
@@ -221,6 +231,87 @@ async def owner_state(host_store: Any, owner: str) -> Any:
     return await asyncio.to_thread(store.read, owner)
 
 
+def require_rotation_runner(request: Request, source: Conversation) -> None:
+    """A stale forwarder must never move a later runner's terminal."""
+    from omnigent.native._native_supersession import NATIVE_ROTATION_SOURCE_HEADER
+    from omnigent.runner.identity import RUNNER_TUNNEL_TOKEN_HEADER, token_bound_runner_id
+
+    if request.headers.get(NATIVE_ROTATION_SOURCE_HEADER) != source.id:
+        raise OmnigentError("Native session changed.", code=ErrorCode.CONFLICT)
+    token = (request.headers.get(RUNNER_TUNNEL_TOKEN_HEADER) or "").strip()
+    if not token or token_bound_runner_id(token) != source.runner_id:
+        raise OmnigentError(
+            "Native rotation requires the current runner.", code=ErrorCode.FORBIDDEN
+        )
+
+
+def native_rotation_source(
+    request: Request,
+    body: SessionCreateInput,
+    user_id: str | None,
+    conversations: ConversationStore,
+    permissions: PermissionStore | None,
+    runner_router: RunnerRouter | None,
+    agent: Agent,
+    cache: AgentCache | None,
+) -> Conversation:
+    """Authorize a replacement against the stored session before inheriting its placement."""
+    from omnigent.native._native_supersession import NATIVE_ROTATION_SOURCE_HEADER
+    from omnigent.runner.identity import ORCHESTRATION_SOURCE_HEADER
+    from omnigent.server.bundles import agent_needs_own_copy
+    from omnigent.server.host_transition import require_host_ready
+    from omnigent.server.routes._host_launch import resolve_host_owner
+    from omnigent.server.routes._sessions.helpers import _registered_runner_id, _resolve_harness
+    from omnigent.server.session_harness_accounts import require_harness_account_idle_transition
+    from omnigent.server.session_orchestration import require_owned_session
+    from omnigent.server.workspace_transition import require_workspace_ready
+    from omnigent.stores.conversation_store import SIDE_CHAT_LABEL_KEY
+
+    if ORCHESTRATION_SOURCE_HEADER in request.headers or body.model_fields_set != {
+        "agent_id",
+        "labels",
+    }:
+        raise invalid("A native rotation accepts only its original agent and bridge.")
+    source_id = request.headers[NATIVE_ROTATION_SOURCE_HEADER]
+    if permissions is not None or user_id is not None:
+        if not user_id or permissions is None:
+            raise OmnigentError("Native rotation requires ownership.", code=ErrorCode.FORBIDDEN)
+        source = require_owned_session(source_id, user_id, conversations, permissions)
+    else:
+        source = conversations.get_conversation(source_id)
+    if (
+        source is None
+        or not source.runner_id
+        or not source.host_id
+        or source.archived
+        or source.agent_id != agent.id
+        or agent_needs_own_copy(agent, user_id)
+        or source.parent_conversation_id
+        or source.kind != "default"
+        or source.labels.get(SIDE_CHAT_LABEL_KEY) == "1"
+    ):
+        raise OmnigentError("Native session is unavailable.", code=ErrorCode.CONFLICT)
+    require_rotation_runner(request, source)
+    _registered_runner_id(runner_router, source.runner_id, user_id=user_id)
+    resolve_host_owner(
+        user_id=user_id, host_id=source.host_id, host_store=request.app.state.host_store
+    )
+    require_host_ready(source.id)
+    require_workspace_ready(source.id, source)
+    require_harness_account_idle_transition(source.id)
+    harness = _resolve_harness(source, agents_by_id={agent.id: agent}, agent_cache=cache)
+    if not harness or harness not in {"codex-native", "claude-native"}:
+        raise invalid("Native rotation requires Codex or Claude.")
+    bridge_key = f"omnigent.{harness.replace('-', '_')}.bridge_id"
+    if body.labels.get(bridge_key) != (source.labels.get(bridge_key) or source.id) or any(
+        key != bridge_key
+        and (key not in {"omnigent.ui", "omnigent.wrapper"} or source.labels.get(key) != value)
+        for key, value in body.labels.items()
+    ):
+        raise invalid("The native bridge changed.")
+    return source
+
+
 async def apply_chat_defaults(
     body: Any,
     supplied: set[str],
@@ -230,6 +321,7 @@ async def apply_chat_defaults(
     host_store: Any,
     *,
     started_by_agent: bool = False,
+    rotation: Conversation | None = None,
 ) -> Any:
     """Apply personal choices only on independent launches, before normal validation."""
     if started_by_agent and (
@@ -240,6 +332,21 @@ async def apply_chat_defaults(
         # Independent workers may request a model and effort. Only the owner
         # chooses their executor, login and approval policy.
         raise invalid("Independent workers cannot override harness, account or permissions.")
+    if rotation is not None:
+        # Only the verified owner's stored arguments for this same executor may
+        # seed a restart. The create path revalidates them, including custom limits.
+        native = await agent_harness(agent, cache, None)
+        harness = rotation.harness_override or native
+        require_fixed_harness(agent, native, harness)
+        return body.model_copy(
+            update={
+                "harness_override": harness if harness != native else None,
+                "model_override": rotation.model_override,
+                "reasoning_effort": rotation.reasoning_effort,
+                "codex_service_tier": rotation.codex_service_tier,
+                "terminal_launch_args": rotation.terminal_launch_args or [],
+            }
+        )
     if body.parent_session_id or body.sub_agent_name or body.harness_override == "auto":
         return body
     if body.initial_items and body.host_type == "external" and not body.host_id:

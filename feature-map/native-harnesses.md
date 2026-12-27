@@ -41,6 +41,8 @@ implements them separately, so a fix for one harness does not reach the others.
   Claude’s `request_user_input_async` stores the card through restarts and delivers the submission as one queued input.
 - `resume`: resume a previous conversation from the CLI (`--resume`, or a bare
   `--resume` picker that lists only this host's sessions) or by reopening it.
+- `native-clear`: Codex and Claude start a new conversation in the running terminal.
+  The previous conversation keeps its history and can resume independently.
 - `pi-rebuilt-tool-names`: Pi forks and cold resumes keep matching tool names
   when rebuilding tool results, as required by Gemini. Unmatched outputs become
   labeled recovery text so missing calls do not block continuation.
@@ -150,6 +152,11 @@ Existing live native processes keep their previously loaded startup text; warm r
 **Web:** start a new session, choose the harness in the harness picker, open its
 configuration for model and effort, and send. Approval cards and the Terminal
 view appear in the session.
+
+**Clear a native chat:** send `/clear` from Chat or type it in the agent terminal.
+Codex also starts a fresh thread with `/new`.
+On a personal machine, change the preferred login and new-chat defaults while the first chat is open.
+Check that the fresh chat keeps the running login, executor, machine, workspace and restrictions after a restart.
 
 **Agent instructions (Pi native):** launch an agent whose spec contains inline
 instructions or references a bundled instruction file. Reopen its terminal and
@@ -275,7 +282,7 @@ Children started through `sys_session_send` are ordinary sessions and report the
 | Devin | The completion notice | A child appears only after it has finished |
 | Cursor, Goose, Hermes, Kimi, Kiro, OpenCode, Pi, Qwen | — | Their own child agents are not registered |
 
-## Verify history restoration
+### Verify history restoration
 
 | Native harness | Evidence for reuse | Fallback |
 | --- | --- | --- |
@@ -858,6 +865,13 @@ Cross-harness journeys:
   retain their endpoint; history, model, effort and permissions survive.
   `tests/harnesses/codex_native/session/test_terminal_prepare.py::test_prepare_codex_terminal_resumes_with_launch_provider`
   covers the CLI resume call site with configured and unpinned launches.
+- **`native-clear`, Codex and Claude on personal machines:**
+  `tests/server/routes/test_sessions_switch_agent.py::test_native_clear_keeps_the_running_login`
+  drives the Codex forwarder, Claude hook and Claude fallback through the real session routes with a scripted machine.
+  It checks the login and restart arguments after changing preferences.
+  `tests/runner/test_app_sessions_native_terminals_autocreate.py::test_named_codex_rotation_uses_the_running_bridge_only_on_this_runner`
+  checks terminal reuse and failed transfer recovery.
+  These tests start at the native rotation event and do not exercise command entry or live sign-in.
 - **`resume`, Codex `/new` followed by Stop session and a new message:**
   `tests/e2e/test_codex_rotated_bridge_relaunch_e2e.py::test_rotated_codex_session_relaunches_into_its_bridge_directory`
   (own environment, real server, host, runner, Codex and tmux; local model replies)

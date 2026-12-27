@@ -24,7 +24,7 @@ import sys
 import time
 import urllib.parse
 import uuid
-from collections.abc import Awaitable, Callable, Coroutine, Mapping, MutableMapping
+from collections.abc import Awaitable, Callable, Coroutine, Iterator, Mapping, MutableMapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 
@@ -407,6 +407,24 @@ _AUTO_CODEX_APP_SERVERS: dict[str, CodexNativeAppServer] = {}
 # differs from the session id's, and the terminal-reuse check reads the app-server's
 # stop record there once the server is gone.
 _AUTO_CODEX_BRIDGE_DIRS: dict[str, Path] = {}
+
+
+@contextlib.contextmanager
+def codex_rotation_bridge(source: str, target: str, directory: Path) -> Iterator[None]:
+    """Keep the live profile directory private to the runner across a terminal transfer."""
+    if _AUTO_CODEX_BRIDGE_DIRS.get(source) != directory:
+        yield
+        return
+    _AUTO_CODEX_BRIDGE_DIRS[target] = directory
+    try:
+        yield
+    except BaseException:
+        if _AUTO_CODEX_BRIDGE_DIRS.get(target) is directory:
+            del _AUTO_CODEX_BRIDGE_DIRS[target]
+        raise
+    else:
+        if _AUTO_CODEX_BRIDGE_DIRS.get(source) == directory:
+            del _AUTO_CODEX_BRIDGE_DIRS[source]
 
 
 def _switch_bridge(session_id: str, bridge_id: str | None) -> bool:
@@ -10020,7 +10038,11 @@ async def _resolve_native_spawn_env(
             and (account_bridge := account_codex_bridge_id(session_id, runner_account_id()))
             is not None
         ):
-            return _typed_spawn_env(builder(session_id, bridge_id=account_bridge))
+            from omnigent.harnesses.codex_native.bridge import CODEX_NATIVE_BRIDGE_DIR_ENV_VAR
+
+            env = _typed_spawn_env(builder(session_id, bridge_id=account_bridge))
+            env[CODEX_NATIVE_BRIDGE_DIR_ENV_VAR] = str(codex_native_bridge_dir(session_id))
+            return env
         labels = (
             optional_labels
             if optional_labels is not None
@@ -10795,7 +10817,10 @@ async def _codex_native_terminal_arrives_via_transfer(
     else:
         return False
     bridge_id = labels.get(CODEX_NATIVE_BRIDGE_ID_LABEL_KEY) or session_id
-    state = read_codex_bridge_state(codex_bridge_dir_for_bridge_id(bridge_id))
+    directory = _AUTO_CODEX_BRIDGE_DIRS.get(session_id) or codex_bridge_dir_for_bridge_id(
+        bridge_id
+    )
+    state = read_codex_bridge_state(directory)
     # Fresh bridge, or the new session is already active — nothing transfers in.
     if state is None or state.session_id == session_id:
         return False

@@ -1932,7 +1932,24 @@ def register_resources_routes(
                 "'target_session_id' is required",
                 code=ErrorCode.INVALID_INPUT,
             )
-        await _validate_session(target_session_id, request, LEVEL_OWNER)
+        target = await _validate_session(target_session_id, request, LEVEL_OWNER)
+
+        from omnigent.native._native_supersession import NATIVE_ROTATION_SOURCE_HEADER
+
+        if NATIVE_ROTATION_SOURCE_HEADER in request.headers:
+            from omnigent.server.execution_defaults import require_rotation_runner
+            from omnigent.server.session_harness_accounts import selected_harness_account
+
+            require_rotation_runner(request, conv)
+            if (
+                target.id == conv.id
+                or target.runner_id != conv.runner_id
+                or target.agent_id != conv.agent_id
+                or target.host_id != conv.host_id
+                or target.workspace != conv.workspace
+                or selected_harness_account(target.labels) != selected_harness_account(conv.labels)
+            ):
+                raise OmnigentError("Native session changed.", code=ErrorCode.CONFLICT)
 
         user_id = _get_user_id(request, auth_provider)
         # Sub-agents inherit their parent's host; check the host the terminal runs on.

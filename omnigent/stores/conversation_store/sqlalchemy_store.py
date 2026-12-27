@@ -6671,7 +6671,7 @@ class SqlAlchemyConversationStore(ConversationStore):
         run_write_transaction(self._session_immediate, "set_pending_elicitation_count", write)
 
     def replace_runner_id(
-        self, conversation_id: str, runner_id: str, *, expected_runner_id: str | None = None
+        self, conversation_id: str, runner_id: str | None, *, expected_runner_id: str | None = None
     ) -> Conversation:
         """
         Atomically overwrite ``conversations.runner_id``.
@@ -6683,7 +6683,7 @@ class SqlAlchemyConversationStore(ConversationStore):
 
         :param conversation_id: Session/conversation identifier,
             e.g. ``"conv_abc123"``.
-        :param runner_id: New runner id, e.g. ``"runner_abc123"``.
+        :param runner_id: New runner id, e.g. ``"runner_abc123"``, or None to detach.
         :returns: The updated :class:`Conversation`.
         :raises ConversationNotFoundError: If no conversation row
             exists for ``conversation_id``.
