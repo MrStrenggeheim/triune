@@ -48,6 +48,23 @@ _OPENAPI_JSON_PATH: Path = _REPO_ROOT / "openapi.json"
 _MAX_DIFF_LINES: int = 60
 
 
+def test_fastapi_operation_ids_are_unique_before_normalization() -> None:
+    module = _load_dump_openapi_module()
+    paths = module._build_app_with_stub_stores().openapi()["paths"]
+    operation_ids = [
+        operation["operationId"]
+        for methods in paths.values()
+        for method, operation in methods.items()
+        if method in module._HTTP_METHODS
+    ]
+    assert len(operation_ids) == len(set(operation_ids))
+    resources = paths["/v1/workbench-workspaces/{workspace_id}/resources/{resource}"]
+    stem = "workspace_resource_v1_workbench_workspaces__workspace_id__resources__resource__"
+    assert {method: operation["operationId"] for method, operation in resources.items()} == {
+        method: stem + method for method in ("get", "post", "put", "patch", "delete")
+    }
+
+
 def test_shared_route_operation_ids_do_not_depend_on_selected_method() -> None:
     module = _load_dump_openapi_module()
     for selected in ("get", "post", "put", "patch", "delete"):
