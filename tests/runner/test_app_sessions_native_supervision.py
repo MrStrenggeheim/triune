@@ -580,6 +580,8 @@ async def test_external_session_status_running_fans_out_child_busy_to_parent() -
                 "busy": True,
                 "current_task_status": "in_progress",
                 "last_task_error": None,
+                "failure_dispatch_id": None,
+                "failure_report_confirmed": False,
             },
         }
     ]
@@ -652,6 +654,8 @@ async def test_external_status_sequence_coalesces_duplicates_but_emits_task_stat
                 "busy": True,
                 "current_task_status": "in_progress",
                 "last_task_error": None,
+                "failure_dispatch_id": None,
+                "failure_report_confirmed": False,
             },
         },
         {
@@ -2442,7 +2446,22 @@ async def test_concurrent_subagent_completions_coalesce_into_one_wake() -> None:
     )
 
 
+@pytest.fixture
+def _scripted_native_terminals(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run the real session handshake without launching a CLI behind the scripted harness."""
+
+    async def _skip_terminal_creation(*_args: Any, **_kwargs: Any) -> None:
+        pass
+
+    for terminal in ("claude", "codex", "antigravity"):
+        monkeypatch.setattr(
+            f"omnigent.runner.native.orchestration._auto_create_{terminal}_terminal",
+            _skip_terminal_creation,
+        )
+
+
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("_scripted_native_terminals")
 async def test_events_interrupt_on_native_session_injects_escape_without_marker(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2619,6 +2638,7 @@ async def test_events_interrupt_on_native_session_injects_escape_without_marker(
     ],
 )
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("_scripted_native_terminals")
 async def test_message_turn_lifecycle_status_suppressed_for_terminal_backed_harnesses(
     harness: str,
     expected_statuses: list[str],
@@ -2650,11 +2670,12 @@ async def test_message_turn_lifecycle_status_suppressed_for_terminal_backed_harn
     spec = AgentSpec(
         spec_version=1,
         name="t",
-        # executor.type="omnigent" + config.harness=<harness> is the
-        # canonical shape the runner reads at session start to populate
-        # _session_spec_cache; _session_harness_name reads it back to
-        # decide whether a PTY watcher owns this session's status.
-        executor=ExecutorSpec(type="omnigent", config={"harness": harness}),
+        executor=ExecutorSpec(
+            type="omnigent",
+            config={"harness": harness},
+            # The scripted SDK turn needs a model even when the host has no catalog.
+            model="test-model" if harness == "openai-agents" else None,
+        ),
     )
     stream_finished = asyncio.Event()
     harness_client = _ScriptedHarnessClient([], stream_finished=stream_finished)
@@ -2672,11 +2693,7 @@ async def test_message_turn_lifecycle_status_suppressed_for_terminal_backed_harn
             json={"session_id": session_id, "agent_id": "880b5afda28ad55ff74cbeb9b5fc67fb"},
         )
         assert create_resp.status_code == 201, create_resp.text
-        # Native session creation may try to auto-create a terminal. This
-        # fixture intentionally has no real terminal registry / workspace, so
-        # that setup path can enqueue ``session.status: failed`` before the
-        # message turn under test. Drain creation-time events so the assertion
-        # below isolates only the runner turn lifecycle around POST /events.
+        # Drain terminal setup events to isolate the lifecycle around POST /events.
         queue = _session_event_queues_ref.get(session_id)
         assert queue is not None, (
             f"session creation must initialize the per-session event queue "
@@ -2728,6 +2745,7 @@ async def test_message_turn_lifecycle_status_suppressed_for_terminal_backed_harn
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("_scripted_native_terminals")
 async def test_events_interrupt_on_native_session_503_skips_cleanup_when_inject_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
