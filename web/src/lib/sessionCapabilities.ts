@@ -1,5 +1,47 @@
 // Modified for Triune.
 /** UI-only session capability gates, derived from the live session snapshot. */
+import type { PendingInput, Session } from "@/lib/types";
+import type { ChatState } from "@/store/chatStore";
+import { parseEvent } from "./sse";
+
+function awaitingDelivery({ communication }: Pick<PendingInput, "communication">): boolean {
+  return !(communication?.kind === "peer" && communication.delivery_state === "failed");
+}
+
+/** Match the host move's pending-input checks without counting recovered drafts. */
+export function hostSwitchActivityReason(
+  sessionId: string | null | undefined,
+  state: Pick<
+    ChatState,
+    "conversationId" | "loadingConversation" | "pendingUserMessages" | "queuedMessages" | "blocks"
+  >,
+  snapshot: Session | null,
+): string | undefined {
+  if (!sessionId) return undefined;
+  // Once bound, live receipts supersede the cached session's original pending lists.
+  const live = state.conversationId === sessionId && !state.loadingConversation;
+  const inputs = live ? state.pendingUserMessages : snapshot?.pendingInputs;
+  if (inputs?.some(awaitingDelivery)) return "Wait for the agent to read pending messages.";
+  if (state.queuedMessages.some((message) => message.conversationId === sessionId))
+    return "Send or remove shelf messages before switching.";
+
+  // Even nonblocking questions must stay on the machine that requested them.
+  const pending = live
+    ? state.blocks.some(
+        (block) =>
+          block.type === "elicitation" &&
+          block.status === "pending" &&
+          (block.targetSessionId == null || block.targetSessionId === sessionId),
+      )
+    : snapshot?.pendingElicitations?.some((raw) => {
+        const event = parseEvent("response.elicitation_request", raw);
+        return (
+          event?.type === "elicitation_request" &&
+          (event.targetSessionId == null || event.targetSessionId === sessionId)
+        );
+      });
+  return pending ? "Resolve pending approvals and questions before switching hosts." : undefined;
+}
 
 export const SANDBOX_FORK_UNSUPPORTED = "Forking this sandbox session is not supported yet.";
 export const SANDBOX_SWITCH_HOST_UNSUPPORTED =

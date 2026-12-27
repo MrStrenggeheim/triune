@@ -8,6 +8,7 @@ import type * as SessionsApiModule from "@/lib/sessionsApi";
 import { authenticatedFetch } from "@/lib/identity";
 import { getSessionSlim } from "@/lib/sessionsApi";
 import type { Session } from "@/lib/types";
+import { bindConversationForTest, releaseConversation, useChatStore } from "@/store/chatStore";
 import {
   SANDBOX_FORK_UNSUPPORTED,
   SANDBOX_SWITCH_HOST_UNSUPPORTED,
@@ -78,6 +79,38 @@ afterEach(() => {
 });
 
 describe("useSessionActionRestrictions", () => {
+  it("follows live delivery over stale snapshots without restricting forks or parked drafts", async () => {
+    const id = "session-1";
+    const message = { conversationId: id, queueId: "local", text: "Keep me" };
+    getSessionMock.mockResolvedValue({
+      ...session(),
+      pendingInputs: [{ pendingId: "waiting", content: [] }],
+    });
+    const { result, unmount } = renderRestrictions();
+    await waitFor(() => expect(result.current.switchHostDisabledReason).toMatch(/read pending/));
+    expect(result.current.forkDisabledReason).toBeUndefined();
+    try {
+      act(() => {
+        bindConversationForTest(id);
+        useChatStore.setState({
+          recoveredMessages: [{ ...message, interrupted: true, requiresRetry: true }],
+          queuedMessages: [{ ...message, conversationId: "other" }],
+        });
+      });
+      expect(result.current).toEqual(unrestricted);
+      act(() => useChatStore.setState({ queuedMessages: [{ ...message, waitingForHost: true }] }));
+      expect(result.current.switchHostDisabledReason).toMatch(/shelf messages/);
+      expect(result.current.forkDisabledReason).toBeUndefined();
+      act(() => useChatStore.setState({ queuedMessages: [] }));
+      expect(result.current).toEqual(unrestricted);
+    } finally {
+      unmount();
+      useChatStore.setState({ queuedMessages: [], recoveredMessages: [] });
+      bindConversationForTest(null);
+      releaseConversation(id);
+    }
+  });
+
   it("keeps actions disabled while the snapshot is loading", () => {
     getSessionMock.mockReturnValue(new Promise(() => {}));
     const { result } = renderRestrictions();

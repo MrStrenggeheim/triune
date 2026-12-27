@@ -1,6 +1,8 @@
 import { useHosts } from "./useHosts";
 import { useSession } from "./useSession";
+import { useConversationChatStore } from "@/workbench/ScopedChatStore";
 import {
+  hostSwitchActivityReason,
   SESSION_ACTIONS_LOADING,
   SESSION_ACTIONS_UNAVAILABLE,
   sessionActionRestrictions,
@@ -12,6 +14,10 @@ export function useSessionActionRestrictions(
   fallback?: SessionActionSource | null,
 ) {
   const { session, isLoading, error } = useSession(sessionId);
+  const useChatStore = useConversationChatStore();
+  const activityReason = useChatStore((state) =>
+    hostSwitchActivityReason(sessionId, state, session),
+  );
   const hostId = session ? session.hostId : (fallback?.hostId ?? fallback?.host_id);
   const {
     data: hosts,
@@ -36,6 +42,6 @@ export function useSessionActionRestrictions(
     switchHostDisabledReason:
       restrictions.switchHostDisabledReason ??
       lookupReason ??
-      (hostMissing ? SESSION_ACTIONS_UNAVAILABLE : undefined),
+      (hostMissing ? SESSION_ACTIONS_UNAVAILABLE : activityReason),
   };
 }
