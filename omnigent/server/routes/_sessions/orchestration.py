@@ -9662,12 +9662,7 @@ async def _dispatch_session_event_to_runner_impl(
             ):
                 return {}
             mid_turn = _session_status_cache.get(session_id, conv.live_status) == "running"
-            exact = (
-                tracked
-                and not command
-                and mid_turn
-                and _native_pane_harness(conv) == "codex-native"
-            )
+            exact = tracked and not command and _native_pane_harness(conv) == "codex-native"
             pending_id: str | None = (
                 pending_inputs.record(
                     session_id,

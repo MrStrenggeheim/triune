@@ -351,6 +351,8 @@ Turn changes, an interrupted turn, reloads and restarts prove nothing about read
 | Others | The model started answering a turn that includes the message, or confirmed taking it mid-turn. |
 
 Once the machine confirms that neither it nor the running agent has the message, a native message returns to the shelf as **Not read**.
+If Stop catches Codex before it records the opening prompt, the runner can return that draft immediately.
+The start receipt must identify the interrupted turn, and Codex's full record for that turn must contain no items.
 **Stop session** ends the agent, so its unread messages return before the command completes, usually within a second.
 If the machine cannot answer within five seconds, the message keeps its waiting mark until the session’s next start settles it.
 On other harnesses the message already belongs to the conversation, so the machine gets it again instead.

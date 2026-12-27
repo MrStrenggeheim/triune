@@ -23,7 +23,6 @@ from omnigent.harnesses.codex_native import side_chat
 from omnigent.harnesses.codex_native.app_server import (
     CodexAppServerClient,
     CodexAppServerResponseError,
-    CodexMessage,
     CodexParams,
     client_for_transport,
     codex_turn_tier,
@@ -52,8 +51,7 @@ from omnigent.harnesses.codex_native.bridge import (
     read_codex_config_model,
     read_mcp_startup,
     read_unmirrored_codex_settings,
-    record_accepted_steer,
-    update_active_turn_id,
+    record_accepted_input,
 )
 from omnigent.inner.codex_goal_command import (
     goal_objective_from_content,
@@ -226,10 +224,10 @@ async def _native_delivery_request(
     state: CodexNativeBridgeState,
     *,
     bridge_dir: Path,
-) -> CodexMessage:
+) -> str | None:
     """Reconnect once after an authoritative refusal; never retry socket loss."""
     try:
-        return await _native_delivery_request_once(client, method, params, state)
+        turn_id = await _native_delivery_request_once(client, method, params, state)
     except CodexAppServerResponseError as error:
         if not is_server_draining_error(error):
             raise
@@ -265,7 +263,17 @@ async def _native_delivery_request(
             ) from error
         # A second refusal still proves non-delivery. Any other failure after
         # this submission is ambiguous and must reach the caller unchanged.
-        return await _native_delivery_request_once(client, method, params, state)
+        turn_id = await _native_delivery_request_once(client, method, params, state)
+    if turn_id:
+        stable_id = current_input_attributes().get("input_stable_id")
+        try:
+            record_accepted_input(
+                bridge_dir, state, turn_id, stable_id if isinstance(stable_id, str) else None
+            )
+        except OSError:
+            # The RPC succeeded. A missing receipt must never trigger resubmission.
+            _logger.warning("Could not save Codex input receipt", exc_info=True)
+    return turn_id
 
 
 async def _native_delivery_request_once(
@@ -273,7 +281,7 @@ async def _native_delivery_request_once(
     method: Literal["turn/start", "turn/steer"],
     params: CodexParams,
     state: CodexNativeBridgeState,
-) -> CodexMessage:
+) -> str | None:
     """Pair each RPC attempt with its result, including a rejected stale steer."""
     from omnigent.native.communication import NATIVE_INPUT_CLIENT_ID_PREFIX
 
@@ -338,7 +346,7 @@ async def _native_delivery_request_once(
         native_turn_id=native_turn_id,
         outcome="rpc_accepted" if native_turn_id else "rpc_accepted_missing_turn_id",
     )
-    return response
+    return native_turn_id
 
 
 async def _start_codex_turn(
@@ -400,7 +408,7 @@ async def _start_codex_turn(
         failed = await asyncio.to_thread(mirror_applied_codex_settings, bridge_dir, switched)
         for key, value in failed.items():
             _logger.warning("Failed to mirror codex %s switch into config.toml: %s", key, value)
-    response = await _native_delivery_request(
+    turn_id = await _native_delivery_request(
         client,
         "turn/start",
         {
@@ -417,11 +425,7 @@ async def _start_codex_turn(
         state,
         bridge_dir=bridge_dir,
     )
-    result = _json_object(response.get("result"))
-    turn = _json_object(result.get("turn")) if result is not None else None
-    turn_id = turn.get("id") if turn is not None else None
-    if isinstance(turn_id, str) and turn_id:
-        update_active_turn_id(bridge_dir, turn_id)
+    if turn_id:
         _logger.info("Codex native started turn: turn_id=%s", turn_id)
 
 
@@ -434,7 +438,7 @@ async def _steer_codex_turn(
 ) -> None:
     """Steer one bridge-recorded active Codex turn."""
     assert state.active_turn_id is not None
-    response = await _native_delivery_request(
+    turn_id = await _native_delivery_request(
         client,
         "turn/steer",
         {
@@ -445,17 +449,7 @@ async def _steer_codex_turn(
         state,
         bridge_dir=bridge_dir,
     )
-    result = _json_object(response.get("result"))
-    turn_id = result.get("turnId") if result is not None else None
-    if isinstance(turn_id, str) and turn_id:
-        stable_id = current_input_attributes().get("input_stable_id")
-        try:
-            record_accepted_steer(
-                bridge_dir, state, turn_id, stable_id if isinstance(stable_id, str) else None
-            )
-        except OSError:
-            # The RPC succeeded. A missing receipt must never trigger resubmission.
-            _logger.warning("Could not save Codex steer receipt", exc_info=True)
+    if turn_id:
         _logger.info("Codex native steered active turn: turn_id=%s", turn_id)
 
 
