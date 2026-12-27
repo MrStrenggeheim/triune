@@ -245,7 +245,15 @@ async def test_defaults_reject_what_could_not_launch(
 
 async def test_widening_an_agent_default_needs_consent_again_on_its_tasks(
     auth_client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from omnigent.server.routes import _session_create_validation as validation
+
+    monkeypatch.setattr(
+        validation,
+        "validate_existing_host_workspace",
+        scheduled_tasks_routes.validate_existing_host_workspace,
+    )
     agent = builtin_agent_id(CLAUDE_NATIVE_AGENT_NAME)
     created = await auth_client.post(
         "/v1/scheduled-tasks", json=_create_body(), headers=_headers()
@@ -281,6 +289,25 @@ async def test_widening_an_agent_default_needs_consent_again_on_its_tasks(
     )
     assert confirmed.status_code == 200, confirmed.text
     assert confirmed.json()["execution_overrides"] == {}
+
+    # Each extra directory also extends the scope of unattended edits.
+    roots = {"additional_workspace_roots": ["/shared"]}
+    blocked = await auth_client.patch(path, json=roots, headers=_headers())
+    assert blocked.status_code == 409, blocked.text
+    assert blocked.json()["error"]["code"] == "permission_confirmation_required"
+    assert (await auth_client.get(path, headers=_headers())).json()[
+        "additional_workspace_roots"
+    ] == []
+    approved = await auth_client.patch(
+        path, json={**roots, "confirm_broader_permissions": True}, headers=_headers()
+    )
+    assert approved.status_code == 200, approved.text
+    unchanged = await auth_client.patch(path, json=inherit, headers=_headers())
+    assert unchanged.status_code == 200, unchanged.text
+    moved = await auth_client.patch(
+        path, json={"additional_workspace_roots": ["/elsewhere"]}, headers=_headers()
+    )
+    assert moved.status_code == 409, moved.text
 
 
 async def test_confirming_alone_accepts_a_default_that_widened_later(

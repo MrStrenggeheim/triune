@@ -494,6 +494,7 @@ def create_scheduled_tasks_router(
                 host_id=body.host_id,
                 target=body.execution_target,
                 workspace=workspace,
+                additional_workspace_roots=roots,
                 task=None,
                 confirmed=body.confirm_broader_permissions,
             )
@@ -718,7 +719,13 @@ def create_scheduled_tasks_router(
             or bool(
                 (
                     LEGACY.keys()
-                    | {"execution_overrides", "host_id", "workspace", "execution_target"}
+                    | {
+                        "execution_overrides",
+                        "host_id",
+                        "workspace",
+                        "execution_target",
+                        "additional_workspace_roots",
+                    }
                 )
                 & fields.keys()
             )
@@ -864,6 +871,9 @@ def create_scheduled_tasks_router(
                     host_id=fields.get("host_id", existing.host_id),
                     target=target_execution,
                     workspace=fields.get("workspace", existing.workspace),
+                    additional_workspace_roots=fields.get(
+                        "additional_workspace_roots", existing.additional_workspace_roots
+                    ),
                     task=None if agent_changed else existing,
                     confirmed=body.confirm_broader_permissions,
                 )

@@ -118,6 +118,7 @@ async def resolve_task(
     target: str,
     workspace: str | None,
     task: ScheduledTask | None,
+    additional_workspace_roots: tuple[str, ...] | None = None,
     confirmed: bool = False,
     firing: bool = False,
 ) -> ResolvedTask:
@@ -154,6 +155,15 @@ async def resolve_task(
         values.get("account"),
         values.get("approval"),
     ]
+    roots = additional_workspace_roots
+    if roots is None and task:
+        roots = task.additional_workspace_roots
+    if roots:
+        if harness not in {"claude-native", "codex-native"}:
+            raise invalid("Additional workspace directories require native Claude Code or Codex.")
+        # Keep older grants without extra directories comparable. Tag paths so
+        # they cannot be mistaken for a custom agent's bundle revision.
+        scope[-1:-1] = [f"directory:{root}" for root in roots]
     if widens(None, scope) and not agent.operator_authored:
         # A custom agent's files can change under the same ID. Older grants lack
         # the reviewed bundle, so their first elevated launch requires review.

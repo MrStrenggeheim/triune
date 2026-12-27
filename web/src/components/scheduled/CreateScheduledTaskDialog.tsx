@@ -169,12 +169,13 @@ export function CreateScheduledTaskDialog({
   const createMutation = useCreateScheduledTask();
   const updateMutation = useUpdateScheduledTask();
   const isEdit = editingTask !== null;
-  const { data: runs } = useScheduledTaskRuns(
+  const runHistory = useScheduledTaskRuns(
     editingTask?.id ?? "",
     open && editingTask?.lastRunStatus === "failed",
   );
   // The agent's defaults can widen after this automation was saved. Its runs then wait for consent.
-  const awaitsConsent = isEdit && runs?.[0]?.errorCode === PERMISSION_CONFIRMATION_REQUIRED;
+  const awaitsConsent =
+    isEdit && runHistory.data?.[0]?.errorCode === PERMISSION_CONFIRMATION_REQUIRED;
 
   const [name, setName] = useState("");
   const [prompt, setPrompt] = useState("");
@@ -376,6 +377,10 @@ export function CreateScheduledTaskDialog({
     !workspaceWithoutHost &&
     !scheduleInvalid &&
     !invalidAccounts &&
+    !defaults.isPending &&
+    !defaults.isError &&
+    !defaults.isFetching &&
+    !(editingTask?.lastRunStatus === "failed" && runHistory.isFetching) &&
     !mutationPending;
 
   function resetForm() {
@@ -408,6 +413,19 @@ export function CreateScheduledTaskDialog({
   const scopeChanged = agentChanged || hostChanged || workspaceChanged || targetChanged;
   const scope = JSON.stringify([effectiveAgentId, sandboxMode, hostId, workspace, resolved]);
 
+  async function reviewPermissions() {
+    // The server can require consent because another tab changed the agent.
+    // Never label that request with the cached permission mode.
+    const refreshed = await defaults.refetch();
+    if (!refreshed.isSuccess) return;
+    const current = {
+      harness: source?.harness ?? null,
+      ...(sourceId ? refreshed.data.agents[sourceId] : {}),
+      ...choices,
+    };
+    setReviewScope(JSON.stringify([effectiveAgentId, sandboxMode, hostId, workspace, current]));
+  }
+
   async function handleSubmit(confirmed = false) {
     if (!canSubmit) return;
     if (
@@ -417,7 +435,7 @@ export function CreateScheduledTaskDialog({
         resolved,
       )
     ) {
-      setReviewScope(scope);
+      await reviewPermissions();
       return;
     }
     setReviewScope(null);
@@ -476,7 +494,7 @@ export function CreateScheduledTaskDialog({
       handleOpenChange(false);
     } catch (err) {
       if (!confirmed && isPermissionConfirmationRequired(err)) {
-        setReviewScope(scope);
+        await reviewPermissions();
         return;
       }
       setError(
@@ -832,7 +850,7 @@ export function CreateScheduledTaskDialog({
             {isEdit ? "Save changes" : "Create automation"}
           </Button>
         </DialogFooter>
-        {reviewScope === scope && (
+        {reviewScope === scope && canSubmit && (
           <ExecutionPermissionDialog
             target={`Future unattended runs of ${name.trim()}`}
             settings={resolved}

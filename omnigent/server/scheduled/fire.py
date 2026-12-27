@@ -1015,7 +1015,11 @@ async def _create_session(
             await require_default_harness_ready(deps.host_registry, conn, resolved.harness)
         else:
             account_labels[HARNESS_ACCOUNT_LABEL] = resolved.profile
-    task = replace(task, model_override=values.get("model"), reasoning_effort=values.get("effort"))
+    reasoning_effort = values.get("effort")
+    if "effort" not in values:
+        reasoning_effort = await _spec_reasoning_effort(deps, task)
+    # Persist the model and speed together. A later model change intentionally
+    # resets Fast to Standard because the new model may not offer Fast.
     conv: Conversation = await asyncio.to_thread(
         deps.conversation_store.create_conversation,
         agent_id=task.agent_id,
@@ -1028,25 +1032,11 @@ async def _create_session(
         project_id=task.project_id,
         labels={SCHEDULED_TASK_ORIGIN_LABEL_KEY: task.id, **account_labels},
         harness_override=values.get("harness"),
+        model_override=values.get("model"),
+        reasoning_effort=reasoning_effort,
         codex_service_tier=values.get("speed"),
     )
-    reasoning_effort = task.reasoning_effort
-    if reasoning_effort is None and "effort" not in values:
-        reasoning_effort = await _spec_reasoning_effort(deps, task)
-    if task.model_override is not None or reasoning_effort is not None:
-        updated: Conversation | None = await asyncio.to_thread(
-            deps.conversation_store.update_conversation,
-            conv.id,
-            model_override=task.model_override,
-            reasoning_effort=reasoning_effort,
-        )
-        if updated is not None:
-            conv = updated
-    # Stamp terminal-first presentation labels the interactive create path would
-    # have set, so a fired session on a terminal harness exposes the
-    # Chat/Terminal switcher instead of rendering Chat-only. Stamped last (after
-    # the override reload above) so the labels land on the conversation returned
-    # to the launch/dispatch caller, not a stale pre-label reload of it.
+    # Use the same Chat/Terminal switcher as interactive sessions.
     labels = await _presentation_labels(deps, task, values.get("harness"))
     if labels:
         await asyncio.to_thread(deps.conversation_store.set_labels, conv.id, labels)

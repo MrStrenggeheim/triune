@@ -67,10 +67,13 @@ vi.mock("@/shell/WorkspacePicker", () => ({
   ),
 }));
 
-const saved = vi.hoisted(() => ({ agents: {} as Record<string, object> }));
+const saved = vi.hoisted(() => ({ agents: {} as Record<string, object>, refetch: vi.fn() }));
 vi.mock("@/hooks/useExecutionDefaults", async (orig) => ({
   ...(await orig<typeof ExecutionDefaultsModule>()),
-  useExecutionDefaults: () => ({ data: { new_chats: {}, agents: saved.agents } }),
+  useExecutionDefaults: () => ({
+    data: { new_chats: {}, agents: saved.agents },
+    refetch: saved.refetch,
+  }),
 }));
 vi.mock("@/hooks/useHarnessIdentities", async (orig) => ({
   ...(await orig<typeof HarnessIdentitiesModule>()),
@@ -90,6 +93,10 @@ const updateMutateAsync = vi.fn();
 
 beforeEach(() => {
   saved.agents = {};
+  saved.refetch.mockReset().mockImplementation(async () => ({
+    isSuccess: true,
+    data: { agents: saved.agents },
+  }));
   mutateAsync.mockReset().mockResolvedValue({ id: "st_new" });
   updateMutateAsync.mockReset().mockResolvedValue({ id: "st_1" });
   vi.mocked(agentsHook.useAvailableAgents).mockReturnValue({
@@ -993,10 +1000,19 @@ describe("CreateScheduledTaskDialog execution settings", () => {
     new ScheduledTaskApiError("Confirm it.", 409, "permission_confirmation_required");
 
   it("asks when only the server knows that the agent's permissions became broader", async () => {
+    saved.agents = { ag_1: polly };
     mutateAsync.mockRejectedValueOnce(needsConsent());
+    saved.refetch.mockImplementationOnce(async () => {
+      saved.agents = { ag_1: { ...polly, approval: "bypassPermissions" } };
+      return { isSuccess: true, data: { agents: saved.agents } };
+    });
     renderDialog();
     fillRequired();
+    pickTarget("ag_1");
     fireEvent.click(screen.getByTestId("create-scheduled-task-submit"));
+    expect(
+      await screen.findByRole("dialog", { name: "Allow broader permissions?" }),
+    ).toHaveTextContent("Bypass permissions");
     fireEvent.click(await screen.findByRole("button", { name: "Allow and save" }));
     await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(2));
     const [first, second] = mutateAsync.mock.calls.map(([input]) => input);
