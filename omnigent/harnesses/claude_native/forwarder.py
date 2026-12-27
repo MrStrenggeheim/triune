@@ -1793,15 +1793,16 @@ def _read_subagent_meta(meta_path: Path) -> dict[str, str] | None:
 
 def _external_conversation_item_event(item: ClaudeTranscriptItem) -> dict[str, object]:
     """Convert one parsed transcript item to the existing event shape."""
+    data = item.data
+    if item.item_type == "message" and item.subagent_return_id:
+        data = {**data, "phase": "final_answer"}
     return {
         "type": "external_conversation_item",
         "data": {
+            # Retried posts use the same source ID for server-side deduplication.
             "source_id": item.source_id,
             "item_type": item.item_type,
-            "item_data": {
-                **item.data,
-                **({"phase": "final_answer"} if item.subagent_return_id else {}),
-            },
+            "item_data": data,
             "response_id": item.response_id,
             **({"input_stable_id": item.input_stable_id} if item.input_stable_id else {}),
             **(
@@ -5349,6 +5350,7 @@ def _read_transcript_items_for_state(
             agent_name=agent_name,
             current_response_id=state.current_response_id,
             settled_response_id=settled_response_id,
+            api_error_context=state.api_error_context,
         )
     return read_transcript_items_from_offset(
         state.transcript_path,
@@ -5357,6 +5359,7 @@ def _read_transcript_items_for_state(
         agent_name=agent_name,
         current_response_id=state.current_response_id,
         settled_response_id=settled_response_id,
+        api_error_context=state.api_error_context,
     )
 
 
@@ -5461,26 +5464,7 @@ async def _post_external_conversation_item(
     ):
         resp = await client.post(
             f"/v1/sessions/{session_id}/events",
-            json={
-                "type": "external_conversation_item",
-                "data": {
-                    "item_type": item.item_type,
-                    "item_data": item.data,
-                    "response_id": item.response_id,
-                    # Server-side idempotency key: the forwarder retries a
-                    # timed-out POST it cannot know the disposition of, so
-                    # the server derives the item's id from this and treats
-                    # a re-post as a no-op instead of a duplicate.
-                    "source_id": item.source_id,
-                    **({"input_stable_id": item.input_stable_id} if item.input_stable_id else {}),
-                    **(
-                        {"subagent_return_id": item.subagent_return_id}
-                        if item.subagent_return_id is not None
-                        else {}
-                    ),
-                    **({"agent_message_candidate": True} if item.agent_message_candidate else {}),
-                },
-            },
+            json=_external_conversation_item_event(item),
         )
         resp.raise_for_status()
 

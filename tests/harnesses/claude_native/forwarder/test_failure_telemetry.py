@@ -508,8 +508,20 @@ async def test_api_error_survives_next_turn_opening_before_stop_failure(
         state = await _poll_transcript(client, bridge_dir, state, dedupe)
         # The next turn has opened, so the transcript no longer names the failed one.
         assert state.current_response_id != failed_response_id
+        assert state.current_response_id is None
         bridge.record_hook_event(bridge_dir, _MAIN_STOP_FAILURE)
         await _poll_hooks(client, bridge_dir, hooks, dedupe, state.current_response_id)
+        _append_transcript(
+            transcript_path,
+            {
+                "type": "assistant",
+                "uuid": "next-reply",
+                "message": {"role": "assistant", "content": "Received"},
+            },
+        )
+        state = await _poll_transcript(client, bridge_dir, state, dedupe)
+        assert state.current_response_id not in (None, failed_response_id)
+        assert state.api_error_context is None
 
     (failure,) = failures
     assert failure["failure_detail"] == "Synthetic spend limit reached"
@@ -517,6 +529,38 @@ async def test_api_error_survives_next_turn_opening_before_stop_failure(
     assert context["detail_source"] == "explicit_api_error"
     assert context["native_record_id"] == "main-error"
     assert context["native_agent_role"] == "session_agent"
+
+
+@pytest.mark.parametrize("scenario", ["subagent", "foreign_session", "recovered"])
+@pytest.mark.parametrize("split_poll", [False, True])
+@pytest.mark.asyncio
+async def test_task_notification_preserves_an_active_parent_turn(
+    tmp_path: Path, scenario: str, split_poll: bool
+) -> None:
+    transcript = tmp_path / "session.jsonl"
+    error = _MAIN_API_ERROR.copy()
+    if scenario == "subagent":
+        error["agentId"] = "child"
+    elif scenario == "foreign_session":
+        error["sessionId"] = "other-session"
+    _append_transcript(transcript, error)
+    if scenario == "recovered":
+        _append_transcript(
+            transcript,
+            {
+                "type": "assistant",
+                "uuid": "progress",
+                "message": {"role": "assistant", "content": "Resuming"},
+            },
+        )
+    state = forwarder.TranscriptForwardState(transcript, 0, current_response_id="active")
+    dedupe = forwarder._ForwardDedupeState()
+    async with httpx.AsyncClient(transport=_record_events([]), base_url="http://test") as client:
+        if split_poll:
+            state = await _poll_transcript(client, tmp_path, state, dedupe)
+        _append_transcript(transcript, _NEXT_TURN_RECORDS["task_notification"])
+        state = await _poll_transcript(client, tmp_path, state, dedupe)
+    assert state.current_response_id == "active"
 
 
 @pytest.mark.asyncio

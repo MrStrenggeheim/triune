@@ -3635,6 +3635,7 @@ def read_transcript_items_since_with_position(
     agent_name: str,
     current_response_id: str | None = None,
     settled_response_id: str | None = None,
+    api_error_context: FailureContext | None = None,
 ) -> TranscriptReadResult:
     """
     Read transcript items from a line cursor and return byte position.
@@ -3655,6 +3656,7 @@ def read_transcript_items_since_with_position(
     :param settled_response_id: Response id whose turn already ended
         (its ``Stop`` edge posted) — assistant output inheriting it is
         a scheduled/automatic wake and opens a new marked turn.
+    :param api_error_context: Last explicit API error awaiting its StopFailure hook.
     :returns: Parsed items plus line and byte cursors.
     """
     read_result = _read_complete_jsonl_records(
@@ -3696,7 +3698,10 @@ def read_transcript_items_since_with_position(
             agent_name=agent_name,
             current_response_id=active_response_id,
             settled_response_id=active_settled_id,
+            api_error_context=api_error_context,
         )
+        if parsed and entry.get("type") == "assistant":
+            api_error_context = parsed[-1].failure_context
         items.extend(parsed)
         # Post-compaction output continues the SAME turn: a batch holding
         # the compact summary AND the resumed output must not parse the
@@ -3749,6 +3754,7 @@ def read_transcript_items_from_offset(
     agent_name: str,
     current_response_id: str | None = None,
     settled_response_id: str | None = None,
+    api_error_context: FailureContext | None = None,
     include_sidechains: bool = False,
     legacy_agent_messages: bool = False,
 ) -> TranscriptReadResult:
@@ -3773,6 +3779,7 @@ def read_transcript_items_from_offset(
     :param settled_response_id: Response id whose turn already ended
         (its ``Stop`` edge posted) — assistant output inheriting it is
         a scheduled/automatic wake and opens a new marked turn.
+    :param api_error_context: Last explicit API error awaiting its StopFailure hook.
     :param include_sidechains: Pass ``True`` when reading a
         sub-agent's own ``agent-<id>.jsonl`` — every record there is
         a sidechain by Claude's definition, and dropping them would
@@ -3822,8 +3829,11 @@ def read_transcript_items_from_offset(
             agent_name=agent_name,
             current_response_id=active_response_id,
             settled_response_id=active_settled_id,
+            api_error_context=api_error_context,
             include_sidechains=include_sidechains,
         )
+        if parsed and entry.get("type") == "assistant":
+            api_error_context = parsed[-1].failure_context
         if legacy_agent_messages and any(item.agent_message_candidate for item in parsed):
             active_response_id = previous_response_id
         items.extend(parsed)
@@ -9237,6 +9247,7 @@ def _transcript_items_from_entry(
     agent_name: str,
     current_response_id: str | None,
     settled_response_id: str | None = None,
+    api_error_context: FailureContext | None = None,
     include_sidechains: bool = False,
 ) -> tuple[str | None, list[ClaudeTranscriptItem]]:
     """
@@ -9297,15 +9308,24 @@ def _transcript_items_from_entry(
             agent_name=agent_name,
             current_response_id=current_response_id,
         )
-        # A native task notification explains why Claude resumed after Stop.
-        # Keep the notification hidden and let the reply open its own turn.
+        # A task notification can precede StopFailure. Only a settled turn or
+        # this session's own API error lets the next reply start a fresh turn.
         origin = entry.get("origin")
         if (
             items
             and response_id is not None
-            and response_id == settled_response_id
             and isinstance(origin, dict)
             and origin.get("kind") == "task-notification"
+            and (
+                response_id == settled_response_id
+                or (
+                    api_error_context is not None
+                    and api_error_context.get("native_api_error_message") is True
+                    and api_error_context.get("native_agent_role") != "subagent"
+                    and entry.get("sessionId")
+                    and api_error_context.get("native_session_id") == entry.get("sessionId")
+                )
+            )
         ):
             response_id = None
         prompt_id, session_id = entry.get("promptId"), entry.get("sessionId")
