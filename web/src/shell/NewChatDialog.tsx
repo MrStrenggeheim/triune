@@ -1514,19 +1514,18 @@ function initialAgentHarness(agentId: string | null, fixed: boolean) {
 }
 
 export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat } = {}) {
-  const viewer = useSyncExternalStore(subscribeIdentity, getCurrentUserId, () => null);
+  useSyncExternalStore(subscribeIdentity, sessionMetadataAuthority, sessionMetadataAuthority);
   const draftStore = getLandingDraftStore(embedded?.draftId);
-  const [mounted, setMounted] = useState({ viewer, draftStore, id: embedded?.draftId, key: 0 });
+  const [mounted, setMounted] = useState({ draftStore, id: embedded?.draftId, key: 0 });
   if (mounted.draftStore !== draftStore) {
     // Keep edits made during the initial identity probe when the viewer has no saved draft.
     const continuing =
-      !mounted.viewer &&
-      viewer &&
+      !mounted.draftStore.viewer &&
+      draftStore.viewer &&
       mounted.id === embedded?.draftId &&
       !draftStore.draft &&
       mounted.draftStore.draft;
     setMounted({
-      viewer,
       draftStore,
       id: embedded?.draftId,
       key: continuing ? mounted.key : mounted.key + 1,
@@ -2225,11 +2224,7 @@ function LandingComposer({
     onScreenRef.current = true;
     return () => {
       onScreenRef.current = false;
-      if (
-        !draftStore.scope &&
-        draftStore.owner !== sessionMetadataAuthority() &&
-        getCurrentUserId()
-      ) {
+      if (!draftStore.viewer && getCurrentUserId()) {
         void saveDraft(null);
         return;
       }

@@ -60,6 +60,7 @@ export interface LandingDraft {
 
 export interface LandingDraftStore {
   owner: string;
+  viewer: string | null;
   scope: string | null;
   pendingToken?: string;
   draft: LandingDraft | null;
@@ -104,6 +105,7 @@ export function getLandingDraftStore(id?: string): LandingDraftStore {
   if (existing) return existing;
   const store: LandingDraftStore = {
     owner,
+    viewer: getCurrentUserId(),
     scope: null,
     draft: null,
     revision: 0,
@@ -223,6 +225,25 @@ export function writeLandingDraft(
     showToast(saveWarning);
   }
   return store.writes;
+}
+
+/** Include unmounted panes and reject snapshots superseded during another save. */
+export function landingDraftCheckpoint() {
+  const owner = sessionMetadataAuthority();
+  const pending = [...stores.values()].map((store) => ({
+    store,
+    writes: store.writes,
+    revision: store.revision,
+  }));
+  return {
+    saved: Promise.all(pending.map(({ writes }) => writes)),
+    confirmed: () =>
+      owner === sessionMetadataAuthority() &&
+      pending.length === stores.size &&
+      pending.every(
+        ({ store, revision }) => store.revision === revision && !store.failed && !store.restoring,
+      ),
+  };
 }
 
 // Test-only document reset. A reload retains only the browser storage.

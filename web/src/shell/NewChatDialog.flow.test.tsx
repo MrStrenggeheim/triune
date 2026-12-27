@@ -54,6 +54,7 @@ import { authenticatedFetch, getCurrentUserId, subscribeIdentity } from "@/lib/i
 import { preferredHarnessAccountKey } from "@/lib/harnessAccountBinding";
 import { sessionMetadataAuthority } from "@/lib/sessionsApi";
 import { readQueuedMessages, writeQueuedMessages } from "@/lib/queuedMessagePersistence";
+import { reloadAfterChunkError } from "@/lib/chunkLoadRecovery";
 import { authorizeRegistryService, registryRequest } from "@/lib/mcpRegistry";
 
 vi.mock("@/lib/mcpRegistry", () => ({
@@ -1192,6 +1193,59 @@ describe("NewChatLandingScreen create flow", () => {
       });
       expect(screen.getByTestId("new-chat-landing-input")).toHaveValue("same text");
       expect(screen.queryByText("A.txt")).toBeNull();
+    },
+  );
+
+  it.each([true, false])(
+    "defers a chunk reload until the mounted replacement commits (success=%s)",
+    async (success) => {
+      vi.stubGlobal("indexedDB", new IDBFactory());
+      const reload = vi.fn();
+      vi.stubGlobal("location", { ...location, reload });
+      vi.mocked(getCurrentUserId).mockReturnValue("owner");
+      renderLanding();
+      await waitForWorkspaceSeed();
+      typeMessage("unchanged");
+      const input = screen.getByTestId("new-chat-landing-file-input");
+      fireEvent.change(input, { target: { files: [new File(["A"], "A.txt")] } });
+      const scope = Object.keys(sessionStorage).find((key) => key.startsWith("initial-input:"))!;
+      await waitFor(async () =>
+        expect((await readQueuedMessages(scope))[0]?.files?.[0]?.name).toBe("A.txt"),
+      );
+      const old = await readQueuedMessages(scope);
+      fireEvent.click(screen.getByLabelText("Remove A.txt"));
+      let finish!: () => void;
+      const bytes = vi.fn(
+        () =>
+          new Promise<ArrayBuffer>((resolve, reject) => {
+            finish = () =>
+              success ? resolve(new Uint8Array([66]).buffer) : reject(new Error("quota"));
+          }),
+      );
+      fireEvent.change(input, {
+        target: { files: [Object.assign(new File(["B"], "B.txt"), { arrayBuffer: bytes })] },
+      });
+      const attempt = reloadAfterChunkError();
+      await waitFor(() => expect(bytes).toHaveBeenCalled());
+      expect(reload).not.toHaveBeenCalled();
+      expect(sessionStorage.getItem("omnigent:chunk-reload-at")).toBeNull();
+      finish();
+      expect(await attempt).toBe(success);
+      expect(reload).toHaveBeenCalledTimes(success ? 1 : 0);
+      if (!success) {
+        expect(sessionStorage.getItem("omnigent:chunk-reload-at")).toBeNull();
+        expect(screen.getByText("B.txt")).toBeVisible();
+      }
+      bytes.mockRejectedValue(new Error("quota"));
+      cleanup();
+      // Simulate a stale write from a duplicated tab sharing the same storage key.
+      if (!success) await writeQueuedMessages(scope, old);
+      resetLandingDraft(true);
+      renderLanding();
+      await waitForWorkspaceSeed();
+      await waitFor(() => expect(screen.getByTestId("new-chat-landing-submit")).toBeEnabled());
+      expect(screen.queryByText("A.txt")).toBeNull();
+      if (success) expect(screen.getByText("B.txt")).toBeVisible();
     },
   );
 
