@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Integration tests for ``GET /v1/hosts/{id}/filesystem`` and
 ``GET /v1/hosts/{id}/filesystem/{path}``.
@@ -283,15 +284,21 @@ async def test_list_filesystem_survives_idle_mock_host(
                         "description": "Review changes",
                         "display_name": None,
                     }
-                ]
+                ],
+                "plugins_pending": False,
             },
         ),
         (
             {"skills": [{"name": "ste", "description": "STE", "display_name": "Simplified STE"}]},
             200,
-            {"skills": [{"name": "ste", "description": "STE", "display_name": "Simplified STE"}]},
+            {
+                "skills": [
+                    {"name": "ste", "description": "STE", "display_name": "Simplified STE"}
+                ],
+                "plugins_pending": False,
+            },
         ),
-        ({"skills": []}, 200, {"skills": []}),
+        ({"skills": []}, 200, {"skills": [], "plugins_pending": False}),
         (
             {"status": "failed", "error_code": "not_directory", "error": "directory missing"},
             404,

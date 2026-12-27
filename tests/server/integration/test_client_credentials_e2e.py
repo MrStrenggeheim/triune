@@ -1,3 +1,4 @@
+# Modified for Triune.
 """End-to-end integration for the OAuth 2.0 client-credentials grant.
 
 Drives a production-shaped FastAPI app in accounts mode, using
@@ -40,6 +41,7 @@ import pytest_asyncio
 from omnigent.server.auth import LEVEL_OWNER
 from omnigent.server.device_grant_store import hash_secret
 from tests.server.helpers import build_agent_bundle
+from tests.server.integration.test_sessions_web_send_stable_id import _stub_runner
 
 pytestmark = pytest.mark.asyncio
 
@@ -312,7 +314,9 @@ async def test_bad_client_is_rejected(env: SimpleNamespace) -> None:
     assert other.status_code == 400 and other.json()["error"] == "unsupported_grant_type"
 
 
-async def test_machine_client_owns_and_operates_its_own_session(env: SimpleNamespace) -> None:
+async def test_machine_client_owns_and_operates_its_own_session(
+    env: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The brand-new principal can create, operate, and delete its session.
 
     Create runs ``ensure_user`` + an owner grant, so the machine client is
@@ -342,14 +346,18 @@ async def test_machine_client_owns_and_operates_its_own_session(env: SimpleNames
     agent = await env.client.get(f"/v1/sessions/{session_id}/agent", headers=auth)
     assert agent.status_code == 200
 
-    # Post an event (owner satisfies the LEVEL_EDIT gate — not rejected).
-    # Bounded above too: a 500 is a failure, not a pass, for "not rejected".
-    posted = await env.client.post(
-        f"/v1/sessions/{session_id}/events",
-        json={"type": "interrupt", "data": {}},
-        headers=auth,
-    )
-    assert posted.status_code not in (401, 403) and posted.status_code < 500, posted.text
+    # An interrupt must pass the edit gate and reach a runner that acknowledges it.
+    forwarded = []
+    with monkeypatch.context() as patch:
+        async with _stub_runner(patch, forwarded):
+            posted = await env.client.post(
+                f"/v1/sessions/{session_id}/events",
+                json={"type": "interrupt", "data": {}},
+                headers=auth,
+            )
+    assert posted.status_code == 202, posted.text
+    assert posted.json() == {"queued": False}
+    assert forwarded == [{"type": "interrupt"}]
 
     # Resolve an elicitation (owner passes the gate; a missing elicitation
     # degrades gracefully rather than being an authz failure).

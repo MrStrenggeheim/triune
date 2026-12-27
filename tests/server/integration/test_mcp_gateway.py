@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Per-service gateway authorization and policies wrap both built-in and BYO backends."""
 
 from __future__ import annotations
@@ -32,8 +33,10 @@ def backend(app, launch_registry, monkeypatch, request):
         app.state.mcp_gateway_backend = backend
     else:
 
-        async def execute(service, user, state, *, tool=None, arguments=None):
+        async def execute(service, user, state, *, tool=None, arguments=None, grant_id=None):
             entry = launch_registry.service(service, user)
+            if grant_id:
+                entry = entry.for_grant(grant_id)
             if tool is None:
                 return await backend.list_tools(entry, user)
             return await backend.call_tool(entry, user, tool, arguments)

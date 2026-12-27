@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Integration tests for session resource REST endpoints.
 
 Exercises the ``/v1/sessions/{id}/resources`` surface: listing
@@ -193,11 +194,11 @@ async def test_filesystem_list_no_runner(client: httpx.AsyncClient) -> None:
     assert resp.status_code == 502
 
 
-# ── 8. Search proxy: no runner -> 502 ─────────────────────
+# ── 8. Search proxy: no runner -> 503 ─────────────────────
 
 
 async def test_search_no_runner(client: httpx.AsyncClient) -> None:
-    """GET .../environments/default/search returns 502 without a runner."""
+    """Search preserves the runner-unavailable error when no host can serve it."""
     agent = await create_test_agent(client)
     session = await _create_session(client, agent["id"])
     sid = session["id"]
@@ -206,7 +207,8 @@ async def test_search_no_runner(client: httpx.AsyncClient) -> None:
         f"/v1/sessions/{sid}/resources/environments/default/search",
         params={"q": "foo"},
     )
-    assert resp.status_code == 502
+    assert resp.status_code == 503, resp.text
+    assert resp.json()["error"]["code"] == "runner_unavailable"
 
 
 # ── 9. Shell proxy: no runner -> 502 ──────────────────────
