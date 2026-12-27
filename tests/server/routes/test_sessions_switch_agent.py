@@ -69,6 +69,7 @@ _CLAUDE = builtin_agent_id(CLAUDE_NATIVE_AGENT_NAME)
 _CODEX = builtin_agent_id(CODEX_NATIVE_AGENT_NAME)
 _ACCOUNT_ID = "a" * 32
 _WORKSPACE = "/fixture"
+_CLAUDE_MODE = "omnigent.claude_native.permission_mode"
 
 
 @dataclass
@@ -81,6 +82,7 @@ class _Machine:
     launches: list[HostLaunchRunnerFrame] = field(default_factory=list)
     refuse: bool = False
     silent: bool = False
+    report_mode: bool = True
     startup: Callable[[str], Awaitable[None]] | None = None
 
     def answer(self, connection: Any, frame_text: str) -> None:
@@ -273,6 +275,14 @@ async def lab(
     ) -> object:
         assert machine.startup is not None
         await machine.startup(runner_id)
+        current = store.get_conversation(_session_id)
+        if (
+            machine.report_mode
+            and current
+            and current.harness_override == "claude-native"
+            and current.terminal_launch_args
+        ):
+            store.set_labels(_session_id, {_CLAUDE_MODE: current.terminal_launch_args[-1]})
         return connection
 
     monkeypatch.setattr("omnigent.server.host_transition.require_destination_ready", start_runner)
@@ -650,6 +660,149 @@ async def test_read_only_chat_starts_read_only_in_each_harness(lab: _Lab) -> Non
         assert switched.status_code == 200, switched.text
     planning = ["--permission-mode", "plan"]
     assert started_with == [planning, CODEX_ARGS["read-only"], planning]
+
+
+@pytest.mark.parametrize("fault", ["silent", "mismatch", "changed_at_confirmation"])
+async def test_switch_requires_the_selected_claude_mode(
+    lab: _Lab, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    lab.machine.report_mode = False
+    if fault == "silent":
+        monkeypatch.setattr(
+            "omnigent.server.routes._sessions.common._HOST_RELAUNCH_RUNNER_CONNECT_TIMEOUT_S", 0
+        )
+    else:
+
+        async def start(_runner: str) -> None:
+            assert (await lab.runner_records()).status_code == 200
+            mode = "default" if fault == "mismatch" else "plan"
+            lab.store.set_labels(lab.session_id, {_CLAUDE_MODE: mode})
+
+        lab.machine.startup = start
+    if fault == "changed_at_confirmation":
+        switch = lab.store.switch_native_agent
+
+        def change_mode(*args: Any, **kwargs: Any) -> None:
+            if kwargs["phase"] == "confirm":
+                lab.store.set_labels(lab.session_id, {_CLAUDE_MODE: "default"})
+            switch(*args, **kwargs)
+
+        monkeypatch.setattr(lab.store, "switch_native_agent", change_mode)
+
+    result = await lab.switch()
+    assert result.status_code == (504 if fault == "silent" else 409), result.text
+    _assert_original(lab)
+    assert not lab.machine.running
+
+
+@pytest.mark.parametrize("when", ["before_stop", "after_stop", "reserve"])
+@pytest.mark.parametrize(
+    "change", ["confirm", "other_mode", "other_label", "account", "runner", "args"]
+)
+async def test_immediate_return_checks_claude_startup_report(
+    lab: _Lab, monkeypatch: pytest.MonkeyPatch, when: str, change: str
+) -> None:
+    assert (await lab.switch(_CLAUDE, account=_ACCOUNT_ID)).status_code == 200
+    # A chat opened by an earlier release may still lack its first pane observation.
+    lab.store.delete_label(lab.session_id, _CLAUDE_MODE)
+    source = lab.chat()
+    assert _CLAUDE_MODE not in source.labels
+    assert source.terminal_launch_args == ["--permission-mode", "plan"]
+    lab.machine.launches.clear()
+
+    def report() -> None:
+        labels = {_CLAUDE_MODE: "default" if change == "other_mode" else "plan"}
+        if change == "other_label":
+            labels["unrelated"] = "changed"
+        if change == "account":
+            labels[HARNESS_ACCOUNT_LABEL] = "b" * 32
+        if change == "runner":
+            lab.store.replace_runner_id(lab.session_id, "replacement")
+        if change == "args":
+            lab.store.update_conversation(
+                lab.session_id, terminal_launch_args=["--permission-mode", "default"]
+            )
+        lab.store.set_labels(lab.session_id, labels)
+
+    if when == "before_stop":
+        admission = lab.app.state.host_registry.admit_launch
+
+        def first_admission(*_: Any) -> None:
+            admission.side_effect = None
+            report()
+
+        admission.side_effect = first_admission
+    elif when == "after_stop":
+
+        def answer(connection: Any, raw: str) -> None:
+            lab.machine.answer(connection, raw)
+            if isinstance(decode_host_frame(raw), HostStopRunnerFrame):
+                report()
+
+        lab.app.state.host_registry.send_text.side_effect = answer
+    else:
+        switch = lab.store.switch_native_agent
+
+        def reserve(*args: Any, **kwargs: Any) -> None:
+            if kwargs["phase"] == "reserve":
+                report()
+            switch(*args, **kwargs)
+
+        monkeypatch.setattr(lab.store, "switch_native_agent", reserve)
+
+    result = await lab.switch(_CODEX)
+    current = lab.chat()
+    assert current.workspace_transition is None and current.host_id == lab.host_id
+    if change == "confirm":
+        assert result.status_code == 200, result.text
+        assert current.agent_id == _CODEX
+        assert current.terminal_launch_args == CODEX_ARGS["read-only"]
+        assert lab.machine.running == {current.runner_id}
+        assert _CLAUDE_MODE not in current.labels and HARNESS_ACCOUNT_LABEL not in current.labels
+        return
+    assert result.status_code == 409, result.text
+    assert current.agent_id == _CLAUDE
+    assert current.external_session_id == source.external_session_id
+    expected_account = "b" * 32 if change == "account" else _ACCOUNT_ID
+    assert current.labels[HARNESS_ACCOUNT_LABEL] == expected_account
+    assert current.labels[_CLAUDE_MODE] == ("default" if change == "other_mode" else "plan")
+    expected_mode = "default" if change == "args" else "plan"
+    assert current.terminal_launch_args == ["--permission-mode", expected_mode]
+    assert not lab.machine.launches
+    assert lab.machine.running == ({source.runner_id} if when == "before_stop" else set())
+    if change == "runner":
+        assert current.runner_id == "replacement"
+    else:
+        assert current.runner_id == (source.runner_id if when == "before_stop" else None)
+    if change == "other_mode":
+        refused = await lab.switch(_CODEX)
+        assert refused.json()["error"]["code"] == "permission_confirmation_required"
+        assert not lab.machine.launches
+    if change == "other_label":
+        assert current.labels["unrelated"] == "changed"
+        lab.app.state.host_registry.send_text.side_effect = lab.machine.answer
+        assert (await lab.switch(_CODEX)).status_code == 200
+        assert lab.chat().terminal_launch_args == CODEX_ARGS["read-only"]
+
+
+async def test_claude_confirmation_cannot_disappear_during_stop(lab: _Lab) -> None:
+    assert (await lab.switch(_CLAUDE)).status_code == 200
+    registry = lab.app.state.host_registry
+    lab.store.delete_label(lab.session_id, _CLAUDE_MODE)
+    registry.admit_launch.side_effect = lambda *_: lab.store.set_labels(
+        lab.session_id, {_CLAUDE_MODE: "plan"}
+    )
+
+    def remove_report(connection: Any, raw: str) -> None:
+        lab.machine.answer(connection, raw)
+        if isinstance(decode_host_frame(raw), HostStopRunnerFrame):
+            lab.store.delete_label(lab.session_id, _CLAUDE_MODE)
+
+    registry.send_text.side_effect = remove_report
+    result = await lab.switch(_CODEX)
+    assert result.status_code == 409
+    assert lab.chat().agent_id == _CLAUDE and lab.chat().runner_id is None
+    assert lab.chat().terminal_launch_args == ["--permission-mode", "plan"]
 
 
 async def test_broader_target_needs_consent_and_a_refusal_changes_nothing(lab: _Lab) -> None:

@@ -11,9 +11,9 @@ import json
 import os
 import secrets
 import time
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Callable
 from functools import cache
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import anyio
 import httpx
@@ -5588,7 +5588,10 @@ def register_core_routes(
             require_native_machine_login,
             validate_session_harness_account,
         )
-        from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+        from omnigent.stores.conversation_store.sqlalchemy_store import (
+            SqlAlchemyConversationStore,
+            native_switch_labels_match,
+        )
 
         user_id = _require_user(request, auth_provider)
         session_id = (await owned_account_session(session_id, user_id)).id
@@ -5691,6 +5694,7 @@ def register_core_routes(
                 )
 
             async def recheck() -> None:
+                nonlocal source
                 fresh = await owned_account_session(session_id, user_id)
                 await asyncio.to_thread(queue.require_empty_for_switch, session_id)
                 await require_idle_host(fresh, store)
@@ -5700,17 +5704,17 @@ def register_core_routes(
                     or fresh.host_id != host_id
                     or fresh.agent_id != source.agent_id
                     or fresh.workspace != workspace
-                    or fresh.labels != source.labels
+                    or fresh.harness_override != source.harness_override
+                    or fresh.external_session_id != source.external_session_id
+                    or not native_switch_labels_match(source, fresh)
                     or fresh.terminal_launch_args != source.terminal_launch_args
                 ):
                     raise HTTPException(409, "Chat or machine changed. Refresh and retry.")
+                # Once observed, the confirmation must survive every subsequent check.
+                source = dataclasses.replace(source, labels=fresh.labels)
 
             await suspend_revoked_for_switch(request, session_id, user_id)
             await recheck()
-            if source.runner_id:
-                await stop(source.runner_id)
-                await recheck()
-
             token = secrets.token_urlsafe(32)
             runner_id = token_bound_runner_id(token)
             operation_id = secrets.token_hex(16)
@@ -5729,7 +5733,59 @@ def register_core_routes(
                     operation_id=operation_id,
                 )
 
-            await persist("reserve")
+            async def require_claude_mode() -> None:
+                # The forwarder reports startup usage before the first pane observation.
+                # Subscribe before reading the row so a report between the two cannot be lost.
+                from omnigent.server.routes._sessions.common import (
+                    _HOST_RELAUNCH_RUNNER_CONNECT_TIMEOUT_S,
+                )
+
+                events = session_stream.subscribe(
+                    session_id, internal=True, ready_event={"type": "snapshot"}
+                )
+                try:
+                    async with (
+                        asyncio.timeout(_HOST_RELAUNCH_RUNNER_CONNECT_TIMEOUT_S),
+                        contextlib.aclosing(cast(AsyncGenerator[dict[str, Any], None], events)),
+                    ):
+                        async for event in events:
+                            if event["type"] not in {"snapshot", "session.permission_mode"}:
+                                continue
+                            current = await owned_account_session(session_id, user_id)
+                            if (
+                                current.runner_id != runner_id
+                                or current.terminal_launch_args != launch_args
+                            ):
+                                raise HTTPException(409, "Claude launch settings changed.")
+                            mode = current.labels.get(_CLAUDE_NATIVE_PERMISSION_MODE_LABEL_KEY)
+                            if mode is not None:
+                                if launch_args != ["--permission-mode", mode]:
+                                    raise HTTPException(
+                                        409, "Claude started with different permissions."
+                                    )
+                                return
+                except TimeoutError as exc:
+                    raise HTTPException(
+                        504, "Claude did not confirm its permission mode."
+                    ) from exc
+                raise HTTPException(503, "Claude disconnected before confirming permissions.")
+
+            stopped = source.runner_id
+            if stopped:
+                await stop(stopped)
+            try:
+                if stopped:
+                    await recheck()
+                await persist("reserve")
+            except BaseException:
+                if stopped:
+                    # Preserve the source account and recording for relaunch. Never
+                    # detach a replacement runner that won a concurrent change.
+                    await asyncio.to_thread(
+                        store.replace_runner_id, session_id, None, expected_runner_id=stopped
+                    )
+                    publish_switch_change(session_id)
+                raise
             launched = False
             try:
                 publish_switch_change(session_id)
@@ -5743,6 +5799,8 @@ def register_core_routes(
                 connection = await require_destination_ready(
                     request, store, session_id, runner_id, host_id, workspace
                 )
+                if harness == "claude-native" and launch_args:
+                    await require_claude_mode()
                 fresh = await owned_account_session(session_id, user_id)
                 routed = router.client_for_session_resources(session_id, conversation=fresh)
                 root = await routed.client.get(
