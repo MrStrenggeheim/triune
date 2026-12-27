@@ -1,5 +1,5 @@
 # Modified for Triune.
-"""Codex resume recovers from session API throttling without losing history."""
+"""Codex resume retries temporary session API failures without losing history."""
 
 from __future__ import annotations
 
@@ -29,7 +29,10 @@ def retry_sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     return slept
 
 
-async def test_history_retries_only_the_throttled_page(retry_sleeps: list[float]) -> None:
+@pytest.mark.parametrize("failure", ["throttle", "connect"])
+async def test_history_retries_only_the_failed_page(
+    retry_sleeps: list[float], failure: str
+) -> None:
     requests: list[httpx.Request] = []
 
     def handle(request: httpx.Request) -> httpx.Response:
@@ -39,6 +42,8 @@ async def test_history_retries_only_the_throttled_page(retry_sleeps: list[float]
                 200, json={"data": [{"id": "first"}], "has_more": True, "last_id": "first"}
             )
         if len(requests) == 2:
+            if failure == "connect":
+                raise httpx.ConnectTimeout("timed out", request=request)
             return httpx.Response(429, headers={"Retry-After": "2"})
         return httpx.Response(200, json={"data": [{"id": "last"}], "has_more": False})
 
@@ -50,7 +55,82 @@ async def test_history_retries_only_the_throttled_page(retry_sleeps: list[float]
     assert items == [{"id": "first"}, {"id": "last"}]
     assert [r.url.params.get("after") for r in requests] == [None, "first", "first"]
     assert all(r.url.path == "/v1/sessions/conv_codex/items" for r in requests)
-    assert retry_sleeps == [2.25]
+    assert requests[1].url == requests[2].url
+    assert retry_sleeps == ([2.25] if failure == "throttle" else [0.1])
+
+
+@pytest.mark.parametrize("outcome", ["disconnect", "denied", "stalled", "throttled"])
+async def test_reconnect_cannot_bypass_authorization_or_block_resume(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, retry_sleeps: list[float], outcome: str
+) -> None:
+    calls = 0
+
+    async def handle(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise httpx.ConnectTimeout("timed out", request=request)
+        if outcome == "disconnect":
+            raise httpx.ConnectError("unavailable", request=request)
+        if outcome == "stalled":
+            await asyncio.Event().wait()
+        if outcome == "throttled":
+            return httpx.Response(429, headers={"Retry-After": "3"})
+        return httpx.Response(403)
+
+    monkeypatch.setattr(codex_native, "_CODEX_HISTORY_RECONNECT_TIMEOUT_S", 0.05)
+    async with (
+        asyncio.timeout(2),
+        httpx.AsyncClient(transport=httpx.MockTransport(handle), base_url="http://test") as client,
+    ):
+        with pytest.raises(click.ClickException) as error:
+            await codex_native._ensure_local_codex_resume_rollout(
+                client,
+                session_id="conv_codex",
+                external_session_id=_THREAD_ID,
+                codex_home=tmp_path,
+                workspace=tmp_path,
+                model_provider="test",
+                codex_path=None,
+                require_committed_history=True,
+            )
+    if outcome == "denied":
+        assert "403" in str(error.value)
+        assert not isinstance(error.value, codex_native._CodexResumeHistoryUnavailableError)
+    else:
+        assert isinstance(error.value, codex_native._CodexResumeHistoryUnavailableError)
+        if outcome == "throttled":
+            assert "429" in str(error.value)
+    assert calls == 2
+    assert retry_sleeps == [0.1]
+    assert not list(tmp_path.rglob("*.jsonl"))
+
+
+async def test_validation_cannot_restart_expired_runner_retry_budget(
+    retry_sleeps: list[float],
+) -> None:
+    revisions = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        revisions.append(request.url.params["history_revision"])
+        if len(revisions) == 1:
+            return httpx.Response(
+                200,
+                json={"data": [], "has_more": False, "history_revision": 5, "history_count": 0},
+            )
+        raise httpx.ConnectTimeout("timed out", request=request)
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handle), base_url="http://test"
+    ) as client:
+        items = await codex_native._fetch_all_session_items_for_codex_resume(
+            client, "conv_codex", retry_deadline=asyncio.get_running_loop().time()
+        )
+        with pytest.raises(codex_native._CodexResumeHistoryUnavailableError):
+            await codex_native._codex_history_current(client, "conv_codex", items)
+
+    assert revisions == ["-1", "5"]
+    assert retry_sleeps == []
 
 
 @pytest.mark.parametrize("local_state", ["valid", "missing", "invalid"])

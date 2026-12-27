@@ -1999,7 +1999,11 @@ async def _ensure_local_codex_resume_rollout(
 
     for attempt in range(2):
         if attempt:
-            items = await _fetch_all_session_items_for_codex_resume(client, session_id)
+            items = await _fetch_all_session_items_for_codex_resume(
+                client,
+                session_id,
+                retry_deadline=items.retry_deadline if isinstance(items, _CodexHistory) else None,
+            )
             if not isinstance(items, _CodexHistory) or items.revision is None:
                 raise click.ClickException("Missing history checkpoint. Retry the session.")
         verified = (
@@ -2125,6 +2129,7 @@ class _CodexResumeHistoryUnavailableError(click.ClickException):
 
 _CODEX_HISTORY_FETCH_ATTEMPTS = 3
 _CODEX_HISTORY_RETRY_MAX_DELAY_S = 10.0
+_CODEX_HISTORY_RECONNECT_TIMEOUT_S = 2.0
 
 
 async def _codex_history_retry_sleep(delay: float) -> None:
@@ -2132,43 +2137,72 @@ async def _codex_history_retry_sleep(delay: float) -> None:
 
 
 class _CodexHistory(list[_JsonObject]):
-    """Keep the negotiated revision with the rows across runner prefetch."""
+    """Keep the revision and reconnect deadline across runner prefetch and validation."""
 
     revision: int | None = None
+    retry_deadline: float | None = None
 
 
 async def _codex_history_page(
-    client: httpx.AsyncClient, session_id: str, params: dict[str, int | str]
+    client: httpx.AsyncClient,
+    session_id: str,
+    params: dict[str, int | str],
+    *,
+    retry_deadline: float | None = None,
 ) -> _JsonObject | None:
     """Return None only for a conflict requiring a fresh authorized read."""
+    loop = asyncio.get_running_loop()
+    reconnect_until: float | None = None
+    delay = 0.0
     for attempt in range(1, _CODEX_HISTORY_FETCH_ATTEMPTS + 1):
+        last_attempt = attempt == _CODEX_HISTORY_FETCH_ATTEMPTS
         try:
-            resp = await client.get(
-                f"/v1/sessions/{url_component(session_id)}/items",
-                params=params,
+            async with asyncio.timeout_at(reconnect_until):
+                if delay:
+                    await _codex_history_retry_sleep(delay)
+                resp = await client.get(
+                    f"/v1/sessions/{url_component(session_id)}/items",
+                    params=params,
+                )
+        except (httpx.TransportError, TimeoutError) as exc:
+            if (
+                last_attempt
+                or reconnect_until is not None
+                or not isinstance(exc, (httpx.ConnectTimeout, httpx.ConnectError))
+                or (retry_deadline is not None and loop.time() >= retry_deadline)
+            ):
+                raise _CodexResumeHistoryUnavailableError(
+                    f"Failed to fetch history for {session_id!r}: {str(exc) or type(exc).__name__}"
+                ) from exc
+            # One reconnect on the same routed client, including backoff in the budget.
+            reconnect_until = loop.time() + _CODEX_HISTORY_RECONNECT_TIMEOUT_S
+            if retry_deadline is not None:
+                reconnect_until = min(reconnect_until, retry_deadline)
+            reason = type(exc).__name__
+            delay = 0.1
+        else:
+            if resp.status_code != 429 or last_attempt:
+                break
+            retry_after = jittered_retry_delay(
+                resp,
+                backoff=0.5 * (2 ** (attempt - 1)),
+                max_delay=_CODEX_HISTORY_RETRY_MAX_DELAY_S,
             )
-        except httpx.TransportError as exc:
-            raise _CodexResumeHistoryUnavailableError(
-                f"Failed to fetch history for {session_id!r}: {exc}"
-            ) from exc
-        if resp.status_code != 429 or attempt == _CODEX_HISTORY_FETCH_ATTEMPTS:
-            break
-        delay = jittered_retry_delay(
-            resp,
-            backoff=0.5 * (2 ** (attempt - 1)),
-            max_delay=_CODEX_HISTORY_RETRY_MAX_DELAY_S,
-        )
-        if delay is None:
-            break
+            if retry_after is None or (
+                reconnect_until is not None and loop.time() + retry_after >= reconnect_until
+            ):
+                break
+            delay = retry_after
+            reason = "HTTP 429"
         _logger.warning(
-            "Session history throttled for %r (attempt %d/%d); retrying in %.2fs",
+            "Session history fetch failed for %r (%s, attempt %d/%d); retrying in %.2fs",
             session_id,
+            reason,
             attempt,
             _CODEX_HISTORY_FETCH_ATTEMPTS,
             delay,
             extra={"session_id": session_id},
         )
-        await _codex_history_retry_sleep(delay)
     if resp.status_code == 409:
         return None
     if resp.status_code != 200:
@@ -2198,7 +2232,9 @@ async def _codex_history_current(
     params: dict[str, int | str] = {"limit": 1, "order": "asc", "history_revision": items.revision}
     if items:
         params["after"] = str(items[-1]["id"])
-    page = await _codex_history_page(client, session_id, params)
+    page = await _codex_history_page(
+        client, session_id, params, retry_deadline=items.retry_deadline
+    )
     if page is None:
         return False
     revision, count = page.get("history_revision"), page.get("history_count")
@@ -2214,12 +2250,15 @@ async def _codex_history_current(
 async def _fetch_all_session_items_for_codex_resume(
     client: httpx.AsyncClient,
     session_id: str,
+    *,
+    retry_deadline: float | None = None,
 ) -> list[_JsonObject]:
     """
     Fetch committed Omnigent session items in chronological order.
 
     :param client: HTTP client pointed at the Omnigent server.
     :param session_id: Omnigent conversation id, e.g. ``"conv_abc123"``.
+    :param retry_deadline: Event-loop deadline for reconnects across all pages.
     :returns: Flat API item dicts from
         ``GET /v1/sessions/{id}/items``.
     :raises _CodexResumeHistoryUnavailableError: If transport or server errors,
@@ -2230,10 +2269,13 @@ async def _fetch_all_session_items_for_codex_resume(
     from omnigent.harnesses.resume_policy import HistoryPageGuard, ResumeUnavailable
 
     items = _CodexHistory()
+    items.retry_deadline = retry_deadline
     guard = HistoryPageGuard()
     restarted = False
     while True:
-        payload = await _codex_history_page(client, session_id, guard.params())
+        payload = await _codex_history_page(
+            client, session_id, guard.params(), retry_deadline=retry_deadline
+        )
         if payload is None:
             if restarted:
                 raise click.ClickException("History changed during restore. Retry the session.")

@@ -5018,6 +5018,8 @@ async def _auto_create_codex_terminal(
     )
     from omnigent.inner.codex_executor import codex_extended_catalog_env
 
+    # Reserve three seconds of the ten-second session handshake for terminal startup.
+    history_retry_deadline = asyncio.get_running_loop().time() + 7.0
     launch_config = await _codex_native_launch_config(
         session_id=session_id,
         server_client=server_client,
@@ -5288,7 +5290,7 @@ async def _auto_create_codex_terminal(
         from omnigent.harnesses.codex_native.main import _fetch_all_session_items_for_codex_resume
 
         committed_codex_items = await _fetch_all_session_items_for_codex_resume(
-            server_client, session_id
+            server_client, session_id, retry_deadline=history_retry_deadline
         )
         rebuild_codex_history = account_history_has_context(
             committed_codex_items,
