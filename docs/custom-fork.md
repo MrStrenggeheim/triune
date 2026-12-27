@@ -484,7 +484,8 @@ Media batches wrap to message width, cap each row's preview height at 256px and 
 Native Codex command lifecycle events populate Shells.
 An asynchronous question can stay open after the turn ends or the page reloads, and you can keep chatting.
 Restarting both server and runner can end the underlying request.
-If Triune loses the request without a confirmed answer, the card says **No longer available**.
+When the original question expires without an answer, the card says **Expired · unanswered**.
+An inactive approval link with no evidence of a verdict says **No longer pending**.
 Ask the agent to repeat any decision that is still needed.
 If the same request returns, its controls become available again.
 After upgrading, reload older tabs and reconnect hosts running older Triune versions.

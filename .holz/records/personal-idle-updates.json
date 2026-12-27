@@ -1,0 +1,17 @@
+{
+  "id": "personal-idle-updates",
+  "type": "rule",
+  "title": "Offer automatic updates only by choice and while idle",
+  "status": "active",
+  "scope": "Personal Triune installation settings, release notices and automatic installation eligibility.",
+  "source": "Owner decision for UPDATE-049 on 2026-12-27 after reviewing release bc9698d14 and the rollback trial dce8cf4a7.",
+  "body": "Keep automatic installation off by default. Offer it as an explicit opt-in only after the installation can verify a safe rollback. Install only when the instance is idle. Leave release notices and manual update guidance available independently.",
+  "exceptions": [
+    "Hide the automatic option when the installer cannot verify idle admission and rollback.",
+    "Do not infer consent from checking for a release or dismissing the notice.",
+    "Managed and shared installations retain their own authorization rules."
+  ],
+  "aliases": ["personal updates", "automatic updates", "update when idle", "rollback"],
+  "links": ["single-user-first"],
+  "files": ["web/src/pages/settings/ServerUpdates.tsx"]
+}
