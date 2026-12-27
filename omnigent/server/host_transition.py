@@ -18,8 +18,12 @@ from omnigent.stores import ConversationStore
 _moving: WorkspaceScopedCache[str, bool] = WorkspaceScopedCache()
 
 
+def host_move_in_progress(session_id: str) -> bool:
+    return bool(_moving.get(session_id))
+
+
 def require_host_ready(session_id: str) -> None:
-    if _moving.get(session_id):
+    if host_move_in_progress(session_id):
         raise OmnigentError(
             "Host switch in progress. Wait for it to finish and try again.",
             code=ErrorCode.CONFLICT,
@@ -128,3 +132,8 @@ async def require_idle_host(conv: Conversation, store: ConversationStore) -> Non
                 "Close chats sharing this runner before switching hosts.",
                 code=ErrorCode.CONFLICT,
             )
+    if host_move_in_progress(conv.id):
+        # Account and harness changes check this separately after parking revoked drafts.
+        from omnigent.server.message_queue_store import MessageQueueStore
+
+        await asyncio.to_thread(MessageQueueStore(store).require_empty_for_switch, conv.id)

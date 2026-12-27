@@ -23,6 +23,7 @@ from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.release_admission import defer_during_update
 from omnigent.runtime import pending_elicitations, session_stream
 from omnigent.server.executors import run_background
+from omnigent.server.host_transition import host_move_in_progress, require_host_ready
 from omnigent.server.message_delivery import discard_saved_input, return_unsent
 from omnigent.server.message_queue_store import MessageQueueStore
 from omnigent.server.schemas import SessionEventInput
@@ -101,6 +102,7 @@ class DurableMessageQueue:
             raise ValueError("Chat no longer exists")
 
         def accept(state: dict[str, Any], session: Session) -> None:
+            require_host_ready(session_id)
             require_harness_account_idle_transition(session_id)
             message = entry(session, conv) if callable(entry) else entry
             if message is None:
@@ -513,7 +515,7 @@ class DurableMessageQueue:
 
     @defer_during_update()
     async def recover(self, app: Any, session_id: str) -> None:
-        if self._closing:
+        if self._closing or host_move_in_progress(session_id):
             return
         state = await asyncio.to_thread(self.store.read, session_id)
         if not state["messages"]:
@@ -677,6 +679,8 @@ class QueuedStartupInputs(ManagedStartupInputs):
 
     @defer_during_update(False)
     async def _recover_session(self, app: Any, session_id: str, connection: Any) -> bool:
+        if host_move_in_progress(session_id):
+            return False
         await self.message_queue.recover(app, session_id)
         await self._reconcile_waiting(app, session_id)
         return await super()._recover_session(app, session_id, connection)

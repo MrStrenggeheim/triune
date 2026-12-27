@@ -1039,6 +1039,58 @@ async def test_waiting_message_only_replays_on_verified_generation(
 
 
 @pytest.mark.asyncio
+async def test_sweep_waiting_behind_another_probe_cannot_follow_a_new_generation(db_uri):
+    store = SqlAlchemyConversationStore(db_uri)
+    conv = store.create_conversation(runner_id="b" * 32)
+    registry = _Registry()
+    initializer = RunnerSessionInitializer(
+        registry, server_version="test", conversation_store=store
+    )
+    stable = "a" * 32
+    message_delivery.track(
+        store,
+        conv.id,
+        stable,
+        [],
+        None,
+        None,
+        False,
+        mid_turn=False,
+        exact=True,
+        request={"type": "message", "stable_id": stable},
+    )
+    client = _Client()
+    client.status_code = 200
+    client.response_json = {"missing_input_ids": [stable]}
+    second_connected = asyncio.Event()
+
+    async def connected():
+        second_connected.set()
+        return client
+
+    async with asyncio.timeout(budget(5)):
+        first = asyncio.create_task(
+            message_delivery.reconcile(store, conv.id, AsyncMock(return_value=client))
+        )
+        await client.entered.wait()
+        second = asyncio.create_task(
+            message_delivery.reconcile(
+                store, conv.id, connected, generation=1, runner_id=conv.runner_id
+            )
+        )
+        try:
+            await second_connected.wait()
+            registry.connection.generation = 2
+        finally:
+            client.release.set()
+            await asyncio.gather(first, second)
+    assert client.calls == [{"input_stable_ids": [], "conversation_input_ids": [stable]}]
+    assert initializer.generation_for(conv.runner_id, client) == 2
+    await message_delivery.reconcile(store, conv.id, connected)
+    assert len(client.calls) == 3 and client.calls[-1]["stable_id"] == stable
+
+
+@pytest.mark.asyncio
 async def test_delayed_initialization_cannot_follow_a_replacement_tunnel() -> None:
     """Even a request paused inside httpx remains pinned to its original connection."""
     reg = TunnelRegistry()
