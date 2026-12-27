@@ -64,8 +64,8 @@ Stop says nothing about a message that is still waiting: Claude reads it right
 after stopping, Codex drops it. The interrupt route only flags every entry
 queued at that moment (:func:`mark_interrupted`), so it no longer announces a
 prompt that is about to start. It stays in the snapshot as waiting. A mirror
-carrying its own text still drains it normally, unless a live entry has the
-same text (a resend after Stop): that one takes the mirror. The positional
+carrying its own text still drains it normally. Only a legacy entry without
+durable delivery tracking yields to a live resend of the same text. The positional
 drain (:func:`resolve_oldest`) never picks one.
 
 The one imperfect case is interleaving a web-composer message with a
@@ -859,6 +859,7 @@ def resolve_matching_text(
     hold: bool = False,
     shell_command: bool = False,
     exclude_stable_ids: set[str] | None = None,
+    waiting_ids: set[str] | None = None,
 ) -> MatchedDrain:
     """
     Drain through the first pending entry whose text matches ``text``.
@@ -871,13 +872,15 @@ def resolve_matching_text(
     returns the older skipped entries so the caller can surface them as
     undelivered web messages.
 
-    Identical texts match in queue order, except that an entry the person
+    Identical texts match in queue order, except that an untracked entry
     cancelled by interrupting yields to a later live one with the same text
     when no other live input intervenes. Otherwise, a delayed pre-Stop echo
     could incorrectly declare the intervening message lost.
 
     :param conversation_id: Conversation/session id, e.g. ``"conv_abc123"``.
     :param text: User-message text mirrored from the native transcript.
+    :param waiting_ids: Durable messages still awaiting a receipt, including
+        those marked interrupted by a turn change or server restart.
     :param shell_command: Match a command without its ``!`` prefix and leave
         all older inputs queued; shell mirrors cannot establish prompt loss.
     :param hold: Keep the matched and skipped entries in place, marked held,
@@ -919,7 +922,10 @@ def resolve_matching_text(
         # the executor pastes one generated marker line per file block ahead
         # of the text, so drop exactly that many from the mirror and compare
         # with the entry's own text — typed marker-like text still counts.
-        interrupted = [entry.interrupted for _pid, entry in ordered]
+        waiting = waiting_ids or set()
+        interrupted = [
+            entry.interrupted and entry.stable_id not in waiting for _pid, entry in ordered
+        ]
         match_index = _first_match(texts, exact_needle, interrupted)
         match_method = "normalized_text"
         if match_index is None:

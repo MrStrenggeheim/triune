@@ -3776,7 +3776,11 @@ async def _persist_external_conversation_item_unlocked(
         if echoed_id is None:
             text = _message_text(item.data.content) or ""
             matched = pending_inputs.resolve_matching_text(
-                session_id, text, hold=True, exclude_stable_ids=protected_peer_ids
+                session_id,
+                text,
+                hold=True,
+                exclude_stable_ids=protected_peer_ids,
+                waiting_ids=tracked,
             )
         elif echoed_id in protected_peer_ids:
             matched = pending_inputs.MatchedDrain(matched=None, skipped=[])
