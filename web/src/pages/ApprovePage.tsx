@@ -15,8 +15,8 @@ import { OperationStatus, ContentSkeleton } from "@/components/ui/loading";
  * - **Loading** — fetching the elicitation.
  * - **Pending** — approve/reject buttons shown.
  * - **Recovering** — native delivery is unconfirmed; keep checking for the request.
- * - **Resolved** — the elicitation was already resolved, timed out,
- *   or the id is unknown.
+ * - **Resolved** — a verdict or delivery receipt was confirmed.
+ * - **Inactive** — no pending request and no proof of a decision.
  */
 
 import {
@@ -42,6 +42,8 @@ import { formatPreview } from "@/lib/previewFormat";
 interface ElicitationData {
   status: "pending" | "resolved";
   resolution?: "unanswered" | "confirmed";
+  delivery_state?: "unconfirmed" | "confirmed";
+  delivery_attempt_id?: string;
   message?: string;
   phase?: string;
   policy_name?: string;
@@ -55,6 +57,7 @@ type PageState =
   | { kind: "loading" }
   | { kind: "pending"; data: ElicitationData; deliveryError?: string }
   | { kind: "resolved" }
+  | { kind: "inactive" }
   | { kind: "unavailable" }
   | { kind: "recovering" }
   | { kind: "submitted"; action: "accept" | "decline" | "cancel" }
@@ -106,8 +109,12 @@ export function ApprovePage() {
           (data.status !== "resolved" && revision !== submission.current.revision);
         if (data.status === "resolved") {
           submission.current = { revision: submission.current.revision + 1, pending: false };
-          const unavailable = elicitationId.startsWith("elicit_codex_") && !data.resolution;
-          setState({ kind: polling ? "recovering" : unavailable ? "unavailable" : "resolved" });
+          const confirmed =
+            data.resolution === "confirmed" ||
+            (data.delivery_state === "confirmed" &&
+              typeof data.delivery_attempt_id === "string" &&
+              data.delivery_attempt_id !== "");
+          setState({ kind: polling ? "recovering" : confirmed ? "resolved" : "inactive" });
         } else if (revision === submission.current.revision) {
           // A new server attempt supersedes the POST still waiting on its response.
           if (
@@ -212,13 +219,12 @@ export function ApprovePage() {
         </Alert>
       )}
 
-      {state.kind === "resolved" && (
+      {(state.kind === "resolved" || state.kind === "inactive") && (
         <Alert className="flex flex-col gap-2 border-muted py-4 px-5">
-          <AlertTitle className="text-ui">Elicitation resolved</AlertTitle>
-          <AlertDescription className="text-sm">
-            This approval request is no longer pending. It may have been resolved, timed out, or
-            cancelled.
-          </AlertDescription>
+          <AlertTitle className="text-ui">
+            {state.kind === "resolved" ? "Elicitation resolved" : "No longer pending"}
+          </AlertTitle>
+          <AlertDescription className="text-sm">You can close this page.</AlertDescription>
         </Alert>
       )}
 

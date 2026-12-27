@@ -127,20 +127,34 @@ describe("ApprovePage states", () => {
     ).toBeInTheDocument();
   });
 
-  it("does not claim a verdict on a cleared Codex URL without confirmation", async () => {
-    vi.mocked(identity.authenticatedFetch).mockResolvedValue(jsonResponse({ status: "resolved" }));
-    renderPage("sess_1", "elicit_codex_missing");
-    expect(await screen.findByText("No longer available")).toBeVisible();
+  it.each([
+    ["elicit_codex_missing", {}],
+    ["eli_1", {}],
+    ["elicit_codex_missing", { resolution: "unknown" }],
+    ["eli_1", { delivery_state: "confirmed" }],
+  ] as const)("keeps an inactive link neutral without proof (%s, %j)", async (id, evidence) => {
+    vi.mocked(identity.authenticatedFetch).mockResolvedValue(
+      jsonResponse({ status: "resolved", ...evidence }),
+    );
+    renderPage("sess_1", id);
+    expect(await screen.findByText("No longer pending")).toBeVisible();
+    expect(
+      screen.queryByText(/Approved|Rejected|Elicitation resolved|No longer available/),
+    ).toBeNull();
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("shows the resolved state when the elicitation is no longer pending", async () => {
-    // WHY: a `status: "resolved"` payload means the prompt was already
-    // resolved/timed-out/cancelled — no buttons, just an informational alert.
-    vi.mocked(identity.authenticatedFetch).mockResolvedValue(jsonResponse({ status: "resolved" }));
-    renderPage();
-    expect(await screen.findByText("Elicitation resolved")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Approve/ })).not.toBeInTheDocument();
+  it.each([
+    ["elicit_codex_answered", { resolution: "confirmed" }],
+    ["eli_1", { delivery_state: "confirmed", delivery_attempt_id: "a".repeat(64) }],
+  ] as const)("shows resolution without guessing the verdict for %s", async (id, evidence) => {
+    vi.mocked(identity.authenticatedFetch).mockResolvedValue(
+      jsonResponse({ status: "resolved", ...evidence }),
+    );
+    renderPage("sess_1", id);
+    expect(await screen.findByText("Elicitation resolved")).toBeVisible();
+    expect(screen.queryByText(/Approved|Rejected|timed out|cancelled/)).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   // TRIUNE-FULL-AUDIT-5231e7e336898a
