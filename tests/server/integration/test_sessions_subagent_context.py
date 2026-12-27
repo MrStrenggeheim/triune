@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Integration tests for sub-agent context inheritance and scoping.
 
 A sub-agent (child) session is created via ``POST /v1/sessions`` with
@@ -841,7 +842,7 @@ async def test_codex_subagent_child_routes_like_its_parent_across_replicas(
             yield "data: [DONE]\n\n"
 
         with monkeypatch.context() as patch_stream:
-            patch_stream.setattr(routes_events, "_stream_live_events", finite_stream)
+            patch_stream.setattr(routes_events, "_encode_live_events", finite_stream)
             for session_id in (parent_id, child_id):
                 stream = await stack.keyless_client.get(f"/v1/sessions/{session_id}/stream")
                 assert stream.status_code == 400, (

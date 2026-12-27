@@ -2475,6 +2475,9 @@ def register_events_routes(
                     conv.parent_conversation_id, runner_router
                 )
                 if parent_client is None:
+                    await _raise_if_runner_on_another_replica(
+                        conv, request.app.state, conversation_store
+                    )
                     raise OmnigentError(
                         "parent_runtime_unavailable", code=ErrorCode.RUNNER_UNAVAILABLE
                     )
