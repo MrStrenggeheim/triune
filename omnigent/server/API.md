@@ -499,6 +499,11 @@ Fields:
     snapshot build time. Replayed by the client as ApprovalCard blocks
     on cold load, since the live SSE stream has no replay buffer.
 
+  queue_binding (string or null)
+    Opaque identifier for the signed-in viewer and current execution target, also returned on session list rows.
+    A null value means the target cannot be confirmed.
+    Servers predating this field omit it.
+
   pending_inputs (array, default `[]`)
     Authoritative list of pending inputs at snapshot time, including an empty list.
     Entries carry `pending_id`, `content` and, when available, the submission identity in `item_id`.
@@ -1157,6 +1162,13 @@ A client *may* adopt the id onto its live optimistic bubble for id-based
 dedupe; the first-party web client deliberately does NOT (it keeps a
 client temp id for React-key stability and relies on a stable key +
 FIFO matching), so adoption is optional, not required.
+
+**Browser-owned follow-ups** capture `queue_binding` when the author queues a draft.
+Send the captured value in `X-Triune-Expected-Queue-Binding` on the session's `POST /events` request.
+The server checks current access separately and rejects changed targets with HTTP 409.
+Do not substitute a newer value and retry automatically.
+Keep the draft and its attachments available for the author to review.
+Use `private_queue=true` when uploading attachments for this flow.
 
 **Codex-native Stop** targets the native turn observed by the caller.
 Steering a turn preserves its native ID while the delivery keeps its own response ID.
