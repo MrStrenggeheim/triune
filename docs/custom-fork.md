@@ -299,8 +299,10 @@ Native input and upload receipts retain observed identities and turn ownership; 
 
 Composer drafts retain their text, attached bytes and captured context across reloads in viewer-scoped browser storage.
 Recalling a queued draft restores its uploaded files and preserves an occupied composer.
-Accepted follow-ups use a durable server queue and dispatch in order after eligible turn completion, including with every browser/app closed.
-Failed delivery, changed execution scope and revoked access require review; queued drafts and files stay private until their original author dispatches them.
+The [web queue](session-continuity.md#queued-follow-ups) stays in the browser until submission and needs a running client to send the next follow-up.
+Server-side queue delivery can continue with the browser closed only when the server advertises that capability.
+On reconnect, Triune waits for outstanding questions, approvals and machine switches to settle before replaying missing inputs.
+You can still answer a question or send a new message when the chat allows it.
 
 Uploaded HTML can render inline with an explicit `triune-artifact` code fence containing `{"file_id":"uploaded-id","title":"Optional title"}`.
 The private preview accepts inline SVG and Vega-Lite data graphics directly in assistant Markdown.
@@ -784,6 +786,7 @@ An unattended run cannot approve its own changes.
 
 An idle chat switches between Claude and Codex in place.
 The server reserves one runner, rebuilds the recording from the committed history and accepts it only when no message arrived in between.
+Claude confirms the requested permission mode before the switch completes, so you can switch straight back without sending a message.
 If the new harness cannot start, Triune restores the previous binding once it can confirm the replacement has stopped.
 An offline machine can delay recovery until it reconnects.
 If an editor loses permission, their unsent drafts stay private and require review after access returns.

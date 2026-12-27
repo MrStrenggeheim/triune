@@ -58,6 +58,8 @@ See the [owner-approved interaction](../.holz/records/harness-account-selection.
 - An account of the other harness keeps the chat, its history and its closest permission mode. Triune asks first where Codex's closest mode is broader, and names model, speed or connector choices that end.
 - Switch back immediately and after sending a turn.
   Each switch rebuilds a fresh native recording from committed context in the same Triune chat.
+  Start in Codex Read Only, switch to Claude Plan and return as soon as the switch completes.
+  Verify that Codex returns to Read Only and the next request contains one copy of each earlier turn.
   The saved transcript stays intact even when the target's context window limits replay.
   Verify that unsent text survives and the returned model list belongs to the selected account.
   Switching to Codex or changing its account starts at Standard speed, even when the profile defaults to Fast.
