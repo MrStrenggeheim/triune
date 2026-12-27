@@ -5296,6 +5296,65 @@ _CODEX_AUTO_CREATE_SCENARIOS = [
 
 
 @pytest.mark.asyncio
+async def test_named_codex_rotation_uses_the_running_bridge_only_on_this_runner(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from omnigent.harnesses.codex_native import bridge
+    from omnigent.runner.native import orchestration
+
+    monkeypatch.setattr(bridge, "_BRIDGE_ROOT", tmp_path)
+    monkeypatch.setenv("TRIUNE_HARNESS_ACCOUNT_ID", "a" * 32)
+    monkeypatch.setenv("OMNIGENT_RUNNER_ID", "fixture-runner")
+    source, target = "original", "replacement"
+    directory = orchestration.codex_native_bridge_dir(source)
+    active = {source: directory}
+    monkeypatch.setattr(orchestration, "_AUTO_CODEX_BRIDGE_DIRS", active)
+    directory.mkdir()
+    write_codex_bridge_state(
+        directory,
+        CodexNativeBridgeState(
+            session_id=source,
+            socket_path="ws://fixture",
+            thread_id="current",
+            codex_home=str(tmp_path),
+        ),
+    )
+    terminal = SimpleNamespace(get=lambda sid, *_: object() if sid == source else None)
+    labels = {CODEX_NATIVE_BRIDGE_ID_LABEL_KEY: source}
+
+    async def inbound() -> bool:
+        return await orchestration._codex_native_terminal_arrives_via_transfer(
+            server_client=None,
+            session_id=target,
+            resource_registry=SimpleNamespace(terminal_registry=terminal),
+            session_labels=labels,
+        )
+
+    assert not await inbound()
+    with (
+        pytest.raises(RuntimeError, match="transfer failed"),
+        orchestration.codex_rotation_bridge(source, target, directory),
+    ):
+        assert await inbound()
+        raise RuntimeError("transfer failed")
+    assert active == {source: directory}
+    async with httpx.AsyncClient() as client:
+        with orchestration.codex_rotation_bridge(source, target, directory):
+            assert await inbound()
+            env = await orchestration._resolve_native_spawn_env(
+                "codex-native", target, server_client=client, optional_labels=labels
+            )
+            assert env and env[bridge.CODEX_NATIVE_BRIDGE_DIR_ENV_VAR] == str(directory)
+    assert active == {target: directory}
+    active.clear()
+    monkeypatch.setenv("TRIUNE_HARNESS_ACCOUNT_ID", "b" * 32)
+    monkeypatch.setenv("OMNIGENT_RUNNER_ID", "next-runner")
+    assert orchestration.codex_native_bridge_dir(target) != directory
+    assert not await inbound()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "scenario",
     _CODEX_AUTO_CREATE_SCENARIOS,

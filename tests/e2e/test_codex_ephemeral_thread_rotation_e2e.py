@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Regression test for codex-native unusable with Codex CLI 0.150.1.
 
 With Codex CLI 0.150.1, a normal first turn emits a *second*
@@ -86,24 +87,26 @@ class _RecordingAP:
             request=httpx.Request("GET", url),
         )
 
-    async def post(self, url: str, *, json: dict) -> httpx.Response:
+    async def post(self, url: str, *, json: dict, headers: dict | None = None) -> httpx.Response:
         """Record a POST and return 200 (a session id for a create).
 
         :param url: Request URL, e.g. ``"/v1/sessions"``.
         :param json: JSON body of the POST.
         :returns: A 200 response; ``/v1/sessions`` returns a new id.
         """
+        assert headers is None
         self.posts.append((url, json))
         body: dict = {"id": REPLACEMENT_SESSION} if url == "/v1/sessions" else {}
         return httpx.Response(200, json=body, request=httpx.Request("POST", url))
 
-    async def patch(self, url: str, *, json: dict) -> httpx.Response:
+    async def patch(self, url: str, *, json: dict, headers: dict | None = None) -> httpx.Response:
         """Record a PATCH and return 200.
 
         :param url: Request URL, e.g. ``"/v1/sessions/conv_replacement"``.
         :param json: JSON body of the PATCH.
         :returns: A 200 response.
         """
+        assert headers is None
         self.patches.append((url, json))
         return httpx.Response(200, json={}, request=httpx.Request("PATCH", url))
 
@@ -238,6 +241,8 @@ async def test_real_user_clear_thread_still_rotates(tmp_path: Path) -> None:
 
     assert rotated is True, "a real user /clear thread must still rotate the session"
     assert len(ap.created_sessions()) == 1
+    assert ap.created_sessions()[0]["harness_account_id"] is None
+    assert ap.created_sessions()[0]["terminal_launch_args"] == []
 
 
 async def test_subagent_thread_still_ignored(tmp_path: Path) -> None:

@@ -340,13 +340,16 @@ def test_clear_session_start_hook_rotates_before_printing_conversation_url(
                 json={
                     "id": "conv_old",
                     "agent_id": "ag_claude",
+                    "host_id": "host_one",
                     "runner_id": "runner_one",
                     "labels": {"omnigent.claude_native.bridge_id": "bridge_shared"},
                 },
                 request=httpx.Request("GET", url),
             )
 
-        def post(self, url: str, *, json: dict[str, object]) -> object:
+        def post(
+            self, url: str, *, json: dict[str, object], headers: dict[str, str] | None = None
+        ) -> object:
             """
             Create the replacement session or transfer the terminal.
 
@@ -358,6 +361,7 @@ def test_clear_session_start_hook_rotates_before_printing_conversation_url(
 
             requests.append(("POST", url, json))
             if url == "http://127.0.0.1:8787/v1/sessions":
+                assert headers == {"X-Triune-Native-Rotation-Source": "conv_old"}
                 return httpx.Response(
                     201,
                     json={"id": "conv_new"},
@@ -369,7 +373,9 @@ def test_clear_session_start_hook_rotates_before_printing_conversation_url(
                 request=httpx.Request("POST", url),
             )
 
-        def patch(self, url: str, *, json: dict[str, object]) -> object:
+        def patch(
+            self, url: str, *, json: dict[str, object], headers: dict[str, str] | None = None
+        ) -> object:
             """
             Bind the new session or clear the old runner binding.
 
@@ -379,6 +385,8 @@ def test_clear_session_start_hook_rotates_before_printing_conversation_url(
             """
             import httpx
 
+            if url.endswith("/conv_old"):
+                assert headers == {"X-Triune-Native-Rotation-Source": "conv_old"}
             requests.append(("PATCH", url, json))
             return httpx.Response(
                 200,

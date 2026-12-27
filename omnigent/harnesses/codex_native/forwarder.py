@@ -95,7 +95,7 @@ from omnigent.native._native_post_delivery import (
     post_may_have_been_delivered,
     replay_dead_letters,
 )
-from omnigent.native._native_supersession import post_clear_supersession
+from omnigent.native._native_supersession import post_clear_supersession, replacement_request
 from omnigent.runner.identity import RUNNER_TUNNEL_TOKEN_HEADER
 from omnigent.runtime.tool_output import cap_tool_output
 from omnigent.session_event_batch import MAX_SESSION_EVENT_REQUEST_BYTES
@@ -2951,55 +2951,49 @@ async def _create_thread_replacement_session(
         response is malformed.
     """
     old = await _fetch_session_snapshot(client, old_session_id)
-    agent_id = old.get("agent_id")
-    if not isinstance(agent_id, str) or not agent_id:
-        raise RuntimeError(f"session {old_session_id!r} has no agent_id")
     runner_id = old.get("runner_id")
-    labels_value = old.get("labels")
-    labels = (
-        {str(key): str(value) for key, value in labels_value.items()}
-        if isinstance(labels_value, dict)
-        else {}
-    )
     state = read_bridge_state(bridge_dir)
-    if CODEX_NATIVE_BRIDGE_ID_LABEL_KEY not in labels:
-        labels[CODEX_NATIVE_BRIDGE_ID_LABEL_KEY] = old_session_id
 
-    create_resp = await client.post(
-        "/v1/sessions",
-        json={
-            "agent_id": agent_id,
-            "labels": labels,
-        },
+    replacement = replacement_request(
+        old, old_session_id, CODEX_NATIVE_BRIDGE_ID_LABEL_KEY, old_session_id
     )
+    create_resp = await client.post("/v1/sessions", **replacement)
     create_resp.raise_for_status()
     created = create_resp.json()
     new_session_id = created.get("id")
-    if not isinstance(new_session_id, str) or not new_session_id:
+    if (
+        not isinstance(new_session_id, str)
+        or not new_session_id
+        or new_session_id == old_session_id
+    ):
         raise RuntimeError("Codex thread replacement response did not include id")
 
-    if isinstance(runner_id, str) and runner_id:
-        bind_resp = await client.patch(
+    from omnigent.runner.native.orchestration import codex_rotation_bridge
+
+    with codex_rotation_bridge(old_session_id, new_session_id, bridge_dir):
+        if isinstance(runner_id, str) and runner_id:
+            bind_resp = await client.patch(
+                f"/v1/sessions/{url_component(new_session_id)}",
+                json={"runner_id": runner_id},
+            )
+            bind_resp.raise_for_status()
+
+        external_resp = await client.patch(
             f"/v1/sessions/{url_component(new_session_id)}",
-            json={"runner_id": runner_id},
+            json={"external_session_id": new_thread_id},
         )
-        bind_resp.raise_for_status()
+        external_resp.raise_for_status()
 
-    external_resp = await client.patch(
-        f"/v1/sessions/{url_component(new_session_id)}",
-        json={"external_session_id": new_thread_id},
-    )
-    external_resp.raise_for_status()
-
-    terminal_id = terminal_resource_id("codex", "main")
-    transfer_resp = await client.post(
-        (
-            f"/v1/sessions/{url_component(old_session_id)}"
-            f"/resources/terminals/{url_component(terminal_id)}/transfer"
-        ),
-        json={"target_session_id": new_session_id},
-    )
-    transfer_resp.raise_for_status()
+        terminal_id = terminal_resource_id("codex", "main")
+        transfer_resp = await client.post(
+            (
+                f"/v1/sessions/{url_component(old_session_id)}"
+                f"/resources/terminals/{url_component(terminal_id)}/transfer"
+            ),
+            json={"target_session_id": new_session_id},
+            headers=replacement.get("headers"),
+        )
+        transfer_resp.raise_for_status()
 
     write_bridge_state(
         bridge_dir,
@@ -3020,7 +3014,14 @@ async def _create_thread_replacement_session(
 
     clear_resp = await client.patch(
         f"/v1/sessions/{url_component(old_session_id)}",
-        json={"runner_id": ""},
+        headers=replacement.get("headers"),
+        # A later resume of the old thread must not overwrite the live bridge.
+        json={
+            "runner_id": "",
+            "labels": {
+                CODEX_NATIVE_BRIDGE_ID_LABEL_KEY: f"{old_session_id}-cleared-{new_session_id}"
+            },
+        },
     )
     if clear_resp.status_code >= 400:
         _logger.warning(
