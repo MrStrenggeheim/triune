@@ -2,73 +2,10 @@
 
 Uploaded HTML renders inline through an explicit artifact fence and in the existing HTML attachment preview, with isolated local interactions and the optional Triune kit.
 
-## Inline figures (private preview)
-
-For an ordinary request such as “Draw an SVG of the eye,” expect an [inline diagram](../.holz/records/inline-svg-authoring.json) without having to name the fence.
-Ask for an SVG file to check file delivery and for SVG source to check the code block.
-
-The client renders inline figures without an upload or another model turn.
-During generation, a [live SVG preview](../.holz/records/inline-svg-streaming.json) shows drawable shapes as they arrive, before the closing fence.
-The preview batches rapid changes so the chat stays responsive.
-Vega-Lite waits for a complete block.
-
-| Fence | Contents |
-|---|---|
-| `triune-svg` | A static SVG document with a viewBox for responsive scaling |
-| `vega-lite` | A Vega-Lite JSON specification with inline data, visual encodings and optional local parameter bindings |
-
-A completed `triune-svg` that fits the visible chat height leaves no [scrollbar or gutter](../.holz/records/triune-overflow-scrollbars.json).
-Taller inline SVGs scroll within that height so the bottom stays reachable.
-
-Use an ordinary `svg` or `json` fence to show source code.
-Mermaid, math and Markdown use their existing renderers.
-Vega-Lite plots inherit the chat font and theme, with subdued axes and a gridless, frameless plotting area by default.
-An authored specification can override these defaults when a reference line or grid helps explain the data.
-Uploaded sandboxed HTML supports custom JavaScript, SVG and canvas.
-
-Use ordinary Markdown or Mermaid for static explanations and uploaded HTML for custom interactions.
-Keep the conclusion in prose because older clients may display only the source.
-The bundled UI contract advertises support without claiming the active client's version is verified.
-Fresh sessions receive the contract at startup; existing native threads may retain their earlier instructions.
-Native Claude appends the same guidance as Codex via one composed `--append-system-prompt`, preserving authored text and the selected model.
-Verify Claude delivery against its retained launch arguments and Codex delivery against its private configuration, rather than inferring either from responses.
-For preview verification, reload the updated private preview runner and renderer together, then start fresh private chats with uncoached conceptual questions from unrelated domains and a prose-only control.
-Assess the first reply to each natural question for correctness and inspect its rendered equations.
-For every additional representation, record what the reader can infer or do with it beyond the preceding explanation.
-Start with the inference the reader needs to make.
-Check whether varying an input reveals its consequence, or whether the visual makes the decisive comparison directly readable.
-A table should serve a distinct lookup need.
-Exercise controls, fallback behavior and responsive layout independently with fixed renderer fixtures.
-See `tests/runtime/test_ui_contract.py` for startup/catalog coverage.
-
-## Original source and downloads
-
-Use **Show source**, **Copy source** and **Download artifact** to recover the [original artifact](../.holz/records/artifact-original-source.json).
-On touch screens, open **More** for the available actions.
-
-Right-click a completed `triune-svg` drawing or long-press it on touch screens.
-Choose **Copy image** from the browser menu where available and paste into an image editor.
-To paste the markup into a text editor, switch to source view and choose **Copy source**.
-
-| Input | Expected source and download |
-|---|---|
-| `triune-artifact` or HTML attachment | Original uploaded HTML, including authored scripts |
-| `triune-svg` | Authored SVG markup |
-| `vega-lite` | Original Vega-Lite JSON specification |
-
-Preserve the formatting of the fence body, including its final newline, and omit the Markdown fences.
-For uploads, compare the download byte for byte with the file identified by the fence.
-Preview wrappers, injected kit assets, theme changes and restored form values stay in the viewer.
-An HTML file that relies on the injected kit may look different outside Triune.
-
-A generic download returns the original.
-For ordinary code fences, **Copy Code** and **Download file** preserve the code body, including indentation and line endings.
-For [Mermaid](../.holz/records/external-mermaid-renderer.json), **Download diagram** opens a format menu.
-Choose **MMD** for the same authored text as **Copy Code**.
-Choose **SVG** or **PNG** to convert the rendered diagram into a vector or raster image.
-
 ## Sub-features
 
+- `inline-figures` renders streaming SVG and completed Vega-Lite plots in chat.
+- `original-source` preserves the authored source for copying and downloading.
 - `inline`: a `triune-artifact` fence identifies one authorized uploaded HTML file in its source chat.
 - `inline-spacing`: prose around inline artifacts uses the same spacing as Mermaid diagrams and Markdown tables.
 - `complete`: complete HTML renders beyond the ordinary 512KiB text-preview limit, within the existing 50MiB attachment bound.
@@ -107,6 +44,71 @@ Choose **SVG** or **PNG** to convert the rendered diagram into a vector or raste
 - Appearance: change theme, accent, density or font while the artifact is open.
 - Linked files: open the original HTML through the normal File Editor/HTML preview.
 - Phones: use the same artifact and controls within the narrow chat layout.
+
+### Inline figures (private preview)
+
+For an ordinary request such as “Draw an SVG of the eye,” expect an [inline diagram](../.holz/records/inline-svg-authoring.json) without having to name the fence.
+Ask for an SVG file to check file delivery and for SVG source to check the code block.
+
+The client renders inline figures without an upload or another model turn.
+During generation, a [live SVG preview](../.holz/records/inline-svg-streaming.json) shows drawable shapes as they arrive, before the closing fence.
+The preview batches rapid changes so the chat stays responsive.
+Vega-Lite waits for a complete block.
+
+| Fence | Contents |
+|---|---|
+| `triune-svg` | A static SVG document with a viewBox for responsive scaling |
+| `vega-lite` | A Vega-Lite JSON specification with inline data, visual encodings and optional local parameter bindings |
+
+A completed `triune-svg` that fits the visible chat height leaves no [scrollbar or gutter](../.holz/records/triune-overflow-scrollbars.json).
+Taller inline SVGs scroll within that height so the bottom stays reachable.
+
+Use an ordinary `svg` or `json` fence to show source code.
+Mermaid, math and Markdown use their existing renderers.
+Vega-Lite plots inherit the chat font and theme, with subdued axes and a gridless, frameless plotting area by default.
+An authored specification can override these defaults when a reference line or grid helps explain the data.
+Uploaded sandboxed HTML supports custom JavaScript, SVG and canvas.
+
+Use ordinary Markdown or Mermaid for static explanations and uploaded HTML for custom interactions.
+Keep the conclusion in prose because older clients may display only the source.
+The bundled UI contract advertises support without claiming the active client's version is verified.
+Fresh sessions receive the contract at startup; existing native threads may retain their earlier instructions.
+Native Claude appends the same guidance as Codex via one composed `--append-system-prompt`, preserving authored text and the selected model.
+Verify Claude delivery against its retained launch arguments and Codex delivery against its private configuration, rather than inferring either from responses.
+For preview verification, reload the updated private preview runner and renderer together, then start fresh private chats with uncoached conceptual questions from unrelated domains and a prose-only control.
+Assess the first reply to each natural question for correctness and inspect its rendered equations.
+For every additional representation, record what the reader can infer or do with it beyond the preceding explanation.
+Start with the inference the reader needs to make.
+Check whether varying an input reveals its consequence, or whether the visual makes the decisive comparison directly readable.
+A table should serve a distinct lookup need.
+Exercise controls, fallback behavior and responsive layout independently with fixed renderer fixtures.
+See `tests/runtime/test_ui_contract.py` for startup/catalog coverage.
+
+### Original source and downloads
+
+Use **Show source**, **Copy source** and **Download artifact** to recover the [original artifact](../.holz/records/artifact-original-source.json).
+On touch screens, open **More** for the available actions.
+
+Right-click a completed `triune-svg` drawing or long-press it on touch screens.
+Choose **Copy image** from the browser menu where available and paste into an image editor.
+To paste the markup into a text editor, switch to source view and choose **Copy source**.
+
+| Input | Expected source and download |
+|---|---|
+| `triune-artifact` or HTML attachment | Original uploaded HTML, including authored scripts |
+| `triune-svg` | Authored SVG markup |
+| `vega-lite` | Original Vega-Lite JSON specification |
+
+Preserve the formatting of the fence body, including its final newline, and omit the Markdown fences.
+For uploads, compare the download byte for byte with the file identified by the fence.
+Preview wrappers, injected kit assets, theme changes and restored form values stay in the viewer.
+An HTML file that relies on the injected kit may look different outside Triune.
+
+A generic download returns the original.
+For ordinary code fences, **Copy Code** and **Download file** preserve the code body, including indentation and line endings.
+For [Mermaid](../.holz/records/external-mermaid-renderer.json), **Download diagram** opens a format menu.
+Choose **MMD** for the same authored text as **Copy Code**.
+Choose **SVG** or **PNG** to convert the rendered diagram into a vector or raster image.
 
 ## Driving it with the repro environment
 

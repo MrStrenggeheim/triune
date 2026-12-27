@@ -60,12 +60,12 @@ Workspace references read live files in their source message's recorded filesyst
   Previously saved workspace snapshots remain available to authorized readers when the live file is unavailable.
   When Codex echoes an identified composer submission, the transcript preserves its original text and file blocks, including deliberately pasted source.
 - `presentation`: choose a Markdown chip or a full card independently for each file.
-  Chips use `[label](/absolute/workspace/path.ext)` or `[label](attachment:FILE_ID)`.
+  For a Markdown chip, follow `[label]` immediately with `(/absolute/workspace/path.ext)` for a workspace file or `(attachment:FILE_ID)` for an upload.
   A top-level assistant `triune-file` fence takes `{"path":"/absolute/workspace/path.ext"}` or `{"file_id":"FILE_ID","name":"file.ext"}`.
   The native upload action stays in Worked. The chosen chip or card appears where the agent places it in the answer.
 - `states`: loading, malformed data, missing files, unsupported previews and size limits remain visible without breaking the conversation.
 
-## Attachment IDs and short links in development
+### Attachment IDs and short links in development
 
 This section describes the preview source under development and pending final acceptance.
 
