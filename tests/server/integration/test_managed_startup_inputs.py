@@ -196,6 +196,8 @@ async def test_saved_input_survives_service_recreation_and_dispatches_once(
 async def test_startup_interrupted_before_dispatch_remains_recoverable(
     startup_env: _Env, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
+    from omnigent.server.routes._sessions import orchestration
+
     env = startup_env
     forwarded: list[dict[str, Any]] = []
     async with _stub_runner(monkeypatch, forwarded):
@@ -203,21 +205,109 @@ async def test_startup_interrupted_before_dispatch_remains_recoverable(
         entry = _bind(env, sid)
         startup = env.app.state.startup_inputs
 
-        def interrupt(*args):
+        # Both dispatch paths finish binding validation before the claim.
+        # Attachment publication now belongs to the accepted side of the handover.
+        validate = orchestration._require_current_dispatch_owner
+
+        async def interrupt(*args, **kwargs):
+            await validate(*args, **kwargs)
             raise asyncio.CancelledError
 
         with monkeypatch.context() as patch:
-            patch.setattr(
-                "omnigent.server.routes._sessions.orchestration.publish_queue_attachments",
-                interrupt,
-            )
+            patch.setattr(orchestration, "_require_current_dispatch_owner", interrupt)
             with pytest.raises(asyncio.CancelledError):
                 await startup._deliver(env.app, sid, entry)
+        assert not [event for event in forwarded if event.get("type") == "message"]
         assert env.conv_store.list_pending_inputs(sid)[0].status == "in_progress"
         restarted = ManagedStartupInputs(env.conv_store, startup.hosts)
         restarted.dispatch = startup.dispatch
         await restarted._deliver(env.app, sid, entry)
         assert len([event for event in forwarded if event.get("type") == "message"]) == 1
+
+
+@pytest.mark.parametrize("name", ["startup-probe", CODEX_NATIVE_CODING_AGENT.agent_name])
+@pytest.mark.parametrize("outcome", ["revoked", "refused", "redirect", "interrupted"])
+async def test_private_followup_during_startup_waits_for_runner_acceptance(
+    auth_app, auth_client, startup_permissions, db_uri, monkeypatch, name, outcome
+):
+    from omnigent.server.auth import LEVEL_EDIT
+    from omnigent.server.queue_attachments import QUEUE_AUTHOR
+
+    auth_client.headers["X-Forwarded-Email"] = "owner"
+    agent = await create_test_agent(auth_client, name=name)
+    created = await auth_client.post("/v1/sessions", json={"agent_id": agent["id"]})
+    assert created.status_code == 201, created.text
+    sid = created.json()["id"]
+    path = f"/v1/sessions/{sid}"
+    editor = {"X-Forwarded-Email": "editor"}
+    startup_permissions.grant("editor", sid, LEVEL_EDIT)
+    startup = auth_app.state.startup_inputs
+    store = startup.conversations
+    store.set_labels(sid, {STARTUP_LABEL: "pending"})
+    upload = await auth_client.post(
+        path + "/resources/files?presentation=true&private_queue=true",
+        headers=editor,
+        files={"file": ("draft.txt", b"private follow-up", "text/plain")},
+    )
+    assert upload.status_code == 201, upload.text
+    file_id = upload.json()["id"]
+    download = f"{path}/resources/files/{file_id}/content"
+    content = [{"type": "input_file", "file_id": file_id, "filename": "draft.txt"}]
+    saved = await auth_client.post(
+        path + "/events",
+        headers=editor,
+        json={"type": "message", "data": {"role": "user", "content": content}},
+    )
+    assert saved.status_code == 202, saved.text
+    [entry] = store.list_pending_inputs(sid)
+    if outcome == "revoked":
+        startup_permissions.revoke("editor", sid)
+
+    files = SqlAlchemyFileStore(db_uri)
+    attempts = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if (
+            request.url.path.endswith("/events")
+            and json.loads(request.content)["type"] == "message"
+        ):
+            metadata = files.get(file_id, sid).source_metadata or {}
+            attempts.append((store.get_item(sid, entry.id).status, metadata.get(QUEUE_AUTHOR)))
+            if len(attempts) == 1:
+                if outcome == "interrupted":
+                    raise asyncio.CancelledError
+                return httpx.Response(302 if outcome == "redirect" else 501)
+        return httpx.Response(202, json={"queued": True})
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handle), base_url="http://runner"
+    ) as runner:
+        monkeypatch.setattr(
+            "omnigent.server.routes.sessions._get_runner_client", AsyncMock(return_value=runner)
+        )
+        monkeypatch.setattr(
+            "omnigent.server.routes.sessions._ensure_runner_relay_ready", AsyncMock()
+        )
+        if outcome == "interrupted":
+            with pytest.raises(asyncio.CancelledError):
+                await startup._deliver(auth_app, sid, entry)
+        else:
+            await startup._deliver(auth_app, sid, entry)
+        restarted = ManagedStartupInputs(store, startup.hosts)
+        restarted.dispatch = startup.dispatch
+        await restarted._deliver(auth_app, sid, entry)
+        assert attempts == ([] if outcome == "revoked" else [("incomplete", "editor")])
+        assert (await auth_client.get(download)).status_code == 404
+        if outcome == "interrupted":
+            assert store.get_item(sid, entry.id).status == "incomplete"
+            assert not await restarted.retry(sid)
+        if outcome == "refused":
+            assert await restarted.retry(sid)
+            await asyncio.gather(
+                startup._deliver(auth_app, sid, entry), restarted._deliver(auth_app, sid, entry)
+            )
+            assert attempts == [("incomplete", "editor")] * 2
+            assert (await auth_client.get(download)).content == b"private follow-up"
 
 
 async def test_sdk_direct_retry_cannot_bypass_startup_claim(startup_env: _Env) -> None:
