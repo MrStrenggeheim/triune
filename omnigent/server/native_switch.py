@@ -140,6 +140,16 @@ async def stop_switch_runner(
         raise HTTPException(503, "Could not confirm the runner stopped.")
 
 
+def publish_switch_settled(session_id: str, operation_id: str, *, restored: bool) -> None:
+    """Release the reservation seen by clients that reconnected during startup."""
+    from omnigent.server.workspace_transition import WorkspaceTransitionService
+
+    WorkspaceTransitionService.publish(
+        session_id,
+        {"id": operation_id, "phase": "failed" if restored else "completed", "blocked": False},
+    )
+
+
 def publish_switch_change(session_id: str) -> None:
     """Drop state read from the previous runner and refresh open clients."""
     from omnigent.server.routes._sessions.helpers import _invalidate_runner_backed_snapshot_state
@@ -182,6 +192,7 @@ async def recover_native_switch(
         operation_id=conv.workspace_transition["id"],
         runner_id=conv.runner_id,
     )
+    publish_switch_settled(session_id, conv.workspace_transition["id"], restored=True)
     publish_switch_change(session_id)
     _logger.info("Restored the original harness after an interrupted switch for %s", session_id)
     return True

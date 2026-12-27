@@ -46,7 +46,10 @@ vi.mock("@/shell/SwitchHostDialog", () => ({
 }));
 vi.mock("@/store/chatStore", () => ({
   useChatStore: {
-    getState: () => ({ setWorkspaceSwitching: state.gate, conversationId: state.currentChat }),
+    getState: () => ({
+      setWorkspaceSwitching: (id: string, switching: boolean) => state.gate(id, switching),
+      conversationId: state.currentChat,
+    }),
   },
 }));
 const initial = {

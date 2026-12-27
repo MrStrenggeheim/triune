@@ -44,6 +44,7 @@ from omnigent.runner.identity import (
     SWITCH_BRIDGE_HEADER,
     token_bound_runner_id,
 )
+from omnigent.runtime import session_stream
 from omnigent.runtime.agent_cache import AgentCache
 from omnigent.server.app import _ensure_default_native_agents
 from omnigent.server.auth import LEVEL_EDIT, LEVEL_OWNER, UnifiedAuthProvider
@@ -1434,8 +1435,51 @@ async def test_server_restart_mid_switch_recovers(
         assert lab.machine.running == {lab.chat().runner_id}
 
 
+@pytest.fixture
+def workspace_events(lab: _Lab, monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    events: list[dict[str, Any]] = []
+    publish = session_stream.publish
+
+    def observe(session_id: str, event: dict[str, Any]) -> int:
+        if session_id == lab.session_id and event["type"] == "session.workspace":
+            events.append(event)
+        return publish(session_id, event)
+
+    monkeypatch.setattr(session_stream, "publish", observe)
+    return events
+
+
+@pytest.mark.parametrize("confirm", [True, False])
+async def test_switch_settles_the_reservation_seen_during_reconnect(
+    lab: _Lab, workspace_events: list[dict[str, Any]], confirm: bool
+) -> None:
+    reservations = []
+
+    async def start(_runner_id: str) -> None:
+        snapshot = (await lab.client.get(lab.path, headers=_OWNER)).json()
+        assert snapshot["workspace_switching"] and not workspace_events
+        reservations.append(snapshot["workspace_revision"])
+        if confirm:
+            assert (await lab.runner_records()).status_code == 200
+
+    lab.machine.startup = start
+    result = await lab.switch()
+    assert result.status_code == (200 if confirm else 409)
+    assert workspace_events == [
+        {
+            "type": "session.workspace",
+            "conversation_id": lab.session_id,
+            "operation_id": reservations[0],
+            "phase": "completed" if confirm else "failed",
+            "switching": False,
+        }
+    ]
+    assert not lab.chat().workspace_transition
+
+
 async def test_unconfirmed_stop_keeps_the_chat_closed_until_the_machine_returns(
     lab: _Lab,
+    workspace_events: list[dict[str, Any]],
 ) -> None:
     async def lose_machine(_runner_id: str) -> None:
         lab.machine.silent = True
@@ -1451,6 +1495,11 @@ async def test_unconfirmed_stop_keeps_the_chat_closed_until_the_machine_returns(
     assert lab.chat().workspace_transition["blocked"]
     conn, lab.machine.conn = lab.machine.conn, None
     assert (await lab.switch()).status_code == 409
+    assert not workspace_events
+    operation = lab.chat().workspace_transition["id"]
     lab.machine.conn, lab.machine.silent = conn, False
     await lab.recover()
     _assert_original(lab)
+    assert [(event["operation_id"], event["switching"]) for event in workspace_events] == [
+        (operation, False)
+    ]

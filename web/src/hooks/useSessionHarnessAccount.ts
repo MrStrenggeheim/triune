@@ -2,6 +2,7 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import { useEffect } from "react";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { isPermissionConfirmationRequired } from "@/hooks/useExecutionDefaults";
 import { supportsHarnessAccounts, useHarnessAccounts } from "@/hooks/useHarnessAccounts";
 import { labeledHarnessAccounts, useHarnessIdentities } from "@/hooks/useHarnessIdentities";
 import { useHosts } from "@/hooks/useHosts";
@@ -248,11 +249,17 @@ export function useSessionHarnessAccount({
       rememberAccount(confirmed, true);
       queryClient.setQueryData(accountKey, confirmed.id);
     },
-    onError: async () => {
+    onError: async (error) => {
+      // Consent is requested before reservation. Preserve the current choices for review.
+      if (isPermissionConfirmationRequired(error)) return;
       if (conversationId && sessionMetadataAuthority() === authority) {
+        // A failed launch can either restore the source or leave it paused.
+        // Read after rollback, never reuse the target's startup snapshot.
+        await queryClient.cancelQueries({ queryKey: ["session", conversationId], exact: true });
+        if (sessionMetadataAuthority() !== authority) return;
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: accountKey, exact: true }),
-          queryClient.invalidateQueries({ queryKey: ["session", conversationId], exact: true }),
+          useChatStore.getState().refreshSessionState(conversationId),
         ]);
       }
     },
