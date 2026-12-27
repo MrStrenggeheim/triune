@@ -8043,11 +8043,8 @@ async def _forward_event_to_runner(
             session_id,
             [item],
         )
-    await _seed_missing_title_from_user_message(
-        conv,
-        item,
-        conversation_store,
-    )
+    if startup_input is None:
+        await _seed_missing_title_from_user_message(conv, item, conversation_store)
     # Don't publish status="running" or input.consumed here —
     # wait until after the forward to the runner succeeds.
     # Publishing early causes the REPL to start its streaming
@@ -8670,6 +8667,8 @@ async def _forward_event_to_runner(
                 persisted_items = await asyncio.to_thread(
                     conversation_store.append, session_id, [item]
                 )
+                # Until promotion, a private draft must not seed the shared session title.
+                await _seed_missing_title_from_user_message(conv, item, conversation_store)
         # Publish input.consumed AFTER the forward succeeds —
         # the runner has the message and will start the turn.
         if tracked is None:
@@ -15490,6 +15489,8 @@ async def _get_session_snapshot(
             response.pending_inputs,
             await asyncio.to_thread(startup.message_queue.store.read, session_id),
             _attribution_user(viewer_id),
+            items=items,
+            saved_pending=pending_by_id.keys(),
         )
     return response
 

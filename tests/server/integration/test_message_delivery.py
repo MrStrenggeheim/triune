@@ -44,6 +44,14 @@ pytestmark = pytest.mark.asyncio
 SHELF, WAITING, READ, NOT_READ = "shelf", "waiting", "read", "not read"
 
 
+def _input_ids(item: dict[str, Any]) -> tuple[str | None, ...]:
+    return (
+        item["id"],
+        item["data"].get("input_stable_id"),
+        item["data"].get("settled_input_id"),
+    )
+
+
 class _Machine:
     """A session with one agent that reports what it read the way its harness does."""
 
@@ -188,19 +196,34 @@ class _Machine:
     async def places(self, *bodies: dict[str, Any]) -> list[str]:
         """Tell where a client that opens the chat now shows each message."""
         shelf = (await self.env.client.get(self.shelf)).json()
-        chat = (await self.env.client.get(self.url)).json()["pending_inputs"]
+        snapshot = (await self.env.client.get(self.url)).json()
+        chat = snapshot["pending_inputs"]
         items = self.env.conv_store.list_items(self.sid, type="message").data
         data = [row for row in shelf["data"] if not row["dispatching"]]
         found = []
         for body in bodies:
             stable = body["stableId"]
             waiting = [row for row in chat if row["item_id"] == stable]
-            recorded = [
+            stored = [
                 item
                 for item in items
                 if stable in (item.id, item.data.input_stable_id, item.data.settled_input_id)
             ]
-            assert len(waiting) <= 1 and len(recorded) <= 1
+            recorded = [
+                item
+                for item in snapshot["items"]
+                if item["type"] == "message" and stable in _input_ids(item)
+            ]
+            assert len(waiting) <= 1 and len(stored) <= 1 and len(recorded) <= 1
+            if stored and not recorded:
+                # The SDK may commit between the snapshot's history read and our store read.
+                assert not self.native and len(waiting) == 1
+                latest = (await self.env.client.get(self.url)).json()
+                assert stored[0].id in {item["id"] for item in latest["items"]}
+                [current] = [row for row in latest["pending_inputs"] if row["item_id"] == stable]
+                assert current["in_conversation"]
+            else:
+                assert [item.id for item in stored] == [item["id"] for item in recorded]
             place = [
                 *(SHELF for r in data if r["stableId"] == stable),
                 *(NOT_READ for r in shelf["recovered"] if r["stableId"] == stable),
@@ -405,6 +428,142 @@ async def test_late_proof_takes_a_message_off_the_shelf_again(machine: _Machine)
     machine.unread.update(record)
     await machine.read(body["stableId"])
     assert await machine.places(body) == [READ]
+
+
+@pytest.mark.parametrize("machine", ["headless"], indirect=True)
+async def test_sdk_handover_between_snapshot_and_store_read(machine: _Machine, monkeypatch):
+    env = machine.env
+    startup = env.app.state.startup_inputs
+    monkeypatch.setattr(startup, "schedule_delivery", lambda *args: None)
+    body = message("Commit after the snapshot")
+    await machine.turn("running")
+    await machine.queue(body)
+    await machine.send_from_shelf(body)
+    [saved] = env.conv_store.list_pending_inputs(machine.sid)
+
+    async def commit_after_snapshot(response: httpx.Response) -> None:
+        if response.request.url.path == machine.url and not machine.given:
+            await response.aread()
+            assert response.json()["items"] == []
+            [waiting] = response.json()["pending_inputs"]
+            assert waiting["item_id"] == saved.id and not waiting.get("in_conversation")
+            await startup._deliver_input(env.app, machine.sid, saved, selected=True)
+
+    env.client.event_hooks["response"].append(commit_after_snapshot)
+    try:
+        assert await machine.places(body) == [WAITING]
+        assert machine.given == [body["stableId"]]
+    finally:
+        env.client.event_hooks["response"].remove(commit_after_snapshot)
+
+
+async def test_snapshot_during_shelf_handover(machine: _Machine, monkeypatch):
+    """Observe the committed item before the queue has retired its selected draft."""
+    startup = machine.env.app.state.startup_inputs
+    first, second = message("Same words"), message("Same words")
+    stable = first["stableId"]
+    await machine.turn("running")
+    with monkeypatch.context() as paused:
+        paused.setattr(startup, "schedule_delivery", lambda *args: None)
+        for draft in (first, second):
+            await machine.queue(draft)
+            await machine.send_from_shelf(draft)
+    [saved] = machine.env.conv_store.list_pending_inputs(machine.sid)
+    assert saved.id == stable
+    await startup._deliver_input(machine.env.app, machine.sid, saved, selected=True)
+    assert machine.given == [stable]
+
+    async def snapshot():
+        response = await machine.env.client.get(machine.url)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    if not machine.native:
+        before = await snapshot()
+        assert [item["id"] for item in before["items"]] == [stable]
+        assert [
+            (row["item_id"], row.get("in_conversation", False)) for row in before["pending_inputs"]
+        ] == [
+            (stable, True),
+            (second["stableId"], False),
+        ]
+        slim = await machine.env.client.get(machine.url, params={"include_items": False})
+        assert slim.json()["items"] == []
+        assert slim.json()["pending_inputs"] == before["pending_inputs"]
+    await machine.read(stable)
+    after = await snapshot()
+    [item] = after["items"]
+    assert stable in _input_ids(item)
+    assert [row["item_id"] for row in after["pending_inputs"]] == [second["stableId"]]
+
+
+async def test_saved_shelf_input_stays_private_until_in_conversation(
+    auth_app, auth_client, db_uri, monkeypatch
+):
+    from unittest.mock import AsyncMock
+
+    from omnigent.server.auth import LEVEL_READ
+    from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+    from tests.server.helpers import create_test_agent
+    from tests.server.integration.test_sessions_endpoints import _route_to_runner
+
+    auth_client.headers["X-Forwarded-Email"] = "alice"
+    agent = await create_test_agent(auth_client)
+    created = await auth_client.post("/v1/sessions", json={"agent_id": agent["id"]})
+    assert created.status_code == 201, created.text
+    sid = created.json()["id"]
+    SqlAlchemyPermissionStore(db_uri).grant("bob", sid, LEVEL_READ)
+    monkeypatch.setitem(_session_status_cache, sid, "running")
+    startup = auth_app.state.startup_inputs
+    monkeypatch.setattr(startup, "schedule_delivery", lambda *args: None)
+    path = f"/v1/sessions/{sid}"
+    shelf = path + "/queued-messages"
+    reader = {"X-Forwarded-Email": "bob"}
+    draft = message("Unpublished")
+    stable = draft["stableId"]
+    assert (await auth_client.post(shelf, json=draft)).status_code == 201
+    assert (await auth_client.post(f"{shelf}/{draft['queueId']}/send")).status_code == 200
+    [saved] = startup.conversations.list_pending_inputs(sid)
+    assert saved.id == stable
+
+    async def check_private():
+        for include in (True, False):
+            params = {"include_items": include}
+            other = await auth_client.get(path, params=params, headers=reader)
+            assert other.status_code == 200, other.text
+            assert not other.json()["pending_inputs"] and draft["text"] not in other.text
+            [owned] = (await auth_client.get(path, params=params)).json()["pending_inputs"]
+            assert owned["item_id"] == stable and owned["created_by"] == "alice"
+            assert not owned.get("in_conversation")
+
+    checked = []
+
+    async def accept(request):
+        if request.url.path.endswith("/events"):
+            await check_private()
+            checked.append(json.loads(request.content)["stable_id"])
+        return httpx.Response(202, json={"queued": True, "reports_read": True})
+
+    try:
+        await check_private()
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(accept), base_url="http://runner"
+        ) as runner:
+            _route_to_runner(monkeypatch, runner)
+            monkeypatch.setattr(
+                "omnigent.server.routes.sessions._ensure_runner_relay_ready", AsyncMock()
+            )
+            await startup._deliver_input(auth_app, sid, saved, selected=True)
+        assert checked == [stable]
+        for include in (True, False):
+            shared = await auth_client.get(path, params={"include_items": include}, headers=reader)
+            assert shared.status_code == 200, shared.text
+            assert shared.json()["title"] == draft["text"]
+            [waiting] = shared.json()["pending_inputs"]
+            assert waiting["item_id"] == stable and waiting["in_conversation"]
+            assert waiting["created_by"] == "alice"
+    finally:
+        await startup.shutdown()
 
 
 async def test_message_with_a_file_is_settled_like_any_other(machine: _Machine):

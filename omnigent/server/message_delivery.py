@@ -26,7 +26,7 @@ from uuid import uuid4
 import httpx
 
 from omnigent.db.workspace_cache import WorkspaceScopedCache
-from omnigent.entities import Conversation, MessageData, NewConversationItem
+from omnigent.entities import Conversation, ConversationItem, MessageData, NewConversationItem
 from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.native.input_diagnostics import log_input_event
 from omnigent.runtime import pending_elicitations, pending_inputs, session_stream
@@ -732,6 +732,9 @@ def project_waiting(
     pending: list[dict[str, Any]],
     state: dict[str, Any],
     viewer: str | None,
+    *,
+    items: Collection[ConversationItem] = (),
+    saved_pending: Collection[str] = (),
 ) -> list[dict[str, Any]]:
     """Return every waiting message for a snapshot, oldest first."""
     from omnigent.server.routes._auth_helpers import attribution_user
@@ -740,7 +743,9 @@ def project_waiting(
     for message in state.get("messages", []):
         pending_id = pending_inputs.make_pending_id(session_id, message["stableId"])
         author = attribution_user(message["author"])
-        if author == viewer and left_shelf(state, message) and pending_id not in known:
+        if author != viewer and pending_id in saved_pending:
+            known.pop(pending_id, None)
+        elif author == viewer and left_shelf(state, message) and pending_id not in known:
             known[pending_id] = {
                 "pending_id": pending_id,
                 "item_id": message["stableId"],
@@ -753,16 +758,40 @@ def project_waiting(
         pending_id = pending_inputs.make_pending_id(session_id, stable)
         mid_turn = row.get("mid_turn", True)
         # A follow-up stays private to its author until the conversation has it.
-        hidden = mid_turn and row["author"] != viewer and not row.get("request")
+        in_conversation = bool(row.get("request")) and pending_id not in saved_pending
+        hidden = (
+            (mid_turn or pending_id in saved_pending)
+            and row["author"] != viewer
+            and not in_conversation
+        )
         if row["state"] == _UNREAD or hidden:
             known.pop(pending_id, None)
+        elif pending_id in known and in_conversation:
+            known[pending_id] = {**known[pending_id], "in_conversation": True}
         elif pending_id not in known:
             forgotten[pending_id] = {
                 "pending_id": pending_id,
                 "item_id": stable,
                 "content": row["content"],
-                **({"in_conversation": True} if row.get("request") else {}),
+                **({"in_conversation": True} if in_conversation else {}),
                 **({"sent_mid_turn": True} if mid_turn else {}),
                 **({"created_by": row["author"]} if row["author"] else {}),
             }
-    return [*forgotten.values(), *known.values()]
+    candidates = [*forgotten.values(), *known.values()]
+    if not candidates or not items:
+        return candidates
+    # A committed echo can precede retirement of its queue row. Only an SDK
+    # message still awaiting a read receipt belongs in both places.
+    committed = {
+        key
+        for item in items
+        if isinstance(item.data, MessageData) and item.data.role == "user"
+        for key in (item.id, item.data.input_stable_id, item.data.settled_input_id)
+        if key
+    }
+    return [
+        entry
+        for entry in candidates
+        if entry.get("in_conversation")
+        or (entry.get("item_id") not in committed and entry["pending_id"] not in committed)
+    ]
