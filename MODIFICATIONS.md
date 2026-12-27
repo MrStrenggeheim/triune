@@ -12,6 +12,18 @@ This record and the retained Git history identify inherited material and our cha
 The baseline includes the custom dockable workspace, independent resource views, Explorer, search, attachments, terminals, notifications and workspace controls.
 Those previously Apache-licensed features retain their original permissions.
 
+## Triune 0.1.10
+
+- Switch an idle conversation between native Codex and Claude with its draft, workspace and transcript intact.
+- Keep personal account and execution choices private when launching shared agents.
+- Require a fresh review when an automation’s effective access changes before confirmation.
+- Distinguish queued messages from unread inputs and check runner readiness before recovery.
+- Track resumed background agents and compaction progress through reconnects.
+- Restore the mobile selection toolbar above the active composer and its shelves.
+- Offer stacked panes on phones with enough space and keep Compact controls at their visible size.
+- Load PDF pages on demand, preserve the current page through zoom and support native-pixel image inspection.
+- Notify ordinary installations of newer stable releases independently of server update privileges.
+
 ## Session continuity — 2026-12-22
 
 - Check history pages and project compatible snapshots before reducing the working copy.

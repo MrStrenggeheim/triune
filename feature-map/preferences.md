@@ -22,6 +22,9 @@ local; automatic client sync and shared/machine scope controls remain deferred.
   A fixed account in General takes precedence over the star.
 - `default-agent` — General identifies any legacy browser preference still in use.
   Changing a harness model preserves a legacy browser agent preference.
+  The default and last-used agent belong to the signed-in user and server path.
+  A confirmed single-user installation can import the previous browser choices.
+  On a shared installation, switching users must never select the other user’s private agent.
 - `last-used-agent`: With Last used selected, the app remembers the agent after a successful session create. A picker change or rejected create leaves the remembered agent as it was.
 - `auto-title`: General → Sessions controls automatic session titles.
 - `startup-destination`: Appearance → On startup defaults to Continue last session, using the saved layout owner on cold home launch; explicit links/New chat win and inaccessible owners fall back without state loss.
