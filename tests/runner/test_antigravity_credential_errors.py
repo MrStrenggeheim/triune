@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Saved credentials through the real agy builder and both runner dispatch paths."""
 
 import json
@@ -59,12 +60,17 @@ async def test_saved_credentials_reach_runner_error_response(
     registry = SimpleNamespace(
         terminal_registry=None,
         get_terminal_resource=AsyncMock(return_value=None),
-        create_terminal=AsyncMock(),
+        launch_required_terminal=AsyncMock(),
     )
     events = []
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(
-            lambda _: httpx.Response(200, json={"workspace": str(tmp_path)})
+            lambda request: httpx.Response(
+                200,
+                json={"data": [], "has_more": False}
+                if request.url.path.endswith("/items")
+                else {"workspace": str(tmp_path)},
+            )
         ),
         base_url="http://server",
     ) as client:
@@ -93,4 +99,5 @@ async def test_saved_credentials_reach_runner_error_response(
         row = record_to_row(record, source="runner")
         assert row["session_id"] == "credential-test"
         assert row["attributes"]["code"] == ErrorCode.HARNESS_NOT_CONFIGURED
-        registry.create_terminal.assert_not_called()
+        assert "private-malformed-secret" not in json.dumps(row)
+        registry.launch_required_terminal.assert_not_called()

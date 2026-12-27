@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Native sub-agent completions must reach the parent inbox.
 
 A native CLI sub-agent's completion is the forwarder's ``external_session_status:
@@ -122,6 +123,7 @@ class _SnapshotServerClient(NullServerClient):
 
 DISPATCH_ID = "subagent_dispatch0001"
 _CHILD_RESULT_ITEM: dict[str, Any] = {
+    "id": "msg_review_result",
     "type": "message",
     "role": "assistant",
     "content": [{"type": "output_text", "text": "review complete: LGTM"}],
@@ -991,8 +993,6 @@ async def test_recovered_child_continues_same_dispatch_before_delivering_result(
     harness_name: str,
 ) -> None:
     """Parent initialization keeps the child pending; child init resumes its task once."""
-    from unittest.mock import AsyncMock
-
     from omnigent.entities import Conversation
     from omnigent.runner.session_init_protocol import build_runner_session_init_payload
     from tests.runner.conftest import _sse
@@ -1005,6 +1005,8 @@ async def test_recovered_child_continues_same_dispatch_before_delivering_result(
             _sse({"type": "response.completed", "response": {"id": "resp_recovered"}}),
         ]
     )
+    # Each replacement runner starts without another case's continuation history.
+    monkeypatch.setattr(runner_app, "_session_histories_ref", {})
     started, release = asyncio.Event(), asyncio.Event()
     if previous_execution == "messaged":
         original = _ScriptedHarnessClient._StreamHandle.aiter_text
@@ -1025,6 +1027,9 @@ async def test_recovered_child_continues_same_dispatch_before_delivering_result(
             )
         ]
     )
+
+    post = AsyncMock(wraps=server.post)
+    monkeypatch.setattr(server, "post", post)
 
     async def resolve(agent_id: str, session_id: str | None = None) -> AgentSpec:
         if agent_id == "ag_reviewer":
@@ -1078,6 +1083,7 @@ async def test_recovered_child_continues_same_dispatch_before_delivering_result(
                 json={
                     "type": "message",
                     "agent_id": "ag_reviewer",
+                    "persisted_item_id": "msg_new_instruction",
                     "content": [{"type": "input_text", "text": "new user instruction"}],
                 },
             )
@@ -1091,7 +1097,7 @@ async def test_recovered_child_continues_same_dispatch_before_delivering_result(
         elif previous_execution == "messaged":
             assert len(harness.posted_bodies) == 1
             content = str(harness.posted_bodies[0]["content"])
-            assert "new user instruction" in content
+            assert content.count("new user instruction") == 1
             assert "Continue the existing task" not in content
             release.set()
         else:
@@ -1127,6 +1133,17 @@ async def test_recovered_child_continues_same_dispatch_before_delivering_result(
             await turn
         await client.post("/v1/sessions", json=payload)
         assert len(harness.posted_bodies) == (0 if previous_execution == "active" else 1)
+        [wake] = [
+            call.kwargs["json"]
+            for call in post.await_args_list
+            if call.args == (f"/v1/sessions/{PARENT_SESSION_ID}/events",)
+        ]
+        assert wake["type"] == "framework_input"
+        assert wake["data"]["child_id"] == CHILD_SESSION_ID
+        assert wake["data"]["kind"] == "completed"
+        assert "sys_read_inbox" in wake["data"]["message"]
+        assert "new user instruction" not in str(wake)
+        assert "review complete: LGTM" not in str(wake)
 
 
 @pytest.mark.asyncio
