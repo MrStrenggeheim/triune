@@ -232,6 +232,14 @@ async def apply_chat_defaults(
     started_by_agent: bool = False,
 ) -> Any:
     """Apply personal choices only on independent launches, before normal validation."""
+    if started_by_agent and (
+        supplied.intersection({"terminal_launch_args", "harness_account_id", "harness_override"})
+        or CODEX_NATIVE_BYPASS_SANDBOX_LABEL_KEY in (body.labels or {})
+        or body.sub_agent_name
+    ):
+        # Independent workers may request a model and effort. Only the owner
+        # chooses their executor, login and approval policy.
+        raise invalid("Independent workers cannot override harness, account or permissions.")
     if body.parent_session_id or body.sub_agent_name or body.harness_override == "auto":
         return body
     if body.initial_items and body.host_type == "external" and not body.host_id:
@@ -240,7 +248,7 @@ async def apply_chat_defaults(
     state = await owner_state(host_store, owner)
     general = concrete(state.new_chats)
     personal = state.agents.get(agent.id, {})
-    if not general and not personal:
+    if not general and not personal and not started_by_agent:
         return body
     native = await agent_harness(agent, cache, None)
     explicit = "harness_override" in supplied
@@ -270,6 +278,8 @@ async def apply_chat_defaults(
         # The owner accepted this mode for chats they start. A chat that another agent
         # starts must not gain it, so the harness asks the owner instead.
         values.pop("approval")
+        if general.get("approval") in RESTRICTED:
+            values["approval"] = general["approval"]
     profile = validate_choices(
         values, state, harness, managed=body.host_type != "external", host_id=body.host_id
     )
@@ -280,6 +290,16 @@ async def apply_chat_defaults(
         if values["account"] and not body.host_id:
             raise invalid("A personal account requires a selected machine.")
         updates["harness_account_id"] = profile
+    if started_by_agent and not agent.operator_authored and "approval" not in values:
+        # An absent argument list would let the create route restore an elevated
+        # flag from a shared bundle. Preserve an explicitly restricted plan.
+        values["approval"] = None
+        if native == harness == "claude-native":
+            loaded = await asyncio.to_thread(
+                cache.load, agent.id, agent.bundle_location, expand_env=False
+            )
+            if loaded.spec.executor.config.get("permission_mode") == "plan":
+                values["approval"] = "plan"
     if "approval" in values:
         args, labels = approval_launch(harness, values["approval"])
         updates["terminal_launch_args"] = args
