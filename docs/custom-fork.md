@@ -52,6 +52,8 @@ The [resume checks](../feature-map/native-harnesses.md#verify-history-restoratio
 Administrators can inspect the [server access mode](../feature-map/preferences.md#server-access) and initial setup state under Settings → General.
 Authentication mode is configured by the server operator.
 The first-run screen remains restricted to an accounts installation without an administrator.
+Personal account and server-switching controls appear in the General group where supported.
+Only administrators see the Admin group.
 
 All composers use [server dictation](../designs/server-dictation.md) when the server advertises it.
 The local release runtime includes the speech dependencies.
@@ -784,6 +786,9 @@ An idle chat switches between Claude and Codex in place.
 The server reserves one runner, rebuilds the recording from the committed history and accepts it only when no message arrived in between.
 If the new harness cannot start, Triune restores the previous binding once it can confirm the replacement has stopped.
 An offline machine can delay recovery until it reconnects.
+If an editor loses permission, their unsent drafts stay private and require review after access returns.
+An account switch never sends these drafts.
+Inputs awaiting a delivery receipt still block switching.
 The switch keeps the closest permission mode and requests confirmation before broadening it.
 Switching to Codex or changing its account selects Standard speed.
 See [switching and voluntary forks](../feature-map/harness-accounts.md) for settings that cannot carry over.

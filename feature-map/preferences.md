@@ -336,6 +336,11 @@ Leave Settings using the [workspace Back control](./unified-workspace.md) and ch
 
 ### Server access
 
+Check the General group in the Settings directory for **Triune account** when the server supports sign-in.
+Native clients with a server picker also show **Switch server** there.
+An ordinary user should see neither the Admin heading nor its management links.
+Eligible administrators retain their Members, Policies and Sharing controls.
+
 On desktop or mobile, open **Settings → General → Server access** as an administrator.
 Check the sign-in mode and first administrator setup status.
 The section is read-only and hidden from other users.
