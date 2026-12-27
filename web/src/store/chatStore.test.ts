@@ -24131,6 +24131,7 @@ describe("browser queue binding", () => {
         expect.objectContaining({
           ...row,
           requiresRetry: true,
+          requiresTargetReview: true,
           deliveryError: expect.stringContaining("Review"),
         }),
       ]);
@@ -24148,7 +24149,10 @@ describe("browser queue binding", () => {
       chat.maybeFlushQueuedHead();
       const [held] = useChatStore.getState().queuedMessages;
       expect(held.requiresRetry).toBe(true);
+      expect(held.requiresTargetReview).toBe(true);
       chat.steerMessage(held.queueId);
+      chat.steerAllQueuedMessages(id);
+      expect(useChatStore.getState().queuedMessages[0]).toBe(held);
       expect(useChatStore.getState().queuedMessages[0].stableId).toBe(held.stableId);
       expect(posts()).toHaveLength(0);
     },
@@ -24171,9 +24175,33 @@ describe("browser queue binding", () => {
       expect(useChatStore.getState().queuedMessages[0]).toMatchObject({
         stableId: row.stableId,
         requiresRetry: true,
+        requiresTargetReview: true,
       }),
     );
     expect(posts()).toHaveLength(0);
+  });
+
+  it("holds only mismatched rows and leaves a valid selected send usable", async () => {
+    const chat = useChatStore.getState();
+    chat.enqueueMessage("old");
+    setTarget("current");
+    chat.enqueueMessage("new");
+    const [old, current] = useChatStore.getState().queuedMessages;
+    chat.steerAllQueuedMessages(id);
+    expect(useChatStore.getState().queuedMessages).toEqual([
+      {
+        ...old,
+        requiresRetry: true,
+        requiresTargetReview: true,
+        deliveryError: expect.any(String),
+      },
+      current,
+    ]);
+    expect(posts()).toHaveLength(0);
+    chat.steerMessage(current.queueId);
+    await vi.waitFor(() => expect(posts()).toHaveLength(1));
+    expect(new Headers(posts()[0][1]?.headers).get(header)).toBe("current");
+    expect(useChatStore.getState().queuedMessages.map((row) => row.queueId)).toEqual([old.queueId]);
   });
 
   it("keeps the original binding through reload and an unchanged retry", async () => {
@@ -24241,6 +24269,8 @@ describe("browser queue binding", () => {
     const [first, second] = useChatStore.getState().queuedMessages;
     let reject = true;
     fetchMock.mockImplementation((input, init) => {
+      if (String(input).startsWith("/v1/sessions/" + id + "?"))
+        return mockResponse({ id, host_id: "same", workspace: "/same", queue_binding: "original" });
       if (String(input).endsWith("/resources/files?presentation=true&private_queue=true"))
         return mockResponse({ id: "private-id", name: file.name });
       if (String(input).endsWith("/events") && reject)
@@ -24280,6 +24310,84 @@ describe("browser queue binding", () => {
     expect(useChatStore.getState().queuedMessages).toEqual([]);
   });
 
+  it.each(["selected", "batch"])("refreshes a %s target after a 409", async (mode) => {
+    const chat = useChatStore.getState();
+    const usage = {
+      usageIncluded: true,
+      totalCostUsd: 4,
+      usageByModel: { model: { inputTokens: 7 } },
+    };
+    client.setQueryData(key, { ...client.getQueryData<object>(key), ...usage });
+    const file = new File(["Notes"], "notes.txt");
+    chat.enqueueMessage("Private follow-up", [file]);
+    const [row] = useChatStore.getState().queuedMessages;
+    fetchMock.mockImplementation((input, init) => {
+      const url = String(input);
+      if (url.includes("/resources/files")) return mockResponse({ id: "private", name: file.name });
+      if (url.endsWith("/events"))
+        return mockResponse(
+          { error: { code: "conflict", message: "Another account" } },
+          { ok: false, status: 409 },
+        );
+      if (url.startsWith("/v1/sessions/" + id + "?"))
+        return mockResponse({ id, host_id: "same", workspace: "/same", queue_binding: "new" });
+      return defaultFetchHandler(input, init);
+    });
+    if (mode === "selected") chat.steerMessage(row.queueId);
+    else chat.steerAllQueuedMessages(id);
+    await vi.waitFor(() =>
+      expect(useChatStore.getState().queuedMessages[0]).toMatchObject({
+        ...row,
+        requiresRetry: true,
+        requiresTargetReview: true,
+      }),
+    );
+    expect(client.getQueryData(key)).toMatchObject({ ...usage, queueBinding: "new" });
+    chat.steerMessage(row.queueId);
+    chat.steerAllQueuedMessages(id);
+    await tick();
+    expect(posts()).toHaveLength(1);
+    expect(useChatStore.getState().queuedMessages[0].files?.[0]).toBe(file);
+  });
+
+  it.each(["viewer", "generation", "snapshot"])(
+    "ignores a conflict lookup overtaken by a new %s",
+    async (change) => {
+      const chat = useChatStore.getState();
+      chat.enqueueMessage("Private follow-up");
+      const [row] = useChatStore.getState().queuedMessages;
+      const host = getSessionHost(id);
+      let finish!: () => void;
+      fetchMock.mockImplementation((input, init) => {
+        const url = String(input);
+        if (url.endsWith("/events"))
+          return mockResponse(
+            { error: { code: "conflict", message: "Conflict" } },
+            { ok: false, status: 409 },
+          );
+        if (url.startsWith("/v1/sessions/" + id + "?"))
+          return new Promise<Response>((resolve) => {
+            finish = () => resolve(mockResponse({ id, host_id: "stale", queue_binding: "stale" }));
+          });
+        return defaultFetchHandler(input, init);
+      });
+      chat.steerMessage(row.queueId);
+      await vi.waitFor(() => expect(finish).toBeDefined());
+      if (change === "viewer") vi.mocked(getCurrentUserId).mockReturnValue("another");
+      if (change === "generation")
+        useChatStore.setState((state) => ({ historyGeneration: state.historyGeneration + 1 }));
+      if (change === "snapshot") setTarget("newer");
+      const current = client.getQueryData(key);
+      finish();
+      await tick();
+      expect(client.getQueryData(key)).toBe(current);
+      expect(getSessionHost(id)).toBe(host);
+      const rows = useChatStore.getState().queuedMessages;
+      if (change === "viewer") expect(rows).toEqual([]);
+      else expect(rows[0]).toMatchObject({ ...row, requiresTargetReview: true });
+    },
+  );
+
   it.each([403, 409, 503])("keeps background failures for manual retry (%i)", async (status) => {
     const chat = useChatStore.getState();
     chat.enqueueMessage("private");
@@ -24300,6 +24408,7 @@ describe("browser queue binding", () => {
       }),
     );
     expect(new Headers(posts()[0][1]?.headers).get(header)).toBe("original");
+    expect(!!useChatStore.getState().queuedMessages[0].requiresTargetReview).toBe(status === 409);
     expect(posts()).toHaveLength(1);
   });
 

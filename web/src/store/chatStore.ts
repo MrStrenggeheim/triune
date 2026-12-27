@@ -263,7 +263,7 @@ export interface SendOptions {
    * parent transcript/composer. The optimistic bubble is still rolled back and
    * status still settles.
    */
-  onError?: (message: string) => void;
+  onError?: (message: string, reason?: "target" | "conflict") => void;
   /** Local ownership of the pending message, before upload or HTTP acknowledgement. */
   onAdmitted?: () => void;
   /** The store retained the input for later dispatch (no native acceptance yet). */
@@ -726,6 +726,8 @@ export interface QueuedMessage extends QueueTarget {
   stableId?: string;
   /** A failed send stays queued until the user explicitly retries or edits it. */
   requiresRetry?: boolean;
+  /** The captured destination is unsafe to retry. Only a new composer submission may send. */
+  requiresTargetReview?: boolean;
   /** The session's host was offline; held until it reconnects, then sent. */
   waitingForHost?: boolean;
 }
@@ -3348,17 +3350,15 @@ const createChatState = (get: () => ChatState): ChatState => ({
           )
             return;
           if (authority !== sessionMetadataAuthority()) return;
-          const retry =
-            refused ||
-            head.queueBinding ||
-            (error instanceof Error && error.message === REVIEW_TARGET)
+          const review = await needsTargetReview(head, error);
+          if (authority !== sessionMetadataAuthority()) return;
+          const retry = review
+            ? holdForTargetReview(head)
+            : refused || head.queueBinding
               ? {
                   ...head,
                   requiresRetry: true,
-                  deliveryError:
-                    error instanceof Error && error.message === REVIEW_TARGET
-                      ? REVIEW_TARGET
-                      : "Review before retrying.",
+                  deliveryError: "Review before retrying.",
                 }
               : head;
           backgroundFlushCooldownUntil.set(
@@ -3672,7 +3672,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
       await waitForPrior();
       if (opts?.queuedInput && retainUntilSettled) await waitForQueueSnapshot();
       if ((previous || expectedQueueBinding) && authority !== sessionMetadataAuthority())
-        throw new Error(REVIEW_TARGET);
+        throw new QueueTargetError(REVIEW_TARGET);
       if (initialDraft && !initialSendPending()) return;
       // `rekey` runs INSIDE the call, the moment `createSession` returns and
       // before the new id is published — a send issued during the bind would
@@ -3890,6 +3890,10 @@ const createChatState = (get: () => ChatState): ChatState => ({
       queryClient?.invalidateQueries({ queryKey: ["conversations"] });
     } catch (err) {
       if (initialDraft && !initialDispatched && !initialSendPending()) return;
+      const review =
+        opts?.queuedInput &&
+        authority === sessionMetadataAuthority() &&
+        (await needsTargetReview(opts.queuedInput, err));
       if (authority !== sessionMetadataAuthority() && (previous || expectedQueueBinding)) {
         releaseSelectedQueueSend(submitConversationId, stableId);
         return;
@@ -3928,7 +3932,10 @@ const createChatState = (get: () => ChatState): ChatState => ({
       }
       if (heldForHost) opts?.onQueued?.();
       const callerHandlesError = heldForHost || opts?.onError !== undefined;
-      if (!heldForHost) opts?.onError?.(message);
+      if (review) opts?.onError?.(REVIEW_TARGET, "target");
+      else if (opts?.queuedInput && err instanceof ApiError && err.status === 409)
+        opts.onError?.(message, "conflict");
+      else if (!heldForHost) opts?.onError?.(message);
       releaseSelectedQueueSend(holdTarget, stableId);
       // Hand the failed message back to the composer so the user can retry it —
       // a failed send has no server-side record, so nothing else would restore
@@ -5072,6 +5079,7 @@ interface QueueTarget {
 
 type QueueContext = Pick<Session, "hostId" | "workspace" | "workspaceRevision" | "queueBinding">;
 const REVIEW_TARGET = "Chat target changed. Review before sending.";
+class QueueTargetError extends Error {}
 
 function recordedTarget({ queueBinding, queueOwner }: QueueTarget): QueueTarget {
   // An unchanged retry must never inherit a target learned after the first submit.
@@ -5097,7 +5105,7 @@ function targetMatches(target: QueueTarget, context?: QueueContext) {
 
 function requireQueueTarget(target: QueueTarget, authority: string, context?: QueueContext) {
   if (authority !== sessionMetadataAuthority() || !targetMatches(target, context))
-    throw new Error(REVIEW_TARGET);
+    throw new QueueTargetError(REVIEW_TARGET);
 }
 
 /** An evicted detail or a partial sidebar row cannot establish legacy compatibility. */
@@ -5110,7 +5118,7 @@ async function verifyLegacyQueue(
   if (message.queueBinding !== undefined) return context;
   const session = await getSessionSlim(message.conversationId);
   if (session.id !== message.conversationId || session.queueBinding !== undefined)
-    throw new Error(REVIEW_TARGET);
+    throw new QueueTargetError(REVIEW_TARGET);
   return session;
 }
 
@@ -5126,13 +5134,16 @@ function queuedWorkspaceContext(sessionId: string) {
   };
 }
 
-function reviewQueueTarget(
+function holdForTargetReview(message: QueuedMessage, deliveryError = REVIEW_TARGET): QueuedMessage {
+  return { ...message, requiresRetry: true, requiresTargetReview: true, deliveryError };
+}
+
+/** Check the whole shelf, including non-head drafts and failed rows that never auto-flush. */
+export function queuedMessageForTarget(
   message: QueuedMessage,
-  context: QueueContext | undefined = queryClient?.getQueryData<Session>([
-    "session",
-    message.conversationId,
-  ]),
-) {
+  context?: QueueContext,
+): QueuedMessage {
+  if (message.requiresTargetReview || serverOwnsMessageQueue()) return message;
   const workspaceChanged =
     !!context &&
     ((message.hostId !== undefined &&
@@ -5142,18 +5153,70 @@ function reviewQueueTarget(
         context.workspace !== undefined &&
         message.workspaceRoot !== context.workspace) ||
       (!!context.workspaceRevision && message.workspaceRevision !== context.workspaceRevision));
-  if (!workspaceChanged && targetMatches(message, context)) return true;
-  const reason = workspaceChanged
-    ? "Workspace changed. Review queued messages before retrying."
-    : REVIEW_TARGET;
+  if (workspaceChanged)
+    return holdForTargetReview(message, "Workspace changed. Review before sending.");
+  return targetMatches(message, context) ? message : holdForTargetReview(message);
+}
+
+/** A conflict can also be transient. Only a fresh match permits retrying the original input. */
+async function needsTargetReview(message: QueuedMessage, error: unknown): Promise<boolean> {
+  if (error instanceof QueueTargetError) return true;
+  if (!(error instanceof ApiError && error.status === 409)) return false;
+  const id = message.conversationId;
+  const key = ["session", id];
+  const client = queryClient;
+  const previous = client?.getQueryData<Session>(key);
+  const entry = conversationRegistry.peek(id);
+  const before = entry?.getState();
+  const authority = sessionMetadataAuthority();
+  const isCurrent = () =>
+    authority === sessionMetadataAuthority() &&
+    client === queryClient &&
+    client?.getQueryData(key) === previous &&
+    conversationRegistry.peek(id) === entry &&
+    entry?.getState().abortController === before?.abortController &&
+    entry?.getState().historyGeneration === before?.historyGeneration;
+  let applied = false;
+  let session: Session;
+  try {
+    session = await getSessionSlim(id, {
+      signal: AbortSignal.timeout(ACTIVE_SESSION_STATUS_RECONCILE_TIMEOUT_MS),
+      routingGuard: {
+        isCurrent,
+        onApplied: () => {
+          applied = true;
+        },
+      },
+    });
+  } catch {
+    // Keep the draft for review if the server cannot confirm the destination.
+    return true;
+  }
+  if (!applied || !isCurrent()) return true;
+  // Slim metadata omits usage and history. Only refresh the composer's destination.
+  if (previous) {
+    const { hostId, workspace, workspaceRevision, queueBinding } = session;
+    client?.setQueryData(key, { ...previous, hostId, workspace, workspaceRevision, queueBinding });
+  }
+  return !!queuedMessageForTarget(message, session).requiresTargetReview;
+}
+
+function reviewQueueTarget(
+  message: QueuedMessage,
+  context: QueueContext | undefined = queryClient?.getQueryData<Session>([
+    "session",
+    message.conversationId,
+  ]),
+) {
+  if (message.requiresTargetReview) return false;
+  const checked = queuedMessageForTarget(message, context);
+  if (!checked.requiresTargetReview) return true;
   setActive((state) => ({
     queuedMessages: state.queuedMessages.map((item) =>
-      item.conversationId === message.conversationId
-        ? { ...item, requiresRetry: true, deliveryError: reason }
-        : item,
+      item.conversationId === message.conversationId ? queuedMessageForTarget(item, context) : item,
     ),
   }));
-  toast.info(reason);
+  toast.info(checked.deliveryError);
   return false;
 }
 
@@ -5201,7 +5264,7 @@ function queuedSendOptions(
     queuedInput: message,
     stableId,
     pinnedConversationId: message.conversationId,
-    onError: (error) => {
+    onError: (error, reason) => {
       setActive((s) => {
         if (s.queuedMessages.some((m) => m.queueId === message.queueId)) return {};
         // Keep failed sends in batch order, ahead of newly queued messages.
@@ -5219,7 +5282,8 @@ function queuedSendOptions(
               ...message,
               stableId,
               requiresRetry: true,
-              ...(error === REVIEW_TARGET ? { deliveryError: error } : {}),
+              ...(reason ? { deliveryError: error } : {}),
+              ...(reason === "target" ? { requiresTargetReview: true } : {}),
             },
             ...s.queuedMessages.slice(at),
           ],

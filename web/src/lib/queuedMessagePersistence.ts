@@ -203,6 +203,7 @@ export async function readQueuedMessages(scope: string): Promise<QueuedMessage[]
       ...(files?.length ? { files } : {}),
       ...(message.command === "compact" ? { command: "compact" as const } : {}),
       ...(message.requiresRetry || !message.stableId ? { requiresRetry: true } : {}),
+      ...(message.requiresTargetReview === true ? { requiresTargetReview: true } : {}),
       ...(message.waitingForHost ? { waitingForHost: true } : {}),
     };
   });

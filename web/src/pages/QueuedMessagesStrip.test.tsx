@@ -28,6 +28,48 @@ afterEach(() => {
 });
 
 describe("QueuedMessagesStrip", () => {
+  it("offers review and removal for stale targets while ordinary failures can retry", () => {
+    const onSteer = vi.fn();
+    const onEdit = vi.fn();
+    const onDelete = vi.fn();
+    const messages = [
+      {
+        ...msg("stale", "Private follow-up"),
+        files: [new File(["Notes"], "notes.txt")],
+        requiresRetry: true,
+        requiresTargetReview: true,
+      },
+      { ...msg("failed", "Transient failure"), requiresRetry: true },
+      msg("ready", "Later message"),
+    ];
+    const strip = (occupied: boolean) => (
+      <TooltipProvider>
+        <QueuedMessagesStrip
+          messages={messages}
+          onDelete={onDelete}
+          onEdit={occupied ? undefined : onEdit}
+          onSteer={onSteer}
+        />
+      </TooltipProvider>
+    );
+    const { rerender } = render(strip(true));
+    const review = screen.getByRole("button", { name: /Review queued message/ });
+    const row = within(review.closest<HTMLElement>("[role=listitem]")!);
+    expect(row.getByRole("status")).toHaveTextContent(/review/i);
+    expect(row.getByText("notes.txt")).toBeVisible();
+    expect(row.queryByRole("button", { name: /Retry|Send/ })).toBeNull();
+    expect(review).toBeDisabled();
+    rerender(strip(false));
+    fireEvent.click(review);
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith("stale");
+    fireEvent.click(row.getByRole("button", { name: "Remove queued message" }));
+    expect(onDelete).toHaveBeenCalledExactlyOnceWith("stale");
+    expect(onSteer).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Retry queued message" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send queued message now" }));
+    expect(onSteer.mock.calls).toEqual([["failed"], ["ready"]]);
+  });
+
   it("says why each message is on the shelf", () => {
     render(
       <TooltipProvider>
