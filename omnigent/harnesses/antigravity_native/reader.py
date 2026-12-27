@@ -1282,8 +1282,8 @@ class _ReaderState:
         cascade into its own Omnigent child session. One per sub-agent, started
         when the parent's ``INVOKE_SUBAGENT`` step first names the child and
         held as a strong ref so it is not GC'd mid-run; cancelled on teardown.
-        Doubles as the start-once guard — a re-sent step re-enters the handler
-        every frame while the sub-agents work.
+    :param child_readers: Keep each child session and its read cursor across invocations.
+    :param child_invocations: Repeated frames of an old invocation cannot resume a child.
     """
 
     seen: set[_StepKey]
@@ -1302,6 +1302,8 @@ class _ReaderState:
     surfaced_elicitations: dict[_StepKey, str] = field(default_factory=dict)
     interaction_rescans: set[asyncio.Task[None]] = field(default_factory=set)
     subagent_mirrors: dict[str, asyncio.Task[None]] = field(default_factory=dict)
+    child_readers: dict[str, tuple[str, _ReaderState]] = field(default_factory=dict)
+    child_invocations: set[tuple[str, str]] = field(default_factory=set)
 
 
 async def _poll_loop(
@@ -1574,7 +1576,7 @@ async def _process_committed_step(
     # Sub-agents: an INVOKE_SUBAGENT step names its children as soon as they are
     # spawned, long before the step settles. Runs unconditionally (like the
     # interaction handoff above) so the rail fills WHILE they work rather than
-    # when they all finish; the dedup lives in ``subagent_mirrors``.
+    # when they all finish; the dedup lives in ``child_invocations``.
     await _maybe_mirror_subagents(
         step,
         client=client,
@@ -1704,6 +1706,7 @@ async def _mirror_subagent_cascade(
     child_cascade_id: str,
     client: httpx.AsyncClient,
     child_session_id: str,
+    child_state: _ReaderState | None = None,
 ) -> None:
     """
     Mirror one sub-agent cascade into its Omnigent child session until it ends.
@@ -1741,6 +1744,7 @@ async def _mirror_subagent_cascade(
     :param child_cascade_id: The sub-agent's agy conversation id.
     :param client: HTTP client for Omnigent event posts.
     :param child_session_id: The Omnigent child conversation to mirror into.
+    :param child_state: Existing cursor when the parent invokes a child again.
     :returns: None.
     """
 
@@ -1748,7 +1752,8 @@ async def _mirror_subagent_cascade(
         """A sub-agent has no terminal to prompt in; nothing to bridge."""
         return
 
-    child_state = _ReaderState(seen=set(), interacted=set(), port=port)
+    if child_state is None:
+        child_state = _ReaderState(seen=set(), interacted=set(), port=port)
     turn_opened = False
     quiet_polls = 0
     quiescent_window = _SUBAGENT_QUIESCENT_POLLS
@@ -1797,6 +1802,7 @@ async def _mirror_subagent_cascade(
                         child_session_id,
                     )
                     await _post_event(client, child_session_id, _status_event(_STATUS_IDLE))
+                    child_state.turn_active = False
                     return
                 # agy says it is still working, so keep mirroring — but a child
                 # that never reports idle would otherwise re-ask every window for
@@ -1864,23 +1870,34 @@ async def _maybe_mirror_subagents(
         return
     tool_call_id = _tool_call_id(step, cascade_id)
     for spec, child_cascade_id in pairs:
-        if child_cascade_id in state.subagent_mirrors:
+        invocation = (child_cascade_id, tool_call_id)
+        if invocation in state.child_invocations:
             continue
-        child_session_id = await _register_subagent_child(
-            client=client,
-            session_id=session_id,
-            spec=spec,
-            child_cascade_id=child_cascade_id,
-            tool_call_id=tool_call_id,
-        )
-        if child_session_id is None:
-            continue
+        existing = state.child_readers.get(child_cascade_id)
+        if existing is None:
+            child_session_id = await _register_subagent_child(
+                client=client,
+                session_id=session_id,
+                spec=spec,
+                child_cascade_id=child_cascade_id,
+                tool_call_id=tool_call_id,
+            )
+            if child_session_id is None:
+                continue
+            child_state = _ReaderState(seen=set(), interacted=set(), port=state.port)
+            state.child_readers[child_cascade_id] = (child_session_id, child_state)
+        else:
+            child_session_id, child_state = existing
+            if not state.subagent_mirrors[child_cascade_id].done():
+                continue
+        state.child_invocations.add(invocation)
         task = asyncio.create_task(
             _mirror_subagent_cascade(
                 port=state.port,
                 child_cascade_id=child_cascade_id,
                 client=client,
                 child_session_id=child_session_id,
+                child_state=child_state,
             )
         )
         state.subagent_mirrors[child_cascade_id] = task

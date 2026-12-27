@@ -171,6 +171,59 @@ def test_both_views_follow_every_agents_newest_run_on_two_devices(
         expect_everywhere("5-one-finished", a1=("Completed", None), b2=working, c3=stopped)
 
 
+def test_command_follows_the_child_turn(page: Page, seeded_session: tuple[str, str]) -> None:
+    chat = _Chat(*seeded_session)
+    chat.launch_codex("c3")
+    chat.codex_turn("c3", "running")
+    child = chat.children["c3"]
+    chat._post(
+        child,
+        "external_conversation_item",
+        {
+            "response_id": "codex_turn",
+            "item_type": "function_call",
+            "item_data": {
+                "agent": "codex-native-ui",
+                "call_id": "call_docs",
+                "name": "shell",
+                "arguments": '{"command":"check-docs"}',
+            },
+        },
+    )
+    chat._post(
+        child,
+        "external_session_background_tasks",
+        {
+            "background_task_count": 1,
+            "background_tasks": [
+                {
+                    "session_id": child,
+                    "turn_id": "codex_turn",
+                    "source": "codex_native",
+                    "resource_id": "call_docs",
+                    "status": "running",
+                }
+            ],
+        },
+    )
+    _open(page, chat)
+    command = page.locator("[data-shell-id]").filter(has_text="check-docs")
+    expect(command).to_be_visible(timeout=20_000)
+    for density in ("comfortable", "compact"):
+        page.locator("html").evaluate("(el, value) => el.dataset.listDensity = value", density)
+        agent = page.locator(f'[data-agent-id="{child}"]')
+        expect(agent).to_contain_text("Running")
+        expect(command).to_contain_text("Running")
+        page.get_by_role("tab", name=_TITLE, exact=True).click()
+        pill = page.get_by_test_id("subagent-task-pill")
+        expect(pill).to_have_accessible_name("1 sub-agent: 1 active")
+        page.get_by_role("tab", name="Orchestration", exact=True).click()
+    chat._post(child, "external_session_background_tasks", {"background_task_count": 0})
+    page.reload()
+    expect(command).to_contain_text("Unknown", timeout=20_000)
+    expect(agent).to_contain_text("Running")
+
+
 def test_a_stored_run_end_adds_no_row_to_the_agents_own_chat(
     page: Page, seeded_session: tuple[str, str]
 ) -> None:

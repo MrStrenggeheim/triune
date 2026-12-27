@@ -61,6 +61,26 @@ async def is_known_start(
     return await asyncio.to_thread(child_run_ended, store, child, run.run_id)
 
 
+async def stale_child_end(
+    child: Conversation, run: ChildRun | None, response_id: str | None, store: ConversationStore
+) -> bool:
+    """Keep a delayed end from replacing a newer child run or a managed Codex turn."""
+    active = _session_active_response_cache.get(child.id)
+    if _is_codex_turn_response(active) and _is_codex_turn_response(response_id):
+        if active != response_id:
+            return True
+    current = child.labels.get(RUN_LABEL)
+    if not current:
+        return False
+    if run is None:
+        # A legacy quiet-log notification cannot close a named run.
+        return response_id is None and _is_running(child)
+    if current == run.run_id:
+        return False
+    # A previously unseen run may start and finish between observations.
+    return _is_running(child) or await asyncio.to_thread(child_run_ended, store, child, run.run_id)
+
+
 async def begin_reported_run(
     child: Conversation, run: ChildRun | None, store: ConversationStore
 ) -> None:

@@ -35,6 +35,7 @@ from omnigent.terminals.history import (
 )
 
 if TYPE_CHECKING:
+    from omnigent.server.schemas import BackgroundTaskInfo
     from omnigent.terminals.registry import TerminalRegistry
 
 logger = logging.getLogger(__name__)
@@ -419,6 +420,38 @@ def recorded_commands(items: list[ConversationItem], session_id: str) -> list[Ac
     index.prune()
     index.add_outputs(positioned)
     return index.entries(session_id)
+
+
+def project_running_commands(
+    page: ActivityPage, session_id: str, tasks: Iterable[BackgroundTaskInfo]
+) -> None:
+    """Overlay live native inventory on this response without persisting liveness."""
+    running = {
+        (task.source, task.resource_id): task.turn_id
+        for task in tasks
+        if task.session_id in (None, session_id)
+        and task.source in {"codex_native", "claude_native"}
+        and task.resource_id
+        and task.status in {"running", "in_progress", "inProgress"}
+        and task.exit_code is None
+    }
+    if not running:
+        return
+    rows = list(page["data"])
+    for index, row in enumerate(rows):
+        if (
+            row["kind"] != "command"
+            or row["session_id"] != session_id
+            or row["state"] != "unknown"
+        ):
+            continue
+        source, call_id = row.get("source"), row.get("source_call_id")
+        if not isinstance(source, str) or not isinstance(call_id, str):
+            continue
+        key = (source, call_id)
+        if key in running and (not running[key] or running[key] == row.get("turn_id")):
+            rows[index] = {**row, "state": "running"}
+    page["data"] = rows
 
 
 def merge_activity_pages(

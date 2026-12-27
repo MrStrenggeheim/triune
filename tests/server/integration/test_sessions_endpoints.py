@@ -1906,6 +1906,7 @@ async def test_external_acp_subagent_start_mints_child_without_a_vendor_wrapper(
     assert child["kind"] == "sub_agent"
     assert child["tool"] == "mathutils"
     assert child["session_name"] == "a0ac9364"
+    assert child["busy"] and child["current_task_status"] == "in_progress"
     # The ACP id + task are preserved for downstream surfaces...
     assert child["labels"]["omnigent.acp.subagent_id"] == "a0ac9364"
     assert child["labels"]["omnigent.acp.subagent_description"] == "create mathutils.py plus tests"
@@ -13120,7 +13121,7 @@ async def test_external_codex_subagent_start_mints_child_session(
     assert labels["omnigent.codex_native.agent_nickname"] == "auth-auditor"
     assert labels["omnigent.codex_native.agent_role"] == "reviewer"
     # Prompt must surface as the preview before real transcript arrives.
-    assert child["last_message_preview"] == "Audit the auth flow", (
+    assert child["last_message_preview"] == "Instruction: Audit the auth flow", (
         f"Expected prompt preview before transcript exists; got {child['last_message_preview']!r}"
     )
 
@@ -13195,13 +13196,31 @@ async def test_external_codex_subagent_start_is_idempotent_and_upserts_labels(
     assert matching[0]["tool"] == "Euclid", (
         f"Expected tool='Euclid' after nickname upsert; got {matching[0]['tool']!r}"
     )
+    # Learning the agent's name does not assign a task.
+    named_items = (await client.get(f"/v1/sessions/{parent['id']}/items")).json()["data"]
+    assert not any(item.get("event_type") == "session.subagent.delegated" for item in named_items)
+    dispatch = {
+        "type": "external_codex_subagent_start",
+        "data": {
+            "thread_id": "thread_child_beta",
+            "tool_call_id": "collab_beta",
+            "prompt": "Audit the auth flow",
+        },
+    }
+    for _ in range(2):
+        response = await client.post(f"/v1/sessions/{parent['id']}/events", json=dispatch)
+        assert response.status_code == 202, response.text
+        assert response.json()["child_session_id"] == child_id_first
     parent_items = (await client.get(f"/v1/sessions/{parent['id']}/items")).json()["data"]
     activity = [
         item for item in parent_items if item.get("event_type") == "session.subagent.delegated"
     ]
     assert len(activity) == 1
     assert activity[0]["resource_id"] == child_id_first
-    assert activity[0]["resource"] == {"title": "Euclid"}
+    resource = activity[0]["resource"]
+    assert resource["agent_name"] == "Euclid"
+    assert resource["dispatch_id"] == "collab_beta"
+    assert resource["title"] == resource["task_input"] == "Audit the auth flow"
 
 
 # ── POST /v1/sessions/{id}/events external_antigravity_subagent_start ────────

@@ -129,6 +129,7 @@ from omnigent.server.routes._sessions.child_runs import (
     publish_child_run_end,
     reported_run,
     settle_replayed_turn,
+    stale_child_end,
 )
 from omnigent.server.routes._sessions.common import (
     _ALLOWED_EVENT_TYPES,
@@ -3241,6 +3242,17 @@ def register_events_routes(
                         await settle_replayed_turn(conv, child_run, body.data, conversation_store)
                         return {"queued": False}
                 await capture_shell_resources(request, conv, session_id, body)
+
+            if (
+                conv.kind == "sub_agent"
+                and (body.type == _SUBAGENT_STATUS_TYPE or status in ("idle", "failed"))
+                and await stale_child_end(conv, child_run, response_id, conversation_store)
+            ):
+                if completion_parent is not None:
+                    await admit_codex_child_turn(
+                        request.app, completion_parent, conv, body.data, conversation_store
+                    )
+                return {"queued": False}
 
             # ``None`` (field absent) = no information; leave the sticky
             # tally untouched (the PTY-activity ``idle`` carries none). An

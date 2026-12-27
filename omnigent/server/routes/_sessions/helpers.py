@@ -3735,11 +3735,13 @@ async def _persist_external_acp_subagent_start(
         if adopted is None:
             raise
         await asyncio.to_thread(conversation_store.set_labels, adopted.id, labels)
+        _publish_status(adopted.id, "running", response_id=f"resp_acpsub_{subagent_id}")
         await _publish_session_created(
             parent_id, adopted.id, parent_conv.agent_id, conversation_store, harness=None
         )
         return adopted.id
     await asyncio.to_thread(conversation_store.set_labels, child.id, labels)
+    _publish_status(child.id, "running", response_id=f"resp_acpsub_{subagent_id}")
     await _publish_session_created(
         parent_id, child.id, parent_conv.agent_id, conversation_store, harness=None
     )

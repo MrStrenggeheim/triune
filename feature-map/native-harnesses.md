@@ -270,8 +270,8 @@ Children started through `sys_session_send` are ordinary sessions and report the
 |---|---|---|
 | Claude | The child's log, Claude's notices in the chat's log, the stop flag and the hosting process | — |
 | Codex | The app-server's turns; `thread/read` after the app-server is replaced | — |
-| Antigravity | The child's own steps | A finished child is not followed again when it is resumed |
-| ACP agents | A start and an end event | The start sets no status, so a working child reads **Idle** |
+| Antigravity | The child's own steps, including new steps after another invocation of the same cascade | Resume discovery requires a distinct parent invocation |
+| ACP agents | A start and an end event | Repeated registration of the same child key is a retry |
 | Devin | The completion notice | A child appears only after it has finished |
 | Cursor, Goose, Hermes, Kimi, Kiro, OpenCode, Pi, Qwen | — | Their own child agents are not registered |
 
