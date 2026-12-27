@@ -20,45 +20,52 @@ export interface TextSelectionAction {
   closeOnSelect?: boolean;
 }
 
-export function TextSelectionMenu({
-  x,
-  y,
-  anchor,
-  actions,
-  onClose,
-  ...props
-}: Omit<ComponentPropsWithoutRef<"div">, "children"> & {
-  x: number;
-  y: number;
-  anchor?: HTMLElement;
-  actions: TextSelectionAction[];
-  onClose: () => void;
-}) {
-  const menuRef = useRef<HTMLDivElement>(null);
-  const [activeIndex, setActiveIndex] = useState(0);
-
+// The toolbar and the picker's zero-size anchor share the same viewport coordinates.
+export function useSelectionPosition(
+  ref: React.RefObject<HTMLElement | null>,
+  x: number,
+  y: number,
+  surface?: HTMLElement,
+) {
   useLayoutEffect(() => {
+    const menu = ref.current;
+    if (!menu) return;
+    const anchor = surface?.querySelector<HTMLElement>("[data-composer-card]");
+    const stack = anchor?.previousElementSibling?.matches(".composer-shelf-stack")
+      ? anchor.previousElementSibling
+      : anchor?.closest(".composer-shelf-stack");
     const position = () => {
-      const menu = menuRef.current;
-      if (!menu) return;
       const viewport = window.visualViewport;
       const left = (viewport?.offsetLeft ?? 0) + 8;
       const top = (viewport?.offsetTop ?? 0) + 8;
       const width = Math.max(0, (viewport?.width ?? window.innerWidth) - 16);
       const height = Math.max(0, (viewport?.height ?? window.innerHeight) - 16);
+      const card = anchor?.getBoundingClientRect();
+      let edge = card?.top ?? y;
+      // Pending side chats wrap the card in a padded stack.
+      if (stack) {
+        for (const child of stack.children) {
+          const shelf = child.getBoundingClientRect();
+          if (shelf.height > 0) edge = Math.min(edge, shelf.top);
+        }
+      }
+      const bottom = Math.min(edge, top + height);
+      const gap = "calc(var(--list-gap) * 2)";
       menu.style.maxWidth = `${width}px`;
-      menu.style.maxHeight = `${height}px`;
+      menu.style.maxHeight = card ? `max(0px, ${bottom - top}px - ${gap})` : `${height}px`;
       const rect = menu.getBoundingClientRect();
-      const anchorRect = anchor?.getBoundingClientRect();
-      const anchorX = anchorRect ? anchorRect.left + (anchorRect.width - rect.width) / 2 : x;
-      const anchorY = anchorRect ? anchorRect.top - 6 : y;
+      const anchorX = card ? card.left + (card.width - rect.width) / 2 : x;
       menu.style.left = `${Math.max(left, Math.min(anchorX, left + width - rect.width))}px`;
-      menu.style.top = `${Math.max(top, Math.min(anchorY - rect.height, top + height - rect.height))}px`;
+      menu.style.top = card
+        ? `max(${top}px, ${bottom - rect.height}px - ${gap})`
+        : `${Math.max(top, bottom - rect.height)}px`;
     };
-    position();
     const observer = new ResizeObserver(position);
-    if (menuRef.current) observer.observe(menuRef.current);
+    observer.observe(menu);
     if (anchor) observer.observe(anchor);
+    if (stack) observer.observe(stack);
+    if (surface) observer.observe(surface);
+    position();
     window.addEventListener("resize", position);
     window.visualViewport?.addEventListener("resize", position);
     window.visualViewport?.addEventListener("scroll", position);
@@ -68,7 +75,27 @@ export function TextSelectionMenu({
       window.visualViewport?.removeEventListener("resize", position);
       window.visualViewport?.removeEventListener("scroll", position);
     };
-  }, [x, y, anchor, actions.length]);
+  }, [ref, x, y, surface]);
+}
+
+export function TextSelectionMenu({
+  x,
+  y,
+  chatSurface,
+  actions,
+  onClose,
+  ...props
+}: Omit<ComponentPropsWithoutRef<"div">, "children"> & {
+  x: number;
+  y: number;
+  chatSurface?: HTMLElement;
+  actions: TextSelectionAction[];
+  onClose: () => void;
+}) {
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  useSelectionPosition(menuRef, x, y, chatSurface);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -78,7 +105,7 @@ export function TextSelectionMenu({
       onClose();
     };
     const onPointerDown = (event: PointerEvent) => {
-      if (!anchor && event.target instanceof Node && !menuRef.current?.contains(event.target))
+      if (!chatSurface && event.target instanceof Node && !menuRef.current?.contains(event.target))
         onClose();
     };
     document.addEventListener("keydown", onKeyDown, true);
@@ -87,7 +114,7 @@ export function TextSelectionMenu({
       document.removeEventListener("keydown", onKeyDown, true);
       document.removeEventListener("pointerdown", onPointerDown);
     };
-  }, [anchor, onClose]);
+  }, [chatSurface, onClose]);
 
   // Panel containment changes the fixed-position origin; use the viewport.
   return createPortal(

@@ -1,0 +1,17 @@
+{
+  "id": "render-mobile-selection",
+  "type": "scenario",
+  "title": "Keep selected chat actions above the composer and shelves",
+  "body": "Select an answer on a 402×874 touch viewport in both densities. Measure the toolbar before and after a question arrives, resize the viewport and open Send to. Repeat with tasks and queued messages.",
+  "files": [
+    "web/src/components/chat/SelectionPopup.tsx",
+    "web/src/components/chat/TextSelectionMenu.tsx",
+    "web/src/components/chat/QuoteDestinationMenu.tsx",
+    "tests/browser_ui/chat/test_selection_popup.py"
+  ],
+  "command": [
+    "heavy-job", "--", ".venv/bin/python", "-m", "pytest", "-q",
+    "tests/browser_ui/chat/test_selection_popup.py", "--browser-ui-skip-build"
+  ],
+  "links": ["external-mobile-select-and-selection", "text-selection-menu"]
+}

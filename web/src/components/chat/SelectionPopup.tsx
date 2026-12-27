@@ -102,6 +102,11 @@ export function SelectionPopup({
     };
   }, [updatePopup]);
 
+  const chatSurface =
+    (destinationSource || popupPos) && window.matchMedia?.("(pointer: coarse)").matches
+      ? (containerRef.current?.closest<HTMLElement>("[data-chat-surface], .side-chat-backdrop") ??
+        undefined)
+      : undefined;
   if (destinationSource)
     return (
       <QuoteDestinationMenu
@@ -109,20 +114,11 @@ export function SelectionPopup({
         x={destinationSource.x}
         y={destinationSource.y}
         intent={destinationSource.intent}
+        chatSurface={chatSurface}
         onClose={() => setDestinationSource(null)}
       />
     );
   if (!popupPos) return null;
-
-  const composer = window.matchMedia?.("(pointer: coarse)").matches
-    ? containerRef.current
-        ?.closest("[data-chat-surface], .side-chat-backdrop")
-        ?.querySelector<HTMLElement>("[data-composer-card]")
-    : undefined;
-  const anchorPosition = () => {
-    const rect = composer?.getBoundingClientRect();
-    return rect ? { x: rect.left, y: rect.top - 6 } : popupPos;
-  };
 
   const close = () => {
     setPopupPos(null);
@@ -148,7 +144,7 @@ export function SelectionPopup({
       icon: <MessagesSquareIcon />,
       onSelect: () => {
         if (sourceRef.current)
-          setDestinationSource({ ...sourceRef.current, ...anchorPosition(), intent: "subchat" });
+          setDestinationSource({ ...sourceRef.current, ...popupPos, intent: "subchat" });
       },
     });
   else if (onAskInSideChat)
@@ -163,15 +159,10 @@ export function SelectionPopup({
       icon: <MessagesSquareIcon />,
       onSelect: () => {
         if (sourceRef.current)
-          setDestinationSource({ ...sourceRef.current, ...anchorPosition(), intent: "pick" });
+          setDestinationSource({ ...sourceRef.current, ...popupPos, intent: "pick" });
       },
     });
   return (
-    <TextSelectionMenu
-      {...popupPos}
-      anchor={composer ?? undefined}
-      actions={actions}
-      onClose={close}
-    />
+    <TextSelectionMenu {...popupPos} chatSurface={chatSurface} actions={actions} onClose={close} />
   );
 }
