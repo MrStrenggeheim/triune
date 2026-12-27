@@ -122,8 +122,8 @@ class _RecordingCodexAppServerClient:
 
 
 @pytest.fixture
-def existing_codex_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep the supplied bridge and mock transport through session initialization."""
+def existing_native_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exercise controls on a running session without launching a CLI or replacing its bridge."""
     monkeypatch.setattr(
         "omnigent.runner.app._launch_native_terminal", AsyncMock(return_value=True)
     )
@@ -161,6 +161,7 @@ def existing_codex_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2fa453b802caec"
 )
+@pytest.mark.usefixtures("existing_native_terminal")
 async def test_events_codex_native_settings_change_uses_thread_settings_update(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -268,7 +269,7 @@ async def test_events_codex_native_settings_change_uses_thread_settings_update(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1c0fd9f89e0a1c"
 )
-@pytest.mark.usefixtures("existing_codex_terminal")
+@pytest.mark.usefixtures("existing_native_terminal")
 async def test_codex_native_controls_reject_malformed_selection(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -296,6 +297,7 @@ async def test_codex_native_controls_reject_malformed_selection(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0f0a8c1b2e6501"
 )
+@pytest.mark.usefixtures("existing_native_terminal")
 async def test_codex_native_reset_without_a_current_model_is_rejected_before_connecting(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -354,6 +356,7 @@ async def test_codex_native_reset_without_a_current_model_is_rejected_before_con
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-335ecf7e58dbc3"
 )
+@pytest.mark.usefixtures("existing_native_terminal")
 async def test_codex_native_settings_update_times_out_and_releases_the_lock(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -447,6 +450,7 @@ async def test_codex_native_settings_update_times_out_and_releases_the_lock(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7a335b8c527ad2"
 )
+@pytest.mark.usefixtures("existing_native_terminal")
 async def test_codex_native_late_settings_ack_still_reaches_an_older_server(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -520,6 +524,7 @@ async def test_codex_native_late_settings_ack_still_reaches_an_older_server(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ff313fc7ed9e5e"
 )
+@pytest.mark.usefixtures("existing_native_terminal")
 async def test_codex_native_model_switch_inherits_an_effort_whose_config_write_failed(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -663,7 +668,7 @@ async def test_codex_native_model_switch_inherits_an_effort_whose_config_write_f
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-77a8e66c0d705d"
 )
-@pytest.mark.usefixtures("existing_codex_terminal")
+@pytest.mark.usefixtures("existing_native_terminal")
 async def test_codex_native_settings_change_clamps_and_mirrors_effort(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -790,7 +795,7 @@ async def test_codex_native_settings_change_clamps_and_mirrors_effort(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fca620e2356756"
 )
-@pytest.mark.usefixtures("existing_codex_terminal")
+@pytest.mark.usefixtures("existing_native_terminal")
 async def test_codex_native_effort_uses_the_applied_model_after_a_failed_mirror(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -893,7 +898,7 @@ async def test_codex_native_effort_uses_the_applied_model_after_a_failed_mirror(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6d2e217f357f15"
 )
-@pytest.mark.usefixtures("existing_codex_terminal")
+@pytest.mark.usefixtures("existing_native_terminal")
 async def test_codex_native_concurrent_settings_use_the_applied_model(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -1163,6 +1168,7 @@ async def test_events_codex_native_plan_mode_change_503s_when_config_unreadable(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4709ec5816b819"
 )
+@pytest.mark.usefixtures("existing_native_terminal")
 async def test_events_codex_native_model_change_without_bridge_fails_loud(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -1200,6 +1206,7 @@ async def test_events_codex_native_model_change_without_bridge_fails_loud(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-13d61939e69203"
 )
+@pytest.mark.usefixtures("existing_native_terminal")
 async def test_kiro_native_model_options_use_cli_catalog(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1231,6 +1238,7 @@ async def test_kiro_native_model_options_use_cli_catalog(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-705221c1c793ee"
 )
+@pytest.mark.usefixtures("existing_native_terminal")
 async def test_kiro_native_model_options_failure_is_retryable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1260,6 +1268,7 @@ async def test_kiro_native_model_options_failure_is_retryable(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-43b2a3ffb7000b"
 )
+@pytest.mark.usefixtures("existing_native_terminal")
 async def test_cursor_native_model_options_use_cli_catalog(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1322,6 +1331,7 @@ async def test_cursor_native_model_options_use_cli_catalog(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e552fd58f51f9c"
 )
+@pytest.mark.usefixtures("existing_native_terminal")
 async def test_cursor_native_model_options_failure_is_retryable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1351,6 +1361,7 @@ async def test_cursor_native_model_options_failure_is_retryable(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-15180a1d94bcb9"
 )
+@pytest.mark.usefixtures("existing_native_terminal")
 async def test_opencode_native_model_options_uses_cli_catalog(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -1408,6 +1419,7 @@ async def test_opencode_native_model_options_uses_cli_catalog(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-561a70b48fd056"
 )
+@pytest.mark.usefixtures("existing_native_terminal")
 async def test_bound_opencode_switch_qualifies_the_literal_gateway_id(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2026,6 +2038,7 @@ async def test_claude_native_model_options_use_session_launch_catalog(
 )
 async def test_claude_native_model_options_refresh_the_bridge_vocabulary(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
     empty: bool,
 ) -> None:
     """Serving the session listing rewrites the bridge's picker vocabulary.
@@ -2045,6 +2058,13 @@ async def test_claude_native_model_options_refresh_the_bridge_vocabulary(
     )
     conv_id = "7b527915981fe729dd9a19a6dfcbc048"
     claude_spec = _harness_spec("claude-native")
+    monkeypatch.setattr(claude_bridge, "_BRIDGE_ROOT", tmp_path / "claude-bridge")
+    bridge_dir = claude_bridge.prepare_bridge_dir(
+        conv_id,
+        workspace=tmp_path,
+        picker_values=["stale"],
+        model_efforts={"stale": ["low"]},
+    )
 
     monkeypatch.setattr(
         "omnigent.harnesses.claude_native.main.resolve_native_claude_config",
@@ -2057,25 +2077,20 @@ async def test_claude_native_model_options_refresh_the_bridge_vocabulary(
             return ClaudeModelProbe(alias_rows=[], disabled_models=frozenset())
         return ClaudeModelProbe(
             alias_rows=[
-                {"id": "opus", "model": "claude-opus-4-10", "displayName": "Opus 4.10"},
+                {
+                    "id": "opus",
+                    "model": "claude-opus-4-10",
+                    "displayName": "Opus 4.10",
+                    "supportedEffortLevels": ["high"],
+                },
                 {"id": "system.ai.glm-5-3", "model": "system.ai.glm-5-3", "displayName": "GLM"},
             ],
             disabled_models=frozenset(),
         )
 
     monkeypatch.setattr("omnigent.harnesses.claude_native.main.probe_claude_model_options", _probe)
-    recorded: list[tuple[Any, Any, Any, list[str]]] = []
-
-    def _record(
-        bridge_dir: Any,
-        *,
-        launch_env: Any,
-        launch_model: Any,
-        picker_values: Any = None,
-    ) -> None:
-        recorded.append((bridge_dir, launch_env, launch_model, list(picker_values or [])))
-
-    monkeypatch.setattr(claude_bridge, "record_model_vocabulary", _record)
+    record = Mock(wraps=claude_bridge.record_model_vocabulary)
+    monkeypatch.setattr(claude_bridge, "record_model_vocabulary", record)
 
     async def _fake_auto_create(
         session_id: str,
@@ -2106,12 +2121,17 @@ async def test_claude_native_model_options_refresh_the_bridge_vocabulary(
         listing = await client.get(f"/v1/sessions/{conv_id}/claude-model-options")
 
     assert listing.status_code == 200, listing.text
-    assert recorded, "the listing must refresh the bridge vocabulary"
-    bridge_dir, launch_env, launch_model, picker_values = recorded[-1]
-    assert bridge_dir == claude_bridge.bridge_dir_for_bridge_id(conv_id)
-    assert launch_env is None
-    assert launch_model is None
-    assert picker_values == ([] if empty else ["opus", "system.ai.glm-5-3"])
+    picker_values = [] if empty else ["opus", "system.ai.glm-5-3"]
+    record.assert_called_once_with(
+        bridge_dir,
+        launch_env=None,
+        launch_model=None,
+        picker_values=picker_values,
+        model_efforts={} if empty else {"opus": ["high"], "claude-opus-4-10": ["high"]},
+    )
+    assert claude_bridge.read_model_picker_values(bridge_dir) == picker_values
+    assert claude_bridge.read_model_efforts(bridge_dir, "stale") is None
+    assert claude_bridge.read_model_efforts(bridge_dir, "opus") == (None if empty else {"high"})
 
 
 @pytest.mark.asyncio
@@ -2492,6 +2512,7 @@ async def test_claude_native_model_options_retire_when_a_launch_records_its_conf
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("existing_native_terminal")
 async def test_events_codex_native_plan_mode_requires_loaded_bridge(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -3895,6 +3916,7 @@ async def test_events_interrupt_and_stop_on_pi_native_enqueue_bridge_interrupt(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-43620233008961"
 )
+@pytest.mark.usefixtures("existing_native_terminal")
 async def test_events_model_change_on_pi_native_enqueues_bridge_model_change(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -4000,6 +4022,7 @@ def test_interrupted_sessions_isolated_per_app_instance() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("existing_native_terminal")
 async def test_events_stop_session_on_native_kills_tmux_and_publishes_idle(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -4112,6 +4135,7 @@ async def test_events_stop_session_on_native_kills_tmux_and_publishes_idle(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("existing_native_terminal")
 async def test_stop_session_on_native_subagent_reclaims_work_entry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -4173,6 +4197,7 @@ async def test_stop_session_on_native_subagent_reclaims_work_entry(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("existing_native_terminal")
 async def test_stop_session_on_native_subagent_without_parent_inbox_returns_204(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -4225,6 +4250,7 @@ async def test_stop_session_on_native_subagent_without_parent_inbox_returns_204(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("existing_native_terminal")
 async def test_events_stop_session_on_native_returns_503_when_kill_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -5450,6 +5476,7 @@ async def test_events_interrupt_on_kiro_native_routes_to_escape(
     assert timeout_s == 1.0
 
 
+@pytest.mark.usefixtures("existing_native_terminal")
 async def test_events_stop_session_on_kiro_native_kills_tmux_and_publishes_idle(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -5572,6 +5599,7 @@ async def test_events_interrupt_on_kiro_native_503_skips_idle_when_inject_fails(
     )
 
 
+@pytest.mark.usefixtures("existing_native_terminal")
 async def test_events_stop_session_on_kiro_native_503_when_kill_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
