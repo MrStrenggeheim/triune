@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from types import SimpleNamespace
 from typing import Any
@@ -19,9 +20,17 @@ from omnigent.runner.session_init_protocol import (
     build_runner_session_init_payload,
     parse_runner_session_init_envelope,
 )
-from omnigent.runner.transports.ws_tunnel.frames import HelloFrame
+from omnigent.runner.transports.ws_tunnel.frames import (
+    HelloFrame,
+    RequestFrame,
+    ResponseBodyFrame,
+    ResponseEndFrame,
+    ResponseHeadFrame,
+    decode_frame,
+)
 from omnigent.runner.transports.ws_tunnel.registry import TunnelRegistry
 from omnigent.runner.transports.ws_tunnel.transport import WSTunnelTransport
+from omnigent.server import message_delivery
 from omnigent.server.runner_session_init import RunnerSessionInitializer
 from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
 from omnigent.stores.conversation_store import (
@@ -924,6 +933,109 @@ async def test_replaced_connection_cannot_post_after_attachment_lookup(
         release.set()
         await asyncio.gather(init, return_exceptions=True)
     assert not client.calls
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure", ["unverified", "after_init", "before_probe", "after_probe", "before_replay"]
+)
+async def test_waiting_message_only_replays_on_verified_generation(
+    db_uri: str, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    """Replace the tunnel inside httpx or as an answer reaches the initializer."""
+    store = SqlAlchemyConversationStore(db_uri)
+    runner_id = "b" * 32
+    agent = SqlAlchemyAgentStore(db_uri).create(generate_agent_id(), "reconnect", "bundle/loc")
+    conv = store.create_conversation(
+        agent_id=agent.id,
+        runner_id=runner_id,
+        inference_snapshot={"runtime_config": {"providers": {}}},
+    )
+    registry = TunnelRegistry()
+    hello = HelloFrame(runner_version="test", frame_protocol_version=1)
+    registry.register(runner_id, AsyncMock(), hello)
+    initializer = RunnerSessionInitializer(
+        registry, server_version="test", conversation_store=store
+    )
+    stable = "a" * 32
+    content = [{"type": "input_text", "text": "Still waiting"}]
+    message_delivery.track(
+        store,
+        conv.id,
+        stable,
+        content,
+        None,
+        None,
+        False,
+        mid_turn=False,
+        exact=True,
+        request={"type": "message", "stable_id": stable},
+    )
+    steps = {
+        "/v1/sessions": "init",
+        f"/v1/sessions/{conv.id}/inputs/unread": "probe",
+        f"/v1/sessions/{conv.id}/events": "replay",
+    }
+    sent: list[str] = []
+
+    async def before(request: httpx.Request) -> None:
+        if failure == "before_" + steps[request.url.path]:
+            registry.register(runner_id, AsyncMock(), hello)
+
+    async def after(response: httpx.Response) -> None:
+        if failure == "after_" + steps[response.request.url.path]:
+            await response.aread()
+            registry.register(runner_id, AsyncMock(), hello)
+
+    async def answer(session: Any, text: str) -> None:
+        frame = decode_frame(text)
+        assert isinstance(frame, RequestFrame)
+        step = steps[frame.path]
+        sent.append(step)
+        reply: dict[str, Any] = {}
+        if step == "init":
+            reply = {"inference_config_verified": failure != "unverified"}
+        elif step == "probe":
+            # A stale read receipt must not remove the waiting message before retry.
+            field = "read_input_ids" if failure == "after_probe" else "missing_input_ids"
+            reply = {field: [stable]}
+        else:
+            assert frame.body and json.loads(frame.body)["content"] == content
+        for part in (
+            ResponseHeadFrame(id=frame.id, status=200),
+            ResponseBodyFrame(id=frame.id, body=json.dumps(reply)),
+            ResponseEndFrame(id=frame.id),
+        ):
+            assert registry.route_response_frame(runner_id, part, session=session)
+
+    monkeypatch.setattr(registry, "send_text", answer)
+    async with httpx.AsyncClient(
+        transport=WSTunnelTransport(registry, runner_id),
+        base_url="http://runner",
+        event_hooks={"request": [before], "response": [after]},
+    ) as client:
+        if failure == "unverified":
+            assert (await initializer.initialize(conv, client, timeout=1)).status_code == 409
+        else:
+            with pytest.raises(ConnectionError, match="tunnel changed"):
+                await initializer.initialize(conv, client, timeout=1)
+        assert not initializer.is_initialized(conv, client)
+        # A concurrent host sweep must not replay via a rejected or new tunnel.
+        await message_delivery.reconcile(store, conv.id, AsyncMock(return_value=client))
+        assert sent == (
+            ["init", "probe"] if failure in ("after_probe", "before_replay") else ["init"]
+        )
+        sent.clear()
+        failure = ""
+        await initializer.initialize(conv, client, timeout=1)
+        await initializer.initialize(conv, client, timeout=1)
+        assert initializer.is_initialized(conv, client)
+        assert sent == ["init", "probe", "replay"]
+
+        # The host sweep also uses the cached client and can race a replacement.
+        failure = "before_replay"
+        await message_delivery.reconcile(store, conv.id, AsyncMock(return_value=client))
+        assert sent == ["init", "probe", "replay", "probe"]
 
 
 @pytest.mark.asyncio
