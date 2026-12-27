@@ -30,6 +30,12 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 
 ## How to get to it (user POV)
 
+Select an answer in a main chat or subchat on a touch device.
+Reply, Ask subchat and Send to should sit centered above the highest task, question or queued message shelf.
+With no shelf, the toolbar clears the composer by the same gap as the bottom gutter.
+Open Send to and focus Find chat to check placement as the keyboard opens.
+Check both densities and confirm the system still offers its selection actions.
+
 - Docked mobile application bar: tap the plus labeled **Open view** for the shared view menu; use Appearance to switch Comfortable/Compact density.
 - Mobile conversation header: tap the rightmost **Open workspace** panel icon after Notifications to open the remembered available workspace page.
 - Mobile conversation header: open **Conversation actions** for chat management such as Rename or Archive; workspace pages are reached through the separate panel icon.
@@ -39,6 +45,9 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 - Files search actions: open content search from the Files toolbar or a folder's search action and continue navigating with the shared workspace tabs.
 
 ## Driving it with the repro environment
+
+The [touch selection scenario](../.holz/records/render-mobile-selection.json) checks the toolbar and destination picker with isolated chat fixtures.
+Check native selection handles and keyboard behavior separately on physical devices.
 
 Preconditions: use the isolated [verification environment](skills/verify-omnigent/SKILL.md) and follow the [map's baseline and driving conventions](README.md#baseline-preconditions).
 Use a ready session with filesystem access for Files, Changes, Search and Pull Requests, a shell-capable session for the empty-shell case, and suitable session capabilities for Side chats.

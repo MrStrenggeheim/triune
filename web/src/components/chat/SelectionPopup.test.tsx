@@ -17,6 +17,7 @@ import { SelectionPopup } from "./SelectionPopup";
 import { ConversationScopeContext } from "./conversationScope";
 import { ContextReferenceNavigationContext } from "@/lib/contextReferenceNavigation";
 import * as references from "@/lib/contextReferences";
+import * as sessionsApi from "@/lib/sessionsApi";
 import { clearSessionDrafts, getSessionDraft, setSessionDraft } from "@/lib/sessionDrafts";
 import { useChatStore } from "@/store/chatStore";
 import { toast, type Action } from "@/lib/notifications";
@@ -289,6 +290,9 @@ it("retains the selection and source draft after child creation fails and retrie
 
 it("inserts from Send to's existing chat picker without confirmation or sending", async () => {
   const { navigation } = selectScopedMessage();
+  vi.spyOn(sessionsApi, "getSessionSlim").mockResolvedValue({
+    title: capturedQuote.source_title,
+  } as Awaited<ReturnType<typeof sessionsApi.getSessionSlim>>);
   setSessionDraft("target", { text: "Destination draft", files: [] });
   const send = vi.spyOn(useChatStore.getState(), "send");
   fireEvent.click(screen.getByRole("menuitem", { name: "Send to…" }));
@@ -302,7 +306,10 @@ it("inserts from Send to's existing chat picker without confirmation or sending"
       title: "Destination",
     }),
   );
-  expect(getSessionDraft("target")?.text).toContain("Destination draft\n\n> Selected message");
+  expect(sessionsApi.getSessionSlim).toHaveBeenCalledExactlyOnceWith("scoped-child");
+  expect(getSessionDraft("target")?.text).toBe(
+    "Destination draft\n\n> [Child conversation](</c/scoped-child?message=selected-item&quote=1>)\n> \n> Selected message",
+  );
   expect(navigation.createSubchat).not.toHaveBeenCalled();
   expect(send).not.toHaveBeenCalled();
 });

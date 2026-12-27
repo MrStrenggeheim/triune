@@ -10,5 +10,5 @@
     "web/src/shell/FileSelectionMenu.tsx",
     "web/src/components/chat/QuoteDestinationMenu.tsx"
   ],
-  "links": ["inbox-and-selection-background"]
+  "links": ["inbox-and-selection-background", "external-mobile-select-and-selection", "render-mobile-selection"]
 }

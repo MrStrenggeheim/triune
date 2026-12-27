@@ -39,6 +39,8 @@ Preconditions: use the [verification skill](skills/verify-omnigent/SKILL.md); br
 - Rich interactive panels, such as the chat information panel, remain interactive content rather than being replaced by a read-only tooltip.
 - Shortcut text must describe an actual supported shortcut; unavailable shortcuts are omitted.
 - Touch retains explicit button/menu actions; hovering is not required to use a feature.
+- [Chat selection actions](./mobile-workspace.md#how-to-get-to-it-user-pov) follow the composer and shelves on touch devices.
+  Desktop actions stay by the first selected line, and file menus retain their selection anchor.
 - Keep visible labels, accessible names and disabled reasons meaningful after native-title removal.
 - Viewport collision handling can flip above/below or adjust a panel near the screen edge.
 - Row-anchored geometry follows the mounted popup's actual side; standalone tooltips and side submenus retain their own spacing.

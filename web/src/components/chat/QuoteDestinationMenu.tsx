@@ -14,24 +14,30 @@ import {
 } from "@/lib/contextReferences";
 import { insertQuoteDraft, insertQuoteReference } from "@/lib/quoteDraftDestinations";
 import { getSessionSlim } from "@/lib/sessionsApi";
-import { textSelectionMenuClassName } from "./TextSelectionMenu";
+import { textSelectionMenuClassName, useSelectionPosition } from "./TextSelectionMenu";
+import { createPortal } from "react-dom";
+import { getEmbedRoot } from "@/lib/host";
 import { toast } from "@/lib/notifications";
 
 export function QuoteDestinationMenu({
   source: selectedSource,
   x,
   y,
+  chatSurface,
   onClose,
   intent = "pick",
 }: {
   source: QuoteSource;
   x: number;
   y: number;
+  chatSurface?: HTMLElement;
   onClose: () => void;
   intent?: "pick" | "subchat";
 }) {
   // One menu owns one captured selection, independent of caller rerenders.
   const source = useRef(selectedSource).current;
+  const anchorRef = useRef<HTMLSpanElement>(null);
+  useSelectionPosition(anchorRef, x, y, chatSurface);
   const navigation = useContext(ContextReferenceNavigationContext);
   const active = useRef(true);
   const focusBeforeOpen = useRef(document.activeElement as HTMLElement | null);
@@ -211,6 +217,15 @@ export function QuoteDestinationMenu({
     void insert();
   }, [destination, source, reference, insert]);
   if (intent === "subchat") return null;
+  const anchor = (
+    <PopoverAnchor asChild>
+      <span
+        ref={chatSurface ? anchorRef : undefined}
+        aria-hidden
+        style={{ position: "fixed", left: x, top: y, width: 0, height: 0 }}
+      />
+    </PopoverAnchor>
+  );
   return (
     <Popover
       open={open}
@@ -218,18 +233,23 @@ export function QuoteDestinationMenu({
         if (!value) close();
       }}
     >
-      <PopoverAnchor asChild>
-        <span aria-hidden style={{ position: "fixed", left: x, top: y, width: 0, height: 0 }} />
-      </PopoverAnchor>
+      {chatSurface ? createPortal(anchor, getEmbedRoot() ?? document.body) : anchor}
       <PopoverContent
         data-text-selection-menu
         data-context-reference-picker
         aria-label="Send to"
-        align="start"
+        align={chatSurface ? "center" : "start"}
+        side="top"
+        avoidCollisions={!chatSurface}
+        updatePositionStrategy={chatSurface ? "always" : "optimized"}
         sideOffset={0}
         collisionPadding={8}
         className={`${textSelectionMenuClassName} static w-80 max-w-[calc(100vw-1rem)] gap-0 p-2`}
-        style={{ maxHeight: "calc(100vh - 16px)" }}
+        style={{
+          maxHeight: chatSurface
+            ? "var(--radix-popover-content-available-height)"
+            : "calc(100vh - 16px)",
+        }}
         onOpenAutoFocus={(event) => event.preventDefault()}
         onInteractOutside={() => {
           restoreFocus.current = false;
