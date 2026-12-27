@@ -1,3 +1,4 @@
+# Modified for Triune.
 """A passive victim sign-in must never release credentials to the ticket creator."""
 
 from __future__ import annotations
@@ -80,9 +81,11 @@ async def test_attacker_ticket_not_redeemable_after_passive_victim_signin(
         ticket = create.json()["ticket"]
         login_url = create.json()["login_url"]
 
-        if login_url == "/auth/cli-upgrade":
+        if not use_pkce:
+            assert login_url == "/auth/cli-upgrade"
             page = await victim_browser.get(login_url)
-            assert "Update Omnigent to sign in" in page.text
+            assert page.status_code == 200
+            assert "Update Triune to sign in" in page.text
             # Even placing the notice marker into a real login cannot redeem it.
             login_url = f"/auth/login?ticket={ticket}"
 

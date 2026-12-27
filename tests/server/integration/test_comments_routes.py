@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Integration tests for the comments routes with auth active.
 
 Uses a real ``SqlAlchemyPermissionStore`` so ``UnifiedAuthProvider``
@@ -446,7 +447,13 @@ async def test_durable_comment_delivery_rollback_retry_and_revocation(
     ).json()["data"] == []
     SqlAlchemyPermissionStore(db_uri).revoke(author, sid)
     await queue.status(auth_app, sid, "idle", "previous-turn")
-    assert "permission" in queue.store.read(sid)["messages"][0]["error"]
+    state = queue.store.read(sid)
+    assert state["messages"] == []
+    [draft] = state["suspended"]
+    assert draft == {**item, "error": "Send permission was revoked. Review this saved draft."}
+    assert (
+        await auth_client.get(f"/v1/sessions/{sid}/queued-messages", headers=reader_headers)
+    ).json()["data"] == []
     assert not queue.startup.conversations.list_pending_inputs(sid)
     await auth_app.state.startup_inputs.shutdown()
 

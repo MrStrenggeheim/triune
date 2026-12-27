@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Model picks must wait for or recover Codex runtime readiness on a connected runner."""
 
 from __future__ import annotations
@@ -706,9 +707,15 @@ def _observe_missing_bridge(
 def _assert_codex_refusal(
     session: _NativeSession, response: httpx.Response, *, combined: bool = False
 ) -> None:
-    assert response.status_code == 503, response.text
     assert session.runner_replies[0].status_code == 503
     assert session.runner_replies[0].json()["error"] == "codex_native_settings_update_failed"
+    _assert_selection_restored(session, response, combined=combined)
+
+
+def _assert_selection_restored(
+    session: _NativeSession, response: httpx.Response, *, combined: bool = False
+) -> None:
+    assert response.status_code == 503, response.text
     if combined:
         assert "model and reasoning effort changes" in response.text
         assert "previous selections have been restored" in response.text
@@ -933,7 +940,9 @@ async def test_codex_relaunch_failure_refuses_settings_and_allows_retry(
         ),
         timeout=budget(2),
     )
-    _assert_codex_refusal(session, response)
+    assert session.runner_replies[0].status_code == 500
+    assert session.runner_replies[0].json()["error"]["code"] == "native_terminal_start_failed"
+    _assert_selection_restored(session, response)
     assert session.codex.requests == []
     assert session.codex.launches == 1
 

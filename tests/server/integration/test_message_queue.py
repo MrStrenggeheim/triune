@@ -1272,8 +1272,13 @@ async def test_private_queued_files_stay_hidden_until_original_author_dispatches
         await startup.message_queue.status(
             auth_app, session_id, "idle", "finished-before-private-send"
         )
+        # The runner records the request before acceptance and the publication transaction.
         await poll_until_async(
-            lambda: any(event.get("type") == "message" for event in forwarded), timeout_s=5
+            lambda: (
+                any(event.get("type") == "message" for event in forwarded)
+                and QUEUE_AUTHOR not in (files.get(file_id, session_id).source_metadata or {})
+            ),
+            timeout_s=5,
         )
         item = startup.conversations.get_item(session_id, body["stableId"])
         assert item.created_by == "alice"
