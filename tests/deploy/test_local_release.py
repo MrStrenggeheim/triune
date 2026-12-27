@@ -325,6 +325,7 @@ def deployment(tmp_path: Path):
     original = original.replace("source=/home/agent/projects/triune", f"source={source}")
     original = original.replace("/home/agent", str(home))
     original = original.replace('proc = Path("/proc")', f"proc = Path({str(proc)!r})")
+    original = original.replace("reserve = 15 * 1024**3", "reserve = 0")
     original = original.replace(
         "/etc/triune-retention-prune", str(tmp_path / "retention-prune")
     ).replace("status.st_uid != 0", "status.st_uid != os.getuid()")
@@ -505,6 +506,73 @@ def test_authorized_activation_prunes_only_disposable_candidates(deployment, pub
     assert all((releases / name).is_dir() for name in RETENTION_REFERENCES)
     assert (pinned.read_bytes(), snapshot.read_bytes()) == before
     assert not (app / ".retention-quarantine").exists()
+
+
+def test_backup_reserve_includes_wal_before_session_capture(deployment):
+    app, database, log, env, script = deployment
+    database.with_name("chat.db-wal").write_bytes(b"wal")
+    free = 15 * 1024**3 + database.stat().st_size
+    script.write_text(
+        script.read_text()
+        .replace("reserve = 0", "reserve = 15 * 1024**3")
+        .replace("if free - estimate", f"if {free} - estimate")
+    )
+    result = subprocess.run(
+        [script], env=dict(env, MODE="success"), text=True, capture_output=True
+    )
+    assert result.returncode != 0
+    assert "breach 15 GiB reserve" in result.stderr
+    assert "sessions capture" not in log.read_text()
+    assert "systemctl stop" not in log.read_text()
+    assert not (app / "backups").exists()
+
+
+@pytest.mark.parametrize("option", ["--retention-only", "--retention-preview"])
+def test_standalone_retention_does_not_activate(deployment, option):
+    app, _, log, env, script = deployment
+    _retention_install(deployment)
+    env = dict(env, MODE="success")
+    subprocess.run([script], env=env, check=True)
+    (app / "pending").symlink_to(app / "releases/third")
+    before = log.read_text()
+    other = script.parent / "proc/101/task/101"
+    (other / "ns/mnt").unlink()
+    (other / "ns/mnt").symlink_to("mnt:[2]")
+    (other / "mountinfo").write_text(
+        "1 0 1:1 / / rw - ext4 /dev/test rw\n2 1 0:7 / /proc rw - proc proc rw,hidepid=2\n"
+    )
+    if option == "--retention-preview":
+        (script.parent / "retention-prune").write_text("triune-retention-prune-v1\n")
+    result = subprocess.run([script, option], env=env, capture_output=True, text=True, check=True)
+    rows = _retention_preview(result.stdout)
+    assert rows[0] == {"blockers": []}
+    assert any(row.get("id") == "alias" and "active process" in row["reasons"] for row in rows)
+    assert "Retention result" not in result.stdout
+    assert log.read_text() == before + "retention\n"
+    assert (app / "pending").resolve().name == "third"
+    assert (app / "releases/old").is_dir()
+    if option == "--retention-only":
+        (script.parent / "retention-prune").write_text("triune-retention-prune-v1\n")
+        run = subprocess.run([script, option], env=env, capture_output=True, text=True, check=True)
+        assert run.stdout.count("Retention census {") == 3
+        assert not (app / "releases/old").exists()
+        assert (app / "pending").resolve().name == "third"
+        assert (app / "pending").is_dir()
+        assert (app / "releases/alias").is_dir()
+
+
+def test_foreign_container_mount_alias_blocks_retention(deployment):
+    app, _, _, env, script = deployment
+    _, task = _retention_install(deployment)
+    (task / "ns/mnt").unlink()
+    (task / "ns/mnt").symlink_to("mnt:[2]")
+    (task / "mountinfo").write_text(
+        "1 0 0:8 / / rw - overlay overlay rw\n"
+        f"2 1 1:1 {app}/backups /data rw - ext4 /dev/test rw\n"
+    )
+    result = subprocess.run([script, "--retention-only"], env=env, capture_output=True, text=True)
+    assert result.returncode != 0
+    assert "mount alias obscures" in result.stderr
 
 
 def test_invalid_opt_in_keeps_candidates(deployment):

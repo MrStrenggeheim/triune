@@ -38,9 +38,11 @@ flock --nonblock "$lock_fd"
 
 run_retention() {
     # Keep the census privileged and the retention worker unprivileged.
-    /usr/bin/python3 -I - "$app" /etc/triune-retention-prune "$source" \
+    /usr/bin/python3 -I - "$app" /etc/triune-retention-prune "$source" "${1:-auto}" \
         "${agent_command[@]}" "$source/.venv/bin/python" -m deploy.local.retention_inventory \
         --install "$app" --lock "$deployment_lock" --lock-fd 3 3<&"$lock_fd" <<'PY'
+import ctypes
+import errno
 import json
 import os
 import re
@@ -92,7 +94,7 @@ def note(value):
         references[kind].update(os.fsdecode(match) for match in pattern.findall(value))
 
 
-def check_mounts(storage, mountinfo):
+def check_mounts(storage, mountinfo, host=None):
     def unescape(path):
         return re.sub(rb"\\([0-7]{3})", lambda match: bytes([int(match[1], 8)]), path)
 
@@ -104,15 +106,22 @@ def check_mounts(storage, mountinfo):
         left, right = line.split(b" - ", 1)
         fields = left.split()
         device, root, target = fields[2], unescape(fields[3]), unescape(fields[4])
-        if target == b"/proc" and any(
+        if host is None and target == b"/proc" and any(
             option.startswith(b"hidepid=") and option not in (b"hidepid=0", b"hidepid=off")
             for option in right.split()[-1].split(b",")
         ):
             raise ValueError("the process mount hides active release references")
         mounts.append((device, root, target))
-    owner = max((mount for mount in mounts if under(storage, mount[2])), key=lambda m: len(m[2]))
-    device, root, target = owner
-    location = os.path.normpath(os.path.join(root, os.path.relpath(storage, target)))
+    if not any(target == b"/" for _, _, target in mounts):
+        raise ValueError("incomplete mount table")
+    if host is None:
+        owner = max((m for m in mounts if under(storage, m[2])), key=lambda m: len(m[2]))
+        device, root, target = owner
+        location = os.path.normpath(os.path.join(root, os.path.relpath(storage, target)))
+    else:
+        # A foreign root may hide storage. Check every mapping of the host device.
+        owner = None
+        device, location = host
     for other in mounts:
         if other == owner:
             continue
@@ -125,26 +134,74 @@ def check_mounts(storage, mountinfo):
             expected = os.path.normpath(os.path.join(storage, os.path.relpath(overlap, location)))
             if alias != expected:
                 raise ValueError("a mount alias obscures active release references")
+    return device, location
+
+
+syscall = ctypes.CDLL(None, use_errno=True).syscall
+open_how = (ctypes.c_uint64 * 3)(os.O_PATH | os.O_CLOEXEC, 0, 0x10 | 0x02)  # IN_ROOT | NO_MAGICLINKS
+
+
+def foreign_path(task, path):
+    # Linux openat2 resolves absolute symlinks inside the task's root without setns.
+    if os.uname().machine not in ("x86_64", "aarch64"):
+        raise ValueError("unsupported architecture for openat2")
+    root_fd = os.open(task / "root", os.O_PATH | os.O_DIRECTORY)
+    try:
+        fd = syscall(437, root_fd, path, ctypes.byref(open_how), ctypes.sizeof(open_how))
+        if fd < 0:
+            error = ctypes.get_errno()
+            raise OSError(error, os.strerror(error))
+        try:
+            return os.readlink(b"/proc/self/fd/%d" % fd)
+        finally:
+            os.close(fd)
+    finally:
+        os.close(root_fd)
+
+
+def scan_tasks():
+    # Include arrivals in the same census until a complete pass sees no new tasks.
+    seen = set()
+    for _ in range(5):
+        current = set(paths())
+        pending = current - seen
+        if not pending:
+            return
+        yield from sorted(pending)
+        seen = current
+    if set(paths()) - seen:
+        raise ValueError("new process references appeared during the scan")
 
 
 def census():
     mountinfo_path = proc / "self/mountinfo"
     mountinfo = mountinfo_path.read_bytes()
-    for paths_to_check in roots.values():
-        for path in paths_to_check:
-            check_mounts(os.fsencode(path), mountinfo)
+    storage = {path: check_mounts(path, mountinfo) for path in (p.rstrip(b"/") for p in prefixes)}
+    checked = {}
     for ids in references.values():
         ids.clear()
     mount_namespace = (proc / "self/ns/mnt").readlink()
-    tasks = set(paths())
-    for task in sorted(tasks):
+    for task in scan_tasks():
         try:
             identity = identify(task)
             state, flags, _ = identity
             if state in (b"Z", b"X") or flags & 0x00200000:  # Kernel thread.
                 continue
-            if (task / "ns/mnt").readlink() != mount_namespace:
-                raise ValueError(f"cannot resolve release paths in mount namespace of task {task.name}")
+            namespace = (task / "ns/mnt").readlink()
+            foreign = namespace != mount_namespace
+            if foreign:
+                try:
+                    table = (task / "mountinfo").read_bytes()
+                except FileNotFoundError:
+                    if not task.exists():
+                        continue
+                    raise ValueError(f"cannot resolve release paths in mount namespace of task {task.name}")
+                if namespace not in checked:
+                    for path, host in storage.items():
+                        check_mounts(path, table, host)
+                    checked[namespace] = table
+                elif table != checked[namespace]:
+                    raise ValueError("foreign mounts changed during the scan")
             cwd = os.fsencode((task / "cwd").readlink())
             root = os.fsencode((task / "root").readlink())
             note(os.fsencode((task / "exe").readlink()))
@@ -170,24 +227,29 @@ def census():
                         parent = root if value.startswith(b"/") else cwd
                         path = os.path.join(parent, value.lstrip(b"/"))
                         note(os.path.normpath(path))
-                        if root == b"/":
+                        # The task's executable was inspected directly above.
+                        if root == b"/" and path != b"/proc/self/exe":
                             try:
-                                note(os.path.realpath(path, strict=True))
+                                note(foreign_path(task, path) if foreign else os.path.realpath(path, strict=True))
                             except (FileNotFoundError, NotADirectoryError):
                                 continue
-                            except OSError:
+                            except OSError as error:
+                                if error.errno == errno.ENAMETOOLONG and any(
+                                    len(part) > 255 for part in value.split(b"/")
+                                ):
+                                    continue  # Non-path argument exceeding Linux NAME_MAX.
                                 raise ValueError(
-                                    f"cannot resolve command or environment path for task {task.name}"
+                                    f"cannot resolve command or environment path for task {task.name} (errno {error.errno})"
                                 ) from None
             if identify(task)[2] != identity[2]:
                 raise ValueError(f"process identity changed during scan for task {task.name}")
-            if (task / "ns/mnt").readlink() != mount_namespace:
+            if (task / "ns/mnt").readlink() != namespace:
                 raise ValueError(f"mount namespace changed during scan for task {task.name}")
+            if foreign and (task / "mountinfo").read_bytes() != table:
+                raise ValueError("foreign mounts changed during the scan")
         except FileNotFoundError:
             if task.exists():
                 raise
-    if set(paths()) - tasks:
-        raise ValueError("new process references appeared during the scan")
     if mountinfo_path.read_bytes() != mountinfo:
         raise ValueError("mounts changed during the scan")
     return {kind: sorted(ids) for kind, ids in references.items()}
@@ -238,9 +300,12 @@ def provide(worker, sequence, authorized):
 
 
 try:
-    authorized = authorization()
+    mode = sys.argv[4]
+    authorized = None if mode == "preview" else authorization()
+    if mode == "only" and authorized is not None and os.path.lexists(app / "activation-attempt.json"):
+        raise ValueError("interrupted activation requires recovery before pruning")
     initial = collect(1, authorized)
-    command = sys.argv[4:] + (["--prune"] if authorized is not None else [])
+    command = sys.argv[5:] + (["--prune"] if authorized is not None else [])
     failed = False
     with subprocess.Popen(
         command, cwd=source, pass_fds=(3,), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
@@ -269,6 +334,11 @@ PY
 }
 
 case "${1:-}" in
+    --retention-preview|--retention-only)
+        [[ $# == 1 ]] || exit 2
+        run_retention "${1#--retention-}"
+        exit
+        ;;
     --published)
         exec {admission_fd}<"$app"
         flock --wait 2 "$admission_fd" || { echo "Runtime work holds admission." >&2; exit 1; }
@@ -279,7 +349,7 @@ case "${1:-}" in
         trap 'if (( $? != 0 )); then discard_failed_published_stage; fi' EXIT
         ;;
     --check|"") ;;
-    *) echo "Usage: $0 [--check|--published]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [--check|--published|--retention-preview|--retention-only]" >&2; exit 2 ;;
 esac
 
 if [[ ! -L "$app/pending" ]]; then
@@ -410,6 +480,26 @@ PY
         exit 0
     fi
 fi
+
+# Check the backup filesystem as its writer before capture or service downtime.
+as_agent /usr/bin/python3 -I -c '
+import shutil
+import sys
+from pathlib import Path
+
+state = Path.home() / ".omnigent"
+estimate = (state / "chat.db").stat().st_size
+for name in ("chat.db-wal", "config.yaml", "auth_tokens.json"):
+    try:
+        estimate += (state / name).stat().st_size
+    except FileNotFoundError:
+        pass
+reserve = 15 * 1024**3
+destination = Path(sys.argv[1])
+free = shutil.disk_usage(destination if destination.exists() else destination.parent).free
+if free - estimate < reserve:
+    raise SystemExit(f"Backup would breach 15 GiB reserve ({free} bytes free, {estimate} estimated)")
+' "$app/backups"
 
 as_agent "$tool_python" "$source/deploy/local/session_restart.py" capture "$sessions" \
     --candidate "$(basename "$candidate")"
