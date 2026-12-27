@@ -10,11 +10,14 @@ import subprocess
 import textwrap
 import time
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
+import httpx
 import pytest
 from click.testing import CliRunner
+from rich.console import Console
 
+from omnigent import update_check
 from omnigent.cli import cli
 from omnigent.update_check import (
     _STALENESS_SECONDS,
@@ -378,95 +381,47 @@ def test_skipped_when_env_set(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-42023a7ce8d1ec"
 )
-def test_no_repo_root_routes_to_wheel_check(
+def test_no_repo_root_does_not_start_wheel_check(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """No clone reachable → dispatcher routes to the wheel-install path.
-
-    Stub the wheel check so this test stays deterministic regardless of
-    whether the test runner itself was installed via uv/pip/editable
-    (which would otherwise change the wheel-check decision).
-    """
     monkeypatch.delenv("OMNIGENT_NO_UPDATE_CHECK", raising=False)
-    wheel_called = False
-
-    def _stub_wheel_check() -> None:
-        nonlocal wheel_called
-        wheel_called = True
-
-    monkeypatch.setattr("omnigent.update_check._run_installed_wheel_check", _stub_wheel_check)
-    with patch("omnigent.update_check._find_repo_root", return_value=None):
+    monkeypatch.setattr(update_check, "_find_repo_root", lambda: None)
+    with patch.object(update_check, "_run_installed_wheel_check") as check:
         maybe_show_update_notice()
-    # Dispatcher invoked the wheel path; no notice printed because we
-    # stubbed it out — proves the dispatch is wired correctly.
-    assert wheel_called is True
-    assert capsys.readouterr().err == ""
+    check.assert_not_called()
+    assert capsys.readouterr() == ("", "")
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-257d70607ecea0"
 )
-def test_fresh_cache_shows_notice(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+def test_fresh_clone_cache_never_advertises_git_pull(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Prints notice when cache is fresh and ``commits_behind > 0``."""
     monkeypatch.delenv("OMNIGENT_NO_UPDATE_CHECK", raising=False)
-    cache_file = tmp_path / ".update_check.json"
-    monkeypatch.setattr("omnigent.update_check._CACHE_DIR", tmp_path)
-    monkeypatch.setattr("omnigent.update_check._CACHE_FILE", cache_file)
-
-    # Write a fresh cache entry with commits_behind=3.
+    _point_cache_at(tmp_path, monkeypatch)
     entry = _CacheEntry(last_check_epoch=time.time(), commits_behind=3)
     _write_cache(entry)
-
-    with patch("omnigent.update_check._find_repo_root", return_value=tmp_path):
-        maybe_show_update_notice()
-
-    err = capsys.readouterr().err
-    assert "3 commit(s) ahead" in err
-    assert "git pull" in err
+    monkeypatch.setattr(update_check, "_find_repo_root", lambda: tmp_path)
+    maybe_show_update_notice()
+    assert capsys.readouterr() == ("", "")
+    assert _read_cache() == entry
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-aefd67bcacbbc9"
 )
-def test_fresh_cache_clears_after_pull(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+def test_clone_check_leaves_cached_head_untouched_after_pull(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Notice disappears when HEAD moves (user ran ``git pull``)."""
-    monkeypatch.delenv("OMNIGENT_NO_UPDATE_CHECK", raising=False)
-    cache_file = tmp_path / ".update_check.json"
-    monkeypatch.setattr("omnigent.update_check._CACHE_DIR", tmp_path)
-    monkeypatch.setattr("omnigent.update_check._CACHE_FILE", cache_file)
-
-    # Cache says 3 behind, recorded at old HEAD sha.
-    entry = _CacheEntry(
-        last_check_epoch=time.time(),
-        commits_behind=3,
-        head_sha="old_sha",
-    )
+    _point_cache_at(tmp_path, monkeypatch)
+    entry = _CacheEntry(last_check_epoch=time.time(), commits_behind=3, head_sha="old_sha")
     _write_cache(entry)
-
-    # Simulate: HEAD has moved (pull), and local rev-list now says 0.
-    with (
-        patch("omnigent.update_check._find_repo_root", return_value=tmp_path),
-        patch("omnigent.update_check._get_head_sha", return_value="new_sha"),
-        patch("omnigent.update_check._local_rev_list_count", return_value=0),
-    ):
-        maybe_show_update_notice()
-
-    # No notice — the user is up to date.
-    assert capsys.readouterr().err == ""
-
-    # Cache was updated with new count and new HEAD.
-    refreshed = _read_cache()
-    assert refreshed is not None
-    assert refreshed.commits_behind == 0
-    assert refreshed.head_sha == "new_sha"
+    with patch.object(update_check, "_get_head_sha", return_value="new_sha") as head:
+        update_check._run_dev_clone_check(tmp_path)
+    head.assert_not_called()
+    assert capsys.readouterr() == ("", "")
+    assert _read_cache() == entry
 
 
 @pytest.mark.skipif(
@@ -495,78 +450,31 @@ def test_fresh_cache_no_notice_when_up_to_date(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d42839a65281cb"
 )
-def test_stale_cache_triggers_check(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+def test_stale_clone_cache_does_not_trigger_git_fetch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Stale cache triggers a fresh check; notice printed if behind."""
-    monkeypatch.delenv("OMNIGENT_NO_UPDATE_CHECK", raising=False)
-    cache_file = tmp_path / ".update_check.json"
-    monkeypatch.setattr("omnigent.update_check._CACHE_DIR", tmp_path)
-    monkeypatch.setattr("omnigent.update_check._CACHE_FILE", cache_file)
-
-    # Write a stale cache.
-    old_entry = _CacheEntry(
-        last_check_epoch=time.time() - 5 * 60 * 60,
-        commits_behind=0,
-    )
-    _write_cache(old_entry)
-
-    call_count = 0
-
-    def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-        nonlocal call_count
-        call_count += 1
-        if call_count == 1:
-            return subprocess.CompletedProcess(cmd, 0)
-        return subprocess.CompletedProcess(cmd, 0, stdout="4\n")
-
-    with (
-        patch("omnigent.update_check._find_repo_root", return_value=tmp_path),
-        patch("omnigent.update_check.subprocess.run", side_effect=fake_run),
-    ):
-        maybe_show_update_notice()
-
-    err = capsys.readouterr().err
-    assert "4 commit(s) ahead" in err
-
-    # Verify the cache was updated.
-    refreshed = _read_cache()
-    assert refreshed is not None
-    assert refreshed.commits_behind == 4
+    _point_cache_at(tmp_path, monkeypatch)
+    entry = _CacheEntry(last_check_epoch=0, commits_behind=4)
+    _write_cache(entry)
+    with patch.object(subprocess, "run") as run:
+        update_check._run_dev_clone_check(tmp_path)
+    run.assert_not_called()
+    assert _read_cache() == entry
+    assert capsys.readouterr() == ("", "")
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bc6a6477e7ba43"
 )
-def test_check_failure_caches_zero(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+def test_missing_cache_stays_absent_when_git_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """When git check fails, caches ``commits_behind=0`` to avoid retry storm."""
-    monkeypatch.delenv("OMNIGENT_NO_UPDATE_CHECK", raising=False)
-    cache_file = tmp_path / ".update_check.json"
-    monkeypatch.setattr("omnigent.update_check._CACHE_DIR", tmp_path)
-    monkeypatch.setattr("omnigent.update_check._CACHE_FILE", cache_file)
-
-    with (
-        patch("omnigent.update_check._find_repo_root", return_value=tmp_path),
-        patch(
-            "omnigent.update_check.subprocess.run",
-            side_effect=subprocess.CalledProcessError(1, "git"),
-        ),
-    ):
-        maybe_show_update_notice()
-
-    # No notice printed.
-    assert capsys.readouterr().err == ""
-
-    # Cache was written with 0 to suppress retries.
-    cached = _read_cache()
-    assert cached is not None
-    assert cached.commits_behind == 0
+    _point_cache_at(tmp_path, monkeypatch)
+    with patch.object(subprocess, "run", side_effect=FileNotFoundError) as run:
+        update_check._run_dev_clone_check(tmp_path)
+    run.assert_not_called()
+    assert not update_check._CACHE_FILE.exists()
+    assert capsys.readouterr() == ("", "")
 
 
 # ------------------------------------------------------------------
@@ -588,12 +496,7 @@ from omnigent.update_check import (  # noqa: E402
     _read_uv_tool_extras,
     _run_installed_wheel_check,
     _unredact_ssh_userinfo,
-    _uv_python_pin,
 )
-
-# uv upgrade commands pin the interpreter omnigent is running under, so
-# expectations derive the flag instead of hardcoding a python version.
-_UV_PY = _uv_python_pin()
 
 
 @pytest.fixture(autouse=True)
@@ -655,24 +558,6 @@ def _no_real_background_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
 # substring of the formatted command. Not a real endpoint — never hit.
 _FAKE_GIT_URL = "git+https://github.com/example-org/omnigent.git"
 _FAKE_COMMIT = "abcdef1234567890abcdef1234567890abcdef12"
-
-
-def _strip_rich_panel(text: str) -> str:
-    """Collapse Rich panel/box-drawing output to one whitespace-normalized line.
-
-    Rich wraps long URLs across multiple lines inside the panel
-    (visually fine, but the substring we assert on isn't contiguous).
-    Drop the box-drawing characters and collapse runs of whitespace
-    so substring asserts work regardless of terminal width.
-
-    :param text: Raw stderr captured from a Rich ``Panel`` print.
-    :returns: A single space-normalized string containing the same
-        words, in order, with no box characters.
-    """
-    import re
-
-    no_box = re.sub(r"[╭╮╯╰─│]", "", text)
-    return re.sub(r"\s+", " ", no_box).strip()
 
 
 def _write_fake_dist_info(
@@ -950,69 +835,28 @@ def test_read_wheel_info_handles_corrupt_direct_url(
 
 
 @pytest.mark.parametrize(
-    "installer,vcs_url,expected_substring,expected_runnable",
+    "installer,vcs_url",
     [
-        # uv + git install — recommend ``uv tool install --reinstall``
-        # with the original URL so the user pulls a fresh commit.
-        ("uv", _FAKE_GIT_URL, f"uv tool install --reinstall{_UV_PY} {_FAKE_GIT_URL}", True),
-        # uv + registry install — ``uv tool upgrade`` resolves from the
-        # configured index. The user doesn't need to remember the spec.
-        ("uv", None, "uv tool upgrade omnigent", True),
-        # pip + git install — pip's ``--force-reinstall`` re-pulls the
-        # spec; plain ``pip install`` would no-op because the version
-        # tag (or HEAD) is the same string.
-        ("pip", _FAKE_GIT_URL, f"pip install --force-reinstall {_FAKE_GIT_URL}", True),
-        # pip + registry — the canonical upgrade incantation.
-        ("pip", None, "pip install -U omnigent", True),
-        # pipx — pipx has its own subcommands; we never recommend the
-        # underlying pip command because pipx wraps the venv.
-        ("pipx", _FAKE_GIT_URL, "pipx reinstall omnigent", True),
-        ("pipx", None, "pipx upgrade omnigent", True),
-        # poetry path — included for completeness; poetry is rare for
-        # CLI tool installs but the format is documented.
-        ("poetry", None, "poetry update omnigent", True),
-        # Unknown installer WITH a VCS URL — we know the source but
-        # not the tool, so the suggestion is prose ("reinstall X from
-        # <url>"), not a command. Must be runnable=False so the
-        # interactive prompt doesn't offer to execute prose.
-        ("custom_tool", _FAKE_GIT_URL, f"reinstall omnigent from {_FAKE_GIT_URL}", False),
-        # Unknown installer with no source URL — honest fallback.
-        # Must also be runnable=False.
-        (None, None, "reinstall omnigent from your original source", False),
+        ("uv", _FAKE_GIT_URL),
+        ("uv", None),
+        ("pip", _FAKE_GIT_URL),
+        ("pip", None),
+        ("pipx", _FAKE_GIT_URL),
+        ("pipx", None),
+        ("poetry", None),
+        ("custom_tool", _FAKE_GIT_URL),
+        (None, None),
     ],
 )
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dd921a7a996882"
 )
-def test_build_upgrade_suggestion_matrix(
-    installer: str | None,
-    vcs_url: str | None,
-    expected_substring: str,
-    expected_runnable: bool,
-) -> None:
-    """Upgrade-command formatting and runnable flag match the install shape.
-
-    The ``runnable`` half of the assertion guards ``omni upgrade``: if a
-    prose-fallback row ever flipped to runnable=True, the command would
-    try to ``subprocess.run`` the literal string "reinstall omnigent
-    from ...", which would error or worse (if a binary named "reinstall"
-    happened to exist on PATH).
-    """
-    info = _InstalledWheelInfo(
-        install_time_epoch=0.0,
-        installer=installer,
-        vcs_url=vcs_url,
-        commit_sha=None,
-        is_editable=False,
-        package_version="0.1.0",
-        detected_installer=installer,
-    )
+def test_build_upgrade_suggestion_matrix(installer: str | None, vcs_url: str | None) -> None:
+    info = _make_info(installer, vcs_url=vcs_url)
     suggestion = _build_upgrade_suggestion(info)
-    # Substring rather than equality because the command may include
-    # leading words the user can copy-paste as a whole; we just need
-    # to verify the right tool + the right action got picked.
-    assert expected_substring in suggestion.command
-    assert suggestion.runnable is expected_runnable
+    assert suggestion.runnable is False
+    assert suggestion.command == TRIUNE_UPDATE_GUIDANCE
+    assert _FAKE_GIT_URL not in suggestion.command
 
 
 @pytest.mark.skipif(
@@ -1040,31 +884,15 @@ def test_pip_invocation_pins_to_running_interpreter(monkeypatch: pytest.MonkeyPa
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4c9423b25bc27e"
 )
-def test_pip_upgrade_suggestions_use_running_interpreter(
+def test_pip_suggestions_do_not_invoke_the_running_interpreter(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Both pip suggestions (registry + VCS) embed ``<python> -m pip``."""
     monkeypatch.setattr(sys, "executable", "/opt/venv/bin/python")
-
-    def _info(vcs_url: str | None) -> _InstalledWheelInfo:
-        return _InstalledWheelInfo(
-            install_time_epoch=0.0,
-            installer="pip",
-            vcs_url=vcs_url,
-            commit_sha=None,
-            is_editable=False,
-            package_version="0.1.0",
-            detected_installer="pip",
-        )
-
-    assert (
-        _build_upgrade_suggestion(_info(None)).command
-        == "/opt/venv/bin/python -m pip install -U omnigent"
-    )
-    assert (
-        _build_upgrade_suggestion(_info(_FAKE_GIT_URL)).command
-        == f"/opt/venv/bin/python -m pip install --force-reinstall {_FAKE_GIT_URL}"
-    )
+    for url in (None, _FAKE_GIT_URL):
+        suggestion = _build_upgrade_suggestion(_make_info("pip", vcs_url=url))
+        assert suggestion.runnable is False
+        assert sys.executable not in suggestion.command
+        assert suggestion.command == TRIUNE_UPDATE_GUIDANCE
 
 
 def _point_cache_at(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1135,12 +963,12 @@ def test_wheel_check_no_nag_for_matching_dev_release(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9f5344c57f1fc5"
 )
-def test_wheel_check_nags_when_newer_release_available(
+def test_wheel_check_keeps_newer_cached_release_silent(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Cached latest > installed → nag naming the release and ``omni upgrade``."""
+    """A cached upstream release cannot trigger a notice or change notification state."""
     monkeypatch.delenv("OMNIGENT_NO_UPDATE_CHECK", raising=False)
     _point_cache_at(tmp_path, monkeypatch)
     _write_cache(
@@ -1156,16 +984,11 @@ def test_wheel_check_nags_when_newer_release_available(
 
     _run_installed_wheel_check()
 
-    err = _strip_rich_panel(capsys.readouterr().err)
-    # Names the new release, the installed version, and the command —
-    # proves the message pipeline runs end to end.
-    assert "omnigent 0.2.0 is out" in err
-    assert "you have 0.1.0" in err
-    assert "omni upgrade" in err
-    # The notified version is stamped so the nag fires once per release.
+    assert capsys.readouterr() == ("", "")
     refreshed = _read_cache()
     assert refreshed is not None
-    assert refreshed.last_notified_version == "0.2.0"
+    assert refreshed.latest_version == "0.2.0"
+    assert refreshed.last_notified_version == ""
 
 
 @pytest.mark.skipif(
@@ -1254,17 +1077,12 @@ def test_wheel_check_bails_when_distribution_missing(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5fa7b489b3b8d8"
 )
-def test_wheel_check_refreshes_when_cache_stale(
+def test_wheel_check_does_not_refresh_stale_cache(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Stale wheel cache → no nag this run, but a background refresh fires.
-
-    The foreground never blocks on the network; it shows nothing when
-    the cached latest is stale and instead kicks off the detached
-    refresh so the *next* invocation has fresh data.
-    """
+    """Stale wheel data cannot start a background refresh."""
     monkeypatch.delenv("OMNIGENT_NO_UPDATE_CHECK", raising=False)
     _point_cache_at(tmp_path, monkeypatch)
     _write_cache(
@@ -1285,7 +1103,7 @@ def test_wheel_check_refreshes_when_cache_stale(
     _run_installed_wheel_check()
 
     assert capsys.readouterr().err == ""
-    assert spawned == [True]
+    assert spawned == []
 
 
 @pytest.mark.skipif(
@@ -1329,13 +1147,7 @@ def test_wheel_check_ignores_clone_kind_cache(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A stale clone-kind cache yields no wheel nag, only a refresh.
-
-    Scenario: the user developed against a clone (cache ``kind="clone"``)
-    then switched to a uv-tool install. The wheel path must not read a
-    clone-kind cache as a "latest version" signal — it has none — so it
-    shows nothing and kicks off a refresh to repopulate a wheel cache.
-    """
+    """Switching install types leaves the clone cache intact."""
     monkeypatch.delenv("OMNIGENT_NO_UPDATE_CHECK", raising=False)
     _point_cache_at(tmp_path, monkeypatch)
     _write_cache(
@@ -1356,7 +1168,11 @@ def test_wheel_check_ignores_clone_kind_cache(
         maybe_show_update_notice()
 
     assert capsys.readouterr().err == ""
-    assert spawned == [True]
+    assert spawned == []
+    cached = _read_cache()
+    assert cached is not None
+    assert cached.kind == "clone"
+    assert cached.head_sha == "some_sha"
 
 
 # ------------------------------------------------------------------
@@ -1403,28 +1219,6 @@ def test_should_notify_release_treats_dev_build_as_current_release() -> None:
     assert _should_notify_release("0.9.0.post1", "0.9.0.dev0") is True
 
 
-class _FakeResp:
-    """Minimal httpx.Response stand-in for the Simple-API parser."""
-
-    def __init__(
-        self,
-        *,
-        status_code: int = 200,
-        content_type: str = "application/vnd.pypi.simple.v1+json",
-        json_body: object | None = None,
-        text: str = "",
-    ) -> None:
-        self.status_code = status_code
-        self.headers = {"content-type": content_type}
-        self._json_body = json_body
-        self.text = text
-
-    def json(self) -> object:
-        if self._json_body is None:
-            raise ValueError("no json body")
-        return self._json_body
-
-
 _INDEX_ENV_VARS = ("OMNIGENT_INDEX_URL", "UV_DEFAULT_INDEX", "UV_INDEX_URL", "PIP_INDEX_URL")
 
 
@@ -1451,228 +1245,109 @@ def _clear_index_env(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4fdb7ca2717535"
 )
-def test_fetch_latest_version_pep691_json(monkeypatch: pytest.MonkeyPatch) -> None:
-    """PEP 691 ``versions`` → latest *stable* (pre/dev releases excluded)."""
-    import httpx
-
-    from omnigent.update_check import fetch_latest_version
-
-    _clear_index_env(monkeypatch)
-    captured: dict[str, object] = {}
-
-    def _get(url: str, **kwargs: object) -> _FakeResp:
-        captured["url"] = url
-        captured["headers"] = kwargs.get("headers")
-        return _FakeResp(json_body={"versions": ["0.1.0", "0.2.0", "0.3.0rc1", "0.9.0.dev1"]})
-
-    monkeypatch.setattr(httpx, "get", _get)
-
-    assert fetch_latest_version() == "0.2.0"
-    # Default index + normalized project name + JSON Accept header.
-    assert captured["url"] == "https://pypi.org/simple/omnigent/"
-    assert captured["headers"] == {"Accept": "application/vnd.pypi.simple.v1+json"}
+def test_parse_simple_versions_pep691_json() -> None:
+    response = httpx.Response(
+        200, json={"versions": ["0.1.0", "0.2.0", "0.3.0rc1", "0.9.0.dev1", "invalid"]}
+    )
+    versions = update_check._parse_simple_versions(response)
+    assert [str(v) for v in versions] == ["0.1.0", "0.2.0", "0.3.0rc1", "0.9.0.dev1"]
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ea43403dc40ecd"
 )
-def test_fetch_latest_version_retries_transient_then_succeeds(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """``attempts=2`` retries a transient connection error, then succeeds.
-
-    Regression: the foreground ``omni upgrade`` shouldn't report the index as
-    unreachable on a single momentary blip against a slow mirror.
-    """
-    import httpx
-
-    from omnigent.update_check import fetch_latest_version
-
-    _clear_index_env(monkeypatch)
-    calls = {"n": 0}
-
-    def _get(url: str, **_kw: object) -> _FakeResp:
-        calls["n"] += 1
-        if calls["n"] == 1:
-            raise httpx.ConnectError("transient")
-        return _FakeResp(json_body={"versions": ["0.1.0", "0.2.0"]})
-
-    monkeypatch.setattr(httpx, "get", _get)
-
-    assert fetch_latest_version(attempts=2) == "0.2.0"
-    assert calls["n"] == 2  # retried exactly once
+def test_fetch_latest_version_never_retries_transient_errors() -> None:
+    with patch.object(httpx, "get", side_effect=httpx.ConnectError("transient")) as get:
+        assert update_check.fetch_latest_version(attempts=2) is None
+    get.assert_not_called()
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bbacadaf875416"
 )
-def test_fetch_latest_version_no_retry_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The background path (default ``attempts=1``) makes a single try."""
-    import httpx
-
-    from omnigent.update_check import fetch_latest_version
-
-    _clear_index_env(monkeypatch)
-    calls = {"n": 0}
-
-    def _get(url: str, **_kw: object) -> _FakeResp:
-        calls["n"] += 1
-        raise httpx.ConnectError("transient")
-
-    monkeypatch.setattr(httpx, "get", _get)
-
-    assert fetch_latest_version() is None
-    assert calls["n"] == 1
+def test_fetch_latest_version_skips_index_resolution_by_default() -> None:
+    with (
+        patch.object(update_check, "_resolve_index_url") as resolve,
+        patch.object(httpx, "get") as get,
+    ):
+        assert update_check.fetch_latest_version() is None
+    resolve.assert_not_called()
+    get.assert_not_called()
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3e566a7469ec61"
 )
-def test_fetch_latest_version_does_not_retry_non_200(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A definitive non-200 reply is not retried, even with ``attempts=2``."""
-    import httpx
-
-    from omnigent.update_check import fetch_latest_version
-
-    _clear_index_env(monkeypatch)
-    calls = {"n": 0}
-
-    def _get(url: str, **_kw: object) -> _FakeResp:
-        calls["n"] += 1
-        return _FakeResp(status_code=503)
-
-    monkeypatch.setattr(httpx, "get", _get)
-
-    assert fetch_latest_version(attempts=2) is None
-    assert calls["n"] == 1
+def test_fetch_latest_version_never_contacts_an_unavailable_mirror(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OMNIGENT_INDEX_URL", "https://mirror.invalid/simple")
+    with patch.object(httpx, "get", return_value=httpx.Response(503)) as get:
+        assert update_check.fetch_latest_version(attempts=2) is None
+    get.assert_not_called()
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9e1d743dcce753"
 )
-def test_fetch_latest_version_from_files_when_no_versions_key(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """An index without a ``versions`` key → derive from wheel/sdist filenames."""
-    import httpx
-
-    from omnigent.update_check import fetch_latest_version
-
-    _clear_index_env(monkeypatch)
+def test_parse_simple_versions_from_files_when_no_versions_key() -> None:
     body = {
         "files": [
             {"filename": "omnigent-0.1.0-py3-none-any.whl"},
             {"filename": "omnigent-0.2.0.tar.gz"},
-            {"filename": "omnigent-0.3.0rc1-py3-none-any.whl"},  # prerelease → excluded
+            {"filename": "omnigent-0.3.0rc1-py3-none-any.whl"},
             {"filename": "not-a-distribution.txt"},  # ignored
         ]
     }
-    monkeypatch.setattr(httpx, "get", lambda *_a, **_k: _FakeResp(json_body=body))
-
-    assert fetch_latest_version() == "0.2.0"
+    versions = update_check._parse_simple_versions(httpx.Response(200, json=body))
+    assert [str(v) for v in versions] == ["0.1.0", "0.2.0", "0.3.0rc1"]
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d32904d80a1e27"
 )
-def test_fetch_latest_version_html_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A PEP 503 HTML index (no JSON) → scrape filenames from the links."""
-    import httpx
-
-    from omnigent.update_check import fetch_latest_version
-
-    _clear_index_env(monkeypatch)
+def test_parse_simple_versions_html_fallback() -> None:
     html = (
         "<!DOCTYPE html><html><body>"
         '<a href="/p/omnigent-0.1.0-py3-none-any.whl#sha256=a">omnigent-0.1.0-py3-none-any.whl</a>'
         '<a href="/p/omnigent-0.2.0.tar.gz#sha256=b">omnigent-0.2.0.tar.gz</a>'
         "</body></html>"
     )
-    monkeypatch.setattr(
-        httpx, "get", lambda *_a, **_k: _FakeResp(content_type="text/html", text=html)
-    )
-
-    assert fetch_latest_version() == "0.2.0"
+    response = httpx.Response(200, headers={"content-type": "text/html"}, text=html)
+    assert [str(v) for v in update_check._parse_simple_versions(response)] == ["0.1.0", "0.2.0"]
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-00afe10dac2703"
 )
-def test_fetch_latest_version_none_when_only_prereleases(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Only pre-releases available → no stable release, returns ``None``."""
-    import httpx
-
-    from omnigent.update_check import fetch_latest_version
-
-    _clear_index_env(monkeypatch)
-    monkeypatch.setattr(
-        httpx,
-        "get",
-        lambda *_a, **_k: _FakeResp(json_body={"versions": ["0.3.0rc1", "0.9.0.dev1"]}),
-    )
-
-    assert fetch_latest_version() is None
+def test_fetch_latest_version_none_when_only_prereleases() -> None:
+    response = httpx.Response(200, json={"versions": ["0.3.0rc1", "0.9.0.dev1"]})
+    assert all(v.is_prerelease for v in update_check._parse_simple_versions(response))
+    with patch.object(httpx, "get", return_value=response) as get:
+        assert update_check.fetch_latest_version() is None
+    get.assert_not_called()
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-604f21d401c89e"
 )
-def test_fetch_latest_version_include_prereleases(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``include_prereleases=True`` surfaces an rc that the default hides."""
-    import httpx
-
-    from omnigent.update_check import fetch_latest_version
-
-    _clear_index_env(monkeypatch)
-    monkeypatch.setattr(
-        httpx,
-        "get",
-        lambda *_a, **_k: _FakeResp(json_body={"versions": ["0.1.0", "0.1.1rc1"]}),
-    )
-
-    assert fetch_latest_version() == "0.1.0"  # default: stable only
-    assert fetch_latest_version(include_prereleases=True) == "0.1.1rc1"
+def test_include_prereleases_does_not_enable_network_checks() -> None:
+    response = httpx.Response(200, json={"versions": ["0.1.0", "0.1.1rc1"]})
+    with patch.object(httpx, "get", return_value=response) as get:
+        assert update_check.fetch_latest_version() is None
+        assert update_check.fetch_latest_version(include_prereleases=True) is None
+    get.assert_not_called()
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f36d7e0043752c"
 )
-def test_build_upgrade_suggestion_allow_prerelease() -> None:
-    """``allow_prerelease`` appends each installer's allow-pre-releases flag."""
-
-    def _info(installer: str, vcs_url: str | None = None) -> _InstalledWheelInfo:
-        return _InstalledWheelInfo(
-            install_time_epoch=0.0,
-            installer=installer,
-            vcs_url=vcs_url,
-            commit_sha=None,
-            is_editable=False,
-            package_version="0.1.0",
-            detected_installer=installer,
-        )
-
-    # Default (no pre) is unchanged.
-    assert _build_upgrade_suggestion(_info("uv")).command == "uv tool upgrade omnigent"
-    # uv / pip registry installs get the right flag appended.
-    assert (
-        _build_upgrade_suggestion(_info("uv"), allow_prerelease=True).command
-        == "uv tool upgrade omnigent --prerelease allow"
-    )
-    # pip pins the upgrade to the running interpreter (``<python> -m pip``)
-    # so it can't land in some other env whose ``pip`` shadows ours on PATH.
-    assert (
-        _build_upgrade_suggestion(_info("pip"), allow_prerelease=True).command
-        == f"{_pip_invocation()} install -U omnigent --pre"
-    )
-    # VCS install carries the flag too.
-    assert (
-        _build_upgrade_suggestion(
-            _info("uv", vcs_url="git+https://x/omnigent.git"), allow_prerelease=True
-        ).command
-        == f"uv tool install --reinstall{_UV_PY} git+https://x/omnigent.git --prerelease allow"
-    )
+def test_prerelease_requests_remain_manual() -> None:
+    for info in (_make_info("uv"), _make_info("pip"), _make_info("uv", vcs_url=_FAKE_GIT_URL)):
+        suggestion = _build_upgrade_suggestion(info, allow_prerelease=True)
+        assert suggestion.runnable is False
+        assert suggestion.command == TRIUNE_UPDATE_GUIDANCE
+        assert "--pre" not in suggestion.command
 
 
 # ------------------------------------------------------------------
@@ -1692,7 +1367,7 @@ def test_parse_extras_from_spec() -> None:
 
 
 def _make_info(
-    installer: str = "uv",
+    installer: str | None = "uv",
     *,
     extras: tuple[str, ...] = (),
     vcs_url: str | None = None,
@@ -1712,81 +1387,59 @@ def _make_info(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b6d0853a7c0b3d"
 )
-def test_build_upgrade_suggestion_preserves_uv_tool_extras() -> None:
-    """uv tool installs with extras use ``install --reinstall`` to keep them."""
-    # No extras → plain uv tool upgrade.
-    assert _build_upgrade_suggestion(_make_info("uv")).command == "uv tool upgrade omnigent"
-    # With extras → reinstall with the PEP 508 spec.
-    assert (
-        _build_upgrade_suggestion(_make_info("uv", extras=("all",))).command
-        == f"uv tool install --reinstall{_UV_PY} omnigent[all]"
-    )
-    assert (
-        _build_upgrade_suggestion(_make_info("uv", extras=("server", "all"))).command
-        == f"uv tool install --reinstall{_UV_PY} omnigent[all,server]"
-    )
+def test_uv_tool_extras_have_manual_rebuild_guidance() -> None:
+    for extras in ((), ("all",), ("server", "all")):
+        suggestion = _build_upgrade_suggestion(_make_info("uv", extras=extras))
+        assert suggestion.runnable is False
+        assert suggestion.command == TRIUNE_UPDATE_GUIDANCE
+        assert "existing extras" in suggestion.command
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6e6c07e6a8d186"
 )
-def test_build_upgrade_suggestion_uv_target_version() -> None:
-    """A pinned target version produces ``install --reinstall`` with the spec."""
-    assert (
-        _build_upgrade_suggestion(_make_info("uv"), target_version="0.2.0").command
-        == f"uv tool install --reinstall{_UV_PY} omnigent==0.2.0"
-    )
-    assert (
-        _build_upgrade_suggestion(
-            _make_info("uv", extras=("all",)), target_version="0.2.0"
-        ).command
-        == f"uv tool install --reinstall{_UV_PY} omnigent==0.2.0[all]"
-    )
+def test_pinned_version_does_not_enable_uv_tool_install() -> None:
+    for extras in ((), ("all",)):
+        suggestion = _build_upgrade_suggestion(_make_info(extras=extras), target_version="0.2.0")
+        assert suggestion.runnable is False
+        assert suggestion.command == TRIUNE_UPDATE_GUIDANCE
+        assert "0.2.0" not in suggestion.command
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a39dd57c906875"
 )
-def test_build_upgrade_suggestion_extra_overrides_win() -> None:
-    """``--extra`` appends to / overrides detected extras."""
-    assert (
-        _build_upgrade_suggestion(
-            _make_info("uv", extras=("all",)), extra_overrides=("server",)
-        ).command
-        == f"uv tool install --reinstall{_UV_PY} omnigent[all,server]"
-    )
-    assert (
-        _build_upgrade_suggestion(_make_info("uv"), extra_overrides=("all",)).command
-        == f"uv tool install --reinstall{_UV_PY} omnigent[all]"
-    )
+def test_extra_overrides_do_not_enable_install_or_change_recorded_extras() -> None:
+    for extras in ((), ("all",)):
+        info = _make_info(extras=extras)
+        suggestion = _build_upgrade_suggestion(info, extra_overrides=("server",))
+        assert suggestion.runnable is False
+        assert suggestion.command == TRIUNE_UPDATE_GUIDANCE
+        assert info.extras == extras
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-253712644cb9ed"
 )
-def test_build_upgrade_suggestion_preserves_pipx_extras() -> None:
-    """pipx installs with extras use ``install --force``; plain ones use ``upgrade``."""
-    assert _build_upgrade_suggestion(_make_info("pipx")).command == "pipx upgrade omnigent"
-    assert (
-        _build_upgrade_suggestion(_make_info("pipx", extras=("all",))).command
-        == "pipx install --force omnigent[all]"
-    )
+def test_pipx_extras_do_not_trigger_a_forced_install() -> None:
+    for extras in ((), ("all",)):
+        suggestion = _build_upgrade_suggestion(_make_info("pipx", extras=extras))
+        assert suggestion.runnable is False
+        assert suggestion.command == TRIUNE_UPDATE_GUIDANCE
+        assert "--force" not in suggestion.command
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-67fbc651ea5bb2"
 )
-def test_build_upgrade_suggestion_vcs_preserves_extras() -> None:
-    """VCS installs append extras via an egg fragment."""
-    git_url = "git+https://github.com/example-org/omnigent.git"
-    assert (
-        _build_upgrade_suggestion(_make_info("uv", vcs_url=git_url)).command
-        == f"uv tool install --reinstall{_UV_PY} {git_url}"
-    )
-    assert (
-        _build_upgrade_suggestion(_make_info("uv", vcs_url=git_url, extras=("all",))).command
-        == f"uv tool install --reinstall{_UV_PY} {git_url}#egg=omnigent[all]"
-    )
+def test_vcs_extras_do_not_expose_a_reinstall_url() -> None:
+    for extras in ((), ("all",)):
+        info = _make_info(vcs_url=_FAKE_GIT_URL, extras=extras)
+        suggestion = _build_upgrade_suggestion(info)
+        assert suggestion.runnable is False
+        assert suggestion.command == TRIUNE_UPDATE_GUIDANCE
+        assert _FAKE_GIT_URL not in suggestion.command
+        assert "#egg=" not in suggestion.command
 
 
 def test_pip_upgrade_suggestion_is_manual_even_with_known_extras() -> None:
@@ -1913,22 +1566,15 @@ def test_read_pipx_extras_missing_metadata(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9ae036539c8ceb"
 )
-def test_fetch_latest_version_swallows_errors(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Network error and non-200 both return ``None`` (never raise)."""
-    import httpx
-
-    from omnigent.update_check import fetch_latest_version
-
-    _clear_index_env(monkeypatch)
-
-    def _boom(*_a: object, **_k: object) -> object:
-        raise httpx.ConnectError("offline")
-
-    monkeypatch.setattr(httpx, "get", _boom)
-    assert fetch_latest_version() is None
-
-    monkeypatch.setattr(httpx, "get", lambda *_a, **_k: _FakeResp(status_code=404))
-    assert fetch_latest_version() is None
+def test_fetch_latest_version_swallows_errors() -> None:
+    """Neither an offline index nor a missing project can affect startup."""
+    for get in (
+        Mock(side_effect=httpx.ConnectError("offline")),
+        Mock(return_value=httpx.Response(404)),
+    ):
+        with patch.object(httpx, "get", get):
+            assert update_check.fetch_latest_version() is None
+        get.assert_not_called()
 
 
 @pytest.mark.skipif(
@@ -2055,15 +1701,11 @@ def test_resolve_index_url_env_beats_config(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-998c883560d8c9"
 )
-def test_refresh_update_cache_writes_latest_and_preserves_notified(
+def test_refresh_update_cache_preserves_wheel_cache_without_fetching(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``refresh_update_cache`` records the PyPI latest, keeping the notified stamp.
-
-    Preserving ``last_notified_version`` is what stops a routine refresh
-    from re-arming a notice the user already saw.
-    """
+    """A legacy refresh must leave the saved version and notification stamp unchanged."""
     monkeypatch.delenv("OMNIGENT_NO_UPDATE_CHECK", raising=False)
     _point_cache_at(tmp_path, monkeypatch)
     # A wheel cache that already nagged for 0.2.0.
@@ -2079,11 +1721,13 @@ def test_refresh_update_cache_writes_latest_and_preserves_notified(
     dist = _write_fake_dist_info(tmp_path, installer="uv")
     monkeypatch.setattr("omnigent.update_check._get_distribution", lambda: dist)
     monkeypatch.setattr("omnigent.update_check._find_repo_root", lambda: None)
-    monkeypatch.setattr("omnigent.update_check.fetch_latest_version", lambda: "0.2.0")
+    fetch = Mock(return_value="0.3.0")
+    monkeypatch.setattr(update_check, "fetch_latest_version", fetch)
 
     from omnigent.update_check import refresh_update_cache
 
     refresh_update_cache()
+    fetch.assert_not_called()
 
     refreshed = _read_cache()
     assert refreshed is not None
@@ -2118,15 +1762,15 @@ def test_upgrade_command_for_installed(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``upgrade_command_for_installed`` maps the install shape to a command."""
+    """Only registered installs receive a manual suggestion."""
     from omnigent.update_check import upgrade_command_for_installed
 
     dist = _write_fake_dist_info(tmp_path, installer="uv")  # registry uv install
     monkeypatch.setattr("omnigent.update_check._get_distribution", lambda: dist)
     suggestion = upgrade_command_for_installed()
     assert suggestion is not None
-    assert suggestion.command == "uv tool upgrade omnigent"
-    assert suggestion.runnable is True
+    assert suggestion.command == TRIUNE_UPDATE_GUIDANCE
+    assert suggestion.runnable is False
 
     monkeypatch.setattr("omnigent.update_check._get_distribution", lambda: None)
     assert upgrade_command_for_installed() is None
@@ -2366,97 +2010,33 @@ def test_legacy_cache_without_kind_field_defaults_to_clone(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3a9da67f0b514c"
 )
-def test_run_upgrade_command_invokes_subprocess(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_run_upgrade_command_refuses_to_launch_an_installer(
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """``_run_upgrade_command`` shells out via subprocess.run with shlex tokens.
-
-    Direct test of the helper because the higher-level tests above
-    stub it out. The string must be tokenized with ``shlex.split``
-    (no ``shell=True``), and the helper must return the subprocess's
-    exit code unchanged.
-    """
-    import subprocess as _subprocess
-
-    from rich.console import Console
-
-    from omnigent.update_check import _run_upgrade_command
-
-    captured_args: list[list[str]] = []
-
-    class _FakeResult:
-        returncode = 7  # arbitrary value to prove it propagates
-
-    def _fake_run(args: list[str], check: bool = False) -> _FakeResult:
-        captured_args.append(args)
-        # Loud failure if anyone ever flips us to shell=True.
-        assert isinstance(args, list)
-        assert check is False
-        return _FakeResult()
-
-    monkeypatch.setattr(_subprocess, "run", _fake_run)
-
-    console = Console(stderr=True)
-    code = _run_upgrade_command(
-        "uv tool install --reinstall git+https://example.test/repo.git", console
-    )
-
-    # shlex.split tokenization is the contract — a single
-    # whitespace-joined string would let an installer interpret
-    # spaces inside the URL as separate args.
-    assert captured_args == [
-        [
-            "uv",
-            "tool",
-            "install",
-            "--reinstall",
-            "git+https://example.test/repo.git",
-        ]
-    ]
-    # The exit code must propagate unchanged so the caller's
-    # success/failure branching works.
-    assert code == 7
-    err = _strip_rich_panel(capsys.readouterr().err)
-    # User-visible "Running:" status so they know what's executing.
-    assert "Running:" in err
-    assert "uv tool install --reinstall" in err
+    with patch.object(subprocess, "run") as run:
+        code = update_check._run_upgrade_command(
+            "uv tool install --reinstall git+https://example.test/repo.git",
+            Console(stderr=True, width=500),
+        )
+    run.assert_not_called()
+    assert code == -1
+    assert capsys.readouterr() == ("", f"{TRIUNE_UPDATE_GUIDANCE}\n")
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6eaac150577035"
 )
-def test_run_upgrade_command_returns_minus_one_when_binary_missing(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_run_upgrade_command_does_not_probe_a_missing_binary(
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Binary missing from PATH → ``_run_upgrade_command`` returns -1 and prints why.
-
-    The -1 sentinel is what the caller distinguishes from a real
-    non-zero exit code. The user-facing error must name the failure
-    mode (the OS error) so they can diagnose (PATH issue, broken
-    installer install, etc.) rather than seeing a generic "exited
-    with status -1" that hides the actual cause.
-    """
-    import subprocess as _subprocess
-
-    from rich.console import Console
-
-    from omnigent.update_check import _run_upgrade_command
-
-    def _raise(*_args: object, **_kwargs: object) -> None:
-        raise FileNotFoundError(2, "No such file or directory: 'uv'")
-
-    monkeypatch.setattr(_subprocess, "run", _raise)
-
-    console = Console(stderr=True)
-    code = _run_upgrade_command("uv tool upgrade omnigent", console)
-
-    # -1 distinguishes "couldn't start" from "ran and exited
-    # non-zero" — the latter would be the subprocess's own code.
+    with patch.object(subprocess, "run", side_effect=FileNotFoundError) as run:
+        code = update_check._run_upgrade_command("uv tool upgrade omnigent", Console(stderr=True))
+    run.assert_not_called()
     assert code == -1
-    err = _strip_rich_panel(capsys.readouterr().err)
-    assert "Upgrade failed to start" in err
-    # The OS error text must be surfaced so the user can act on it.
-    assert "No such file or directory" in err
+    err = capsys.readouterr().err
+    assert "Automatic package and nightly upgrades are disabled" in err
+    assert "Running:" not in err
+    assert "Upgrade failed to start" not in err
 
 
 # ------------------------------------------------------------------
