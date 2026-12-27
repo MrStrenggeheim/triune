@@ -29,6 +29,7 @@ import type { NativePermissionDelivery } from "./nativePermissionDelivery";
 
 import type {
   AnyBlock,
+  ElicitationBlock,
   ErrorBlock,
   MessageContentBlock,
   NativeToolBlock,
@@ -345,11 +346,7 @@ export type RenderItem =
       requestedSchema: Record<string, unknown>;
       url?: string | null;
       status: "pending" | "responded";
-      response: {
-        action: "accept" | "decline" | "cancel" | "auto_resolved";
-        content?: Record<string, unknown>;
-        _meta?: Record<string, unknown>;
-      } | null;
+      response: ElicitationBlock["response"];
       askUserQuestion?: Record<string, unknown> | null;
       exitPlanMode?: Record<string, unknown> | null;
       codexCommand?: {

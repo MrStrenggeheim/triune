@@ -69,7 +69,12 @@ import type {
   UserMessageBlock,
 } from "@/lib/blocks";
 import { userInputElicitationKey } from "@/lib/askUserQuestion";
-import { LIVE_ITEM_PREFIX, PENDING_FILE_PREFIX, structuredErrorFields } from "@/lib/blocks";
+import {
+  isCodexElicitation,
+  LIVE_ITEM_PREFIX,
+  PENDING_FILE_PREFIX,
+  structuredErrorFields,
+} from "@/lib/blocks";
 import { BlockStream } from "@/lib/blockStream";
 import { itemsToBlocks } from "@/lib/itemsToBlocks";
 import {
@@ -85,6 +90,7 @@ import {
   ApiError,
   apiErrorFromResponse,
   approve as approveElicitation,
+  isElicitationUnavailable,
   bindOnlyOnlineRunner,
   createSession,
   getSessionSlim,
@@ -4604,85 +4610,68 @@ const createChatState = (get: () => ChatState): ChatState => ({
     // would answer the wrong session and leave the child blocked.
     const sessionId = conversationId ?? get().conversationId;
     if (!sessionId) return;
-    const scopedState = conversationId ? (setterForState(conversationId) ?? get()) : get();
+    const scopedState = conversationId ? setterForState(conversationId) : get();
     const write = setterFor(sessionId);
-    const originalBlock = scopedState.blocks.find(
+    const originalBlock = scopedState?.blocks.find(
       (b): b is ElicitationBlock => b.type === "elicitation" && b.elicitationId === elicitationId,
     );
-    if (originalBlock?.runnerDelivery) return;
-    if (
-      originalBlock?.nativeDelivery &&
-      (originalBlock.status !== "pending" || originalBlock.nativeDelivery.state === "sending")
-    )
+    if (!originalBlock || originalBlock.status !== "pending" || originalBlock.runnerDelivery)
       return;
-    const targetSessionId =
-      scopedState.blocks.find(
-        (b): b is ElicitationBlock => b.type === "elicitation" && b.elicitationId === elicitationId,
-      )?.targetSessionId ?? sessionId;
-    // Optimistically flip the matching elicitation block to
-    // "responded" so the buttons disappear immediately. No server
-    // event confirms the approval — the agent just resumes (or
-    // refuses) and emits its next stream events, so this local
-    // update is the entire UX of "I clicked accept".
-    //
-    // ``content`` rides through the response field so multi-choice
-    // cards (AskUserQuestion) can render the selected label rather
-    // than a generic "Approved" pill.
-    const responseValue: ElicitationBlock["response"] = {
+    const codex = isCodexElicitation(originalBlock);
+    if (originalBlock.nativeDelivery?.state === "sending" || (codex && originalBlock.response))
+      return;
+    const targetSessionId = originalBlock.targetSessionId ?? sessionId;
+    // Keep Codex forms mounted while sending. The response object identifies
+    // this attempt so a receipt or a newer offer supersedes its late result.
+    const responseValue = {
       action,
       ...(content === undefined ? {} : { content }),
       ...(meta === undefined ? {} : { _meta: meta }),
     };
     write((s) => ({
       blocks: s.blocks.map((b) =>
-        b.type === "elicitation" && b.elicitationId === elicitationId
+        b === originalBlock
           ? b.nativeDelivery
             ? {
                 ...b,
                 nativeDelivery: { ...b.nativeDelivery, state: "sending", action },
                 response: responseValue,
               }
-            : { ...b, status: "responded", response: responseValue }
+            : { ...b, status: codex ? "pending" : "responded", response: responseValue }
           : b,
       ),
     }));
-    // Human-in-the-loop decision: accept = granted, decline = rejected, cancel =
-    // dismissed without deciding. Fires on the user's action (live only).
-    emitInteractionPhase({
-      interactionId: elicitationId,
-      interactionKind: "approval",
-      phase: "complete",
-      status: action === "accept" ? "success" : action === "decline" ? "failure" : "cancelled",
-    });
-    try {
-      await approveElicitation(targetSessionId, elicitationId, {
-        action,
-        ...(content === undefined ? {} : { content }),
-        ...(meta === undefined ? {} : { _meta: meta }),
+    const recordDecision = () =>
+      emitInteractionPhase({
+        interactionId: elicitationId,
+        interactionKind: "approval",
+        phase: "complete",
+        status: action === "accept" ? "success" : action === "decline" ? "failure" : "cancelled",
       });
-    } catch {
-      // Roll back to pending so the user can retry. Surfacing the
-      // error is a future affordance — for now, the buttons
-      // reappear and the user can try again.
-      //
-      // Targets the conversation whose card this is: the approval POST can
-      // outlive a switch away, and rolling back the VISIBLE conversation would
-      // reopen an unrelated chat's card while leaving this one wrongly
-      // answered.
+    if (!codex) recordDecision();
+    const finish = (card: ElicitationBlock) =>
       write((s) => ({
         blocks: s.blocks.map((b) =>
-          b.type === "elicitation" &&
-          b.elicitationId === elicitationId &&
-          (!b.nativeDelivery || (b.status === "pending" && b.response === responseValue))
-            ? {
-                ...b,
-                status: "pending",
-                response: null,
-                ...(b.nativeDelivery ? { nativeDelivery: originalBlock?.nativeDelivery } : {}),
-              }
-            : b,
+          b.type === "elicitation" && b.response === responseValue ? card : b,
         ),
       }));
+    try {
+      await approveElicitation(targetSessionId, elicitationId, responseValue);
+    } catch (error) {
+      finish(
+        codex && isElicitationUnavailable(error)
+          ? {
+              ...originalBlock,
+              status: "responded",
+              response: { action: "auto_resolved", reason: "unavailable" },
+            }
+          : originalBlock,
+      );
+      return;
+    }
+    if (codex) {
+      finish({ ...originalBlock, status: "responded", response: responseValue });
+      recordDecision();
     }
   },
 
@@ -6044,12 +6033,13 @@ const resolvedElicitations = new WeakMap<ConversationEntry, Set<string>>();
  * reconcile. Entries that fail to parse are skipped (same policy as the
  * live stream: an unrecognized event must not break the chat).
  */
-function pendingElicitationBlocksFromSnapshot(session: Session): AnyBlock[] {
+function pendingElicitationBlocksFromSnapshot(session: Session): AnyBlock[] | undefined {
+  if (!session.pendingElicitations) return undefined;
   const entry = conversationRegistry.peek(session.id);
   const resolved = entry && resolvedElicitations.get(entry);
   const seen = new Set<string>();
   const events: StreamEvent[] = [];
-  for (const raw of session.pendingElicitations ?? []) {
+  for (const raw of session.pendingElicitations) {
     const evt = parseEvent("response.elicitation_request", raw);
     if (evt?.type !== "elicitation_request" || resolved?.has(evt.elicitationId)) continue;
     if (seen.has(evt.elicitationId)) continue;
@@ -6182,6 +6172,7 @@ async function reconcilePendingElicitations(
   if (!isCurrent() || session.id !== id) return;
   if (repair && (repair.count === 0 || !conversationRegistry.isVisible(id))) return;
   const pending = pendingElicitationBlocksFromSnapshot(session);
+  if (!pending) return;
   // Only a complete replacement set can retire a pending card. A lagging
   // snapshot must not dismiss a form that the user is still editing.
   if (repair && pending.length !== repair.count) before.pending.clear();
@@ -6789,7 +6780,7 @@ async function bindStream(
     // Replay outstanding elicitation prompts from the snapshot.
     // The live SSE stream has no buffer, so a prompt that fired
     // before this chat was opened wouldn't render otherwise.
-    const pendingElicitationBlocks = pendingElicitationBlocksFromSnapshot(session);
+    const pendingElicitationBlocks = pendingElicitationBlocksFromSnapshot(session) ?? [];
     const oldestItemId = items[0]?.id ?? null;
     const unsentDraft = hydratePending
       ? unsentSendToRestore(id, items, session.pendingInputs)
@@ -7594,9 +7585,8 @@ async function reconcileActiveSessionStatus(
  *
  * - A prompt in the snapshot with no rendered card → append a fresh
  *   pending card (it fired during the gap).
- * - A rendered pending card absent from the snapshot → flip to
- *   "Resolved elsewhere" (it was answered during the gap), mirroring
- *   the missed `response.elicitation_resolved` event.
+ * - Absence retires a pending card. Codex can lose its waiter on
+ *   restart, so this alone gives us no evidence of a decision.
  * - A rendered auto-resolved card present in the snapshot → flip back
  *   to pending in place (the prompt re-parked after its deferred clear
  *   fired), so the user can still answer it.
@@ -7610,16 +7600,12 @@ async function reconcileActiveSessionStatus(
  */
 function reconcileElicitationBlocks(
   blocks: AnyBlock[],
-  snapshotPending: AnyBlock[],
+  snapshotPending: AnyBlock[] | undefined,
   preGapPendingIds: Set<string>,
   preGapAutoResolvedIds: Set<string>,
   preGapCards: Map<string, ElicitationBlock>,
 ): AnyBlock[] | null {
-  const pendingNow = new Set(
-    snapshotPending
-      .filter((b): b is ElicitationBlock => b.type === "elicitation")
-      .map((b) => b.elicitationId),
-  );
+  if (!snapshotPending) return null;
   let changed = false;
   const renderedIds = new Set<string>();
   const patched = blocks.map((b) => {
@@ -7640,7 +7626,8 @@ function reconcileElicitationBlocks(
     }
     // Snapshot absence is not an exact receipt for an unknown runner attempt.
     if (b.runnerDelivery) return b;
-    if (b.nativeDelivery && preGapCards.get(b.elicitationId) !== b) return b;
+    const codex = isCodexElicitation(b);
+    if ((codex || b.nativeDelivery) && preGapCards.get(b.elicitationId) !== b) return b;
     if (
       currentDelivery?.nativeDelivery &&
       !b.nativeDeliveryResolved &&
@@ -7649,16 +7636,14 @@ function reconcileElicitationBlocks(
       changed = true;
       return { ...currentDelivery, ctx: b.ctx };
     }
-    if (
-      b.status === "pending" &&
-      preGapPendingIds.has(b.elicitationId) &&
-      !pendingNow.has(b.elicitationId)
-    ) {
+    if (b.status === "pending" && preGapPendingIds.has(b.elicitationId) && !currentDelivery) {
       changed = true;
       const updated: ElicitationBlock = {
         ...b,
         status: "responded",
-        response: { action: "auto_resolved" },
+        response: codex
+          ? { action: "auto_resolved", reason: "unavailable" }
+          : { action: "auto_resolved" },
       };
       return updated;
     }
@@ -7667,9 +7652,10 @@ function reconcileElicitationBlocks(
       b.response?.action === "auto_resolved" &&
       !b.nativeDelivery &&
       preGapAutoResolvedIds.has(b.elicitationId) &&
-      pendingNow.has(b.elicitationId)
+      currentDelivery
     ) {
       changed = true;
+      if (b.response.reason === "unavailable") return { ...currentDelivery, ctx: b.ctx };
       const updated: ElicitationBlock = { ...b, status: "pending", response: null };
       return updated;
     }
@@ -7706,13 +7692,20 @@ function withoutRebuiltUserInputCards(
 ): AnyBlock[] {
   const rebuilt = new Set<string>();
   for (const b of historyBlocks) {
-    if (b.type !== "elicitation") continue;
+    // Canonical receipts are paired by session and request ID after the merge.
+    if (b.type !== "elicitation" || b.phase === "question_receipt") continue;
     const key = userInputElicitationKey(b);
     if (key !== null) rebuilt.add(key);
   }
   if (rebuilt.size === 0) return liveBlocks;
   return liveBlocks.filter((b) => {
-    if (b.type !== "elicitation" || b.status !== "responded") return true;
+    if (
+      b.type !== "elicitation" ||
+      b.status !== "responded" ||
+      b.response?.reason === "unavailable" ||
+      b.phase === "question_receipt"
+    )
+      return true;
     const key = userInputElicitationKey(b);
     return key === null || !rebuilt.has(key);
   });
@@ -10008,6 +10001,14 @@ function revivePendingElicitationBlock(
       const updated = { ...incoming, ctx: target.ctx };
       return { blocks: [...s.blocks.slice(0, idx), updated, ...s.blocks.slice(idx + 1)] };
     }
+    // A live re-offer also supersedes an older empty snapshot still in flight.
+    if (
+      incoming &&
+      isCodexElicitation(target) &&
+      ((target.status === "pending" && !target.response) ||
+        target.response?.reason === "unavailable")
+    )
+      return { blocks: s.blocks.with(idx, { ...incoming, ctx: target.ctx }) };
     if (target.status !== "responded" || target.response?.action !== "auto_resolved") return {};
     const updated: ElicitationBlock = { ...target, status: "pending", response: null };
     return { blocks: [...s.blocks.slice(0, idx), updated, ...s.blocks.slice(idx + 1)] };
@@ -10237,7 +10238,7 @@ export async function pumpStreamEvents(
     tapSessionEvents(
       rawEvents,
       id,
-      (elicitationId) => {
+      (event) => {
         // A fast native approval can resolve in the few milliseconds between
         // the reducer yielding its card and the next animation-frame flush.
         // `handleSessionEvent` can only update committed blocks, so settle the
@@ -10245,7 +10246,7 @@ export async function pumpStreamEvents(
         const at = buffer.findIndex(
           (block) =>
             block.type === "elicitation" &&
-            block.elicitationId === elicitationId &&
+            block.elicitationId === event.elicitationId &&
             block.status === "pending",
         );
         if (at === -1) return;
@@ -10253,7 +10254,10 @@ export async function pumpStreamEvents(
         buffer[at] = {
           ...target,
           status: "responded",
-          response: { action: "auto_resolved" },
+          response: {
+            action: event.action ?? "auto_resolved",
+            ...(event.reason && { reason: event.reason }),
+          },
         };
       },
       (event) => {
@@ -11218,7 +11222,7 @@ function withInputRead(blocks: AnyBlock[], itemId: string, read: boolean): AnyBl
 }
 
 /**
- * Show which conversation messages the agent still has to read, as of a snapshot.
+ * Reconcile merged snapshot receipts and show which messages the agent still has to read.
  *
  * @param requestedWith - Items shown when the snapshot was requested. It says nothing about later ones.
  */
@@ -11240,7 +11244,11 @@ function withWaitingInputs(
     else if (block.awaitingAgent && requestedWith.has(itemId))
       next = withInputRead(next, itemId, true);
   }
-  return next;
+  // A receipt recovered during a gap supersedes the retained live card,
+  // even when a missing waiter or a late POST made it unavailable.
+  return next.some((block) => block.type === "elicitation" && block.phase === "question_receipt")
+    ? reconcileQuestionBatches(next, session.id)
+    : next;
 }
 
 /** Reconcile committed user items using only exact submission identities. */
@@ -13124,7 +13132,9 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
             b.type === "elicitation" &&
             b.elicitationId === event.elicitationId &&
             !b.nativeDeliveryResolved &&
-            (b.status === "pending" || Boolean(b.nativeDelivery)),
+            (b.status === "pending" ||
+              b.response?.reason === "unavailable" ||
+              Boolean(b.nativeDelivery)),
         );
         if (matchIdx === -1) return {};
         const target = s.blocks[matchIdx] as ElicitationBlock;
@@ -13355,7 +13365,7 @@ function applyChildSessionUpdated(
 async function* tapSessionEvents(
   events: AsyncIterable<StreamEvent>,
   conversationId: string,
-  onElicitationResolved?: (elicitationId: string) => void,
+  onElicitationResolved?: (event: Extract<StreamEvent, { type: "elicitation_resolved" }>) => void,
   beforeEvent?: (event: StreamEvent) => void | boolean,
 ): AsyncIterable<StreamEvent> {
   for await (const event of events) {
@@ -13368,7 +13378,7 @@ async function* tapSessionEvents(
     }
     handleSessionEvent(event, conversationId);
     if (event.type === "elicitation_resolved") {
-      onElicitationResolved?.(event.elicitationId);
+      onElicitationResolved?.(event);
     }
     pushSseEvent(conversationId, event);
     yield event;

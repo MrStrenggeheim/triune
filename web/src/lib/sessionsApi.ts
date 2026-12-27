@@ -403,7 +403,10 @@ function sessionFromWire(wire: SessionResponseWire, recordRouting = true): Sessi
     totalCostUsd: wire.total_cost_usd,
     usageByModel: usageByModelFromWire(wire.usage_by_model),
     lastTaskError: wire.last_task_error,
-    pendingElicitations: wire.pending_elicitations ?? [],
+    // Omission cannot retire a card on reconnect. An explicit empty list can.
+    pendingElicitations: Array.isArray(wire.pending_elicitations)
+      ? wire.pending_elicitations
+      : undefined,
     pendingInputs: (wire.pending_inputs ?? []).map((p) => {
       const communication = readMessageCommunication(p.communication);
       return {
@@ -486,7 +489,10 @@ export class ApiError extends Error {
  * `{"error_code": "…", "message": "…"}` envelope (e.g. a title the
  * workspace storage refuses), so that shape is read as well.
  */
-export async function apiErrorFromResponse(res: Response): Promise<ApiError> {
+export async function apiErrorFromResponse(
+  res: Response,
+  allowLegacyCode = true,
+): Promise<ApiError> {
   let message = `${res.status} ${res.statusText}`.trim();
   let code: string | null = null;
   try {
@@ -502,7 +508,8 @@ export async function apiErrorFromResponse(res: Response): Promise<ApiError> {
     else if (typeof body.detail === "string" && body.detail) message = body.detail;
     else if (typeof body.message === "string" && body.message) message = body.message;
     if (body.error?.code) code = body.error.code;
-    else if (typeof body.error_code === "string" && body.error_code) code = body.error_code;
+    else if (allowLegacyCode && typeof body.error_code === "string" && body.error_code)
+      code = body.error_code;
   } catch {
     // Non-JSON / empty body — keep the status-line fallback.
   }
@@ -1814,7 +1821,13 @@ export async function approve(
       body: JSON.stringify(result),
     },
   );
-  return postEventResponseFromWire(
-    await readJsonOrThrow<{ queued: boolean; item_id?: string }>(res),
+  // Only the resolve endpoint's structured error.code can retire the request.
+  if (!res.ok) throw await apiErrorFromResponse(res, false);
+  return postEventResponseFromWire(await res.json());
+}
+
+export function isElicitationUnavailable(error: unknown): boolean {
+  return (
+    error instanceof ApiError && error.status === 409 && error.code === "elicitation_unavailable"
   );
 }

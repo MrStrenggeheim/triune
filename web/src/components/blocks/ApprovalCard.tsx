@@ -27,13 +27,10 @@
 //   - **Binary approve/reject** — everything else (policy ASK,
 //     PermissionRequest for non-AskUserQuestion tools).
 //
-// Submit posts through `chatStore.submitApproval`, which:
-//   1. optimistically flips the block to "responded" (instant UI),
-//   2. calls `approve(targetSessionId, elicitationId, {action, content?})`
-//      on `POST /v1/sessions/{id}/elicitations/{eid}/resolve`,
-//   3. rolls back to "pending" on network error.
+// The chat store or the owning page reconciles submissions with server receipts.
 
 import { ApprovalDeliveryReview } from "./ApprovalDeliveryReview";
+import type { ElicitationBlock } from "@/lib/blocks";
 import type { RunnerApprovalDelivery } from "@/lib/runnerApprovalDelivery";
 import type { NativePermissionDelivery } from "@/lib/nativePermissionDelivery";
 import { useContext, useRef, useState } from "react";
@@ -169,13 +166,7 @@ interface ApprovalCardProps {
    */
   url?: string | null;
   status: "pending" | "responded";
-  response: {
-    action: "accept" | "decline" | "cancel" | "auto_resolved";
-    /** Why an `auto_resolved` card has no verdict; see `ElicitationBlock`. */
-    reason?: "unanswered";
-    content?: Record<string, unknown>;
-    _meta?: Record<string, unknown>;
-  } | null;
+  response: ElicitationBlock["response"];
   /**
    * Structured AskUserQuestion payload — set when the server-side
    * PermissionRequest endpoint detected the gated tool is
@@ -296,7 +287,8 @@ export function ApprovalCard({
   // the child's elicitation rather than the main conversation's. null (the main
   // transcript) leaves submitApproval on its active-conversation default.
   const scopedConversationId = useContext(ConversationScopeContext);
-  const [dispatching, setDispatching] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const dispatching = submitting || (status === "pending" && !!response && !nativeDelivery);
   const dispatchInFlight = useRef(false);
   const submitVerdict: SubmitApprovalFn =
     onSubmit ??
@@ -324,10 +316,10 @@ export function ApprovalCard({
           })
         : submitVerdict(...args);
       if (result && typeof result.then === "function") {
-        setDispatching(true);
+        setSubmitting(true);
         return result.finally(() => {
           dispatchInFlight.current = false;
-          setDispatching(false);
+          setSubmitting(false);
         });
       }
       dispatchInFlight.current = false;
@@ -718,17 +710,20 @@ export function ApprovalCard({
   if (askPayload?.questions.length) {
     const index = Math.max(0, Math.min(questionIndex, askPayload.questions.length - 1));
     const form = (
-      <AskUserQuestionForm
-        questions={askPayload.questions}
-        currentIndex={index}
-        onCurrentIndexChange={setQuestionIndex}
-        showProgress={false}
-        showHeader={false}
-        presentation={inInbox ? "inbox" : questionPresentation}
-        draftKey={questionDraftKey}
-        onSubmit={submitAnswers}
-        onReject={() => submitBinary("decline")}
-      />
+      <fieldset className="contents" disabled={dispatching}>
+        {dispatching && <OperationStatus>Sending decision…</OperationStatus>}
+        <AskUserQuestionForm
+          questions={askPayload.questions}
+          currentIndex={index}
+          onCurrentIndexChange={setQuestionIndex}
+          showProgress={false}
+          showHeader={false}
+          presentation={inInbox ? "inbox" : questionPresentation}
+          draftKey={questionDraftKey}
+          onSubmit={submitAnswers}
+          onReject={() => submitBinary("decline")}
+        />
+      </fieldset>
     );
     return (
       <div
@@ -748,7 +743,7 @@ export function ApprovalCard({
             index={index}
             onIndexChange={setQuestionIndex}
             status={status}
-            response={response}
+            response={status === "pending" ? null : response}
           >
             {form}
           </QuestionBatchCard>
@@ -836,6 +831,9 @@ export function ApprovalCard({
       // to get the agent moving again instead of implying an answer.
       icon = <ClockIcon className="size-4 text-muted-foreground" />;
       label = "Prompt expired";
+    } else if (autoResolved && response.reason === "unavailable") {
+      icon = <InfoIcon className="size-4 text-muted-foreground" />;
+      label = "No longer available";
     } else if (autoResolved) {
       // Verdict unknown here; explain the neutral pill.
       icon = (

@@ -37,6 +37,8 @@ export function QuestionBatchCard({
   const pending = status === "pending";
   const action = response?.action;
   const declined = !pending && action === "decline";
+  const unavailable = !pending && action === "auto_resolved" && response?.reason === "unavailable";
+  const showQuestionInBody = declined || unavailable;
   // A decline notice can outlive its questions; every other state needs one.
   if (!current && !declined) return null;
   const label = pending
@@ -49,7 +51,9 @@ export function QuestionBatchCard({
           ? "Cancelled"
           : response?.reason === "unanswered"
             ? "Prompt expired"
-            : "Resolved elsewhere";
+            : unavailable
+              ? "No longer available"
+              : "Resolved elsewhere";
   const Icon = pending
     ? MessageCircleQuestionMark
     : action === "accept"
@@ -85,7 +89,7 @@ export function QuestionBatchCard({
       title={
         <>
           <strong className="shrink-0 font-semibold">{label}</strong>
-          {(current?.header || (current && !declined)) && (
+          {(current?.header || (current && !showQuestionInBody)) && (
             <span className="shrink-0 text-muted-foreground">·</span>
           )}
           {current?.header && (
@@ -96,7 +100,7 @@ export function QuestionBatchCard({
               {current.header}
             </Badge>
           )}
-          {current && !declined && (
+          {current && !showQuestionInBody && (
             <span className="question-preview min-w-0 truncate text-muted-foreground">
               <QuestionMarkdown>{current.question}</QuestionMarkdown>
             </span>
@@ -104,18 +108,20 @@ export function QuestionBatchCard({
         </>
       }
       summary={
-        declined && current ? (
+        showQuestionInBody && current ? (
           // With no answer to show, the answer line carries the question as context.
           <span className="question-answer-preview question-preview text-muted-foreground">
             <QuestionMarkdown>{current.question}</QuestionMarkdown>
           </span>
-        ) : pending || !current || declined ? (
+        ) : pending || !current ? (
           ""
         ) : (
           <span className="question-answer-preview text-foreground">{answer}</span>
         )
       }
-      descriptionText={current && `${current.question}${pending || declined ? "" : ` ${answer}`}`}
+      descriptionText={
+        current && `${current.question}${pending || showQuestionInBody ? "" : ` ${answer}`}`
+      }
       actions={
         <QuestionPaginator
           compactWhenNarrow={!pending}
@@ -127,7 +133,7 @@ export function QuestionBatchCard({
     >
       {pending ? (
         children
-      ) : declined ? (
+      ) : showQuestionInBody ? (
         current && (
           <div className="min-w-0 break-words text-muted-foreground">
             <QuestionMarkdown>{current.question}</QuestionMarkdown>

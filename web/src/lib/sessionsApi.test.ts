@@ -194,7 +194,7 @@ describe("createSession", () => {
       subagentRoutingOverride: undefined,
       shareWorkspaceFiles: false,
       reasoningEffort: undefined,
-      pendingElicitations: [],
+      pendingElicitations: undefined,
       pendingInputs: [],
       permissionLevel: null,
       parentSessionId: null,
@@ -1316,6 +1316,7 @@ describe("getSession", () => {
     );
     expect(session.agentId).toBe("agent_xyz");
     expect(session.items).toEqual([]);
+    expect(session.pendingElicitations).toBeUndefined();
     expect(session.usageIncluded).toBe(false);
     expect(session.totalCostUsd).toBeNull();
     expect(session.usageByModel).toBeNull();
