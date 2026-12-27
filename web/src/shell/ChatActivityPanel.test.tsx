@@ -423,6 +423,7 @@ it("suspends hidden rows and restores the linked selection without consuming the
   };
   const view = render(panel(props));
   expect(consume).toHaveBeenCalledOnce();
+  expect(screen.getByRole("listitem")).toHaveFocus();
   expect(screen.getByRole("button", { name: "Agents" })).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByRole("listitem").querySelector("[data-resource-row]")).toHaveClass(
     "ring-ring",
@@ -439,6 +440,20 @@ it("suspends hidden rows and restores the linked selection without consuming the
   expect(consume).toHaveBeenCalledTimes(2);
   expect(open).not.toHaveBeenCalled();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("keeps the user's new focus when a requested agent arrives late", () => {
+  const consume = vi.fn();
+  const props = { focusAgentId: "james", linkRequestId: "late", onConsumeLinkIntent: consume };
+  agents([]);
+  const view = render(panel(props));
+  const filter = screen.getByRole("button", { name: "Agents" });
+  filter.focus();
+  expect(consume).not.toHaveBeenCalled();
+  agents([child()]);
+  view.rerender(panel(props));
+  expect(consume).toHaveBeenCalledOnce();
+  expect(filter).toHaveFocus();
 });
 
 // TRIUNE-FULL-AUDIT-d98e7e5418f856

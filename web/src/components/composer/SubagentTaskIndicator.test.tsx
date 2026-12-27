@@ -146,6 +146,31 @@ describe("SubagentTaskIndicator", () => {
     );
   });
 
+  it("leaves modified chat links to the browser without dismissing the shelf", () => {
+    setChildren([child({ busy: true, tool: "Ada" })]);
+    renderIndicator();
+    fireEvent.click(screen.getByTestId("subagent-task-pill"));
+    const chat = screen.getByRole("link", { name: "Open chat beside · Ada" });
+    expect(chat).toHaveAttribute("href", "/c/child-1");
+    for (const modifier of ["ctrlKey", "metaKey", "shiftKey", "altKey"]) {
+      // Observe the browser handoff after React, then spare jsdom the actual navigation.
+      let prevented: boolean | undefined;
+      window.addEventListener(
+        "click",
+        (event) => {
+          prevented = event.defaultPrevented;
+          event.preventDefault();
+        },
+        { once: true },
+      );
+      fireEvent.click(chat, { [modifier]: true });
+      expect(prevented).toBe(false);
+      expect(screen.getByRole("dialog")).toBeVisible();
+    }
+    fireEvent.click(chat);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
   it("counts active work and decisions separately while a failed report reaches the parent", () => {
     const failed = child({
       id: "worker",

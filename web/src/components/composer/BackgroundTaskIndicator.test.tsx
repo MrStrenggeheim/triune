@@ -518,6 +518,7 @@ describe("shell resource contracts", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Show printf actual-command in Orchestration" }),
     );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(openView).toHaveBeenLastCalledWith(
       expect.objectContaining({
         source: { kind: "chat", conversationId: "conv-1" },
@@ -525,6 +526,17 @@ describe("shell resource contracts", () => {
         linkRequestId: expect.any(String),
       }),
     );
+  });
+  it("keeps the shelf open when stopping a shell instead of navigating", async () => {
+    vi.mocked(authenticatedFetch).mockResolvedValue(new Response(null, { status: 204 }));
+    const openView = openResource(task);
+    const stop = screen.getByRole("button", { name: "Stop actions for printf actual-command" });
+    fireEvent.pointerDown(stop, { pointerType: "mouse", button: 0 });
+    fireEvent.click(stop, { detail: 1 });
+    await act(async () => {});
+    expect(authenticatedFetch).toHaveBeenCalledExactlyOnceWith(task.stop_url, { method: "POST" });
+    expect(openView).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toBeVisible();
   });
   // TRIUNE-FULL-AUDIT-421a6a4217058b
   it.skip.each(["codex_native", "registered_terminal"] as const)(
