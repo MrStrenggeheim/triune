@@ -3721,7 +3721,9 @@ async def test_retry_session_relaunches_dead_runner_without_mutating_history(
         "recovery": "runner_relaunched",
     }
     initialize.assert_awaited_once()
-    assert initialize.await_args.kwargs["suppress_recovery_turn"] is False
+    # A plain retry restores readiness without requesting a continuation.
+    assert initialize.await_args.kwargs["suppress_recovery_turn"] is True
+    assert initialize.await_args.kwargs["resume_interrupted_turn"] is False
     relay_ready.assert_awaited_once()
     after = await client.get(f"/v1/sessions/{session_id}/items")
     assert after.json() == before.json()
@@ -3817,7 +3819,7 @@ async def test_retry_session_single_flight_evicts_after_only_waiter_cancelled(
         return second_result
 
     monkeypatch.setattr(routes_events, "_recover_retry_session", _recover)
-    flight: routes_events._RetryFlight = (session_id, None, False)
+    flight: routes_events._RetryFlight = (session_id, None, False, None)
     routes_events._retry_recovery_tasks.pop(flight, None)
 
     waiter = asyncio.create_task(
