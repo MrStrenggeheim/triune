@@ -15,7 +15,7 @@ import pytest
 from playwright.sync_api import Browser, Locator, Page, Request, Route, WebSocketRoute, expect
 
 from tests._helpers.picker_routes import OWN_AGENTS
-from tests.browser_ui.chat._geometry_helpers import TOLERANCE, box
+from tests.browser_ui.chat._geometry_helpers import TOLERANCE, box, leave_tooltip
 from tests.browser_ui.chat.session_contract import (
     ChatSessionContract,
     chat_session_handle,
@@ -1179,6 +1179,8 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
             expect(page.get_by_test_id("codex-service-tier-fast")).to_have_attribute(
                 "aria-pressed", "true"
             )
+            if not touch:
+                leave_tooltip(page)
         _capture(page, output_path, f"picker-{profile_name.lower()}")
         _dismiss_account_picker(page)
 
