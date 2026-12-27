@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { ConversationScopeContext } from "@/components/chat/conversationScope";
 import { childSessionsQueryKey, type ChildSessionInfo } from "@/hooks/useChildSessions";
 import { BlockStream } from "@/lib/blockStream";
 import { buildBubbles, type RenderItem } from "@/lib/renderItems";
@@ -1852,6 +1853,68 @@ describe("ApprovalCard — cancel verdict", () => {
 });
 
 describe("ApprovalCard — prompt expired", () => {
+  it("distinguishes an expired inline Codex question from an external resolution", () => {
+    const props = {
+      elicitationId: "elicit_codex_inline",
+      message: "Which design?",
+      phase: "codex_mcp_elicitation",
+      policyName: "codex_native_mcp_elicitation",
+      contentPreview: "",
+      requestedSchema: { properties: { answer: { type: "string", enum: ["A", "B"] } } },
+      status: "responded" as const,
+    };
+    const { rerender } = render(
+      <ApprovalCard {...props} response={{ action: "auto_resolved", reason: "unavailable" }} />,
+    );
+    expect(screen.getByText("Expired · unanswered")).toBeVisible();
+    expect(screen.queryByRole("button")).toBeNull();
+    rerender(
+      <TooltipProvider>
+        <ApprovalCard {...props} response={{ action: "auto_resolved" }} />
+      </TooltipProvider>,
+    );
+    expect(screen.getByText("Resolved elsewhere")).toBeVisible();
+    expect(screen.queryByText("Expired · unanswered")).toBeNull();
+  });
+
+  it.each(["unavailable", "unanswered"] as const)(
+    "retires a Codex question without replaying the submitted text on re-offer (%s)",
+    (reason) => {
+      const onSubmit = vi.fn();
+      const card = (expired: boolean) => (
+        <ConversationScopeContext.Provider value="question-owner">
+          <ApprovalCard
+            elicitationId={`elicit_codex_${reason}`}
+            message="Codex needs input"
+            phase="codex_request_user_input"
+            policyName="codex_native_request_user_input"
+            contentPreview=""
+            requestedSchema={{}}
+            askUserQuestion={{
+              questions: [{ id: "q", question: "Which design?", options: [], isOther: true }],
+            }}
+            status={expired ? "responded" : "pending"}
+            response={expired ? { action: "auto_resolved", reason } : null}
+            onSubmit={onSubmit}
+          />
+        </ConversationScopeContext.Provider>
+      );
+      const { rerender, container } = render(card(false));
+      fireEvent.change(screen.getByTestId("ask-user-question-custom-input"), {
+        target: { value: "private draft" },
+      });
+      fireEvent.click(screen.getByTestId("ask-user-question-submit"));
+      rerender(card(true));
+      expect(screen.getByText("Expired · unanswered")).toBeVisible();
+      expect(screen.getByText("Which design?")).toBeVisible();
+      expect(screen.queryByTestId("ask-user-question-form")).toBeNull();
+      expect(container.innerHTML).not.toContain("private draft");
+      rerender(card(false));
+      expect(screen.getByTestId("ask-user-question-custom-input")).toHaveValue("");
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+    },
+  );
+
   // TRIUNE-FULL-AUDIT-4650fa64f61ec9
   it.skip("says the prompt expired and how to resume instead of 'Resolved elsewhere'", () => {
     // The server's deferred clear fires when the hook stopped waiting and

@@ -12275,6 +12275,26 @@ describe("chatStore — elicitation_resolved", () => {
     expect(block.response).toEqual({ action: "accept" });
   });
 
+  it.each(["unanswered", "unavailable"] as const)(
+    "prefers a real Codex question verdict over %s in either order",
+    (reason) => {
+      useChatStore.setState({
+        blocks: [
+          {
+            ...codexQuestion(),
+            status: "responded",
+            response: { action: "auto_resolved", reason },
+          },
+        ],
+      });
+      handleSessionEvent(elicitationResolvedEvent("batch", "accept"));
+      handleSessionEvent(elicitationResolvedEvent("batch", undefined, "unanswered"));
+      expect(useChatStore.getState().blocks).toMatchObject([
+        { status: "responded", response: { action: "accept" } },
+      ]);
+    },
+  );
+
   it("carries the unanswered reason so the card can say the prompt expired", () => {
     // The deferred clear after a hook stopped waiting carries no verdict
     // but does say why. Keeping the reason on the neutral pill lets the

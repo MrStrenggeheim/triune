@@ -17,6 +17,8 @@ import { questionAnswer } from "@/lib/questionBatches";
 import { QuestionMarkdown } from "./QuestionMarkdown";
 import { QuestionPaginator } from "./QuestionPaginator";
 
+export const EXPIRED_QUESTION_LABEL = "Expired · unanswered";
+
 export function QuestionBatchCard({
   questions,
   index,
@@ -37,7 +39,10 @@ export function QuestionBatchCard({
   const pending = status === "pending";
   const action = response?.action;
   const declined = !pending && action === "decline";
-  const unavailable = !pending && action === "auto_resolved" && response?.reason === "unavailable";
+  const expired =
+    !pending &&
+    action === "auto_resolved" &&
+    (response?.reason === "unavailable" || response?.reason === "unanswered");
   // A decline notice can outlive its questions; every other state needs one.
   if (!current && !declined) return null;
   const label = pending
@@ -48,18 +53,16 @@ export function QuestionBatchCard({
         ? "Question declined"
         : action === "cancel"
           ? "Cancelled"
-          : response?.reason === "unanswered"
-            ? "Prompt expired"
-            : unavailable
-              ? "No longer available"
-              : "Resolved elsewhere";
+          : expired
+            ? EXPIRED_QUESTION_LABEL
+            : "Resolved elsewhere";
   const Icon = pending
     ? MessageCircleQuestionMark
     : action === "accept"
       ? MessageCircleCheckIcon
       : action === "decline"
         ? XIcon
-        : response?.reason === "unanswered"
+        : expired
           ? ClockIcon
           : InfoIcon;
   const value = current && questionAnswer(current, response?.content);
@@ -70,7 +73,7 @@ export function QuestionBatchCard({
         response["_meta"].redacted_questions.includes(current.id || current.question)));
   // An action-only resolution says nothing about which questions were skipped.
   const showQuestionInBody =
-    declined || unavailable || (!pending && action === "accept" && !response?.content && !redacted);
+    declined || expired || (!pending && action === "accept" && !response?.content && !redacted);
   const answer =
     action === "accept"
       ? redacted
