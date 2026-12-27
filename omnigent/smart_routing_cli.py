@@ -168,7 +168,7 @@ def check_smart_routing_available(
             f"Smart Routing is unavailable for {harness} on this host: its inference "
             f"is not AI-Gateway-backed ({reason}), so a routed model would not be "
             "reachable from the pane. Re-run without --smart-routing, or point the "
-            f"harness at the workspace Unity Gateway (`{cli_invocation()} configure harnesses`)."
+            f"harness at the workspace Unity Gateway (`{cli_invocation()} setup`)."
         )
 
 

@@ -719,6 +719,20 @@ def test_claude_route_survives_codex_being_on_a_subscription() -> None:
 
 
 @respx.mock
+def test_gateway_error_uses_setup_through_configured_wrapper(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OMNIGENT_WRAPPER_COMMAND", "isaac omni")
+    _mock_info()
+    _mock_hosts({"codex-native": False})
+
+    with pytest.raises(ClickException, match=r"`isaac omni setup`"):
+        check_smart_routing_available(
+            base_url=_BASE, harnesses=("codex-native",), host_id=_HOST_ID
+        )
+
+
+@respx.mock
 @pytest.mark.parametrize(
     ("args", "gateway"),
     [

@@ -2131,6 +2131,7 @@ _CLICK_SUBCOMMANDS: frozenset[str] = frozenset(
         "agy",
         "antigravity",
         "attach",
+        "attach-file",
         "claude",
         "codex",
         "config",
