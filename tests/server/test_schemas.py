@@ -180,18 +180,13 @@ def test_heartbeat_roundtrip_with_timing_metadata() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9823ba2d4198c5"
 )
 def test_session_heartbeat_roundtrip_minimal() -> None:
-    """
-    SessionHeartbeatEvent without server_time round-trips to just the type.
-
-    What breaks if this fails: the session-stream route emits the
-    minimal ``{"type": "session.heartbeat"}`` shape from the
-    pub-sub layer on idle, and the SDK / external consumers must
-    parse it cleanly. A regression here makes idle-stream keepalive
-    fail validation at the route's wire boundary.
-    """
-    event = SessionHeartbeatEvent(type="session.heartbeat")
+    """A type-only idle heartbeat defaults to no reconciliation."""
+    minimal = {"type": "session.heartbeat"}
+    event = SessionHeartbeatEvent.model_validate(minimal)
+    assert event.model_dump(exclude_unset=True) == minimal
     assert event.model_dump(exclude_none=True) == {
         "type": "session.heartbeat",
+        "reconcile_required": False,
     }
     assert event.server_time is None
 

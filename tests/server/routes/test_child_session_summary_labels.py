@@ -58,24 +58,44 @@ def test_native_child_summary_separates_name_from_task_and_dispatch() -> None:
             "omnigent.codex_native.collab_tool_call_id": "dispatch-1",
         }
     )
+    conv.kind = "sub_agent"
     summary = _child_session_summary_from_conversation(conv, "conv_parent", None)
     assert summary.agent_name == "Curie"
-    assert summary.task_summary == "Inspect the original task"
+    assert summary.task_summary is None
+    assert summary.last_message_preview == "Instruction: Inspect the original task"
     assert summary.current_task_id == "dispatch-1"
     assert summary.labels["omnigent.codex_native.prompt"] == "Inspect the original task"
+
+    conv.labels["omnigent.codex_native.prompt"] = "Task inspection\n\nInspect the original task"
+    titled = _child_session_summary_from_conversation(conv, "conv_parent", None)
+    assert titled.task_summary == "Task inspection"
+    assert titled.agent_name == "Curie"
+    assert titled.current_task_id == "dispatch-1"
 
 
 def test_child_summary_prefers_captured_identity_over_latest_task_labels() -> None:
     conv = _child(
         {
             "omnigent.wrapper": "codex-native-ui-subagent",
-            "omnigent.codex_native.task_name": "original_task",
+            "omnigent.codex_native.task_name": "follow_up",
             "omnigent.codex_native.collab_tool_call_id": "steering-call",
             "omnigent.subagent.dispatch_id": "original-dispatch",
-            "omnigent.subagent.task_summary": "Original task title",
+            "omnigent.subagent.task_summary": "Dispatch title",
+            "omnigent.subagent.card_summary": "Original task title",
         }
     )
+    conv.kind = "sub_agent"
     conv.task_summary = "Follow-up instruction"
     summary = _child_session_summary_from_conversation(conv, "conv_parent", None)
     assert summary.task_summary == "Original task title"
     assert summary.current_task_id == "original-dispatch"
+
+    del conv.labels["omnigent.subagent.card_summary"]
+    fallback = _child_session_summary_from_conversation(conv, "conv_parent", None)
+    assert fallback.task_summary == "Follow-up instruction"
+    assert fallback.current_task_id == "original-dispatch"
+
+    conv.task_summary = None
+    dispatch = _child_session_summary_from_conversation(conv, "conv_parent", None)
+    assert dispatch.task_summary == "Dispatch title"
+    assert dispatch.current_task_id == "original-dispatch"

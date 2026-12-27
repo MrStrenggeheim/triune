@@ -45,7 +45,7 @@ from omnigent.server.managed_hosts import (
 )
 from omnigent.server.routes import _session_create_validation as create_validation
 from omnigent.server.routes.sessions import create_sessions_router, routes_core
-from omnigent.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
+from omnigent.server.session_harness_accounts import FORK_ACCOUNT_HOST_LABEL, HARNESS_ACCOUNT_LABEL
 from omnigent.stores.conversation_store import (
     _FORK_ONLY_DROPPED_LABEL_KEYS,
     FORK_SOURCE_LABEL_KEY,
@@ -1031,7 +1031,9 @@ async def test_fork_session_run_config_overrides_pass_through() -> None:
 async def test_fork_session_run_config_omitted_inherits() -> None:
     """A fork with no run-config fields leaves every override unset, so the
     store keeps today's inherit behavior (and drops no mode labels)."""
-    conv = _make_conversation(labels={HARNESS_ACCOUNT_LABEL: "a" * 32})
+    conv = _make_conversation(
+        labels={HARNESS_ACCOUNT_LABEL: "a" * 32, FORK_ACCOUNT_HOST_LABEL: "source-host"}
+    )
     conv_store = _ConversationStore(conversations={"e9f8f58523cec9a57d3bdf93be543e8c": conv})
     client = TestClient(_build_app(conv_store))
 
@@ -1042,9 +1044,15 @@ async def test_fork_session_run_config_omitted_inherits() -> None:
     assert fork_call["override_model_override_set"] is False
     assert fork_call["override_reasoning_effort_set"] is False
     assert fork_call["override_terminal_launch_args_set"] is False
-    # No run-config pick, so the route asks for no conditional drop at all.
-    assert fork_call["dropped_label_keys"] == SUBCHAT_LABEL_KEYS | {HARNESS_ACCOUNT_LABEL}
-    assert HARNESS_ACCOUNT_LABEL not in conv_store._convs[resp.json()["id"]].labels
+    assert fork_call["copy_model_settings"] is True
+    assert fork_call["copy_terminal_launch_args"] is True
+    assert fork_call["dropped_label_keys"] == SUBCHAT_LABEL_KEYS | {
+        HARNESS_ACCOUNT_LABEL,
+        FORK_ACCOUNT_HOST_LABEL,
+    }
+    fork_labels = conv_store._convs[resp.json()["id"]].labels
+    assert HARNESS_ACCOUNT_LABEL not in fork_labels
+    assert FORK_ACCOUNT_HOST_LABEL not in fork_labels
 
 
 @pytest.mark.asyncio
@@ -1523,17 +1531,19 @@ async def test_fork_same_agent_keeps_permission_mode_label() -> None:
     fork (same CLI), so it must carry over — the drop is gated on an agent
     switch or an explicit launch-args pick, neither of which applies here.
     """
-    conv = _make_conversation()
+    mode_label = "omnigent.claude_native.permission_mode"
+    conv = _make_conversation(labels={mode_label: "plan"})
     conv_store = _ConversationStore(conversations={"e9f8f58523cec9a57d3bdf93be543e8c": conv})
     client = TestClient(_build_app(conv_store))
 
     resp = client.post("/v1/sessions/e9f8f58523cec9a57d3bdf93be543e8c/fork", json={})
 
     assert resp.status_code == 201, f"got {resp.status_code}: {resp.text}"
-    # Nothing conditional to drop, so the permission-mode label carries over.
     assert conv_store.fork_calls[0]["dropped_label_keys"] == SUBCHAT_LABEL_KEYS | {
-        HARNESS_ACCOUNT_LABEL
+        HARNESS_ACCOUNT_LABEL,
+        FORK_ACCOUNT_HOST_LABEL,
     }
+    assert conv_store._convs[resp.json()["id"]].labels[mode_label] == "plan"
 
 
 @pytest.mark.asyncio
