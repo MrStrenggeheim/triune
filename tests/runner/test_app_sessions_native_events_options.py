@@ -1,3 +1,4 @@
+# Modified for Triune; inherited notices remain applicable.
 """Tests for native session model, effort, compact, and plan-mode events."""
 
 from __future__ import annotations
@@ -39,6 +40,20 @@ from tests.runner.native_helpers import _harness_spec
 
 
 @pytest.fixture(autouse=True)
+def _isolate_control_event_terminals(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep session initialization and pending events, leaving bridge state to each test."""
+
+    async def _skip_terminal_creation(*_args: Any, **_kwargs: Any) -> None:
+        pass
+
+    for terminal in ("claude", "codex", "cursor", "kiro", "pi", "qwen"):
+        monkeypatch.setattr(
+            f"omnigent.runner.native.orchestration._auto_create_{terminal}_terminal",
+            _skip_terminal_creation,
+        )
+
+
+@pytest.fixture(autouse=True)
 def _isolate_anthropic_default_model_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Clear ambient ``ANTHROPIC_DEFAULT_*_MODEL`` gateway pins (#4279).
 
@@ -55,15 +70,7 @@ def _isolate_anthropic_default_model_env(monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "effort_value",
-    # ``EFFORT_VALUES`` is a superset of ``CLAUDE_EFFORTS``: PATCH accepts the
-    # full effort vocabulary, but Claude Code's ``/effort`` slash only accepts
-    # low/medium/high/xhigh/max. ``none`` and ``minimal`` must skip injection
-    # (typing ``/effort none`` would land as a TUI error). ``None`` (clear) must
-    # skip too — Claude has no slash form for "use spawn default".
-    ["none", "minimal", None],
-)
+@pytest.mark.parametrize("effort_value", ["none", "minimal", None])
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-105fdbda55875f"
 )
@@ -71,18 +78,7 @@ async def test_events_effort_change_on_native_session_skips_inject_for_unsupport
     monkeypatch: pytest.MonkeyPatch,
     effort_value: str | None,
 ) -> None:
-    """
-    Unsupported / null effort values 204 without typing into tmux.
-
-    Omnigent server is harness-agnostic — it always forwards the new
-    persisted effort to ``/events``. The runner's native handler
-    owns the level-validation, skipping injection when the value
-    isn't in Claude's accepted set. Persistence already happened on
-    the Omnigent side; the next spawn picks up the value via ``--effort``.
-
-    Pins that the validation lives in the runner (where the
-    harness-specific knowledge belongs), not in the Omnigent server.
-    """
+    """Claude rejects unsupported effort IDs and accepts a reset without typing either."""
 
     def _fake_inject(
         bridge_dir: Any,
@@ -120,14 +116,13 @@ async def test_events_effort_change_on_native_session_skips_inject_for_unsupport
             json={"type": "effort_change", "effort": effort_value},
         )
 
-    # 204 = the handler ran and decided to skip. 502 would mean it
-    # fell through to the harness-forward path. The fake inject above
-    # asserts loudly if injection was attempted — silence here proves
-    # the skip took effect.
-    assert resp.status_code == 204, (
-        f"Native effort_change with unsupported / null level must "
-        f"return 204 (no-op); got {resp.status_code}: {resp.text}"
-    )
+    if effort_value is None:
+        assert resp.status_code == 204, resp.text
+    else:
+        assert resp.status_code == 422, resp.text
+        assert resp.json()["error"] == "unsupported_reasoning_effort"
+        assert repr(effort_value) in resp.json()["detail"]
+        assert "low, medium, high, xhigh, max" in resp.json()["detail"]
 
 
 @pytest.mark.asyncio
@@ -1220,10 +1215,7 @@ async def test_events_compact_on_pi_native_enqueues_compact_payload(
             json={"session_id": conv_id, "agent_id": "880b5afda28ad55ff74cbeb9b5fc67fb"},
         )
         assert create_resp.status_code == 201, create_resp.text
-        # Drain creation-time events (pi-native auto-create enqueues
-        # session.terminal_pending and, with no real Pi terminal in the test,
-        # a session.status failure) so the drain below isolates only what
-        # /compact emits.
+        # Drain session.terminal_pending events so the next drain isolates /compact.
         _drain_session_event_queue(_session_event_queues_ref.get(conv_id))
 
         resp = await client.post(
@@ -2373,13 +2365,6 @@ async def test_events_model_change_confirms_unchanged_model_against_launch_pin(
 ) -> None:
     """An unchanged model confirms only the pin's exact generation and context."""
 
-    async def _skip_terminal_creation(**_kwargs: Any) -> None:
-        pass
-
-    monkeypatch.setattr(
-        "omnigent.runner.native.orchestration._auto_create_claude_terminal",
-        _skip_terminal_creation,
-    )
     resp = await _post_model_change_with_status_sequence(
         monkeypatch,
         [status_model],
@@ -3965,15 +3950,13 @@ async def test_events_model_change_on_cursor_native_session_returns_503_when_not
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4ae8015c309de6"
 )
 async def test_events_effort_change_on_cursor_native_session_is_disabled_noop(
+    monkeypatch: pytest.MonkeyPatch,
     effort_value: str | None,
 ) -> None:
-    """
-    cursor-native effort switching is intentionally dropped (for now): a model
-    switch resets cursor's per-model effort to that model's default, so a web
-    effort would silently diverge from the TUI. The dispatch must 204 for ANY
-    effort value (cursor-native is excluded from the effort_change gate, and the
-    effort injector no longer exists).
-    """
+    """The runner validates effort IDs before Cursor ignores valid changes and resets."""
+    monkeypatch.setattr(
+        cursor_native_bridge, "_run_tmux", lambda *_a, **_k: pytest.fail("unexpected effort input")
+    )
 
     native_spec = _harness_spec("cursor-native")
 
@@ -3994,9 +3977,14 @@ async def test_events_effort_change_on_cursor_native_session_is_disabled_noop(
             json={"type": "effort_change", "effort": effort_value},
         )
 
-    assert resp.status_code == 204, (
-        f"cursor-native effort_change must 204 (disabled); got {resp.status_code}: {resp.text}"
-    )
+    if effort_value == "":
+        assert resp.status_code == 400, resp.text
+        assert resp.json() == {
+            "error": "invalid_input",
+            "detail": "effort must be a non-empty string",
+        }
+    else:
+        assert resp.status_code == 204, resp.text
 
 
 def _body_carries_text(body: dict[str, Any], needle: str) -> bool:
