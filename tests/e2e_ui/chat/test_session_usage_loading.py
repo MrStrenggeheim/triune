@@ -428,11 +428,16 @@ def test_legacy_snapshot_usage_needs_no_separate_fetch(
     page.on("request", record_usage_read)
     try:
         page.goto(f"{base_url}/c/{session_id}")
-        panel = _usage_panel(page)
+        page.get_by_test_id("header-conversation-actions").click()
+        page.get_by_role("menuitem", name="Agent info", exact=True).click()
+        panel = page.get_by_role("dialog", name="Conversation information")
+        expect(panel).to_be_visible()
         expect(panel.get_by_test_id("agent-info-session-cost")).to_have_text("$2.75")
         breakdown = panel.get_by_test_id("agent-info-usage-by-model")
         breakdown.locator("summary").press("Enter")
         expect(breakdown.get_by_test_id("agent-info-model-legacy-model")).to_contain_text("$2.75")
+        page.keyboard.press("Escape")
+        expect(panel).to_be_hidden()
         expect(page.get_by_placeholder("Send a message…")).to_be_editable()
         _flush_browser_updates(page)
         assert captured_response, "legacy snapshot read should have been intercepted"
