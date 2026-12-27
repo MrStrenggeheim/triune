@@ -26,10 +26,11 @@ from uuid import uuid4
 import httpx
 
 from omnigent.db.workspace_cache import WorkspaceScopedCache
-from omnigent.entities import MessageData, NewConversationItem
+from omnigent.entities import Conversation, MessageData, NewConversationItem
 from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.native.input_diagnostics import log_input_event
-from omnigent.runtime import pending_inputs, session_stream
+from omnigent.runtime import pending_elicitations, pending_inputs, session_stream
+from omnigent.server.host_transition import host_move_in_progress
 from omnigent.server.message_queue_store import MessageQueueStore
 from omnigent.server.schemas import SessionEventInput
 from omnigent.server.session_command_receipts import DispatchRefused, SessionCommandReceipts
@@ -276,12 +277,34 @@ def _being_sent(stable: str) -> bool:
     return lock is not None and lock.locked()
 
 
+def _can_replay(conversation: Conversation, state: dict[str, Any]) -> bool:
+    """Even an optional question holds automatic replay, which can start a new turn.
+
+    The user can still send a new message or answer the question directly.
+    """
+    from omnigent.server.routes._sessions.common import _session_status_cache
+    from omnigent.server.session_harness_accounts import account_switches
+
+    session_id = conversation.id
+    return not (
+        host_move_in_progress(session_id)
+        or account_switches.get(session_id)
+        or (conversation.workspace_transition or {}).get("blocked")
+        or conversation.live_status == "waiting"
+        or _session_status_cache.get(session_id) == "waiting"
+        or conversation.pending_elicitation_count
+        or pending_elicitations.count_for(session_id)
+        or any(not entry.get("resolved") for entry in state.get("claude_questions", {}).values())
+    )
+
+
 async def reconcile(
     store: ConversationStore,
     session_id: str,
     connect: Callable[[], Awaitable[httpx.AsyncClient | None]],
     *,
     generation: int | None = None,
+    runner_id: str | None = None,
 ) -> None:
     """Ask the session's machine what became of the messages that still wait.
 
@@ -289,14 +312,14 @@ async def reconcile(
     handover, a lost receipt, a restarted runner and an agent process that ended. A machine
     that cannot tell, or runs an older release, names none and they keep waiting.
     """
+    if host_move_in_progress(session_id):
+        return
     state = await asyncio.to_thread(MessageQueueStore(store).read, session_id)
-    rows = state.get("followups", {})
-    waiting = [
-        stable
-        for stable, row in rows.items()
-        if row["state"] != _UNREAD and not _being_sent(stable)
-    ]
-    if not waiting or (client := await connect()) is None:
+    if not any(row["state"] != _UNREAD for row in state.get("followups", {}).values()):
+        return
+    # A connector can itself finish recovery. Never await it under the session lock.
+    client = await connect()
+    if client is None:
         return
     # Host sweeps and Stop can overlap initialization. A configured chat must
     # wait for proof that its runner accepted the saved provider settings.
@@ -307,10 +330,39 @@ async def reconcile(
         conversation = await asyncio.to_thread(store.get_conversation, session_id)
         if conversation is None:
             return
-        generation = initializer.generation_for(conversation.runner_id, client)
+        runner_id = conversation.runner_id
+        generation = initializer.generation_for(runner_id, client)
         if conversation.inference_snapshot is not None and not initializer.is_initialized(
             conversation, client
         ):
+            return
+    # Serialize the probe and replay, pinning the generation chosen before waiting.
+    async with sending(f"reconcile:{session_id}"):
+        await _reconcile(store, session_id, client, generation, runner_id)
+
+
+async def _reconcile(
+    store: ConversationStore,
+    session_id: str,
+    client: httpx.AsyncClient,
+    generation: int | None,
+    runner_id: str | None,
+) -> None:
+    from omnigent.server.runner_session_init import RunnerSessionInitializer
+
+    queue = MessageQueueStore(store)
+    state = await asyncio.to_thread(queue.read, session_id)
+    rows = state.get("followups", {})
+    waiting = [
+        stable
+        for stable, row in rows.items()
+        if row["state"] != _UNREAD and not _being_sent(stable)
+    ]
+    if not waiting or host_move_in_progress(session_id):
+        return
+    initializer = RunnerSessionInitializer.for_store(store)
+    if generation is not None and initializer is not None:
+        if initializer.generation_for(runner_id, client) != generation:
             return
     # A cached runner client follows reconnects. Keep both the evidence and any
     # resulting replay on the tunnel that accepted initialization.
@@ -325,9 +377,11 @@ async def reconcile(
             timeout=10.0,
             extensions=extensions,
         )
+        if host_move_in_progress(session_id):
+            return
         if generation is not None and initializer is not None:
             current = await asyncio.to_thread(store.get_runner_liveness, session_id)
-            if current is None:
+            if current is None or current[0] != runner_id:
                 return
             initializer.require_generation(current[0], client, generation)
         answer = response.json() if response.status_code == 200 else None
@@ -351,11 +405,29 @@ async def reconcile(
         missing = identities(answer.get("missing_input_ids"))
         again = [s for s in waiting if s in missing and rows[s].get("request")]
         for stable in again:
+            # A question, a late read or a new binding can arrive during any network await.
+            conversation = await asyncio.to_thread(store.get_conversation, session_id)
+            if conversation is None or (
+                runner_id is not None and conversation.runner_id != runner_id
+            ):
+                return
+            latest = await asyncio.to_thread(queue.read, session_id)
+            if not _can_replay(conversation, latest):
+                return
+            remaining = latest.get("followups", {})
+            row = remaining.get(stable)
+            if not row or not row.get("request") or row["state"] == _UNREAD or _being_sent(stable):
+                continue
+            if generation is not None and initializer is not None:
+                initializer.require_generation(conversation.runner_id, client, generation)
             # The runner drops a repeat it already has, whichever request comes first.
-            row = rows[stable]
             resent = await client.post(
                 f"/v1/sessions/{session_id}/events",
-                json={**row["request"], "content": row["content"], "resent_input_ids": again},
+                json={
+                    **row["request"],
+                    "content": row["content"],
+                    "resent_input_ids": [s for s in again if s in remaining],
+                },
                 timeout=30.0,
                 extensions=extensions,
             )

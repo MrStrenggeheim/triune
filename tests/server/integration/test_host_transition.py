@@ -13,8 +13,10 @@ from omnigent.host.frames import HostLaunchRunnerFrame, decode_host_frame
 from omnigent.runner.identity import token_bound_runner_id
 from omnigent.runner.routing import RoutedRunner
 from omnigent.runner.session_init_protocol import SESSION_INIT_PAYLOAD_KEY
+from omnigent.server import message_delivery
 from omnigent.server.accounts_store import SqlAlchemyAccountStore
 from omnigent.server.auth import LEVEL_OWNER
+from omnigent.server.message_queue_store import MessageQueueStore
 from omnigent.server.routes._host_worktree import WORKTREE_ROOT_LABEL_KEY
 from omnigent.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
 from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
@@ -31,6 +33,7 @@ from tests.server.integration.test_host_runner_launch_worktree import (
 from tests.server.integration.test_host_runner_launch_worktree import (
     register_host as register_host,
 )
+from tests.server.integration.test_message_queue import message
 
 pytestmark = pytest.mark.asyncio
 
@@ -48,6 +51,10 @@ pytestmark = pytest.mark.asyncio
         "no-tunnel",
         "init-failed",
         "disconnected",
+        "waiting",
+        "late-input",
+        "shelf",
+        "suspended",
     ],
 )
 async def test_conditional_host_switch(
@@ -72,6 +79,29 @@ async def test_conditional_host_switch(
     store.set_labels(session_id, {WORKTREE_ROOT_LABEL_KEY: "old-root"})
     if outcome == "account":
         store.set_labels(session_id, {HARNESS_ACCOUNT_LABEL: "b" * 32})
+    queue = MessageQueueStore(store)
+    draft = {**message("For the original host"), "author": "editor"}
+
+    def waiting_input() -> None:
+        message_delivery.track(
+            store,
+            session_id,
+            draft["stableId"],
+            draft["event"]["data"]["content"],
+            "editor",
+            None,
+            False,
+            mid_turn=False,
+            exact=True,
+            request={"type": "message", "stable_id": draft["stableId"]},
+        )
+
+    if outcome == "waiting":
+        waiting_input()
+    if outcome in {"shelf", "suspended"}:
+        key = "messages" if outcome == "shelf" else "suspended"
+        queue.mutate(session_id, "save_draft", lambda state, _: state.update({key: [draft]}))
+    before = queue.read(session_id)
     registry = app.state.host_registry
     send = registry.send_text
     launch = asyncio.get_running_loop().create_future()
@@ -100,12 +130,16 @@ async def test_conditional_host_switch(
     }
     move = asyncio.create_task(client.post(f"/v1/hosts/{_HOST_ID}/switch", json=body))
     done, _ = await asyncio.wait([launch, move], timeout=10, return_when=asyncio.FIRST_COMPLETED)
-    if outcome in {"stale", "account", "bad-path"}:
+    if outcome in {"stale", "account", "bad-path", "waiting", "shelf"}:
+        if launch.done():
+            move.cancel()
+            await asyncio.gather(move, return_exceptions=True)
         assert not launch.done()
         assert (await move).status_code == (400 if outcome == "bad-path" else 409)
         preserved = store.get_conversation(session_id)
         assert preserved and preserved.runner_id == "runner_original"
         assert preserved.model_override == "old-model" and preserved.host_id == origin
+        assert queue.read(session_id) == before
         if outcome == "account":
             assert preserved.labels[HARNESS_ACCOUNT_LABEL] == "b" * 32
         return
@@ -125,6 +159,11 @@ async def test_conditional_host_switch(
         json={"type": "message", "data": {"role": "user", "content": "during switch"}},
     )
     assert response.status_code == 409, response.text
+    if outcome == "success":
+        queued = await client.post(
+            f"/v1/sessions/{session_id}/queued-messages", json=message("during switch")
+        )
+        assert queued.status_code == 409 and "Host switch" in queued.text
     unbind = await client.patch(f"/v1/sessions/{session_id}", json={"runner_id": ""})
     assert unbind.status_code == 409, unbind.text
     assert not store.list_pending_inputs(session_id)
@@ -134,7 +173,11 @@ async def test_conditional_host_switch(
         store.set_host_id(session_id, origin, "/source", "old-branch")
         store.update_conversation(session_id, model_override="replacement-model")
         store.set_labels(session_id, {WORKTREE_ROOT_LABEL_KEY: "replacement-root"})
-    connected = outcome in {"success", "init-failed", "disconnected"}
+    if outcome == "late-input":
+        # Another writer committed after the destination reservation.
+        waiting_input()
+        before = queue.read(session_id)
+    connected = outcome in {"success", "init-failed", "disconnected", "late-input", "suspended"}
     if connected:
         router = app.state.runner_router
         tunnel = object()
@@ -147,7 +190,7 @@ async def test_conditional_host_switch(
         runner.post.return_value = httpx.Response(
             500 if outcome == "init-failed" else 200,
             request=httpx.Request("POST", "http://runner/v1/sessions"),
-            json={},
+            json={"missing_input_ids": [draft["stableId"]]} if outcome == "late-input" else {},
         )
         monkeypatch.setattr(
             router,
@@ -170,8 +213,13 @@ async def test_conditional_host_switch(
             else {"status": "launched", "runner_id": runner_id}
         )
         result = await move
+        if outcome == "late-input":
+            assert [call.args[0] for call in runner.post.await_args_list] == ["/v1/sessions"]
+            assert queue.read(session_id) == before
         expected_status = {
             "success": 200,
+            "suspended": 200,
+            "late-input": 409,
             "refused": 502,
             "replaced": 409,
             "no-tunnel": 504,
@@ -187,7 +235,8 @@ async def test_conditional_host_switch(
             assert payload["snapshot"]["workspace"] == "/target"
     current = store.get_conversation(session_id)
     assert current
-    if outcome == "success":
+    if outcome in {"success", "suspended"}:
+        assert queue.read(session_id) == before
         stop.assert_called_once_with(session_id, origin, "runner_original", registry)
         assert (current.host_id, current.workspace, current.runner_id) == (
             _HOST_ID,

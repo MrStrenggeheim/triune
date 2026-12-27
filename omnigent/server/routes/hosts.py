@@ -1571,6 +1571,8 @@ def create_hosts_router(
                 raise HTTPException(409, "Destination host connection changed.")
 
         await admit()
+        # Workspace validation and host admission can outlive the initial idle check.
+        await require_idle_host(conv, conversation_store)
         token = secrets.token_urlsafe(32)
         runner_id = token_bound_runner_id(token)
         store = cast(SqlAlchemyConversationStore, conversation_store)
@@ -1605,7 +1607,6 @@ def create_hosts_router(
             connection = await require_destination_ready(
                 request, store, conv.id, runner_id, conn.host_id, workspace
             )
-            await require_idle_host(conv, conversation_store)
             await admit()
         except BaseException:
             with anyio.CancelScope(shield=True):
@@ -1617,6 +1618,9 @@ def create_hosts_router(
             try:
                 if not await change("confirm"):
                     raise HTTPException(409, "Chat binding changed. Reopen Switch host.")
+                # Check for inputs that arrived while the destination was provisional,
+                # including writes that raced the binding check itself.
+                await require_idle_host(conv, conversation_store)
                 if request.app.state.runner_router.runner_connection(runner_id) is not connection:
                     raise HTTPException(409, "Destination runner disconnected during setup.")
             except BaseException:

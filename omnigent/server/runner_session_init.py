@@ -605,7 +605,11 @@ class RunnerSessionInitializer:
 
                     # Settle lost inputs once, before releasing callers waiting to send.
                     await message_delivery.reconcile(
-                        self._conversation_store, conversation.id, connected, generation=generation
+                        self._conversation_store,
+                        conversation.id,
+                        connected,
+                        generation=generation,
+                        runner_id=runner_id,
                     )
                 return response
 

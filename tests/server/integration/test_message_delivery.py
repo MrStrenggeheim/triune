@@ -10,6 +10,7 @@ Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStr
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import inspect
 import json
 from typing import Any
@@ -20,8 +21,9 @@ import pytest
 import pytest_asyncio
 
 from omnigent.runner.session_history import build_session_history
-from omnigent.runtime import pending_inputs, session_stream
+from omnigent.runtime import pending_elicitations, pending_inputs, session_stream
 from omnigent.server import message_delivery, startup_inputs
+from omnigent.server.host_transition import moving_host
 from omnigent.server.routes._sessions.common import (
     _session_active_response_cache,
     _session_status_cache,
@@ -421,6 +423,154 @@ async def test_message_with_a_file_is_settled_like_any_other(machine: _Machine):
     await poll_until_async(lambda: machine.given)
     assert await machine.places(body) == [WAITING]
     await machine.read(body["stableId"])
+    assert await machine.places(body) == [READ]
+
+
+@pytest.mark.parametrize("machine", ["headless"], indirect=True)
+@pytest.mark.parametrize("gate", ["stored", "waiting", "live", "moving"])
+async def test_restart_and_sweep_wait_for_replay_permission(machine: _Machine, gate: str):
+    env, sid = machine.env, machine.sid
+    store = env.conv_store
+    startup = env.app.state.startup_inputs
+    body = message("Only after the question is answered or the move finishes")
+    await machine.send(body)
+    stable = body["stableId"]
+    machine.restart()
+    if gate == "stored":
+        store.set_pending_elicitation_count(sid, 1)
+    elif gate == "waiting":
+        store.set_session_live_status(sid, "waiting")
+    elif gate == "live":
+        pending_elicitations.record_publish(
+            sid, {"type": "response.elicitation_request", "elicitation_id": "approval"}
+        )
+
+    async def sweep():
+        await startup._reconcile_waiting(env.app, sid)
+
+    try:
+        with moving_host(sid) if gate == "moving" else contextlib.nullcontext():
+            await env.app.state.runner_session_initializer.initialize(
+                store.get_conversation(sid),
+                machine.runner,
+                timeout=5,
+                suppress_recovery_turn=True,
+                trigger="retry_session",
+            )
+            assert machine.given == [stable]
+            await sweep()
+            assert machine.given == [stable]
+            assert await machine.places(body) == [WAITING]
+    finally:
+        if gate == "live":
+            pending_elicitations.resolve(sid, "approval")
+        store.set_pending_elicitation_count(sid, 0)
+        store.set_session_live_status(sid, "idle")
+    await asyncio.gather(sweep(), sweep())
+    assert machine.given == [stable, stable]
+    await machine.read(stable)
+    assert await machine.places(body) == [READ]
+
+
+@pytest.mark.parametrize("machine", ["headless"], indirect=True)
+async def test_optional_question_holds_only_automatic_replay(machine: _Machine):
+    env, sid = machine.env, machine.sid
+    waiting, direct = message("Previously accepted"), message("Direct while optional")
+    await machine.send(waiting)
+    machine.restart()
+    pending_elicitations.record_publish(
+        sid,
+        {
+            "type": "response.elicitation_request",
+            "elicitation_id": "optional",
+            "params": {"ask_user_question": {"isBlocking": False}},
+        },
+    )
+    try:
+        queue = env.app.state.startup_inputs.message_queue
+        assert not queue.has_blocking_elicitation(env.conv_store.get_conversation(sid))
+        await machine.reconcile()
+        await machine.send(direct)
+        assert machine.given == [waiting["stableId"], direct["stableId"]]
+        await machine.read(direct["stableId"])
+        assert await machine.places(waiting, direct) == [WAITING, READ]
+    finally:
+        pending_elicitations.resolve(sid, "optional")
+    await machine.reconcile()
+    assert machine.given == [waiting["stableId"], direct["stableId"], waiting["stableId"]]
+
+
+@pytest.mark.parametrize("machine", ["codex-native"], indirect=True)
+async def test_connect_can_finish_stop_settlement_before_reconciliation(machine: _Machine):
+    body = message("Stopped before read")
+    await machine.send(body)
+    machine.restart()
+
+    async def connected():
+        return machine.runner
+
+    async def finish_stop():
+        await message_delivery.settle_stopped(machine.env.conv_store, machine.sid, connected)
+        return machine.runner
+
+    async with asyncio.timeout(5):
+        await message_delivery.reconcile(machine.env.conv_store, machine.sid, finish_stop)
+    assert machine.asked == 1
+    assert await machine.places(body) == [NOT_READ]
+
+
+@pytest.mark.parametrize("machine", ["headless"], indirect=True)
+async def test_replay_stops_between_messages_and_keeps_late_reads(machine: _Machine):
+    env, sid = machine.env, machine.sid
+    first, second = message("First"), message("Second")
+    await machine.send(first)
+    await machine.send(second)
+    machine.restart()
+    ids = [first["stableId"], second["stableId"]]
+
+    async def pause_after_first(response: httpx.Response) -> None:
+        if response.request.url.path.endswith("/events"):
+            env.conv_store.set_pending_elicitation_count(sid, 1)
+
+    machine.runner.event_hooks["response"].append(pause_after_first)
+    await machine.reconcile()
+    machine.runner.event_hooks["response"].remove(pause_after_first)
+    assert machine.given == [*ids, ids[0]]
+    await machine.read(ids[0])
+    await message_delivery.reported_read(env.conv_store, sid, {ids[1]})
+    env.conv_store.set_pending_elicitation_count(sid, 0)
+    await machine.reconcile()
+    assert machine.given == [*ids, ids[0]]
+    assert await machine.places(first, second) == [READ, READ]
+
+
+@pytest.mark.parametrize("machine", ["headless"], indirect=True)
+@pytest.mark.parametrize("change", ["question", "late-read"])
+async def test_sweep_rechecks_missing_input_after_probe(machine: _Machine, change: str):
+    env, sid = machine.env, machine.sid
+    body = message("Do not replay after a late receipt")
+    stable = body["stableId"]
+    await machine.send(body)
+    machine.restart()
+
+    async def after_probe(response: httpx.Response) -> None:
+        if response.request.url.path.endswith("/inputs/unread"):
+            assert response.json()["missing_input_ids"] == [stable]
+            if change == "question":
+                env.conv_store.set_pending_elicitation_count(sid, 1)
+            else:
+                await message_delivery.reported_read(env.conv_store, sid, {stable})
+
+    machine.runner.event_hooks["response"].append(after_probe)
+    await env.app.state.startup_inputs._reconcile_waiting(env.app, sid)
+    machine.runner.event_hooks["response"].remove(after_probe)
+    assert machine.given == [stable]
+    if change == "question":
+        assert await machine.places(body) == [WAITING]
+        env.conv_store.set_pending_elicitation_count(sid, 0)
+        await machine.reconcile()
+        assert machine.given == [stable, stable]
+        await machine.read(stable)
     assert await machine.places(body) == [READ]
 
 
