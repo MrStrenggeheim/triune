@@ -93,9 +93,10 @@ class ReleaseAdmissionMiddleware:
             or kind not in ("http", "websocket")
             or (kind == "websocket" and re.fullmatch(r"/v1/hosts/[^/]+/tunnel", path))
             or (
-                scope.get("method") == "GET"
+                kind == "http"
+                and scope.get("method") == "GET"
                 and (
-                    path in ("/", "/health", "/api/version", "/v1/sessions")
+                    path in ("/", "/health", "/api/version", "/v1/info", "/v1/sessions")
                     or path.startswith("/assets/")
                 )
             )

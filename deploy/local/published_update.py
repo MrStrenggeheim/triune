@@ -15,9 +15,11 @@ import tempfile
 import time
 from contextlib import ExitStack
 from pathlib import Path
+from typing import Annotated
 from urllib.error import HTTPError, URLError
 
 import manage
+from pydantic import BaseModel, ConfigDict, Field
 from release_origin import RELEASE, latest, update_status
 
 LOCAL = Path(__file__).resolve().parent
@@ -107,6 +109,50 @@ def require_admission(expected):
         raise ValueError("The managed runtime did not confirm published-release admission.")
 
 
+class _SettledQuestion(BaseModel):
+    # A resolved question still needs recovery until its receipt has been removed.
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    event: dict
+    resolved: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class _IdleQueue(BaseModel):
+    """Only allow empty queues and known history that requires no recovery."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    messages: list = Field(max_length=0)
+    inflight: None
+    followups: dict = Field(default_factory=dict, max_length=0)
+    turn: str | None = None
+    ended: bool = True
+    ready: bool = False
+    recalls: dict[str, Annotated[list[str | None], Field(min_length=2, max_length=2)]] = Field(
+        default_factory=dict
+    )
+    completed_receipt_change: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    claude_questions: dict[str, _SettledQuestion] = Field(default_factory=dict)
+
+
+def _queue_object(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Duplicate queue field")
+    return fields
+
+
+def _queue_is_idle(payload) -> bool:
+    if not isinstance(payload, str):
+        return False
+    try:
+        queue = json.loads(payload, object_pairs_hook=_queue_object)
+        return _IdleQueue.model_validate(queue).ended
+    except (ValueError, RecursionError):
+        # Never include the rejected payload in a status response or deployment log.
+        return False
+
+
 def idle():
     from omnigent.db.enum_codecs import SCHEDULED_TASK_RUN_STATUS, SESSION_LIVE_STATUS
     from omnigent.stores.conversation_store import PENDING_INPUT_RESPONSE_ID
@@ -139,11 +185,10 @@ def idle():
             tuple(SCHEDULED_TASK_RUN_STATUS[s] for s in ("succeeded", "failed", "skipped")),
         ).fetchone():
             return False
-        for (payload,) in db.execute("SELECT payload FROM omnigent_message_queues"):
-            queue = json.loads(payload)
-            if queue["messages"] != [] or queue["inflight"] is not None:
-                return False
-    return True
+        return all(
+            _queue_is_idle(payload)
+            for (payload,) in db.execute("SELECT payload FROM omnigent_message_queues")
+        )
 
 
 def state(status, detail, *, current=None, published=None, ready=False):
