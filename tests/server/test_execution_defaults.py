@@ -53,7 +53,7 @@ async def _create(
         body,
         set(body.model_fields_set),
         "local",
-        SimpleNamespace(id=AGENT, harness=harness),
+        SimpleNamespace(id=AGENT, harness=harness, operator_authored=True),
         None,
         SimpleNamespace(harness_identities=SimpleNamespace(read=lambda owner: state)),
         started_by_agent=started_by_agent,
@@ -132,6 +132,15 @@ def test_codex_launch_names_who_approves(mode: str, reviewer: str) -> None:
 
 async def test_agent_started_chat_keeps_a_narrow_mode() -> None:
     body = await _create(personal={"approval": "read-only"}, started_by_agent=True)
+    assert body.terminal_launch_args[:2] == ["--sandbox", "read-only"]
+
+
+async def test_worker_falls_back_to_restricted_general_permissions() -> None:
+    body = await _create(
+        general={"harness": "codex-native", "approval": "read-only"},
+        personal={"approval": "full-access"},
+        started_by_agent=True,
+    )
     assert body.terminal_launch_args[:2] == ["--sandbox", "read-only"]
 
 
