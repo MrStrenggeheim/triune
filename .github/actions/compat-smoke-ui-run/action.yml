@@ -159,16 +159,11 @@ runs:
       run: |
         src="$RUNNER_TEMP/ui-spa-src"
         git worktree add --detach "$src" "refs/tags/$COMPAT_RELEASE_TAG"
-        # Build the old SPA in its own directory. pnpm install uses the
-        # old lock file; the build output lands in web/dist/ inside src.
+        # Build the old SPA in its own directory using the release lockfile.
         cd "$src"
         pnpm install --frozen-lockfile --filter web
         pnpm --filter web run build
-        # vite.config.ts writes to ../omnigent/server/static/web-ui relative
-        # to web/ — resolve to the absolute path inside the old checkout.
-        built=$(cd web && node -e "const p=require('./vite.config.ts')" 2>/dev/null \
-          || echo "$src/omnigent/server/static/web-ui")
-        # Fall back to checking both known locations.
+        # Prefer the server static mount, then check older releases' web/dist.
         if [ -d "$src/omnigent/server/static/web-ui" ]; then
           built="$src/omnigent/server/static/web-ui"
         elif [ -d "$src/web/dist" ]; then
