@@ -1,4 +1,5 @@
-"""Tests for the Omnigent brand wordmark and Otto lockup."""
+# Modified for Triune; inherited notices remain applicable.
+"""Tests for the Triune brand wordmark and Otto lockup."""
 
 from __future__ import annotations
 
@@ -36,8 +37,9 @@ def test_wordmark_uses_brand_color() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d42e401640775b"
 )
 def test_every_letter_in_omnigent_has_a_glyph() -> None:
-    """The glyph map covers every letter rendered, and only symbols."""
+    """The current wordmark uses symbol art and the old glyphs remain available."""
 
+    assert wordmark._build_wordmark("triune") == wordmark.WORDMARK_LINES
     for char in "omnigent":
         assert char in wordmark._GLYPHS
     # The art is symbol-only — no letters or digits leak into the rows.
@@ -91,7 +93,7 @@ def test_render_compact_includes_name() -> None:
     console = Console(no_color=True, width=120, file=_StringFile())
     wordmark.render_compact(console, subtitle="0.4.2")
     out = console.file.getvalue()  # type: ignore[attr-defined]
-    assert "omnigent" in out
+    assert "Triune" in out
     assert "0.4.2" in out
     assert "✦" in out
 
