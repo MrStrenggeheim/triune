@@ -7116,11 +7116,7 @@ def import_session_command(
         assert source_session_id is not None
         import_targets = [(cast(ImportSource, harness), source_session_id)]
 
-    cfg = _load_effective_config()
-    base_url = _resolve_attach_server(server, cfg.get("server"))
-    if base_url is None:
-        base_url = ensure_local_omnigent_server().url
-    base_url = base_url.rstrip("/")
+    base_url = _ensure_api_base(server)
 
     # If this machine is itself a host, bind the imported session to it so it
     # resumes where the transcript came from. Read-only: never mints an identity
@@ -7389,23 +7385,8 @@ def usage(limit: int, server: str | None, as_json: bool) -> None:
       triune usage --limit 25
       triune usage --json
     """
-    import httpx
-
-    from omnigent.chat import _remote_headers
-
-    cfg = _load_effective_config()
-    base_url = _resolve_attach_server(server, cfg.get("server"))
-    if base_url is None:
-        startup = ensure_local_omnigent_server()
-        base_url = startup.url
-    base_url = base_url.rstrip("/")
-
-    with httpx.Client(
-        base_url=base_url,
-        headers=_remote_headers(server_url=base_url, host_id=None),
-        timeout=60.0,
-        trust_env=_trust_env_for(base_url),
-    ) as client:
+    base_url = _ensure_api_base(server)
+    with _api_client(base_url, timeout=60.0) as client:
         resp = client.get("/v1/usage")
         resp.raise_for_status()
         report = resp.json()
@@ -7470,10 +7451,6 @@ def session_export(session_id: str, output: str | None, server: str | None) -> N
       triune session export --id conv_abc123 --output my_session.jsonl
       triune session export --id conv_abc123 --server https://myserver.com
     """
-    import httpx
-
-    from omnigent.chat import _remote_headers
-
     cfg = _load_effective_config()
     resolved_server = _resolve_attach_server_url(server, cfg.get("server"))
     if resolved_server is None:
@@ -7483,16 +7460,7 @@ def session_export(session_id: str, output: str | None, server: str | None) -> N
     base_url = resolved_server.api_base
     out_path = Path(output) if output else Path(f"{session_id}.jsonl")
 
-    with httpx.Client(
-        base_url=base_url,
-        headers=_remote_headers(
-            server_url=base_url,
-            host_id=None,
-            org_id=resolved_server.org_id,
-        ),
-        timeout=30.0,
-        trust_env=_trust_env_for(base_url),
-    ) as client:
+    with _api_client(base_url, timeout=30.0, org_id=resolved_server.org_id) as client:
         # Fetch session metadata (items fetched separately via pagination).
         resp = client.get(
             f"/v1/sessions/{session_id}",
@@ -7642,9 +7610,6 @@ def session_import(input_path: str, title: str | None, server: str | None) -> No
       triune session import -i my_session.jsonl --title "Repro of ES-2065116"
       triune session import -i my_session.jsonl --server https://myserver.com
     """
-    import httpx
-
-    from omnigent.chat import _remote_headers
     from omnigent.db.utils import builtin_agent_id
     from omnigent.harness_capabilities import ForkHistory
     from omnigent.harness_plugins import harness_capabilities
@@ -7711,11 +7676,7 @@ def session_import(input_path: str, title: str | None, server: str | None) -> No
         if caps is not None and caps.fork_history is not ForkHistory.NONE:
             labels[FORK_CARRY_HISTORY_LABEL_KEY] = "1"
 
-    cfg = _load_effective_config()
-    base_url = _resolve_attach_server(server, cfg.get("server"))
-    if base_url is None:
-        base_url = ensure_local_omnigent_server().url
-    base_url = base_url.rstrip("/")
+    base_url = _ensure_api_base(server)
 
     exported_title = meta.get("title")
     resolved_title = (
@@ -7749,12 +7710,7 @@ def session_import(input_path: str, title: str | None, server: str | None) -> No
                 body[key] = value
         return client.post("/v1/sessions", json=body)
 
-    with httpx.Client(
-        base_url=base_url,
-        headers=_remote_headers(server_url=base_url, host_id=None),
-        timeout=120.0,
-        trust_env=_trust_env_for(base_url),
-    ) as client:
+    with _api_client(base_url, timeout=120.0) as client:
         candidates = [a for a in (exported_agent_id, fallback_agent_id) if a]
         if not candidates:
             raise click.ClickException(
@@ -8768,6 +8724,28 @@ def _dispatch_run(
         debug_events=debug_events,
         resume_parts=resume_parts,
         auto_open_conversation=auto_open_conversation,
+    )
+
+
+def _ensure_api_base(server: str | None) -> str:
+    """Resolve a base URL for commands that may start a local server."""
+    base_url = _resolve_attach_server(server, _load_effective_config().get("server"))
+    if base_url is None:
+        base_url = ensure_local_omnigent_server().url
+    return base_url.rstrip("/")
+
+
+def _api_client(base_url: str, *, timeout: float, org_id: str | None = None) -> httpx.Client:
+    """Build an authenticated CLI client for use in a caller-owned with block."""
+    import httpx
+
+    from omnigent.chat import _remote_headers
+
+    return httpx.Client(
+        base_url=base_url,
+        headers=_remote_headers(server_url=base_url, host_id=None, org_id=org_id),
+        timeout=timeout,
+        trust_env=_trust_env_for(base_url),
     )
 
 
@@ -12213,12 +12191,8 @@ def _agent_cli_error(message: str) -> click.ClickException:
 
 
 @contextlib.contextmanager
-def _agent_api_client(server: str | None) -> Iterator[Any]:  # type: ignore[explicit-any]  # httpx imported lazily
+def _agent_api_client(server: str | None) -> Iterator[httpx.Client]:
     """Yield an authenticated client for ``/v1/agents`` on the resolved server."""
-    import httpx
-
-    from omnigent.chat import _remote_headers
-
     configured = _load_effective_config().get("server")
     chosen = server if server is not None else configured
     resolved = (
@@ -12229,12 +12203,7 @@ def _agent_api_client(server: str | None) -> Iterator[Any]:  # type: ignore[expl
     if resolved is None:
         resolved = ServerUrl(ensure_local_omnigent_server().url)
     base_url = resolved.api_base
-    with httpx.Client(
-        base_url=base_url,
-        headers=_remote_headers(server_url=base_url, host_id=None, org_id=resolved.org_id),
-        timeout=60.0,
-        trust_env=_trust_env_for(base_url),
-    ) as client:
+    with _api_client(base_url, timeout=60.0, org_id=resolved.org_id) as client:
         # Older servers lack user agents; say so rather than failing with a
         # 405 or reporting an empty list.
         info = client.get("/v1/info")
@@ -14729,7 +14698,6 @@ def attach_file_command(path: Path, session_id: str, server: str | None) -> None
 
     import httpx
 
-    from omnigent.chat import _remote_headers
     from omnigent.native.attachment_upload import (
         attachment_owner_headers,
         native_attachment_response_id,
@@ -14740,12 +14708,7 @@ def attach_file_command(path: Path, session_id: str, server: str | None) -> None
     try:
         owner_headers = attachment_owner_headers(native_attachment_response_id(session_id))
         content = read_attachment(path)
-        with httpx.Client(
-            base_url=base_url,
-            headers=_remote_headers(server_url=base_url, host_id=None),
-            timeout=120,
-            trust_env=_trust_env_for(base_url),
-        ) as client:
+        with _api_client(base_url, timeout=120) as client:
             response = client.post(
                 f"/v1/sessions/{quote(session_id, safe='')}/attachments",
                 files={"file": (path.name, content)},

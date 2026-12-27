@@ -1,10 +1,14 @@
 """Tests for the ``omnigent usage`` command and its renderer."""
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import json
 import os
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -130,6 +134,34 @@ def _stub_usage_fetch(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("omnigent.cli._resolve_attach_server", lambda *a, **k: "http://x")
     monkeypatch.setattr("omnigent.chat._remote_headers", lambda **k: {})
     monkeypatch.setattr(httpx, "Client", _FakeClient)
+
+
+@pytest.mark.parametrize("configured", [None, "https://example.test"])
+def test_usage_client_routing(monkeypatch: pytest.MonkeyPatch, configured: str | None) -> None:
+    local = "http://127.0.0.1:6767"
+    startup = Mock(return_value=SimpleNamespace(url=local + "/"))
+    resolve = Mock(return_value=configured)
+    headers = Mock(return_value={"X-Test": "usage"})
+    client = Mock(wraps=_FakeClient)
+    monkeypatch.setattr("omnigent.cli._load_effective_config", lambda: {"server": configured})
+    monkeypatch.setattr("omnigent.cli._resolve_attach_server", resolve)
+    monkeypatch.setattr("omnigent.cli.ensure_local_omnigent_server", startup)
+    monkeypatch.setattr("omnigent.chat._remote_headers", headers)
+    monkeypatch.setattr(httpx, "Client", client)
+
+    result = CliRunner().invoke(cli, ["usage"])
+
+    assert result.exit_code == 0, result.output
+    resolve.assert_called_once_with(None, configured)
+    assert startup.call_count == (1 if configured is None else 0)
+    assert headers.call_args.kwargs["server_url"] == (configured or local)
+    assert headers.call_args.kwargs.get("org_id") is None
+    client.assert_called_once_with(
+        base_url=configured or local,
+        headers={"X-Test": "usage"},
+        timeout=60.0,
+        trust_env=configured is not None,
+    )
 
 
 @pytest.mark.usefixtures("_stub_usage_fetch")
