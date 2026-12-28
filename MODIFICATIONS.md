@@ -12,7 +12,9 @@ This record and the retained Git history identify inherited material and our cha
 The baseline includes the custom dockable workspace, independent resource views, Explorer, search, attachments, terminals, notifications and workspace controls.
 Those previously Apache-licensed features retain their original permissions.
 
-## Unreleased maintenance
+## Triune 0.1.11
+
+### Maintenance
 
 - Retry at the saved checkpoint when the server confirms the host was offline before any launch.
 - Keep uncertain acknowledgements on the receipt-only path.
@@ -24,18 +26,18 @@ Those previously Apache-licensed features retain their original permissions.
 - Share Python SDK text and attachment handling across streaming, collected and automatic turns.
 - Keep optional desktop browser method signatures aligned and run API drift and browser availability checks by default.
 
-## Local release verification
+### Local release verification
 
 - Boot package checks on fresh temporary state and reserve operator data for an explicit, isolated schema rehearsal.
 - Preserve the interfaces used by supported applications and SDKs while allowing their internal transports to evolve.
 
-## Transcript scrolling
+### Transcript scrolling
 
 - Fetch bounded history ahead of wheel, touch and keyboard movement without enlarging the ordinary opening window.
 - Keep the same reading anchor while folded tool turns expand and delayed rows are measured.
 - Let Jump to latest take over momentum and resume Follow at the bottom, including after a hidden pane reopens.
 
-## Message delivery
+### Message delivery
 
 - Accept queued follow-ups on the server and deliver them in order even when the last browser closes.
 - Preserve the original input identifier, author, attachment bytes and destination through interrupted sends and deliberate retries.
