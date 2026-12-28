@@ -76,6 +76,80 @@ def test_release_rejects_a_changed_wheel(manager, release: Path) -> None:
         manager.read_release(release)
 
 
+@pytest.fixture
+def rehearsal(manager, release, tmp_path, monkeypatch):
+    home = tmp_path / "operator with # in name"
+    source = home / ".omnigent/chat.db"
+    source.parent.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(manager, "LOCK", tmp_path / "stable.lock")
+    manager.LOCK.touch()
+    (release / "venv").symlink_to(sys.prefix)
+    # The fixture has wheel stand-ins and uses the checkout's actual database code.
+    monkeypatch.setattr(manager, "verify_preview_commit", lambda *_args: None)
+    monkeypatch.setattr(sys, "argv", ["omni-custom", "rehearse", release.name])
+    return source
+
+
+def test_rehearse_disposes_of_snapshot_and_migrates_only_copy(manager, rehearsal, monkeypatch):
+    from alembic import command
+
+    from omnigent.db.utils import _build_alembic_config, _get_head_db_revision
+
+    source = rehearsal
+    uri = f"sqlite:///{source}"
+    old_revision = "ad1b2c3d4e5f"
+    monkeypatch.setenv("OMNIGENT_DB_URL", uri)
+    command.upgrade(_build_alembic_config(uri), old_revision)
+    head = _get_head_db_revision(uri)
+    assert old_revision != head
+    snapshots = []
+    checked = manager.check_chat_database
+
+    def inspect_snapshot(path):
+        checked(path)
+        assert path != source
+        with sqlite3.connect(path) as db:
+            assert db.execute("SELECT value FROM rehearsal_marker").fetchone() == ("wal",)
+            revision = db.execute("SELECT version_num FROM alembic_version").fetchone()
+            assert revision == (head if snapshots else old_revision,)
+        snapshots.append(path)
+
+    monkeypatch.setattr(manager, "check_chat_database", inspect_snapshot)
+    with sqlite3.connect(source) as operator:
+        operator.execute("PRAGMA journal_mode=WAL")
+        operator.execute("CREATE TABLE rehearsal_marker(value)")
+        operator.execute("INSERT INTO rehearsal_marker VALUES ('wal')")
+        operator.commit()
+        manager.main()
+        assert operator.execute("SELECT version_num FROM alembic_version").fetchone() == (
+            old_revision,
+        )
+    assert len(snapshots) == 2 and snapshots[0] == snapshots[1]
+    assert not snapshots[0].parent.exists()
+    assert not (manager.INSTALL / "pending").exists()
+
+
+@pytest.mark.parametrize("kind", ["missing", "corrupt", "unrelated", "unverified"])
+def test_rehearse_requires_verified_release_and_initialized_database(manager, rehearsal, kind):
+    if kind == "unverified":
+        release = manager.RELEASES / sys.argv[-1]
+        next((release / "wheels").iterdir()).write_bytes(b"tampered")
+        message = "artifact has changed"
+    elif kind == "corrupt":
+        rehearsal.write_bytes(b"not sqlite")
+        message = "back up"
+    elif kind == "unrelated":
+        with sqlite3.connect(rehearsal) as db:
+            db.execute("CREATE TABLE unrelated(id)")
+        message = "invalid initialized chat database"
+    else:
+        message = "database is missing"
+    with pytest.raises(ValueError, match=message):
+        manager.main()
+    assert rehearsal.exists() == (kind in ("corrupt", "unrelated"))
+
+
 @pytest.mark.parametrize("name", ["../outside", "/tmp/outside"])
 def test_stage_rejects_paths_before_reading_release(manager, name: str) -> None:
     with pytest.raises(ValueError, match="release name"):

@@ -12,6 +12,11 @@ This record and the retained Git history identify inherited material and our cha
 The baseline includes the custom dockable workspace, independent resource views, Explorer, search, attachments, terminals, notifications and workspace controls.
 Those previously Apache-licensed features retain their original permissions.
 
+## Local release verification
+
+- Boot package checks on fresh temporary state and reserve operator data for an explicit, isolated schema rehearsal.
+- Preserve the interfaces used by supported applications and SDKs while allowing their internal transports to evolve.
+
 ## Triune 0.1.10
 
 - Switch an idle conversation between native Codex and Claude with its draft, workspace and transcript intact.

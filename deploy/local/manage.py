@@ -19,6 +19,7 @@ import tempfile
 import time
 import tomllib
 import urllib.request
+from contextlib import closing
 from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[2]
@@ -85,36 +86,104 @@ def verify_workspace_defaults(info: dict) -> None:
         raise RuntimeError(f"Packaged server lacks workspace defaults: {', '.join(missing)}")
 
 
+def preview_environment(state: Path) -> dict[str, str]:
+    return {
+        "HOME": str(state),
+        "PATH": os.defpath,
+        "TMPDIR": str(state),
+        "OMNIGENT_DATA_DIR": str(state),
+        "OMNIGENT_CONFIG_HOME": str(state),
+        "OMNIGENT_DATABASE_URI": f"sqlite:///{state / 'chat.db'}",
+        "OMNIGENT_AUTH_PROVIDER": "header",
+        "OMNIGENT_LOCAL_SINGLE_USER": "1",
+        "OMNIGENT_DISABLE_CATALOG_LOOKUP": "1",
+    }
+
+
+def verify_preview_commit(release: Path, commit: str, state: Path) -> None:
+    subprocess.run(
+        [
+            str(release / "venv/bin/python"),
+            "-I",
+            "-B",
+            "-c",
+            "from omnigent import _build_info; import sys; "
+            "assert _build_info.COMMIT_SHA == sys.argv[1]",
+            commit,
+        ],
+        cwd=state,
+        env=preview_environment(state),
+        check=True,
+    )
+
+
+def check_chat_database(database: Path) -> None:
+    """Require a readable, versioned chat schema without creating a missing file."""
+    try:
+        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+            db.execute("SELECT id FROM conversations LIMIT 0")
+            db.execute("SELECT conversation_id FROM conversation_items LIMIT 0")
+            revision = db.execute("SELECT version_num FROM alembic_version").fetchone()
+            if not revision or not revision[0]:
+                raise ValueError("Missing chat database schema revision")
+    except sqlite3.Error:
+        raise ValueError("Missing or invalid initialized chat database") from None
+
+
+def rehearse(release_id: str) -> None:
+    """Run the verified package's SQLite initializer on a disposable snapshot."""
+    release = RELEASES / release_id
+    if Path(release_id).name != release_id or release.is_symlink():
+        raise ValueError("supply a release directory name")
+    with LOCK.open("rb") as lock, tempfile.TemporaryDirectory(prefix="omnigent-rehearse-") as tmp:
+        fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        manifest = read_release(release)
+        state = Path(tmp)
+        verify_preview_commit(release, manifest["commit"], state)
+        source = Path.home() / ".omnigent/chat.db"
+        if not source.is_file():
+            raise ValueError(f"Operator chat database is missing: {source}")
+        snapshot = state / "chat.db"
+        try:
+            with (
+                closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as original,
+                closing(sqlite3.connect(snapshot)) as copy,
+            ):
+                original.backup(copy)
+                if copy.execute("PRAGMA quick_check").fetchone() != ("ok",):
+                    raise ValueError("Invalid operator chat database snapshot")
+        except sqlite3.Error:
+            raise ValueError("Could not back up the operator chat database") from None
+        check_chat_database(snapshot)
+        result = subprocess.run(
+            [
+                str(release / "venv/bin/python"),
+                "-I",
+                "-B",
+                "-c",
+                "import os; from omnigent.db.utils import get_or_create_engine; "
+                "get_or_create_engine(os.environ['OMNIGENT_DATABASE_URI']).dispose()",
+            ],
+            env=preview_environment(state),
+            cwd=state,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        if result.returncode:
+            raise RuntimeError(
+                f"Packaged database initialization failed (exit {result.returncode})"
+            )
+        check_chat_database(snapshot)
+    print(f"Database rehearsal passed for {release_id}")
+
+
 def preview(
     release: Path, expected_version: str, expected_commit: str, *, require_drain: bool = False
 ) -> None:
-    """Boot the packaged app against an isolated copy of the chat database."""
-    python = release / "venv/bin/python"
-    run(
-        str(python),
-        "-c",
-        "from omnigent import _build_info; import sys; "
-        "assert _build_info.COMMIT_SHA == sys.argv[1]",
-        expected_commit,
-        cwd=release,
-    )
+    """Boot the packaged server and verify it initializes a fresh chat database."""
     with tempfile.TemporaryDirectory(prefix="omnigent-preview-") as directory:
         state = Path(directory)
-        database = Path.home() / ".omnigent/chat.db"
-        if database.exists():
-            with (
-                sqlite3.connect(f"file:{database}?mode=ro", uri=True) as original,
-                sqlite3.connect(state / "chat.db") as copy,
-            ):
-                original.backup(copy)
-        env = {key: value for key, value in os.environ.items() if not key.startswith("OMNIGENT_")}
-        env.update(
-            OMNIGENT_DATA_DIR=directory,
-            OMNIGENT_CONFIG_HOME=directory,
-            OMNIGENT_AUTH_PROVIDER="header",
-            OMNIGENT_LOCAL_SINGLE_USER="1",
-            OMNIGENT_DISABLE_CATALOG_LOOKUP="1",
-        )
+        verify_preview_commit(release, expected_commit, state)
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
@@ -129,8 +198,8 @@ def preview(
                     str(port),
                     "--no-open",
                 ],
-                cwd=release,
-                env=env,
+                cwd=state,
+                env=preview_environment(state),
                 stdout=log,
                 stderr=subprocess.STDOUT,
             )
@@ -160,6 +229,7 @@ def preview(
                         raise RuntimeError("preview version differs from the build")
                 with urllib.request.urlopen(f"http://127.0.0.1:{port}/v1/info", timeout=5) as r:
                     verify_workspace_defaults(json.load(r))
+                check_chat_database(state / "chat.db")
                 with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5) as r:
                     html = r.read().decode()
                 css_paths = re.findall(r'href="([^"]+\.css)"', html)
@@ -353,6 +423,9 @@ def main() -> None:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("build")
     sub.add_parser("status")
+    sub.add_parser(
+        "rehearse", help="check the package schema on a temporary operator database backup"
+    ).add_argument("release")
     for command in ("stage", "verify"):
         sub.add_parser(command).add_argument("release")
     args = parser.parse_args()
@@ -360,6 +433,8 @@ def main() -> None:
         build()
     elif args.command == "stage":
         stage(args.release)
+    elif args.command == "rehearse":
+        rehearse(args.release)
     elif args.command == "verify":
         print(json.dumps(read_release(RELEASES / args.release), indent=2))
     else:
