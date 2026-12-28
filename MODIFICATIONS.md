@@ -12,6 +12,12 @@ This record and the retained Git history identify inherited material and our cha
 The baseline includes the custom dockable workspace, independent resource views, Explorer, search, attachments, terminals, notifications and workspace controls.
 Those previously Apache-licensed features retain their original permissions.
 
+## Message delivery
+
+- Accept queued follow-ups on the server and deliver them in order even when the last browser closes.
+- Preserve the original input identifier, author, attachment bytes and destination through interrupted sends and deliberate retries.
+- Check private attachment access and execution scope again before delivery, including native child replies.
+
 ## Triune 0.1.10
 
 - Switch an idle conversation between native Codex and Claude with its draft, workspace and transcript intact.

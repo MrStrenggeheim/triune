@@ -23,6 +23,7 @@ import {
   ImageIcon,
   PaperclipIcon,
   PencilIcon,
+  RotateCwIcon,
   XIcon,
 } from "lucide-react";
 
@@ -36,7 +37,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import type { QueuedMessage } from "@/store/chatStore";
+import { canRecallQueuedMessage, type QueuedMessage } from "@/store/chatStore";
 import { attachmentFilename } from "@/lib/attachments";
 import { cn } from "@/lib/utils";
 import { ComposerShelf } from "@/components/composer/ComposerShelf";
@@ -111,14 +112,19 @@ interface QueuedMessagesStripProps {
 function QueuedStatus({ message, next }: { message: QueuedMessage; next: boolean }) {
   if (message.serverState === "saving")
     return <OperationStatus className="shrink-0 text-xs">Saving…</OperationStatus>;
-  const failed = !message.interrupted && !!(message.deliveryError || message.requiresRetry);
+  const pending = message.awaitingReceipt && !message.interrupted && !message.requiresTargetReview;
+  // A later refusal can clear awaitingReceipt while the saved status text remains.
+  const error =
+    pending || message.deliveryError === "Receipt pending" ? undefined : message.deliveryError;
+  const failed = !pending && !message.interrupted && !!(error || message.requiresRetry);
   const label = message.interrupted
     ? message.deliveryError
       ? "Recovery failed"
       : "Not read"
     : message.requiresTargetReview
       ? "Review target"
-      : message.deliveryError ||
+      : (pending && "Pending") ||
+        error ||
         (message.requiresRetry
           ? "Send failed"
           : message.waitingForHost
@@ -128,7 +134,7 @@ function QueuedStatus({ message, next }: { message: QueuedMessage; next: boolean
   return (
     <span
       role="status"
-      title={message.deliveryError}
+      title={error}
       className={cn(
         "shrink-0 truncate text-xs text-muted-foreground max-sm:basis-full",
         failed && "text-destructive sm:max-w-32",
@@ -324,6 +330,7 @@ function QueueActions({
   onSteer,
 }: Pick<QueuedMessagesStripProps, "onDelete" | "onEdit" | "onSteer"> & { message: QueuedMessage }) {
   const review = message.requiresTargetReview;
+  const SendIcon = message.requiresRetry ? RotateCwIcon : ArrowUpIcon;
   const editLabel = review ? "Review queued message in composer" : "Edit queued message";
   return (
     // Always visible (not hover-gated) so the actions are discoverable;
@@ -356,10 +363,19 @@ function QueueActions({
               className={ACTION_BUTTON_CLASS}
               onClick={() => onSteer(message.queueId)}
             >
-              <ArrowUpIcon className="size-4 max-md:size-4" aria-hidden="true" />
+              <SendIcon className="size-4 max-md:size-4" aria-hidden="true" />
             </Button>
           </TooltipTrigger>
-          <TooltipContent side="top">{message.requiresRetry ? "Retry" : "Send now"}</TooltipContent>
+          <TooltipContent
+            side="top"
+            description={
+              message.requiresRetry && message.awaitingReceipt
+                ? "Checks for a receipt before resending."
+                : undefined
+            }
+          >
+            {message.requiresRetry ? "Retry" : "Send now"}
+          </TooltipContent>
         </Tooltip>
       ) : null}
       <Button
@@ -423,7 +439,7 @@ export function QueuedMessagesStrip({
       message={message}
       next={index === 0}
       onDelete={onDelete}
-      onEdit={onEdit}
+      onEdit={canRecallQueuedMessage(message) ? onEdit : undefined}
       onSteer={onSteer}
       reorderable={onReorder !== undefined}
     />
@@ -451,7 +467,7 @@ export function QueuedMessagesStrip({
               key={message.queueId}
               message={message}
               onDelete={onDelete}
-              onEdit={onEdit}
+              onEdit={canRecallQueuedMessage(message) ? onEdit : undefined}
               reorderable={false}
             />
           ))}

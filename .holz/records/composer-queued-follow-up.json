@@ -5,13 +5,13 @@
   "action": "adopt",
   "title": "Keep automatic follow-ups queued until completion and steer according to harness support",
   "scope": "Ordinary text follow-ups in the web composer during a running turn, including Always steer and Send queued message now.",
-  "body": "Keep the existing per-device Always steer preference, off by default, with no additional setting.\nAutomatic delivery waits for turn completion even after final text appears.\nSubmit the first eligible queue head once in per-chat FIFO order.\nAlways steer cannot bypass an existing queue.\nOn a steering request, wait for the current model step to finish where the harness reliably supports it.\nOtherwise allow immediate steering on capable harnesses even if the reply is cut short.\nUse the normal queue when steering is unavailable.\nStop (Interrupt) independently requests cancellation of the active turn.",
+  "body": "When the user presses Send, keep a recoverable copy until the server confirms custody. The server owns accepted follow-ups and delivers them even after all browsers close. Preserve the author, destination, files and message identity. Leave unsent composer edits private.\nKeep the existing per-device Always steer preference, off by default, with no additional setting.\nAutomatic delivery waits for turn completion even after final text appears.\nSubmit the first eligible queue head once in per-chat FIFO order.\nAlways steer cannot bypass an existing queue.\nOn a steering request, wait for the current model step to finish where the harness reliably supports it.\nOtherwise allow immediate steering on capable harnesses even if the reply is cut short.\nUse the normal queue when steering is unavailable.\nStop (Interrupt) independently requests cancellation of the active turn.",
   "exceptions": [
     "Explicit reordering changes priority. Send queued message now prioritizes the selected draft where supported. Other drafts still wait for completion.",
     "Keep failed sends in batch order ahead of newer drafts. Hold a blocked head for retry, host recovery or workspace review.",
     "Preserve explicit harness settings. Timing varies by harness. This decision excludes slash commands and read-only children."
   ],
-  "source": "Owner clarification on 2026-12-22 for the queue and steering review based on 4f2d5b551.",
+  "source": "Owner clarification on 2026-12-22 for the queue and steering review based on 4f2d5b551. SEND-077, owner decision on 2026-12-28 against 6cd07df70.",
   "createdAt": "2026-12-22",
   "aliases": [
     "automatic queue delivery",

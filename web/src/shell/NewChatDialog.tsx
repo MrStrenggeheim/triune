@@ -128,7 +128,12 @@ import {
 
 // Re-exported for tests that import the readiness helpers from this module.
 export { harnessUnavailableReasonOnHost, harnessUnconfiguredOnHost, harnessWarningBadgeText };
-import { isFeatureEnabled, sandboxOptionLabel, sandboxProviderOptions } from "@/lib/capabilities";
+import {
+  isFeatureEnabled,
+  isSingleUserMode,
+  sandboxOptionLabel,
+  sandboxProviderOptions,
+} from "@/lib/capabilities";
 import { useHeading, usePoweredBy } from "@/lib/branding";
 import {
   isSlashCommandText,
@@ -337,15 +342,29 @@ import { CreateAgentDialog } from "./CreateAgentDialog";
 import { buildAgentBundle, type AgentBundleInput } from "@/lib/agentBundle";
 import { installAgentBundle } from "@/lib/agentsApi";
 import { createBundledSession, launchRunner, sessionMetadataAuthority } from "@/lib/sessionsApi";
-import { promoteSessionDraft, recoverFailedSessionDraft } from "@/lib/sessionDrafts";
+import {
+  hasSessionDraft,
+  promoteSessionDraft,
+  recoverFailedSessionDraft,
+  useSessionDraftsHydrated,
+} from "@/lib/sessionDrafts";
+import { conversationRegistry } from "@/store/conversationRegistry";
 import {
   getLandingDraftStore,
+  findLandingSendSession,
+  confirmLandingInput,
   landingDraftKey,
+  landingSendsChanged,
   readLandingFiles,
+  rememberLandingSession,
+  releaseLandingSend,
+  retainLandingSend,
+  savedLandingSends,
   writeLandingDraft,
   type LaunchHarnessAccount,
   type LandingDraft,
   type LandingDraftStore,
+  type SavedLandingSend,
 } from "./landingDrafts";
 
 export { resetLandingDraft } from "./landingDrafts";
@@ -1515,7 +1534,7 @@ function initialAgentHarness(agentId: string | null, fixed: boolean) {
 
 export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat } = {}) {
   useSyncExternalStore(subscribeIdentity, sessionMetadataAuthority, sessionMetadataAuthority);
-  const draftStore = getLandingDraftStore(embedded?.draftId);
+  const draftStore = getLandingDraftStore(embedded?.draftId, isSingleUserMode(useServerInfo()));
   const [mounted, setMounted] = useState({ draftStore, id: embedded?.draftId, key: 0 });
   if (mounted.draftStore !== draftStore) {
     // Keep edits made during the initial identity probe when the viewer has no saved draft.
@@ -1532,6 +1551,261 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     });
   }
   return <LandingComposer key={mounted.key} embedded={embedded} draftStore={draftStore} />;
+}
+
+function restoreUnavailable(send: SavedLandingSend, draft: LandingDraft, busy: boolean) {
+  if (busy) return "Wait for the current send to finish.";
+  if (send.draft.project !== draft.project)
+    return send.draft.project
+      ? `Open New Chat in ${send.draft.project} to restore.`
+      : "Open New Chat outside a project to restore.";
+  if (draft.message || draft.files.length) return "Use an empty composer to restore this send.";
+  return null;
+}
+
+function LandingSendRecovery({
+  store,
+  onRestore,
+  onOpen,
+  currentToken,
+  matched,
+  sendingToken,
+  draft,
+  busy,
+  onMatch,
+}: {
+  store: LandingDraftStore;
+  onRestore: (send: SavedLandingSend, files: File[]) => void;
+  onOpen: (id: string) => void;
+  currentToken?: string;
+  sendingToken?: string;
+  draft: LandingDraft;
+  busy: boolean;
+  onMatch: (match: { token: string; session: string }) => void;
+  matched: { token: string; session: string } | null;
+}) {
+  const [sends, setSends] = useState<SavedLandingSend[]>([]);
+  const [checked, setChecked] = useState<{
+    token: string;
+    session: string | null;
+    empty?: boolean;
+  } | null>(null);
+  const draftsReady = useSessionDraftsHydrated();
+  const live = useRef(false);
+  const [checking, setChecking] = useState<string | null>(null);
+  useEffect(() => {
+    live.current = true;
+    const refresh = () => {
+      try {
+        setSends(savedLandingSends(store));
+      } catch {
+        setSends([]);
+      }
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (!event.key || event.key.startsWith("triune.landingSend:")) refresh();
+    };
+    refresh();
+    window.addEventListener("storage", onStorage);
+    window.addEventListener(landingSendsChanged, refresh);
+    return () => {
+      live.current = false;
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener(landingSendsChanged, refresh);
+    };
+  }, [store]);
+  const known = sends.find((send) => send.token === currentToken)?.sessionId;
+  useEffect(() => {
+    if (known && currentToken) onMatch({ token: currentToken, session: known });
+  }, [known, currentToken, onMatch]);
+
+  async function check(send: SavedLandingSend) {
+    setChecking(send.token);
+    try {
+      const session = await findLandingSendSession(store, send.token, send.sessionId);
+      const empty =
+        session && !send.durable ? await confirmLandingInput(store, send, session) : null;
+      setChecked({ token: send.token, session, empty: !!empty });
+    } catch {
+      showToast("Couldn't verify the original chat. Try checking again.");
+    } finally {
+      setChecking(null);
+    }
+  }
+
+  async function restoreInChat(send: SavedLandingSend, id: string) {
+    try {
+      const location = window.location.href;
+      const files = await readLandingFiles(send);
+      const session = await confirmLandingInput(store, send, id);
+      if (
+        !live.current ||
+        window.location.href !== location ||
+        store.owner !== sessionMetadataAuthority()
+      )
+        return;
+      if (!session || hasSessionDraft(id)) {
+        showToast("The original chat changed. Its first message is still saved.");
+        return;
+      }
+      const entry = conversationRegistry.acquire(id);
+      if (entry.getState().failedSendDraft || entry.getState().restoredSendDraft) {
+        showToast("The original chat already has a recovered message.");
+        return;
+      }
+      entry.setState({
+        failedSendDraft: {
+          conversationId: id,
+          text: send.draft.message,
+          files,
+          stableId: send.token,
+          hostId: session.hostId ?? undefined,
+          queueBinding: session.queueBinding,
+          ...(session.queueBinding !== undefined ? { queueOwner: store.owner } : {}),
+          unsettled: true,
+        },
+      });
+      onOpen(id);
+    } catch {
+      showToast("Couldn't restore the first message in its original chat.");
+    }
+  }
+  const rows = sends
+    .filter((send) => send.token !== sendingToken)
+    .map((send) => {
+      const result = matched?.token === send.token ? matched : checked;
+      const session = send.sessionId ?? (result?.token === send.token ? result.session : null);
+      const reason = restoreUnavailable(send, draft, busy);
+      const legacyReason =
+        reason ??
+        (!draftsReady
+          ? "Loading saved drafts."
+          : session && hasSessionDraft(session)
+            ? "The original chat already has a draft."
+            : null);
+      const restored = currentToken === send.token && result?.token === send.token && !session;
+      return (
+        <ComposerFeedbackRow
+          key={send.token}
+          className="flex flex-wrap items-center gap-x-2 gap-y-1"
+        >
+          <span>
+            {restored
+              ? "Recovered first message"
+              : checking === send.token
+                ? "Checking delivery…"
+                : "Pending"}
+          </span>
+          {sends.length > 1 && <span>{new Date(send.time).toLocaleTimeString()}</span>}
+          {session ? (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  void confirmLandingInput(store, send, session).catch(() =>
+                    showToast(
+                      "The first input is still unconfirmed. Its recovery copy is available in New Chat.",
+                    ),
+                  );
+                  onOpen(session);
+                }}
+              >
+                Open existing chat
+              </Button>
+              {!send.durable &&
+                (checked?.token !== send.token ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={checking !== null}
+                    onClick={() => void check(send)}
+                  >
+                    Check status
+                  </Button>
+                ) : (
+                  checked.empty && (
+                    <>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={!!legacyReason}
+                        aria-describedby={legacyReason ? `restore-legacy-${send.token}` : undefined}
+                        onClick={() => void restoreInChat(send, session)}
+                      >
+                        Restore in existing chat
+                      </Button>
+                      {legacyReason && (
+                        <span id={`restore-legacy-${send.token}`}>{legacyReason}</span>
+                      )}
+                    </>
+                  )
+                ))}
+            </>
+          ) : result?.token !== send.token ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={checking !== null}
+              onClick={() => void check(send)}
+            >
+              Check status
+            </Button>
+          ) : (
+            !restored && (
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={!!reason}
+                  aria-describedby={reason ? `restore-reason-${send.token}` : undefined}
+                  onClick={async () => {
+                    try {
+                      const files = await readLandingFiles(send);
+                      if (store.owner === sessionMetadataAuthority()) onRestore(send, files);
+                    } catch {
+                      showToast(
+                        "Couldn't restore the original attachments. The saved send is still available.",
+                      );
+                    }
+                  }}
+                >
+                  Restore in composer
+                </Button>
+                {reason && <span id={`restore-reason-${send.token}`}>{reason}</span>}
+              </>
+            )
+          )}
+        </ComposerFeedbackRow>
+      );
+    });
+  const found = matched?.token === currentToken && matched ? matched : checked;
+  const foundId = found?.session;
+  if (foundId && !sends.some((send) => send.token === found.token))
+    rows.push(
+      <Button
+        key={found.token}
+        type="button"
+        size="sm"
+        variant="ghost"
+        onClick={() => onOpen(foundId)}
+      >
+        Open existing chat
+      </Button>,
+    );
+  return rows.length <= 1 ? (
+    rows
+  ) : (
+    <details className="mb-2 max-h-40 overflow-auto text-sm text-muted-foreground">
+      <summary className="cursor-pointer">Review {rows.length} pending sends</summary>
+      {rows}
+    </details>
+  );
 }
 
 function LandingComposer({
@@ -1746,6 +2020,8 @@ function LandingComposer({
           sandboxRepoSelections: [],
           workspace: "",
           branchName: "",
+          baseBranch: "",
+          baseBranchEdited: false,
           // The branch may be the worktree-default's auto-seed, generated for
           // the other visit's workspace — drop the marker with it so the
           // seed/retract machinery starts clean for this visit.
@@ -1994,8 +2270,10 @@ function LandingComposer({
   // touches it — clearing the branch name re-arms the auto-fill (see the effect
   // below). `baseBranchEdited` tracks that hand-off; any edit (including
   // clearing the field) sets it so a later re-seed won't clobber the choice.
-  const [baseBranch, _setBaseBranch] = useState<string>("");
-  const [baseBranchEdited, setBaseBranchEdited] = useState<boolean>(false);
+  const [baseBranch, _setBaseBranch] = useState<string>(restoredDraft?.baseBranch ?? "");
+  const [baseBranchEdited, setBaseBranchEdited] = useState<boolean>(
+    restoredDraft?.baseBranchEdited ?? false,
+  );
   const setBaseBranch = useCallback((next: string) => {
     _setBaseBranch(next);
     setBaseBranchEdited(true);
@@ -2099,6 +2377,7 @@ function LandingComposer({
     undefined,
   );
   const [creating, setCreating] = useState(false);
+  const [matched, setMatched] = useState<{ token: string; session: string } | null>(null);
   const createAttemptRef = useRef<symbol | null>(null);
   const [createError, setCreateError] = useState<string | null>(
     restoredDraft?.startupError ?? null,
@@ -2142,6 +2421,8 @@ function LandingComposer({
     sandboxRepoSelections,
     workspace,
     branchName,
+    baseBranch,
+    baseBranchEdited,
     autoSeededBranch,
     permissionMode,
     approvalMode,
@@ -2157,14 +2438,17 @@ function LandingComposer({
     agentFromConfig: agentFromConfigRef.current,
     workspaceFromConfig: workspaceFromConfigRef.current,
   };
-  if (
-    submittedDraftRef.current &&
-    landingDraftKey(submittedDraftRef.current) === landingDraftKey(draftRef.current)
-  ) {
-    draftRef.current.createToken = submittedDraftRef.current.createToken;
-  }
+  const previousSubmission = submittedDraftRef.current;
+  const retryToken =
+    previousSubmission?.message === message &&
+    previousSubmission.files.length === files.length &&
+    previousSubmission.files.every((file, index) => file === files[index])
+      ? previousSubmission.createToken
+      : undefined;
+  draftRef.current.createToken = retryToken;
   const draftIdentity = landingDraftKey(draftRef.current);
   const [restoringFiles, setRestoringFiles] = useState(draftStore.restoring);
+  const [savedFiles, setSavedFiles] = useState<File[] | null>(null);
   useEffect(() => {
     if (!draftStore.restoring) return;
     const restore = draftStore.draft;
@@ -2218,7 +2502,12 @@ function LandingComposer({
       submittedDraftRef.current = null;
       setRestoringFiles(false);
     }
-    void saveDraft(draft);
+    const saved = saveDraft(draft);
+    if (draft.files.length && draftStore.scope) {
+      void saved.then(() => {
+        if (draftRef.current.files === draft.files) setSavedFiles(draft.files);
+      });
+    }
   }, [draftStore, draftIdentity, restoringFiles, saveDraft]);
   useLayoutEffect(() => {
     onScreenRef.current = true;
@@ -4866,7 +5155,10 @@ function LandingComposer({
     }
   }, [pickerLoading, pickerSelectionError, pickerEdits]);
 
+  const savingFiles = !!draftStore.scope && files.length > 0 && files !== savedFiles;
   const canSubmit =
+    !(matched && matched.token === retryToken) &&
+    !savingFiles &&
     !restoringFiles &&
     (message.trim().length > 0 || files.length > 0) &&
     !pickerLoading &&
@@ -4882,29 +5174,33 @@ function LandingComposer({
   // Name the next missing input in the submit tooltip.
   const submitDisabledReason = canSubmit
     ? null
-    : pendingSkillCompletion
-      ? "Loading skills…"
-      : restoringFiles || pickerLoading || workspaceStartLoading || worktreeRequestPending
-        ? "Loading session configuration…"
-        : pickerSelectionError || sandboxCatalogError
-          ? (pickerSelectionError ?? sandboxCatalogError)
-          : sandboxSelected && sandboxRepoOverCap
-            ? `This sandbox provider clones at most ${maxSandboxRepos} ${
-                maxSandboxRepos === 1 ? "repository" : "repositories"
-              } — remove the extras`
-            : sandboxSelected && !sandboxRepoValid
-              ? "Please enter a valid repository URL"
-              : !sandboxSelected && selectedHostId && selectedHost?.status !== "online"
-                ? "Selected host is unavailable. Reconnect it or choose another host."
-                : !sandboxSelected && (!selectedHostId || !workspaceValid)
-                  ? "Please choose a host and working directory"
-                  : configuredAgentUnavailable && selectedAgent == null
-                    ? projectParam !== "" && prefillConfig?.agentId
-                      ? "This project's configured agent is unavailable — pick an agent to continue"
-                      : "Your default agent is unavailable — pick an agent to continue"
-                    : message.trim().length === 0 && files.length === 0
-                      ? "Enter a message to get started"
-                      : null;
+    : matched && matched.token === retryToken
+      ? "Open the existing chat to continue."
+      : savingFiles
+        ? "Saving attachments…"
+        : pendingSkillCompletion
+          ? "Loading skills…"
+          : restoringFiles || pickerLoading || workspaceStartLoading || worktreeRequestPending
+            ? "Loading session configuration…"
+            : pickerSelectionError || sandboxCatalogError
+              ? (pickerSelectionError ?? sandboxCatalogError)
+              : sandboxSelected && sandboxRepoOverCap
+                ? `This sandbox provider clones at most ${maxSandboxRepos} ${
+                    maxSandboxRepos === 1 ? "repository" : "repositories"
+                  } — remove the extras`
+                : sandboxSelected && !sandboxRepoValid
+                  ? "Please enter a valid repository URL"
+                  : !sandboxSelected && selectedHostId && selectedHost?.status !== "online"
+                    ? "Selected host is unavailable. Reconnect it or choose another host."
+                    : !sandboxSelected && (!selectedHostId || !workspaceValid)
+                      ? "Please choose a host and working directory"
+                      : configuredAgentUnavailable && selectedAgent == null
+                        ? projectParam !== "" && prefillConfig?.agentId
+                          ? "This project's configured agent is unavailable — pick an agent to continue"
+                          : "Your default agent is unavailable — pick an agent to continue"
+                        : message.trim().length === 0 && files.length === 0
+                          ? "Enter a message to get started"
+                          : null;
   useLayoutEffect(() => {
     if (submitDisabledReason !== null) return;
     setSubmitTooltipState("closed");
@@ -5196,7 +5492,6 @@ function LandingComposer({
       }
     };
     try {
-      const previous = submittedDraftRef.current;
       const current = draftRef.current;
       const submission = {
         ...current,
@@ -5210,15 +5505,90 @@ function LandingComposer({
               }
             : current.harnessAccount,
       };
-      const createToken =
-        previous?.createToken && landingDraftKey(previous) === landingDraftKey(submission)
-          ? previous.createToken
-          : newTempConversation().token;
+      const createToken = retryToken ?? newTempConversation().token;
+      const serverOwnsInitialInput =
+        info !== "loading" &&
+        (sandboxSelected
+          ? info.durable_initial_input === true
+          : info.durable_host_initial_input === true);
+      const target = JSON.stringify({
+        selectedProject,
+        configProjectId,
+        selectedHostId,
+        workspaceTrimmed,
+        effectiveAgentId,
+        selectedNativeHarness,
+        harnessAccountId,
+        sandboxSelected,
+        sandboxProvider,
+        sandboxRepoSelections,
+        branchName,
+        baseBranch,
+        shouldCreateWorktree,
+        startInExistingWorktree,
+      });
+      let priorSend: SavedLandingSend | undefined;
+      if (retryToken) {
+        try {
+          priorSend = savedLandingSends(draftStore).find((send) => send.token === createToken);
+        } catch {
+          // A denied storage read must still allow checking the known token before retry.
+        }
+        try {
+          const session = await findLandingSendSession(
+            draftStore,
+            createToken,
+            priorSend?.sessionId,
+          );
+          if (
+            !onScreenRef.current ||
+            window.location.href !== createLocation ||
+            (submittedPane && !submittedPane.isCurrent())
+          )
+            return;
+          if (landingDraftKey(current) !== landingDraftKey(draftRef.current)) {
+            setCreateError(
+              "The draft changed while checking the original chat. Review it before sending.",
+            );
+            return;
+          }
+          if (session) {
+            setMatched({ token: createToken, session });
+            setCreateError("The original chat already exists.");
+            return;
+          }
+          if (priorSend && priorSend.target !== target) {
+            setCreateError(
+              "The original launch settings changed. Restore the original destination before retrying.",
+            );
+            return;
+          }
+        } catch {
+          setCreateError("Couldn't verify the original chat. Try again when connected.");
+          return;
+        }
+      }
       const submittedDraft = { ...submission, createToken, startupError: undefined };
       submittedDraftRef.current = submittedDraft;
+      const filesUnavailable = !!files.length && draftStore.failed;
       const saved = saveDraft(submittedDraft);
+      let heldSend: SavedLandingSend | null = null;
+      try {
+        heldSend =
+          priorSend ??
+          (!filesUnavailable
+            ? retainLandingSend(draftStore, submittedDraft, target, serverOwnsInitialInput)
+            : null);
+      } catch {
+        // Keep the mounted composer until the server answers when browser storage is blocked.
+      }
+      if (!heldSend)
+        showToast(
+          "Keep this tab open until the chat opens. Browser recovery is unavailable for this connection.",
+        );
       if (landingDock) draftStore.pendingToken = createToken;
-      submittedDraftRevisionRef.current = draftStore.revision;
+      const submittedRevision = draftStore.revision;
+      submittedDraftRevisionRef.current = submittedRevision;
       submittedRef.current = true;
       await saved;
       if (draftStore.owner !== sessionMetadataAuthority()) {
@@ -5401,11 +5771,6 @@ function LandingComposer({
       const skill = isNativeTerminalAgent
         ? null
         : matchSkillInvocation(initialPrompt, availableSkills);
-      const serverOwnsInitialInput =
-        info !== "loading" &&
-        (sandboxSelected
-          ? info.durable_initial_input === true
-          : info.durable_host_initial_input === true);
       const initialInput =
         skill !== null
           ? {
@@ -5490,30 +5855,34 @@ function LandingComposer({
         // Normal path: bind to an existing registered agent.
         const provisional = { ...newTempConversation(), token: createToken };
         try {
-          localConv = submittedPane
-            ? null
-            : beginLocalConversation(initialPrompt, files, provisional, localProject, {
-                // Seed the temp session with the NORMALIZED create identity so the
-                // optimistic composer shows the model/effort/harness/routing being
-                // created, not state projected from the previously active session.
-                modelOverride: normalizedModelOverride,
-                llmModel: resolvedDefaultModel,
-                reasoningEffort: normalizedReasoningEffort,
-                // The RESOLVED native wrapper harness (e.g. "codex-native"), not the
-                // usually-null pickedHarness for a native agent — so the temp page
-                // adapter can re-derive the native model/effort/permission identity.
-                harness: smartRoutingHarnessSelected
-                  ? null
-                  : (selectedNativeHarness ?? pickedHarness ?? null),
-                costControlModeOverride: costControlOverride ?? null,
-                boundAgentId: effectiveAgentId,
-                // Name (not just id) so the in-session temp composer can evaluate
-                // routing eligibility (isCostRoutingSession needs a bound agent).
-                boundAgentName: agent?.display_name ?? agent?.name ?? null,
-                // Chosen host so temp routing's per-family gateway guard uses the
-                // real host (null for a sandbox create).
-                hostId: sandboxSelected ? null : selectedHostId,
-              });
+          localConv =
+            submittedPane ||
+            !onScreenRef.current ||
+            window.location.href !== createLocation ||
+            (!heldSend && (draftStore.scope || draftStore.viewer || isSingleUserMode(info)))
+              ? null
+              : beginLocalConversation(initialPrompt, files, provisional, localProject, {
+                  // Seed the temp session with the NORMALIZED create identity so the
+                  // optimistic composer shows the model/effort/harness/routing being
+                  // created, not state projected from the previously active session.
+                  modelOverride: normalizedModelOverride,
+                  llmModel: resolvedDefaultModel,
+                  reasoningEffort: normalizedReasoningEffort,
+                  // The RESOLVED native wrapper harness (e.g. "codex-native"), not the
+                  // usually-null pickedHarness for a native agent — so the temp page
+                  // adapter can re-derive the native model/effort/permission identity.
+                  harness: smartRoutingHarnessSelected
+                    ? null
+                    : (selectedNativeHarness ?? pickedHarness ?? null),
+                  costControlModeOverride: costControlOverride ?? null,
+                  boundAgentId: effectiveAgentId,
+                  // Name (not just id) so the in-session temp composer can evaluate
+                  // routing eligibility (isCostRoutingSession needs a bound agent).
+                  boundAgentName: agent?.display_name ?? agent?.name ?? null,
+                  // Chosen host so temp routing's per-family gateway guard uses the
+                  // real host (null for a sandbox create).
+                  hostId: sandboxSelected ? null : selectedHostId,
+                });
           if (localConv !== null) navigate(sessionLocation(localConv.tempConvId));
         } catch {
           /* non-fatal: the response still opens the server session */
@@ -5700,6 +6069,13 @@ function LandingComposer({
         // interactionTelemetry completes/settles the span once the session runs.
         markSessionCreated(created.id, sandboxSelected ? "sandbox" : "computer");
       }
+      const clearAcceptedDraft = () => {
+        if (heldSend) releaseLandingSend(draftStore, heldSend);
+        if (submittedRevision === draftStore.revision) saveDraft(null);
+      };
+      if (serverOwnsInitialInput && data.initial_input_id) clearAcceptedDraft();
+      else if (heldSend) rememberLandingSession(draftStore, createToken, data.id);
+      if (draftStore.owner !== sessionMetadataAuthority()) return;
       // Only a successful create advances Last used. Pending uploads have no reusable ID.
       if (effectiveAgentId && effectiveAgentId !== PENDING_AGENT_ID) {
         if (smartRoutingHarnessSelected) {
@@ -5781,13 +6157,6 @@ function LandingComposer({
       // Scope the recall entry to the new session id so ArrowUp surfaces it in
       // the freshly-opened chat. Sanitized text so recall reproduces what was sent.
       appendPromptHistoryEntry(initialPrompt, data.id);
-      // The session was created — drop any draft a detour back to this
-      // screen stashed, so the next visit starts clean.
-      const clearAcceptedDraft = () => {
-        if (submittedDraftRevisionRef.current === draftStore.revision) saveDraft(null);
-      };
-      if (serverOwnsInitialInput) clearAcceptedDraft();
-
       // `localConv` is set only when a real agent id was resolved up front.
       if (localConv !== null && effectiveAgentId !== null) {
         const tempConvId = localConv.tempConvId;
@@ -5989,7 +6358,9 @@ function LandingComposer({
         </div>
         {/* Drop cue, spanning the landing surface. */}
         <FileDropOverlay active={isDragActive} container={landingSurface} />
-        <fieldset
+        <div
+          role="group"
+          aria-label="New session composer"
           className={cn(
             "relative flex min-w-0 flex-col gap-0 max-md:w-[calc(100%-1rem)]",
             COMPOSER_COLUMN_WIDTH,
@@ -6638,8 +7009,75 @@ function LandingComposer({
               occupancyByDir.get(normalizeWorkspacePath(absolutePath) ?? "") ?? 0
             }
           />
-        </fieldset>
+        </div>
         <div className="mt-1 flex w-full flex-col gap-1" data-testid="new-chat-landing-notices">
+          {(dock?.active ?? true) && (
+            <LandingSendRecovery
+              store={draftStore}
+              draft={draftRef.current}
+              busy={creating}
+              onMatch={setMatched}
+              currentToken={draftRef.current.createToken}
+              sendingToken={creating ? submittedDraftRef.current?.createToken : undefined}
+              matched={matched}
+              onOpen={(id) => {
+                if (draftStore.owner !== sessionMetadataAuthority()) return;
+                if (dock) {
+                  if (dock.isCurrent()) void dock.onCreated(id);
+                } else navigate(`/c/${encodeURIComponent(id)}`);
+              }}
+              onRestore={(send, restoredFiles) => {
+                if (
+                  !onScreenRef.current ||
+                  (embeddedRef.current && !embeddedRef.current.isCurrent())
+                )
+                  return;
+                const reason = restoreUnavailable(
+                  send,
+                  draftRef.current,
+                  createAttemptRef.current !== null,
+                );
+                if (reason) {
+                  showToast(reason);
+                  return;
+                }
+                const draft = send.draft;
+                submittedDraftRef.current = { ...draft, files: restoredFiles };
+                submittedRef.current = false;
+                setMessage(draft.message);
+                restoreFiles(restoredFiles);
+                setCreateError(null);
+                agentExplicitlySelectedRef.current = draft.agentExplicitlySelected;
+                agentFromConfigRef.current = draft.agentFromConfig;
+                workspaceFromConfigRef.current = draft.workspaceFromConfig;
+                setPickedAgentId(draft.pickedAgentId);
+                setSelectedHostId(draft.selectedHostId);
+                setHarnessAccount(draft.harnessAccount);
+                setSandboxSelected(draft.sandboxSelected);
+                setSandboxProvider(draft.sandboxProvider);
+                setSandboxRepoSelections(draft.sandboxRepoSelections);
+                setWorkspace(draft.workspace);
+                setBranchName(draft.branchName);
+                setAutoSeededBranch(draft.autoSeededBranch);
+                _setBaseBranch(draft.baseBranch ?? "");
+                setBaseBranchEdited(draft.baseBranchEdited ?? false);
+                setPermissionMode(draft.permissionMode);
+                setModePickedFor(draft.modePickedFor ?? null);
+                setCodexSelection({
+                  approvalMode: draft.approvalMode,
+                  bypass: draft.bypassSandbox,
+                });
+                setCursorExecMode(draft.cursorExecMode);
+                setAgySkipMode(draft.agySkipMode);
+                setDevinPermissionMode(draft.devinPermissionMode);
+                setPickedHarness(draft.pickedHarness);
+                _setPickedModel(draft.pickedModel);
+                setPickedEffort(draft.pickedEffort);
+                _setCostControlMode(draft.costControlMode);
+                setPickerEdits(null);
+              }}
+            />
+          )}
           {supportsAgySkipPermissions &&
             !autoRoutingSelected &&
             agySkipMode === AGY_NATIVE_SKIP_VALUE && (

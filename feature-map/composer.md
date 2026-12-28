@@ -118,7 +118,8 @@ and steers messages while the agent is busy.
   Account changes, confirmed sign-out or failed verification hide the previous meters.
 - `runtime-notices`: observed native warnings use the shared popover, exact Agent CLI navigation and UI-only Dismiss; unsupported native choosers remain in the CLI.
 - `plan-status`: read-only pending and active entries share the unchecked box; active changes only its border and accessible status, while completed entries remain checked.
-- `durable-queue`: queued follow-ups survive reload/client restart on this browser profile, preserving FIFO order, text, attachments, reply context, agent and retry/host-wait flags; storage is scoped to the authenticated user and server.
+- `durable-queue`: accepted queued follow-ups survive closing every browser, preserving order, text, attachments, reply context, author and execution target.
+  Until the server acknowledges the message, keep the original input recoverable in the submitting browser.
 
 - `quiet-focus`: typing gives the composer a neutral halo and leaves its border unchanged.
   Tab to an action in the composer row to see the [variant 08 trial](../.holz/records/triune-keyboard-focus.json) replace the typing cue with a soft accent halo on the action.
@@ -903,12 +904,19 @@ Tests under `tests/browser_ui/` stub every backend call and need no instance:
 
 ### Follow-up checks
 
+- [Interrupted first message](../tests/browser_ui/chat/test_landing_send_recovery.py) closes the last page before the create response.
+  Check delivery before restoring the submitted text and original file in an empty composer.
+- [Direct sends](../tests/browser_ui/chat/test_direct_send_recovery.py) lose the server reply or reload mid-request.
+  Keep the quote and original bytes separate from a newer draft, and honor a late receipt before allowing another send.
 - [Offline queue](../tests/browser_ui/chat/test_queued_input_receipts.py) changes the machine, harness or login while a draft with an attachment waits in browser storage.
   Verify that the draft stays private and can be reopened for review, including when a switch races submission.
   An unchanged destination should receive one copy.
 - [Browser fallback](../tests/browser_ui/chat/test_final_answer_queue.py) queues during streaming with the capability absent and counts session event submissions after completion, steering and a workspace change.
 - [Client state](../web/src/store/finalAnswerQueue.test.ts) checks repeated completion signals, stale status and a newer turn overtaking a read.
 - [Server queue](../tests/server/integration/test_message_queue.py) exercises the queue API directly, including missed completion, selected steering and repeated idle events.
+- [Closed browser](../tests/e2e_ui/chat/test_server_queue_delivery.py) submits text and a file while a turn is running.
+  Check the queue from a fresh browser, close both clients and let the first turn finish.
+  Verify exactly one follow-up reached the model and the original attachment bytes are available on return.
 - [Native steering](../tests/e2e/test_codex_native_steer_interrupt_e2e.py) checks the full streamed answer precedes the follow-up in the next model request, then targets Stop at the same turn.
 
 ### Integration7 persistence and queued-input candidate

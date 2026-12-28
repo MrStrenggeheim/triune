@@ -54,7 +54,9 @@ import {
   clearSessionDrafts,
   getSessionDraft,
   hasSessionDraft,
+  initializeSessionDraftPersistence,
   setSessionDraft,
+  waitForSessionDraftSave,
 } from "@/lib/sessionDrafts";
 import { setOmnigentHostConfig } from "@/lib/host";
 import { CapabilitiesProvider } from "@/lib/CapabilitiesContext";
@@ -6935,6 +6937,89 @@ describe("Composer — editing queued messages", () => {
       ],
     });
   }
+
+  it("publishes the queued revision after custody and keeps an equal newer edit", async () => {
+    const { IDBFactory } = await import("fake-indexeddb");
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    initializeSessionDraftPersistence("composer-handoff");
+    await waitForSessionDraftSave();
+    onTestFinished(async () => {
+      cleanup();
+      await waitForSessionDraftSave();
+      initializeSessionDraftPersistence(null);
+      vi.unstubAllGlobals();
+    });
+    useChatStore.setState({ queuedMessages: [] });
+    let accept!: (accepted: boolean) => void;
+    const onSend = vi.fn(
+      (text: string, _files?: File[], _reply?: StoredReplyDraft, revision?: string) => {
+        expect(revision).toBeTruthy();
+        useChatStore.setState({
+          queuedMessages: [
+            {
+              text,
+              queueId: "captured",
+              conversationId: CONV,
+              sourceDraftRevision: revision,
+            },
+          ],
+        });
+        return new Promise<boolean>((resolve) => {
+          accept = resolve;
+        });
+      },
+    );
+    renderWithTooltips(<Composer {...composerProps({ onSend })} />);
+    fireEvent.change(textarea(), { target: { value: QUEUED_TEXT } });
+    fireEvent.keyDown(textarea(), { key: "Enter" });
+    expect(onSend).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId("composer-queued-strip")).toBeNull();
+    fireEvent.change(textarea(), { target: { value: "different" } });
+    fireEvent.change(textarea(), { target: { value: QUEUED_TEXT } });
+    await act(async () => accept(true));
+    expect(screen.getByTestId("composer-queued-strip")).toHaveTextContent(QUEUED_TEXT);
+    expect(textarea()).toHaveValue(QUEUED_TEXT);
+    expect(getSessionDraft(CONV)?.text).toBe(QUEUED_TEXT);
+  });
+
+  it("keeps a send awaiting its receipt out of Edit and ArrowUp until target review", async () => {
+    const file = new File(["original"], "notes.txt");
+    const row = {
+      queueId: "q_held",
+      conversationId: CONV,
+      stableId: "original",
+      text: QUEUED_TEXT,
+      files: [file],
+      serverContent: [{ type: "input_file" as const, file_id: "uploaded", filename: file.name }],
+      requiresRetry: true,
+      awaitingReceipt: true,
+    };
+    useChatStore.setState({ queuedMessages: [row] });
+    appendPromptHistoryEntry(QUEUED_TEXT, CONV);
+    const props = composerProps();
+    renderWithTooltips(<Composer {...props} />);
+    const edit = screen.getByRole("button", { name: "Edit queued message" });
+    expect(edit).toBeDisabled();
+    fireEvent.click(edit);
+    fireEvent.keyDown(textarea(), { key: "ArrowUp" });
+    expect(textarea()).toHaveValue("");
+    expect(useChatStore.getState().queuedMessages).toEqual([row]);
+    act(() =>
+      useChatStore.setState({
+        queuedMessages: [{ ...row, requiresTargetReview: true, author: "another viewer" }],
+      }),
+    );
+    expect(
+      screen.getByRole("button", { name: "Review queued message in composer" }),
+    ).toBeDisabled();
+    act(() => useChatStore.setState({ queuedMessages: [{ ...row, requiresTargetReview: true }] }));
+    fireEvent.keyDown(textarea(), { key: "ArrowUp" });
+    expect(textarea()).toHaveValue("");
+    fireEvent.click(screen.getByRole("button", { name: "Review queued message in composer" }));
+    await waitFor(() => expect(textarea()).toHaveValue(QUEUED_TEXT));
+    expect(useChatStore.getState().queuedMessages).toHaveLength(0);
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
 
   function seedInterruptedRow() {
     seedServerOnlyRow();

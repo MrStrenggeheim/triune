@@ -125,6 +125,41 @@ it("returns a pending upload to its author alone if identity changes before the 
   persistence.dispose();
 });
 
+it("distinguishes an interrupted upload from an unanswered queue POST and an accepted row", async () => {
+  const saving = {
+    ...message("upload"),
+    serverState: "saving" as const,
+    queueOwner: "owner",
+    queueBinding: "original",
+    files: [new File(["private"], "private.txt")],
+  };
+  const posting = {
+    ...saving,
+    queueId: "posting",
+    serverContent: [{ type: "input_file" as const, file_id: "uploaded", filename: "private.txt" }],
+  };
+  const accepted = {
+    ...posting,
+    queueId: "accepted",
+    serverState: "accepted" as const,
+    author: "writer",
+  };
+  await writeQueuedMessages("owner", [saving, posting, accepted]);
+  const [upload, held, owned] = await readQueuedMessages("owner");
+  expect(upload.serverState).toBeUndefined();
+  expect(await contents(upload.files![0])).toBe("private");
+  expect(held).toMatchObject({
+    queueBinding: "original",
+    queueOwner: "owner",
+    serverState: "error",
+    requiresRetry: true,
+    awaitingReceipt: true,
+    serverContent: posting.serverContent,
+  });
+  expect(owned).toMatchObject({ serverState: "accepted", author: "writer" });
+  expect(owned.awaitingReceipt).toBeUndefined();
+});
+
 it("restores FIFO, files, reply context and retry flags after a fresh client boot", async () => {
   const errors = vi.fn();
   const original = store();
