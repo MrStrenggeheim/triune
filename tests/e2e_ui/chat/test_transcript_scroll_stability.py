@@ -11,7 +11,7 @@ from playwright.sync_api import Page, expect
 
 from tests.e2e_ui.conftest import _server_state, configure_mock_llm
 
-_TURNS = 80
+_TURNS = 200
 _NEWEST_REPLY = f"reply number {_TURNS - 1}"
 _VIEWPORT = {"width": 1280, "height": 480}
 _TAG_SCROLLER = """
@@ -198,17 +198,11 @@ def test_scrolling_back_through_history_never_moves_the_offset(
 
 # --- Tool-heavy transcripts: the view holds while pages land and stops with the reader ---
 
-# Earlier turns: a prompt, a folded tool run, a reply. The newest turn alone
-# spans INITIAL_WINDOW_ITEMS (100), so the open shows one folded "Worked for"
-# row plus the last reply, and the next several pages merge into that fold —
-# the shape that renamed the top bubble on each page and made the transcript
-# bounce, and that left a reader with nothing new to read per flick.
-_TOOL_TURNS = 10
+# Leave earlier turns available after the reader stops or reverses direction.
+_TOOL_TURNS = 100
 _TOOL_PAIRS = 8
-# Well past what a fixed page budget would reach: the initial window of 100 items
-# leaves 140 of this turn's tool items above, i.e. seven pages that all fold into
-# the turn already on screen before the previous turn's reply can appear.
-_NEWEST_TOOL_PAIRS = 120
+# Several full older pages merge into the newest fold before the previous reply appears.
+_NEWEST_TOOL_PAIRS = 400
 _NEWEST_TOOL_REPLY = "newest reply after the long tool run"
 # Long enough that the transcript overflows the viewport on open, like a real
 # session: it starts pinned to the bottom and the first wheel-up is a real
@@ -221,8 +215,6 @@ _NEWEST_TOOL_REPLY_BODY = (
 
 _TALL_VIEWPORT = {"width": 1280, "height": 900}
 
-# The transcript starts shorter than the viewport here, so tag the scroll
-# element by its class rather than by overflow.
 _TAG_TRANSCRIPT_SCROLLER = """
 () => {
   const el = document.querySelector('.transcript-hide-native-scrollbar');
@@ -438,7 +430,7 @@ def test_paging_a_tool_heavy_transcript_holds_the_view_and_stops_with_the_reader
 
     t_up_start = page.evaluate("() => Math.round(performance.now())")
     # One flick must bring the previous turn's reply into scrollback even though
-    # seven pages of tool items fold into the newest turn first — a fixed page
+    # several pages of tool items fold into the newest turn first — a fixed page
     # budget stopped short and showed nothing new until the next flick.
     _wheel_gestures(page, count=1, delta_y=-100)
     expect(page.get_by_text(f"tool reply {_TOOL_TURNS - 1}").first).to_be_attached(timeout=5_000)

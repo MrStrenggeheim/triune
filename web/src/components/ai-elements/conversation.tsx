@@ -1,11 +1,13 @@
+// Modified for Triune.
 "use client";
 
 import { Button } from "@/components/ui/button";
 import { observeChatScroll, useChatScrollPreference } from "@/lib/chatScrollPreference";
+import { TOUCH_SLOP } from "@/lib/touchContextGesture";
 import { cn } from "@/lib/utils";
 import type { UIMessage } from "ai";
 import { ArrowDownIcon, DownloadIcon } from "lucide-react";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, MouseEvent, ReactNode } from "react";
 import { createContext, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { StickToBottom, useStickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
 
@@ -189,18 +191,27 @@ export const ConversationEmptyState = ({
   </div>
 );
 
-export type ConversationScrollButtonProps = ComponentProps<typeof Button> & { hasNewer?: boolean };
+export type ConversationScrollButtonProps = Omit<ComponentProps<typeof Button>, "onClick"> & {
+  hasNewer?: boolean;
+  /** A touch release can activate the button without a compatibility click. */
+  onClick?: (event?: MouseEvent<HTMLButtonElement>) => void;
+};
 
 export const ConversationScrollButton = ({
   className,
   hasNewer = false,
+  onClick,
+  onTouchStart,
+  onTouchEnd,
   ...props
 }: ConversationScrollButtonProps) => {
   const { isAtBottom, scrollToBottom } = useStickToBottomContext();
+  const tap = useRef<{ clientX: number; clientY: number } | undefined>(undefined);
 
   const handleScrollToBottom = useCallback(() => {
     scrollToBottom("instant");
   }, [scrollToBottom]);
+  const activate = onClick ?? handleScrollToBottom;
 
   return (
     (hasNewer || !isAtBottom) && (
@@ -216,7 +227,30 @@ export const ConversationScrollButton = ({
           className,
         )}
         aria-label="Jump to latest"
-        onClick={handleScrollToBottom}
+        onClick={activate}
+        onTouchStart={(event) => {
+          onTouchStart?.(event);
+          tap.current = event.touches.length === 1 ? event.touches[0] : undefined;
+        }}
+        onTouchEnd={(event) => {
+          onTouchEnd?.(event);
+          // Chromium consumes the click when a tap stops a native fling.
+          // Activate the same button once on release, excluding drags.
+          const start = tap.current;
+          tap.current = undefined;
+          const end = event.changedTouches[0];
+          if (
+            !start ||
+            !end ||
+            event.touches.length ||
+            event.defaultPrevented ||
+            !event.cancelable ||
+            Math.hypot(end.clientX - start.clientX, end.clientY - start.clientY) >= TOUCH_SLOP
+          )
+            return;
+          event.preventDefault();
+          activate();
+        }}
         size="icon-sm"
         type="button"
         variant="outline"

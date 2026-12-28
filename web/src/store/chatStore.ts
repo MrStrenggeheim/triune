@@ -1505,7 +1505,12 @@ export interface ChatActions {
    */
   loadMoreHistory: (
     sessionId?: string,
-    options?: { limit: number; signal?: AbortSignal },
+    options?: {
+      limit: number;
+      signal?: AbortSignal;
+      beforeCommit?: () => Promise<void>;
+      readerGesture?: boolean;
+    },
   ) => Promise<void>;
   /** Flash a bubble briefly; rapid calls reschedule so the latest target wins. */
   flashUserMessage: (itemId: string, conversationId?: string) => void;
@@ -5066,8 +5071,12 @@ const createChatState = (get: () => ChatState): ChatState => ({
     try {
       const { items, hasMore } = await fetchSessionItemsPage(conversationId, {
         olderThan: oldestItemId,
-        ...options,
+        limit: options?.limit,
+        signal: options?.signal,
       });
+      // Fetch during the gesture, but let the reader defer the layout change during a fling.
+      if (options?.beforeCommit && !options.signal?.aborted && !stale())
+        await options.beforeCommit();
       if (stale()) return;
       if (options?.signal?.aborted) {
         pageSet({ loadingMoreHistory: false });
@@ -5094,19 +5103,22 @@ const createChatState = (get: () => ChatState): ChatState => ({
       });
       if (!stale() && items[0]?.position !== undefined)
         recordTranscriptLoadedRange(conversationId, items[0].position, items[0].id, pageScope);
-    } catch {
+    } catch (error) {
       // A stale failure must not disable scroll-up on the NEW window.
       if (stale()) return;
-      // A `stale_cursor` 400 lands here too: the oldest loaded item was
-      // deleted, so this window's back-cursor is unrecoverable without
-      // re-hydrating. Stopping scroll-up matches the pre-existing behaviour
-      // for any page failure; a reconnect or revisit rebuilds the window.
-      // Disable further fetches on error — a persistent server failure
-      // would otherwise re-trigger the scroll listener on every scroll event.
+      // A new gesture may retry a temporary outage. Automatic readers must
+      // stop, and a deleted cursor still requires a fresh window.
+      const retryable =
+        options?.readerGesture &&
+        (error instanceof TypeError ||
+          (error instanceof ApiError &&
+            (error.status >= 500 || error.status === 429 || error.status === 408)));
       pageSet({
         loadingMoreHistory: false,
-        ...(options?.signal?.aborted ? {} : { hasMoreHistory: false }),
+        ...(options?.signal?.aborted || retryable ? {} : { hasMoreHistory: false }),
       });
+      if (retryable && !options?.signal?.aborted)
+        toast.error("Couldn't load earlier messages. Scroll up to retry.");
     }
   },
 });
@@ -8769,6 +8781,7 @@ export async function pageTranscriptHistoryWindow(
   direction: "older" | "newer",
   signal: AbortSignal,
   limit = SESSION_HISTORY_PAGE_SIZE,
+  beforeCommit?: () => Promise<void>,
 ): Promise<boolean> {
   const owner = transcriptHistorySlot(conversationId, viewId);
   const history = owner?.slot.history;
@@ -8801,6 +8814,7 @@ export async function pageTranscriptHistoryWindow(
       const wire = (await response.json()) as { data: ConversationItem[]; has_more: boolean };
       page = { items: wire.data, hasMore: wire.has_more };
     }
+    if (beforeCommit && current()) await beforeCommit();
     if (!current()) return false;
     const seen = new Set(history.items.map((item) => item.id));
     const additions = page.items.filter((item) => !seen.has(item.id));

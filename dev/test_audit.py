@@ -14,8 +14,7 @@ from pathlib import Path
 # SHA-256 of sorted repository-relative path, tab, audit marker, newline.
 INVENTORY = "4193a810d2420eb592603fe8ef5ef418958dbddea65633d817840bfdc74bd2d6"
 
-# Already active at 60faf38a0. Keep the prefix separate so this file does not
-# register its own marker literals when scanning the checkout.
+# Keep the prefix separate so the scanner ignores this list of marker IDs.
 DEFAULT_ENABLED = frozenset(
     f"TRIUNE-{name}"
     for name in (
@@ -91,6 +90,10 @@ DEFAULT_ENABLED = frozenset(
         # paletteCommands.test.ts
         "FULL-AUDIT-e1930d373897cd",
         "FULL-AUDIT-67c89504da59b2",
+        # History paging, historical links and hidden transcript restoration
+        "FULL-AUDIT-2cbdb3629e4845",
+        "FULL-AUDIT-6caa6838e4c479",
+        "FULL-AUDIT-9bf608552d08d5",
         # useDockLayout.drafts.test.tsx
         "FULL-AUDIT-1651f6f029b5dd",
         "FULL-AUDIT-30d824ba79e541",

@@ -14,6 +14,27 @@ import {
 
 afterEach(cleanup);
 
+it("activates once on touch release even when a fling suppresses the click", () => {
+  const onLatest = vi.fn();
+  render(
+    <TranscriptConversation>
+      <ConversationContent>Transcript</ConversationContent>
+      <ConversationScrollButton hasNewer onClick={onLatest} />
+    </TranscriptConversation>,
+  );
+  const button = screen.getByRole("button", { name: "Jump to latest" });
+  const finger = { clientX: 20, clientY: 40 };
+  fireEvent.touchStart(button, { touches: [finger] });
+  fireEvent.touchEnd(button, { changedTouches: [{ ...finger, clientY: 100 }] });
+  expect(onLatest).not.toHaveBeenCalled();
+  fireEvent.touchStart(button, { touches: [finger] });
+  expect(fireEvent.touchEnd(button, { changedTouches: [finger] })).toBe(false);
+  expect(onLatest).toHaveBeenCalledOnce();
+  expect(onLatest).toHaveBeenCalledWith();
+  fireEvent.click(button, { detail: 0 });
+  expect(onLatest).toHaveBeenCalledTimes(2);
+});
+
 // TRIUNE-FULL-AUDIT-7f0be9641ae8c9
 it.skip("releases only the transcript being navigated when two conversations are mounted", () => {
   const locks = new Map<string, ConversationScrollLock>();

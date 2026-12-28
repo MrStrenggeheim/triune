@@ -2442,6 +2442,52 @@ describe("chatStore — switchTo", () => {
     expect(state.loadingMoreHistory).toBe(false);
   });
 
+  it("keeps the cursor for the reader's next gesture after a temporary network failure", async () => {
+    const items = Array.from({ length: INITIAL_WINDOW_ITEMS + 4 }, (_, i) =>
+      userMessage(`retry_page_${i}`, `message ${i}`),
+    );
+    seedSession("offline-page", items);
+    await useChatStore.getState().switchTo("offline-page");
+    const { oldestItemId, loadMoreHistory } = useChatStore.getState();
+    fetchMock.mockRejectedValueOnce(new TypeError("Network unavailable"));
+    await loadMoreHistory(undefined, { limit: 100, readerGesture: true });
+    expect(useChatStore.getState()).toMatchObject({
+      oldestItemId,
+      loadingMoreHistory: false,
+      hasMoreHistory: true,
+    });
+    await loadMoreHistory(undefined, { limit: 100, readerGesture: true });
+    expect(useChatStore.getState().blocks.map((block) => block.ctx.itemId)).toEqual(
+      items.map((item) => item.id),
+    );
+  });
+
+  it("discards a prepared page on return to latest without losing the older cursor", async () => {
+    const items = Array.from({ length: INITIAL_WINDOW_ITEMS + 3 }, (_, i) =>
+      userMessage(`delayed_${i}`, `message ${i}`),
+    );
+    seedSession("delayed-page", items);
+    await useChatStore.getState().switchTo("delayed-page");
+    const { blocks, oldestItemId, loadMoreHistory } = useChatStore.getState();
+    const controller = new AbortController();
+    const beforeCommit = vi.fn(async () => {
+      expect(useChatStore.getState().blocks).toBe(blocks);
+      controller.abort();
+    });
+    await loadMoreHistory(undefined, { limit: 100, signal: controller.signal, beforeCommit });
+    expect(beforeCommit).toHaveBeenCalledOnce();
+    expect(useChatStore.getState()).toMatchObject({
+      oldestItemId,
+      loadingMoreHistory: false,
+      hasMoreHistory: true,
+    });
+    expect(useChatStore.getState().blocks).toBe(blocks);
+    await loadMoreHistory();
+    expect(useChatStore.getState().blocks.map((block) => block.ctx.itemId)).toEqual(
+      items.map((item) => item.id),
+    );
+  });
+
   it("preserves the history cursor across a rebind and dedupes an overlapping page", async () => {
     const total = INITIAL_WINDOW_ITEMS + SESSION_HISTORY_PAGE_SIZE * 2;
     const items = Array.from({ length: total }, (_, idx) =>
@@ -28337,6 +28383,31 @@ describe("bounded historical reader window", () => {
     closeTranscriptHistoryWindow(id, viewId);
     expect(getTranscriptHistoryWindow(id, viewId)).toBeUndefined();
     expect(entry.getState().blocks).toBe(liveBlocks);
+  });
+
+  it("discards a prepared older page when its historical pane returns to latest", async () => {
+    const id = "closed-during-prepend";
+    const entry = conversationRegistry.acquire(id);
+    const live = itemsToBlocks([assistantMessage("tail", "latest")]);
+    entry.setState({ blocks: live });
+    const items = Array.from({ length: SESSION_HISTORY_PAGE_SIZE }, (_, i) =>
+      assistantMessage(`history-${i}`, `reply ${i}`),
+    );
+    const signal = new AbortController().signal;
+    const view = "reader";
+    fetchMock
+      .mockResolvedValueOnce(mockResponse({ data: items, has_more: true }))
+      .mockResolvedValueOnce(
+        mockResponse({ data: [assistantMessage("prior", "older")], has_more: false }),
+      );
+    expect(await revealConversationHistoryItem(id, items.at(-1)!.id, signal, view)).toBe(true);
+    const beforeCommit = vi.fn(async () => closeTranscriptHistoryWindow(id, view));
+    expect(await pageTranscriptHistoryWindow(id, view, "older", signal, 100, beforeCommit)).toBe(
+      false,
+    );
+    expect(beforeCommit).toHaveBeenCalledOnce();
+    expect(getTranscriptHistoryWindow(id, view)).toBeUndefined();
+    expect(entry.getState().blocks).toBe(live);
   });
 
   it("does not revive a reader window closed during the around request", async () => {

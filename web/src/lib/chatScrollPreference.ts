@@ -2,6 +2,7 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import { useSyncExternalStore } from "react";
 import { toast } from "./notifications";
+import { TOUCH_SLOP } from "./touchContextGesture";
 
 export const CHAT_SCROLL_KEY = "triune:chat-scroll";
 export type ChatScrollPreference = "stay" | "follow";
@@ -44,8 +45,11 @@ export const TRANSCRIPT_BOTTOM_THRESHOLD_PX = 24;
 const FOLLOW_TIME_CONSTANT_MS = 47;
 const JUMP_DURATION_MS = 180;
 const MAX_JUMP_FRAME_MS = 40;
+const WHEEL_TAIL_GAP_MS = 150;
+const MAX_WHEEL_TAIL_MS = 500;
 /** Overlay thumb input shared by the follow controller and history loader. */
 export const TRANSCRIPT_SCROLLBAR_DRAG_EVENT = "transcript-scrollbar-drag";
+export const TRANSCRIPT_JUMP_TO_LATEST_EVENT = "transcript-jump-to-latest";
 const transcriptScrollDisposeEvent = "transcript-scroll-dispose";
 
 export interface TranscriptScrollbarDragDetail {
@@ -71,6 +75,7 @@ export function transcriptJumpStart(viewport: HTMLElement, destination: number):
 }
 
 type ScrollTarget = () => number | undefined;
+type MotionKind = "target" | "send" | "latest";
 const controllers = new WeakMap<HTMLElement, ReturnType<typeof observeChatScroll>>();
 
 /** Use the controller for this pane. Standalone renderers have no controller. */
@@ -80,7 +85,13 @@ export function animateTranscriptScroll(
   bottom = false,
   signal?: AbortSignal,
 ): Promise<boolean> | undefined {
-  return controllers.get(viewport)?.animate(target, bottom, signal);
+  return controllers.get(viewport)?.animate(target, bottom ? "send" : "target", signal);
+}
+
+/** Withdraw history paging only for an explicit return, never for a send. */
+export function jumpToLatest(viewport: HTMLElement): Promise<boolean> | undefined {
+  viewport.dispatchEvent(new Event(TRANSCRIPT_JUMP_TO_LATEST_EVENT));
+  return controllers.get(viewport)?.jumpToLatest();
 }
 
 export function hasTranscriptScrollController(viewport: HTMLElement): boolean {
@@ -154,7 +165,12 @@ function scrollKeyDirection(event: KeyboardEvent): number {
   return ["ArrowDown", "PageDown", "End", " "].includes(event.key) ? 1 : 0;
 }
 
-function scrollsTranscript(viewport: Element, target: EventTarget | null, direction: number) {
+/** Only page or release Follow when the gesture reaches the transcript itself. */
+export function scrollsTranscript(
+  viewport: Element,
+  target: EventTarget | null,
+  direction: number,
+) {
   let element = target instanceof Element ? target : null;
   while (element && element !== viewport) {
     const { overflowY, overscrollBehaviorY } = getComputedStyle(element);
@@ -187,7 +203,7 @@ export function observeChatScroll(
   let previousWidth = viewport.clientWidth;
   let previousTop = viewport.scrollTop;
   let animation: { frame: number; time: number; top: number } | undefined;
-  let motion: { frame: number; finish: (completed: boolean) => void; bottom: boolean } | undefined;
+  let motion: { finish: (completed: boolean) => void; kind: MotionKind } | undefined;
   const cancelMotion = () => motion?.finish(false);
   const cancelFollow = () => {
     if (animation) cancelAnimationFrame(animation.frame);
@@ -198,11 +214,18 @@ export function observeChatScroll(
   let needsReturnInput = false;
   let returning = false;
   let touchY: number | undefined;
+  let touchMoved = false;
+  let nudge: { edge: number; distance: number; timer: ReturnType<typeof setTimeout> } | undefined;
+  const clearNudge = () => {
+    if (nudge) clearTimeout(nudge.timer);
+    nudge = undefined;
+  };
   let publishedAtBottom: boolean | undefined;
   let publishedFollowing: boolean | undefined;
   const publish = () => {
     // Keep virtualizer anchoring and Jump to latest stable while catching up.
-    const pinned = atBottom || (follow && following) || motion?.bottom === true;
+    const pinned =
+      atBottom || (follow && following) || motion?.kind === "send" || motion?.kind === "latest";
     if (publishedAtBottom === pinned && publishedFollowing === following) return;
     publishedAtBottom = pinned;
     publishedFollowing = following;
@@ -212,7 +235,42 @@ export function observeChatScroll(
     viewport.removeAttribute("data-transcript-reading-backward");
     viewport.removeAttribute("data-native-reader-anchoring");
   };
+  // Only install a blocking wheel listener while draining a pre-jump gesture.
+  // A pause, a reversal or fresh acceleration hands control straight back.
+  let lastWheelAt = -Infinity;
+  let lastDelta = 0;
+  let wheelTimer: ReturnType<typeof setTimeout> | undefined;
+  const releaseWheel = () => {
+    if (wheelTimer === undefined) return;
+    clearTimeout(wheelTimer);
+    wheelTimer = undefined;
+    viewport.removeEventListener("wheel", wheelTail, true);
+  };
+  const wheelTail = (event: WheelEvent) => {
+    if (
+      event.ctrlKey ||
+      event.defaultPrevented ||
+      Math.abs(event.deltaX) > Math.abs(event.deltaY) ||
+      !scrollsTranscript(viewport, event.target, event.deltaY)
+    )
+      return;
+    if (
+      event.deltaY >= 0 ||
+      event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL ||
+      event.deltaY <= lastDelta ||
+      performance.now() - lastWheelAt > WHEEL_TAIL_GAP_MS
+    ) {
+      releaseWheel();
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    lastWheelAt = performance.now();
+    lastDelta = event.deltaY;
+  };
   const stop = () => {
+    clearNudge();
+    releaseWheel();
     cancelMotion();
     cancelFollow();
     // A resize correction can move scrollTop toward the end during an upward gesture.
@@ -222,6 +280,7 @@ export function observeChatScroll(
     publish();
   };
   const resume = () => {
+    clearNudge();
     releaseNativeReading();
     needsReturnInput = false;
     returning = false;
@@ -236,12 +295,22 @@ export function observeChatScroll(
     publish();
   };
   const readMovement = (nextExtent: number, top: number) => {
+    // A hidden pane can reopen with a clamped offset and a different virtual range.
+    // Keep the prior intent until the first visible layout, even if scroll arrives first.
+    if (previousHeight === 0) return;
+    // A native fling can deliver a scroll after activation, before our first
+    // write. New reader input still cancels the jump synchronously.
+    if (motion?.kind === "latest") return;
     // Let layout reconcile a clamp without treating it as reader movement.
     if (nextExtent !== previousExtent && top === Math.min(previousTop, nextExtent)) return;
     if (motion && top !== previousTop) cancelMotion();
     // previousTop is the browser's readback, including scroll offset rounding.
-    if (animation && top === previousTop) return;
-    const movedUp = animation && top < previousTop;
+    if (animation && top >= previousTop) {
+      // The compositor can advance the transcript before delivering the wheel event.
+      if (top > previousTop) animation.top = top;
+      return;
+    }
+    const movedUp = !!animation;
     if (animation) cancelFollow();
     if (following && (movedUp || previousExtent - top > TRANSCRIPT_BOTTOM_THRESHOLD_PX)) {
       following = false;
@@ -249,7 +318,8 @@ export function observeChatScroll(
     } else if (
       top > previousTop &&
       (returning || (!needsReturnInput && nextExtent === previousExtent)) &&
-      nextExtent - top <= TRANSCRIPT_BOTTOM_THRESHOLD_PX
+      // A stream update may move the edge after the user reached it but before scroll.
+      Math.min(previousExtent, nextExtent) - top <= TRANSCRIPT_BOTTOM_THRESHOLD_PX
     ) {
       resume();
     }
@@ -264,7 +334,7 @@ export function observeChatScroll(
     atBottom = nextExtent - top <= TRANSCRIPT_BOTTOM_THRESHOLD_PX;
     publish();
   };
-  const layout = (time?: number) => {
+  const layout = (time?: number, rejoining = false) => {
     if (!viewport.clientHeight) {
       cancelMotion();
       cancelFollow();
@@ -273,7 +343,7 @@ export function observeChatScroll(
     }
     const nextExtent = extent();
     const top = viewport.scrollTop;
-    readMovement(nextExtent, top);
+    if (!rejoining) readMovement(nextExtent, top);
     if (!motion && follow && following) {
       const gap = nextExtent - top;
       const ease =
@@ -282,7 +352,7 @@ export function observeChatScroll(
         previousWidth === viewport.clientWidth &&
         previousExtent > 0 &&
         nextExtent >= previousExtent &&
-        (animation || nextExtent > previousExtent) &&
+        (rejoining || animation || nextExtent > previousExtent) &&
         gap > 1 &&
         gap < viewport.clientHeight / 2;
       if (!ease) {
@@ -309,6 +379,7 @@ export function observeChatScroll(
     updatePosition(nextExtent);
   };
   const scrollToBottom = () => {
+    releaseWheel();
     cancelMotion();
     cancelFollow();
     if (!viewport.clientHeight) return false;
@@ -320,7 +391,7 @@ export function observeChatScroll(
   };
   const animate = (
     target: ScrollTarget,
-    bottom: boolean,
+    kind: MotionKind,
     signal?: AbortSignal,
   ): Promise<boolean> => {
     if (signal?.aborted) return Promise.resolve(false);
@@ -331,7 +402,7 @@ export function observeChatScroll(
       const abort = () => request.finish(false);
       const request = {
         frame: 0,
-        bottom,
+        kind,
         finish(completed: boolean) {
           if (motion !== request) return;
           cancelAnimationFrame(request.frame);
@@ -339,7 +410,7 @@ export function observeChatScroll(
           motion = undefined;
           viewport.style.overflowAnchor = previousOverflowAnchor;
           viewport.removeAttribute("data-transcript-motion");
-          if (completed && bottom) resume();
+          if (completed && kind !== "target") resume();
           updatePosition(extent());
           resolve(completed);
         },
@@ -382,15 +453,48 @@ export function observeChatScroll(
       publish();
     });
   };
-  const readInput = (direction: number) => {
+  const returnToLatest = () => {
+    const result = animate(extent, "latest");
+    if (lastDelta < 0 && performance.now() - lastWheelAt <= WHEEL_TAIL_GAP_MS) {
+      lastWheelAt = performance.now();
+      viewport.addEventListener("wheel", wheelTail, { capture: true, passive: false });
+      wheelTimer = setTimeout(releaseWheel, MAX_WHEEL_TAIL_MS);
+    }
+    return result;
+  };
+  const readInput = (direction: number, pixelWheel = false) => {
+    releaseWheel();
+    lastDelta = 0;
     cancelMotion();
     if (direction < 0) {
+      // Yield immediately, then distinguish a small trackpad nudge from an
+      // escape using the edge before streaming moved it.
+      const edge = nudge?.edge ?? previousExtent;
+      const distance = (nudge?.distance ?? 0) - direction;
+      const nearEdge = nudge || (following && atBottom);
       viewport.setAttribute("data-transcript-reading-backward", "");
       stop();
+      if (follow && pixelWheel && nearEdge && distance < TRANSCRIPT_BOTTOM_THRESHOLD_PX) {
+        const timer = setTimeout(() => {
+          clearNudge();
+          if (edge - viewport.scrollTop > TRANSCRIPT_BOTTOM_THRESHOLD_PX) return;
+          resume();
+          layout(undefined, true);
+        }, WHEEL_TAIL_GAP_MS);
+        nudge = { edge, distance, timer };
+      }
       return;
     }
     releaseNativeReading();
-    cancelFollow();
+    // A downward gesture agrees with the pending approach, even when the
+    // newest chunk has temporarily pushed the edge beyond the threshold.
+    if (animation) return;
+    if (nudge && nudge.edge - viewport.scrollTop <= TRANSCRIPT_BOTTOM_THRESHOLD_PX) {
+      resume();
+      layout(undefined, true);
+      return;
+    }
+    clearNudge();
     returning = true;
     // Downward input at a clamped end may produce no scroll event.
     if (isTranscriptAtBottom(viewport)) {
@@ -403,8 +507,15 @@ export function observeChatScroll(
       direction &&
       !event.defaultPrevented &&
       scrollsTranscript(viewport, event.target, direction)
-    )
-      readInput(direction);
+    ) {
+      const pixelWheel =
+        event instanceof WheelEvent && event.deltaMode === WheelEvent.DOM_DELTA_PIXEL;
+      readInput(direction, pixelWheel);
+      if (pixelWheel) {
+        lastWheelAt = performance.now();
+        lastDelta = direction;
+      }
+    }
   };
   const scrollbarDrag = (event: Event) => {
     const direction = (event as CustomEvent<TranscriptScrollbarDragDetail>).detail?.direction;
@@ -415,15 +526,25 @@ export function observeChatScroll(
     if (!event.ctrlKey && Math.abs(event.deltaY) >= Math.abs(event.deltaX))
       input(event, event.deltaY);
   };
-  const touchStart = (event: TouchEvent) => {
+  const pointerDown = () => {
+    releaseWheel();
+    lastDelta = 0;
     cancelMotion();
+  };
+  const touchStart = (event: TouchEvent) => {
+    pointerDown();
+    touchMoved = false;
     touchY = event.touches.length === 1 ? event.touches[0]?.clientY : undefined;
   };
-  const pointerDown = () => cancelMotion();
   const touchMove = (event: TouchEvent) => {
-    const start = touchY;
-    touchStart(event);
-    if (start !== undefined && touchY !== undefined) input(event, start - touchY);
+    const next = event.touches.length === 1 ? event.touches[0]?.clientY : undefined;
+    if (touchY !== undefined && next !== undefined) {
+      const delta = touchY - next;
+      if (!touchMoved && Math.abs(delta) < TOUCH_SLOP) return;
+      touchMoved = true;
+      input(event, delta);
+    }
+    touchY = next;
   };
   const keyDown = (event: KeyboardEvent) => input(event, scrollKeyDirection(event));
   const observer = new ResizeObserver(() => layout());
@@ -441,6 +562,8 @@ export function observeChatScroll(
   viewport.addEventListener("keydown", keyDown);
   publish();
   const dispose = () => {
+    clearNudge();
+    releaseWheel();
     controllers.delete(viewport);
     viewport.dispatchEvent(new Event(transcriptScrollDisposeEvent));
     cancelMotion();
@@ -459,6 +582,7 @@ export function observeChatScroll(
   const controller = {
     dispose,
     scrollToBottom,
+    jumpToLatest: returnToLatest,
     animate,
     following: () => following,
     stop: () => {

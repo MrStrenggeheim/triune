@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import {
   CHAT_SCROLL_KEY,
   TRANSCRIPT_SCROLLBAR_DRAG_EVENT,
+  jumpToLatest,
   observeChatScroll,
   isTranscriptAtBottom,
   readChatScrollPreference,
@@ -53,7 +54,7 @@ function scrollFixture(follow = true, reducedMotion = true) {
     viewport.dispatchEvent(new Event("scroll"));
   };
   const wheel = (deltaY: number) =>
-    content.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY }));
+    content.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY }));
   return {
     media,
     viewport,
@@ -100,6 +101,55 @@ function streamingFixture(follow = true) {
   };
   return { ...fixture, frames, grow, tick };
 }
+
+it.each([true, false])("finishes a jump through a pending fling (follow %s)", async (follow) => {
+  const { controller, viewport, tick, frames, grow, wheel, scroll } = streamingFixture(follow);
+  wheel(-120);
+  scroll(480);
+  const jump = jumpToLatest(viewport);
+  scroll(440); // The compositor finishes the previous scroll before the first frame.
+  tick();
+  for (const delta of [-70, -45, -20]) {
+    expect(wheel(delta)).toBe(false);
+    tick();
+  }
+  grow(80);
+  for (let count = 0; count < 12 && frames.size; count++) tick();
+  await expect(jump).resolves.toBe(true);
+  expect(viewport.scrollTop).toBe(680);
+  expect(wheel(-5)).toBe(false);
+  grow(40);
+  if (follow) tick(300);
+  expect(viewport.scrollTop).toBe(follow ? 720 : 680);
+  expect(wheel(-120)).toBe(true);
+  expect(controller.following()).toBe(false);
+  controller.dispose();
+});
+
+it.each(["wheel", "steady", "reverse", "key", "touch", "drag"])(
+  "yields to fresh %s input during the final approach",
+  async (input) => {
+    const { controller, viewport, tick, frames, wheel, scroll } = streamingFixture();
+    wheel(-90);
+    scroll(510);
+    const jump = jumpToLatest(viewport);
+    tick();
+    expect(wheel(-40)).toBe(false);
+    if (input === "wheel") expect(wheel(-60)).toBe(true);
+    if (input === "steady") expect(wheel(-40)).toBe(true);
+    if (input === "reverse") expect(wheel(10)).toBe(true);
+    if (input === "key") viewport.dispatchEvent(new KeyboardEvent("keydown", { key: "PageUp" }));
+    if (input === "touch") viewport.dispatchEvent(new TouchEvent("touchstart"));
+    if (input === "drag")
+      viewport.dispatchEvent(
+        new CustomEvent(TRANSCRIPT_SCROLLBAR_DRAG_EVENT, { detail: { direction: "up" } }),
+      );
+    await expect(jump).resolves.toBe(false);
+    expect(frames.size).toBe(0);
+    expect(wheel(-5)).toBe(true);
+    controller.dispose();
+  },
+);
 
 it.each([60, 120, 240])("settles a line in about 150 ms at %i Hz with rounded offsets", (hz) => {
   const { controller, viewport, tick, frames, grow } = streamingFixture();
@@ -238,6 +288,43 @@ it("snaps on explicit jumps, viewport changes, large growth and reduced motion",
   grow(24);
   expect(viewport.scrollTop).toBe(1216);
   expect(frames.size).toBe(0);
+  controller.dispose();
+});
+
+it("keeps a resting touch pinned but yields to a deliberate swipe", () => {
+  const { content, controller, viewport, grow, tick, frames } = streamingFixture();
+  const touch = (type: string, clientY: number) => {
+    const event = new Event(type, { bubbles: true });
+    Object.defineProperty(event, "touches", { value: [{ clientY }] });
+    content.dispatchEvent(event);
+  };
+  touch("touchstart", 100);
+  touch("touchmove", 102);
+  grow(80);
+  tick(300);
+  expect(viewport.scrollTop).toBe(680);
+  for (let y = 104; y <= 120; y += 2) touch("touchmove", y);
+  grow(32);
+  expect(frames.size).toBe(0);
+  expect(viewport.scrollTop).toBe(680);
+  controller.dispose();
+});
+
+it("keeps following through repeated clamps, viewport changes and a new chunk", () => {
+  const { dimensions, controller, viewport, scroll, grow, tick, resize } = streamingFixture();
+  grow(60);
+  tick();
+  dimensions.contentHeight -= 100;
+  scroll(560);
+  resize();
+  dimensions.viewportHeight += 40;
+  scroll(520);
+  resize();
+  dimensions.viewportHeight -= 40;
+  resize();
+  grow(84);
+  tick(300);
+  expect(viewport.scrollTop).toBe(644);
   controller.dispose();
 });
 

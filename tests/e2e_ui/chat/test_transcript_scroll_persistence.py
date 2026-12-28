@@ -27,6 +27,7 @@ def _seed_turns(session_id: str, prefix: str) -> None:
                     response_id=response_id,
                     data=MessageData(
                         role="user",
+                        user_authored=True,
                         content=[{"type": "input_text", "text": f"{prefix} prompt {turn}"}],
                     ),
                 ),
@@ -137,6 +138,7 @@ def test_turn_rail_wheel_loads_and_navigates_older_history(
     _open_seeded_pair(page, seeded_session_pair)
     rail = page.locator(".turn-rail-fade")
     ticks = rail.locator("[data-turn-tick]")
+    expect(ticks.first).to_be_attached()
     initial_count = ticks.count()
     assert 0 < initial_count < _TURNS
 
@@ -148,7 +150,7 @@ def test_turn_rail_wheel_loads_and_navigates_older_history(
     older_prompt = f"alpha prompt {_TURNS - initial_count - 1}"
     rail.get_by_role("button", name=f"Jump to: {older_prompt}", exact=True).click()
     # Scoped to the transcript: the rail's hover preview repeats the same text.
-    expect(page.get_by_role("log").get_by_text(older_prompt, exact=True)).to_be_visible(
+    expect(page.get_by_role("log").get_by_text(older_prompt, exact=True)).to_be_in_viewport(
         timeout=30_000
     )
 
@@ -204,23 +206,28 @@ def test_mid_scroll_anchor_survives_conversation_switch(
     assert abs(after["offset"] - before["offset"]) <= _ANCHOR_TOLERANCE_PX
 
 
-def test_native_find_shortcut_mounts_the_full_loaded_transcript(
+def test_find_shortcut_reveals_an_unmounted_loaded_prompt(
     page: Page,
     seeded_session_pair: tuple[str, str, str],
 ) -> None:
-    """Ctrl+F makes every loaded bubble available to browser find-in-page."""
+    """A reader can find a loaded prompt even when its row is virtualized away."""
     _open_seeded_pair(page, seeded_session_pair)
-    bubbles = page.locator('[data-testid="message-bubble"]')
-    mounted_before = bubbles.count()
-    assert mounted_before < 100, mounted_before
+    log = page.get_by_role("log")
+    # The rail lists every loaded user turn, including those outside the mounted range.
+    oldest = page.locator("[data-turn-tick]").first
+    expect(oldest).to_be_attached()
+    label = oldest.get_attribute("aria-label")
+    assert label and label.startswith("Jump to: ")
+    prompt = label.removeprefix("Jump to: ")
+    target = log.get_by_text(prompt, exact=True)
+    expect(target).to_have_count(0)
 
-    page.evaluate(
-        """() => window.dispatchEvent(new KeyboardEvent('keydown', {
-          key: 'f',
-          ctrlKey: true,
-          bubbles: true,
-        }))"""
+    log.get_by_text(f"alpha reply {_TURNS - 1}", exact=True).click()
+    page.keyboard.press("ControlOrMeta+f")
+    search = page.get_by_role("region", name="Chat search")
+    expect(search.get_by_role("button", name="Current chat")).to_have_attribute(
+        "aria-pressed", "true"
     )
-
-    expect(page.locator("[data-index]")).to_have_count(0, timeout=30_000)
-    assert bubbles.count() > mounted_before
+    search.get_by_label("Search chats", exact=True).fill(prompt)
+    expect(page.get_by_test_id("context-search-bar").get_by_role("status")).to_have_text("1 of 1")
+    expect(target).to_be_in_viewport(timeout=30_000)

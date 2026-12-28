@@ -97,6 +97,12 @@ and steers messages while the agent is busy.
   Initial opening, position restoration and corrective adjustments land instantly. Verify instant movement for sends, jumps and Follow with reduced motion.
   Select **Stay at current position**, reload and confirm that a growing reply leaves your reading position unchanged.
   Run the [transcript motion scenario](../.holz/records/render-transcript-streaming-follow.json) against the matching build and use these steps for remaining manual cases.
+  In a long chat with folded tool calls, scroll up repeatedly with a wheel and then a phone flick.
+  Earlier turns should load before the top, keep their order and hold the visible line when you stop.
+  Tap **Jump to latest** during a flick or an earlier-page request, then wait for a reply.
+  The latest reply should stay visible in Follow, including after a small nudge within the bottom threshold.
+  Scroll deliberately away and check that later output leaves the same line in view.
+  Use the [paging](../tests/browser_ui/chat/test_transcript_history_paging.py), [moving jump](../tests/browser_ui/chat/test_jump_to_latest.py) and [Follow](../tests/browser_ui/chat/test_follow_bottom.py) scenarios.
 - `wrap-preferences`: chat code/text, tool/command input and tool/command output remember independent word-wrap choices across reloads.
 - `file-annotations`: Ask in chat from a file selection adds a source-annotated quote to the current draft without sending it.
 

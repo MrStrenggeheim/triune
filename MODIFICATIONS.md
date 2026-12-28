@@ -12,6 +12,12 @@ This record and the retained Git history identify inherited material and our cha
 The baseline includes the custom dockable workspace, independent resource views, Explorer, search, attachments, terminals, notifications and workspace controls.
 Those previously Apache-licensed features retain their original permissions.
 
+## Transcript scrolling
+
+- Fetch bounded history ahead of wheel, touch and keyboard movement without enlarging the ordinary opening window.
+- Keep the same reading anchor while folded tool turns expand and delayed rows are measured.
+- Let Jump to latest take over momentum and resume Follow at the bottom, including after a hidden pane reopens.
+
 ## Triune 0.1.10
 
 - Switch an idle conversation between native Codex and Claude with its draft, workspace and transcript intact.
