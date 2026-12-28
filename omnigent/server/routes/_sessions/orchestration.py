@@ -9076,6 +9076,58 @@ def _codex_side_chat_thread_id(conv: Conversation) -> str | None:
     return (conv.labels or {}).get(_CODEX_NATIVE_SUBAGENT_THREAD_ID_LABEL_KEY) or None
 
 
+async def _claim_native_child_reply(
+    conv: Conversation,
+    body: SessionEventInput,
+    stable_id: str | None,
+    created_by: str | None,
+    store: ConversationStore | None,
+    startup: StartupInputContext,
+) -> bool:
+    """Claim only the saved human reply under the same lock as its native echo."""
+    from omnigent.util.session_lifecycle import is_session_closed
+
+    thread_id = _codex_side_chat_thread_id(conv)
+    if (
+        store is None
+        or not thread_id
+        or body.type != "message"
+        or stable_id is None
+        or stable_id != startup.input_id
+        or _attribution_user(startup.user_id) != created_by
+        or body.data.get("native_child_action", "message") != "message"
+        or body.data.get("response_id") is not None
+    ):
+        raise DispatchRefused("Invalid saved native child reply", code=ErrorCode.CONFLICT)
+    saved = await asyncio.to_thread(store.get_item, conv.id, stable_id)
+    if (
+        saved is None
+        or saved.response_id != PENDING_INPUT_RESPONSE_ID
+        or saved.status != "in_progress"
+    ):
+        # A concurrent worker, Stop or a transcript receipt won.
+        return False
+    if (
+        not isinstance(saved.data, MessageData)
+        or saved.data.role != "user"
+        or saved.data.communication is not None
+        or saved.data.content != body.data["content"]
+        or _attribution_user(saved.created_by) != created_by
+    ):
+        raise DispatchRefused("input_stable_id_conflict", code=ErrorCode.CONFLICT)
+    current = await asyncio.to_thread(store.get_conversation, conv.id)
+    if (
+        current is None
+        or current.parent_conversation_id != conv.parent_conversation_id
+        or current.runner_id != conv.runner_id
+        or _codex_side_chat_thread_id(current) != thread_id
+        or is_session_closed(current.labels, current.title)
+        or await _codex_side_chat_fork_sealed(current, store)
+    ):
+        raise DispatchRefused("native_child_mapping_changed", code=ErrorCode.CONFLICT)
+    return await startup.claim(store, conv.id)
+
+
 async def _forward_native_child_event(
     conv: Conversation,
     body: SessionEventInput,
@@ -9101,6 +9153,7 @@ async def _forward_native_child_event(
     ):
         raise OmnigentError("native_turn_required", code=ErrorCode.CONFLICT)
     peer = startup_input.peer_item if startup_input else None
+    saved_reply = startup_input is not None and peer is None
     if is_message and (
         body.data.get("role", "user") != "user"
         or (body.data.get("communication") is not None and peer is None)
@@ -9137,18 +9190,36 @@ async def _forward_native_child_event(
             if not await startup_input.claim(conversation_store, conv.id):
                 return _SessionEventDispatchResult(item_id=None, pending_id=None)
             model_content = peer_model_content(peer.data.content, peer.data.communication)
+        elif startup_input is not None:
+            if not await _claim_native_child_reply(
+                conv, body, stable_id, created_by, conversation_store, startup_input
+            ):
+                return _SessionEventDispatchResult(item_id=None, pending_id=None)
         elif is_message and stable_id is not None:
             if conversation_store is not None:
                 committed = await asyncio.to_thread(
                     conversation_store.get_item, conv.id, stable_id
                 )
                 if committed is not None:
+                    if committed.response_id in NON_TRANSCRIPT_RESPONSE_IDS:
+                        raise DispatchRefused("input_stable_id_conflict", code=ErrorCode.CONFLICT)
                     if (
                         committed.created_by != created_by
                         or committed.data.model_dump().get("content") != content
                     ):
                         raise OmnigentError("input_stable_id_conflict", code=ErrorCode.CONFLICT)
                     return _SessionEventDispatchResult(item_id=committed.id, pending_id=None)
+                from omnigent.server.message_queue_store import MessageQueueStore
+
+                receipt = await asyncio.to_thread(
+                    MessageQueueStore(conversation_store).child_reply_receipt,
+                    conv.id,
+                    stable_id,
+                    created_by,
+                    body,
+                )
+                if receipt is not None:
+                    return _SessionEventDispatchResult(item_id=receipt, pending_id=None)
             repeated = pending_inputs.pending_id_for_stable_id(conv.id, stable_id)
             if repeated is not None:
                 entry = next(
@@ -9173,11 +9244,15 @@ async def _forward_native_child_event(
                 created_by=created_by,
                 stable_id=stable_id,
                 sent_mid_turn=_session_status_cache.get(conv.id, conv.live_status) == "running",
+                exact_receipt_only=saved_reply,
             )
             if is_message
             else None
         )
         action = body.data.get("native_child_action", "message") if is_message else "stop"
+        if saved_reply:
+            # "message" would steer a successor that started after the idle edge.
+            action = "reply"
         if action not in {"message", "reply", "steer", "stop"} or (
             is_message and action == "stop"
         ):
@@ -9208,6 +9283,8 @@ async def _forward_native_child_event(
                     from omnigent.server.startup_inputs import PeerInputRefused
 
                     raise PeerInputRefused(str(error)) from error
+                if saved_reply and response.status_code in {400, 404, 409}:
+                    raise DispatchRefused(error.message, code=error.code) from error
                 raise error
             accepted = True
             if pending_id is not None:
@@ -9407,7 +9484,12 @@ async def _dispatch_session_event_to_runner_impl(
         # parent's runner/bridge; do not persist AP-side (the forwarder mirrors
         # the child thread echo, staying the single writer).
         side_result = await _forward_native_child_event(
-            conv, body, runner_client, created_by=created_by, conversation_store=conversation_store
+            conv,
+            body,
+            runner_client,
+            created_by=created_by,
+            conversation_store=conversation_store,
+            startup_input=startup_input,
         )
         if side_result is not None:
             return side_result

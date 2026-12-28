@@ -222,6 +222,12 @@ from omnigent.server.routes._sessions.orchestration import (
     _validate_session_model_selection,
     ensure_runner_connected,
 )
+from omnigent.server.routes.sessions.create_receipts import (
+    CREATE_TOKEN,
+    Replay,
+    create_once,
+    web_create_token,
+)
 from omnigent.server.schemas import (
     ArchiveUndoRequest,
     ArchiveUndoResponse,
@@ -236,6 +242,8 @@ from omnigent.server.schemas import (
     ResetSessionModelOverrideResponse,
     SessionActivity,
     SessionActivityDescendant,
+    SessionCreateInput,
+    SessionCreateMetadata,
     SessionCreateRequest,
     SessionEventInput,
     SessionForkRequest,
@@ -1188,15 +1196,6 @@ def register_core_routes(
                 if form is not None
                 else await request.json()
             )
-            # Dispatch on the VALUE, not key presence: a null project_id is
-            # "no project", so it must keep the legacy request shape (and its
-            # 422 contract) byte-identical to an absent key.
-            create_model = (
-                ProjectSessionCreateRequest
-                if isinstance(payload, dict) and payload.get("project_id") is not None
-                else SessionCreateRequest
-            )
-            body = create_model.model_validate(payload)
         except json.JSONDecodeError as exc:
             raise HTTPException(
                 status_code=422,
@@ -1209,14 +1208,71 @@ def register_core_routes(
                     },
                 ],
             ) from exc
+        # A null project_id keeps the same request and error shape as an absent key.
+        create_model = (
+            ProjectSessionCreateRequest
+            if isinstance(payload, dict) and payload.get("project_id") is not None
+            else SessionCreateRequest
+        )
+        try:
+            body = create_model.model_validate(payload)
         except ValidationError as exc:
-            # include_context=False: pydantic v2 puts the RAW exception
-            # object in ctx for validator-raised ValueErrors, which
-            # JSONResponse cannot serialize — every model_validator 422
-            # on this route 500'd as internal_error. The human-readable
-            # message survives in each entry's `msg`.
-            raise HTTPException(status_code=422, detail=exc.errors(include_context=False)) from exc
+            # Context can contain unserializable exceptions. Never echo a saved send's payload.
+            token = web_create_token(payload.get("labels")) if isinstance(payload, dict) else None
+            raise HTTPException(
+                status_code=422,
+                detail=exc.errors(include_context=False, include_input=token is None),
+            ) from exc
 
+        if (
+            ORCHESTRATION_SOURCE_HEADER in request.headers
+            or NATIVE_ROTATION_SOURCE_HEADER in request.headers
+        ):
+            return await _create_registered_session(request, user_id, body)
+        result = await create_once(
+            request,
+            conversation_store,
+            permission_store,
+            user_id,
+            body,
+            lambda: _create_registered_session(request, user_id, body),
+        )
+        if not isinstance(result, Replay):
+            return result
+        conv = await _replay_conversation(result, user_id, body.labels[CREATE_TOKEN])
+        snapshot = await _get_session_snapshot(
+            conversation_store,
+            conv.id,
+            LEVEL_OWNER if user_id is not None else None,
+            agent_store,
+            agent_cache,
+            conversation=conv,
+            include_items=False,
+            include_live_status=False,
+            include_usage=False,
+            viewer_id=user_id,
+            request=request,
+        )
+        snapshot.initial_input_id = result.initial_input_id
+        add_audit_attrs(session_id=conv.id, agent=result.agent_id)
+        return snapshot
+
+    async def _replay_conversation(
+        receipt: Replay, user_id: str | None, token: str
+    ) -> Conversation:
+        try:
+            conv = await owned_account_session(receipt.session_id, user_id)
+        except OmnigentError as exc:
+            if exc.code in {ErrorCode.FORBIDDEN, ErrorCode.NOT_FOUND}:
+                raise _session_not_found() from exc
+            raise
+        if conv.labels.get(CREATE_TOKEN) != token or conv.agent_id != receipt.agent_id:
+            raise OmnigentError("The original chat changed.", code=ErrorCode.CONFLICT)
+        return conv
+
+    async def _create_registered_session(
+        request: Request, user_id: str | None, body: SessionCreateInput
+    ) -> SessionResponse:
         orchestration_source = request.headers.get(ORCHESTRATION_SOURCE_HEADER)
         if orchestration_source is not None:
             source = await asyncio.to_thread(
@@ -1525,7 +1581,46 @@ def register_core_routes(
             raise HTTPException(status_code=422, detail=[_multipart_missing_detail("metadata")])
         if not isinstance(bundle, StarletteUploadFile):
             raise HTTPException(status_code=422, detail=[_multipart_missing_detail("bundle")])
-        parsed_metadata = _parse_session_create_metadata(metadata)
+        try:
+            parsed_metadata = _parse_session_create_metadata(metadata)
+        except OmnigentError as exc:
+            # Pydantic's formatted error can quote the draft or attachment metadata.
+            if CREATE_TOKEN not in metadata or not isinstance(exc.__cause__, ValidationError):
+                raise
+            first = exc.__cause__.errors(include_context=False, include_input=False)[0]
+            field = ".".join(map(str, first["loc"])) or "metadata"
+            raise OmnigentError(
+                f"Invalid session {field}: {first['msg']}", code=exc.code
+            ) from None
+        result = await create_once(
+            request,
+            conversation_store,
+            permission_store,
+            user_id,
+            parsed_metadata,
+            lambda: _create_bundled_session(request, user_id, parsed_metadata, bundle),
+        )
+        if isinstance(result, CreatedSessionResponse):
+            return result
+        assert isinstance(result, Replay)
+        await _replay_conversation(result, user_id, parsed_metadata.labels[CREATE_TOKEN])
+        agent = await asyncio.to_thread(agent_store.get, result.agent_id)
+        if agent is None:
+            raise _session_not_found()
+        return CreatedSessionResponse(
+            session_id=result.session_id,
+            agent_id=result.agent_id,
+            agent_name=agent.name,
+            initial_input_id=result.initial_input_id,
+        )
+
+    async def _create_bundled_session(
+        request: Request,
+        user_id: str | None,
+        parsed_metadata: SessionCreateMetadata,
+        bundle: StarletteUploadFile,
+    ) -> CreatedSessionResponse:
+        assert artifact_store is not None
         creation_metadata(
             parent_session_id=parsed_metadata.parent_session_id,
             host_type=parsed_metadata.host_type,
@@ -4042,6 +4137,14 @@ def register_core_routes(
             require_host_ready(session_id)
             in_flight.enter_context(_mark_dispatch_in_flight(session_id))
         if body.labels:
+            if CREATE_TOKEN in body.labels:
+                original = await asyncio.to_thread(conversation_store.get_conversation, session_id)
+                if web_create_token(body.labels) or (
+                    original and web_create_token(original.labels)
+                ):
+                    raise OmnigentError(
+                        "The client create token cannot be changed.", code=ErrorCode.INVALID_INPUT
+                    )
             _reject_server_reserved_label_seed(body.labels)
             # Advisor-owned cost_control.* labels are written only by the
             # session's bound runner; gate them on runner proof BEFORE any
@@ -5143,6 +5246,8 @@ def register_core_routes(
             HARNESS_ACCOUNT_LABEL,
             FORK_ACCOUNT_HOST_LABEL,
         }
+        if web_create_token(source.labels):
+            dropped_label_keys_set.add(CREATE_TOKEN)
         if TERMINAL_ONLY_SIDE_CHAT_LABEL in source.labels:
             dropped_label_keys_set.add(TERMINAL_ONLY_SIDE_CHAT_LABEL)
         target_native = await asyncio.to_thread(_native_coding_agent_for_agent, base_agent)
