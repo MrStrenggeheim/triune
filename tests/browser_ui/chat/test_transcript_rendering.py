@@ -383,7 +383,7 @@ def test_single_line_drag_selects_only_that_line(
 
 
 @pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9bf608552d08d5"
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "0", reason="TRIUNE-FULL-AUDIT-9bf608552d08d5"
 )
 def test_virtualized_transcript_returns_after_losing_layout(
     page: Page,
@@ -438,10 +438,10 @@ _DELAY_OVERSCAN_MEASUREMENT = """(() => {
 
 _ARM_OVERSCAN_RESIZE = """(view, resize) => {
     const rows = () => [...view.querySelectorAll('[data-bubble-key]')];
-    const initialTop = view.scrollTop;
     window.readerResize = null;
     const onScroll = event => {
-        if (event.target !== view || view.scrollTop >= initialTop) return;
+        // The browser may compensate an overscan resize during the reader's upward gesture.
+        if (event.target !== view || !event.isTrusted) return;
         document.removeEventListener('scroll', onScroll, true);
         const viewport = view.getBoundingClientRect();
         const reader = rows().find(row => {
@@ -537,13 +537,18 @@ def test_retains_reader_when_overscan_resizes_during_a_window_change(
     expect(page.get_by_text("Live mixed replay.")).to_be_visible()
     view = page.locator(".transcript-hide-native-scrollbar").first
     view.evaluate(_SETTLE_VIRTUAL_ROWS)
-    # Enter the near-bottom range without warming up older rows.
-    view.evaluate("el => { el.scrollTop = el.scrollHeight - el.clientHeight - 250; }")
+    # Place the first 52 px warm-up and the next resizing gesture on opposite sides of a row start.
+    view.evaluate("""view => {
+        const origin = view.getBoundingClientRect().top - view.scrollTop;
+        const nearEnd = view.scrollHeight - view.clientHeight - 250;
+        const row = [...view.querySelectorAll('[data-bubble-key]')].findLast(
+            node => node.getBoundingClientRect().top - origin <= nearEnd);
+        view.scrollTop = row.getBoundingClientRect().top - origin + 76;
+    }""")
     view.evaluate(_SETTLE_VIRTUAL_ROWS)
     bounds = view.bounding_box()
     assert bounds is not None
-    x = int(bounds["x"] + bounds["width"] / 2)
-    y = int(bounds["y"] + 100)
+    y = int(bounds["y"] + 72)
     session = page.context.new_cdp_session(page)
     session.send("Emulation.setCPUThrottlingRate", {"rate": 4})
 
@@ -554,8 +559,16 @@ def test_retains_reader_when_overscan_resizes_during_a_window_change(
         )
 
     if touch:
+        x = int(bounds["x"] + bounds["width"] * 0.7)
         send_touch("touchStart", y)
     else:
+        column = view.locator(".chat-conversation-content").bounding_box()
+        thumb = page.get_by_test_id("transcript-scrollbar-thumb").bounding_box()
+        assert column and thumb
+        edge = column["x"] + column["width"]
+        x = int((edge + thumb["x"]) / 2)
+        assert edge < x < thumb["x"], (edge, x, thumb)
+        assert view.evaluate("(el, [x, y]) => document.elementFromPoint(x, y) === el", [x, y])
         page.mouse.move(x, y)
     results = []
     try:

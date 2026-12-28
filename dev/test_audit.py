@@ -108,6 +108,10 @@ DEFAULT_ENABLED = frozenset(
         # paletteCommands.test.ts
         "FULL-AUDIT-e1930d373897cd",
         "FULL-AUDIT-67c89504da59b2",
+        # History paging, historical links and hidden transcript restoration
+        "FULL-AUDIT-2cbdb3629e4845",
+        "FULL-AUDIT-6caa6838e4c479",
+        "FULL-AUDIT-9bf608552d08d5",
         # useDockLayout.drafts.test.tsx
         "FULL-AUDIT-1651f6f029b5dd",
         "FULL-AUDIT-30d824ba79e541",

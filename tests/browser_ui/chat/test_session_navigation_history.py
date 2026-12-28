@@ -15,10 +15,10 @@ from tests.browser_ui.chat.session_contract import (
 )
 
 
-def _positioned_history(chat: ChatSessionContract) -> list[dict[str, str]]:
+def _positioned_history(chat: ChatSessionContract, turns: int = 60) -> list[dict[str, str]]:
     items = [
         {**item, "position": position}
-        for position, item in enumerate(reversed(transcript_items(60)))
+        for position, item in enumerate(reversed(transcript_items(turns)))
     ]
     requests: list[dict[str, str]] = []
     chat.set_items(list(reversed(items)))
@@ -53,31 +53,32 @@ def _positioned_history(chat: ChatSessionContract) -> list[dict[str, str]]:
 
 
 @pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2cbdb3629e4845"
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "0", reason="TRIUNE-FULL-AUDIT-2cbdb3629e4845"
 )
 def test_ordinary_open_and_reader_scroll_use_bounded_pages(
     page: Page, chat_session_contract: ChatSessionContract
 ) -> None:
     chat = chat_session_contract
-    reads = _positioned_history(chat)
+    reads = _positioned_history(chat, turns=140)
     page.goto(chat.url)
-    expect(page.locator('[data-message-id="browser-response-59"]')).to_be_visible()
+    expect(page.locator('[data-message-id="browser-response-139"]')).to_be_visible()
     assert reads == [{"order": "desc", "limit": "20"}]
     log = page.get_by_role("log")
     log.hover()
     with page.expect_response(
-        lambda response: "limit=40" in response.url and "after=" in response.url
+        lambda response: "/items?" in response.url and "after=browser-user-130" in response.url
     ):
         page.mouse.wheel(0, -6000)
-    assert reads[1] == {"order": "desc", "limit": "40", "after": "browser-user-50"}
+    assert reads[1]["order"] == "desc" and reads[1]["after"] == "browser-user-130"
+    assert 100 <= int(reads[1]["limit"]) <= 160
     expect(
-        page.get_by_role("button", name=re.compile(r"Jump to:.*Request 41"), include_hidden=True)
+        page.get_by_role("button", name=re.compile(r"Jump to:.*Request 90"), include_hidden=True)
     ).to_be_attached()
     assert len(reads) == 2
 
 
 @pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6caa6838e4c479"
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "0", reason="TRIUNE-FULL-AUDIT-6caa6838e4c479"
 )
 def test_old_message_link_and_saved_reader_mount_the_requested_context_at_4x(
     page: Page, chat_session_contract: ChatSessionContract
@@ -138,7 +139,8 @@ def test_old_message_link_and_saved_reader_mount_the_requested_context_at_4x(
                 break
         assert len(reads) == prior + 1, (order, reads)
         assert set(reads[-1]) == {"order", "limit", "after"}
-        assert (reads[-1]["order"], reads[-1]["limit"]) == (order, "40")
+        assert reads[-1]["order"] == order
+        assert 100 <= int(reads[-1]["limit"]) <= 160
     assert len(reads) == 4
     page.get_by_role("button", name="Jump to latest", exact=True).click()
     expect(page.locator('[data-message-id="browser-response-59"]')).to_be_in_viewport()

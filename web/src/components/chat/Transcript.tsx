@@ -8,6 +8,7 @@ import {
   canFollowTranscriptSend,
   focusTranscriptAfterEdgeActivation,
   isTranscriptAtBottom,
+  jumpToLatest,
   transcriptJumpStart,
   useChatScrollPreference,
 } from "@/lib/chatScrollPreference";
@@ -46,6 +47,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useInsertionEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -603,9 +605,21 @@ function TranscriptImpl({
     !fillAnchor ||
     display.streamBubbles.some((bubble) => transcriptBubbleContainsItem(bubble, fillAnchor));
   const pageWindow = useCallback(
-    (direction: "older" | "newer", limit: number, signal: AbortSignal) => {
+    (
+      direction: "older" | "newer",
+      limit: number,
+      signal: AbortSignal,
+      beforeCommit?: () => Promise<void>,
+    ) => {
       if (conversationId && viewId)
-        return pageTranscriptHistoryWindow(conversationId, viewId, direction, signal, limit);
+        return pageTranscriptHistoryWindow(
+          conversationId,
+          viewId,
+          direction,
+          signal,
+          limit,
+          beforeCommit,
+        );
       return undefined;
     },
     [conversationId, viewId],
@@ -650,8 +664,7 @@ function TranscriptImpl({
       if (event) focusTranscriptAfterEdgeActivation(el, event);
       cancelTranscriptScrollOwner(el);
       cancelPendingScroll();
-      if (!animateTranscriptScroll(el, () => el.scrollHeight - el.clientHeight, true))
-        scroller.scrollToBottom();
+      if (!jumpToLatest(el)) scroller.scrollToBottom();
     }
   };
   return (
@@ -673,7 +686,7 @@ function TranscriptImpl({
             scrollClassName="transcript-hide-native-scrollbar"
             className={cn(
               "chat-conversation-content mx-auto w-full gap-4 px-4 pb-6 md:px-[clamp(0px,calc((var(--chat-column-width)+3.5rem-100cqi)*0.5),1.75rem)]",
-              "pt-20",
+              "relative pt-20",
               (display.bubbles.length > 0 ||
                 showWorkingIndicator ||
                 readyLabel ||
@@ -741,8 +754,12 @@ function TranscriptImpl({
               )
             ) : (
               <>
-                {/* Older pages prepend here while their request is in flight. */}
-                {display.loadingMoreHistory && <HistoryLoadingIndicator />}
+                {/* Use the header inset so a request never displaces the visible rows. */}
+                {(display.loadingMoreHistory || historyWindow?.loading === "older") && (
+                  <div className="pointer-events-none absolute inset-x-0 top-[calc(var(--omnigent-header-height)+var(--omnigent-inset-top))]">
+                    <HistoryLoadingIndicator />
+                  </div>
+                )}
                 <VirtualBubbleList
                   recoveryDisabled={recoveryDisabled}
                   bubbles={display.streamBubbles}
@@ -1010,8 +1027,8 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
   // and the task tracker sit above it — so its top offset feeds the virtualizer
   // as scrollMargin. Without it every row's computed `start` is shifted and the
   // wrong window mounts. It goes stale whenever content ABOVE the list changes
-  // height without changing `bubbles.length` (the history-loading indicator
-  // toggling, the `pt-4 ↔ pt-20` task padding), so it is remeasured by watching
+  // height without changing `bubbles.length` (such as a receipt above the list),
+  // so it is remeasured by watching
   // the content element — which reflows on any such change — not just the
   // scroll container (whose box size those changes leave untouched).
   const [scrollMargin, setScrollMargin] = useState(0);
@@ -1029,8 +1046,7 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
         wrapper.getBoundingClientRect().top -
         scrollEl.getBoundingClientRect().top +
         scrollEl.scrollTop;
-      // Content above the list changed height (the history indicator toggling,
-      // the task tracker mounting) while the reader is scrolled into the
+      // Content above the list changed height while the reader is scrolled into the
       // transcript: move by the same amount so the rows under them stay put.
       // This and the prepend hold below compensate disjoint changes: the list's
       // offset is scroll-invariant and only in-flow content above it moves it,
@@ -1039,8 +1055,7 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
       // Native scroll anchoring would also answer the virtualizer's own row
       // corrections, so it is off for this scroller (data-virtualized-transcript).
       // Only the observer sees the net change per painted frame; a layout
-      // effect can catch the indicator mid unmount-and-remount. At the very
-      // top the indicator is meant to be seen, so nothing moves there.
+      // effect can catch a component mid unmount-and-remount.
       // While the transcript is shorter than its viewport the column is
       // bottom-aligned, so the list's offset moves with every growth; only a
       // scrollable transcript's offset reflects content above the list.
@@ -1122,7 +1137,7 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
       for (const type of RESTORE_CANCEL_EVENTS) scrollEl.removeEventListener(type, cancel);
     };
   }, [scrollEl, conversationId]);
-  // Row keys under which bubbles render; see the rename handling below the virtualizer.
+  // Row keys shared by React and the virtualizer across folded-turn renames.
   const rowKeyAliasRef = useRef(new Map<string, string>());
   // Row keys whose bubble was renamed by the prepend being committed.
   const renamedRowKeysRef = useRef(new Set<string>());
@@ -1151,8 +1166,10 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
   }
 
   // Retain the same content anchor through every render of one bounded recovery.
+  const bubblesChanged = bubbles !== renderedBubblesRef.current;
   const retainedReader = resizeReaderRef.current;
   const keepsReader =
+    bubblesChanged &&
     retainedReader &&
     performance.now() < retainedReader.deadline &&
     bubbles.some((bubble) => {
@@ -1160,13 +1177,7 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
       return (rowKeyAliasRef.current.get(key) ?? key) === retainedReader.key;
     });
   if (scrollEl && hasTranscriptScrollOwner(scrollEl)) resizeReaderRef.current = null;
-  else if (
-    !keepsReader &&
-    bubbles !== renderedBubblesRef.current &&
-    scrollEl &&
-    !ctx.state.isAtBottom &&
-    visible
-  ) {
+  else if (!keepsReader && bubblesChanged && scrollEl && !ctx.state.isAtBottom && visible) {
     const viewport = scrollEl.getBoundingClientRect();
     const content = wrapperRef.current?.querySelectorAll<HTMLElement>(
       '[data-user-message-id], [data-search-item-id], [data-testid="turn-worked-fold"], [data-testid="error-pill"], [data-testid="subagent-activity"], [data-testid="subagent-reply"]',
@@ -1227,6 +1238,68 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
   );
   const firstBubbleKey = bubbles.length > 0 ? bubbleKey(bubbles[0]!) : undefined;
   const previousFirst = renderedFirstKeyRef.current;
+  const previousFirstRowKey =
+    previousFirst && (rowKeyAliasRef.current.get(previousFirst) ?? previousFirst);
+  // An assistant bubble is keyed by its first item, so a history page that
+  // continues the top turn renames it. Keep rendering it under the key its row
+  // already has: React keeps the node (a remount replays the action row's hover
+  // fade on every page) and react-virtual keeps the measured height.
+  // Resolve aliases before useVirtualizer calculates the new range and reads its size cache.
+  if (bubblesChanged && previousFirst && firstBubbleKey) {
+    const readerAnchor = !ctx.state.isAtBottom
+      ? rowSnapshotRef.current.find((row) => row.end > (scrollEl?.scrollTop ?? 0))
+      : undefined;
+    const readerIndex = readerAnchor
+      ? bubbles.findIndex((bubble) => {
+          const key = bubbleKey(bubble);
+          return (rowKeyAliasRef.current.get(key) ?? key) === readerAnchor.key;
+        })
+      : -1;
+    let recoveredBeforeReader = false;
+    if (readerIndex > 0) {
+      const previousKeys = new Set(renderedBubblesRef.current.map(bubbleKey));
+      recoveredBeforeReader = bubbles
+        .slice(0, readerIndex)
+        .some((bubble) => !previousKeys.has(bubbleKey(bubble)));
+    }
+    if (firstBubbleKey !== previousFirst || recoveredBeforeReader) {
+      // Flagged in render so the mount-time measurements of this commit's rows
+      // (which run before the layout effect below) already see it.
+      prependCommitRef.current = true;
+      recoveryInsertionRef.current ||= recoveredBeforeReader;
+      const aliases = rowKeyAliasRef.current;
+      const renamed = renamedRowKeysRef.current;
+      renamed.clear();
+      const currentKeys = new Set(bubbles.map(bubbleKey));
+      // Per response, the row key of the assistant bubble that just vanished. A
+      // prepend renames at most one bubble per response (the topmost, which the
+      // page extends), so one entry per response is enough.
+      const vanishedByResponse = new Map<string, string>();
+      for (const bubble of renderedBubblesRef.current) {
+        const key = bubbleKey(bubble);
+        if (bubble.kind === "assistant" && !currentKeys.has(key)) {
+          vanishedByResponse.set(bubble.responseId, aliases.get(key) ?? key);
+        }
+      }
+      for (const bubble of bubbles) {
+        const key = bubbleKey(bubble);
+        if (bubble.kind !== "assistant" || aliases.has(key)) continue;
+        const aliasKey = vanishedByResponse.get(bubble.responseId);
+        if (aliasKey === undefined) continue;
+        aliases.set(key, aliasKey);
+        renamed.add(aliasKey);
+        vanishedByResponse.delete(bubble.responseId);
+      }
+      for (const key of aliases.keys()) {
+        if (!currentKeys.has(key)) aliases.delete(key);
+      }
+    }
+  }
+  const rowKey = (bubble: Bubble): string => {
+    const key = bubbleKey(bubble);
+    return rowKeyAliasRef.current.get(key) ?? key;
+  };
+
   const readerPrependRef = useRef<readonly Bubble[] | null>(null);
   const readerBeforePrepend = useRef<{ node: HTMLElement; top: number } | null>(null);
   // Keep the mounted range around the reader when older rows appear above it.
@@ -1234,7 +1307,7 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
   if (
     previousFirst &&
     firstBubbleKey !== previousFirst &&
-    bubbles.some((bubble) => bubbleKey(bubble) === previousFirst) &&
+    bubbles.some((bubble) => rowKey(bubble) === previousFirstRowKey) &&
     scrollEl?.hasAttribute("data-transcript-reading-backward") &&
     !hasTranscriptScrollOwner(scrollEl) &&
     !restoringRef.current &&
@@ -1251,6 +1324,8 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
     }
   }
   const anchoredPrepend = readerPrependRef.current === bubbles;
+  renderedFirstKeyRef.current = firstBubbleKey;
+  renderedBubblesRef.current = bubbles;
   const [overscan, setOverscan] = useState(6);
   const virtualizer = useVirtualizer({
     anchorTo: anchoredPrepend ? "end" : "start",
@@ -1260,10 +1335,7 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
     // Corrected per row by measureElement; a middling bubble keeps the initial
     // total close enough that the first paint doesn't jump.
     estimateSize: () => 280,
-    getItemKey: (index) => {
-      const key = bubbleKey(bubbles[index]!);
-      return rowKeyAliasRef.current.get(key) ?? key;
-    },
+    getItemKey: (index) => rowKey(bubbles[index]!),
     gap: ROW_GAP_PX,
     overscan,
     scrollMargin,
@@ -1289,68 +1361,6 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
   useLayoutEffect(() => {
     if (visible && !disableVirtualization) remeasureRetainedElements(virtualizer);
   }, [visible, disableVirtualization, virtualizer]);
-
-  // An assistant bubble is keyed by its first item, so a history page that
-  // continues the top turn renames it. Keep rendering it under the key its row
-  // already has: React keeps the node (a remount replays the action row's hover
-  // fade on every page) and react-virtual keeps the measured height.
-  // Only a prepend can rename a bubble, and a prepend always changes the first
-  // bubble's key, so the alias map is only rebuilt then.
-  const previousKeys = new Set(renderedBubblesRef.current.map(bubbleKey));
-  const readerAnchor = rowSnapshotRef.current.find((row) => row.end > (scrollEl?.scrollTop ?? 0));
-  const readerIndex = readerAnchor
-    ? bubbles.findIndex((bubble) => {
-        const key = bubbleKey(bubble);
-        return (rowKeyAliasRef.current.get(key) ?? key) === readerAnchor.key;
-      })
-    : -1;
-  const recoveredBeforeReader =
-    !ctx.state.isAtBottom &&
-    readerIndex >= 0 &&
-    bubbles.slice(0, readerIndex).some((bubble) => !previousKeys.has(bubbleKey(bubble)));
-  if (
-    renderedFirstKeyRef.current !== undefined &&
-    firstBubbleKey !== undefined &&
-    (firstBubbleKey !== renderedFirstKeyRef.current || recoveredBeforeReader)
-  ) {
-    // Flagged in render so the mount-time measurements of this commit's rows
-    // (which run before the layout effect below) already see it.
-    prependCommitRef.current = true;
-    recoveryInsertionRef.current ||= recoveredBeforeReader;
-    virtualizer.shouldAdjustScrollPositionOnItemSizeChange = () => false;
-    const aliases = rowKeyAliasRef.current;
-    const renamed = renamedRowKeysRef.current;
-    renamed.clear();
-    const currentKeys = new Set(bubbles.map(bubbleKey));
-    // Per response, the row key of the assistant bubble that just vanished. A
-    // prepend renames at most one bubble per response (the topmost, which the
-    // page extends), so one entry per response is enough.
-    const vanishedByResponse = new Map<string, string>();
-    for (const bubble of renderedBubblesRef.current) {
-      const key = bubbleKey(bubble);
-      if (bubble.kind === "assistant" && !currentKeys.has(key)) {
-        vanishedByResponse.set(bubble.responseId, aliases.get(key) ?? key);
-      }
-    }
-    for (const bubble of bubbles) {
-      const key = bubbleKey(bubble);
-      if (bubble.kind !== "assistant" || aliases.has(key)) continue;
-      const aliasKey = vanishedByResponse.get(bubble.responseId);
-      if (aliasKey === undefined) continue;
-      aliases.set(key, aliasKey);
-      renamed.add(aliasKey);
-      vanishedByResponse.delete(bubble.responseId);
-    }
-    for (const key of aliases.keys()) {
-      if (!currentKeys.has(key)) aliases.delete(key);
-    }
-  }
-  renderedFirstKeyRef.current = firstBubbleKey;
-  renderedBubblesRef.current = bubbles;
-  const rowKey = (bubble: Bubble): string => {
-    const key = bubbleKey(bubble);
-    return rowKeyAliasRef.current.get(key) ?? key;
-  };
 
   // Latest bubbles/virtualizer read through refs so published callbacks keep a
   // stable identity across renders.
@@ -1594,6 +1604,24 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
 
   const totalSize = virtualizer.getTotalSize();
   const range = virtualizer.range;
+  const virtualItems = virtualizer.getVirtualItems();
+  const firstItem = virtualItems[0];
+  const firstMountedKey = firstItem?.key;
+  const rangeCommit = useRef<"measure" | "resume-native" | null>(null);
+  useInsertionEffect(() => {
+    if (
+      !nativeReaderAnchoring ||
+      !scrollEl?.hasAttribute("data-transcript-reading-backward") ||
+      hasTranscriptScrollOwner(scrollEl)
+    )
+      return;
+    // Replacing the leading spacer with real rows moves the rows' container.
+    // Let the virtualizer own that commit; Chromium can otherwise anchor to the moving container.
+    rangeCommit.current = scrollEl.hasAttribute("data-native-reader-anchoring")
+      ? "resume-native"
+      : "measure";
+    scrollEl.removeAttribute("data-native-reader-anchoring");
+  }, [scrollEl, nativeReaderAnchoring, firstMountedKey, firstBubbleKey]);
 
   // The user turn owning the viewport midpoint, from the virtualizer's model —
   // NOT the windowed DOM. `getVirtualItemForOffset` maps a scroll offset to a
@@ -1637,7 +1665,7 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
     // library adjusts nothing, the hold below works from real sizes, and the
     // re-render this queues lands before paint.
     const wrapper = wrapperRef.current;
-    if (visible && wrapper && prependCommitRef.current) {
+    if (visible && wrapper && (prependCommitRef.current || rangeCommit.current)) {
       for (const node of wrapper.querySelectorAll<HTMLElement>("[data-index]")) {
         const key = node.dataset.bubbleKey;
         if (key === undefined) continue;
@@ -1656,8 +1684,8 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
     prevFirstKeyRef.current = firstKey;
     // The rows as measured in this commit, for the next prepend.
     rowSnapshotRef.current = snapshotRows();
-    // The virtualizer holds the row inside the list. Removing the in-flow
-    // loading indicator also moves the list itself relative to the pane.
+    // The virtualizer holds the row inside the list. In-flow content above it
+    // can still move the list relative to the pane.
     const held = readerBeforePrepend.current;
     readerPrependRef.current = null;
     readerBeforePrepend.current = null;
@@ -1712,7 +1740,7 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
     // write as a reader scroll.
     c.state.scrollTop = scrollEl.scrollTop + delta;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bubbles, scrollEl, virtualizer, visible]);
+  }, [bubbles, scrollEl, virtualizer, visible, firstMountedKey]);
 
   // Publish geometry (scroll handle, active turn, range nonce) up to the rail
   // and spacer. rangeNonce bumps on any mounted-range change so a windowed-out
@@ -1769,7 +1797,10 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
       reader?.setAttribute("data-native-reading-row", "");
       nativeReaderRowRef.current = reader;
     }
-    if (!reader) {
+    if (reader && rangeCommit.current === "resume-native") {
+      // Row measurements and any scroll correction have committed. Keep delayed resizes anchored.
+      scrollEl.setAttribute("data-native-reader-anchoring", "");
+    } else if (!reader) {
       cancelAnimationFrame(nativeReaderFrameRef.current);
       nativeReaderFrameRef.current = 0;
       scrollEl.removeAttribute("data-native-reader-anchoring");
@@ -1787,7 +1818,10 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
       });
     }
   }, [scrollEl, nativeReaderAnchoring, visible, followAtBottom]);
-  useLayoutEffect(syncNativeReader);
+  useLayoutEffect(() => {
+    syncNativeReader();
+    rangeCommit.current = null;
+  });
   useLayoutEffect(() => {
     if (!scrollEl || !nativeReaderAnchoring) return;
     scrollEl.addEventListener("scroll", syncNativeReader, { passive: true });
@@ -1824,8 +1858,6 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
   }
 
   // Keep measured rows in flow for native text selection and browser anchoring.
-  const virtualItems = virtualizer.getVirtualItems();
-  const firstItem = virtualItems[0];
   const lastItem = virtualItems.at(-1);
   const leadingSpace = firstItem ? firstItem.start - scrollMargin : 0;
   const trailingSpace = lastItem ? totalSize - (lastItem.end - scrollMargin) : totalSize;
