@@ -49,12 +49,16 @@ def test_final_answer_follow_up(
         chat.emit_busy()
     composer = page.get_by_label("Message the agent", exact=True)
     composer.fill("Next question")
-    page.get_by_role("button", name="Send", exact=True).click()
     queued = page.get_by_test_id("composer-queued-strip")
-    if edge == "busy":
-        expect(queued).to_contain_text("Next question")
-        assert not chat.event_posts
-        chat.emit_idle()
+    events = f"{chat.base_url}/v1/sessions/{chat.session_id}/events"
+    # The transcript can render optimistically before the POST is sent.
+    with page.expect_response(events, timeout=5000) as admission:
+        page.get_by_role("button", name="Send", exact=True).click()
+        if edge == "busy":
+            expect(queued).to_contain_text("Next question")
+            assert not chat.event_posts
+            chat.emit_idle()
+    assert admission.value.ok
     expect(queued).to_be_hidden()
     expect(page.get_by_text("Next question", exact=True)).to_be_visible()
     assert len(chat.event_posts) == 1

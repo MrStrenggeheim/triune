@@ -28,6 +28,39 @@ afterEach(() => {
 });
 
 describe("QueuedMessagesStrip", () => {
+  it("distinguishes a missing receipt from a refusal and keeps Retry separate from Send now", async () => {
+    const onSteer = vi.fn();
+    const message = {
+      ...msg("held", "Check the invoice"),
+      requiresRetry: true,
+      deliveryError: "Receipt pending",
+    };
+    const strip = (awaitingReceipt: boolean) => (
+      <TooltipProvider delayDuration={0}>
+        <QueuedMessagesStrip
+          messages={[{ ...message, awaitingReceipt }, msg("next", "Next message")]}
+          onDelete={vi.fn()}
+          onSteer={onSteer}
+        />
+      </TooltipProvider>
+    );
+    const { rerender } = render(strip(true));
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent(/^Pending$/);
+    expect(status).not.toHaveClass("text-destructive");
+    const retry = screen.getByRole("button", { name: "Retry queued message" });
+    const send = screen.getByRole("button", { name: "Send queued message now" });
+    expect(retry.querySelector("svg")).toHaveClass("lucide-rotate-cw");
+    expect(send.querySelector("svg")).toHaveClass("lucide-arrow-up");
+    fireEvent.pointerMove(retry, { pointerType: "mouse" });
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(/receipt before resending/i);
+    fireEvent.click(retry);
+    expect(onSteer).toHaveBeenCalledExactlyOnceWith("held");
+    rerender(strip(false));
+    expect(screen.getByRole("status")).toHaveTextContent(/^Send failed$/);
+    expect(screen.getByRole("status")).toHaveClass("text-destructive");
+  });
+
   it("offers review and removal for stale targets while ordinary failures can retry", () => {
     const onSteer = vi.fn();
     const onEdit = vi.fn();

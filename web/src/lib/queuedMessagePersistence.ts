@@ -22,7 +22,21 @@ interface QueueStore {
   subscribe: (listener: (state: QueueState, previous: QueueState) => void) => () => void;
 }
 
-async function transaction(scope: string, update?: (saved: unknown) => unknown): Promise<unknown> {
+const draftRevisions = new WeakMap<SessionDraft, string>();
+
+export function composerDraftRevision(draft: SessionDraft): string {
+  let revision = draftRevisions.get(draft);
+  if (!revision) {
+    revision = randomUUID();
+    draftRevisions.set(draft, revision);
+  }
+  return revision;
+}
+
+async function transaction(
+  scope: string,
+  update?: (saved: unknown, store: IDBObjectStore) => unknown,
+): Promise<unknown> {
   const database = await new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(DATABASE, 1);
     request.onupgradeneeded = () => {
@@ -40,7 +54,7 @@ async function transaction(scope: string, update?: (saved: unknown) => unknown):
       if (update) {
         request.onsuccess = () => {
           try {
-            store.put(update(request.result), scope);
+            store.put(update(request.result, store), scope);
           } catch (error) {
             tx.abort();
             reject(error);
@@ -138,8 +152,27 @@ export async function writeQueuedMessages(
           : {}),
       })),
   );
-  await transaction(scope, (value) => {
+  await transaction(scope, (value, store) => {
     const latest = savedMessages(value);
+    const transfers = stored.filter((row) => row.sourceDraftRevision);
+    if (transfers.length) {
+      // Commit queue custody and retire only the exact sending composer's revision.
+      const key = `composer:${scope}`;
+      const read = store.get(key);
+      read.onsuccess = () => {
+        const snapshot = read.result;
+        if (!snapshot?.drafts) return;
+        for (const row of transfers) {
+          if (snapshot.drafts[row.conversationId]?.revision === row.sourceDraftRevision) {
+            snapshot.drafts[row.conversationId] = {
+              revision: row.sourceDraftRevision,
+              submitted: true,
+            };
+          }
+        }
+        store.put(snapshot, key);
+      };
+    }
     if (previous === undefined) return { version: 1, messages: stored };
     const merged = mergeEntries(queueEntries(latest), prior, current, queueEntries(stored));
     const ordered = orderMessages(merged, prior, current);
@@ -162,6 +195,15 @@ export async function readQueuedMessages(scope: string): Promise<QueuedMessage[]
       throw new Error("Invalid saved queued message");
     }
     const draft = readComposerDraft(message)!;
+    // Saving the upload references precedes the POST. A crash after that write
+    // can mean the server accepted the input but its reply never reached us.
+    const interruptedPost = message.serverState === "saving" && !!message.serverContent;
+    const serverState =
+      message.serverState === "saving"
+        ? interruptedPost
+          ? "error"
+          : undefined
+        : message.serverState;
     const files = message.files?.map((file) => {
       if (
         !file ||
@@ -181,6 +223,7 @@ export async function readQueuedMessages(scope: string): Promise<QueuedMessage[]
           ? message.stableId
           : randomUUID().replace(/-/g, ""),
       ...(message.agentId ? { agentId: message.agentId } : {}),
+      ...(typeof message.author === "string" ? { author: message.author } : {}),
       ...(typeof message.hostId === "string" ? { hostId: message.hostId } : {}),
       ...(message.queueBinding !== undefined
         ? { queueBinding: typeof message.queueBinding === "string" ? message.queueBinding : null }
@@ -195,15 +238,20 @@ export async function readQueuedMessages(scope: string): Promise<QueuedMessage[]
       ...(message.recallId
         ? { recallId: message.recallId, interrupted: true, pendingId: message.pendingId }
         : {}),
-      ...(message.serverState ? { serverState: message.serverState } : {}),
+      ...(serverState ? { serverState } : {}),
       ...(message.serverContent ? { serverContent: message.serverContent } : {}),
       ...(message.fileMetadata ? { fileMetadata: message.fileMetadata } : {}),
       ...(message.dispatching ? { dispatching: true } : {}),
       ...(message.deliveryError ? { deliveryError: message.deliveryError } : {}),
       ...(files?.length ? { files } : {}),
       ...(message.command === "compact" ? { command: "compact" as const } : {}),
-      ...(message.requiresRetry || !message.stableId ? { requiresRetry: true } : {}),
-      ...(message.awaitingReceipt === true ? { awaitingReceipt: true } : {}),
+      ...(message.requiresRetry ||
+      message.awaitingReceipt ||
+      !message.stableId ||
+      serverState === "error"
+        ? { requiresRetry: true }
+        : {}),
+      ...(message.awaitingReceipt === true || interruptedPost ? { awaitingReceipt: true } : {}),
       ...(message.requiresTargetReview === true ? { requiresTargetReview: true } : {}),
       ...(message.waitingForHost ? { waitingForHost: true } : {}),
     };
@@ -237,6 +285,7 @@ export function persistMessageQueue({
   reportError,
   reconcile,
   restored,
+  beforeDraftTransfer,
 }: {
   store: QueueStore;
   scope: () => string | null;
@@ -247,6 +296,7 @@ export function persistMessageQueue({
     signal: AbortSignal,
   ) => Promise<QueuedMessage[]>;
   restored?: () => void;
+  beforeDraftTransfer?: () => Promise<void>;
 }) {
   interface Owner {
     scope: string;
@@ -291,6 +341,20 @@ export function persistMessageQueue({
       (row) => !messages.some((message) => message.queueId === row.queueId),
     );
     const snapshot = pending.length ? [...pending, ...messages] : messages;
+    if (
+      beforeDraftTransfer &&
+      snapshot.some(
+        (row) =>
+          row.sourceDraftRevision &&
+          !owner.persisted.some(
+            (prior) =>
+              prior.queueId === row.queueId &&
+              prior.sourceDraftRevision === row.sourceDraftRevision,
+          ),
+      )
+    ) {
+      await beforeDraftTransfer();
+    }
     await writeQueuedMessages(owner.scope, snapshot, owner.persisted);
     owner.persisted = snapshot;
     if (owner.messages === messages) owner.removed.clear();
@@ -410,10 +474,13 @@ export function persistMessageQueue({
         writes = writes.then(() => save(owner, snapshot)).catch((error) => failure(owner, error));
       };
     },
-    saved: async () => {
+    saved: async (allowServerOnly = false) => {
       const revision = generation;
       await settled();
       if (revision !== generation) throw new Error("Queue storage identity changed while saving");
+      // When the database never opened, only a server receipt can release the composer.
+      // A failure updating an existing snapshot still blocks dispatch of a stale copy.
+      if (allowServerOnly && active && !active.hydrated) return;
       if (active?.error !== undefined)
         throw active.error instanceof Error ? active.error : new Error(String(active.error));
     },
@@ -434,12 +501,13 @@ export async function writeComposerDrafts(
   const entries = await Promise.all(
     [...drafts]
       .filter(([id, draft]) => previous === undefined || previous.get(id) !== draft)
-      .map(async ([id, { files, ...draft }]) => [
+      .map(async ([id, draft]) => [
         id,
         {
           ...draft,
+          revision: composerDraftRevision(draft),
           files: await Promise.all(
-            files.map(async (file) => ({
+            draft.files.map(async (file) => ({
               name: file.name,
               type: file.type,
               lastModified: file.lastModified,
@@ -460,10 +528,16 @@ export async function writeComposerDrafts(
     )
       throw new Error("Invalid saved composer");
     const changed = new Map<string, unknown>(entries as [string, unknown][]);
+    const prior = new Map(previous);
+    for (const [id, draft] of prior) {
+      const current = saved?.drafts[id] as { revision?: string } | undefined;
+      if (!drafts.has(id) && current?.revision && current.revision !== composerDraftRevision(draft))
+        prior.delete(id);
+    }
     const merged =
       previous === undefined
         ? changed
-        : mergeEntries(new Map(Object.entries(saved?.drafts ?? {})), previous, drafts, changed);
+        : mergeEntries(new Map(Object.entries(saved?.drafts ?? {})), prior, drafts, changed);
     return { ...saved, version: 1, drafts: Object.fromEntries(merged) };
   });
 }
@@ -475,42 +549,55 @@ export async function readComposerDrafts(scope: string): Promise<Map<string, Ses
 /** Null means no migrated snapshot; an empty map is an authoritative empty snapshot. */
 export async function readComposerDraftSnapshot(
   scope: string,
+  submittedRevisions?: Map<string, string>,
 ): Promise<Map<string, SessionDraft> | null> {
   const saved = (await transaction(`composer:${scope}`)) as
     | {
         version: number;
-        drafts: Record<string, Omit<SessionDraft, "files"> & { files: StoredFile[] }>;
+        drafts: Record<
+          string,
+          Omit<SessionDraft, "files"> & {
+            files: StoredFile[];
+            revision?: string;
+            submitted?: boolean;
+          }
+        >;
       }
     | undefined;
   if (saved === undefined) return null;
   if (saved.version !== 1 || !saved.drafts || typeof saved.drafts !== "object")
     throw new Error("Invalid saved composer");
   return new Map(
-    Object.entries(saved.drafts).map(([id, value]) => {
-      const draft = readComposerDraft(value);
-      if (!draft || !Array.isArray(value.files)) throw new Error("Invalid saved composer draft");
-      const files = value.files.map((file) => {
-        if (
-          !file ||
-          typeof file.name !== "string" ||
-          typeof file.type !== "string" ||
-          typeof file.lastModified !== "number" ||
-          Object.prototype.toString.call(file.data) !== "[object ArrayBuffer]"
-        )
-          throw new Error("Composer attachment unavailable");
-        return new File([file.data], file.name, {
-          type: file.type,
-          lastModified: file.lastModified,
+    Object.entries(saved.drafts)
+      .filter(([id, value]) => {
+        if (!value.submitted) return true;
+        if (value.revision) submittedRevisions?.set(id, value.revision);
+        return false;
+      })
+      .map(([id, value]) => {
+        const draft = readComposerDraft(value);
+        if (!draft || !Array.isArray(value.files)) throw new Error("Invalid saved composer draft");
+        const files = value.files.map((file) => {
+          if (
+            !file ||
+            typeof file.name !== "string" ||
+            typeof file.type !== "string" ||
+            typeof file.lastModified !== "number" ||
+            Object.prototype.toString.call(file.data) !== "[object ArrayBuffer]"
+          )
+            throw new Error("Composer attachment unavailable");
+          return new File([file.data], file.name, {
+            type: file.type,
+            lastModified: file.lastModified,
+          });
         });
-      });
-      return [
-        id,
-        {
+        const restored = {
           ...draft,
           files,
           ...(Array.isArray(value.mentionedItems) ? { mentionedItems: value.mentionedItems } : {}),
-        },
-      ];
-    }),
+        };
+        if (value.revision) draftRevisions.set(restored, value.revision);
+        return [id, restored];
+      }),
   );
 }

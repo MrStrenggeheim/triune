@@ -1,6 +1,10 @@
 // Modified for Triune.
 import type { MentionItem } from "./composerMentions";
-import { readComposerDraftSnapshot, writeComposerDrafts } from "./queuedMessagePersistence";
+import {
+  composerDraftRevision,
+  readComposerDraftSnapshot,
+  writeComposerDrafts,
+} from "./queuedMessagePersistence";
 import { clearReferenceDrafts } from "./contextReferenceDrafts";
 import { useSyncExternalStore } from "react";
 import { readComposerDraft, type ComposerDraft } from "./replyDraft";
@@ -38,24 +42,34 @@ function checkpointPendingText(owner: DraftOwner) {
   if (!owner.scope || typeof sessionStorage === "undefined") return;
   const edits = [...owner.edited]
     .filter((id) => owner.drafts.get(id)?.text)
-    .map((id) => [id, owner.persisted.get(id)?.text ?? null]);
+    .map((id) => {
+      const base = owner.persisted.get(id);
+      return [id, base?.text ?? null, base && composerDraftRevision(base)];
+    });
   if (edits.length)
     sessionStorage.setItem(PENDING_TEXT_KEY, JSON.stringify({ scope: owner.scope, edits }));
   else sessionStorage.removeItem(PENDING_TEXT_KEY);
 }
 
-function pendingTextBases(scope: string | null): Map<string, string | null> {
+function pendingTextBases(
+  scope: string | null,
+): Map<string, { text: string | null; revision?: string }> {
   try {
     const stored = JSON.parse(sessionStorage.getItem(PENDING_TEXT_KEY) ?? "null");
     if (scope && stored?.scope === scope && Array.isArray(stored.edits))
       return new Map(
-        stored.edits.filter(
-          (entry: unknown) =>
-            Array.isArray(entry) &&
-            entry.length === 2 &&
-            typeof entry[0] === "string" &&
-            (entry[1] === null || typeof entry[1] === "string"),
-        ),
+        stored.edits
+          .filter(
+            (entry: unknown) =>
+              Array.isArray(entry) &&
+              (entry.length === 2 || entry.length === 3) &&
+              typeof entry[0] === "string" &&
+              (entry[1] === null || typeof entry[1] === "string"),
+          )
+          .map(([id, text, revision]: [string, string | null, string?]) => [
+            id,
+            { text, revision },
+          ]),
       );
   } catch {
     /* Unavailable or stale tab storage cannot override the durable draft. */
@@ -226,14 +240,20 @@ export function initializeSessionDraftPersistence(
   // Retain raw files and deletions until the outgoing owner's transaction completes.
   writes = writes
     .then(async () => {
-      const snapshot = await readComposerDraftSnapshot(scope);
+      const submittedRevisions = new Map<string, string>();
+      const snapshot = await readComposerDraftSnapshot(scope, submittedRevisions);
       const saved = snapshot ?? new Map<string, SessionDraft>();
       // Legacy text is only a first-paint fallback, never a complete File snapshot.
       if (snapshot) {
         for (const [id, draft] of legacyFallback) {
           if (owner.edited.has(id) || owner.drafts.get(id) !== draft) continue;
           const durable = saved.get(id);
-          if (pendingBases.has(id) && pendingBases.get(id) === (durable?.text ?? null)) {
+          const base = pendingBases.get(id);
+          const submitted = submittedRevisions.get(id);
+          const matches = base?.revision
+            ? base.revision === (durable ? composerDraftRevision(durable) : submitted)
+            : !submitted && base?.text === (durable?.text ?? null);
+          if (matches) {
             owner.edited.add(id);
             owner.drafts.set(id, {
               ...durable,
@@ -322,6 +342,16 @@ function notifyListeners(): void {
 export function getSessionDraft(conversationId: string): SessionDraft | undefined {
   return active.drafts.get(conversationId);
 }
+
+/** Capture only the revision published by this composer, including a migrated draft. */
+export function captureSessionDraft(conversationId: string, snapshot: SessionDraft | undefined) {
+  if (!snapshot || !active.scope || active.drafts.get(conversationId) !== snapshot) return;
+  const submitted = { ...snapshot };
+  setSessionDraft(conversationId, submitted);
+  return submitted;
+}
+
+export { composerDraftRevision };
 
 export function setSessionDraft(conversationId: string, draft: SessionDraft): void {
   if (active.retired.has(conversationId)) return;

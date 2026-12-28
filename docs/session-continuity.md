@@ -49,11 +49,12 @@ An unresolved claim still needs evidence of the original outcome.
 ## Queued follow-ups
 
 The web client uses the server queue only when `GET /v1/info` explicitly returns `durable_message_queue: true`.
-[ServerInfoResponse](../omnigent/server/app.py) omits this field, so no server announces its queue yet.
-The [composer](../web/src/store/chatStore.ts) therefore holds drafts locally and submits them through the session’s `/events` endpoint.
-Automatic dispatch requires a running client, and another device does not show these drafts.
+[ServerInfoResponse](../omnigent/server/app.py) publishes this capability when the durable dispatcher is present.
+The [composer](../web/src/store/chatStore.ts) submits each eligible busy-chat follow-up to the session's `/queued-messages` endpoint.
+The server stores the message under its original author and destination and keeps dispatching eligible messages after every browser closes.
+An older server without the capability still needs a running client to submit follow-ups through `/events`.
 
-| Signal | Client action |
+| Signal | Delivery behavior |
 | --- | --- |
 | Final text appears | Keep waiting while the turn is running. |
 | Status readings disagree | Recheck the session and ignore an older result if a newer turn starts. |
@@ -61,8 +62,14 @@ Automatic dispatch requires a running client, and another device does not show t
 | The first draft needs review or a retry | Hold automatic delivery in this chat until the author resolves it. |
 | Input accepted | Match the saved input receipt separately from turn completion. |
 
-The client removes a sending draft from the visible shelf to avoid double submissions.
-Browser storage retains the pending text and files while the send is in progress when storage is available.
+**Saving** means the server has yet to confirm custody.
+The browser keeps a recovery copy of text and files during handoff when storage is available.
+A local backup can be recovered in that browser profile, but only server acceptance lets another device see a queued message.
+Unsent edits remain in the originating browser.
+If the connection drops, reconcile the original submission ID first.
+Retry automatically only after positive evidence of non-delivery and a fresh destination check.
+Keep an ambiguous send available for deliberate retry without treating a timeout as a refusal.
+An explicit Stop or access change still takes precedence.
 
 Automatic recovery from missing web assets waits for draft writes to complete.
 If a draft changes during the wait or saving fails, the page stays open.
@@ -96,7 +103,7 @@ An entry marked for manual retry blocks automatic dispatch at the head.
 
 Steering and Stop are separate requests.
 The intended steering policy prefers delivery after the current model step where reliable, permits immediate steering elsewhere on capable harnesses and uses the ordinary queue when steering is unavailable.
-See [composer controls and verification](../feature-map/composer.md#queued-follow-ups-and-steering) for the limits of the evidence.
+See [composer controls and verification](../feature-map/composer.md#queued-follow-ups-and-steering) and the [closed-browser test](../tests/e2e_ui/chat/test_server_queue_delivery.py).
 
 ## Current coverage
 

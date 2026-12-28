@@ -192,6 +192,57 @@ describe("durable composer snapshots", () => {
     expect(sessionStorage.getItem(key + ".pendingText")).toBeNull();
   });
 
+  it.each(["submitted draft", "new equal draft", "new same-name file"])(
+    "recovers the exact queue handoff after immediate unload with %s",
+    async (scenario) => {
+      const drafts = await import("./sessionDrafts");
+      const api = await import("./queuedMessagePersistence");
+      drafts.initializeSessionDraftPersistence("owner");
+      await drafts.waitForSessionDraftSave();
+      const makeFile = (bytes: string) => new File([bytes], "notes.txt", { lastModified: 1 });
+      const original = { text: "Private follow-up", files: [makeFile("first")] };
+      drafts.setSessionDraft("chat", original);
+      const source = drafts.captureSessionDraft("chat", original)!;
+      const row = {
+        ...original,
+        queueId: "q_held",
+        conversationId: "chat",
+        stableId: "input",
+        sourceDraftRevision: drafts.composerDraftRevision(source),
+      };
+      await drafts.waitForSessionDraftSave();
+      if (scenario !== "submitted draft") {
+        drafts.setSessionDraft("chat", {
+          ...original,
+          files: scenario === "new equal draft" ? original.files : [makeFile("other")],
+        });
+        await drafts.waitForSessionDraftSave();
+      }
+      // Stop after queue commit, before any admission callback clears the original composer.
+      await api.writeQueuedMessages("owner", [row], []);
+      vi.resetModules();
+      const fresh = await import("./sessionDrafts");
+      fresh.initializeSessionDraftPersistence("owner");
+      const restored = await fresh.hydrateSessionDraft("chat");
+      const bytes = (file: File) =>
+        new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.readAsText(file);
+        });
+      const [held] = await api.readQueuedMessages("owner");
+      expect(held).toMatchObject({ stableId: "input", text: original.text });
+      expect(await bytes(held.files![0])).toBe("first");
+      if (scenario === "submitted draft") expect(restored).toBeUndefined();
+      else {
+        expect(restored?.text).toBe(original.text);
+        expect(await bytes(restored!.files[0]!)).toBe(
+          scenario === "new equal draft" ? "first" : "other",
+        );
+      }
+    },
+  );
+
   it("does not revive a deleted durable draft from stale legacy text", async () => {
     const api = await import("./queuedMessagePersistence");
     await api.writeComposerDrafts("owner", new Map());

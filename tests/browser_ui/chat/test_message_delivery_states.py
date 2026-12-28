@@ -170,6 +170,7 @@ class _ServerShelf(_Shelf):
             lambda _: {"data": [], "has_more": False},
         )
         chat.server_info["durable_message_queue"] = True
+        chat.update_session(queue_binding="original-workspace")
         chat.contract.route(
             re.compile(re.escape(chat.base_url + self.path) + r"(/.*)?(\?.*)?$"), self._handle
         )
@@ -181,6 +182,7 @@ class _ServerShelf(_Shelf):
             if tail:
                 self._send(tail.removeprefix("/").removesuffix("/send"))
             else:
+                assert request.headers["x-triune-expected-queue-binding"] == "original-workspace"
                 body = request.post_data_json
                 self.rows.append(
                     {

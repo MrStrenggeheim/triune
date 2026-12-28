@@ -1566,7 +1566,7 @@ def test_pane_draft_admission_retry_and_late_owner(
         pane = page.locator('.dock-pane[data-focused="true"]')
         pane_id = pane.get_attribute("data-pane-id")
         pane.get_by_role("button", name="Add view to pane", exact=True).click()
-        page.get_by_role("menuitem", name="New chat", exact=True).click()
+        page.get_by_role("menuitem", name="New Session", exact=True).click()
         draft = _view(page, "New chat")
         input_box = draft.get_by_test_id("new-chat-landing-input")
         expect(input_box).to_have_value("")
@@ -1628,7 +1628,7 @@ def test_pane_draft_admission_retry_and_late_owner(
             page.get_by_role("button", name="Close New chat", exact=True).click()
         admitted.append(fresh)
         handled.add(pending[1])
-        pending[1].fulfill(json={"id": fresh.session_id})
+        pending[1].fulfill(json={"id": fresh.session_id, "initial_input_id": "saved-pane-message"})
         expect(
             page.locator(f'aside [data-sidebar-session-id="{fresh.session_id}"]')
         ).to_be_visible()

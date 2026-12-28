@@ -43,7 +43,7 @@ import {
   type TranscriptAnchor,
 } from "@/lib/transcriptOrder";
 import { reconcileQuestionBatches } from "@/lib/questionBatches";
-import { getCachedServerInfo } from "@/lib/capabilities";
+import { getCachedServerInfo, pendingServerInfoProbe } from "@/lib/capabilities";
 import {
   finishRecall,
   persistMessageQueue,
@@ -163,6 +163,7 @@ import {
   initializeSessionDraftPersistence,
   getSessionDraft,
   setSessionDraft,
+  waitForSessionDraftSave,
   type SessionDraft,
 } from "@/lib/sessionDrafts";
 import { forgetUnsentSend, peekUnsentSend, rememberUnsentSend } from "@/lib/unsentSends";
@@ -232,6 +233,7 @@ import { quoteAnchor, rememberQuoteAnchors } from "@/lib/quoteAnchors";
 import { toast } from "@/lib/notifications";
 
 export interface SendOptions {
+  sourceDraftRevision?: string;
   /** Host captured when this message first entered the queue. */
   expectedHostId?: string;
   queuedInput?: QueuedMessage;
@@ -276,7 +278,7 @@ export interface SendOptions {
    * parent transcript/composer. The optimistic bubble is still rolled back and
    * status still settles.
    */
-  onError?: (message: string, reason?: "target" | "conflict") => void;
+  onError?: (message: string, reason?: "target" | "conflict" | "pending") => void;
   /** Local ownership of the pending message, before upload or HTTP acknowledgement. */
   onAdmitted?: () => void;
   /** The store retained the input for later dispatch (no native acceptance yet). */
@@ -700,6 +702,7 @@ export interface PendingUserMessage {
 
 /** A follow-up waiting for after-turn admission; IndexedDB retains unsynced payloads. */
 export interface QueuedMessage extends QueueTarget {
+  sourceDraftRevision?: string;
   interrupted?: boolean;
   recallId?: string;
   pendingId?: string;
@@ -1344,6 +1347,7 @@ export interface ChatActions {
     replyDraft?: StoredReplyDraft,
     conversationId?: string,
     onAdmitted?: () => void,
+    sourceDraftRevision?: string,
   ) => void | Promise<boolean>;
   /** Let a conversation's messages held for an offline host flush again. */
   releaseHostHeldMessages: (conversationId: string) => void;
@@ -1891,6 +1895,15 @@ function ownSubmission(author?: string | null): boolean {
   return !!viewer && (author ?? "local") === viewer;
 }
 
+/** An unconfirmed send keeps its identity until refusal or explicit destination review. */
+export function canRecallQueuedMessage(row: QueuedMessage): boolean {
+  return (
+    (!row.queueOwner || row.queueOwner === draftPersistenceScope()) &&
+    (!row.author || ownSubmission(row.author)) &&
+    (!row.awaitingReceipt || !!row.interrupted || !!row.requiresTargetReview)
+  );
+}
+
 function retainedSubmission(
   row: QueuedMessage,
   owner: string,
@@ -1900,8 +1913,7 @@ function retainedSubmission(
     row.awaitingReceipt &&
     row.stableId &&
     row.queueOwner === owner &&
-    !row.requiresTargetReview &&
-    !row.serverState &&
+    row.serverState !== "accepted" &&
     !row.command
   );
 }
@@ -1953,7 +1965,7 @@ function readQueueVerdict(id: string, signal: AbortSignal) {
 }
 
 async function reconcileRestoredQueue(rows: QueuedMessage[], owner: string, lifetime: AbortSignal) {
-  if (owner !== draftPersistenceScope() || serverOwnsMessageQueue()) return rows;
+  if (owner !== draftPersistenceScope()) return rows;
   const held = rows.filter((row) => retainedSubmission(row, owner));
   if (!held.length) return rows;
   const signal = AbortSignal.any([
@@ -2203,11 +2215,18 @@ async function uploadFileBlock(
   sessionId: string,
   file: File,
   privateQueue = false,
+  expectedQueueBinding?: string,
 ): Promise<ContentBlock> {
-  const key = JSON.stringify([sessionMetadataAuthority(), sessionId, privateQueue]);
+  const key = JSON.stringify([
+    sessionMetadataAuthority(),
+    sessionId,
+    privateQueue,
+    expectedQueueBinding,
+  ]);
   const cached = uploadedFileBlockCache.get(file)?.get(key);
   if (cached !== undefined) return cached;
-  const uploaded = await uploadFile(sessionId, file, { privateQueue });
+  const options = { privateQueue, expectedQueueBinding };
+  const uploaded = await uploadFile(sessionId, file, options);
   const block: ContentBlock = file.type.startsWith("image/")
     ? { type: "input_image", file_id: uploaded.id, filename: uploaded.filename }
     : { type: "input_file", file_id: uploaded.id, filename: uploaded.filename };
@@ -2225,13 +2244,14 @@ async function uploadFileBlocks(
   files: readonly File[],
   privateQueue = false,
   beforeUpload?: () => void,
+  expectedQueueBinding?: string,
 ): Promise<ContentBlock[]> {
   const blocks: ContentBlock[] = [];
   // Stop at the first failure so later uploads cannot outlive a requeued send.
   for (const file of files) {
     beforeUpload?.();
     // oxlint-disable-next-line no-await-in-loop
-    blocks.push(await uploadFileBlock(sessionId, file, privateQueue));
+    blocks.push(await uploadFileBlock(sessionId, file, privateQueue, expectedQueueBinding));
   }
   return blocks;
 }
@@ -2306,13 +2326,25 @@ function draftPersistenceScope(): string | null {
 }
 
 export function serverOwnsMessageQueue(): boolean {
-  return (
-    (getCachedServerInfo() as { durable_message_queue?: boolean } | null)?.durable_message_queue ===
-    true
-  );
+  return getCachedServerInfo()?.durable_message_queue === true;
 }
 
-let waitForQueueSnapshot: () => Promise<void> = () => Promise.resolve();
+let waitingForQueueProbe = false;
+function deferQueueFlush(): boolean {
+  const probe = pendingServerInfoProbe();
+  if (!probe) return false;
+  if (!waitingForQueueProbe) {
+    waitingForQueueProbe = true;
+    void probe.then(() => {
+      waitingForQueueProbe = false;
+      useChatStore.getState().maybeFlushQueuedHead();
+      useChatStore.getState().flushBackgroundQueues();
+    });
+  }
+  return true;
+}
+
+let waitForQueueSnapshot: ReturnType<typeof persistMessageQueue>["saved"] = () => Promise.resolve();
 let retainUntilSettled: ReturnType<typeof persistMessageQueue>["retainUntilSettled"] | undefined;
 const queueOperations = new Map<string, Promise<void>>();
 const queueRefreshes = new Map<string, Promise<void>>();
@@ -2350,8 +2382,10 @@ async function queueRequest(
     recovered?: QueueRow[];
   };
   if (owner !== draftPersistenceScope()) throw new Error("Queue identity changed");
+  if (init?.method && queueRefreshes.has(conversationId)) pendingQueueRefreshes.add(conversationId);
   const decode = (message: QueueRow): QueuedMessage => ({
     ...message,
+    ...(owner ? { queueOwner: owner } : {}),
     conversationId,
     serverState: "accepted",
     serverContent: message.event.data.content,
@@ -2387,7 +2421,7 @@ function showSentFromShelf(
         posted: true,
         sentMidTurn: true,
         createdAtS: Math.floor(Date.now() / 1000),
-        ...(author !== null ? { author } : {}),
+        author: row.author ?? author ?? undefined,
       })),
     ]);
   });
@@ -2417,11 +2451,14 @@ function applyServerQueue(conversationId: string, { messages, recovered }: Queue
   const current = useChatStore.getState().queuedMessages;
   const own = current.filter((m) => m.conversationId === conversationId);
   const prior = new Map(own.map((m) => [m.stableId, m]));
-  const ids = new Set(messages.map((m) => m.stableId));
+  const ids = new Set([...messages, ...recovered].map((m) => m.stableId));
   const pending = own.filter((m) => m.serverState !== "accepted" && !ids.has(m.stableId));
   const next: QueuedMessage[] = [
     ...shelf.map((m) => ({
       ...m,
+      ...(prior.get(m.stableId)?.queueBinding
+        ? { queueBinding: prior.get(m.stableId)!.queueBinding }
+        : {}),
       ...(prior.get(m.stableId)?.files ? { files: prior.get(m.stableId)!.files } : {}),
     })),
     ...pending,
@@ -2444,8 +2481,11 @@ async function refreshServerQueue(conversationId: string): Promise<void> {
   const owner = draftPersistenceScope();
   const operation = queueRequest(conversationId)
     .then((messages) => {
-      if (owner === draftPersistenceScope() && !pendingQueueRefreshes.has(conversationId))
+      if (owner === draftPersistenceScope() && !pendingQueueRefreshes.has(conversationId)) {
         applyServerQueue(conversationId, messages);
+        // A different tab may already have handed off an old local row.
+        if (serverOwnsMessageQueue()) submitLocalQueue(conversationId);
+      }
     })
     .catch((error) => {
       toast.error(
@@ -2480,7 +2520,7 @@ function queueOperation(conversationId: string, operation: () => Promise<void>):
   return next;
 }
 
-function queueFailure(queueId: string, error: unknown): void {
+function queueFailure(queueId: string, error: unknown, awaitingReceipt = false): void {
   const detail = error instanceof Error ? error.message : String(error);
   useChatStore.setState((s) => ({
     queuedMessages: s.queuedMessages.map((m) =>
@@ -2488,6 +2528,8 @@ function queueFailure(queueId: string, error: unknown): void {
         ? {
             ...m,
             serverState: m.serverState === "accepted" ? "accepted" : "error",
+            ...(awaitingReceipt ? { awaitingReceipt: true } : {}),
+            ...(error instanceof QueueTargetError ? { requiresTargetReview: true } : {}),
             requiresRetry: true,
             deliveryError: detail,
           }
@@ -2497,27 +2539,92 @@ function queueFailure(queueId: string, error: unknown): void {
   toast.error(`Queued message needs attention: ${detail}`);
 }
 
-function acceptServerQueuedMessage(message: QueuedMessage): Promise<void> {
+function acceptServerQueuedMessage(message: QueuedMessage, holdForReview = false): Promise<void> {
+  const { conversationId, queueId, queueBinding } = message;
+  const authority = sessionMetadataAuthority();
+  setActive((s) => ({
+    queuedMessages: s.queuedMessages.map((row) =>
+      row.queueId === queueId
+        ? { ...row, serverState: "saving", requiresRetry: holdForReview, deliveryError: undefined }
+        : row,
+    ),
+  }));
   return queueOperation(message.conversationId, async () => {
     const owner = draftPersistenceScope();
+    let posting = false;
     try {
+      if (
+        (!holdForReview && (!queueBinding || !owner)) ||
+        (message.queueOwner !== undefined && message.queueOwner !== owner) ||
+        message.requiresTargetReview ||
+        (message.author && !ownSubmission(message.author))
+      )
+        throw new QueueTargetError(REVIEW_TARGET);
+      if (message.awaitingReceipt && owner) {
+        const remaining = await reconcileRestoredQueue(
+          [message],
+          owner,
+          new AbortController().signal,
+        );
+        if (owner !== draftPersistenceScope()) throw new Error("Queue identity changed");
+        if (!remaining.length) {
+          takeOffShelf(conversationId, [message.stableId]);
+          return;
+        }
+      }
+      const snapshot = () => queryClient?.getQueryData<Session>(["session", conversationId]);
+      const session =
+        snapshot() ??
+        (queueBinding
+          ? await readQueueVerdict(
+              conversationId,
+              AbortSignal.timeout(ACTIVE_SESSION_STATUS_RECONCILE_TIMEOUT_MS),
+            )
+          : undefined);
+      const check = () => {
+        const context = snapshot() ?? session;
+        requireQueueTarget(message, authority, queueBinding ? context : undefined);
+        if (
+          (context?.id && context.id !== conversationId) ||
+          (queueBinding && queuedMessageForTarget(message, context).requiresTargetReview)
+        )
+          throw new QueueTargetError(REVIEW_TARGET);
+        const current = useChatStore
+          .getState()
+          .queuedMessages.find((row) => row.queueId === queueId);
+        if (current?.serverState !== "saving" || (current.requiresRetry && !holdForReview))
+          throw new Error("Queue submission interrupted");
+      };
+      check();
       const fileBlocks =
         message.serverContent?.filter((b) => b.type !== "input_text") ??
-        (await uploadFileBlocks(message.conversationId, message.files ?? [], true));
+        (await uploadFileBlocks(
+          conversationId,
+          message.files ?? [],
+          true,
+          check,
+          queueBinding ?? undefined,
+        ));
       const content: ContentBlock[] = [
         ...fileBlocks,
         ...(message.text.trim() ? [{ type: "input_text" as const, text: message.text }] : []),
       ];
-      if (owner !== draftPersistenceScope()) throw new Error("Queue identity changed");
+      check();
       setActive((s) => ({
         queuedMessages: s.queuedMessages.map((m) =>
           m.queueId === message.queueId ? { ...m, serverContent: content } : m,
         ),
       }));
-      await waitForQueueSnapshot();
+      await waitForQueueSnapshot(true);
+      check();
+      posting = true;
       const rows = await queueRequest(message.conversationId, "", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(queueBinding ? { "X-Triune-Expected-Queue-Binding": queueBinding } : {}),
+          ...(message.hostId ? { "X-Triune-Expected-Host-Id": message.hostId } : {}),
+        },
         body: JSON.stringify({
           command: message.command,
           queueId: message.queueId,
@@ -2531,7 +2638,7 @@ function acceptServerQueuedMessage(message: QueuedMessage): Promise<void> {
           workspaceRoot: message.workspaceRoot,
           workspaceRevision: message.workspaceRevision,
           agentId: message.agentId,
-          requiresRetry: message.requiresRetry ?? false,
+          requiresRetry: holdForReview,
           fileMetadata:
             message.fileMetadata ??
             message.files?.map(({ name, type, lastModified }) => ({ name, type, lastModified })),
@@ -2547,10 +2654,41 @@ function acceptServerQueuedMessage(message: QueuedMessage): Promise<void> {
         applyServerQueue(message.conversationId, rows);
       }
     } catch (error) {
-      if (owner === draftPersistenceScope()) queueFailure(message.queueId, error);
+      if (owner !== draftPersistenceScope()) throw error;
+      if (
+        useChatStore
+          .getState()
+          .queuedMessages.some((row) => row.queueId === queueId && row.serverState === "accepted")
+      )
+        return;
+      const review = await needsTargetReview(message, error);
+      if (owner === draftPersistenceScope()) {
+        const uncertain = posting && (!(error instanceof ApiError) || error.status >= 500);
+        queueFailure(queueId, review ? new QueueTargetError(REVIEW_TARGET) : error, uncertain);
+        if (uncertain) void refreshServerQueue(conversationId);
+      }
       throw error;
     }
   });
+}
+
+/** Only local inputs that have never been submitted are eligible for automatic handoff. */
+function submitLocalQueue(conversationId: string) {
+  if (isTempConvId(conversationId)) return;
+  const state = setterForState(conversationId);
+  if (state && (holdsInitialDraft(state) || state.workspaceSwitching)) return;
+  for (const row of useChatStore.getState().queuedMessages) {
+    if (
+      row.conversationId !== conversationId ||
+      row.serverState ||
+      row.awaitingReceipt ||
+      row.requiresRetry ||
+      row.requiresTargetReview ||
+      row.waitingForHost
+    )
+      continue;
+    if (reviewQueueTarget(row)) void acceptServerQueuedMessage(row).catch(() => {});
+  }
 }
 
 async function restoreRecalls(owner: string) {
@@ -2586,23 +2724,14 @@ export function initChatStore(client: QueryClient): void {
       store: useChatStore,
       scope: draftPersistenceScope,
       reconcile: reconcileRestoredQueue,
+      beforeDraftTransfer: waitForSessionDraftSave,
       reportError: () =>
         toast.error(
           "Queued messages could not be saved on this client. Keep it open until they are sent.",
         ),
       restored: () => {
-        if (serverOwnsMessageQueue()) {
-          const ids = new Set(useChatStore.getState().queuedMessages.map((m) => m.conversationId));
-          void Promise.all([...ids].map(refreshServerQueue)).then(() => {
-            for (const message of useChatStore.getState().queuedMessages) {
-              if (message.serverState !== "accepted")
-                void acceptServerQueuedMessage(message).catch(() => {});
-            }
-          });
-        } else {
-          useChatStore.getState().maybeFlushQueuedHead();
-          useChatStore.getState().flushBackgroundQueues();
-        }
+        useChatStore.getState().maybeFlushQueuedHead();
+        useChatStore.getState().flushBackgroundQueues();
       },
     });
     waitForQueueSnapshot = persistence.saved;
@@ -2788,6 +2917,65 @@ function cachedEffortFamilyForSession(
   return catalog.effortFamilies[session.harness] ?? null;
 }
 
+type DirectSend = QueuedMessage & { stableId: string; queueOwner: string };
+
+function retainDirectSend(message: DirectSend) {
+  const release = retainUntilSettled?.(message);
+  if (!release) throw new Error("Cannot save this message for the current account.");
+  // A direct send has no shelf removal to trigger the persistence subscriber.
+  setActive((state) => ({ queuedMessages: [...state.queuedMessages] }));
+  return release;
+}
+
+function definiteSendRefusal(error: unknown) {
+  return (
+    error instanceof ApiError &&
+    error.code !== "command_outcome_unknown" &&
+    (error.code === HOST_OFFLINE_CODE ||
+      error.code === "runner_rejected_event" ||
+      (error.status >= 400 && error.status < 500 && error.status !== 408))
+  );
+}
+
+function keepDirectSendForRetry(message: DirectSend, refused: boolean) {
+  if (message.queueOwner !== draftPersistenceScope()) return;
+  const held = {
+    ...message,
+    requiresRetry: true,
+    awaitingReceipt: !refused,
+    deliveryError: refused ? "Send failed" : "Receipt pending",
+  };
+  setActive((state) => ({
+    queuedMessages: [held, ...state.queuedMessages.filter((row) => row.queueId !== held.queueId)],
+  }));
+}
+
+/** Transfer the only copy back to the composer before releasing its reservation. */
+async function restoreRefusedDirectSend(message: DirectSend) {
+  const { conversationId, stableId, text, files = [], replyDraft, hostId } = message;
+  if (getSessionDraft(conversationId)) {
+    keepDirectSendForRetry(message, true);
+    return;
+  }
+  const draft = { text, files, replyDraft };
+  setSessionDraft(conversationId, draft);
+  recordFailedSendDraft({
+    ...draft,
+    ...recordedTarget(message),
+    hostId,
+    stableId,
+    conversationId,
+    locallyAdmitted: true,
+    serverRefused: true,
+  });
+  try {
+    await waitForSessionDraftSave();
+  } catch {
+    // The composer reports a failed save. Keep the durable row for recovery.
+    keepDirectSendForRetry(message, true);
+  }
+}
+
 const createChatState = (get: () => ChatState): ChatState => ({
   conversationId: null,
   redirectToConversationId: null,
@@ -2865,7 +3053,14 @@ const createChatState = (get: () => ChatState): ChatState => ({
   abortController: null,
   historyGeneration: 0,
 
-  enqueueMessage: (text, files, replyDraft, targetId, onAdmitted): void | Promise<boolean> => {
+  enqueueMessage: (
+    text,
+    files,
+    replyDraft,
+    targetId,
+    onAdmitted,
+    sourceDraftRevision,
+  ): void | Promise<boolean> => {
     const target = queueTarget(get, targetId);
     if (target === null) return;
     const { conversationId, boundAgentId, sessionHarness, startupPending } = target.state;
@@ -2880,13 +3075,16 @@ const createChatState = (get: () => ChatState): ChatState => ({
       !queryClient?.getQueryData<Session>(["session", conversationId])?.activeResponseId &&
       !isCompactControl(sessionHarness, text, files)
     ) {
-      void get().send(text, boundAgentId, files, {
-        replyDraft,
-        pinnedConversationId: conversationId,
-        onAdmitted,
-        onQueued: onAdmitted,
-      });
-      return;
+      return get()
+        .send(text, boundAgentId, files, {
+          replyDraft,
+          pinnedConversationId: conversationId,
+          onAdmitted,
+          onAccepted: onAdmitted,
+          sourceDraftRevision,
+          onQueued: onAdmitted,
+        })
+        .then(() => false);
     }
     const context = queuedWorkspaceContext(conversationId);
     // Retrying a failed queue POST must address the same server entry even if
@@ -2897,6 +3095,9 @@ const createChatState = (get: () => ChatState): ChatState => ({
         (row) =>
           row.conversationId === conversationId &&
           row.serverState === "error" &&
+          !row.requiresTargetReview &&
+          row.queueOwner === context.queueOwner &&
+          row.queueBinding === context.queueBinding &&
           row.agentId === (boundAgentId ?? undefined) &&
           row.hostId === context.hostId &&
           row.workspaceRoot === context.workspaceRoot &&
@@ -2904,8 +3105,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
           sameInputPayload(row, text, files, replyDraft),
       );
     if (rejected) {
-      onAdmitted?.();
-      return acceptServerQueuedMessage({ ...rejected, requiresRetry: false }).then(
+      return acceptServerQueuedMessage(rejected).then(
         () => true,
         () => false,
       );
@@ -2931,6 +3131,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
         {
           queueId,
           ...context,
+          ...(sourceDraftRevision ? { sourceDraftRevision } : {}),
           ...(retry?.stableId === stableId ? recordedTarget(retry) : {}),
           ...(retry?.stableId === stableId && retry.hostId ? { hostId: retry.hostId } : {}),
           text,
@@ -2943,23 +3144,43 @@ const createChatState = (get: () => ChatState): ChatState => ({
         },
       ],
     }));
-    onAdmitted?.();
+    const owner = draftPersistenceScope();
+    // Let the composer accept the next edit while uploads or earlier rows are pending.
+    const backup =
+      owner && retainUntilSettled
+        ? waitForQueueSnapshot().then(
+            () => {
+              if (owner !== draftPersistenceScope()) return false;
+              onAdmitted?.();
+              return true;
+            },
+            () => false, // Persistence reports the failure. A server receipt still suffices.
+          )
+        : undefined;
     // A message queued while the agent is idle (a race where the send routed
     // to the queue but the turn had already ended) would otherwise wait for an
     // idle edge that never comes — flush now.
     const queued = get().queuedMessages.find((m) => m.queueId === queueId);
     if (queued && hasRetainedBusyTurn(target.state)) scheduleTurnStatusCheck(conversationId);
-    if (queued && serverOwnsMessageQueue() && !isTempConvId(conversationId)) {
-      setActive((s) => ({
-        queuedMessages: s.queuedMessages.map((m) =>
-          m.queueId === queueId ? { ...m, serverState: "saving" } : m,
-        ),
-      }));
+    if (
+      queued &&
+      serverOwnsMessageQueue() &&
+      !isTempConvId(conversationId) &&
+      !holdsInitialDraft(target.state)
+    ) {
       return acceptServerQueuedMessage(queued).then(
-        () => true,
-        () => false,
+        async () => {
+          if (!(await backup)) onAdmitted?.();
+          return true;
+        },
+        async () => {
+          await backup;
+          return false;
+        },
       );
-    } else get().maybeFlushQueuedHead(targetId);
+    }
+    get().maybeFlushQueuedHead(targetId);
+    return backup;
   },
 
   deleteQueuedMessage: async (queueId, loaded) => {
@@ -2974,12 +3195,16 @@ const createChatState = (get: () => ChatState): ChatState => ({
       return true;
     }
     if (
-      (message.interrupted || serverOwnsMessageQueue()) &&
+      (message.interrupted || (serverOwnsMessageQueue() && message.serverState)) &&
       !isTempConvId(message.conversationId)
     ) {
       try {
         await queueOperation(message.conversationId, async () => {
           const owner = draftPersistenceScope();
+          if (message.queueOwner && message.queueOwner !== owner)
+            throw new Error("Queue identity changed");
+          if (!message.interrupted && !get().queuedMessages.some((row) => row.queueId === queueId))
+            throw new Error("Queued message already left the queue");
           const recallId =
             message.recallId ??
             (message.interrupted && loaded ? randomUUID().replace(/-/g, "") : undefined);
@@ -3022,8 +3247,6 @@ const createChatState = (get: () => ChatState): ChatState => ({
           }
           if (!(await forget())) throw new Error("Another tab already recalled this draft");
           if (owner !== draftPersistenceScope()) throw new Error("Queue identity changed");
-          if (queueRefreshes.has(message.conversationId))
-            pendingQueueRefreshes.add(message.conversationId);
           if (!message.interrupted)
             setActive({
               queuedMessages: get().queuedMessages.filter((m) => m.queueId !== queueId),
@@ -3081,6 +3304,11 @@ const createChatState = (get: () => ChatState): ChatState => ({
   },
 
   dequeueMessage: (queueId) => {
+    if (
+      !serverOwnsMessageQueue() &&
+      get().queuedMessages.some((row) => row.queueId === queueId && row.serverState)
+    )
+      return;
     if (serverOwnsMessageQueue()) {
       void get().deleteQueuedMessage(queueId);
       return;
@@ -3107,7 +3335,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
 
   reorderQueuedMessage: (queueId, beforeQueueId) => {
     const message = get().queuedMessages.find((m) => m.queueId === queueId);
-    if (message && serverOwnsMessageQueue()) {
+    if (message?.serverState && serverOwnsMessageQueue()) {
       void queueOperation(message.conversationId, async () => {
         applyServerQueue(
           message.conversationId,
@@ -3149,19 +3377,36 @@ const createChatState = (get: () => ChatState): ChatState => ({
   },
 
   steerMessage: (queueId) => {
+    if (deferQueueFlush()) return;
     const s = get();
     const target = s.queuedMessages.find((m) => m.queueId === queueId);
     const agentId = target?.agentId ?? s.boundAgentId;
     if (target === undefined || agentId === null) return;
     if (target.command === "compact" && rejectBusyCompact(target.conversationId)) return;
     if (serverOwnsMessageQueue()) {
+      const current = setterForState(target.conversationId);
+      if (current && (holdsInitialDraft(current) || current.workspaceSwitching)) return;
+      if (!reviewQueueTarget(target)) return;
+      const owner = draftPersistenceScope();
+      const accepted = () =>
+        owner === draftPersistenceScope() &&
+        get().queuedMessages.some(
+          (row) => row.queueId === queueId && row.serverState === "accepted",
+        );
+      // Send now can be requested while the original queue upload is still pending.
       const prepare =
-        target.serverState !== "accepted"
-          ? acceptServerQueuedMessage({ ...target, requiresRetry: false })
-          : Promise.resolve();
+        target.serverState === "saving"
+          ? (queueOperations.get(target.conversationId) ?? Promise.resolve())
+          : target.serverState === "accepted"
+            ? Promise.resolve()
+            : acceptServerQueuedMessage(target);
       void prepare
         .then(() =>
           queueOperation(target.conversationId, async () => {
+            // Retry of a failed enqueue ends with FIFO acceptance. Only an
+            // already server-held failure needs /send to release its hold.
+            if (target.requiresRetry && target.serverState !== "accepted") return;
+            if (!accepted() || !reviewQueueTarget(target)) return;
             applyServerQueue(
               target.conversationId,
               await queueRequest(target.conversationId, `/${encodeURIComponent(queueId)}/send`, {
@@ -3170,15 +3415,19 @@ const createChatState = (get: () => ChatState): ChatState => ({
             );
           }),
         )
-        .catch((error) => queueFailure(queueId, error));
+        .catch((error) => {
+          if (accepted()) queueFailure(queueId, error);
+        });
       return;
     }
+    if (target.serverState) return;
 
     // Nothing can be steered past a first message still held for startup; it stays queued.
     const targetState = setterForState(target.conversationId);
     if (targetState !== null && (holdsInitialDraft(targetState) || targetState.workspaceSwitching))
       return;
     if (!reviewQueueTarget(target)) return;
+    // send rechecks the receipt after reserving the row and verifying its destination.
     const options = queuedSendOptions(target);
     const release = retainUntilSettled?.(target);
     if (target.command !== "compact") {
@@ -3196,6 +3445,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
   },
 
   steerAllQueuedMessages: (conversationId) => {
+    if (deferQueueFlush()) return;
     const s = get();
     const own = s.queuedMessages.filter((m) => m.conversationId === conversationId);
     if (own.length === 0) return;
@@ -3203,6 +3453,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
       for (const m of own) get().steerMessage(m.queueId);
       return;
     }
+    if (own.some((row) => row.serverState || row.awaitingReceipt)) return;
     const state = setterForState(conversationId);
     if (state !== null && (holdsInitialDraft(state) || state.workspaceSwitching)) return;
     // When the first one will be held for startup, the rest stay queued behind it.
@@ -3271,28 +3522,29 @@ const createChatState = (get: () => ChatState): ChatState => ({
         ],
       };
     });
+    // Typing won a race with a successful Edit deletion. Return the original
+    // server attachment references as a held draft, never as a runnable input.
+    if (serverOwnsMessageQueue()) {
+      for (const message of messages) {
+        if (
+          message.serverContent &&
+          !message.serverState &&
+          message.requiresRetry &&
+          !message.awaitingReceipt
+        )
+          void acceptServerQueuedMessage(message, true).catch(() => {});
+      }
+    }
     // Re-arm the side-chat watcher that dropped this queue when it emptied.
     get().maybeFlushQueuedHead(conversationId);
   },
 
   maybeFlushQueuedHead: (targetId) => {
+    if (deferQueueFlush()) return;
     if (serverOwnsMessageQueue()) {
       const id = targetId ?? get().conversationId;
-      for (const message of get().queuedMessages) {
-        if (
-          message.conversationId === id &&
-          !message.serverState &&
-          !isTempConvId(message.conversationId)
-        ) {
-          setActive((s) => ({
-            queuedMessages: s.queuedMessages.map((m) =>
-              m.queueId === message.queueId ? { ...m, serverState: "saving" } : m,
-            ),
-          }));
-          void acceptServerQueuedMessage(message).catch(() => {});
-        }
-      }
-      if (id && !get().queuedMessages.some((m) => m.conversationId === id))
+      const own = get().queuedMessages.filter((row) => row.conversationId === id);
+      if (id && (!own.length || own.some((row) => !row.serverState && !row.requiresRetry)))
         void refreshServerQueue(id);
       return;
     }
@@ -3344,7 +3596,14 @@ const createChatState = (get: () => ChatState): ChatState => ({
     // so an undrained message from another conversation can sit at index 0; a
     // head-only guard would let it block this conversation's messages forever.
     const head = s.queuedMessages.find((m) => m.conversationId === s.conversationId);
-    if (head === undefined || head.serverState || head.requiresRetry || head.waitingForHost) return;
+    if (
+      head === undefined ||
+      head.serverState ||
+      head.awaitingReceipt ||
+      head.requiresRetry ||
+      head.waitingForHost
+    )
+      return;
     if (!reviewQueueTarget(head, snapshot)) return;
     // Remove it BEFORE the POST so a re-entrant flush can't double-send.
     const release = retainUntilSettled?.(head);
@@ -3355,10 +3614,12 @@ const createChatState = (get: () => ChatState): ChatState => ({
   },
 
   flushBackgroundQueues: () => {
+    if (deferQueueFlush()) return;
     const s = get();
     if (serverOwnsMessageQueue()) {
-      for (const id of new Set(s.queuedMessages.map((m) => m.conversationId)))
+      for (const id of new Set(s.queuedMessages.map((m) => m.conversationId))) {
         void refreshServerQueue(id);
+      }
       return;
     }
     if (queryClient === null || s.queuedMessages.length === 0) return;
@@ -3431,7 +3692,13 @@ const createChatState = (get: () => ChatState): ChatState => ({
       const cooldownUntil = backgroundFlushCooldownUntil.get(conversationId);
       if (cooldownUntil !== undefined && cooldownUntil > now) continue;
       const head = get().queuedMessages.find((m) => m.conversationId === conversationId);
-      if (head === undefined || head.serverState || head.requiresRetry || head.waitingForHost)
+      if (
+        head === undefined ||
+        head.serverState ||
+        head.awaitingReceipt ||
+        head.requiresRetry ||
+        head.waitingForHost
+      )
         continue;
       if (!reviewQueueTarget(head, contextById.get(conversationId))) continue;
       const compactAgentId = head.agentId ?? local?.boundAgentId;
@@ -3481,12 +3748,15 @@ const createChatState = (get: () => ChatState): ChatState => ({
         check();
         // Reuse prior successful uploads so cooldown-paced retries do not
         // orphan blobs that already landed.
-        const fileBlocks = await uploadFileBlocks(
-          conversationId,
-          head.files ?? [],
-          !!head.queueBinding,
-          check,
-        );
+        const fileBlocks =
+          head.serverContent?.filter((block) => block.type !== "input_text") ??
+          (await uploadFileBlocks(
+            conversationId,
+            head.files ?? [],
+            !!head.queueBinding,
+            check,
+            head.queueBinding ?? undefined,
+          ));
         check();
         const content: ContentBlock[] = [
           ...fileBlocks,
@@ -3703,6 +3973,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
             },
           ],
         }));
+        if (retainUntilSettled && draftPersistenceScope()) await waitForQueueSnapshot();
         opts?.onQueued?.();
       }
       return;
@@ -3801,7 +4072,58 @@ const createChatState = (get: () => ChatState): ChatState => ({
       }));
     }
 
-    if (!skipPendingBubble) opts?.onAdmitted?.();
+    // Reserve the entire input before waiting behind an earlier POST. Only
+    // this browser owns the attachment bytes until the server answers.
+    const owner = draftPersistenceScope();
+    const inlineConversation =
+      !skipPendingBubble &&
+      !opts?.queuedInput &&
+      !opts?.reusePendingTempId &&
+      !opts?.onError &&
+      submitConversationId &&
+      !isTempConvId(submitConversationId)
+        ? submitConversationId
+        : null;
+    let direct: DirectSend | undefined =
+      owner && retainUntilSettled && inlineConversation
+        ? {
+            ...queuedWorkspaceContext(inlineConversation),
+            ...binding,
+            queueOwner: owner,
+            ...(opts?.sourceDraftRevision ? { sourceDraftRevision: opts.sourceDraftRevision } : {}),
+            conversationId: inlineConversation,
+            queueId: `q_${stableId}`,
+            stableId,
+            agentId,
+            text,
+            ...(files?.length ? { files } : {}),
+            ...(opts?.replyDraft ? { replyDraft: opts.replyDraft } : {}),
+            requiresRetry: true,
+            awaitingReceipt: true,
+            deliveryError: "Receipt pending",
+          }
+        : undefined;
+    let releaseDirect: (() => void) | undefined;
+    const permission = () =>
+      queryClient?.getQueryData<Session>(["session", submitConversationId])?.permissionLevel;
+    const submittedPermission = permission();
+    // Interrupt can settle and clear its request before a delayed POST answers.
+    let stopped = false;
+    const stopWatching =
+      direct &&
+      conversationRegistry.subscribe((id) => {
+        if (id !== submitConversationId || stopped) return;
+        const state = conversationRegistry.peek(id)?.getState();
+        stopped =
+          !!state?.interruptRequest ||
+          !!state?.interruptedResponseIds.some(
+            (response) => !targetState?.interruptedResponseIds.includes(response),
+          );
+      });
+    let admitted = false;
+    let attemptedPost = false;
+    let refusedBySnapshot = false;
+    let priorReceiptPending = opts?.queuedInput?.awaitingReceipt === true;
     markInputLifecycle("submitted", {
       conversationId: submitConversationId,
       stableId,
@@ -3830,9 +4152,35 @@ const createChatState = (get: () => ChatState): ChatState => ({
 
     inFlightSends.set(stableId, false);
     try {
+      if (direct) {
+        if (binding.queueOwner && binding.queueOwner !== owner)
+          throw new QueueTargetError(REVIEW_TARGET);
+        releaseDirect = retainDirectSend(direct);
+        try {
+          await waitForQueueSnapshot();
+          admitted = true;
+        } catch {
+          // A database that never opened cannot own the draft. A failed
+          // update to an existing backup must still stop this submission.
+          await waitForQueueSnapshot(true);
+        }
+        if (authority !== sessionMetadataAuthority()) return;
+        if (initialDraft && !initialSendPending()) return;
+      }
+      // Without a scoped browser backup the composer waits for server custody.
+      if (
+        !skipPendingBubble &&
+        (!inlineConversation || admitted || (!owner && !retainUntilSettled))
+      ) {
+        admitted = true;
+        opts?.onAdmitted?.();
+      }
       await waitForPrior();
+      // The composer's admission callback has cleared the submitted draft.
+      // Commit that edit before a fast server receipt retires the backup.
+      if (direct && admitted && opts?.onAdmitted) await waitForSessionDraftSave();
       if (opts?.queuedInput && retainUntilSettled) await waitForQueueSnapshot();
-      if ((previous || expectedQueueBinding) && authority !== sessionMetadataAuthority())
+      if ((direct || previous || expectedQueueBinding) && authority !== sessionMetadataAuthority())
         throw new QueueTargetError(REVIEW_TARGET);
       if (initialDraft && !initialSendPending()) return;
       // `rekey` runs INSIDE the call, the moment `createSession` returns and
@@ -3845,16 +4193,46 @@ const createChatState = (get: () => ChatState): ChatState => ({
         ? await verifyLegacyQueue(previous, authority, snapshot())
         : undefined;
       const check = () => {
+        if (direct && stopped) throw new Error("Cancelled before sending.");
+        if (
+          direct &&
+          (authority !== sessionMetadataAuthority() ||
+            (submittedPermission !== undefined && submittedPermission !== permission()))
+        )
+          throw new QueueTargetError(REVIEW_TARGET);
         if (previous || expectedQueueBinding)
           requireQueueTarget(captured, authority, snapshot() ?? verified);
       };
       check();
+      // Older servers retry directly from this browser. Check again in case
+      // the original receipt arrived between restoration and the Retry click.
+      if (opts?.queuedInput?.awaitingReceipt && owner) {
+        const remaining = await reconcileRestoredQueue(
+          [opts.queuedInput],
+          owner,
+          new AbortController().signal,
+        );
+        check();
+        if (!remaining.length || inFlightSends.get(stableId) === true) {
+          releaseSelectedQueueSend(sessionId, stableId);
+          setterFor(sessionId)((state) => ({
+            pendingUserMessages: state.pendingUserMessages.filter((p) => p.tempId !== tempId),
+            ...(!alreadyStreaming && !state.activeResponse
+              ? { status: "idle", sendLatchedAt: null }
+              : {}),
+          }));
+          opts.onAccepted?.();
+          return;
+        }
+        priorReceiptPending = remaining[0]?.awaitingReceipt === true;
+      }
       // Until this send settles, the server may hold the message without persisting
       // it, so keep its text where a reload can find it (see `unsentSendToRestore`).
       // Only once identity names the sender: unlike `getCurrentAuthorId`, this id
       // tells the single-user `local` viewer apart from one not yet resolved.
       const senderId = getCurrentUserId();
       if (
+        !direct &&
         !compacts &&
         sentOnScreen &&
         senderId?.trim() &&
@@ -3890,17 +4268,28 @@ const createChatState = (get: () => ChatState): ChatState => ({
       // otherwise). Plain text (if any) appended last. uploadFileBlock reuses
       // a prior successful upload of the same File so a retry after a
       // post-phase failure doesn't re-upload — and orphan — blobs that landed.
-      const fileBlocks = await uploadFileBlocks(
-        sessionId,
-        files ?? [],
-        !!expectedQueueBinding,
-        check,
-      );
+      const fileBlocks =
+        opts?.queuedInput?.serverContent?.filter((block) => block.type !== "input_text") ??
+        (await uploadFileBlocks(
+          sessionId,
+          files ?? [],
+          !!expectedQueueBinding,
+          check,
+          expectedQueueBinding,
+        ));
       check();
       const serverContent: ContentBlock[] = [
         ...fileBlocks,
         ...(text.trim() ? [{ type: "input_text" as const, text }] : []),
       ];
+      // Reusing the stable ID after a reload also requires the exact uploaded
+      // file IDs. Replace the reservation under the same queue key before POST.
+      if (direct && admitted && fileBlocks.length) {
+        direct = { ...direct, serverContent };
+        releaseDirect = retainDirectSend(direct);
+        await waitForQueueSnapshot();
+        check();
+      }
       if (initialDraft && !initialSendPending()) return;
 
       // Promote "pending:<filename>" to real file_ids. Claude-native's
@@ -3931,6 +4320,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
         }));
         initialDispatched = true;
       }
+      attemptedPost = true;
       const postResult = await postEvent(
         sessionId,
         {
@@ -3950,23 +4340,42 @@ const createChatState = (get: () => ChatState): ChatState => ({
           expectedHostId,
           expectedQueueBinding,
         },
-      ).catch(async (error): Promise<PostEventResponse> => {
-        const answered =
-          error instanceof ApiError &&
-          error.code !== null &&
-          error.code !== "command_outcome_unknown";
-        // Only the answer was lost when the server already keeps the message for the agent.
-        if (
-          !answered &&
-          authority === sessionMetadataAuthority() &&
-          (await waitsForAgent(sessionId, stableId))
-        )
-          return { queued: true };
-        throw error;
-      });
-      if (!postResult.denied && postResult.queued !== true) {
-        throw new Error("The server did not acknowledge this message.");
-      }
+      )
+        .then((result) => {
+          if (!result.denied && result.queued !== true)
+            throw new Error("The server did not acknowledge this message.");
+          return result;
+        })
+        .catch(async (error): Promise<PostEventResponse> => {
+          const retained = direct ?? (priorReceiptPending ? opts?.queuedInput : undefined);
+          if (retained?.queueOwner) {
+            if (inFlightSends.get(stableId) === true) return { queued: true };
+            if (!definiteSendRefusal(error) && authority === sessionMetadataAuthority()) {
+              const [remaining] = await reconcileRestoredQueue(
+                [retained],
+                retained.queueOwner,
+                new AbortController().signal,
+              );
+              if (!remaining || inFlightSends.get(stableId) === true) return { queued: true };
+              refusedBySnapshot = remaining.awaitingReceipt === false;
+              if (refusedBySnapshot) priorReceiptPending = false;
+            }
+            throw error;
+          }
+          const answered =
+            error instanceof ApiError &&
+            error.code !== null &&
+            error.code !== "command_outcome_unknown";
+          // Only the answer was lost when the server already keeps the message for the agent.
+          if (
+            !answered &&
+            authority === sessionMetadataAuthority() &&
+            (await waitsForAgent(sessionId, stableId))
+          )
+            return { queued: true };
+          throw error;
+        });
+      if (direct && authority !== sessionMetadataAuthority()) return;
       // Policy denied the input — the server returned immediately
       // without starting a turn or persisting the user message, so
       // no session.input.consumed will reconcile this exact optimistic
@@ -3974,8 +4383,16 @@ const createChatState = (get: () => ChatState): ChatState => ({
       // depending on the live stream being connected.
       if (postResult.denied) {
         releaseSelectedQueueSend(sessionId, stableId);
-        if (opts?.queuedInput) opts.onError?.("Message denied. Review before sending.");
-        if (opts?.onAdmitted && !skipPendingBubble) {
+        if (opts?.queuedInput)
+          opts.onError?.(
+            "Message denied. Review before sending.",
+            priorReceiptPending ? "pending" : undefined,
+          );
+        if (direct) {
+          if (admitted) await restoreRefusedDirectSend(direct);
+          if (authority !== sessionMetadataAuthority()) return;
+          toast.error("Message denied. Review before sending.");
+        } else if (opts?.onAdmitted && admitted) {
           recordFailedSendDraft({
             conversationId: sessionId,
             ...binding,
@@ -4055,7 +4472,10 @@ const createChatState = (get: () => ChatState): ChatState => ({
         opts?.queuedInput &&
         authority === sessionMetadataAuthority() &&
         (await needsTargetReview(opts.queuedInput, err));
-      if (authority !== sessionMetadataAuthority() && (previous || expectedQueueBinding)) {
+      if (
+        authority !== sessionMetadataAuthority() &&
+        (direct || previous || expectedQueueBinding)
+      ) {
         releaseSelectedQueueSend(submitConversationId, stableId);
         return;
       }
@@ -4077,15 +4497,18 @@ const createChatState = (get: () => ChatState): ChatState => ({
       // ahead of this conversation's others and send it once the host is back.
       const holdTarget = postedSessionId ?? submitConversationId;
       const heldForHost =
+        !priorReceiptPending &&
         opts?.nativeChildAction !== "steer" &&
         err instanceof ApiError &&
         err.code === HOST_OFFLINE_CODE &&
+        (!direct || (admitted && !stopped && permission() === submittedPermission)) &&
         holdTarget !== null;
       if (heldForHost) {
         holdSendForHost(holdTarget, message, {
           ...binding,
           text,
           stableId,
+          ...(direct?.serverContent ? { serverContent: direct.serverContent } : {}),
           ...(agentId ? { agentId } : {}),
           ...(files && files.length > 0 ? { files } : {}),
           ...(opts?.replyDraft ? { replyDraft: opts.replyDraft } : {}),
@@ -4094,6 +4517,15 @@ const createChatState = (get: () => ChatState): ChatState => ({
       if (heldForHost) opts?.onQueued?.();
       const callerHandlesError = heldForHost || opts?.onError !== undefined;
       if (review) opts?.onError?.(REVIEW_TARGET, "target");
+      else if (
+        priorReceiptPending ||
+        (opts?.queuedInput?.awaitingReceipt &&
+          attemptedPost &&
+          !definiteSendRefusal(err) &&
+          !refusedBySnapshot &&
+          !heldForHost)
+      )
+        opts?.onError?.(message, "pending");
       else if (opts?.queuedInput && err instanceof ApiError && err.status === 409)
         opts.onError?.(message, "conflict");
       else if (!heldForHost) opts?.onError?.(message);
@@ -4121,7 +4553,9 @@ const createChatState = (get: () => ChatState): ChatState => ({
       // reached the runner, whatever became of the POST's answer.
       let deliveredDespiteFailure = inFlightSends.get(stableId) === true;
       let unsettled = false;
+      if (direct) serverRefused = !attemptedPost || refusedBySnapshot || definiteSendRefusal(err);
       if (
+        !direct &&
         !deliveredDespiteFailure &&
         !serverRefused &&
         draftSessionId !== null &&
@@ -4141,7 +4575,12 @@ const createChatState = (get: () => ChatState): ChatState => ({
         else unsettled = true;
       }
       if (deliveredDespiteFailure) opts?.onAccepted?.();
-      if (
+      if (direct && admitted && !callerHandlesError && !deliveredDespiteFailure) {
+        if (!attemptedPost) await restoreRefusedDirectSend(direct);
+        else keepDirectSendForRetry(direct, serverRefused);
+        if (authority !== sessionMetadataAuthority()) return;
+      } else if (
+        (!direct || (!admitted && attemptedPost)) &&
         !callerHandlesError &&
         !deliveredDespiteFailure &&
         draftSessionId !== null &&
@@ -4150,7 +4589,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
         recordFailedSendDraft({
           conversationId: draftSessionId,
           ...binding,
-          ...(opts?.onAdmitted && !skipPendingBubble ? { locallyAdmitted: true } : {}),
+          ...(opts?.onAdmitted && admitted ? { locallyAdmitted: true } : {}),
           text,
           files: files ?? [],
           stableId,
@@ -4218,6 +4657,8 @@ const createChatState = (get: () => ChatState): ChatState => ({
       }
     } finally {
       inFlightSends.delete(stableId);
+      stopWatching?.();
+      releaseDirect?.();
       if (postedSessionId !== null) forgetUnsentSend(postedSessionId, stableId);
       // Release the next queued send regardless of success/failure so one
       // failed POST can't stall the chain forever.
@@ -5241,7 +5682,7 @@ function recordedTarget({ queueBinding, queueOwner }: QueueTarget): QueueTarget 
 }
 
 function captureQueueTarget(session?: Session): QueueTarget {
-  if (serverOwnsMessageQueue() || session?.queueBinding === undefined) return {};
+  if (session?.queueBinding === undefined) return {};
   const queueOwner = draftPersistenceScope();
   return {
     queueBinding: queueOwner ? readQueueBinding(session.queueBinding) : null,
@@ -5297,7 +5738,14 @@ export function queuedMessageForTarget(
   message: QueuedMessage,
   context?: QueueContext,
 ): QueuedMessage {
-  if (message.requiresTargetReview || serverOwnsMessageQueue()) return message;
+  if (message.requiresTargetReview) return message;
+  if (
+    (message.queueOwner && message.queueOwner !== draftPersistenceScope()) ||
+    (message.author && !ownSubmission(message.author))
+  )
+    return holdForTargetReview(message);
+  if (message.serverState === "accepted" && message.queueBinding === undefined) return message;
+  if (serverOwnsMessageQueue() && !message.queueBinding) return holdForTargetReview(message);
   const workspaceChanged =
     !!context &&
     ((message.hostId !== undefined &&
@@ -5436,7 +5884,7 @@ function queuedSendOptions(
               ...message,
               stableId,
               requiresRetry: true,
-              awaitingReceipt: undefined,
+              awaitingReceipt: reason === "pending" || undefined,
               ...(reason ? { deliveryError: error } : {}),
               ...(reason === "target" ? { requiresTargetReview: true } : {}),
             },

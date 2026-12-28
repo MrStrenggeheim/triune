@@ -19,6 +19,7 @@ vi.mock("@/hooks/useSandboxModelOptions", async (importOriginal) => ({
   })),
 }));
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { webcrypto } from "node:crypto";
 import type * as ExecutionDefaultsModule from "@/hooks/useExecutionDefaults";
 import { useConversations as useTestConversations } from "@/hooks/useConversations";
 
@@ -54,6 +55,13 @@ import { authenticatedFetch, getCurrentUserId, subscribeIdentity } from "@/lib/i
 import { preferredHarnessAccountKey } from "@/lib/harnessAccountBinding";
 import { sessionMetadataAuthority } from "@/lib/sessionsApi";
 import { readQueuedMessages, writeQueuedMessages } from "@/lib/queuedMessagePersistence";
+import {
+  confirmLandingInput,
+  getLandingDraftStore,
+  readLandingFiles,
+  savedLandingSends,
+} from "./landingDrafts";
+import { conversationRegistry } from "@/store/conversationRegistry";
 import { reloadAfterChunkError } from "@/lib/chunkLoadRecovery";
 import { authorizeRegistryService, registryRequest } from "@/lib/mcpRegistry";
 
@@ -964,6 +972,7 @@ describe("NewChatLandingScreen create flow", () => {
         fireEvent.change(screen.getByTestId("new-chat-landing-file-input"), {
           target: { files: [file] },
         });
+        await waitFor(() => expect(screen.getByTestId("new-chat-landing-submit")).toBeEnabled());
       }
       fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
       await waitFor(() => expect(submitted).toHaveBeenCalledOnce());
@@ -1044,6 +1053,7 @@ describe("NewChatLandingScreen create flow", () => {
   it("retains an embedded failed input and create identity for a retry", async () => {
     vi.mocked(authenticatedFetch)
       .mockResolvedValueOnce(new Response("offline", { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ data: [], has_more: false }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ id: "fresh" })));
     const onCreated = vi.fn();
     renderLanding(
@@ -1061,9 +1071,8 @@ describe("NewChatLandingScreen create flow", () => {
     await waitFor(() => expect(onCreated).toHaveBeenCalledExactlyOnceWith("fresh"));
     const tokens = vi
       .mocked(authenticatedFetch)
-      .mock.calls.map(
-        (call) => JSON.parse(call[1]!.body as string).labels["omnigent.client_create_token"],
-      );
+      .mock.calls.filter(([, init]) => init?.method === "POST")
+      .map((call) => JSON.parse(call[1]!.body as string).labels["omnigent.client_create_token"]);
     expect(tokens[0]).toBe(tokens[1]);
     expect(navigateMock).not.toHaveBeenCalled();
   });
@@ -1107,8 +1116,10 @@ describe("NewChatLandingScreen create flow", () => {
     async (isEmbedded) => {
       vi.stubGlobal("indexedDB", new IDBFactory());
       vi.mocked(getCurrentUserId).mockReturnValue("owner@example.test");
-      vi.mocked(authenticatedFetch).mockImplementation(
-        async () => new Response("offline", { status: 503 }),
+      vi.mocked(authenticatedFetch).mockImplementation(async (_, init) =>
+        init?.method === "POST"
+          ? new Response("offline", { status: 503 })
+          : Response.json({ data: [], has_more: false }),
       );
       const embedded = isEmbedded
         ? { draftId: "reload", active: true, isCurrent: () => true, onCreated: vi.fn() }
@@ -1120,6 +1131,7 @@ describe("NewChatLandingScreen create flow", () => {
       fireEvent.change(screen.getByTestId("new-chat-landing-file-input"), {
         target: { files: [file] },
       });
+      await waitFor(() => expect(screen.getByTestId("new-chat-landing-submit")).toBeEnabled());
       fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
       await waitFor(() => expect(authenticatedFetch).toHaveBeenCalledOnce());
       const form = vi.mocked(authenticatedFetch).mock.calls[0]![1]!.body as FormData;
@@ -1140,15 +1152,16 @@ describe("NewChatLandingScreen create flow", () => {
       expect(JSON.parse(sessionStorage.getItem(scope)!).createToken).toBe(
         metadata.labels["omnigent.client_create_token"],
       );
+      await waitFor(() => expect(screen.getByTestId("new-chat-landing-submit")).toBeEnabled());
       fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
-      await waitFor(() => expect(authenticatedFetch).toHaveBeenCalledTimes(2));
-      const retry = vi.mocked(authenticatedFetch).mock.calls[1]![1]!.body as FormData;
+      await waitFor(() => expect(authenticatedFetch).toHaveBeenCalledTimes(3));
+      const retry = vi.mocked(authenticatedFetch).mock.calls[2]![1]!.body as FormData;
       expect(JSON.parse(retry.get("metadata") as string)).toEqual(metadata);
       await waitFor(() => expect(screen.getByTestId("new-chat-landing-submit")).toBeEnabled());
       typeMessage("changed startup input");
       fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
-      await waitFor(() => expect(authenticatedFetch).toHaveBeenCalledTimes(3));
-      const changed = vi.mocked(authenticatedFetch).mock.calls[2]![1]!.body as FormData;
+      await waitFor(() => expect(authenticatedFetch).toHaveBeenCalledTimes(4));
+      const changed = vi.mocked(authenticatedFetch).mock.calls[3]![1]!.body as FormData;
       expect(
         JSON.parse(changed.get("metadata") as string).labels["omnigent.client_create_token"],
       ).not.toBe(metadata.labels["omnigent.client_create_token"]);
@@ -1229,8 +1242,10 @@ describe("NewChatLandingScreen create flow", () => {
       await waitFor(() => expect(bytes).toHaveBeenCalled());
       expect(reload).not.toHaveBeenCalled();
       expect(sessionStorage.getItem("omnigent:chunk-reload-at")).toBeNull();
-      finish();
-      expect(await attempt).toBe(success);
+      await act(async () => {
+        finish();
+        expect(await attempt).toBe(success);
+      });
       expect(reload).toHaveBeenCalledTimes(success ? 1 : 0);
       if (!success) {
         expect(sessionStorage.getItem("omnigent:chunk-reload-at")).toBeNull();
@@ -1250,6 +1265,7 @@ describe("NewChatLandingScreen create flow", () => {
   );
 
   it("changes the create token when identical file metadata hides different bytes", async () => {
+    vi.stubGlobal("crypto", webcrypto);
     vi.stubGlobal("indexedDB", new IDBFactory());
     vi.mocked(getCurrentUserId).mockReturnValue("owner");
     vi.mocked(authenticatedFetch).mockImplementation(
@@ -1263,6 +1279,7 @@ describe("NewChatLandingScreen create flow", () => {
       fireEvent.change(screen.getByTestId("new-chat-landing-file-input"), {
         target: { files: [file] },
       });
+      await waitFor(() => expect(screen.getByTestId("new-chat-landing-submit")).toBeEnabled());
       fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
       await screen.findByTestId("new-chat-landing-error");
       const form = vi.mocked(authenticatedFetch).mock.lastCall![1]!.body as FormData;
@@ -1271,6 +1288,100 @@ describe("NewChatLandingScreen create flow", () => {
     const original = await send("A");
     fireEvent.click(screen.getByLabelText("Remove same.txt"));
     expect(await send("B")).not.toBe(original);
+    typeMessage("private unsent edit");
+    cleanup();
+    resetLandingDraft(true);
+    sessionStorage.clear();
+    vi.mocked(getCurrentUserId).mockReturnValue("another viewer");
+    renderLanding();
+    expect(screen.queryByRole("button", { name: "Check status" })).toBeNull();
+    cleanup();
+    vi.mocked(getCurrentUserId).mockReturnValue("owner");
+    const restored = renderLanding([], { durable_host_initial_input: true });
+    fireEvent.click(await screen.findByText("Review 2 pending sends"));
+    expect(screen.getByTestId("new-chat-landing-input")).toHaveValue("");
+    const saved = savedLandingSends(getLandingDraftStore());
+    const content = await Promise.all(
+      saved.map(async (entry) => {
+        expect(entry.draft.message).toBe("same text");
+        const [file] = await readLandingFiles(entry);
+        return new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(reader.error);
+          reader.readAsText(file);
+        });
+      }),
+    );
+    expect(content.sort()).toEqual(["A", "B"]);
+    expect(authenticatedFetch).toHaveBeenCalledTimes(2);
+    const [existing, unresolved] = saved;
+    vi.mocked(authenticatedFetch).mockImplementation(async (path, init) => {
+      if (init?.method === "POST")
+        return Response.json({ id: "created", initial_input_id: "receipt" });
+      if (String(path).startsWith("/v1/sessions/original?"))
+        return Response.json({
+          id: "original",
+          labels: { "omnigent.client_create_token": existing.token },
+          pending_inputs: [
+            { item_id: "5ac601ca84a25bb6802ca9f4f64aa137", created_by: "owner", content: [] },
+          ],
+        });
+      if (String(path).includes("after=decoy"))
+        return Response.json({
+          data: [{ id: "original", labels: { "omnigent.client_create_token": existing.token } }],
+          has_more: false,
+        });
+      return Response.json({
+        data: [
+          { id: "decoy", title: "same text", labels: {} },
+          {
+            id: "child",
+            parent_session_id: "original",
+            labels: { "omnigent.client_create_token": unresolved.token },
+          },
+        ],
+        has_more: true,
+        last_id: "decoy",
+      });
+    });
+    fireEvent.click(screen.getAllByRole("button", { name: "Check status" })[0]);
+    fireEvent.click(await screen.findByRole("button", { name: "Open existing chat" }));
+    expect(navigateMock).toHaveBeenCalledWith("/c/original");
+    await waitFor(() =>
+      expect(savedLandingSends(getLandingDraftStore()).map((entry) => entry.token)).toEqual([
+        unresolved.token,
+      ]),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Check status" }));
+    typeMessage("another draft");
+    const restore = await screen.findByRole("button", { name: "Restore in composer" });
+    expect(restore).toBeDisabled();
+    expect(restore).toHaveAccessibleDescription("Use an empty composer to restore this send.");
+    typeMessage("");
+    searchParams = new URLSearchParams("project=Elsewhere");
+    restored.rerender(<NewChatLandingScreen />);
+    expect(restore).toBeDisabled();
+    expect(restore).toHaveAccessibleDescription("Open New Chat outside a project to restore.");
+    searchParams = new URLSearchParams();
+    restored.rerender(<NewChatLandingScreen />);
+    expect(restore).toBeEnabled();
+    fireEvent.click(await screen.findByRole("button", { name: "Restore in composer" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("new-chat-landing-input")).toHaveValue("same text"),
+    );
+    expect(screen.getByLabelText("Remove same.txt")).toBeVisible();
+    expect(screen.getByText("Recovered first message")).toBeVisible();
+    const posts = () =>
+      vi.mocked(authenticatedFetch).mock.calls.filter(([, init]) => init?.method === "POST");
+    expect(posts()).toHaveLength(2);
+    await waitFor(() => expect(screen.getByTestId("new-chat-landing-submit")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
+    await waitFor(() => expect(posts()).toHaveLength(3));
+    const retry = posts()[2][1]!.body as FormData;
+    expect(JSON.parse(String(retry.get("metadata"))).labels["omnigent.client_create_token"]).toBe(
+      unresolved.token,
+    );
   });
 
   it("keeps a pending file save and its cleanup with the original viewer", async () => {
@@ -1360,11 +1471,138 @@ describe("NewChatLandingScreen create flow", () => {
     expect(savedKeys()).toHaveLength(1);
     expect(pushMatchers).toHaveLength(0);
     await act(async () => {
-      accepted(new Response(JSON.stringify({ id: "accepted" })));
+      accepted(new Response(JSON.stringify({ id: "accepted", initial_input_id: "first" })));
     });
     await waitFor(() => expect(navigateMock).toHaveBeenCalledWith("/c/accepted"));
     expect(savedKeys()).toHaveLength(0);
+    expect(savedLandingSends(getLandingDraftStore())).toEqual([]);
     expect(setPendingInitialPromptMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps the composer while the server accepts a send when browser storage is full", async () => {
+    vi.mocked(getCurrentUserId).mockReturnValue("owner");
+    let accept!: (response: Response) => void;
+    vi.mocked(authenticatedFetch).mockReturnValue(
+      new Promise((resolve) => {
+        accept = resolve;
+      }),
+    );
+    renderLanding([], { durable_host_initial_input: true });
+    await waitForWorkspaceSeed();
+    typeMessage("keep until accepted");
+    const write = Storage.prototype.setItem;
+    const blocked = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+      this: Storage,
+      key,
+      value,
+    ) {
+      if (this === localStorage) throw new DOMException("Full", "QuotaExceededError");
+      write.call(this, key, value);
+    });
+    try {
+      fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
+      await waitFor(() => expect(authenticatedFetch).toHaveBeenCalledOnce());
+      expect(beginLocalConversationMock).not.toHaveBeenCalled();
+      expect(navigateMock).not.toHaveBeenCalled();
+      expect(screen.getByTestId("new-chat-landing-input")).toHaveValue("keep until accepted");
+      await act(async () => accept(Response.json({ id: "saved", initial_input_id: "receipt" })));
+      await waitFor(() => expect(navigateMock).toHaveBeenCalledWith("/c/saved"));
+    } finally {
+      blocked.mockRestore();
+    }
+  });
+
+  it("restores a matched legacy first input into its empty chat with the original identity", async () => {
+    vi.mocked(getCurrentUserId).mockReturnValue("owner");
+    const fetch = vi.mocked(authenticatedFetch);
+    fetch.mockResolvedValueOnce(new Response("lost response", { status: 503 }));
+    renderLanding();
+    await waitForWorkspaceSeed();
+    typeMessage("original legacy input");
+    fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
+    await screen.findByTestId("new-chat-landing-error");
+    const request = JSON.parse(String(fetch.mock.calls[0][1]?.body));
+    cleanup();
+    resetLandingDraft(true);
+    sessionStorage.clear();
+    renderLanding();
+    const store = getLandingDraftStore();
+    const [send] = savedLandingSends(store);
+    const id = "legacy-recovery";
+    const snapshot = {
+      id,
+      labels: request.labels,
+      host_id: request.host_id,
+      workspace: request.workspace,
+      permission_level: 4,
+      agent_id: request.agent_id,
+      status: "idle",
+    };
+    let items: object[] = [];
+    let verdict: object = {};
+    fetch.mockImplementation(async (path) => {
+      if (String(path).startsWith("/v1/sessions?"))
+        return Response.json({ data: [snapshot], has_more: false });
+      if (String(path).includes("/items?")) return Response.json({ data: items, has_more: false });
+      return Response.json({ ...snapshot, ...verdict });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Check status" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Restore in existing chat" }));
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith("/c/" + id));
+    expect(conversationRegistry.peek(id)?.getState().failedSendDraft).toMatchObject({
+      conversationId: id,
+      stableId: send.token,
+      text: send.draft.message,
+      unsettled: true,
+    });
+    expect(setPendingInitialPromptMock).not.toHaveBeenCalled();
+    expect(fetch.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+    const echo = {
+      id: "native-item",
+      type: "message",
+      role: "user",
+      status: "completed",
+      response_id: "turn",
+      input_stable_id: send.token,
+      created_by: "owner",
+    };
+    items = [
+      { ...echo, created_by: "other" },
+      { ...echo, communication: { kind: "system" } },
+      { ...echo, is_meta: true },
+    ];
+    await confirmLandingInput(store, send, id);
+    expect(savedLandingSends(store)).toHaveLength(1);
+    items = [echo];
+    verdict = { last_task_error: { code: "runner_rejected_event", item_id: send.token } };
+    await confirmLandingInput(store, send, id);
+    expect(savedLandingSends(store)).toHaveLength(1);
+    verdict = {};
+    await act(async () => {
+      await confirmLandingInput(store, send, id);
+    });
+    expect(savedLandingSends(store)).toEqual([]);
+    conversationRegistry.release(id);
+  });
+
+  it("keeps navigation on the user's destination if the checkpoint finishes after unmount", async () => {
+    vi.mocked(getCurrentUserId).mockReturnValue("owner");
+    vi.mocked(authenticatedFetch).mockResolvedValueOnce(
+      Response.json({ id: "created", initial_input_id: "receipt" }),
+    );
+    const view = renderLanding([], { durable_host_initial_input: true });
+    await waitForWorkspaceSeed();
+    typeMessage("finish without following me");
+    let finish!: () => void;
+    getLandingDraftStore().writes = new Promise((resolve) => {
+      finish = resolve;
+    });
+    fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
+    view.unmount();
+    await act(async () => finish());
+    await waitFor(() => expect(authenticatedFetch).toHaveBeenCalledOnce());
+    expect(beginLocalConversationMock).not.toHaveBeenCalled();
+    expect(navigateMock).not.toHaveBeenCalled();
   });
 
   it.each([

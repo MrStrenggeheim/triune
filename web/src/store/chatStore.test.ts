@@ -483,6 +483,9 @@ function defaultFetchHandler(input: RequestInfo | URL, init?: RequestInit): Resp
     const sessionId = snapshotMatch[1]!;
     return mockResponse({
       id: sessionId,
+      ...(serverCapabilities.getCachedServerInfo()?.durable_message_queue
+        ? { queue_binding: "original" }
+        : {}),
       agent_id: "agent_xyz",
       status: "idle",
       created_at: 0,
@@ -26267,11 +26270,327 @@ describe("conversation messages the agent has yet to read", () => {
 
 describe("chatStore — durable server queue", () => {
   const enable = () => {
+    vi.mocked(getCurrentUserId).mockReturnValue("writer");
     vi.spyOn(serverCapabilities, "getCachedServerInfo").mockReturnValue({
       durable_message_queue: true,
     } as unknown as serverCapabilities.ServerInfo);
   };
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.mocked(getCurrentUserId).mockReturnValue(null);
+    vi.restoreAllMocks();
+  });
+
+  it.each([true, false])(
+    "waits for the boot probe before migrating an idle local queue (server queue %s)",
+    async (durable) => {
+      vi.stubGlobal("indexedDB", new IDBFactory());
+      vi.mocked(getCurrentUserId).mockReturnValue("writer");
+      const owner = sessionMetadataAuthority();
+      const id = "boot-handoff";
+      const queued = {
+        conversationId: id,
+        queueId: "original-row",
+        stableId: "a".repeat(32),
+        agentId: "agent_xyz",
+        queueBinding: "original",
+        queueOwner: owner,
+        files: [new File(["notes"], "note.txt")],
+        text: "private",
+      };
+      await writeQueuedMessages(owner, [queued]);
+      let finish!: (info: serverCapabilities.ServerInfo) => void;
+      const probe = new Promise<serverCapabilities.ServerInfo>((resolve) => {
+        finish = resolve;
+      });
+      const pending = vi.spyOn(serverCapabilities, "pendingServerInfoProbe").mockReturnValue(probe);
+      const info = vi.spyOn(serverCapabilities, "getCachedServerInfo").mockReturnValue(null);
+      const posts: string[] = [];
+      fetchMock.mockImplementation((input, init) => {
+        const url = String(input);
+        if (init?.method === "POST") {
+          posts.push(url);
+          if (url.includes("/resources/files?"))
+            return mockResponse({ id: "stored", name: "note.txt" });
+          if (url.endsWith("/queued-messages"))
+            return mockResponse({ data: [JSON.parse(String(init.body))] });
+        }
+        return defaultFetchHandler(input, init);
+      });
+      initChatStore(client);
+      client.setQueryData(["session", id], { id, queueBinding: "original" });
+      const listed = { ...conv(id, "idle"), queue_binding: "original" };
+      seedConversationsCache([listed]);
+      await vi.waitFor(() => expect(useChatStore.getState().queuedMessages).toHaveLength(1));
+      useChatStore.getState().flushBackgroundQueues();
+      await tick();
+      expect(posts).toEqual([]);
+      const resolved = {
+        ...serverCapabilities.FALLBACK_SERVER_INFO,
+        durable_message_queue: durable,
+      };
+      info.mockReturnValue(resolved);
+      pending.mockReturnValue(null);
+      finish(resolved);
+      const endpoint = durable ? "/queued-messages" : "/events";
+      await vi.waitFor(() =>
+        expect(posts).toEqual([
+          expect.stringContaining("/resources/files?"),
+          expect.stringContaining(endpoint),
+        ]),
+      );
+      const [, init] = fetchMock.mock.calls.find(
+        ([url, options]) => options?.method === "POST" && String(url).endsWith(endpoint),
+      )!;
+      expect(new Headers(init?.headers).get("X-Triune-Expected-Queue-Binding")).toBe("original");
+      const body = JSON.parse(String(init?.body));
+      expect((body.event ?? body).data).toMatchObject({
+        stable_id: queued.stableId,
+        content: [{ file_id: "stored" }, { text: "private" }],
+      });
+      if (durable) expect(body.queueId).toBe(queued.queueId);
+    },
+  );
+
+  it("reconciles an interrupted direct and queue POST without resubmitting either", async () => {
+    enable();
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    const owner = sessionMetadataAuthority();
+    const id = "interrupted";
+    const row = (stableId: string) => ({
+      conversationId: id,
+      queueId: stableId,
+      stableId,
+      queueOwner: owner,
+      queueBinding: "original",
+      text: "same",
+      requiresRetry: true,
+      awaitingReceipt: true,
+    });
+    const saving = {
+      serverState: "saving" as const,
+      serverContent: [{ type: "input_text" as const, text: "same" }],
+    };
+    await writeQueuedMessages(owner, [
+      row("sent"),
+      { ...row("queued"), ...saving },
+      row("other-author"),
+      { ...row("unanswered"), ...saving },
+      { ...row("stopped"), awaitingReceipt: false },
+    ]);
+    seedSessionItems(
+      id,
+      ["sent", "queued", "other-author"].map((item) => ({
+        ...userMessage("turn", "same"),
+        id: item,
+        created_by: item === "other-author" ? "reader" : "writer",
+      })),
+    );
+    initChatStore(client);
+    await vi.waitFor(() =>
+      expect(useChatStore.getState().queuedMessages.map((m) => m.queueId)).toEqual([
+        "other-author",
+        "unanswered",
+        "stopped",
+      ]),
+    );
+    useChatStore.getState().maybeFlushQueuedHead(id);
+    useChatStore.getState().flushBackgroundQueues();
+    await tick();
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(0);
+    expect((await readQueuedMessages(owner)).map((message) => message.queueId)).toEqual([
+      "other-author",
+      "unanswered",
+      "stopped",
+    ]);
+  });
+
+  it.each([undefined, null, "changed"])(
+    "requires review before migrating an unknown or changed binding (%s)",
+    async (binding) => {
+      enable();
+      const id = "changed";
+      seedSession(id);
+      await useChatStore.getState().switchTo(id);
+      const row = {
+        queueId: "untrusted",
+        conversationId: id,
+        stableId: "old",
+        queueBinding: binding,
+        queueOwner: sessionMetadataAuthority(),
+        files: [new File(["private"], "private.txt")],
+        text: "private",
+      };
+      useChatStore.getState().restoreQueuedMessages([row]);
+      useChatStore.getState().steerMessage(row.queueId);
+      useChatStore.getState().flushBackgroundQueues();
+      await tick();
+      expect(useChatStore.getState().queuedMessages).toMatchObject([
+        { ...row, requiresTargetReview: true },
+      ]);
+      expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(0);
+    },
+  );
+
+  it("releases the composer after a scoped backup while the queue POST is pending", async () => {
+    enable();
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    const owner = sessionMetadataAuthority();
+    const id = "slow-post";
+    seedSession(id);
+    initChatStore(client);
+    await useChatStore.getState().switchTo(id);
+    let finish!: () => void;
+    fetchMock.mockImplementation((input, init) => {
+      if (String(input).endsWith("/queued-messages") && init?.method === "POST")
+        return new Promise<Response>((resolve) => {
+          finish = () => resolve(mockResponse({ data: [JSON.parse(String(init.body))] }));
+        });
+      return defaultFetchHandler(input, init);
+    });
+    const admitted = vi.fn();
+    const submitted = useChatStore
+      .getState()
+      .enqueueMessage("slow", undefined, undefined, undefined, admitted);
+    expect(admitted).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    expect(admitted).toHaveBeenCalledOnce();
+    expect(await readQueuedMessages(owner)).toMatchObject([
+      { text: "slow", awaitingReceipt: true },
+    ]);
+    finish();
+    expect(await submitted).toBe(true);
+    expect(admitted).toHaveBeenCalledOnce();
+    await vi.waitFor(async () =>
+      expect(await readQueuedMessages(owner)).toMatchObject([
+        { text: "slow", serverState: "accepted" },
+      ]),
+    );
+  });
+
+  it.each([true, false])(
+    "checks a late exact receipt before a deliberate Retry (server queue %s)",
+    async (durable) => {
+      enable();
+      vi.mocked(serverCapabilities.getCachedServerInfo).mockReturnValue({
+        ...serverCapabilities.FALLBACK_SERVER_INFO,
+        durable_message_queue: durable,
+      });
+      const id = "late-receipt";
+      seedSession(id);
+      await useChatStore.getState().switchTo(id);
+      client.setQueryData(["session", id], { id, queueBinding: "original" });
+      const message = {
+        queueId: "uncertain",
+        stableId: "original-id",
+        conversationId: id,
+        queueOwner: sessionMetadataAuthority(),
+        queueBinding: "original",
+        requiresRetry: true,
+        awaitingReceipt: true,
+        text: "same",
+      };
+      useChatStore.setState({ queuedMessages: [message] });
+      seedSessionItems(id, [
+        { ...userMessage("turn", "same"), id: message.stableId, created_by: "writer" },
+      ]);
+      useChatStore.getState().steerMessage(message.queueId);
+      await vi.waitFor(() => expect(useChatStore.getState().queuedMessages).toEqual([]));
+      expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(0);
+    },
+  );
+
+  it("waits for the server receipt if storage is unavailable", async () => {
+    enable();
+    vi.stubGlobal("indexedDB", {
+      open: () => {
+        throw new Error("Storage denied");
+      },
+    });
+    const id = "storage-disabled";
+    seedSession(id);
+    initChatStore(client);
+    await useChatStore.getState().switchTo(id);
+    let acknowledge!: () => void;
+    fetchMock.mockImplementation((input, init) => {
+      if (String(input).endsWith("/queued-messages") && init?.method === "POST")
+        return new Promise<Response>((resolve) => {
+          acknowledge = () => resolve(mockResponse({ data: [JSON.parse(String(init.body))] }));
+        });
+      return defaultFetchHandler(input, init);
+    });
+    const admitted = vi.fn();
+    const submitted = useChatStore
+      .getState()
+      .enqueueMessage("slow", undefined, undefined, undefined, admitted);
+    await vi.waitFor(() => expect(acknowledge).toBeDefined());
+    expect(admitted).not.toHaveBeenCalled();
+    acknowledge();
+    expect(await submitted).toBe(true);
+    expect(admitted).toHaveBeenCalledOnce();
+    expect(useChatStore.getState().queuedMessages[0].serverState).toBe("accepted");
+  });
+
+  it("lets a matching server copy win before uploading a stale local attachment", async () => {
+    enable();
+    const id = "accepted-elsewhere";
+    const row = {
+      conversationId: id,
+      queueId: "old",
+      stableId: "stable",
+      text: "same",
+      queueOwner: sessionMetadataAuthority(),
+      queueBinding: "original",
+      files: [new File(["private"], "private.txt")],
+    };
+    const content = [{ type: "input_file", file_id: "server-copy", filename: "private.txt" }];
+    fetchMock.mockImplementation((url, init) =>
+      String(url).endsWith("/queued-messages")
+        ? mockResponse({
+            data: [
+              {
+                queueId: row.queueId,
+                stableId: row.stableId,
+                text: row.text,
+                author: "writer",
+                event: { data: { content } },
+              },
+            ],
+          })
+        : defaultFetchHandler(url, init),
+    );
+    useChatStore.getState().restoreQueuedMessages([row]);
+    useChatStore.getState().flushBackgroundQueues();
+    await vi.waitFor(() =>
+      expect(useChatStore.getState().queuedMessages).toMatchObject([
+        { serverState: "accepted", author: "writer", serverContent: content, files: row.files },
+      ]),
+    );
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(0);
+  });
+
+  it("rechecks the destination after each upload and preserves the original files for review", async () => {
+    enable();
+    const id = "upload-conflict";
+    seedSession(id);
+    await useChatStore.getState().switchTo(id);
+    const files = [new File(["first"], "first.txt"), new File(["second"], "second.txt")];
+    fetchMock.mockImplementation((url, init) => {
+      if (String(url).includes("/resources/files?")) {
+        client.setQueryData(["session", id], { id, queueBinding: "changed" });
+        return mockResponse({ id: "stored" });
+      }
+      return defaultFetchHandler(url, init);
+    });
+    const admitted = vi.fn();
+    expect(
+      await useChatStore.getState().enqueueMessage("same", files, undefined, undefined, admitted),
+    ).toBe(false);
+    expect(admitted).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+    expect(useChatStore.getState().queuedMessages).toMatchObject([
+      { queueBinding: "original", files, requiresTargetReview: true, requiresRetry: true },
+    ]);
+  });
 
   it("keeps quote IDs local through direct delivery, queue acceptance and editing", async () => {
     enable();
@@ -26413,12 +26732,13 @@ describe("chatStore — durable server queue", () => {
         undefined,
         admitted,
       );
-    expect(admitted).toHaveBeenCalledOnce();
+    expect(admitted).not.toHaveBeenCalled();
     expect(operations).toEqual([]);
     await vi.waitFor(() =>
       expect(useChatStore.getState().queuedMessages[0]?.serverState).toBe("accepted"),
     );
     expect(operations).toEqual(["upload", "accept"]);
+    expect(admitted).toHaveBeenCalledOnce();
     expect(queued[0]).toMatchObject({
       text: "full queued text",
       event: {
@@ -26487,6 +26807,65 @@ describe("chatStore — durable server queue", () => {
       expect(posts).toEqual([`/v1/sessions/${id}/queued-messages`]);
     },
   );
+
+  it("retries a failed enqueue into FIFO without steering the running turn", async () => {
+    enable();
+    const id = "retry-while-running";
+    seedSession(id);
+    await useChatStore.getState().switchTo(id);
+    useChatStore.setState({ sessionStatus: "running" });
+    const path = `/v1/sessions/${id}/queued-messages`;
+    const requests: string[] = [];
+    const bodies: string[] = [];
+    fetchMock.mockImplementation((input, init) => {
+      const url = String(input);
+      if (init?.method === "POST") {
+        requests.push(url);
+        if (url.includes("/resources/files?"))
+          return mockResponse({ id: "stored", name: "note.txt" });
+        if (url === path) {
+          bodies.push(String(init.body));
+          if (bodies.length === 1)
+            return Response.json({ detail: "Temporary failure" }, { status: 503 });
+          return mockResponse({ data: [JSON.parse(bodies[1])] });
+        }
+        if (url.endsWith("/send"))
+          return mockResponse({ data: [{ ...JSON.parse(bodies[1]), dispatching: true }] });
+      }
+      if (url.includes("/items")) requests.push("receipt");
+      return defaultFetchHandler(input, init);
+    });
+    const file = new File(["private"], "note.txt");
+    const chat = useChatStore.getState();
+    expect(await chat.enqueueMessage("read the note", [file])).toBe(false);
+    const failed = useChatStore.getState().queuedMessages[0];
+    expect(failed).toMatchObject({
+      serverState: "error",
+      requiresRetry: true,
+      awaitingReceipt: true,
+    });
+    chat.steerMessage(failed.queueId);
+    await vi.waitFor(() => expect(bodies).toHaveLength(2));
+    await tick();
+    expect(requests).toEqual([expect.stringContaining("/resources/files?"), path, "receipt", path]);
+    expect(bodies[1]).toBe(bodies[0]);
+    expect(useChatStore.getState().queuedMessages).toMatchObject([
+      {
+        queueId: failed.queueId,
+        stableId: failed.stableId,
+        serverState: "accepted",
+        files: [file],
+      },
+    ]);
+    expect(useChatStore.getState().pendingUserMessages).toEqual([]);
+
+    chat.steerMessage(failed.queueId);
+    await vi.waitFor(() => expect(useChatStore.getState().queuedMessages).toEqual([]));
+    expect(requests.at(-1)).toBe(`${path}/${failed.queueId}/send`);
+    expect(useChatStore.getState().pendingUserMessages).toMatchObject([
+      { stableId: failed.stableId },
+    ]);
+  });
 
   it("reuses the stable queue id after a lost acceptance instead of submitting a second row", async () => {
     enable();

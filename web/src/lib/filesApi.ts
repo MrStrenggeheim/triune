@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { attachmentFilename } from "./attachments";
 import { authenticatedFetch } from "./identity";
 import { apiErrorFromResponse } from "./sessionsApi";
@@ -12,7 +13,7 @@ export interface UploadedFile {
 export async function uploadFile(
   sessionId: string,
   file: File,
-  options: { privateQueue?: boolean } = {},
+  options: { privateQueue?: boolean; expectedQueueBinding?: string } = {},
 ): Promise<UploadedFile> {
   const form = new FormData();
   const filename = attachmentFilename(file);
@@ -21,6 +22,9 @@ export async function uploadFile(
     `/v1/sessions/${encodeURIComponent(sessionId)}/resources/files?presentation=true${options.privateQueue ? "&private_queue=true" : ""}`,
     {
       method: "POST",
+      ...(options.expectedQueueBinding !== undefined
+        ? { headers: { "X-Triune-Expected-Queue-Binding": options.expectedQueueBinding } }
+        : {}),
       body: form,
     },
   );

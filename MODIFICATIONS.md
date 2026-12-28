@@ -35,6 +35,12 @@ Those previously Apache-licensed features retain their original permissions.
 - Keep the same reading anchor while folded tool turns expand and delayed rows are measured.
 - Let Jump to latest take over momentum and resume Follow at the bottom, including after a hidden pane reopens.
 
+## Message delivery
+
+- Accept queued follow-ups on the server and deliver them in order even when the last browser closes.
+- Preserve the original input identifier, author, attachment bytes and destination through interrupted sends and deliberate retries.
+- Check private attachment access and execution scope again before delivery, including native child replies.
+
 ## Triune 0.1.10
 
 - Switch an idle conversation between native Codex and Claude with its draft, workspace and transcript intact.

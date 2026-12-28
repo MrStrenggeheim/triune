@@ -137,6 +137,7 @@ import {
   holdsInitialDraft,
   isCodexTurn,
   queueBlockedBySnapshot,
+  canRecallQueuedMessage,
   queuedMessageForTarget,
   serverOwnsMessageQueue,
   isStaleTempConvId,
@@ -187,6 +188,8 @@ import {
 } from "@/lib/composerMentions";
 import { useMentionBrowser } from "@/hooks/useMentionBrowser";
 import {
+  captureSessionDraft,
+  composerDraftRevision,
   getSessionDraft,
   hydrateSessionDraft,
   promoteSessionDraft,
@@ -1076,7 +1079,12 @@ const ChatPageContent = memo(function ChatPageContent({
   });
 
   const onSend = useCallback(
-    (text: string, files?: File[], replyDraft?: StoredReplyDraft): void | Promise<boolean> => {
+    (
+      text: string,
+      files?: File[],
+      replyDraft?: StoredReplyDraft,
+      sourceDraftRevision?: string,
+    ): void | Promise<boolean> => {
       if (!agentId) return Promise.resolve(false);
       // No server session yet (still creating) — nothing to POST to.
       if (isTempConvId(urlConvId)) return Promise.resolve(false);
@@ -1123,17 +1131,27 @@ const ChatPageContent = memo(function ChatPageContent({
           holdsInitialDraft(chat),
         )
       ) {
+        // A local backup can finish before the server upload. The composer clears
+        // only the unchanged submission when either owner confirms it.
         return new Promise<boolean>((resolve, reject) => {
-          const delivery = chat.enqueueMessage(text, files, replyDraft, undefined, () =>
-            resolve(true),
+          const admitted = () => resolve(true);
+          const delivery = chat.enqueueMessage(
+            text,
+            files,
+            replyDraft,
+            undefined,
+            admitted,
+            sourceDraftRevision,
           );
-          Promise.resolve(delivery).then((accepted) => resolve(accepted === true), reject);
+          if (delivery) void delivery.then(resolve, reject);
+          else resolve(false);
         });
       }
       const requestedFollowup =
         !opensSideChat && (chat.status === "streaming" || chat.sessionStatus === "running");
       return new Promise<boolean>((resolve, reject) => {
         const delivery = chat.send(text, agentId, files, {
+          sourceDraftRevision,
           onAdmitted: () => resolve(true),
           onAccepted: () => {
             resolve(true);
@@ -1511,7 +1529,12 @@ interface MainAgentSurfaceProps {
   agentsError: unknown;
   disabled: boolean;
   canSteer?: boolean;
-  onSend: (text: string, files?: File[], replyDraft?: StoredReplyDraft) => void | Promise<boolean>;
+  onSend: (
+    text: string,
+    files?: File[],
+    replyDraft?: StoredReplyDraft,
+    sourceDraftRevision?: string,
+  ) => void | Promise<boolean>;
   /**
    * Invoke a skill via the `slash_command` event path. Gated off inside
    * `MainAgentSurface` for terminal-first (native) sessions, where `/skill`
@@ -2092,7 +2115,12 @@ interface ComposerProps {
   isWorking: boolean;
   disabled: boolean;
   canSteer?: boolean;
-  onSend: (text: string, files?: File[], replyDraft?: StoredReplyDraft) => void | Promise<boolean>;
+  onSend: (
+    text: string,
+    files?: File[],
+    replyDraft?: StoredReplyDraft,
+    sourceDraftRevision?: string,
+  ) => void | Promise<boolean>;
   /**
    * Send a recognised skill as a `slash_command` event (the REPL's wire
    * shape) instead of plaintext. When present and the typed command names
@@ -2584,6 +2612,7 @@ function ComposerImpl(
   const [settledConversationId, setSettledConversationId] = useState<string | null>(null);
   const draftConversationIdRef = useRef<string | null>(null);
   const queueSubmitPendingRef = useRef(new Set<string | null>());
+  const [savingDraftRevision, setSavingDraftRevision] = useState<string>();
   const pendingQueueRecalls = useRef(new Set<string>());
   const submittedDraftRef = useRef<{
     owner: string | null;
@@ -2807,7 +2836,9 @@ function ComposerImpl(
     creationBranch: composerSession?.gitBranch ?? composerBranch ?? null,
   });
   const composerQueuedMessages = queuedMessages.filter(
-    (message) => message.conversationId === conversationId,
+    (message) =>
+      message.conversationId === conversationId &&
+      (!savingDraftRevision || message.sourceDraftRevision !== savingDraftRevision),
   );
   const hasQueuedComposerMessages = composerQueuedMessages.length > 0;
   const composerRecoveries = recoveredMessages.filter(
@@ -2978,6 +3009,7 @@ function ComposerImpl(
   // the input, which would delete the draft. Only save when the user
   // has actually changed the value since the last restore.
   const dirtyRef = useRef(false);
+  const publishedDraftRef = useRef<SessionDraft | undefined>(undefined);
   // On mobile, programmatic focus immediately summons the software keyboard.
   // Keep desktop's fast-type affordance, but let mobile users explicitly tap
   // the composer when switching back from Terminal or changing sessions.
@@ -3038,6 +3070,7 @@ function ComposerImpl(
         ? promoteSessionDraft(previousConversationId, conversationId)
         : undefined;
     const restored = promoted ?? (conversationId ? getSessionDraft(conversationId) : undefined);
+    publishedDraftRef.current = restored;
     replaceText(restored?.text ?? "", restored?.replyDraft);
     textareaRef.current = tailTextareaRef.current;
     attachmentsRef.current.restoreFiles(restored?.files ?? []);
@@ -3054,15 +3087,12 @@ function ComposerImpl(
     if (conversationId) {
       void hydrateSessionDraft(conversationId).then(
         (saved) => {
-          if (
-            cancelled ||
-            !saved ||
-            dirtyRef.current ||
-            draftConversationIdRef.current !== conversationId
-          )
+          if (cancelled || dirtyRef.current || draftConversationIdRef.current !== conversationId)
             return;
-          replaceText(saved.text, saved.replyDraft);
-          attachmentsRef.current.restoreFiles(saved.files);
+          if (saved === restored) return;
+          publishedDraftRef.current = saved;
+          replaceText(saved?.text ?? "", saved?.replyDraft);
+          attachmentsRef.current.restoreFiles(saved?.files ?? []);
         },
         (error) => {
           console.warn("Draft restoration failed", error);
@@ -3074,6 +3104,14 @@ function ComposerImpl(
     return () => {
       cancelled = true;
       if (!conversationId || !dirtyRef.current) return;
+      const last = publishedDraftRef.current;
+      if (
+        last &&
+        last.text === valueRef.current &&
+        last.files === filesRef.current &&
+        last.replyDraft === replyDraftRef.current
+      )
+        return;
       setSessionDraft(conversationId, {
         text: valueRef.current,
         files: filesRef.current,
@@ -3086,7 +3124,9 @@ function ComposerImpl(
   // rather than only learning about a draft when this composer unmounts.
   useEffect(() => {
     if (!conversationId || settledConversationId !== conversationId || !dirtyRef.current) return;
-    setSessionDraft(conversationId, { text: fullText, files, replyDraft: storedReplyDraft });
+    const snapshot = { text: fullText, files, replyDraft: storedReplyDraft };
+    publishedDraftRef.current = snapshot;
+    setSessionDraft(conversationId, snapshot);
   }, [conversationId, settledConversationId, fullText, files, storedReplyDraft]);
 
   const terminalPending = useChatStore((s) => s.terminalPending);
@@ -3335,7 +3375,19 @@ function ComposerImpl(
       submitted !== null &&
       submitted.owner === conversationId &&
       submitted.outgoing === failedSendDraft.text;
-    const retained = !failedSendDraft.locallyAdmitted && ownSubmission && submitted.unchanged();
+    // A refusal saved while this pane was closed can already be in the
+    // restored composer. Match the exact Files, including replacements.
+    const saved = getSessionDraft(failedSendDraft.conversationId);
+    const alreadyRestored =
+      failedSendDraft.locallyAdmitted &&
+      saved?.files === failedSendDraft.files &&
+      valueRef.current === failedSendDraft.text &&
+      filesRef.current.length === failedSendDraft.files.length &&
+      filesRef.current.every((file, index) => file === failedSendDraft.files[index]) &&
+      JSON.stringify(replyDraftRef.current) === JSON.stringify(failedSendDraft.replyDraft);
+    const retained =
+      alreadyRestored ||
+      (!failedSendDraft.locallyAdmitted && ownSubmission && submitted.unchanged());
     const failed = takeFailedSendDraft(
       failedSendDraft.conversationId,
       !retained &&
@@ -4136,17 +4188,31 @@ function ComposerImpl(
     const submittedFiles = [...filesRef.current];
     const submittedReply = JSON.stringify(replyDraftRef.current);
     const submittedMentions = JSON.stringify(mentionedItemsRef.current);
+    const published = publishedDraftRef.current;
+    const submittedDraft =
+      submittedOwner &&
+      published?.text === submittedText &&
+      published.files.length === submittedFiles.length &&
+      published.files.every((file, index) => file === submittedFiles[index]) &&
+      JSON.stringify(published.replyDraft) === submittedReply
+        ? captureSessionDraft(submittedOwner, published)
+        : undefined;
+    if (submittedDraft) publishedDraftRef.current = submittedDraft;
+    const revision = submittedDraft && composerDraftRevision(submittedDraft);
+    if (revision) setSavingDraftRevision(revision);
     const unchanged = () =>
       draftConversationIdRef.current === submittedOwner &&
+      (!submittedDraft || publishedDraftRef.current === submittedDraft) &&
       valueRef.current === submittedText &&
       filesRef.current.length === submittedFiles.length &&
       filesRef.current.every((file, index) => file === submittedFiles[index]) &&
       JSON.stringify(replyDraftRef.current) === submittedReply &&
       JSON.stringify(mentionedItemsRef.current) === submittedMentions;
     const clearSubmittedDraft = () => {
-      if (submittedOwner && draftConversationIdRef.current !== submittedOwner) {
+      if (submittedOwner) {
         const saved = getSessionDraft(submittedOwner);
         if (
+          saved === (submittedDraft ?? published) &&
           saved?.text === submittedText &&
           saved.files.length === submittedFiles.length &&
           saved.files.every((file, index) => file === submittedFiles[index]) &&
@@ -4155,7 +4221,7 @@ function ComposerImpl(
         ) {
           setSessionDraft(submittedOwner, { text: "", files: [] });
         }
-        return;
+        if (draftConversationIdRef.current !== submittedOwner) return;
       }
       if (!unchanged()) return;
       dirtyRef.current = true;
@@ -4179,14 +4245,19 @@ function ComposerImpl(
       };
       const text = serializeReplyDraft(outgoing);
       submittedDraftRef.current = { owner: submittedOwner, outgoing: text, unchanged };
-      acceptance = onSend(text, sendFiles, snapshotReplyDraft(outgoing));
+      const reply = snapshotReplyDraft(outgoing);
+      acceptance = revision
+        ? onSend(text, sendFiles, reply, revision)
+        : onSend(text, sendFiles, reply);
     } else {
       const message = isSlashCommandText(trimmed)
         ? trimmed
         : deliverInlineMentions(fullText, sessionHarness).trimEnd();
       const text = mentionPreamble + message;
       submittedDraftRef.current = { owner: submittedOwner, outgoing: text, unchanged };
-      acceptance = onSend(text, sendFiles);
+      acceptance = revision
+        ? onSend(text, sendFiles, undefined, revision)
+        : onSend(text, sendFiles);
     }
     if (acceptance) {
       // Keep exactly this submission until its owner confirms the handoff.
@@ -4200,9 +4271,12 @@ function ComposerImpl(
         })
         .finally(() => {
           queueSubmitPendingRef.current.delete(submittedOwner);
+          if (revision)
+            setSavingDraftRevision((current) => (current === revision ? undefined : current));
         });
     } else {
       clearSubmittedDraft();
+      if (revision) setSavingDraftRevision(undefined);
     }
   };
 
@@ -4243,6 +4317,8 @@ function ComposerImpl(
     if (
       !row ||
       row.conversationId !== conversationId ||
+      !canRecallQueuedMessage(queuedMessageForTarget(row, composerSession ?? undefined)) ||
+      (fromHistory && row.awaitingReceipt && !row.interrupted) ||
       pendingQueueRecalls.current.has(conversationId)
     )
       return;
@@ -4257,7 +4333,11 @@ function ComposerImpl(
       // Interrupted follow-ups require an exclusive server claim even with a local FIFO.
       if (row.interrupted || serverOwnsMessageQueue()) {
         const loaded = await chat.loadQueuedMessageDraft(queueId);
-        if (!loaded || !canRestore()) return;
+        const current = useChatStore.getState();
+        const currentRow = [...current.queuedMessages, ...current.recoveredMessages].find(
+          (message) => message.queueId === queueId,
+        );
+        if (!loaded || currentRow !== row || !canRestore()) return;
         const claimed = row.interrupted
           ? await chat.deleteQueuedMessage(queueId, loaded)
           : await chat.deleteQueuedMessage(queueId);
@@ -4270,7 +4350,12 @@ function ComposerImpl(
           return;
         }
         recalled = loaded;
-      } else if (row.serverState || row.serverContent) {
+      } else if (
+        row.serverState ||
+        (row.serverContent &&
+          row.serverContent.filter((block) => block.type !== "input_text").length !==
+            (row.files?.length ?? 0))
+      ) {
         toast.error("Reconnect to the server queue to edit this message.");
         return;
       } else {

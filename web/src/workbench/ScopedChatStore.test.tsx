@@ -347,24 +347,44 @@ describe("scoped chat store", () => {
     expect(screen.getByTestId("second")).toHaveTextContent("running");
   });
 
-  it("settles a model change on its original conversation after primary focus changes", async () => {
-    let finish!: (session: Session) => void;
-    const update = vi.spyOn(sessionsApi, "updateSession").mockReturnValue(
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-    );
-    const first = conversationRegistry.acquire("first");
-    const store = createScopedChatStore("first");
-    const change = store.getState().setModel("new-model");
-    expect(first.getState().sessionModelOverride).toBe("new-model");
-    useChatStore.setState({ conversationId: "second", sessionModelOverride: "second-model" });
-    finish({ id: "first", modelOverride: "canonical-model" } as Session);
-    await change;
-    expect(update).toHaveBeenCalledWith("first", { modelOverride: "new-model" });
-    expect(first.getState().sessionModelOverride).toBe("canonical-model");
-    expect(useChatStore.getState().sessionModelOverride).toBe("second-model");
-  });
+  it.each([
+    { outcome: "confirmed", responseModel: "new-model", settledModel: "new-model" },
+    { outcome: "rejected", responseModel: "other-model", settledModel: "previous-model" },
+  ])(
+    "settles a $outcome model change on its original conversation after primary focus changes",
+    async ({ outcome, responseModel, settledModel }) => {
+      let finish!: (session: Session) => void;
+      const update = vi.spyOn(sessionsApi, "updateSession").mockReturnValue(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
+      const readSettled = vi
+        .spyOn(sessionsApi, "getSessionSlim")
+        .mockResolvedValue({ id: "first", modelOverride: "previous-model" } as Session);
+      const first = conversationRegistry.acquire("first");
+      first.setState({ sessionModelOverride: "previous-model" });
+      const store = createScopedChatStore("first");
+      const change = store.getState().setModel("new-model");
+      expect(first.getState().sessionModelOverride).toBe("new-model");
+      useChatStore.setState({ conversationId: "second", sessionModelOverride: "second-model" });
+      finish({ id: "first", modelOverride: responseModel } as Session);
+
+      if (outcome === "rejected") {
+        await expect(change).rejects.toThrow("did not apply the requested model");
+        expect(readSettled).toHaveBeenCalledExactlyOnceWith("first");
+      } else {
+        await expect(change).resolves.toBeUndefined();
+        expect(readSettled).not.toHaveBeenCalled();
+      }
+      expect(update).toHaveBeenCalledExactlyOnceWith("first", { modelOverride: "new-model" });
+      expect(first.getState().sessionModelOverride).toBe(settledModel);
+      expect(useChatStore.getState()).toMatchObject({
+        conversationId: "second",
+        sessionModelOverride: "second-model",
+      });
+    },
+  );
 
   it("keeps attachments and navigation flashes local to each mounted composer", () => {
     conversationRegistry.acquire("first");
@@ -429,7 +449,9 @@ describe("scoped chat store", () => {
     await sendFirst("first prompt", "agent", [], { pinnedConversationId: "wrong" });
     await skillFirst("review", "this", "agent");
     const admitted = vi.fn();
-    first.getState().enqueueMessage("later", undefined, undefined, "wrong", admitted);
+    first
+      .getState()
+      .enqueueMessage("later", undefined, undefined, "wrong", admitted, "draft-revision");
     await first.getState().submitApproval("approval", "accept");
     await first.getState().loadMoreHistory();
     expect(send).toHaveBeenCalledWith("first prompt", "agent", [], {
@@ -438,7 +460,14 @@ describe("scoped chat store", () => {
     expect(sendSlashCommand).toHaveBeenCalledWith("review", "this", "agent", {
       pinnedConversationId: "first",
     });
-    expect(enqueueMessage).toHaveBeenCalledWith("later", undefined, undefined, "first", admitted);
+    expect(enqueueMessage).toHaveBeenCalledWith(
+      "later",
+      undefined,
+      undefined,
+      "first",
+      admitted,
+      "draft-revision",
+    );
     expect(submitApproval).toHaveBeenCalledWith(
       "approval",
       "accept",

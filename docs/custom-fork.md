@@ -322,8 +322,9 @@ Native input and upload receipts retain observed identities and turn ownership; 
 
 Composer drafts retain their text, attached bytes and captured context across reloads in viewer-scoped browser storage.
 Recalling a queued draft restores its uploaded files and preserves an occupied composer.
-The [web queue](session-continuity.md#queued-follow-ups) stays in the browser until submission and needs a running client to send the next follow-up.
-Server-side queue delivery can continue with the browser closed only when the server advertises that capability.
+Triune stores [accepted follow-ups](session-continuity.md#queued-follow-ups) on the server so they can run with all browsers closed.
+Before acceptance the browser keeps a scoped recovery copy when storage is available.
+Older servers without durable queue support still require a running client for queued delivery.
 On reconnect, Triune waits for outstanding questions, approvals and machine switches to settle before replaying missing inputs.
 You can still answer a question or send a new message when the chat allows it.
 

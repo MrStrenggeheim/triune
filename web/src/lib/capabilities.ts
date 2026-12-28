@@ -469,6 +469,11 @@ export function getCachedServerInfo(): ServerInfo | null {
   return cachedServerInfo;
 }
 
+/** Queue recovery can finish before the boot probe, even after the render timeout. */
+export function pendingServerInfoProbe(): Promise<ServerInfo> | null {
+  return cachedServerInfo === null ? pendingServerInfo : null;
+}
+
 /**
  * Whether the server is an explicit single-user local runtime, per the
  * server's ``single_user`` signal (``OMNIGENT_LOCAL_SINGLE_USER=1``). This
