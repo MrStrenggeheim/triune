@@ -45,9 +45,18 @@ def wheel(package):
             )
             archive.writestr(
                 "omnigent/fixture_preview.py",
-                "import os, sys\nfrom pathlib import Path\n"
+                "import os, sqlite3, sys\nfrom pathlib import Path\n"
                 "from http.server import HTTPServer, SimpleHTTPRequestHandler\n"
                 "def serve():\n"
+                "    state = Path(os.environ['OMNIGENT_DATA_DIR'])\n"
+                "    assert Path.home() == state and Path.cwd() == state\n"
+                "    db = state / 'chat.db'\n"
+                "    assert not db.exists()\n"
+                "    with sqlite3.connect(db) as conn:\n"
+                "        conn.execute('CREATE TABLE conversations(id)')\n"
+                "        conn.execute('CREATE TABLE conversation_items(conversation_id)')\n"
+                "        conn.execute('CREATE TABLE alembic_version(version_num)')\n"
+                "        conn.execute(\"INSERT INTO alembic_version VALUES ('fixture')\")\n"
                 "    os.chdir(Path(__file__).parent / 'static')\n"
                 "    port = int(sys.argv[sys.argv.index('--port') + 1])\n"
                 "    HTTPServer(('127.0.0.1', port), SimpleHTTPRequestHandler).serve_forever()\n",
@@ -120,6 +129,9 @@ def downstream(tmp_path, monkeypatch, published_updater):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("UV_OFFLINE", "true")
     monkeypatch.setenv("UV_CACHE_DIR", str(tmp_path / "cache"))
+    # A routine preview that tries to back up operator state will fail.
+    (tmp_path / ".omnigent").mkdir()
+    (tmp_path / ".omnigent/chat.db").write_bytes(b"synthetic invalid operator database")
     with sqlite3.connect(tmp_path / "chat.db") as db:
         db.execute("CREATE TABLE conversations(workspace_id, id)")
         db.execute(
@@ -220,6 +232,9 @@ def test_stage_verified_wheels_offline_and_reject_tampering(downstream, admissio
         with pytest.raises(BlockingIOError):
             manage.stage(release)
         assert (manage.INSTALL / "current").resolve() != target
+        # A cached candidate must boot on another fresh database under the same drain.
+        (manage.INSTALL / "pending").unlink()
+        assert updater.apply(lock, admission_fd) == (release, digest)
 
 
 @pytest.mark.parametrize(

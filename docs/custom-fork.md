@@ -187,6 +187,19 @@ Bound sessions, missing session metadata, unknown session status, pending user i
 The active server and candidate preview must both acknowledge the drain.
 An interrupted published stage requires operator review before another activation.
 
+### Verify local packages
+
+`deploy/local/omni-custom build` starts the packaged server with an empty temporary database and verifies the initialized chat schema.
+Routine checks for downloaded releases use the same isolation, including when a build is cached.
+The deployment backup and rollback checks still apply.
+
+Before deploying a schema change, run `deploy/local/omni-custom rehearse RELEASE` from the candidate checkout with the verified release directory name.
+This explicit rehearsal opens the operator's `~/.omnigent/chat.db` read-only and uses SQLite backup to include committed data from its write-ahead log.
+It runs only the candidate's database initializer on the temporary snapshot and checks the resulting schema.
+Allow enough temporary storage for a database copy and migration.
+The command removes the copy on normal exit, including handled failures.
+It leaves the live database, release selection and running services alone.
+
 ### Publish an activated build
 
 For locally built releases, after health checks and session recovery succeed, the updater prints the owner question to its journal and atomically records a pending decision under `~/apps/omnigent/publication-decisions/<release-id>.json`.
@@ -282,6 +295,16 @@ Retire the obsolete updater and shell aliases once tracked callers have migrated
 Version public protocol and SDK changes independently so deployed clients can complete the transition.
 
 ## Development
+
+### Client compatibility
+
+Maintain compatibility for supported Triune applications, the command line and the [published SDK interfaces](../sdks/README.md).
+Check session creation, submitted messages and files, streaming, errors and recovery through those clients when changing the server.
+Keep existing client versions working through their supported upgrade window.
+An internal HTTP endpoint or stream event does not acquire a public compatibility guarantee because a Triune client uses it.
+Coordinate internal changes with client updates and preserve separately documented public contracts.
+
+### Contribution workflow
 
 Keep feature behavior, shared UI rules and setup instructions in this repository.
 Record tasks in Triune's GitHub issues or the operator's supplied checklist; personal agent instructions and private KBs are optional.

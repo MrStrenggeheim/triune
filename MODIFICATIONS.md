@@ -24,6 +24,11 @@ Those previously Apache-licensed features retain their original permissions.
 - Share Python SDK text and attachment handling across streaming, collected and automatic turns.
 - Keep optional desktop browser method signatures aligned and run API drift and browser availability checks by default.
 
+## Local release verification
+
+- Boot package checks on fresh temporary state and reserve operator data for an explicit, isolated schema rehearsal.
+- Preserve the interfaces used by supported applications and SDKs while allowing their internal transports to evolve.
+
 ## Triune 0.1.10
 
 - Switch an idle conversation between native Codex and Claude with its draft, workspace and transcript intact.
