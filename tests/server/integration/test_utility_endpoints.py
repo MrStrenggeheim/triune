@@ -88,6 +88,7 @@ async def test_info_returns_expected_fields(client: httpx.AsyncClient) -> None:
     data = resp.json()
     # The test app has no auth provider, so accounts are disabled.
     assert data["accounts_enabled"] is False
+    assert data["durable_message_queue"] is True
     assert data["login_url"] is None
     assert data["needs_setup"] is False
     assert isinstance(data["managed_sandboxes_enabled"], bool)
@@ -118,6 +119,8 @@ async def test_info_returns_expected_fields(client: httpx.AsyncClient) -> None:
     assert data["single_user"] is True
 
     # Older servers omit capabilities they do not support.
+    del data["durable_message_queue"]
+    assert ServerInfoResponse.model_validate(data).durable_message_queue is False
     del data["agent_detail"]
     assert ServerInfoResponse.model_validate(data).agent_detail is False
     del data["agent_config_edit"]

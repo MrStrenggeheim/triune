@@ -12,12 +12,16 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from omnigent.cli_auth import OMNIGENT_SLICE_KEY_HEADER
 from omnigent.runtime import pending_inputs, session_stream
 from omnigent.server.auth import LEVEL_EDIT, LEVEL_READ
+from omnigent.server.host_transition import require_host_ready
+from omnigent.server.managed_hosts import REQUESTED_HOST_ID_LABEL_KEY
 from omnigent.server.message_delivery import left_shelf, unread_messages
 from omnigent.server.message_queue import DurableMessageQueue, execution_scope
 from omnigent.server.queue_attachments import require_queue_file_visible
 from omnigent.server.routes._auth_helpers import (
+    _require_access_and_level_sync,
     attribution_user,
     require_access_and_level,
     require_user,
@@ -96,7 +100,42 @@ def create_message_queue_router(
     async def entry(
         request: Request, session_id: str, body: QueuedInput, author: str | None
     ) -> dict[str, Any]:
+        from omnigent.server.routes._sessions.orchestration import _require_queue_binding
+        from omnigent.server.workspace_transition import require_workspace_ready
+
         event = body.event
+        bindings = request.headers.getlist("X-Triune-Expected-Queue-Binding")
+        hosts = request.headers.getlist("X-Triune-Expected-Host-Id")
+        if (
+            len(bindings) > 1
+            or len(hosts) > 1
+            or event.data.keys()
+            & {"agent_id", "harness", "harness_override", "harness_account_id"}
+        ):
+            raise HTTPException(409, "Chat target changed. Review before sending.")
+        conv = await asyncio.to_thread(conversations.get_conversation, session_id)
+        if conv is None:
+            raise HTTPException(404, "Chat no longer exists")
+        _require_queue_binding(conv, author, bindings[0] if bindings else None)
+        require_workspace_ready(session_id, conv)
+        if not hosts and conv.host_id and not conv.parent_conversation_id:
+            hosts = request.headers.getlist(OMNIGENT_SLICE_KEY_HEADER)
+            hosts.extend(request.headers.getlist("X-Databricks-Triune-Slice-Key"))
+        bound_host = conv.host_id or conv.labels.get(REQUESTED_HOST_ID_LABEL_KEY)
+        scope = execution_scope(conv)
+        if (
+            any(host != bound_host for host in hosts)
+            or event.data.get("expected_host_id", conv.host_id) != conv.host_id
+            or event.data.get("expected_runner_id", conv.runner_id) != conv.runner_id
+            or (body.hostId is not None and body.hostId != bound_host)
+            or (body.workspaceRoot is not None and body.workspaceRoot != scope["workspace"])
+            or (
+                body.workspaceRevision is not None
+                and body.workspaceRevision != scope["workspace_revision"]
+            )
+            or (body.agentId is not None and body.agentId != scope["agent_id"])
+        ):
+            raise HTTPException(409, "Chat binding changed. Refresh before sending.")
         if body.queueId.startswith("interrupted_"):
             raise HTTPException(409, "Reserved recovery identity")
         if (
@@ -105,7 +144,10 @@ def create_message_queue_router(
             or event.created_by is not None
         ):
             raise HTTPException(400, "Only user messages can be queued")
-        if event.data.get("communication") or event.data.get("origin"):
+        if any(
+            event.data.get(key) is not None
+            for key in ("communication", "origin", "input_stable_id", "settled_input_id")
+        ):
             raise HTTPException(400, "Queue messages cannot claim another input origin")
         if event.data.get("stable_id") != body.stableId:
             raise HTTPException(400, "Queue identity must match the input identity")
@@ -144,21 +186,7 @@ def create_message_queue_router(
             raise HTTPException(400, "Queued compact must contain only /compact")
         if "\n".join(text) != body.text:
             raise HTTPException(400, "Queue preview must match the full message text")
-        conv = await asyncio.to_thread(conversations.get_conversation, session_id)
-        if conv is None:
-            raise HTTPException(404, "Chat no longer exists")
-        scope = execution_scope(conv)
         error = "Review and retry this saved draft." if body.requiresRetry else None
-        if (
-            (body.hostId is not None and body.hostId != scope["host_id"])
-            or (body.workspaceRoot is not None and body.workspaceRoot != scope["workspace"])
-            or (
-                body.workspaceRevision is not None
-                and body.workspaceRevision != scope["workspace_revision"]
-            )
-            or (body.agentId is not None and body.agentId != scope["agent_id"])
-        ):
-            error = "Execution scope changed. Edit and review this queued message."
         return {
             **body.model_dump(exclude={"event", "requiresRetry"}),
             "event": event.model_dump(),
@@ -174,12 +202,30 @@ def create_message_queue_router(
 
     @router.post("", status_code=201)
     async def enqueue(request: Request, session_id: str, body: QueuedInput) -> dict[str, Any]:
-        user = await actor(request, session_id)
-        saved = await entry(request, session_id, body, user)
-        try:
-            await queue.enqueue(request.app, session_id, saved)
-        except ValueError as exc:
-            raise HTTPException(409, str(exc)) from exc
+        from omnigent.server.routes._sessions.orchestration import _mark_dispatch_in_flight
+
+        require_host_ready(session_id)
+        with _mark_dispatch_in_flight(session_id):
+            user = await actor(request, session_id)
+            saved = await entry(request, session_id, body, user)
+
+            def accept(_session: Any, _conv: Any) -> dict[str, Any]:
+                # Another replica can switch the target while file or permission checks run.
+                from omnigent.server.workspace_transition import require_workspace_ready
+
+                access = _require_access_and_level_sync(
+                    user, session_id, LEVEL_EDIT, permission_store, conversations, use_cache=False
+                )
+                current = access.conversation or conversations.get_conversation(session_id)
+                require_workspace_ready(session_id, current)
+                if current is None or execution_scope(current) != saved["scope"]:
+                    raise HTTPException(409, "Chat target changed. Review before sending.")
+                return saved
+
+            try:
+                await queue.enqueue(request.app, session_id, accept)
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from exc
         return await response(session_id, user)
 
     async def mutate(
@@ -277,7 +323,10 @@ def create_message_queue_router(
                 state["selected_turn"] = state.get("turn")
             elif action == "edit":
                 assert replacement is not None
-                if replacement["stableId"] != item["stableId"]:
+                if (
+                    replacement["stableId"] != item["stableId"]
+                    or replacement["queueId"] != queue_id
+                ):
                     raise HTTPException(409, "An edit must retain the input identity")
                 item.update(replacement)
             elif action == "delete":

@@ -18,12 +18,13 @@ from sqlalchemy.orm import Session
 from starlette.datastructures import Headers
 
 from omnigent.db.db_models import current_workspace_id, workspace_scope
-from omnigent.entities.conversation import Conversation, ConversationItem, MessageData
+from omnigent.entities.conversation import Conversation, ConversationItem
 from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.release_admission import defer_during_update
-from omnigent.runtime import pending_elicitations, session_stream
+from omnigent.runtime import pending_elicitations, pending_inputs, session_stream
 from omnigent.server.executors import run_background
 from omnigent.server.host_transition import host_move_in_progress, require_host_ready
+from omnigent.server.managed_hosts import REQUESTED_HOST_ID_LABEL_KEY
 from omnigent.server.message_delivery import discard_saved_input, return_unsent
 from omnigent.server.message_queue_store import MessageQueueStore
 from omnigent.server.schemas import SessionEventInput
@@ -31,7 +32,12 @@ from omnigent.server.session_harness_accounts import (
     require_harness_account_idle_transition,
     selected_harness_account,
 )
-from omnigent.server.startup_inputs import ManagedStartupInputs, StartupInputContext, input_content
+from omnigent.server.startup_inputs import (
+    ManagedStartupInputs,
+    StartupDispatch,
+    StartupInputContext,
+    input_content,
+)
 from omnigent.stores.conversation_store import (
     PENDING_INPUT_RESPONSE_ID,
     RETAINED_STARTUP_RESPONSE_ID,
@@ -39,12 +45,16 @@ from omnigent.stores.conversation_store import (
 
 _logger = logging.getLogger(__name__)
 _REVOKED = "Send permission was revoked. Review this message."
+_HEARTBEAT_SECONDS = 15
 
 
 def execution_scope(conv: Conversation) -> dict[str, Any]:
     account = selected_harness_account(conv.labels)
+    requested = conv.labels.get(REQUESTED_HOST_ID_LABEL_KEY) if not conv.host_id else None
     return {
         "host_id": conv.host_id,
+        **({"requested_host_id": requested} if requested else {}),
+        **({"sub_agent_name": conv.sub_agent_name} if conv.sub_agent_name else {}),
         **({"harness_account_id": account} if account else {}),
         "agent_id": conv.agent_id,
         "workspace": conv.workspace,
@@ -101,29 +111,32 @@ class DurableMessageQueue:
         if conv is None:
             raise ValueError("Chat no longer exists")
 
-        def accept(state: dict[str, Any], session: Session) -> None:
+        def accept(state: dict[str, Any], session: Session) -> bool:
             require_host_ready(session_id)
             require_harness_account_idle_transition(session_id)
             message = entry(session, conv) if callable(entry) else entry
             if message is None:
-                return
-            if message["stableId"] in state.get("followups", {}) or message[
-                "stableId"
-            ] in state.get("recalls", {}):
-                raise ValueError("This input has already been submitted")
+                return False
+            stable = message["stableId"]
             suspended = [m for m in state.get("suspended", []) if m["author"] == message["author"]]
-            existing = next(
-                (
-                    m
-                    for m in [*suspended, *state["messages"]]
-                    if m["stableId"] == message["stableId"]
-                ),
-                None,
-            )
+            drafts = [*suspended, *state["messages"]]
+            existing = next((m for m in drafts if m["stableId"] == stable), None)
             if existing:
-                if any(existing.get(k) != message.get(k) for k in ("event", "author", "scope")):
+                if any(
+                    existing.get(k) != message.get(k)
+                    for k in ("event", "author", "scope", "command")
+                ):
                     raise ValueError("This input id already belongs to a different queued message")
-                return
+                return False
+            if self.store.confirmed_input(session, session_id, message):
+                return False
+            if (
+                stable in state.get("followups", {})
+                or stable in state.get("recalls", {})
+                or any(m["queueId"] == message["queueId"] for m in drafts)
+                or self.store.has_saved_input(session, session_id, [stable])
+            ):
+                raise ValueError("This input has already been submitted")
             if len(state["messages"]) >= 100:
                 raise ValueError("Queue has reached its 100-message limit")
             if not state["messages"] and not state["inflight"]:
@@ -135,10 +148,15 @@ class DurableMessageQueue:
                     state["turn"] = turn
                     state["ended"] = False
                 ready = status == "idle" or (status is None and start_if_unreported)
-                state["ready"] = ready and not self.has_blocking_elicitation(conv)
+                state["ready"] = ready and not turn
             state["messages"].append(message)
+            return True
 
-        await asyncio.to_thread(self.store.mutate, session_id, "enqueue", accept)
+        if await asyncio.to_thread(self.store.mutate, session_id, "enqueue", accept):
+            session_stream.publish(
+                session_id,
+                {"type": "session.startup_inputs.changed", "conversation_id": session_id},
+            )
         self.watch(app, session_id)
         if _session_active_response_cache.get(session_id):
             state = await asyncio.to_thread(self.store.read, session_id)
@@ -236,25 +254,6 @@ class DurableMessageQueue:
             _publish_status(conv.id, "idle", response_id=turn)
         return bool(applied)
 
-    def _replacement_receipt(self, session_id: str, stable: str) -> ConversationItem | None:
-        """Native mirrors can replace the pending row under a different item and turn ID."""
-        after = None
-        while True:
-            page = self.startup.conversations.list_items(
-                session_id, type="message", order="desc", after=after
-            )
-            for row in page.data:
-                data = row.data
-                if (
-                    isinstance(data, MessageData)
-                    and data.role == "user"
-                    and stable in (data.input_stable_id, data.settled_input_id)
-                ):
-                    return row
-            if not page.has_more or not page.last_id:
-                return None
-            after = page.last_id
-
     async def _settle_receipt(
         self, session_id: str, state: dict[str, Any]
     ) -> tuple[dict[str, Any], ConversationItem | None]:
@@ -265,7 +264,7 @@ class DurableMessageQueue:
             return state, None
         item = await asyncio.to_thread(self.startup.conversations.get_item, session_id, stable)
         if item is None:
-            item = await asyncio.to_thread(self._replacement_receipt, session_id, stable)
+            item = await asyncio.to_thread(self.store.replacement_receipt, session_id, stable)
         if item is None or item.response_id in (
             PENDING_INPUT_RESPONSE_ID,
             RETAINED_STARTUP_RESPONSE_ID,
@@ -273,8 +272,10 @@ class DurableMessageQueue:
             return state, item
         turn = item.response_id
 
-        def settle(row: dict[str, Any], _: Session) -> None:
+        def settle(row: dict[str, Any], session: Session) -> None:
             if row["inflight"] == stable:
+                message = next(m for m in row["messages"] if m["stableId"] == stable)
+                self.store.confirmed_input(session, session_id, message, item_id=item.id)
                 row["messages"] = [m for m in row["messages"] if m["stableId"] != stable]
                 row["inflight"] = None
                 # Only a same-turn Codex receipt proves the selected input steered this turn.
@@ -366,7 +367,7 @@ class DurableMessageQueue:
         async def observe() -> None:
             try:
                 async for event in session_stream.subscribe(
-                    session_id, internal=True, heartbeat_interval_s=15
+                    session_id, internal=True, heartbeat_interval_s=_HEARTBEAT_SECONDS
                 ):
                     kind = event.get("type")
                     if not isinstance(kind, str):
@@ -387,11 +388,18 @@ class DurableMessageQueue:
                     if not state["messages"] and not state.get("control_turn"):
                         return
                     if kind == "session.heartbeat":
+                        # A receipt or approval can settle after the last completion edge.
+                        if (
+                            state.get("ready")
+                            or state.get("inflight")
+                            or any(m.get("selected") for m in state["messages"])
+                        ):
+                            await self.recover(app, session_id)
+                            state = await asyncio.to_thread(self.store.read, session_id)
+                            if not state["messages"] and not state.get("control_turn"):
+                                return
                         if not (state.get("turn") or "").startswith("codex_"):
                             continue
-                        state, _ = await self._settle_receipt(session_id, state)
-                        if not state["messages"] and not state.get("control_turn"):
-                            return
                         conv = await asyncio.to_thread(
                             self.startup.conversations.get_conversation, session_id
                         )
@@ -479,15 +487,52 @@ class DurableMessageQueue:
             return "unavailable"
         return "allowed"
 
-    async def scope_error(self, session_id: str, message: dict[str, Any]) -> str | None:
-        conv = await asyncio.to_thread(self.startup.conversations.get_conversation, session_id)
-        if conv is None or execution_scope(conv) != message["scope"]:
+    @staticmethod
+    def scope_error(conv: Conversation | None, message: dict[str, Any]) -> str | None:
+        try:
+            scope = execution_scope(conv) if conv else None
+        except OmnigentError as exc:
+            if exc.code != ErrorCode.CONFLICT:
+                raise
+            scope = None
+        if conv is None or scope != message["scope"]:
             return "Execution scope changed. Edit and review this queued message."
-        if conv.workspace_transition and conv.workspace_transition.get("blocked"):
+        if conv.workspace_transition and (
+            conv.workspace_transition.get("blocked")
+            or conv.workspace_transition.get("kind") == "native_switch"
+        ):
             return "Workspace change is pending. Review this queued message."
-        if self.has_blocking_elicitation(conv):
-            return "An unanswered question or approval is pending. Retry after resolving it."
         return None
+
+    @staticmethod
+    def waiting_for_input(state: dict[str, Any], session_id: str, stable: str) -> bool:
+        """A previous handover can outlive its turn and the process that sent it."""
+        return pending_inputs.has_pending(
+            session_id, except_id=pending_inputs.make_pending_id(session_id, stable)
+        ) or any(
+            other != stable and row["state"] != "interrupted"
+            for other, row in state.get("followups", {}).items()
+        )
+
+    async def validate_claim(self, session_id: str, input_id: str) -> bool:
+        """Check the accepted target again after runner initialization and policy waits."""
+        state = await asyncio.to_thread(self.store.read, session_id)
+        message = next((m for m in state["messages"] if m["stableId"] == input_id), None)
+        if message is None:
+            return True
+        access = await self.author_access(session_id, message)
+        if access == "unavailable":
+            return False
+        conv = await asyncio.to_thread(self.startup.conversations.get_conversation, session_id)
+        error = _REVOKED if access == "revoked" else self.scope_error(conv, message)
+        if error or message.get("error"):
+            raise OmnigentError(error or message["error"], code=ErrorCode.CONFLICT)
+        return (
+            state["inflight"] == input_id
+            and conv is not None
+            and not self.has_blocking_elicitation(conv)
+            and not self.waiting_for_input(state, session_id, input_id)
+        )
 
     async def hold(self, session_id: str, stable_id: str, error: str) -> None:
         def change(state: dict[str, Any], _: Any) -> None:
@@ -514,7 +559,9 @@ class DurableMessageQueue:
         )
 
     @defer_during_update()
-    async def recover(self, app: Any, session_id: str) -> None:
+    async def recover(
+        self, app: Any, session_id: str, *, attempted_input: str | None = None
+    ) -> None:
         if self._closing or host_move_in_progress(session_id):
             return
         state = await asyncio.to_thread(self.store.read, session_id)
@@ -535,6 +582,9 @@ class DurableMessageQueue:
                     await self.hold(
                         session_id, inflight, "Delivery failed. Review and retry this message."
                     )
+                return
+            if attempted_input == inflight:
+                # An unclaimed input waits for a new signal instead of scheduling itself forever.
                 return
         while state["messages"]:
             message = next(
@@ -561,15 +611,28 @@ class DurableMessageQueue:
             return
         if message.get("error"):
             return
-        error = await self.scope_error(session_id, message)
+        conv = await asyncio.to_thread(self.startup.conversations.get_conversation, session_id)
+        error = self.scope_error(conv, message)
         if error:
             await self.hold(session_id, message["stableId"], error)
             return
-        conv = await asyncio.to_thread(self.startup.conversations.get_conversation, session_id)
-        if conv is not None and conv.host_id and self.startup.hosts.get(conv.host_id) is None:
+        if conv is None or self.has_blocking_elicitation(conv):
             return
+        if conv.host_id and self.startup.hosts.get(conv.host_id) is None:
+            return
+        if not inflight:
+            if not (state.get("ready") or message.get("selected")):
+                return
+            earlier = await asyncio.to_thread(
+                self.startup.conversations.list_pending_inputs, session_id
+            )
+            first = next((row for row in earlier if row.status != "failed"), None)
+            if first is not None and first.id != message["stableId"]:
+                return
 
         def claim(state: dict[str, Any], _: Any) -> bool:
+            if self.waiting_for_input(state, session_id, message["stableId"]):
+                return False
             if state.get("inflight"):
                 return state["inflight"] == inflight == message["stableId"]
             head = next(iter(state["messages"]), None)
@@ -666,12 +729,35 @@ class DurableMessageQueue:
         self._status_generations.clear()
 
 
+class _QueuedInputContext(StartupInputContext):
+    async def claim(self, store: Any, session_id: str) -> bool:
+        queue = self.app.state.startup_inputs.message_queue
+        if not await queue.validate_claim(session_id, self.input_id):
+            return False
+        return await super().claim(store, session_id)
+
+
 class QueuedStartupInputs(ManagedStartupInputs):
     """Use the existing host-reconnect/startup recovery worker for queued inputs too."""
 
     def __init__(self, conversations: Any, hosts: Any) -> None:
         super().__init__(conversations, hosts)
         self.message_queue = DurableMessageQueue(self)
+
+    def register_dispatch(self, dispatch: StartupDispatch) -> None:
+        async def guarded(
+            context: StartupInputContext, session_id: str, event: SessionEventInput
+        ) -> dict[str, bool | str]:
+            if context.peer_item is not None or context.native_child_wake or context.submitted:
+                return await dispatch(context, session_id, event)
+            checked = _QueuedInputContext(**vars(context))
+            try:
+                return await dispatch(checked, session_id, event)
+            finally:
+                # The startup worker uses this bit to distinguish refusal from uncertain delivery.
+                context.submitted = checked.submitted
+
+        self.dispatch = guarded
 
     def _host_work_ids(self, host_id: str) -> list[str]:
         queued = self.message_queue.store.host_session_ids(host_id)
@@ -715,10 +801,17 @@ class QueuedStartupInputs(ManagedStartupInputs):
         queued = next((m for m in state["messages"] if m["stableId"] == item.id), None)
         if queued:
             access = await self.message_queue.author_access(session_id, queued)
+            conv = await asyncio.to_thread(self.conversations.get_conversation, session_id)
             error = _REVOKED if access == "revoked" else queued.get("error")
             if access == "allowed" and not error:
-                error = await self.message_queue.scope_error(session_id, queued)
-            if error or access == "unavailable":
+                error = self.message_queue.scope_error(conv, queued)
+            if (
+                error
+                or access == "unavailable"
+                or conv is None
+                or self.message_queue.has_blocking_elicitation(conv)
+                or self.message_queue.waiting_for_input(state, session_id, item.id)
+            ):
                 key = (current_workspace_id(), session_id)
                 if self._deliveries.get(key) is asyncio.current_task():
                     self._deliveries.pop(key, None)
@@ -733,14 +826,13 @@ class QueuedStartupInputs(ManagedStartupInputs):
         )
         # A deferred head waits for the next lifecycle event or host sweep.
         if queued and result is not None:
-            await self.message_queue.recover(app, session_id)
+            await self.message_queue.recover(app, session_id, attempted_input=item.id)
         return result
 
     async def _deliver_compact(
         self, app: Any, session_id: str, item: Any, queued: dict[str, Any]
     ) -> Any:
         """Control admission shares the native input CAS; uncertain controls are never replayed."""
-        from omnigent.runtime import pending_inputs
         from omnigent.server.routes._sessions.helpers import (
             _build_new_item,
             _publish_input_consumed,

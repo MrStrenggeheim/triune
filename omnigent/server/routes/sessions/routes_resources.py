@@ -118,6 +118,8 @@ from omnigent.server.routes._sessions.helpers import (
     require_filesystem_attachment_runtime,
 )
 from omnigent.server.routes._sessions.orchestration import (
+    _mark_dispatch_in_flight,
+    _require_queue_binding,
     ensure_runner_connected,
 )
 from omnigent.server.schemas import (
@@ -396,6 +398,8 @@ def register_resources_routes(
         session_id: str,
         request: Request | None = None,
         required_level: int = LEVEL_READ,
+        *,
+        use_cache: bool = True,
     ) -> Conversation:
         """Validate session existence and enforce permission checks.
 
@@ -404,6 +408,7 @@ def register_resources_routes(
             When ``None``, permission checks are skipped (internal
             calls only).
         :param required_level: Minimum permission level needed.
+        :param use_cache: Allow cached permissions when resolving access.
         :returns: The matching conversation.
         :raises OmnigentError: 401/403/404 on auth or access failure.
         """
@@ -415,6 +420,7 @@ def register_resources_routes(
                 required_level,
                 permission_store,
                 conversation_store,
+                use_cache=use_cache,
             )
             # _require_access_and_level already fetched the conversation for
             # non-admin callers — reuse it to avoid a second DB round-trip.
@@ -2186,6 +2192,16 @@ def register_resources_routes(
     ) -> dict[str, Any]:
         conv = await _validate_session(session_id, request, LEVEL_EDIT)
         private_upload = request.query_params.get("private_queue") == "true" and not initial_input
+        expected_binding = None
+        if private_upload:
+            bindings = request.headers.getlist("X-Triune-Expected-Queue-Binding")
+            if len(bindings) > 1:
+                raise HTTPException(409, "Chat target changed. Review before sending.")
+            if bindings:
+                expected_binding = bindings[0]
+                _require_queue_binding(
+                    conv, _get_user_id(request, auth_provider), expected_binding
+                )
         if file_store is None or artifact_store is None:
             raise HTTPException(
                 status_code=501,
@@ -2258,7 +2274,7 @@ def register_resources_routes(
             if filesystem_required or presentation
             else contextlib.nullcontext()
         )
-        async with attachment_lock:
+        async with attachment_lock, contextlib.AsyncExitStack() as dispatch:
             if presentation:
                 if presentation_filesystem:
                     try:
@@ -2354,9 +2370,20 @@ def register_resources_routes(
                 ):
                     source_metadata["delivery"] = "display"
             if private_upload:
-                source_metadata = private_queue_metadata(
-                    source_metadata, _get_user_id(request, auth_provider)
-                )
+                author = _get_user_id(request, auth_provider)
+                if expected_binding is not None:
+                    from omnigent.server.host_transition import require_host_ready
+                    from omnigent.server.workspace_transition import require_workspace_ready
+
+                    # The target or grant can change while waiting for quota or reading bytes.
+                    require_host_ready(session_id)
+                    dispatch.enter_context(_mark_dispatch_in_flight(session_id))
+                    current = await _validate_session(
+                        session_id, request, LEVEL_EDIT, use_cache=False
+                    )
+                    _require_queue_binding(current, author, expected_binding)
+                    require_workspace_ready(session_id, current)
+                source_metadata = private_queue_metadata(source_metadata, author)
             import hashlib
 
             key = request.headers.get("idempotency-key") if presentation else None

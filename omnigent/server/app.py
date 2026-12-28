@@ -221,6 +221,7 @@ class ServerInfoResponse(BaseModel):
     managed_sandboxes_enabled: bool
     durable_initial_input: bool = False
     durable_host_initial_input: bool = False
+    durable_message_queue: bool = False
     sandbox_provider: str | None
     sandbox_providers: list[str]
     # UI-relevant capability flags per launchable provider, e.g.
@@ -3562,11 +3563,7 @@ def create_app(
             # files a session into a project (owner-private membership).
             project_store=project_store,
             background_title_coordinator=background_title_coordinator,
-            register_startup_dispatch=lambda handler: (
-                setattr(startup_inputs, "dispatch", handler)
-                if startup_inputs is not None
-                else None
-            ),
+            register_startup_dispatch=startup_inputs.register_dispatch,
             register_initial_file_upload=lambda handler: setattr(
                 app.state, "initial_file_upload", handler
             ),

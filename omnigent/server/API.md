@@ -1163,8 +1163,11 @@ dedupe; the first-party web client deliberately does NOT (it keeps a
 client temp id for React-key stability and relies on a stable key +
 FIFO matching), so adoption is optional, not required.
 
-**Browser-owned follow-ups** capture `queue_binding` when the author queues a draft.
-Send the captured value in `X-Triune-Expected-Queue-Binding` on the session's `POST /events` request.
+**Queued follow-ups** capture `queue_binding` when the author submits a draft.
+When `GET /v1/info` reports `durable_message_queue: true`, use the session's `POST /queued-messages` for busy-chat follow-ups.
+HTTP 201 confirms server custody, while the agent's read receipt comes separately.
+Keep the same stable input ID for retries of that submission.
+Send the captured value in `X-Triune-Expected-Queue-Binding` on private uploads, queue submission and direct `POST /events` delivery.
 The server checks current access separately and rejects changed targets with HTTP 409.
 Do not substitute a newer value and retry automatically.
 Keep the draft and its attachments available for the author to review.

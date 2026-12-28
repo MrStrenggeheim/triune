@@ -9032,6 +9032,11 @@
             "title": "Durable Initial Input",
             "type": "boolean"
           },
+          "durable_message_queue": {
+            "default": false,
+            "title": "Durable Message Queue",
+            "type": "boolean"
+          },
           "enabled_connections": {
             "items": {
               "type": "string"

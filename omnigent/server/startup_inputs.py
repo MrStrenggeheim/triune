@@ -27,6 +27,7 @@ from omnigent.entities.conversation import (
     StartupInputOptions,
 )
 from omnigent.errors import ErrorCode, OmnigentError
+from omnigent.native.child_controls import native_child_provider
 from omnigent.release_admission import start_admitted_task
 from omnigent.runtime import pending_inputs
 from omnigent.server.executors import run_background
@@ -143,14 +144,17 @@ async def restore_pending_inputs(store: ConversationStore, session_id: str) -> N
             if item.id in followups:
                 # Only a structured mirror can restore and consume a tracked steer.
                 continue
+            conv = await asyncio.to_thread(store.get_conversation, session_id)
             pending_id = pending_inputs.record(
                 session_id,
                 input_content(item),
                 stable_id=item.id,
                 created_by=item.created_by,
                 background_titles_enabled=bool(options and options.background_titles_enabled),
+                exact_receipt_only=bool(
+                    conv and native_child_provider(conv.kind, conv.labels) == "codex"
+                ),
             )
-            conv = await asyncio.to_thread(store.get_conversation, session_id)
             if conv is not None and conv.labels.get(STARTUP_LABEL) == "cancelled":
                 pending_inputs.mark_interrupted(session_id, [pending_id])
 

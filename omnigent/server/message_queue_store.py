@@ -19,6 +19,7 @@ from omnigent.db.db_models import (
     SqlConversation,
     SqlConversationItem,
     SqlConversationMetadata,
+    SqlSessionCommandReceipt,
     Uuid16,
     current_workspace_id,
 )
@@ -28,8 +29,12 @@ from omnigent.db.utils import (
     make_named_managed_session_maker,
     run_write_transaction,
 )
+from omnigent.entities.conversation import ConversationItem, MessageData
 from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.runtime.session_stream import mark_items_changed
+from omnigent.server.routes._auth_helpers import attribution_user
+from omnigent.server.schemas import SessionEventInput
+from omnigent.server.session_command_receipts import DispatchRefused, _fingerprint, _input_key
 from omnigent.stores.conversation_store import PENDING_INPUT_RESPONSE_ID, ConversationStore
 
 _T = TypeVar("_T")
@@ -40,6 +45,13 @@ queue_table = Table(
     Column("conversation_id", Uuid16(), primary_key=True),
     Column("payload", Text, nullable=False),
 )
+
+
+def _queued_fingerprint(message: dict[str, Any]) -> str:
+    event = SessionEventInput.model_validate(message["event"])
+    if message.get("command"):
+        event = event.model_copy(update={"type": message["command"]})
+    return _fingerprint(attribution_user(message["author"]), event)
 
 
 class MessageQueueStore:
@@ -155,6 +167,79 @@ class MessageQueueStore:
             .limit(1)
         )
         return existing is not None
+
+    @staticmethod
+    def confirmed_input(
+        session: Session, session_id: str, message: dict[str, Any], *, item_id: str | None = None
+    ) -> bool:
+        """Share stable input receipts with /events even when a native mirror changes the ID."""
+        key = _input_key(message["stableId"])
+        receipt = session.get(SqlSessionCommandReceipt, (current_workspace_id(), session_id, key))
+        if receipt is None and item_id is None:
+            return False
+        fingerprint = _queued_fingerprint(message)
+        if receipt is not None:
+            if item_id is None and (
+                receipt.fingerprint != fingerprint or not receipt.acknowledgement
+            ):
+                raise ValueError("This input id already belongs to another submission")
+            return True
+        session.add(
+            SqlSessionCommandReceipt(
+                workspace_id=current_workspace_id(),
+                conversation_id=session_id,
+                operation_key=key,
+                fingerprint=fingerprint,
+                acknowledgement=json.dumps({"queued": True, "item_id": item_id}),
+            )
+        )
+        return True
+
+    def replacement_receipt(self, session_id: str, stable: str) -> ConversationItem | None:
+        """Native mirrors can replace the pending row under a different item and turn ID."""
+        after = None
+        while True:
+            page = self.conversations.list_items(
+                session_id, type="message", order="desc", after=after
+            )
+            for row in page.data:
+                data = row.data
+                if (
+                    isinstance(data, MessageData)
+                    and data.role == "user"
+                    and stable in (data.input_stable_id, data.settled_input_id)
+                ):
+                    return row
+            if not page.has_more or not page.last_id:
+                return None
+            after = page.last_id
+
+    def child_reply_receipt(
+        self, session_id: str, stable: str, actor: str | None, event: SessionEventInput
+    ) -> str | None:
+        """Reconcile a direct retry with the queue before forwarding to the child again."""
+        state = self.read(session_id)
+        fingerprint = _fingerprint(attribution_user(actor), event)
+        with self.session("child_reply_receipt") as db:
+            row = db.get(
+                SqlSessionCommandReceipt, (current_workspace_id(), session_id, _input_key(stable))
+            )
+            if row is not None:
+                if row.fingerprint == fingerprint and row.acknowledgement:
+                    item_id = json.loads(row.acknowledgement).get("item_id")
+                    if item_id:
+                        return item_id
+                raise DispatchRefused("input_stable_id_conflict", code=ErrorCode.CONFLICT)
+        drafts = [*state["messages"], *state.get("suspended", [])]
+        draft = next((m for m in drafts if m["stableId"] == stable), None)
+        if draft is None:
+            return None
+        if state.get("inflight") == stable and fingerprint == _queued_fingerprint(draft):
+            # The mirror can commit before the queue observer records its acknowledgement.
+            mirror = self.replacement_receipt(session_id, stable)
+            if mirror is not None:
+                return mirror.id
+        raise DispatchRefused("input_stable_id_conflict", code=ErrorCode.CONFLICT)
 
     def suspend_author(self, session_id: str, snapshot: dict[str, Any]) -> dict[str, Any] | None:
         """Park only unsent drafts from the denied head's author under the queue lock."""

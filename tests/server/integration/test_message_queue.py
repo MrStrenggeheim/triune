@@ -25,7 +25,6 @@ from omnigent.runtime.claude_questions import CLAUDE_QUESTION_EVENT
 from omnigent.server.claude_questions import pending_claude_questions
 from omnigent.server.message_queue import QueuedStartupInputs
 from omnigent.server.routes._sessions.common import _session_status_cache
-from omnigent.server.routes.message_queue import create_message_queue_router
 from omnigent.server.session_orchestration import PEER_STOP_LABEL
 from omnigent.stores.conversation_store import STARTUP_LABEL
 from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
@@ -46,36 +45,18 @@ pytestmark = pytest.mark.asyncio
 
 
 @pytest_asyncio.fixture
-async def queue_env(teardown_env: _Env, db_uri: str, monkeypatch):
+async def queue_env(teardown_env: _Env, monkeypatch):
     env = teardown_env
 
     async def relay_ready(*args, **kwargs):
         pass
 
     monkeypatch.setattr("omnigent.server.routes.sessions._ensure_runner_relay_ready", relay_ready)
-    old = env.app.state.startup_inputs
-    startup = QueuedStartupInputs(env.conv_store, env.app.state.host_registry)
-    startup.dispatch = old.dispatch
-    env.app.state.startup_inputs = startup
-    route_count = len(env.app.router.routes)
-    env.app.include_router(
-        create_message_queue_router(
-            startup.message_queue,
-            auth_provider=None,
-            permission_store=None,
-            file_store=SqlAlchemyFileStore(db_uri),
-        ),
-        prefix="/v1",
-    )
-    # The SPA fallback is already installed by create_app.
-    added = env.app.router.routes[route_count:]
-    del env.app.router.routes[route_count:]
-    env.app.router.routes[0:0] = added
+    startup = env.app.state.startup_inputs
     try:
         yield env
     finally:
         await startup.shutdown()
-        await old.shutdown()
         pending_inputs.reset_for_tests()
 
 
@@ -213,6 +194,7 @@ async def test_missing_native_completion_after_enqueue(queue_env, monkeypatch, r
     env = queue_env
     sid = await session(env)
     startup = env.app.state.startup_inputs
+    monkeypatch.setattr("omnigent.server.message_queue._HEARTBEAT_SECONDS", 0.1)
     turn = "codex_current"
     monkeypatch.setitem(_session_active_response_cache, sid, turn)
     forwarded = []
@@ -230,6 +212,7 @@ async def test_missing_native_completion_after_enqueue(queue_env, monkeypatch, r
     try:
         path = f"/v1/sessions/{sid}/queued-messages"
         assert (await env.client.post(path, json=message("after lost edge"))).status_code == 201
+        await env.client.aclose()
         assert not forwarded
         if restart:
             await startup.shutdown()
@@ -240,10 +223,11 @@ async def test_missing_native_completion_after_enqueue(queue_env, monkeypatch, r
             resumed.dispatch = startup.dispatch
             startup = resumed
             env.app.state.startup_inputs = startup
-            await startup.message_queue.recover(env.app, sid)
+            await startup.message_queue.recover_all(env.app)
+            probes = read.await_count
+            await poll_until_async(lambda: read.await_count > probes, timeout_s=2)
+            assert not forwarded
         read.return_value = completed
-        await poll_until_async(lambda: bool(session_stream._subscribers.get(sid)), timeout_s=2)
-        session_stream.publish(sid, {"type": "session.heartbeat"})
         await poll_until_async(lambda: bool(forwarded), timeout_s=2)
         await startup.message_queue.status(env.app, sid, "idle", turn)
         assert len(forwarded) == 1
@@ -258,9 +242,16 @@ async def test_fifo_survives_client_close_and_repeated_completion(queue_env: _En
     session_id = await session(env)
     path = f"/v1/sessions/{session_id}/queued-messages"
     first, second = message("first queued"), message("second queued")
-    for body in (first, second, first):
-        result = await env.client.post(path, json=body)
-        assert result.status_code == 201, result.text
+    async with contextlib.aclosing(
+        session_stream.subscribe(session_id, ready_event={"type": "ready"})
+    ) as subscribed:
+        assert await anext(subscribed) == {"type": "ready"}
+        for body in (first, second):
+            result = await env.client.post(path, json=body)
+            assert result.status_code == 201, result.text
+            changed = await asyncio.wait_for(anext(subscribed), timeout=2)
+            assert changed["type"] == "session.startup_inputs.changed"
+        assert (await env.client.post(path, json=first)).status_code == 201
     queue = env.app.state.startup_inputs.message_queue
     assert len(queue.store.read(session_id)["messages"]) == 2
     forwarded: list[dict[str, Any]] = []
@@ -283,7 +274,86 @@ async def test_fifo_survives_client_close_and_repeated_completion(queue_env: _En
             lambda: len([e for e in forwarded if e.get("type") == "message"]) == 2, timeout_s=5
         )
         assert "second queued" in json.dumps(forwarded)
+        await poll_until_async(lambda: not queue.store.read(session_id)["messages"], timeout_s=5)
+        for body in (first, second):
+            repeated = await env.client.post(path, json=body)
+            assert repeated.status_code == 201 and repeated.json()["data"] == []
+            legacy = await env.client.post(
+                f"/v1/sessions/{session_id}/events",
+                json=body["event"],
+                headers={"Idempotency-Key": body["stableId"]},
+            )
+            assert legacy.status_code == 202 and legacy.json()["item_id"] == body["stableId"]
+        assert len([e for e in forwarded if e.get("type") == "message"]) == 2
     finally:
+        await runner.aclose()
+
+
+@pytest.mark.parametrize("hold", ["approval", "unconfirmed", "startup"])
+async def test_ready_queue_waits_for_hold_after_restart(queue_env, monkeypatch, hold):
+    from starlette.datastructures import Headers
+
+    from omnigent.server import message_delivery
+    from omnigent.server.schemas import SessionEventInput
+
+    env = queue_env
+    sid = await session(env)
+    startup = env.app.state.startup_inputs
+    body = message("after the hold")
+    path = f"/v1/sessions/{sid}/queued-messages"
+    prior = message("earlier input")
+    if hold == "approval":
+        env.conv_store.set_pending_elicitation_count(sid, 1)
+    elif hold == "startup":
+        await startup.enqueue(
+            sid,
+            SessionEventInput.model_validate(prior["event"]),
+            user_id=None,
+            headers=Headers(),
+            first=False,
+        )
+    else:
+        message_delivery.track(
+            env.conv_store,
+            sid,
+            prior["stableId"],
+            prior["event"]["data"]["content"],
+            None,
+            "previous",
+            False,
+            mid_turn=True,
+            exact=True,
+        )
+    assert (await env.client.post(path, json=body)).status_code == 201
+    await env.client.aclose()
+    await startup.message_queue.status(env.app, sid, "idle", "previous")
+    assert startup.message_queue.store.read(sid)["inflight"] is None
+    await startup.shutdown()
+    _session_status_cache.pop(sid)
+    resumed = QueuedStartupInputs(env.conv_store, startup.hosts)
+    resumed.message_queue.authorize = startup.message_queue.authorize
+    resumed.dispatch = startup.dispatch
+    env.app.state.startup_inputs = resumed
+    monkeypatch.setattr("omnigent.server.message_queue._HEARTBEAT_SECONDS", 0.1)
+    forwarded = []
+    runner = _stub_runner(monkeypatch, forwarded)
+    try:
+        await resumed.message_queue.recover_all(env.app)
+        assert not forwarded and resumed.message_queue.store.read(sid)["inflight"] is None
+        if hold == "approval":
+            env.conv_store.set_pending_elicitation_count(sid, 0)
+        elif hold == "startup":
+            assert env.conv_store.transition_pending_input(
+                sid, prior["stableId"], expected="in_progress", status=None
+            )
+        else:
+            await message_delivery.read(env.conv_store, sid, [prior["stableId"]], "previous")
+        await poll_until_async(lambda: forwarded and not resumed._deliveries, timeout_s=5)
+        assert [event["stable_id"] for event in forwarded if event.get("type") == "message"] == [
+            body["stableId"]
+        ]
+    finally:
+        await resumed.shutdown()
         await runner.aclose()
 
 
@@ -373,9 +443,10 @@ async def test_edit_reorder_delete_preserve_identity_and_author(queue_env: _Env)
     assert [m["stableId"] for m in result.json()["data"]] == [first["stableId"]]
     changed = message("different", stable_id=first["stableId"])
     assert (await env.client.post(path, json=changed)).status_code == 409
-    bad = message("fake origin")
-    bad["event"]["data"]["communication"] = {"kind": "system"}
-    assert (await env.client.post(path, json=bad)).status_code == 400
+    for claims in ({"communication": {"kind": "system"}}, {"input_stable_id": uuid4().hex}):
+        bad = message("fake origin")
+        bad["event"]["data"].update(claims)
+        assert (await env.client.post(path, json=bad)).status_code == 400
 
 
 @pytest.mark.parametrize("change", ["host", "account"])
@@ -399,6 +470,100 @@ async def test_scope_failure_and_uncertain_receipt_hold_remaining_queue(
     assert not env.conv_store.list_pending_inputs(session_id)
     assert (await env.client.post(f"{path}/{first['queueId']}/send")).status_code == 200
     assert "scope" in (await env.client.get(path)).json()["data"][0]["deliveryError"]
+
+
+@pytest.mark.parametrize("binding", [True, False])
+async def test_scope_changes_during_queue_admission(queue_env, monkeypatch, binding):
+    env = queue_env
+    sid = await session(env)
+    path = f"/v1/sessions/{sid}"
+    original = (await env.client.get(path)).json()["queue_binding"]
+    headers = {"X-Triune-Expected-Queue-Binding": original} if binding else {}
+    queue = env.app.state.startup_inputs.message_queue
+    mutate = queue.store.mutate
+
+    def switch_before_admission(session_id, operation, *args, **kwargs):
+        if operation == "enqueue":
+            env.conv_store.update_conversation(sid, harness_override="codex-native")
+        return mutate(session_id, operation, *args, **kwargs)
+
+    monkeypatch.setattr(queue.store, "mutate", switch_before_admission)
+    response = await env.client.post(
+        path + "/queued-messages", json=message("original target"), headers=headers
+    )
+    assert response.status_code == 409, response.text
+    assert queue.store.read(sid)["messages"] == []
+    assert not env.conv_store.list_pending_inputs(sid)
+
+
+async def test_legacy_queue_requires_consistent_target_and_waits_for_status(queue_env):
+    env = queue_env
+    sid = await session(env)
+    _session_status_cache.pop(sid)
+    path = f"/v1/sessions/{sid}/queued-messages"
+    startup = env.app.state.startup_inputs
+    body = message("no binding or known turn")
+    for fields, headers in (
+        ({"workspaceRoot": "/different"}, {}),
+        ({"workspaceRevision": "different"}, {}),
+        ({"agentId": uuid4().hex}, {}),
+        ({"hostId": uuid4().hex}, {}),
+        ({}, {"X-Triune-Expected-Host-Id": uuid4().hex}),
+    ):
+        refused = await env.client.post(path, json={**body, **fields}, headers=headers)
+        assert refused.status_code == 409, refused.text
+    assert startup.message_queue.store.read(sid)["messages"] == []
+    assert (await env.client.post(path, json=body)).status_code == 201
+    await env.client.aclose()
+    await startup.message_queue.recover_all(env.app)
+    state = startup.message_queue.store.read(sid)
+    assert not state["ready"] and state["inflight"] is None
+    assert [row["stableId"] for row in state["messages"]] == [body["stableId"]]
+    assert not env.conv_store.list_pending_inputs(sid)
+
+
+@pytest.mark.parametrize("change", ["account", "permission"])
+async def test_queue_rechecks_sender_after_runner_setup(
+    auth_app, auth_client, startup_permissions, monkeypatch, change
+):
+    from omnigent.server.auth import LEVEL_READ
+    from omnigent.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
+
+    auth_client.headers["X-Forwarded-Email"] = "alice"
+    agent = await create_test_agent(auth_client)
+    created = await auth_client.post("/v1/sessions", json={"agent_id": agent["id"]})
+    sid = created.json()["id"]
+    startup = auth_app.state.startup_inputs
+    startup.conversations.set_runner_id(sid, uuid4().hex)
+    _session_status_cache[sid] = "running"
+    path = f"/v1/sessions/{sid}/queued-messages"
+    body = message("before runner setup")
+    headers = {"X-Triune-Expected-Queue-Binding": created.json()["queue_binding"]}
+    accepted = await auth_client.post(path, json=body, headers=headers)
+    assert accepted.status_code == 201, accepted.text
+
+    async def change_owner(*args, **kwargs):
+        if change == "permission":
+            startup_permissions.grant("alice", sid, LEVEL_READ)
+        else:
+            startup.conversations.set_labels(sid, {HARNESS_ACCOUNT_LABEL: uuid4().hex})
+
+    monkeypatch.setattr("omnigent.server.routes.sessions._ensure_runner_relay_ready", change_owner)
+    forwarded = []
+    try:
+        async with _stub_runner(monkeypatch, forwarded):
+            await startup.message_queue.status(auth_app, sid, "idle", "prior-turn")
+            # The worker releases its delivery slot before committing the shelf error.
+            await poll_until_async(
+                lambda: startup.message_queue.store.read(sid)["messages"][0]["error"],
+                timeout_s=5,
+            )
+        assert not forwarded
+        [held] = startup.message_queue.store.read(sid)["messages"]
+        assert held["author"] == "alice" and held["error"]
+        assert startup.conversations.get_item(sid, body["stableId"]).status == "failed"
+    finally:
+        await startup.shutdown()
 
 
 async def test_recovery_reuses_native_claim_without_replaying_an_uncertain_input(queue_env: _Env):
@@ -435,6 +600,27 @@ async def test_recovery_reuses_native_claim_without_replaying_an_uncertain_input
         await restarted.shutdown()
 
 
+async def test_unclaimed_input_waits_for_another_signal(queue_env, monkeypatch):
+    env = queue_env
+    sid = await session(env)
+    startup = env.app.state.startup_inputs
+    scheduled = []
+    monkeypatch.setattr(
+        startup, "schedule_delivery", lambda app, sid, item: scheduled.append(item)
+    )
+    path = f"/v1/sessions/{sid}/queued-messages"
+    body = message("a pending ID is not a receipt")
+    assert (await env.client.post(path, json=body)).status_code == 201
+    await startup.message_queue.status(env.app, sid, "idle", "earlier")
+    [item] = scheduled
+    startup.dispatch = AsyncMock(return_value={"queued": True, "item_id": item.id})
+    await startup._deliver(env.app, sid, item)
+    assert scheduled == [item]
+    assert env.conv_store.get_item(sid, item.id).status == "in_progress"
+    await startup.message_queue.recover(env.app, sid)
+    assert [row.id for row in scheduled] == [item.id, item.id]
+
+
 async def test_failed_delivery_can_retry_after_rejected_reorder(queue_env: _Env, monkeypatch):
     env = queue_env
     sid = await session(env)
@@ -444,8 +630,9 @@ async def test_failed_delivery_can_retry_after_rejected_reorder(queue_env: _Env,
         assert (await env.client.post(path, json=body)).status_code == 201
     startup = env.app.state.startup_inputs
     # Keep the admitted item pending so the test controls both receipt transitions.
-    monkeypatch.setattr(startup, "schedule_delivery", lambda *args: None)
-    await startup.message_queue.status(env.app, sid, "idle", "prior-turn")
+    with monkeypatch.context() as paused:
+        paused.setattr(startup, "schedule_delivery", lambda *args: None)
+        await startup.message_queue.status(env.app, sid, "idle", "prior-turn")
     item_id = first["stableId"]
     assert env.conv_store.transition_pending_input(
         sid, item_id, expected="in_progress", status="failed"
@@ -463,8 +650,15 @@ async def test_failed_delivery_can_retry_after_rejected_reorder(queue_env: _Env,
     assert "identity" in wrong_identity.text
     assert env.conv_store.get_item(sid, item_id).status == "failed"
     assert startup.message_queue.store.read(sid)["inflight"] == item_id
-    assert (await env.client.post(f"{path}/{first['queueId']}/send")).status_code == 200
-    assert env.conv_store.get_item(sid, item_id).status == "in_progress"
+    forwarded = []
+    async with _stub_runner(monkeypatch, forwarded):
+        assert (await env.client.post(f"{path}/{first['queueId']}/send")).status_code == 200
+        await poll_until_async(
+            lambda: not startup.message_queue.store.read(sid)["messages"], timeout_s=5
+        )
+        sent = [event["stable_id"] for event in forwarded if event.get("type") == "message"]
+        assert sent == [item_id]
+        assert not env.conv_store.list_pending_inputs(sid)
 
 
 async def test_comment_delivery_survives_closed_client(queue_env: _Env, monkeypatch):
@@ -786,6 +980,8 @@ async def test_two_users_keep_queued_drafts_private_and_cannot_mutate_each_other
     from omnigent.server.auth import LEVEL_EDIT, LEVEL_READ
 
     auth_client.headers["X-Forwarded-Email"] = "alice"
+    info = (await auth_client.get("/v1/info")).json()
+    assert info["durable_message_queue"] is True
     agent = await create_test_agent(auth_client)
     created = await auth_client.post("/v1/sessions", json={"agent_id": agent["id"]})
     assert created.status_code == 201, created.text
@@ -1080,10 +1276,12 @@ async def test_browser_queue_file_stays_private_until_accepted(
             [(header, current), (header, original)],
             {header: current, **bob},
         ):
-            refused = await auth_client.post(path + "/events", json=event, headers=headers)
-            assert refused.status_code == 409, refused.text
-            assert "Chat target changed. Review before sending." in refused.text
+            for endpoint, body in (("/events", event), ("/queued-messages", draft)):
+                refused = await auth_client.post(path + endpoint, json=body, headers=headers)
+                assert refused.status_code == 409, refused.text
+                assert "Chat target changed. Review before sending." in refused.text
             assert store.get_conversation(sid).labels.get(PEER_STOP_LABEL) == "1"
+        assert not auth_app.state.startup_inputs.message_queue.store.read(sid)["messages"]
         denied = await auth_client.post(
             path + "/events", json=event, headers={header: other, **bob}
         )
@@ -1256,7 +1454,11 @@ async def test_private_queued_files_stay_hidden_until_original_author_dispatches
         path + "/events", json=body["event"], headers={"X-Forwarded-Email": "bob"}
     )
     assert denied.status_code == 404, denied.text
-    accepted = await auth_client.post(path + "/queued-messages", json=body)
+    accepted = await auth_client.post(
+        path + "/queued-messages",
+        json=body,
+        headers={"X-Triune-Expected-Queue-Binding": created.json()["queue_binding"]},
+    )
     assert accepted.status_code == 201, accepted.text
     assert (
         await auth_client.get(path + "/queued-messages", headers={"X-Forwarded-Email": "bob"})
@@ -1482,6 +1684,13 @@ async def test_refresh_after_native_replacement_does_not_resubmit(queue_env, ali
     assert env.conv_store.get_item(sid, stable) is None
     for result in await asyncio.gather(env.client.get(path), env.client.get(path)):
         assert result.json()["data"] == []
+    # A client that lost the POST response retries after the mirror replaced the row.
+    repeated = await env.client.post(path, json=body)
+    assert repeated.status_code == 201 and repeated.json()["data"] == []
+    changed = message("another message", stable_id=stable)
+    assert (await env.client.post(path, json=changed)).status_code == 409
+    await queue.status(env.app, sid, "running", "codex_next")
+    await queue.status(env.app, sid, "idle", "codex_next")
     assert env.conv_store.get_item(sid, stable) is None
     assert sent == [stable]
 
