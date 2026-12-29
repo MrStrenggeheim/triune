@@ -17,6 +17,7 @@ def test_subpackage_artifacts_contain_canonical_legal_files(
     tmp_path: Path, package_name: str
 ) -> None:
     build_packages([package_name], tmp_path, wheel_only=False)
+    source = REPO_ROOT / PACKAGE_DIRS[package_name]
 
     wheel_prefix = package_name.replace("-", "_")
     wheel_path = next(tmp_path.glob(f"{wheel_prefix}-*.whl"))
@@ -30,14 +31,7 @@ def test_subpackage_artifacts_contain_canonical_legal_files(
         dist_info = metadata_path.rsplit("/", 1)[0]
         for filename in LEGAL_FILES:
             archived = f"{dist_info}/licenses/{filename}"
-            assert (
-                wheel.read(archived)
-                == (
-                    REPO_ROOT / "LICENSES" / "Apache-2.0.txt"
-                    if filename == "LICENSE"
-                    else REPO_ROOT / filename
-                ).read_bytes()
-            )
+            assert wheel.read(archived) == (source / filename).read_bytes()
 
     sdist_path = next(tmp_path.glob(f"{wheel_prefix}-*.tar.gz"))
     with tarfile.open(sdist_path, "r:gz") as sdist:
@@ -50,14 +44,7 @@ def test_subpackage_artifacts_contain_canonical_legal_files(
         for filename in LEGAL_FILES:
             archived_file = sdist.extractfile(f"{archive_root}/{filename}")
             assert archived_file is not None
-            assert (
-                archived_file.read()
-                == (
-                    REPO_ROOT / "LICENSES" / "Apache-2.0.txt"
-                    if filename == "LICENSE"
-                    else REPO_ROOT / filename
-                ).read_bytes()
-            )
+            assert archived_file.read() == (source / filename).read_bytes()
 
 
 def _assert_license_metadata(metadata: Message) -> None:

@@ -2635,9 +2635,8 @@ async def test_runner_shutdown_closes_terminal_registry(
 ) -> None:
     """The --server local runner shuts down terminal-owned resources.
 
-    ``examples/databricks_coding_agent.yaml`` exposes terminal tools,
-    and in ``triune run --server`` mode those terminals are owned
-    by the local tunnel runner. This test drives the runner app
+    In ``triune run --server`` mode the local tunnel runner owns
+    terminals opened by the agent. This test drives the runner app
     startup/shutdown hooks directly and verifies shutdown includes the
     TerminalRegistry, not just harness subprocesses and MCPs.
     """

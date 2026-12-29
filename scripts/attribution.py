@@ -165,12 +165,18 @@ def legal_checks(
     for path in (
         APACHE,
         "editors/vscode/LICENSE",
+        "integrations/slack/LICENSE",
         "sdks/ui/LICENSE",
         "sdks/python-client/LICENSE",
     ):
         if path not in present or read(path) != originals["LICENSE"]:
             errors.append(f"{path} differs from the original Apache license")
-    for path in ("NOTICE", "sdks/ui/NOTICE", "sdks/python-client/NOTICE"):
+    for path in (
+        "NOTICE",
+        "integrations/slack/NOTICE",
+        "sdks/ui/NOTICE",
+        "sdks/python-client/NOTICE",
+    ):
         if path not in present or not read(path).startswith(originals["NOTICE"]):
             errors.append(f"{path} lost or changed inherited NOTICE text")
     if POLYFORM not in present or hashlib.sha256(read(POLYFORM)).hexdigest() != (

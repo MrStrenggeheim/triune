@@ -2,10 +2,9 @@
 /**
  * Iframe host HTML for the Triune editor panel.
  *
- * The webview hosts a single static <iframe> pointed at the running LOCAL
- * Triune server — a local server needs no auth, so no token ever appears in
- * the iframe URL (see csp.ts). buildIframeHtml() is a PURE function (no vscode
- * API) so it is unit-testable. The page carries:
+ * The webview frames a loopback Triune server. The server controls sign-in.
+ * The extension adds no token to the frame URL.
+ * This helper is independent of the VS Code API.
  *  1. A strict nonce-based CSP whose `frame-src` allows the server origin.
  *  2. A nonce'd <style> making html/body/#root and the iframe fill 100%.
  *  3. The <iframe src="${baseUrl}"> filling the pane.

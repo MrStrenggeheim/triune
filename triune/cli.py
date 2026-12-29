@@ -735,16 +735,12 @@ def _load_global_config() -> dict[str, Any]:  # type: ignore[explicit-any]
     Returns an empty dict when the file does not exist or is empty.
     Top-level default keys (``default_agent``, ``server``,
     ``model``, ``harness``) hold plain string values.  The optional
-    ``auto_open_conversation`` key is a boolean. The optional
-    ``auth:`` key holds a nested mapping —
-    ``{"type": "databricks", "profile": "oss"}`` or
-    ``{"type": "api_key", "api_key": "…"}`` — written by
-    ``triune setup`` and used by the runtime to supply executor
-    credentials when an agent spec does not declare ``executor.auth``.
+    ``auto_open_conversation`` key is a boolean. An optional
+    ``auth:`` mapping supplies executor credentials when an agent
+    spec does not declare ``executor.auth``.
 
     :returns: Parsed YAML as a dict, e.g.
-        ``{"default_agent": "examples/hello_world.yaml",
-        "auth": {"type": "databricks", "profile": "oss"}}``.
+        ``{"default_agent": "examples/kimi_hello.yaml"}``.
     """
     return load_global_config(_effective_global_config_path())
 
@@ -784,7 +780,7 @@ def _peek_default_agent_harness(target: str) -> str | None:
     confirm a match".
 
     :param target: The configured ``default_agent`` value, e.g.
-        ``"/Users/me/.triune/agents/databricks_coding_agent.yaml"``.
+        ``"/Users/me/.triune/agents/coding.yaml"``.
     :returns: The canonical harness, e.g. ``"openai-agents-sdk"``, or ``None``.
     """
     if "://" in target:
@@ -7608,7 +7604,7 @@ def session_import(input_path: str, title: str | None, server: str | None) -> No
 # Shared option help for ``run`` and the harness commands. These are the same
 # flags the legacy argparse CLI exposed — keeping them on the unified
 # click CLI so users don't regress when a YAML declares no executor
-# block (e.g. ``examples/hello_world.yaml``) or when they want to
+# block (e.g. ``agent.yaml``) or when they want to
 # choose model/harness without editing the agent file. See
 # ``triune.chat.run_chat`` for how local-agent options get baked
 # into a materialized copy of the spec before the server starts.
@@ -7831,7 +7827,7 @@ def _missing_run_agent_message() -> str:
         "Provide an AGENT path, pass --server to connect to a server, "
         "or pass --harness to launch a built-in "
         "harness directly:\n"
-        "  triune run examples/hello_world.yaml\n"
+        "  triune run examples/kimi_hello.yaml\n"
         "  triune run --server http://localhost:6767\n"
         "  triune run --harness claude-sdk\n"
         "  triune run --harness codex"
@@ -8898,13 +8894,11 @@ def run(
       triune run --harness claude-sdk
       triune run --harness codex -p "review the last commit"
       triune run --from-openclaw "Gemini CLI" -p "review the last commit"
-      triune run examples/hello_world.yaml
-      triune run examples/hello_world.yaml --harness codex --model gpt-5.4-mini
+      triune run examples/kimi_hello.yaml
       triune run --server http://localhost:6767
       triune run --server http://localhost:6767 --agent scribe -p "hi"
       triune run --server local  # local server, ignoring any configured default
-      triune run examples/databricks_coding_agent.yaml --server https://<app>.databricksapps.com
-      triune run --server https://<app>.databricksapps.com --profile my-sp -p "hi"
+      triune run --server https://triune.example.com --harness codex
     """
     # A remote --server authenticated via a named Databricks profile: point the
     # SDK credential chain (used by every remote-auth path in this process) at
@@ -11867,7 +11861,7 @@ def config_set(is_global: bool, settings: tuple[str, ...]) -> None:
 
     \b
     Examples:
-      triune config set default_agent=examples/hello_world.yaml
+      triune config set default_agent=examples/kimi_hello.yaml
       triune config set --global server=https://triune.example.com
     """
     parsed = _parse_config_settings(settings, resolve_paths=is_global)
@@ -13925,7 +13919,7 @@ def pane_split(direction: str | None, parent_pane: str) -> None:
     # tmux's ``split-window`` / ``new-window`` defaults to the
     # tmux server's cwd (often the user's HOME), which means
     # relative agent paths in the parent's launch argv (e.g.
-    # ``examples/databricks_coding_agent.yaml``) don't resolve in
+    # ``examples/kimi_hello.yaml``) don't resolve in
     # the new pane and the spawned REPL exits with "agent path
     # not found" within seconds.
     parent_cwd = subprocess.run(

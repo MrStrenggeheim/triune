@@ -20,21 +20,18 @@ from scripts.build_subpackages import (
 )
 def test_subpackage_stages_canonical_legal_files(package_name: str) -> None:
     package_dir = PACKAGE_DIRS[package_name]
-    project = tomllib.loads((REPO_ROOT / package_dir / "pyproject.toml").read_text())["project"]
+    source = REPO_ROOT / package_dir
+    project = tomllib.loads((source / "pyproject.toml").read_text())["project"]
 
     assert project["license"] == "Apache-2.0"
-    if "license-files" in project:
-        assert project["license-files"] == list(LEGAL_FILES)
+    assert project["license-files"] == list(LEGAL_FILES)
 
     with staged_package(package_dir) as staged:
         staged_project = tomllib.loads((staged / "pyproject.toml").read_text())["project"]
-        assert staged_project["license-files"] == list(LEGAL_FILES)
+        assert staged_project == project
+        assert (staged / "NOTICE").read_bytes() != (REPO_ROOT / "NOTICE").read_bytes()
         for filename in LEGAL_FILES:
-            assert (staged / filename).read_bytes() == (
-                REPO_ROOT / "LICENSES" / "Apache-2.0.txt"
-                if filename == "LICENSE"
-                else REPO_ROOT / filename
-            ).read_bytes()
+            assert (staged / filename).read_bytes() == (source / filename).read_bytes()
 
 
 @pytest.mark.skipif(

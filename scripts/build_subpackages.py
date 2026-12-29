@@ -13,7 +13,6 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 LEGAL_FILES = ("LICENSE", "NOTICE")
-LICENSE_FILES_DECLARATION = 'license-files = ["LICENSE", "NOTICE"]'
 PACKAGE_DIRS = {
     "triune-client": Path("sdks/python-client"),
     "triune-ui-sdk": Path("sdks/ui"),
@@ -23,7 +22,7 @@ PACKAGE_DIRS = {
 
 @contextmanager
 def staged_package(package_dir: Path) -> Iterator[Path]:
-    """Stage a package beside its source and add the canonical legal files."""
+    """Stage a package beside its source with its own license and notices."""
     source = (REPO_ROOT / package_dir).resolve()
     with tempfile.TemporaryDirectory(prefix=f".{source.name}-build-", dir=source.parent) as tmp:
         staged = Path(tmp)
@@ -34,27 +33,9 @@ def staged_package(package_dir: Path) -> Iterator[Path]:
             ignore=shutil.ignore_patterns(".venv", "__pycache__", ".pytest_cache", "dist"),
         )
         for filename in LEGAL_FILES:
-            source_file = (
-                REPO_ROOT / "LICENSES" / "Apache-2.0.txt"
-                if filename == "LICENSE"
-                else REPO_ROOT / filename
-            )
-            shutil.copy2(source_file, staged / filename)
-        _declare_license_files(staged / "pyproject.toml")
+            if not (staged / filename).is_file():
+                raise FileNotFoundError(source / filename)
         yield staged
-
-
-def _declare_license_files(pyproject: Path) -> None:
-    """Declare the legal files that exist only in the staged project."""
-    source = pyproject.read_text(encoding="utf-8")
-    if LICENSE_FILES_DECLARATION in source:
-        return
-    anchor = 'license = "Apache-2.0"\n'
-    if source.count(anchor) != 1:
-        raise ValueError(f"expected one Apache-2.0 license declaration in {pyproject}")
-    pyproject.write_text(
-        source.replace(anchor, f"{anchor}{LICENSE_FILES_DECLARATION}\n"), encoding="utf-8"
-    )
 
 
 def build_packages(package_names: Sequence[str], out_dir: Path, *, wheel_only: bool) -> None:

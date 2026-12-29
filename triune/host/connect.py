@@ -1206,7 +1206,7 @@ class HostProcess:
 
     :param identity: Host identity (id + name) from ``config.yaml``.
     :param server_url: Triune server URL, e.g.
-        ``"https://triune-app.databricksapps.com"``.
+        ``"https://triune.example.com"``.
     """
 
     def __init__(
@@ -5814,7 +5814,7 @@ def run_host_process(
     of ``~/.triune/config.yaml``, then runs the host process.
 
     :param server_url: Server URL to connect to, e.g.
-        ``"https://triune-app.databricksapps.com"``.
+        ``"https://triune.example.com"``.
     :param config_path: Optional path to ``config.yaml``.
         Defaults to ``~/.triune/config.yaml``.
     :param daemon_target: Normalized registry target this process owns, e.g.

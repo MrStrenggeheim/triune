@@ -1030,8 +1030,7 @@ def test_reconstruct_terminals_separate_session_keys_kept_distinct() -> None:
     Two launches sharing a ``terminal`` name but different
     ``session`` keys produce TWO distinct live entries.
 
-    The supervisor pattern in ``databricks_coding_agent.yaml``
-    spins up many ``sandboxed_zsh`` sessions in parallel — the
+    A supervisor can start many ``sandboxed_zsh`` sessions in parallel. The
     sidebar must list all of them, keyed by session. If the
     reconstructor accidentally deduped on ``terminal`` alone,
     every "launch another worker terminal" call would silently
@@ -3271,9 +3270,9 @@ def test_resume_hint_appends_resume_flag_to_invocation_parts() -> None:
     resume_parts = [
         "triune",
         "run",
-        "examples/databricks_coding_agent.yaml",
+        "agent.yaml",
         "--server",
-        "https://triune-app.databricksapps.com",
+        "https://triune.example.com",
         "--profile",
         "oss",
         "--harness",
@@ -3281,8 +3280,8 @@ def test_resume_hint_appends_resume_flag_to_invocation_parts() -> None:
     ]
     hint = shlex.join([*resume_parts, "--resume", "conv_abc"])
     assert hint == (
-        "triune run examples/databricks_coding_agent.yaml "
-        "--server https://triune-app.databricksapps.com "
+        "triune run agent.yaml "
+        "--server https://triune.example.com "
         "--profile oss "
         "--harness claude-sdk "
         "--resume conv_abc"

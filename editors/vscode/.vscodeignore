@@ -1,5 +1,6 @@
+# Modified for Triune.
 # Controls what goes INTO the .vsix. The runtime is the esbuild bundle
-# (dist/extension.js) + the icons under media/. Everything else is dev-only.
+# (dist/extension.js) + the icons under media/.
 
 # TypeScript sources (only the built .js is needed at runtime)
 src/**
@@ -13,6 +14,7 @@ vitest.config.ts
 **/__mocks__/**
 .gitignore
 .vscodeignore
+PUBLISHING.md
 
 # Source maps (drop to keep the package smaller)
 **/*.map
@@ -20,5 +22,5 @@ vitest.config.ts
 # Dependencies are bundled into dist/ by esbuild — not needed in the package
 node_modules/**
 
-# Keep (NOT ignored): dist/** (the bundled extension), media/** (icons),
-# package.json, README.md, LICENSE
+# Keep dist/** (bundle and legal files), media/** (icons), package.json,
+# package.json.license, README.md and the inherited LICENSE.

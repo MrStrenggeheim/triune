@@ -16,6 +16,7 @@ import pytest
 
 from triune import debug_logging as dl
 
+# The numeric ID is synthetic. The parser needs a provider-shaped host.
 _INSERT_URL = (
     "https://1000000000000001.zerobus.us-west-2.cloud.databricks.com"
     "/zerobus/v1/tables/example.telemetry.client_logs/insert"

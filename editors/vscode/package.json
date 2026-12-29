@@ -4,7 +4,7 @@
   "description": "Open your running local Triune server inside VS Code, in an editor-beside iframe.",
   "version": "0.1.0",
   "publisher": "MrStrenggeheim",
-  "license": "Apache-2.0",
+  "license": "SEE LICENSE IN dist/legal/LICENSING.md",
   "icon": "media/triune-icon.png",
   "repository": {
     "type": "git",
@@ -76,7 +76,8 @@
     "build": "node esbuild.js",
     "type-check": "tsc --noEmit",
     "test": "vitest run",
-    "package": "vsce package"
+    "vscode:prepublish": "node esbuild.js --production",
+    "package": "vsce package --no-dependencies"
   },
   "devDependencies": {
     "@types/node": "^20.14.0",

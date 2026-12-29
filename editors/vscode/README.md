@@ -1,16 +1,14 @@
 # Triune for VS Code
 <!-- Modified for Triune. -->
 
-A minimal VS Code extension that opens your **running local Triune server** inside
-the editor — an editor-beside pane that iframes the same UI you see at
-`http://127.0.0.1:6767`. It is a thin client of the local server's existing HTTP API
-(`server/API.md`); there is nothing new to run on the server side.
+Open your **running local Triune server** in a pane beside the editor.
+The pane displays the same interface as `http://127.0.0.1:6767`.
+It uses the local server's existing HTTP API.
 
-The [upstream extension](../../NOTICE) introduced localhost discovery, the editor iframe pane and the activity-bar and editor-title icons (upstream issue #1219).
 Sessions, diffs, send-selection, and remote/embedded rendering are intentionally out of
 scope for now.
 
-Build Triune from [MrStrenggeheim/triune `main`](https://github.com/MrStrenggeheim/triune/tree/main), following the [fork guide](../../docs/custom-fork.md).
+Build Triune from [MrStrenggeheim/triune `main`](https://github.com/MrStrenggeheim/triune/tree/main), following `docs/custom-fork.md`.
 Start its server with `triune server`, then run **Triune: Open** in VS Code.
 The `triune-vscode` extension uses only `triune.*` settings and commands and discovers servers under `~/.triune`.
 
@@ -22,8 +20,9 @@ The `triune-vscode` extension uses only `triune.*` settings and commands and dis
 - The Triune activity-bar view offers an **Open Triune** button. The
   **Triune: Open** command (`triune.open`) — also on the editor title bar and in the
   command palette — opens an editor-beside pane that frames the running server.
-- The iframe path is used for **local** servers only; a local server is loopback and
-  needs no auth, so no token ever appears in the iframe URL.
+- The extension only accepts loopback servers.
+  The local server controls sign-in.
+  The extension adds no credentials to the iframe URL.
 
 ## Settings
 
@@ -45,8 +44,7 @@ buttons and `navigator.clipboard` paths still work.)
 pnpm install --frozen-lockfile
 pnpm run type-check   # tsc --noEmit
 pnpm run test         # vitest run
-pnpm run build        # esbuild -> dist/extension.js
-pnpm run package      # @vscode/vsce package -> triune-vscode-<version>.vsix
+pnpm run package      # rebuilds and writes triune-vscode-<version>.vsix
 ```
 
 Install the resulting `.vsix` via the Extensions view → "Install from VSIX…". The
@@ -63,7 +61,10 @@ src/
 └── discovery/          # local-server discovery (pidfile / health / liveness)
 ```
 
-The inherited upstream license notice is retained below; current Triune scope is defined in the repository [LICENSE](../../LICENSE) and [LICENSING.md](../../LICENSING.md).
+The VSIX includes the Triune licensing guide, upstream and current attribution, and full license texts under `dist/legal/`.
+See the repository [LICENSING.md](https://github.com/MrStrenggeheim/triune/blob/main/LICENSING.md) for the scope of each license.
+
+The following license statement applies to the inherited version.
 
 > Licensed under Apache-2.0 (see `LICENSE`). Contributions require a DCO sign-off
 > (`git commit -s`), per the repository `CONTRIBUTING.md`.
